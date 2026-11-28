@@ -91,10 +91,11 @@ After any edit under `compass/skills/`, run `python3 scripts/validate_plugins.py
 ## Public text boundary
 
 Follow [AGENTS.md's public documentation rule](../../../AGENTS.md#public-documentation-and-release-notes).
-User-facing docs and release notes contain no Linear names, issue keys or tracker URLs, including
-fenced examples, reference links, HTML and copied/generated text. Keep the security fact, date,
-ruling and limit; replace its tracker pointer with the durable public contract or a plain behavior
-statement. Do not delete development provenance from allowed records to make the public scan quiet.
+User-facing docs and release notes may name supported trackers when describing shipped behavior.
+Keep development issue keys, tracker URLs and references to Compass's own development tracking
+out of public text, including fenced examples, reference links, HTML and copied or generated text.
+Keep the security fact, date, ruling and limit. Replace its tracker pointer with the durable
+public contract or a plain behavior statement. Keep development provenance in allowed records.
 
 Unknown/new Markdown defaults to user-facing. Shipped Markdown and the promise map are always
 user-facing. The shared study entry point, participant kickoff and exploratory prompt remain

@@ -1,8 +1,8 @@
 # Set up the plan board
 
 The Plan page shows your goals, the lanes of work serving each one, and the questions waiting on
-you. Use plan files, GitHub, or a second tracker through its own CLI. A GitHub milestone can
-show its due date. The second tracker can supply target, update and completion dates.
+you. Use plan files, GitHub through `gh`, or Linear through `linear`. A GitHub milestone can
+show its due date. Linear can supply target, update and completion dates.
 
 You write one settings file, `compass-plan.json`. Most people have their coding agent write it.
 
@@ -14,9 +14,9 @@ Paste this into a Claude Code or Codex session:
 Please set up the Compass plan board for me.
 
 1. Read https://raw.githubusercontent.com/spacedock-dev/compass/main/docs/how-to/05-plan-board.md
-   and follow the steps for plan files, GitHub or a workspace tracker.
+   and follow the steps for plan files, GitHub or Linear.
 2. Ask which sources I use. For GitHub, ask which milestone, parent issue or project to read.
-   For a workspace tracker, ask for its workspace, project and any project milestone. Check which
+   For Linear, ask for its workspace, project and any project milestone. Check which
    settings the installed Compass version supports for that tracker. For files, ask where they live
    and read them to learn their formats. Ask about anything you cannot tell from the sources I gave you.
 3. Show me the compass-plan.json you plan to write before saving it. It is the only file you may
@@ -90,16 +90,30 @@ field into `status_field`. Match the option names your project uses in `words`.
 - A complete read with no issues shows **No lanes found**. An incomplete issue read supplies no
   goals or lane progress of its own.
 
-## Read a workspace project
+<a name="read-a-workspace-project"></a>
 
-A second tracker can supply a project or a milestone within a project through its own CLI.
-It needs a stored login for the declared workspace. Its issues become lanes, with status and
-dates from the source.
-[How workspace tracker reads work](../../SECURITY.md#plan-reads-from-a-workspace-tracker).
+## Read a Linear project
+
+Install the `linear` CLI and sign in to the workspace you want Compass to read. Copy the
+example into `compass-plan.json` in your Compass home, then replace the workspace slug and
+project name. Run `spacedock-compass --diagnose` and check Sources on the Plan page.
+
+```json
+{
+  "version": 1,
+  "trackers": [{
+    "provider": "linear", "kind": "project", "workspace": "example", "project": "Example project"
+  }]
+}
+```
+
+To read one milestone within the project, set `"kind": "milestone"` and add `"milestone"`
+with its name. Issues become lanes, with status and dates from Linear.
+[How Linear reads work](../../SECURITY.md#plan-reads-from-linear).
 
 ## Show tracker asks
 
-Add `"ask_labels": ["needs-me"]` to a GitHub or workspace tracker source. An issue appears in
+Add `"ask_labels": ["needs-me"]` to a GitHub or Linear source. An issue appears in
 **Waiting on you** when it is open, has one of the listed labels and is assigned to your
 signed-in account for that source. Use the exact spelling and case of each label. Omit
 `ask_labels` to leave asks off for that source. Each matching issue appears once even if several
@@ -123,7 +137,7 @@ and sessions waiting for a reply remain available.
 
 Use these steps if you keep your plan in files.
 
-1. **Copy the example.** Save the [example settings](../../compass/skills/compass/tests/fixtures/plan/stand-in.json)
+1. **Copy the example.** Save the [file-only example settings](../../compass/skills/compass/tests/fixtures/plan/stand-in.json)
    as `compass-plan.json` in your Compass home: `~/.compass`, or the folder in `COMPASS_HOME`.
    The installed plugin has the same file at `skills/compass/tests/fixtures/plan/stand-in.json`.
    See [Where the file lives](#where-the-file-lives).

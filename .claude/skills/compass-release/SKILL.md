@@ -18,8 +18,9 @@ field, ever. It decides a number, pushes a tag and then watches.
 ## Public notes and development traceability
 
 Follow [the shared publication rule](../../../AGENTS.md#public-documentation-and-release-notes).
-The complete release body and announcement contain no Linear names, issue keys or tracker URLs.
-The rule includes generated changelogs, copied PR titles, code fences, reference links and HTML.
+The complete release body and announcement may name supported trackers when describing shipped
+behavior. Keep development issue keys, tracker URLs and references to Compass's own development
+tracking out of generated changelogs, copied PR titles, code fences, reference links and HTML too.
 Use plain claims about shipped behavior and public GitHub PR references. Keep issue-to-commit,
 promise-ID and move evidence in private release preparation or allowed development records,
 [whose taxonomy is defined separately](../../../docs/development-tracking.md#how-work-links-to-a-promise).

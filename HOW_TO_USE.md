@@ -896,7 +896,7 @@ every bound the read keeps, the 60 second deadline over the whole GitLab read am
 
 ## Set up the plan board
 
-[Set up the plan board](docs/how-to/05-plan-board.md) for file or tracker sources.
+[Set up the plan board](docs/how-to/05-plan-board.md) for local files, GitHub or Linear.
 
 ### Give a new session its lane summary
 

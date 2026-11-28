@@ -11,7 +11,8 @@ Its predecessor,
 is complete, and a milestone may belong to either.
 
 Internal labels belong here, in development records and in PR traceability. User-facing docs and
-release notes describe behavior without tracker names, issue keys or tracker links, under
+release notes may name supported trackers as part of shipped behavior. Development issue keys,
+tracker links and references to Compass's own development tracking stay out of public text under
 [the repository publication rule](../AGENTS.md#public-documentation-and-release-notes).
 
 ## How work links to a promise

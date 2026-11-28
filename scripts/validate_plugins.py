@@ -276,14 +276,7 @@ PUBLIC_TRACKER_EVIDENCE_PUBLIC_FILES = frozenset(
         "docs/promise-map.md",
     }
 )
-PUBLIC_TRACKER_TOKENS = re.compile(r"\blinear\b|linear\.app|linear://|\bdrc-\d+\b", re.IGNORECASE)
-# A lowercase mathematical adjective is not a brand. Keep this explicit and
-# narrow: unfamiliar uses can be reworded or reviewed rather than exempting
-# lowercase brand mentions or silently weakening the raw-text scan.
-PUBLIC_LINEAR_MATH = re.compile(
-    r"^\s+(?:scan|time|complexity|scaling|growth|interpolation|algebra|equations?|"
-    r"functions?|algorithms?|passes?|combinations?|in\s+the\s+number|JSONL transcript)\b"
-)
+PUBLIC_TRACKER_TOKENS = re.compile(r"linear\.app|linear://|\bdrc-\d+\b", re.IGNORECASE)
 PUBLIC_DOC_WALK_PRUNE = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__"})
 
 
@@ -316,13 +309,10 @@ def validate_public_text(path: Path, validation: Validation) -> None:
         validation.error(path, "cannot read public text as UTF-8")
         return
     for match in PUBLIC_TRACKER_TOKENS.finditer(body):
-        if match.group() == "linear" and PUBLIC_LINEAR_MATH.match(body[match.end() :]):
-            continue
         line = body.count("\n", 0, match.start()) + 1
         validation.error(
             f"{path}:{line}",
-            "public text contains a private tracker reference; "
-            "remove the brand, host or issue key before publication",
+            "public text contains a Linear host, Linear deep link or development issue key",
         )
 
 

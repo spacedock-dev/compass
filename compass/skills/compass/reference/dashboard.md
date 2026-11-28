@@ -249,6 +249,9 @@ Answer options have equal weight.
 With no outcome line, Compass reads your goal's end state. A goal too vague to read is refused. The refusal reads "This goal is too vague to analyze against. Rewrite it with what should be true when the work is done, then try again." under the Goal field, shows no level, departures or Steer back for that run, clears when you edit the goal, and counts against the daily cap like any press. A link to a session
 the board no longer holds names that session and says it is not in the current payload.
 
+Plan shows goals and lanes from configured files, GitHub and Linear. Linear reads use the
+`linear` CLI for projects and project milestones.
+
 The route lives in the URL fragment: `#n=sessions`, `#n=projects`, `#n=attention` (Needs you),
 `#n=intent` (Goal history), `#n=plan` (Plan; it opens Sessions when no plan is configured, under
 `--no-plan`, or in a browser off the Compass computer), `#n=settings`, `#n=help`,

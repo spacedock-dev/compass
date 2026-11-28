@@ -1179,49 +1179,40 @@ class PublicDocumentationBoundaryTest(unittest.TestCase):
             validator.validate_public_docs(validation)
         return validation.errors
 
-    def test_raw_public_text_rejects_brand_keys_and_hidden_links(self) -> None:
+    def test_raw_public_text_rejects_issue_keys_and_tracker_links(self) -> None:
         samples = [
-            "Use Linear.",
-            "Use linear.",
-            "LINEAR",
-            "lInEaR",
-            "linear issue tracker",
-            "DRC-123",
-            "drc-123",
-            "```text\nDRC-123\n```",
-            "[ticket][private]\n[private]: https://LINEAR.APP/team/item",
-            '<a href="linear://item/123">details</a>',
-            "<https://linear.app/team>",
-            "`https://linear.app/team`",
-            "<!-- DRC-123 -->",
+            ("DRC-1234", 2),
+            ("drc-1234", 2),
+            ("```text\nDRC-1234\n```", 3),
+            ("<!-- DRC-1234 -->", 2),
+            ("[project](https://linear.app/example/project)", 2),
+            ("[project][source]\n[source]: https://LINEAR.APP/example/project", 3),
+            ("<https://Linear.App/example/project>", 2),
+            ("`https://lInEaR.aPp/example/project`", 2),
+            ('<a href="https://LiNeAr.ApP/example/project">details</a>', 2),
+            ("[project](linear://example/project)", 2),
+            ('<a href="LINEAR://example/project">details</a>', 2),
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "notes.md"
-            for sample in samples:
+            for sample, line in samples:
                 with self.subTest(sample=sample):
                     path.write_text("Public heading\n" + sample, encoding="utf-8")
                     validation = validator.Validation()
                     validator.validate_public_text(path, validation)
                     self.assertTrue(validation.errors)
-                    self.assertIn(
-                        "notes.md:" + ("3" if sample.startswith(("```", "[ticket]")) else "2"),
-                        validation.errors[0],
-                    )
+                    self.assertIn(f"notes.md:{line}", validation.errors[0])
                     self.assertNotIn(sample, validation.errors[0])
 
-    def test_public_math_prose_and_github_links_pass(self) -> None:
+    def test_public_text_allows_tracker_brand_in_any_case(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "notes.md"
-            path.write_text(
-                "A linear scan runs in linear time. linear interpolation is supported.\n"
-                "A linear JSONL transcript differs from a tree.\n"
-                "Cost is linear in the number of entries; use a linear combination.\n"
-                "See [change](https://github.com/example/project/pull/12).\n",
-                encoding="utf-8",
-            )
-            validation = validator.Validation()
-            validator.validate_public_text(path, validation)
-            self.assertEqual([], validation.errors)
+            for brand in ("Linear", "linear", "LINEAR", "lInEaR"):
+                with self.subTest(brand=brand):
+                    path.write_text(brand, encoding="utf-8")
+                    validation = validator.Validation()
+                    validator.validate_public_text(path, validation)
+                    self.assertEqual([], validation.errors)
 
     def test_new_unknown_markdown_and_plain_owned_notices_are_public(self) -> None:
         names = ["NEW.MD", "docs/new-guide.md", "misc/new-notes.md", "LICENSE", "NOTICE"]
@@ -1360,7 +1351,10 @@ class PublicDocumentationBoundaryTest(unittest.TestCase):
             )
             self.assertEqual(1, bad.returncode)
             self.assertIn("notes.md:1", bad.stdout)
-            path.write_text("A linear scan; see GitHub pull request12.", encoding="utf-8")
+            path.write_text(
+                "Plan supports Linear. See [change](https://github.com/example/project/pull/12).",
+                encoding="utf-8",
+            )
             good = subprocess.run(
                 [sys.executable, str(script), "--public-text", str(path)],
                 cwd=directory,

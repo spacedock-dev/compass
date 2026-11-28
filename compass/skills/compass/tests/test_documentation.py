@@ -74,14 +74,14 @@ class TrackerPlanGuideTest(unittest.TestCase):
             (
                 "tracker asks setup",
                 asks,
-                'Add `"ask_labels": ["needs-me"]` to a GitHub or workspace tracker source.',
+                'Add `"ask_labels": ["needs-me"]` to a GitHub or Linear source.',
             ),
             ("label spelling", asks, "Use the exact spelling and case of each label."),
         ):
             with self.subTest(document=document):
                 self.assertIn(expected, " ".join(passage.split()))
 
-    def test_a_person_can_copy_github_settings_and_find_the_off_switches(self) -> None:
+    def test_a_person_can_copy_tracker_settings_and_find_the_off_switches(self) -> None:
         root = SERVER_PATH.parents[3]
         guide = (root / "docs/how-to/05-plan-board.md").read_text(encoding="utf-8")
         tracker_setup = guide.split("## Set up a GitHub plan", 1)[1].split(
@@ -93,11 +93,16 @@ class TrackerPlanGuideTest(unittest.TestCase):
         ]
         self.assertEqual(
             [
-                declaration.kind
+                (declaration.provider, declaration.kind)
                 for example in examples
                 for declaration in tracker_source.declarations(example["trackers"])
             ],
-            ["milestone", "parent-issue", "project"],
+            [
+                ("github", "milestone"),
+                ("github", "parent-issue"),
+                ("github", "project"),
+                ("linear", "project"),
+            ],
         )
         self.assertIn("gh project field-list <n> --owner <owner> --format json", tracker_setup)
         milestone = tracker_source.declarations(examples[0]["trackers"])[0]

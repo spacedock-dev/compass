@@ -175,8 +175,8 @@ the fallback for Check progress described above.
 
 A GitHub Plan source requires `gh` in an absolute PATH entry and an existing login for
 GitHub.com. Projects v2 also requires access to the project and the CLI's `project` scope.
-A second tracker uses its own CLI in an absolute PATH entry and a stored login for the declared
-workspace.
+A Linear Plan source requires `linear` in an absolute PATH entry and a stored login for the
+declared workspace.
 In WSL, the CLI and its login must be available to the Linux-side dashboard process. File-based
 sources can still be read without either tracker CLI.
 [Set up the plan board](docs/how-to/05-plan-board.md).
@@ -307,7 +307,7 @@ agy plugin validate ./compass
 
 <!-- Reconciled 42773b2f..0f8a96fb: the previous docs pass, the opt-in SessionStart plan summary,
      the plan setup guide, two releases, and the tracker source rulings and implementation.
-     The range covers GitHub and workspace tracker declarations, read bounds and account scope,
+     The range covers GitHub and Linear declarations, read bounds and account scope,
      lane and ask publication, per-source expiry, and failure display and retry scheduling. -->
 
 <!-- docs-synced-through: 0f8a96fb (2026-11-29) -->
