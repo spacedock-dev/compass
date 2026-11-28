@@ -546,6 +546,10 @@ class TrackerSchedulingTest(unittest.TestCase):
         def linear_reason() -> tracker_cli.Reason | None:
             return refresh.observe("same", sources, enabled=True)[-1].reason
 
+        # Scheduling, not CLI lookup: runners without gh or linear on PATH would end at cli-missing.
+        resolved = mock.patch.object(tracker_cli, "resolve", return_value=sys.executable)
+        resolved.start()
+        self.addCleanup(resolved.stop)
         try:
             linear_reason()
             self.assertTrue(started.wait(3))
