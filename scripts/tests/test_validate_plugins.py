@@ -1204,12 +1204,57 @@ class PublicDocumentationBoundaryTest(unittest.TestCase):
                     self.assertIn(f"notes.md:{line}", validation.errors[0])
                     self.assertNotIn(sample, validation.errors[0])
 
-    def test_public_text_allows_tracker_brand_in_any_case(self) -> None:
+    def test_public_text_rejects_encoded_issue_keys_and_tracker_links(self) -> None:
+        samples = (
+            '<a href="https://linear&#46;app/example/project">x</a>',
+            '<a href="LINEAR&#58;//example/project">x</a>',
+            "[x](https://linear%2Eapp/example)",
+            "[x](https://linear&#x2e;app/example)",
+            "[x](https://linear&period;app/example)",
+            "[x](linear&colon;//example)",
+            "[x](linear%3A//x)",
+            "DRC%2D1234",
+            "[x](https://linear%26%2346%3Bapp/example)",
+            "[x](https://linear&#37;2Eapp/example)",
+            "[x](https://linear%252Eapp/example)",
+            "[x](https://linear&amp;period;app/example)",
+        )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "notes.md"
-            for brand in ("Linear", "linear", "LINEAR", "lInEaR"):
-                with self.subTest(brand=brand):
-                    path.write_text(brand, encoding="utf-8")
+            for sample in samples:
+                with self.subTest(sample=sample):
+                    path.write_text("Public heading\n" + sample, encoding="utf-8")
+                    validation = validator.Validation()
+                    validator.validate_public_text(path, validation)
+                    self.assertEqual(1, len(validation.errors), validation.errors)
+                    self.assertIn("notes.md:2", validation.errors[0])
+
+    def test_public_text_reports_matching_source_lines_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.md"
+            path.write_text(
+                "Public heading\n%0Ahttps://linear.app https://linear%2Eapp\nDRC%2D1234\n",
+                encoding="utf-8",
+            )
+            validation = validator.Validation()
+            validator.validate_public_text(path, validation)
+            self.assertEqual(2, len(validation.errors), validation.errors)
+            self.assertIn("notes.md:2", validation.errors[0])
+            self.assertIn("notes.md:3", validation.errors[1])
+
+    def test_public_text_allows_tracker_brand_and_ordinary_links(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.md"
+            for sample in (
+                "Linear",
+                "linear",
+                "LINEAR",
+                "lInEaR",
+                "&#76;inear",
+                "[x](https://github.com/example/project/blob/main/a%20file%2Emd)",
+            ):
+                with self.subTest(sample=sample):
+                    path.write_text(sample, encoding="utf-8")
                     validation = validator.Validation()
                     validator.validate_public_text(path, validation)
                     self.assertEqual([], validation.errors)

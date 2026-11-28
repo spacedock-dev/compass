@@ -103,10 +103,11 @@ user-facing even inside the evidence tree; facilitator protocols and run records
 records. The validator's explicit audience classifier owns the exceptions. Internal issue links
 remain legal in development records and PR bodies.
 
-Repository validation scans full raw public text. Use the validator's standalone `--public-text FILE`
-mode for the entire proposed release/announcement body, including generated sections, before
-publishing. An external body must be read back and checked after publication; the repository scan
-cannot inspect it. Moving the promise taxonomy also requires repointing all development consumers
+Repository validation scans full raw public text for Linear hosts, deep links and development issue
+keys, including HTML-encoded and percent-encoded forms. Use the validator's standalone
+`--public-text FILE` mode on the entire release or announcement draft, including generated sections.
+Read the whole body for references to Compass's own development tracking. Repeat both checks on the
+published body. Moving the promise taxonomy also requires repointing all development consumers
 to [its owner](../../../docs/development-tracking.md#how-work-links-to-a-promise) while keeping the
 five canonical promise sentences unchanged.
 

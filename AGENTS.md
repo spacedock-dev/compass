@@ -189,11 +189,12 @@ do not exempt an unknown document merely because it mentions engineering. Copyin
 provenance into a public note does not preserve its exemption.
 
 `scripts/validate_plugins.py` checks repository documents. Its `--public-text FILE` mode checks a
-complete standalone draft before it is published. It scans raw text, not just rendered Markdown,
-and refuses unreadable or invalid UTF-8 input. Validate the final assembled release body and any
-announcement, including generated text, then read back the published body. A clean repository
-check cannot certify an external release body it did not read. The development taxonomy and
-tracker synchronization live in [development tracking](docs/development-tracking.md).
+complete standalone draft before it is published. It flags Linear hosts, deep links and development
+issue keys in raw text, including HTML-encoded and percent-encoded forms, and refuses unreadable or
+invalid UTF-8 input. Validate the final assembled release body and any announcement, including
+generated text. Read the whole draft for references to Compass's own development tracking, and
+repeat both checks on the published body. The development taxonomy and tracker synchronization live
+in [development tracking](docs/development-tracking.md).
 
 ## Commit Conventions
 
