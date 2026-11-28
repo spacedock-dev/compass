@@ -183,8 +183,8 @@ already write, never changes them, and serves one dashboard at `http://127.0.0.1
 Six kinds of traffic can leave your machine, and you can switch off each one. The quota reading
 is on by default: it sends your login token to your vendor, and no session content. Model calls, CI
 check reads and counts-only reach nudges start from something you do. Declaring a Plan tracker
-source enables automatic reads through its installed CLI. Run with `--no-plan-trackers` to stop
-those reads. The daily release lookup is also on by default. Turn off **Look for new versions once a day** in Settings or run with
+source enables automatic reads through its installed CLI, such as `gh` for GitHub. Run with
+`--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off **Look for new versions once a day** in Settings or run with
 `--no-update-check` to stop it. It requests the plain release URL with no query string and sends only a
 `compass/<version> (<os>; <arch>[; ci][; internal])` User-Agent beyond urllib's standard headers,
 with no identifier or session content. The route counts the lookup itself from its headers.

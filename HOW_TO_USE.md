@@ -896,9 +896,7 @@ every bound the read keeps, the 60 second deadline over the whole GitLab read am
 
 ## Set up the plan board
 
-[Set up the plan board](docs/how-to/05-plan-board.md) covers GitHub milestones, parent issues,
-Projects v2, workspace projects and milestones, and file sources. It also explains how to show
-asks from configured tracker sources in Waiting on you.
+[Set up the plan board](docs/how-to/05-plan-board.md) for file or tracker sources.
 
 ### Give a new session its lane summary
 

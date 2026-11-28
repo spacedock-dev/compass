@@ -87,7 +87,7 @@ field into `status_field`. Match the option names your project uses in `words`.
   `gh project --help`.
 - Compass uses your stored GitHub CLI login. See
   [what the tracker read sends](../../SECURITY.md#plan-reads-from-github).
-- A complete read with no issues says "No lanes found." An incomplete issue read supplies no
+- A complete read with no issues shows **No lanes found**. An incomplete issue read supplies no
   goals or lane progress of its own.
 
 ## Read a workspace project
@@ -149,13 +149,15 @@ With the standalone program it is `spacedock-compass --diagnose`.
 
 - Put `compass-plan.json` in your Compass home, outside every Git repository.
 - Save it as a regular file you own.
-- For a file-only plan, keep every top-level section from the file example.
-- It must be plain JSON. Comments and unknown keys are refused.
+- For a file-only plan, keep every top-level section from the file example. With a `trackers`
+  list, local sections are optional. Include the settings section for each file kind you list
+  under `repos`.
+- Use JSON with `"version": 1`. Compass refuses comments, duplicate keys and unknown keys.
 
 ### Files to read
 
-Compass reads only the files you list, as committed on the local branch you name. It never reads
-uncommitted edits and never fetches.
+Under `repos`, Compass reads only the files you list, as committed on the local branch you name.
+It never reads uncommitted edits or fetches from a Git remote.
 
 | You write | Plan shows it as |
 |---|---|
@@ -188,8 +190,8 @@ A lane reads as **not measured** when:
 Plan says how many of each goal's lanes are done. Dropped lanes, and lanes without a known status,
 are listed apart and left out of that count.
 
-Once you declare `tracker.lane_column`, every tracker table must have that column. A table with
-none of your declared headers is ignored.
+Once you declare `tracker.lane_column`, every tracker table must have that column exactly once.
+A table with none of your declared headers is ignored.
 
 ### Linking sessions to lanes
 
@@ -197,7 +199,8 @@ For lanes from a tracker CLI, put `lane_folders` at the top level. Ask your agen
 stable `id` from the local Plan response (`GET /api/plan`) and use it as the key. The ID stays
 the same when the issue title changes.
 
-Under `briefs.lane_folders`, map each lane's brief slug to the folder its sessions run in:
+For lanes from files, use `briefs.lane_folders` and map each lane's brief slug to its working
+folder.
 
 ```json
 "lane_folders": {"hull": "/Users/me/work/hull"}
@@ -230,7 +233,7 @@ or unreadable draft sources and refused lane folders.
 | Invalid tracker `ask_labels` | Use 1 to 32 distinct, nonblank labels of up to 128 characters each, or omit the setting. |
 | A file entry or label breaks a rule above | Fix the entry in `files`. |
 | A tracker table lacks your declared lane, title or status column, or misspells one, such as `Statuz` | Fix the header so the table has all three. |
-| Two tracker tables with no blank line between them | Add a blank line. |
+| Adjacent tracker tables Compass cannot tell apart | Add a blank line and check both headers. |
 | A repository whose Git config includes another file | Remove the include. |
 | A repository that borrows another's objects (a shared or reference clone) | Run `git repack -a -d`, then delete `.git/objects/info/alternates`. |
 
@@ -260,8 +263,9 @@ How it behaves:
 - The setting is read when each session starts, even with the dashboard down.
 - Lane state and progress come from the dashboard. It saves them each time it reads the plan with
   the summary on.
-- Both read **not measured** if no dashboard has read the plan in the last 24 hours, or since you
-  last changed `compass-plan.json`.
+- Both read **not measured** if the saved lane states are missing, more than 24 hours old or
+  from different settings, or if a declared file tracker or goals file is no longer admitted.
+  See [saved lane states](../../SECURITY.md#saved-lane-states-for-the-session-summary).
 - To turn it off, remove `summary` or set `"enabled": false`.
 
 ## Turn the plan board off

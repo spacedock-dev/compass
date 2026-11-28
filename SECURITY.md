@@ -1155,18 +1155,17 @@ unsupported versions, unknown fields and invalid declarations refuse the whole f
 leaves the settings file untouched. The agent summary setting defaults to off. The SessionStart hook reads that
 setting independently of the dashboard process.
 
-The settings name each repository, its local branch, an optional draft branch and the exact tree
-paths for each file. A file may also carry a short label of up to 40 characters, which the Plan page
-shows in place of the file's kind. A label holds no slash or backslash, nor a character that looks
+For file sources, the settings name each repository, its local branch, an optional draft branch
+and the exact tree paths for each file. A file may also carry a short label of up to 40 characters,
+which the Plan page shows in place of the file's kind. A label holds no slash or backslash, nor a character that looks
 like one, no invisible or format character and no spacing other than a plain space. It cannot
 repeat a declared file's name or path, in any case, or a name the page gives a file without a
 label, such as `inventory 2` or `draft`. Two files in one repository cannot share one, so a path
 never stands in for a label. They also name one event log and one flat lane-brief folder with a filename
-template. A folder map can name the working folder for each lane. A tracker declaration can also
-provide this map at the top level under `lane_folders`, keyed by the stable published lane ID.
-Compass checks that folder's
-metadata under the same privacy rules and records its normalised path, device and inode. It
-reads no files from the working folder for that lookup.
+template. A folder map can name the working folder for each lane. Settings with tracker
+declarations can include a top-level `lane_folders` map keyed by stable published lane ID.
+Compass checks that folder's metadata under the same privacy rules and records its
+normalised path, device and inode. It reads no files from the working folder for that lookup.
 
 The log is capped at the configured limit of up to 1 MiB. Compass counts and discards lines that
 fail the configured template or ask and answer ordering. It retains open asks and their supplied
@@ -1400,7 +1399,7 @@ A configured reply has `state: ready` and the following fields.
 | Field | Published contents |
 |---|---|
 | `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). |
-| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date`, `additionalDates` (available tracker due and completion dates) and `sessions` (board session keys or null). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
+| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates) and `sessions` (board session keys or null). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
 | `asks` | `id`, `text`, `at` (the log time or null), `timeLabel` (`from the log` when timestamped, otherwise null), `source` and `lane` (its `id` and `title`, or null). |
 | `trackerAsksEnabled` | Whether any tracker source declares `ask_labels`. |
 | `trackerAsks` | Null when no source declares `ask_labels`, any such source lacks a complete ask read, signed-in accounts differ or come from different providers, or issue observations conflict about whether a rule matches. Otherwise one row per matching open issue, with `title`, `linkHost` (the tracker web hostname), `source` (the source label), `lane` (published lane ID) and `goals` (published goal IDs). An empty list means a complete read found no matches. |
@@ -1477,8 +1476,9 @@ missing folder, a file in place of a folder or a link.
 
 Plan text and its source diagnostics stay out of the board's session rows, event stream and
 [local history](#local-history-the-session-history-store). Fetching the plan does not collect
-session rows. It writes to disk only while the session summary is on, and then only the
-[saved lane states](#saved-lane-states-for-the-session-summary).
+session rows. Tracker CLIs use [temporary capture files](#plan-reads-from-github). The only
+file Compass keeps from a plan read is the [saved lane states](#saved-lane-states-for-the-session-summary),
+written when the session summary and Git reads are both on.
 
 ### Saved lane states for the session summary
 
@@ -1487,7 +1487,7 @@ The board saves what it published instead.
 
 | File | What it holds | Who writes and reads it | Age limit | Off switches |
 |---|---|---|---|---|
-| `compass-plan-states.json` in the Compass home | The time it was written, the SHA-256 of the `compass-plan.json` bytes it was built under, each file-based lane ID with its published `state` from the closed list above, and the lane IDs that serve each file-based goal on the main branch. No plan text, goal IDs, titles, dates, paths, session keys or draft goals. Owner-only (`0600`), at most 256 KiB. | `GET /api/plan` rewrites the whole file through a temporary file and a rename each time it builds a ready plan while `summary.enabled` is on and Git reads are on. A board run with `--no-git` leaves the last file in place because it skips the local Git reads. A board that reads the settings with `summary.enabled` off deletes the file. A failed write leaves the earlier file to age out. The SessionStart hook and `--plan-slice` read it through the guarded state read, which refuses a symbolic link, a hard link or a file that is not an owned regular file, and reject duplicate keys, unknown fields, values of the wrong type, lane IDs outside the lane ID rule and states outside the closed list. They use it only while the settings file has the digest it names and while every declared local tracker and goals file is still admitted (by the board's metadata checks, with no Git): changed settings, or a repository that has gone or become private, read "not measured" until the board reads the plan again. It is never published. | 24 hours from the time it records. A file older than that, or dated more than 60 seconds ahead of the clock, reads as missing, and state and progress say "not measured". | Turning `summary.enabled` off stops new writes, and the next board read deletes the file. `--no-plan` writes nothing and removes nothing. `--forget` deletes the file. |
+| `compass-plan-states.json` in the Compass home | The time it was written, the SHA-256 of the `compass-plan.json` bytes it was built under, each file-based lane ID with its published `state` from the closed list above, and the lane IDs that serve each file-based goal on the main branch. No plan text, goal IDs, titles, dates, paths, session keys or draft goals. Owner-only (`0600`), at most 256 KiB. | `GET /api/plan` rewrites the whole file through a temporary file and a rename each time it builds a ready plan while `summary.enabled` is on and Git reads are on. With `summary.enabled` on, a board run with `--no-git` leaves the last file in place because it skips the local Git reads. A board that reads the settings with `summary.enabled` off deletes the file. A failed write leaves the earlier file to age out. The SessionStart hook and `--plan-slice` read it through the guarded state read, which refuses a symbolic link, a hard link or a file that is not an owned regular file, and reject duplicate keys, unknown fields, values of the wrong type, lane IDs outside the lane ID rule and states outside the closed list. They use it only while the settings file has the digest it names and while every declared local tracker and goals file is still admitted (by the board's metadata checks, with no Git): changed settings, or a repository that has gone or become private, read "not measured" until the board reads the plan again. It is never published. | 24 hours from the time it records. A file older than that, or dated more than 60 seconds ahead of the clock, reads as missing, and state and progress say "not measured". | Turning `summary.enabled` off stops new writes, and the next board read deletes the file. `--no-plan` writes nothing and removes nothing. `--forget` deletes the file. |
 
 ## Reaching a session's terminal (the focus command)
 

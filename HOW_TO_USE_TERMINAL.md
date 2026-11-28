@@ -361,10 +361,10 @@ Use `spacedock-compass --plan-slice` from the session's working folder to see th
 summary the hook would provide. The preview and hook open no socket and start no tracker CLI. To inspect a specific lane, pass its brief slug
 with `--lane hull`. With no flag, `COMPASS_LANE` takes precedence over the folder match.
 
-The preview works with the dashboard down. Lane state and progress show what a dashboard last
-saved, and read "not measured" when no dashboard has read the plan in the last 24 hours or since the
-settings changed. Empty
-output means the [summary is off](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary), the plan
+The preview works with the dashboard down. Lane state and progress come from the
+[saved lane states](SECURITY.md#saved-lane-states-for-the-session-summary) and read "not measured"
+if those states are unavailable. Empty output means the
+[summary is off](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary), the plan
 could not be read, or Compass could not select a single lane. `--plan-slice` runs on its own:
 with any option but `--lane`, `--no-plan` or `--no-update-check`, such as `--stop` or `--port`,
 it stops with a usage error. Codex can act on hook context without quoting it.
