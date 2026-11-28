@@ -173,9 +173,10 @@ refuses before evidence calls instead of silently proceeding without it. Verifie
 applicable pull-request binding permit a reading without claiming CI was read. This differs from
 the fallback for Check progress described above.
 
-A GitHub Plan source requires `gh` on a PATH of absolute entries and an existing login for
+A GitHub Plan source requires `gh` in an absolute PATH entry and an existing login for
 GitHub.com. Projects v2 also requires access to the project and the CLI's `project` scope.
-A second tracker uses its own CLI on that PATH and a stored login for the declared workspace.
+A second tracker uses its own CLI in an absolute PATH entry and a stored login for the declared
+workspace.
 In WSL, the CLI and its login must be available to the Linux-side dashboard process. File-based
 sources can still be read without either tracker CLI.
 [Set up the plan board](docs/how-to/05-plan-board.md).
@@ -304,4 +305,9 @@ agy plugin validate ./compass
      promise map, and recorded which parts of the plan board plan remain. The harness matrix still
      applies. -->
 
-<!-- docs-synced-through: 42773b2f (2026-11-27) -->
+<!-- Reconciled 42773b2f..0f8a96fb: the previous docs pass, the opt-in SessionStart plan summary,
+     the plan setup guide, two releases, and the tracker source rulings and implementation.
+     The range covers GitHub and workspace tracker declarations, read bounds and account scope,
+     lane and ask publication, per-source expiry, and failure display and retry scheduling. -->
+
+<!-- docs-synced-through: 0f8a96fb (2026-11-29) -->
