@@ -18,18 +18,18 @@ field, ever. It decides a number, pushes a tag and then watches.
 ## Public notes and development traceability
 
 Follow [the shared publication rule](../../../AGENTS.md#public-documentation-and-release-notes).
-The complete release body and announcement contain no Linear names, issue keys or tracker URLs.
-The rule includes generated changelogs, copied PR titles, code fences, reference links and HTML.
+The complete release body and announcement may name supported trackers when describing shipped
+behavior. Keep development issue keys, tracker URLs and references to Compass's own development
+tracking out of generated changelogs, copied PR titles, code fences, reference links and HTML too.
 Use plain claims about shipped behavior and public GitHub PR references. Keep issue-to-commit,
 promise-ID and move evidence in private release preparation or allowed development records,
 [whose taxonomy is defined separately](../../../docs/development-tracking.md#how-work-links-to-a-promise).
 Do not publish that internal trace table as the release note.
 
-Use `scripts/validate_plugins.py --public-text FILE` on the final assembled text before publication;
-this mode checks only the supplied raw body. Unreadable/invalid input or any forbidden reference
-stops publication. Repository validation alone does not check GitHub's generated or published body.
-Re-read the actual body after publication and check it too. Do not claim the preflight covers text
-that changed or was generated afterwards.
+Use `scripts/validate_plugins.py --public-text FILE` on the final assembled text before publication.
+The validator rejects unreadable or invalid UTF-8 input and flags Linear hosts, deep links and
+development issue keys, including HTML-encoded and percent-encoded forms. Read the whole body for
+references to Compass's own development tracking. Repeat both checks on the actual published body.
 
 ## Prerequisites
 
@@ -434,10 +434,9 @@ rehearse GitHub Actions itself, the deploy key or the rulesets.
 ## 6.5 Write the release note for a person
 
 The workflow prepares GitHub's generated list of merged pull requests, checks its complete body
-with the public-text validator and publishes that same file with `--notes-file`. A forbidden
-reference fails before the version bump or release publication; the workflow does not sanitize
-it automatically. The generated list is a changelog, not a release note, and a reader who did not
-follow the work learns nothing from it.
+with the public-text validator and publishes that same file with `--notes-file`. A validator
+failure stops the workflow before the version bump or release publication. Write a release note that
+explains the changes for readers who did not follow the work.
 It was CL's complaint about the 0.19 and 0.20 packaging, and 0.20's note was rewritten by hand
 afterwards.
 

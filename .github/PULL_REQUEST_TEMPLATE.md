@@ -11,7 +11,7 @@
 - [ ] Behavior changes to `server.py` or `compass_runtime/` include a regression test
 - [ ] No version field was touched (`version-guard` fails any PR that bumps one)
 - [ ] The hand-written CSS record matches the rules and respects the actual PR base
-- [ ] PR title, user-facing docs and proposed release text contain no tracker names, issue keys or tracker links, including copied/generated sections; internal traceability stays in this PR body or development records
+- [ ] PR title, user-facing docs and proposed release text follow the [public documentation rule](../AGENTS.md#public-documentation-and-release-notes), including copied or generated sections. Internal traceability stays in this PR body or development records.
 - [ ] Commits are signed off (`git commit -s`, DCO)
 
 <!-- If this closes an issue, one line per issue — a comma-separated list does not autoclose: -->

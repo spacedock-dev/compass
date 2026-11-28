@@ -122,7 +122,7 @@ drafts, and a draft blocks the stack merge. `submit` writes the title and body o
 pull request, and its titles come from the branches, so then run
 `gh pr edit <n> --title "<title>" --body-file <file>` for each layer, with scratch files named per
 branch. The title follows **AGENTS.md, "PR Workflow"**: the shipped behaviour in a plain sentence,
-ready for release notes, with no tracker brand, issue key or tracker URL (recent titles look like
+ready for release notes under the public documentation rule (recent titles look like
 "Find sessions: search and filter the Sessions page"). Each body carries:
 
 - The selected adapter's issue links: finishing links only on the layer that completes that issue;

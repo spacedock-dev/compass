@@ -154,8 +154,8 @@ configure or use.
 [model-call policy](../SECURITY.md#observer-model-calls) says exactly what each model call sends and
 how much.
 
-GitHub milestones can show a due date. A second tracker reads projects and their milestones
-through its own CLI. Plan shows target, update and completion dates when that source supplies
+GitHub milestones can show a due date. Compass reads Linear projects and their milestones
+through the `linear` CLI. Plan shows target, update and completion dates when Linear supplies
 them. Check Sources to see if a read is still running or was refused. An incomplete tracker
 read leaves progress unmeasured. Local file rows stay on the page when a tracker read expires.
 

@@ -165,10 +165,11 @@ copies it.
 
 ## Public documentation and release notes
 
-User-facing docs and release notes must contain no Linear names, issue keys (such as `DRC-1234`)
-or tracker URLs. This applies to the whole body, including examples, code fences, link definitions,
-HTML, copied PR titles and generated release-note sections. Describe what a reader can do, its
-limits and the public source that supports it; use public GitHub PR links for release traceability.
+User-facing docs and release notes may name supported trackers, including Linear, when describing
+shipped behavior. Keep development issue keys (such as `DRC-1234`), tracker URLs (including
+`linear.app` and `linear://` links) and references to Compass's own development tracking out of the
+whole body, including examples, code fences, link definitions, HTML, copied PR titles and generated
+release-note sections. Use public GitHub PR links for release traceability.
 Do not remove a security fact, consent requirement or measured limitation just to remove its
 tracker reference.
 
@@ -188,11 +189,12 @@ do not exempt an unknown document merely because it mentions engineering. Copyin
 provenance into a public note does not preserve its exemption.
 
 `scripts/validate_plugins.py` checks repository documents. Its `--public-text FILE` mode checks a
-complete standalone draft before it is published. It scans raw text, not just rendered Markdown,
-and refuses unreadable or invalid UTF-8 input. Validate the final assembled release body and any
-announcement, including generated text, then read back the published body. A clean repository
-check cannot certify an external release body it did not read. The development taxonomy and
-tracker synchronization live in [development tracking](docs/development-tracking.md).
+complete standalone draft before it is published. It flags Linear hosts, deep links and development
+issue keys in raw text, including HTML-encoded and percent-encoded forms, and refuses unreadable or
+invalid UTF-8 input. Validate the final assembled release body and any announcement, including
+generated text. Read the whole draft for references to Compass's own development tracking, and
+repeat both checks on the published body. The development taxonomy and tracker synchronization live
+in [development tracking](docs/development-tracking.md).
 
 ## Commit Conventions
 
@@ -220,7 +222,7 @@ git commit -s -m "feat(skill): add new capability to compass"
   Linear work as `Implements [DRC-NNNN](<issue url>)`, one per line, which is the form the merged
   PRs use. Reserve `Closes #NNNN` for an actual GitHub issue, and then use explicit lines, one per
   issue, never comma-separated, so autoclose works.
-- PR titles must be ready for public release notes: plain shipped behavior, with no tracker brand, issue keys or tracker URLs. Generated notes copy these titles. Keep internal issue provenance in the PR body or development records.
+- PR titles must describe shipped behavior and follow the [public documentation rule](#public-documentation-and-release-notes). Generated notes copy these titles. Keep internal issue provenance in the PR body or development records.
 - After requesting a PR review, always check for Copilot inline review comments in addition to top-level reviews.
 - Land through the merge queue whenever `main`'s ruleset requires one: `gh pr merge <n>` then adds
   the PR to the queue rather than merging it, and `gh pr update-branch` is never needed. Which rule

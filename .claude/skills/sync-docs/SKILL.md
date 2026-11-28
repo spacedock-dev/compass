@@ -91,10 +91,11 @@ After any edit under `compass/skills/`, run `python3 scripts/validate_plugins.py
 ## Public text boundary
 
 Follow [AGENTS.md's public documentation rule](../../../AGENTS.md#public-documentation-and-release-notes).
-User-facing docs and release notes contain no Linear names, issue keys or tracker URLs, including
-fenced examples, reference links, HTML and copied/generated text. Keep the security fact, date,
-ruling and limit; replace its tracker pointer with the durable public contract or a plain behavior
-statement. Do not delete development provenance from allowed records to make the public scan quiet.
+User-facing docs and release notes may name supported trackers when describing shipped behavior.
+Keep development issue keys, tracker URLs and references to Compass's own development tracking
+out of public text, including fenced examples, reference links, HTML and copied or generated text.
+Keep the security fact, date, ruling and limit. Replace its tracker pointer with the durable
+public contract or a plain behavior statement. Keep development provenance in allowed records.
 
 Unknown/new Markdown defaults to user-facing. Shipped Markdown and the promise map are always
 user-facing. The shared study entry point, participant kickoff and exploratory prompt remain
@@ -102,10 +103,11 @@ user-facing even inside the evidence tree; facilitator protocols and run records
 records. The validator's explicit audience classifier owns the exceptions. Internal issue links
 remain legal in development records and PR bodies.
 
-Repository validation scans full raw public text. Use the validator's standalone `--public-text FILE`
-mode for the entire proposed release/announcement body, including generated sections, before
-publishing. An external body must be read back and checked after publication; the repository scan
-cannot inspect it. Moving the promise taxonomy also requires repointing all development consumers
+Repository validation scans full raw public text for Linear hosts, deep links and development issue
+keys, including HTML-encoded and percent-encoded forms. Use the validator's standalone
+`--public-text FILE` mode on the entire release or announcement draft, including generated sections.
+Read the whole body for references to Compass's own development tracking. Repeat both checks on the
+published body. Moving the promise taxonomy also requires repointing all development consumers
 to [its owner](../../../docs/development-tracking.md#how-work-links-to-a-promise) while keeping the
 five canonical promise sentences unchanged.
 

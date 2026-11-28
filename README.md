@@ -199,8 +199,8 @@ what can leave your machine and how to stop it, and explains the dashboard's tab
 completed check on the board, choose See an example above the Sessions list or in Help.
 
 The Plan page puts goals and lanes from your files and configured trackers beside the sessions
-doing the work. Compass reads GitHub and workspace trackers through their own CLIs. A workspace
-tracker can supply projects and their milestones. Waiting on you can also show open issues from
+doing the work. Compass reads GitHub and Linear through their own CLIs. Linear can supply
+projects and their milestones. Waiting on you can also show open issues from
 configured tracker sources that are assigned to you and have a label you chose. Plan shows only
 the host name of each link and opens only in a browser on the Compass computer.
 [Set up the plan board](docs/how-to/05-plan-board.md).

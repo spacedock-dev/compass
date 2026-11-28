@@ -13,8 +13,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from html import unescape
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import yaml
 from yaml.constructor import ConstructorError
@@ -276,14 +278,7 @@ PUBLIC_TRACKER_EVIDENCE_PUBLIC_FILES = frozenset(
         "docs/promise-map.md",
     }
 )
-PUBLIC_TRACKER_TOKENS = re.compile(r"\blinear\b|linear\.app|linear://|\bdrc-\d+\b", re.IGNORECASE)
-# A lowercase mathematical adjective is not a brand. Keep this explicit and
-# narrow: unfamiliar uses can be reworded or reviewed rather than exempting
-# lowercase brand mentions or silently weakening the raw-text scan.
-PUBLIC_LINEAR_MATH = re.compile(
-    r"^\s+(?:scan|time|complexity|scaling|growth|interpolation|algebra|equations?|"
-    r"functions?|algorithms?|passes?|combinations?|in\s+the\s+number|JSONL transcript)\b"
-)
+PUBLIC_TRACKER_TOKENS = re.compile(r"linear\.app|linear://|\bdrc-\d+\b", re.IGNORECASE)
 PUBLIC_DOC_WALK_PRUNE = frozenset({".git", "node_modules", ".venv", "venv", "__pycache__"})
 
 
@@ -309,21 +304,21 @@ def _public_document(path: Path) -> bool:
 
 
 def validate_public_text(path: Path, validation: Validation) -> None:
-    """Scan raw content, including code, reference definitions and HTML links."""
+    """Scan raw and decoded content, including code, references and HTML links."""
     try:
         body = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
         validation.error(path, "cannot read public text as UTF-8")
         return
-    for match in PUBLIC_TRACKER_TOKENS.finditer(body):
-        if match.group() == "linear" and PUBLIC_LINEAR_MATH.match(body[match.end() :]):
-            continue
-        line = body.count("\n", 0, match.start()) + 1
-        validation.error(
-            f"{path}:{line}",
-            "public text contains a private tracker reference; "
-            "remove the brand, host or issue key before publication",
-        )
+    for number, line in enumerate(body.split("\n"), 1):
+        decoded = {unescape(line), unquote(line)} - {line}
+        # A second pass handles either order and one layer of nested encoding.
+        nested = {decode(form) for form in decoded for decode in (unescape, unquote)}
+        if any(PUBLIC_TRACKER_TOKENS.search(form) for form in {line} | decoded | nested):
+            validation.error(
+                f"{path}:{number}",
+                "public text contains a Linear host, Linear deep link or development issue key",
+            )
 
 
 def _public_doc_candidate(path: Path) -> bool:
