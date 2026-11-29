@@ -1351,9 +1351,12 @@ raw provider IDs and link paths.
 The CLI writes to bounded temporary stdout and stderr files in a private directory. For sources
 with `ask_labels`, the captured response includes the signed-in viewer login, assignee logins and
 labels. The files are removed when capture finishes, including on handled errors. Complete
-measurements are fresh for 30 seconds. A later Plan fetch can retry a failed read after the same
-30 seconds have elapsed since the failure. The last failure reason remains visible through the
-retry, with the source unmeasured. Expired measurements may remain in memory until evicted on
+measurements are fresh for 30 seconds. A Plan fetch in the last 15 seconds of that time starts
+the next read while the current measurement stays published, so the page can take the new one
+before the old one expires. A failed early read leaves the measurement in place until it expires,
+then shows the failure. A later Plan fetch can retry a failed read after the same 30 seconds have
+elapsed since the failure. The last failure reason remains visible through the retry, with the
+source unmeasured. Expired measurements may remain in memory until evicted on
 a later observation or settings invalidation. Compass sends no tracker result to the session
 summary or a model. The browser withdraws a retained measurement once its freshness time runs
 out or a fetch fails. Tracker asks use the earliest expiry among the sources that declare
