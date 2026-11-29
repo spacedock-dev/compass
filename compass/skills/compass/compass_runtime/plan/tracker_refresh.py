@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
 REFRESH_SECONDS = 8.0
 FRESH_SECONDS = 30.0
+# A complete result's next read starts this long before it expires, so a read that runs to its
+# deadline still lands in time. The page asks again 12 s ahead (frontend/src/transport/runtime.ts).
+AHEAD_SECONDS = REFRESH_SECONDS + 7.0
 MAX_WORKERS = 4
 
 TrackerData = model.TrackerData
@@ -43,6 +46,8 @@ class Observation:
 class _Cached:
     observation: Observation
     valid_until: float
+    # A failed read ahead waits here until the complete result it would replace expires.
+    failed_ahead: _Cached | None = None
 
 
 @dataclass
@@ -97,7 +102,7 @@ class TrackerRefresh:
         *,
         enabled: bool,
     ) -> tuple[Observation, ...]:
-        """Return current measurements and submit cold or expired sources without waiting."""
+        """Return current measurements and submit cold, expiring or expired sources at once."""
         with self._lock:
             self._use_digest(digest if enabled and sources else None)
             now = self._clock()
@@ -124,10 +129,21 @@ class TrackerRefresh:
             return Observation(reason=tracker_cli.Reason.DISABLED)
         key = source.key
         cached = self._cache.get(key)
-        if cached is not None and now < cached.valid_until:
-            return cached.observation
+        if cached is not None and cached.failed_ahead is not None and now >= cached.valid_until:
+            cached = self._cache[key] = cached.failed_ahead
         active = self._active.get(key)
-        if active is None or active.superseded.is_set():
+        idle = active is None or active.superseded.is_set()
+        if cached is not None and now < cached.valid_until:
+            # Waiting for expiry would withdraw the result for as long as the next read takes.
+            if (
+                idle
+                and cached.observation.reason is None
+                and cached.failed_ahead is None
+                and cached.valid_until - now <= AHEAD_SECONDS
+            ):
+                self._waiting.setdefault(key, source)
+            return cached.observation
+        if idle:
             self._waiting.setdefault(key, source)
         # A poll can miss a fast failure entirely if we drop it when scheduling the next read.
         if cached is not None and cached.observation.reason is not None:
@@ -135,20 +151,32 @@ class TrackerRefresh:
         self._cache.pop(key, None)
         return Observation(reason=tracker_cli.Reason.REFRESHING)
 
+    def _reading_ahead(self, key: SourceKey, now: float) -> bool:
+        cached = self._cache.get(key)
+        return cached is not None and cached.observation.reason is None and now < cached.valid_until
+
     def _waiting_order(self) -> list[SourceKey]:
-        # A slow provider can fill the pool before another provider gets its first read.
-        providers = {key[0] for key in self._active}
-        first: list[SourceKey] = []
-        rest: list[SourceKey] = []
-        for key, source in self._waiting.items():
-            if key in self._active:
-                continue
-            if source.provider in providers:
-                rest.append(key)
-            else:
-                first.append(key)
-                providers.add(source.provider)
-        return first + rest
+        # A source still showing a valid result waits behind one that shows nothing.
+        now = self._clock()
+        tiers: tuple[list[SourceKey], list[SourceKey]] = ([], [])
+        for key in self._waiting:
+            if key not in self._active:
+                tiers[self._reading_ahead(key, now)].append(key)
+        order: list[SourceKey] = []
+        for tier in tiers:
+            # A slow provider can fill the pool before another provider gets its first read.
+            providers = {key[0] for key in self._active}
+            first: list[SourceKey] = []
+            rest: list[SourceKey] = []
+            for key in tier:
+                provider = self._waiting[key].provider
+                if provider in providers:
+                    rest.append(key)
+                else:
+                    first.append(key)
+                    providers.add(provider)
+            order += first + rest
+        return order
 
     def _start_waiting(self) -> None:
         if not self._waiting:
@@ -173,10 +201,22 @@ class TrackerRefresh:
                     worker.start()
                 except RuntimeError:
                     del self._active[key]
-                    self._cache[key] = _Cached(
-                        Observation(reason=tracker_cli.Reason.CLI_FAILED),
-                        self._clock() + FRESH_SECONDS,
+                    self._store(
+                        key, Observation(reason=tracker_cli.Reason.CLI_FAILED), self._clock()
                     )
+
+    def _store(self, key: SourceKey, result: Observation, finished_at: float) -> None:
+        entry = _Cached(result, finished_at + FRESH_SECONDS)
+        current = self._cache.get(key)
+        if (
+            result.reason is not None
+            and current is not None
+            and current.observation.reason is None
+            and finished_at < current.valid_until
+        ):
+            # A fresh complete result is still true; the failure shows once it expires.
+            entry = replace(current, failed_ahead=entry)
+        self._cache[key] = entry
 
     def _measure(self, source: Declaration, flight: _Flight, deadline: float) -> Observation:
         def check_current() -> None:
@@ -222,6 +262,6 @@ class TrackerRefresh:
                     finished_at = (
                         result.observed_at if result.observed_at is not None else self._clock()
                     )
-                    self._cache[source.key] = _Cached(result, finished_at + FRESH_SECONDS)
+                    self._store(source.key, result, finished_at)
                 # A settings change drops the queue and a late result cannot restore its data.
                 self._start_waiting()

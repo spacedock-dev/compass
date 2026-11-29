@@ -737,7 +737,7 @@ describe('tracker plans on Plan', () => {
     }
   });
 
-  it('collects a tracker read before the safety poll and requests another at expiry', async () => {
+  it('collects a tracker read, asks again ahead of expiry, and withdraws it when none arrives', async () => {
     const page = mountPlan(githubPlan('refreshing'));
     await page.settle();
     const remote = githubPlan('ok');
@@ -752,11 +752,18 @@ describe('tracker plans on Plan', () => {
       ...remote,
       trackerRead: { ...remote.trackerRead, freshForMs: 11_000 },
     };
-    await act(async () => page.clock.advance(FALLBACK_POLL_MS - 1_000));
+    await act(async () => page.clock.advance(17_999));
+    expect(page.gets('/api/plan')).toBe(2);
+    await act(async () => page.clock.advance(1));
     expect(page.gets('/api/plan')).toBe(3);
-    page.getResponses['/api/plan'] = githubPlan('refreshing');
-    await act(async () => page.clock.advance(11_000));
+    page.getResponses['/api/plan'] = () => new Promise<Response>(() => undefined);
+    // The safety poll's read hangs, so the next ask ahead waits on it instead of stacking a read.
+    await act(async () => page.clock.advance(1_000));
     expect(page.gets('/api/plan')).toBe(4);
+    await act(async () => page.clock.advance(9_999));
+    expect(page.gets('/api/plan')).toBe(4);
+    expect(screen.getByText('Put up the welcome sign')).toBeVisible();
+    await act(async () => page.clock.advance(1));
     expect(screen.queryByText('Put up the welcome sign')).toBeNull();
   });
 
