@@ -468,6 +468,11 @@ Keeping a failed Plan tracker read visible during a retry and scheduling reads f
 providers packages at 2,534,855 bytes on the same toolchain, up 156 bytes. The page bound
 follows that measurement.
 
+On 2026-11-29, asking for a Plan tracker reading again 12 seconds before it expires, so the page
+takes the next reading before the old one runs out, packages at 2,535,139 bytes on Node 26.10.0
+and pnpm 12.19.0 in CI's production bundle check, up 284 bytes for the ask-ahead timer. The page
+bound follows that measurement.
+
 ## View only
 
 Two layers hold it, and either alone is enough.

@@ -1353,7 +1353,9 @@ with `ask_labels`, the captured response includes the signed-in viewer login, as
 labels. The files are removed when capture finishes, including on handled errors. Complete
 measurements are fresh for 30 seconds. A Plan fetch in the last 15 seconds of that time starts
 the next read while the current measurement stays published, so the page can take the new one
-before the old one expires. A failed early read leaves the measurement in place until it expires,
+before the old one expires. While Plan is open, tracker reads therefore run about every 18 to 20
+seconds, roughly twice the earlier rate, which counts against GitHub's API allowance once for
+each GitHub source. A failed early read leaves the measurement in place until it expires,
 then shows the failure. A later Plan fetch can retry a failed read after the same 30 seconds have
 elapsed since the failure. The last failure reason remains visible through the retry, with the
 source unmeasured. Expired measurements may remain in memory until evicted on

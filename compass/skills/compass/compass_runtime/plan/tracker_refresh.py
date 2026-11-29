@@ -151,20 +151,32 @@ class TrackerRefresh:
         self._cache.pop(key, None)
         return Observation(reason=tracker_cli.Reason.REFRESHING)
 
+    def _reading_ahead(self, key: SourceKey, now: float) -> bool:
+        cached = self._cache.get(key)
+        return cached is not None and cached.observation.reason is None and now < cached.valid_until
+
     def _waiting_order(self) -> list[SourceKey]:
-        # A slow provider can fill the pool before another provider gets its first read.
-        providers = {key[0] for key in self._active}
-        first: list[SourceKey] = []
-        rest: list[SourceKey] = []
-        for key, source in self._waiting.items():
-            if key in self._active:
-                continue
-            if source.provider in providers:
-                rest.append(key)
-            else:
-                first.append(key)
-                providers.add(source.provider)
-        return first + rest
+        # A source still showing a valid result waits behind one that shows nothing.
+        now = self._clock()
+        tiers: tuple[list[SourceKey], list[SourceKey]] = ([], [])
+        for key in self._waiting:
+            if key not in self._active:
+                tiers[self._reading_ahead(key, now)].append(key)
+        order: list[SourceKey] = []
+        for tier in tiers:
+            # A slow provider can fill the pool before another provider gets its first read.
+            providers = {key[0] for key in self._active}
+            first: list[SourceKey] = []
+            rest: list[SourceKey] = []
+            for key in tier:
+                provider = self._waiting[key].provider
+                if provider in providers:
+                    rest.append(key)
+                else:
+                    first.append(key)
+                    providers.add(provider)
+            order += first + rest
+        return order
 
     def _start_waiting(self) -> None:
         if not self._waiting:

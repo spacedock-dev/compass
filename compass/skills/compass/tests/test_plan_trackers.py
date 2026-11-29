@@ -823,6 +823,55 @@ class TrackerRefreshTest(TrackerTestCase):
         self.settled()
         self.assertEqual(3, self.runner.call_count)
 
+    def test_a_freed_slot_goes_to_an_expired_source_before_a_read_ahead(self) -> None:
+        ahead_source, expired_source = SOURCE, MORE
+        numbers = [str(number) for number in range(11, 11 + tracker_refresh.MAX_WORKERS)]
+        holders = tuple(
+            tracker_source.declaration({**DECLARATION, "number": int(number)}) for number in numbers
+        )
+        released = {number: threading.Event() for number in numbers}
+        later = threading.Event()
+        entered = threading.Semaphore(0)
+        self.addCleanup(later.set)
+        for event in released.values():
+            self.addCleanup(event.set)
+
+        def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            if argv[-1] in released:
+                entered.release()
+            gate = released.get(argv[-1], later)
+            if not gate.wait(3):
+                raise subprocess.TimeoutExpired(argv, options["timeout"])
+            return self.complete(argv, **options)
+
+        self.clock.now = 100.0
+        self.assertIsNotNone(self.result(lambda: self.snapshot(sources=(expired_source,))[0]).data)
+        self.clock.now = 110.0
+        valid = self.result(lambda: self.snapshot(sources=(ahead_source,))[0])
+        self.runner.side_effect = run
+        self.snapshot(sources=holders)
+        self.assertEqual(tracker_refresh.MAX_WORKERS, len(self.refresh._active))
+        # Each holder is inside its read before the clock passes their deadlines.
+        for _ in holders:
+            self.assertTrue(entered.acquire(timeout=3))
+
+        # The expired source shows nothing; the other still has 9 s of a valid result.
+        self.clock.now = 131.0
+        ahead, expired = self.snapshot(sources=(ahead_source, expired_source))
+        self.assertEqual(valid, ahead)
+        self.assertEqual(tracker_cli.Reason.REFRESHING, expired.reason)
+
+        released[numbers[0]].set()
+        stop = time.monotonic() + 3.0
+        while (
+            ahead_source.key not in self.refresh._active
+            and expired_source.key not in self.refresh._active
+            and time.monotonic() < stop
+        ):
+            time.sleep(0.005)
+        self.assertIn(expired_source.key, self.refresh._active)
+        self.assertNotIn(ahead_source.key, self.refresh._active)
+
     def test_settings_changes_removal_and_disabling_discard_cached_values(self) -> None:
         self.assertIsNotNone(self.result(lambda: self.snapshot()[0]).data)
         (disabled,) = self.snapshot(enabled=False)
