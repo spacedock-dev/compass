@@ -55,6 +55,12 @@ const PLAN_READ_FAILED: PlanReading = Object.freeze({ state: 'failed' });
 const PLAN_RETRY_MS = 1_000;
 // Allow the server's eight-second tracker worker to finish before returning to the safety poll.
 const PLAN_RETRIES = 10;
+/* Ask again this long before a tracker reading expires, then every PLAN_AHEAD_RETRY_MS until a
+   fresh one arrives. The server starts its next read inside its own 15-second window
+   (AHEAD_SECONDS in plan/tracker_refresh.py), so the new reading is collected before the old one
+   runs out instead of the page withdrawing it for as long as that read takes. */
+const PLAN_AHEAD_MS = 12_000;
+const PLAN_AHEAD_RETRY_MS = 2_000;
 
 /* Only the server's own answer clears a plan: not configured, 404 for --no-plan, or 403 for a reader
    off the Compass computer. A server error, a timeout, a dropped connection or a reply the page cannot
@@ -138,13 +144,28 @@ export function createBoardRuntime(options: RuntimeOptions) {
     let stopped = false;
     let planExpiry: TimerHandle | null = null;
     let planRetry: TimerHandle | null = null;
+    let planAhead: TimerHandle | null = null;
+
+    function clearPlanAhead() {
+      if (planAhead !== null) env.clock.clearTimeout(planAhead);
+      planAhead = null;
+    }
 
     function schedulePlanExpiry(plan: ReadyPlan, started: number) {
+      clearPlanAhead();
       const deadline = Math.min(
         plan.trackerRead?.freshForMs ?? Infinity,
         plan.trackerAsksFreshForMs ?? Infinity,
       );
       if (!Number.isFinite(deadline)) return;
+      const remaining = Math.max(0, deadline - Math.max(0, env.clock.now() - started));
+      const ahead = remaining > PLAN_AHEAD_MS ? remaining - PLAN_AHEAD_MS : PLAN_AHEAD_RETRY_MS;
+      if (ahead < remaining) {
+        planAhead = env.clock.setTimeout(() => {
+          planAhead = null;
+          if (!cancelPlan) void readPlan(false);
+        }, ahead);
+      }
       planExpiry = env.clock.setTimeout(
         () => {
           planExpiry = null;
@@ -184,6 +205,7 @@ export function createBoardRuntime(options: RuntimeOptions) {
         let expiredInTransit = false;
         if (planExpiry !== null) env.clock.clearTimeout(planExpiry);
         planExpiry = null;
+        clearPlanAhead();
         if (next.state === 'ready') {
           // Both freshness budgets began before the response could reach the browser.
           const fresh = expirePlanReadings(next, Math.max(0, env.clock.now() - started));
@@ -217,6 +239,7 @@ export function createBoardRuntime(options: RuntimeOptions) {
         planExpiry = null;
         if (planRetry !== null) env.clock.clearTimeout(planRetry);
         planRetry = null;
+        clearPlanAhead();
         const current = store.getSnapshot().plan;
         if (current.state === 'ready') store.setPlan(expirePlanReadings(current, Infinity));
       },

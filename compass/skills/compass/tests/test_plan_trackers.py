@@ -659,8 +659,10 @@ class TrackerRefreshTest(TrackerTestCase):
         self.snapshot()
         observed = self.result(lambda: self.snapshot()[0])
         self.assertEqual(100.0, observed.observed_at)
-        self.clock.now = 129.999
+        # Just short of the refresh-ahead window, so no early read replaces the result.
+        self.clock.now = 130.0 - tracker_refresh.AHEAD_SECONDS - 0.001
         self.assertEqual(observed, self.snapshot()[0])
+        self.runner.assert_called_once()
 
         def partial(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
             options["stdout"].write(b'{"complete":false,"has_goal":true}')
@@ -693,6 +695,133 @@ class TrackerRefreshTest(TrackerTestCase):
         self.assertEqual(tracker_cli.Reason.CLI_FAILED, refused.reason)
         self.assertIsNone(refused.data)
         self.assertIsNone(refused.observed_at)
+
+    def held_read(self) -> tuple[threading.Event, threading.Event]:
+        entered = threading.Event()
+        release = threading.Event()
+
+        def held(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            entered.set()
+            if not release.wait(3):
+                raise subprocess.TimeoutExpired(argv, options["timeout"])
+            return self.complete(argv, **options)
+
+        self.runner.side_effect = held
+        self.addCleanup(release.set)
+        return entered, release
+
+    def expiry(self, observed: tracker_refresh.Observation) -> float:
+        self.assertIsNotNone(observed.observed_at)
+        assert observed.observed_at is not None
+        return observed.observed_at + tracker_refresh.FRESH_SECONDS
+
+    def settled(self) -> None:
+        stop = time.monotonic() + 3.0
+        while self.refresh._active and time.monotonic() < stop:
+            time.sleep(0.005)
+        self.assertFalse(self.refresh._active)
+
+    def test_a_result_near_expiry_stays_served_while_the_next_read_runs_ahead(self) -> None:
+        observed = self.result(lambda: self.snapshot()[0])
+        expires = self.expiry(observed)
+        entered, release = self.held_read()
+
+        self.clock.now = expires - tracker_refresh.AHEAD_SECONDS - 0.001
+        self.assertEqual(observed, self.snapshot()[0])
+        self.runner.assert_called_once()
+
+        self.clock.now = expires - tracker_refresh.AHEAD_SECONDS + 0.001
+        self.assertEqual(observed, self.snapshot()[0])
+        self.assertTrue(entered.wait(3))
+        # One read in flight: later polls inside the window serve the result and submit nothing.
+        self.clock.now = expires - tracker_refresh.AHEAD_SECONDS + 2.0
+        self.assertEqual(observed, self.snapshot()[0])
+        self.assertEqual(2, self.runner.call_count)
+
+        # Within the read's own deadline, so it lands as data.
+        landed = expires - tracker_refresh.AHEAD_SECONDS + 3.0
+        self.clock.now = landed
+        release.set()
+        stop = time.monotonic() + 3.0
+        current = self.snapshot()[0]
+        while current == observed and time.monotonic() < stop:
+            self.assertIsNotNone(current.data)
+            time.sleep(0.005)
+            current = self.snapshot()[0]
+        self.assertEqual(landed, current.observed_at)
+        self.assertIsNotNone(current.data)
+        self.assertIsNone(current.reason)
+
+        # The old expiry passes without a gap, and the new result waits for its own window.
+        self.clock.now = expires
+        self.assertEqual(current, self.snapshot()[0])
+        self.clock.now = self.expiry(current) - tracker_refresh.AHEAD_SECONDS - 0.001
+        self.assertEqual(current, self.snapshot()[0])
+        self.settled()
+        self.assertEqual(2, self.runner.call_count)
+
+    def test_a_stalled_read_ahead_still_lets_the_result_expire_on_time(self) -> None:
+        observed = self.result(lambda: self.snapshot()[0])
+        expires = self.expiry(observed)
+        entered, release = self.held_read()
+
+        self.clock.now = expires - tracker_refresh.AHEAD_SECONDS + 0.001
+        self.assertEqual(observed, self.snapshot()[0])
+        self.assertTrue(entered.wait(3))
+        self.clock.now = expires - 0.001
+        self.assertEqual(observed, self.snapshot()[0])
+
+        self.clock.now = expires
+        (expired,) = self.snapshot()
+        self.assertEqual(tracker_cli.Reason.REFRESHING, expired.reason)
+        self.assertIsNone(expired.data)
+        self.assertIsNone(expired.observed_at)
+        self.assertEqual((0,), self.refresh.remaining_ms((expired,)))
+        self.assertEqual(2, self.runner.call_count)
+
+        # The held read passed its own deadline, so it lands as a timeout rather than as data.
+        release.set()
+        late = self.result(lambda: self.snapshot()[0])
+        self.assertEqual(tracker_cli.Reason.TIMEOUT, late.reason)
+        self.assertIsNone(late.data)
+        self.assertEqual(2, self.runner.call_count)
+
+    def test_a_failed_read_ahead_keeps_the_result_until_it_expires(self) -> None:
+        observed = self.result(lambda: self.snapshot()[0])
+        expires = self.expiry(observed)
+        self.runner.return_value = subprocess.CompletedProcess([], 4)
+        self.runner.side_effect = None
+
+        failed_at = expires - tracker_refresh.AHEAD_SECONDS + 0.001
+        self.clock.now = failed_at
+        self.assertEqual(observed, self.snapshot()[0])
+        self.settled()
+        self.assertEqual(2, self.runner.call_count)
+        # The failure neither withdraws the fresh result early nor starts another read.
+        self.clock.now = expires - 0.001
+        self.assertEqual(observed, self.snapshot()[0])
+        self.settled()
+        self.assertEqual(2, self.runner.call_count)
+
+        self.clock.now = expires
+        (failure,) = self.snapshot()
+        self.assertEqual(tracker_cli.Reason.SIGNED_OUT, failure.reason)
+        self.assertIsNone(failure.data)
+        self.assertFalse(failure.retrying)
+        self.settled()
+        self.assertEqual(2, self.runner.call_count)
+
+        # A failure still waits its full freshness time before the next try.
+        self.clock.now = failed_at + tracker_refresh.FRESH_SECONDS - 0.001
+        self.assertEqual(failure, self.snapshot()[0])
+        self.settled()
+        self.assertEqual(2, self.runner.call_count)
+        self.clock.now = failed_at + tracker_refresh.FRESH_SECONDS
+        (pending,) = self.snapshot()
+        self.assertEqual(tracker_cli.Reason.SIGNED_OUT, pending.reason)
+        self.assertTrue(pending.retrying)
+        self.settled()
+        self.assertEqual(3, self.runner.call_count)
 
     def test_settings_changes_removal_and_disabling_discard_cached_values(self) -> None:
         self.assertIsNotNone(self.result(lambda: self.snapshot()[0]).data)

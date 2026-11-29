@@ -103,6 +103,71 @@ describe('the plan read', () => {
     }
   });
 
+  it('asks again before a tracker reading expires, so a fresh read replaces it without a gap', async () => {
+    const tracked = githubPlan('ok');
+    const withFreshness = (freshForMs: number) =>
+      answer({ ...tracked, trackerRead: { ...tracked.trackerRead, freshForMs } });
+    const fetchPlan = vi.fn(withFreshness(25_000));
+    const { clock, runtime, plan } = planRuntime(fetchPlan);
+    const lanes = () => {
+      const current = plan();
+      return current.state === 'ready' ? current.lanes.length : -1;
+    };
+    try {
+      runtime.start();
+      await flush();
+      expect(lanes()).toBe(1);
+      expect(fetchPlan).toHaveBeenCalledTimes(1);
+
+      // The server is still on the old read when the page first asks ahead of expiry.
+      fetchPlan.mockImplementation(withFreshness(12_000));
+      clock.advance(12_999);
+      await flush();
+      expect(fetchPlan).toHaveBeenCalledTimes(1);
+      clock.advance(1);
+      await flush();
+      expect(fetchPlan).toHaveBeenCalledTimes(2);
+      expect(lanes()).toBe(1);
+
+      // The read ahead has landed by the next ask.
+      fetchPlan.mockImplementation(withFreshness(30_000));
+      clock.advance(2_000);
+      await flush();
+      expect(fetchPlan).toHaveBeenCalledTimes(3);
+
+      // The first reading's expiry passes with the lane still shown; the 20-second safety poll is
+      // the only other read.
+      clock.advance(10_000);
+      await flush();
+      expect(lanes()).toBe(1);
+      expect(fetchPlan).toHaveBeenCalledTimes(4);
+    } finally {
+      runtime.dispose();
+    }
+  });
+
+  it('still withdraws a tracker reading at expiry when no fresh read arrives', async () => {
+    const tracked = githubPlan('ok');
+    const fetchPlan = vi.fn(
+      answer({ ...tracked, trackerRead: { ...tracked.trackerRead, freshForMs: 15_000 } }),
+    );
+    const { clock, runtime, plan } = planRuntime(fetchPlan);
+    try {
+      runtime.start();
+      await flush();
+      expect(plan()).toMatchObject({ state: 'ready', lanes: [{ id: 'github-issue' }] });
+      fetchPlan.mockImplementation(() => new Promise<Response>(() => undefined));
+      clock.advance(14_999);
+      await flush();
+      expect(plan()).toMatchObject({ state: 'ready', lanes: [{ id: 'github-issue' }] });
+      clock.advance(1);
+      await flush();
+      expect(plan()).toMatchObject({ state: 'ready', lanes: [], sources: [{ state: 'expired' }] });
+    } finally {
+      runtime.dispose();
+    }
+  });
+
   it('starts unread, so a plan bookmark has nothing to fall back from yet', () => {
     const { plan } = planRuntime(ready);
     expect(plan()).toEqual({ state: 'unread' });
