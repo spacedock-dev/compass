@@ -391,6 +391,9 @@ export const AStaleFindCanBeRepeatedAndSaved: Story = {
     await expect(await view.findByText('Goal detected')).toBeVisible();
     await userEvent.click(await view.findByRole('button', { name: /^Save/ }));
     const find = await view.findByRole('button', { name: 'Find goal' });
+    await expect(
+      view.getByText('That Find result expired before it could be saved.', { selector: 'small' }),
+    ).toBeVisible();
     await expect(view.queryByText('Goal detected')).toBeNull();
     await userEvent.click(find);
     await expect(await view.findByText('Goal detected')).toBeVisible();

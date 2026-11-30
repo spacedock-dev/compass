@@ -354,6 +354,28 @@ class CodexHoldTest(unittest.TestCase):
             [choice["text"] for choice in self.context(port, prompts=True)["prompt_choices"]],
         )
 
+    def test_each_read_names_the_hold_ranges_it_used(self) -> None:
+        port = self.start_server()
+        row = self.row()
+        self.message(OTHER, START + 6)
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        version = codex_holds.version(codex_holds.for_session(self.config, SID))
+        self.assertIsNotNone(version)
+        self.assertNotEqual(row["codex_hold_version"], version)
+        context = self.context(port, prompts=True)
+        query = urlencode({"project": row["project_key"], "session": f"codex:{SID}"})
+        _, record = self.request(port, f"/api/session-record?{query}")
+        for name, actual in (
+            ("context", context.get("codex_hold_versions", {}).get(SID)),
+            ("picker", context.get("prompt_hold_version")),
+            ("record", record.get("hold_version")),
+        ):
+            with self.subTest(read=name):
+                self.assertEqual(version, actual)
+        self.assertTrue(any(f.get("codex_held") for f in context["semantic"]["facts"]))
+        self.assertEqual([FIRST], [choice["text"] for choice in context["prompt_choices"]])
+        self.assertTrue(any(f.get("codex_held") for f in record["entries"]))
+
     def test_find_goal_reads_only_unheld_prompts(self) -> None:
         port = self.start_server()
         self.copy(port)
@@ -617,6 +639,14 @@ class CodexHoldTest(unittest.TestCase):
         self.assertEqual((200, False, "not_found"), (code, answer["ok"], answer["reason"]))
         _, batch = self.request(port, "/api/direction", {"fact_ids": [fact_id]})
         self.assertEqual([answer], batch["results"])
+
+    def test_a_direction_goal_choice_names_the_hold_ranges_it_used(self) -> None:
+        port = self.start_server()
+        self.save_goal()
+        self.message(OTHER, START + 6)
+        _, answer = self.request(port, "/api/direction", {"fact_id": self.fact_at(START + 6)})
+        self.assertEqual(OTHER, answer["goal_choice"]["text"])
+        self.assertEqual(self.row()["codex_hold_version"], answer.get("hold_version"))
 
     def test_annotate_refuses_a_held_outcome_line(self) -> None:
         port = self.start_server()

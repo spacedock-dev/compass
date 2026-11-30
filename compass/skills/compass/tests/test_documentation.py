@@ -236,6 +236,15 @@ class APersonKnowsTheTerminalConsentLimitsTest(unittest.TestCase):
 
 
 class APersonCanReadEachReferenceOnItsOwnTest(unittest.TestCase):
+    def test_the_stale_find_refusal_is_in_both_annotation_references(self) -> None:
+        root = SERVER_PATH.parents[3]
+        fixture = root / "frontend/test/fixtures/client-contract/annotate-stale-found-goal.json"
+        reason = json.loads(fixture.read_text(encoding="utf-8"))["response"]["body"]["reason"]
+        for name in ("intent-and-drift.md", "options.md"):
+            with self.subTest(reference=name):
+                reference = SERVER_PATH.parent / "reference" / name
+                self.assertIn(reason["code"], reference.read_text(encoding="utf-8"))
+
     def test_a_person_can_resolve_skill_dir_in_every_reference_that_uses_it(self) -> None:
         for path in sorted((SERVER_PATH.parent / "reference").glob("*.md")):
             text = path.read_text(encoding="utf-8")

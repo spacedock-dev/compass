@@ -193,9 +193,7 @@ export function workSource(
     ? semantic['facts']
         .filter(isRecord)
         .map((fact) =>
-          version !== undefined && fact['type'] === 'user_message'
-            ? { ...fact, boardHoldVersion: version }
-            : fact,
+          fact['type'] === 'user_message' ? { ...fact, boardHoldVersion: version } : fact,
         )
     : [];
   const merged = new Map(facts.map((fact) => [String(fact['fact_id'] || ''), fact]));
@@ -213,7 +211,9 @@ export function workSource(
         ? { boardHoldVersion: newClassification, codex_held: held?.['codex_held'] }
         : {}),
       ...(fact.ordinal == null && typeof kept === 'number' ? { ordinal: kept } : {}),
-      ...(held?.['codex_held'] === true ? { codex_held: true } : {}),
+      ...(held?.['codex_held'] === true && !holdsUnclassifiable(session, newClassification)
+        ? { codex_held: true }
+        : {}),
     });
   }
   const all = workEntries(session, record ? { facts: [...merged.values()] } : { facts });

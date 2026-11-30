@@ -216,6 +216,46 @@ describe('Add as a line', () => {
 });
 
 describe('Make it the goal', () => {
+  it.each([undefined, 'same'])(
+    'uses a Codex direction only with a matching hold version (%s)',
+    async (version) => {
+      const page = mountSession({
+        hash: '#n=session:alpha%2Fapp:codex:s1',
+        store: SAVED,
+        session: {
+          ...SAVED_AT,
+          harness: 'codex',
+          codex_held_prompt_fields: [],
+          codex_hold_version: 'same',
+        },
+        routes: {
+          '/api/project-context': () =>
+            json({
+              codex_hold_versions: { s1: 'same' },
+              semantic: {
+                facts: [
+                  { ...fact('f1', 600, RULE), source_session: { harness: 'codex', sid: 's1' } },
+                ],
+              },
+            }),
+          '/api/direction': () =>
+            json({
+              ok: true,
+              hold_version: version,
+              results: [{ ok: true, text: WHOLE, clipped: false }],
+              goal_choice: { fact_id: 'f1', text: WHOLE, at: 600, cut: false },
+            }),
+        },
+      });
+      await settle(page);
+      expect(control('direction-goal')).toBeTruthy();
+      await press(control('direction-goal'));
+      await settle(page);
+      if (version) expect(goalBox().value).toBe(RULE);
+      else expect(goalBox()?.value).not.toBe(RULE);
+    },
+  );
+
   it('fills the goal with the rule and its hint on the first press, saved by the one Save goal', async () => {
     const page = mount();
     await settle(page);

@@ -145,6 +145,7 @@ function IntentCardHarness({ setup }: { readonly setup?: CardSetup }) {
           return json({
             semantic: { facts },
             prompt_choices: prompts,
+            prompt_hold_version: currentSession['codex_hold_version'],
             sources: { work: { unavailable: [] } },
           });
         }

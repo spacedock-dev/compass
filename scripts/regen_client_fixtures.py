@@ -65,6 +65,7 @@ from compass_runtime import board_explanations as runtime_board_explanations  # 
 from compass_runtime import ci_read as runtime_ci_read  # noqa: E402 - skill runtime path
 from compass_runtime import claude_data as runtime_claude_data  # noqa: E402 - runtime path
 from compass_runtime import claude_settings as runtime_claude_settings  # noqa: E402 - runtime path
+from compass_runtime import codex_holds as runtime_codex_holds  # noqa: E402 - runtime path
 from compass_runtime import copied_corrections as runtime_copied_corrections  # noqa: E402
 from compass_runtime import deliveries as runtime_deliveries  # noqa: E402
 from compass_runtime import departures as runtime_departures  # noqa: E402 - runtime path
@@ -2094,6 +2095,52 @@ def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
         rig.close()
 
 
+def codex_hold_read_scenarios(recorder: Recorder, scratch: Scratch) -> None:
+    row = healthy_rows()["codex"][0]
+    row.update(active=True, state="working")
+    sid = row["sid"]
+    first_at, held_at = NOW - 80, NOW - 30
+    rig = Rig(scratch, "codex-hold-reads", rows={"codex": [row], "claude": []})
+    try:
+        folder = Path(rig.config.store_roots["codex.sessions"][0]) / "2030" / "03" / "17"
+        folder.mkdir(parents=True)
+        entries = [
+            {"type": "session_meta", "payload": {"id": sid, "cwd": "/work/beta-api"}},
+            *[
+                {
+                    "timestamp": dt.datetime.fromtimestamp(at, dt.UTC).isoformat(),
+                    "type": "response_item",
+                    "payload": {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": words}],
+                    },
+                }
+                for at, words in ((first_at, FIRST_PROMPT), (held_at, LATER_PROMPT))
+            ],
+        ]
+        (folder / f"rollout-{sid}.jsonl").write_text(
+            "".join(json.dumps(entry) + "\n" for entry in entries), encoding="utf-8"
+        )
+        if not runtime_codex_holds.register(rig.config, sid, NOW - 50):
+            raise RuntimeError("could not open the synthetic Codex hold")
+        scope = f"project=beta-api&session=codex:{sid}"
+        recorder.capture(
+            rig,
+            "context-codex-hold-reads",
+            get("/api/project-context", scope + "&prompts=1"),
+            "The context and picker each name the ranges they used. Held words stay in activity.",
+        )
+        recorder.capture(
+            rig,
+            "record-codex-hold-reads",
+            get("/api/session-record", scope + "&limit=50"),
+            "The record page names the ranges that classified its reader messages.",
+        )
+    finally:
+        rig.close()
+
+
 def stale_found_goal_scenario(recorder: Recorder, scratch: Scratch) -> None:
     row = healthy_rows()["codex"][0]
     rig = Rig(scratch, "codex-stale-find", rows={"codex": [row], "claude": []})
@@ -2473,6 +2520,7 @@ SCENARIO_SECTIONS: tuple[Callable[[Recorder, Scratch], None], ...] = (
     copy_and_direction_scenarios,
     reading_scenarios,
     adoption_scenarios,
+    codex_hold_read_scenarios,
     stale_found_goal_scenario,
     drift_view_scenario,
     tripwire_scenarios,

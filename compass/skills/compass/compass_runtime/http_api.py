@@ -1250,7 +1250,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         update_history=with_lease,
     )
     result = copied_corrections.mark(result, rows)
-    result = codex_holds.mark(application.config, result)
+    result = codex_holds.mark(application.config, result, publish_versions=True)
     if focus is not None:
         result = compass_turns.mark(
             application.config,
@@ -1442,7 +1442,13 @@ def _prompt_facts(
         and fact.get("source_session") == wanted
     }
     marked = copied_corrections.mark({"semantic": {"facts": source}}, [row])
-    sources = codex_holds.mark_facts(application.config, marked["semantic"]["facts"])
+    sources, versions = codex_holds.classify_facts(
+        application.config,
+        marked["semantic"]["facts"],
+        focused_sid=sid if coverage is not None and harness == "codex" else None,
+    )
+    if coverage is not None and sid in versions:
+        coverage["hold_version"] = versions[sid]
     return [
         fact
         for fact in sources
@@ -1490,6 +1496,7 @@ def _with_prompt_choices(
         **context,
         "prompt_choices": sorted(choices, key=lambda choice: -choice["at"]),
         "prompt_scan": {"state": coverage["state"], "bound": coverage["bound"]},
+        **({"prompt_hold_version": coverage["hold_version"]} if "hold_version" in coverage else {}),
     }
 
 
@@ -3335,7 +3342,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         changes truth value (decisions.md, DRC-4543).
 
         Each HTTP 200 reply carries `reason`: a closed object for `line_too_long`,
-        `too_many_lines` or `unmatchable_session`, and null on every other
+        `too_many_lines`, `unmatchable_session` or `stale_found_goal`, and null on every other
         arm. Line diagnostics come from the store. An identity that cannot
         match a published row uses HTTP 200 with `outcome: refused`, rather
         than the malformed-body 400, so clients receive this structured
@@ -4917,7 +4924,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         found = self._later_direction(row, fact_id)
         if found is None:
             return None
-        at, words, cut = found
+        at, words, cut, _version = found
         return annotation_store.prompt_choice(
             fact_id, at, words, self.server.application.config.annotation_goal_cap_chars, cut=cut
         )
@@ -4950,8 +4957,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         refusal: dict[str, str] | None = None,
         lookup: runtime_project_context.DirectionLookup | None = None,
         listed_facts: list[dict[str, Any]] | None = None,
-    ) -> tuple[float, str, bool] | None:
-        """A later direction's time, whole raw text and whether it was cut, or None.
+    ) -> tuple[float, str, bool, str | None] | None:
+        """A direction's time, whole raw text, whether it was cut and its hold version.
 
         Every check is the server's own: the fact must be a person's message
         in THIS session's published record, later than the words it would join
@@ -5005,20 +5012,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
             fact.get("type") != "user_message"
             or fact.get("source_session") != {"harness": harness, "sid": sid}
             or fact.get(runtime_reading.COPIED_FLAG) is True
-            or (
-                harness == "codex"
-                and codex_holds.held(
-                    codex_holds.for_session(application.config, sid),
-                    codex_holds.fact_reference(fact, sid),
-                )
-            )
             or fact.get("at") != lookup.at
         ):
             return None
         at = runtime_reading.valid_prompt_time(fact.get("at"))
         if at is None or at <= floor:
             return None
-        return at, lookup.words.text, lookup.words.cut
+        windows = codex_holds.for_session(application.config, sid) if harness == "codex" else None
+        withheld = harness == "codex" and codex_holds.held(
+            windows, codex_holds.fact_reference(fact, sid)
+        )
+        return (
+            None
+            if withheld
+            else (at, lookup.words.text, lookup.words.cut, codex_holds.version(windows))
+        )
 
     def _add_direction(self, harness: str, sid: str, payload: dict[str, Any]) -> str:
         """The `add_direction` arm: a verified later direction saved as an outcome line.
@@ -5164,6 +5172,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 "text": text,
                 "clipped": clipped,
                 "fits": fits,
+                **({"hold_version": found[3]} if found[3] is not None else {}),
                 "goal_choice": annotation_store.prompt_choice(
                     str(fact_id), found[0], found[1], config.annotation_goal_cap_chars, cut=found[2]
                 )

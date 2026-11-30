@@ -69,7 +69,13 @@ def record_page(
         matching,
     )
     marked = copied_corrections.mark(marked, matching)
-    result["entries"] = codex_holds.mark_facts(application.config, marked["semantic"]["facts"])
+    result["entries"], versions = codex_holds.classify_facts(
+        application.config,
+        marked["semantic"]["facts"],
+        focused_sid=sid if harness == "codex" and result["state"] == "ok" else None,
+    )
+    if sid in versions:
+        result["hold_version"] = versions[sid]
     if index is not None:
         # Each message's fixed number (DRC-4897), so a page of any age numbers it the same way.
         result["entries"] = entry_numbers.with_message_ordinals(index, result["entries"])

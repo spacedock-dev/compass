@@ -151,6 +151,68 @@ export const ADepartureCardHasNoEvidenceOrSourceFold: Story = {
   },
 };
 
+const quietPrompt = fact(
+  'quiet',
+  210,
+  { type: 'user_message', by: 'person:me', summary: 'Keep queued jobs until delivery.' },
+  'codex',
+);
+const quietSession: Record<string, unknown> = {
+  last_activity: 1000,
+  own_activity: 1000,
+  codex_hold_version: 'before',
+  codex_held_prompt_fields: [],
+  annotation_assessment: {
+    ...DEPARTURE_READING,
+    criteria: {
+      goal: {
+        result: 'departure',
+        cites: [quietPrompt.fact_id],
+        detail: 'The queue drops jobs.',
+        clause: 'Ship the queue',
+      },
+    },
+  },
+};
+const quietBoard: NonNullable<Scenario['board']> = {};
+
+export const RefreshRestoresAQuietSessionsOlderCitation: Story = {
+  ...scenario({
+    harness: 'codex',
+    board: quietBoard,
+    session: quietSession,
+    recordPage: (before) => ({
+      session: { harness: 'codex', sid: 's1' },
+      state: 'ok',
+      entries: before ? [quietPrompt] : [fact('later', 350, { type: 'agent_message' }, 'codex')],
+      next: before ? null : 'older',
+      reached_start: Boolean(before),
+      hold_version: quietSession['codex_hold_version'],
+    }),
+  }),
+  play: async ({ canvasElement }) => {
+    const progress = await card(canvasElement);
+    const activity = await openSessionTechnicalTab('Activity log', canvasElement);
+    await userEvent.click(await activity.findByRole('button', { name: 'Show 50 older entries' }));
+    await waitFor(() =>
+      expect(progress).toHaveTextContent('Compass found 1 departure, at your message at'),
+    );
+    try {
+      quietSession['codex_hold_version'] = null;
+      await quietBoard.refresh?.();
+      await waitFor(() => expect(progress).toHaveTextContent("Can't tell"));
+      await expect(activity.getByText(quietPrompt.summary)).toBeVisible();
+      quietSession['codex_hold_version'] = 'after';
+      await quietBoard.refresh?.();
+      await waitFor(() =>
+        expect(progress).toHaveTextContent('Compass found 1 departure, at your message at'),
+      );
+    } finally {
+      quietSession['codex_hold_version'] = 'before';
+    }
+  },
+};
+
 /* Finding 14: the progress answer still leads after a later direction, and Evidence names the message the
    check predates. */
 export const TheProgressAnswerStaysFirstOverALaterDirection: Story = {

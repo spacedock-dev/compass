@@ -188,6 +188,13 @@
     },
     {
       "method": "GET",
+      "name": "context-codex-hold-reads",
+      "route": "/api/project-context",
+      "sha256": "0d034ef95cee60751f0622e02483d36a30d9d05f0846f06b6298b7075667a343",
+      "status": 200
+    },
+    {
+      "method": "GET",
       "name": "context-focused-drift",
       "route": "/api/project-context",
       "sha256": "d71b1b2efadf50ea0542c53ab7f28662bd8ca9c71a28c4f74b6c1ce926924dba",
@@ -828,6 +835,13 @@
       "name": "reading-unknown-session",
       "route": "/api/reading",
       "sha256": "4adba973bd42cf751af1b85e37b23ce1a80ffa7b1c714e41c8b9fcfbd014b2af",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "name": "record-codex-hold-reads",
+      "route": "/api/session-record",
+      "sha256": "321fd0a732cc3156f0faf7b46a309d990eaeea095fd855b67eb11ec06a6f148b",
       "status": 200
     },
     {

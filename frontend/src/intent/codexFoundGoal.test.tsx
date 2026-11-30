@@ -1,4 +1,4 @@
-import { act, fireEvent } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { POLICY, ROUTE } from '../drift/testing';
 import { json, mountIntent } from './testing';
@@ -125,6 +125,9 @@ it.each(['untouched', 'edited', 'replaced'])(
       }),
     );
     await page.settle();
+    expect(
+      screen.getByText('That Find result expired before it could be saved.', { selector: 'small' }),
+    ).toBeVisible();
     expect(lineBoxes()[0]?.value).toBe('Keep my in-flight checklist edit');
     if (change === 'replaced') {
       expect(document.querySelector('[data-next-goal-detected]')).not.toBeNull();

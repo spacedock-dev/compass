@@ -241,6 +241,8 @@ export function saveRefusal(reason: AnnotateReceipt['reason']): string {
       return `Not saved: at most ${count(reason.max)} lines.`;
     case 'unmatchable_session':
       return 'Not saved: that session id is not one the board shows.';
+    case 'stale_found_goal':
+      return 'That Find result expired before it could be saved.';
     default:
       return HELD_CUES['error'] ?? '';
   }

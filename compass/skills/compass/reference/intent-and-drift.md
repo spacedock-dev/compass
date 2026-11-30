@@ -57,7 +57,9 @@ saved over). A save may send `origins`, the saved position each line came from, 
 share text each keep their own source. The page draws a different sentence for each, and
 re-saving the same words never mints a revision.
 
-A refused save keeps your draft and shows the server's reason beside Save goal.
+A refused save shows the server's reason beside Save goal and generally keeps your draft. If a
+Find result expires, the page clears it when it is still the same untouched draft and offers
+Find goal again. It keeps any edits, checklist drafts and newer Find results.
 
 Every HTTP 200 reply also carries `reason`, which is `null` except for these diagnosed refusals:
 
@@ -71,6 +73,8 @@ Every HTTP 200 reply also carries `reason`, which is `null` except for these dia
 - `{"code": "unmatchable_session"}` means the identity cannot match a published row, using
   the same rule as dismissals. It uses HTTP 200 with `outcome: "refused"` so a client gets this
   explanation; malformed body fields still answer 400.
+- `{"code": "stale_found_goal"}` means the Codex Find result's receipt no longer verifies,
+  for example after the dashboard restarts. Run Find goal again to get a fresh result.
 
 Each of these answers `outcome: "refused"` and `persisted: false`, and stores none of the request,
 including its goal. Other refusals can still have `reason: null`. The line and goal character
@@ -117,6 +121,8 @@ entry if it was folded, then focuses and scrolls to it. The finding's cited rows
 words, their current numbers and an accent tint. Opening a citation requests no new analysis. An entry it cites that is not loaded yet is read from older record pages first; one no
 page returns is named as not loaded, and focus goes there instead. Escape or "Back to the finding"
 returns focus to the number. A finding that cites nothing resolvable says so and marks nothing.
+When Codex holds change, the Activity log keeps the messages visible. Refresh rereads loaded
+messages that need to be checked again and restores citations only when the read confirms them.
 On a harness without fixed numbers, a check that re-runs or a file written again moves the entries
 after it. Each entry shows who wrote it, its own type and the source that published it, and the
 list states the limit under it: demonstrated work results are read on Pi, and on

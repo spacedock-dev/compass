@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "name": "record-codex-hold-reads",
+  "notes": "The record page names the ranges that classified its reader messages.",
+  "request": {
+    "body": null,
+    "headers": {},
+    "method": "GET",
+    "path": "/api/session-record",
+    "query": "project=beta-api&session=codex:019c0000-1111-7222-8333-444455556666&limit=50"
+  },
+  "response": {
+    "body": {
+      "bound": null,
+      "entries": [
+        {
+          "actor_claim": "timestamped non-meta user-role record",
+          "at": 1899999970.0,
+          "codex_held": true,
+          "evidence": {
+            "confidence": "exact",
+            "source": "timestamped non-meta user-role record"
+          },
+          "fact_id": "fact:6e9bea9224d19d52",
+          "intent_promoted": true,
+          "ordinal": 2,
+          "scope": "session",
+          "source_kind": "steer",
+          "source_session": {
+            "harness": "codex",
+            "sid": "019c0000-1111-7222-8333-444455556666"
+          },
+          "summary": "Keep the diff small and leave the tests alone.",
+          "type": "user_message",
+          "work_item_id": null
+        },
+        {
+          "actor_claim": "timestamped non-meta user-role record",
+          "at": 1899999920.0,
+          "evidence": {
+            "confidence": "exact",
+            "source": "timestamped non-meta user-role record"
+          },
+          "fact_id": "fact:1d65fab1ff665d2d",
+          "intent_promoted": true,
+          "ordinal": 1,
+          "scope": "session",
+          "source_kind": "steer",
+          "source_session": {
+            "harness": "codex",
+            "sid": "019c0000-1111-7222-8333-444455556666"
+          },
+          "summary": "Add retry with backoff to the webhook handler.",
+          "type": "user_message",
+          "work_item_id": null
+        }
+      ],
+      "hold_version": "31fb504c7f01a681964336a46b151020b0b999162ce95556575ee3df0b8334c2",
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "next": null,
+      "reached_start": true,
+      "scanned_bytes": 531,
+      "session": {
+        "harness": "codex",
+        "sid": "019c0000-1111-7222-8333-444455556666"
+      },
+      "state": "ok"
+    },
+    "headers": {
+      "Cache-Control": "no-store",
+      "Content-Length": "1206",
+      "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  }
+}

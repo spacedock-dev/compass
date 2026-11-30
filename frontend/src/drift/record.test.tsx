@@ -537,6 +537,7 @@ async function expectStaleHoldProofsToWithdraw(
         json(
           pageBody({
             session: identity,
+            hold_version: session.codex_hold_version,
             ...(request.url.includes('before=')
               ? { entries: [older], next: null, reached_start: true }
               : { entries: [] }),
@@ -546,7 +547,10 @@ async function expectStaleHoldProofsToWithdraw(
         json({
           semantic: { facts: [] },
           ...(request.url.includes('prompts=1')
-            ? { prompt_choices: [{ fact_id: older.fact_id, at: older.at, text: words }] }
+            ? {
+                prompt_hold_version: session.codex_hold_version,
+                prompt_choices: [{ fact_id: older.fact_id, at: older.at, text: words }],
+              }
             : {}),
         }),
     },
@@ -622,8 +626,12 @@ async function expectStaleHoldProofsToWithdraw(
   page.state.routes['/api/project-context'] = (request) =>
     json({
       semantic: { facts: request.url.includes('session=') ? [older] : [] },
+      codex_hold_versions: { s1: restored.codex_hold_version },
       ...(request.url.includes('prompts=1')
-        ? { prompt_choices: [{ fact_id: older.fact_id, at: older.at, text: words }] }
+        ? {
+            prompt_hold_version: restored.codex_hold_version,
+            prompt_choices: [{ fact_id: older.fact_id, at: older.at, text: words }],
+          }
         : {}),
     });
   await page.poll({
@@ -652,3 +660,160 @@ it('keeps open options, focus and departures across an unchanged hold classifica
 
 it('waits for another read when a previous hold version returns after a classified change', () =>
   expectStaleHoldProofsToWithdraw('returning version'));
+
+const codex = { harness: 'codex', sid: 's1' };
+const witness = fact('witness', 150, {
+  source_session: codex,
+  summary: 'Keep every queued job until delivery.',
+});
+const quietCodex = {
+  ...codex,
+  own_activity: 850,
+  last_activity: 850,
+  annotation_at: 100,
+  annotation_goal_saved_at: 100,
+  annotation_settled_through: 150,
+  annotation_window_start: 100,
+  codex_held_prompt_fields: [],
+  codex_hold_version: 'before',
+  annotation_assessment: {
+    revision_read: 3,
+    revision_read_at: 100,
+    window_start: 100,
+    read_at: 850,
+    stamp: 'model · today',
+    cutoff: 'Evidence read up to its end.',
+    scope: 'last-turn',
+    scope_text: 'Read to its last turn.',
+    evidence_through: 840,
+    criteria: {
+      goal: {
+        result: 'departure',
+        cites: [witness.fact_id],
+        detail: 'The queue discards jobs.',
+        clause: 'Ship the queue',
+      },
+    },
+  },
+};
+const verdict = () => textOf('[data-next-drift-body]');
+
+it('restores a quiet session’s older citation only after Refresh confirms the loaded page', async () => {
+  let version = 'before';
+  let readingOlder = false;
+  const page = mountDrift({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    session: quietCodex,
+    store: { lines: [] },
+    routes: {
+      [path]: (request) => {
+        const older = request.url.includes('before=');
+        if (older && readingOlder) return 'hold';
+        return json(
+          pageBody({
+            session: codex,
+            hold_version: version,
+            entries: older
+              ? [witness]
+              : [fact('newer', 220, { type: 'agent_message', source_session: codex })],
+            next: older ? null : 'older',
+            reached_start: older,
+          }),
+        );
+      },
+    },
+  });
+  await page.settle();
+  await openActivity();
+  await press(more());
+  expect(verdict()).toContain('Compass found 1 departure');
+  version = 'after';
+  await page.poll({
+    ...driftBoard({
+      session: { ...quietCodex, codex_hold_version: version },
+      store: { lines: [] },
+    }),
+    generated: 1802,
+  });
+  expect(verdict()).toContain("Can't tell");
+  expect(page.gets(path)).toBe(2);
+  readingOlder = true;
+  await act(async () => {
+    void page.shell.runtime.refresh({ manual: true });
+  });
+  await page.settle();
+  expect(page.gets(path)).toBe(4);
+  expect(verdict()).toContain("Can't tell");
+  await page.release(
+    path,
+    json(
+      pageBody({
+        session: codex,
+        hold_version: version,
+        entries: [witness],
+        next: null,
+        reached_start: true,
+      }),
+    ),
+  );
+  expect(verdict()).toContain('Compass found 1 departure');
+  expect(screen.queryByRole('button', { name: 'Show 50 older entries' })).toBeNull();
+});
+
+it.each([false, true])(
+  'uses a context hold only from the current classification (current: %s)',
+  async (current) => {
+    let recovered = false;
+    const page = mountDrift({
+      hash: '#n=session:alpha%2Fapp:codex:s1',
+      session: quietCodex,
+      store: { lines: [] },
+      routes: {
+        [path]: () =>
+          json(
+            pageBody({
+              session: codex,
+              hold_version: recovered ? 'after' : 'before',
+              entries: [recovered ? witness : { ...witness, codex_held: true }],
+              next: null,
+              reached_start: true,
+            }),
+          ),
+        '/api/project-context': (request) => {
+          if (request.url.includes('prompts=1'))
+            return json({
+              prompt_hold_version: 'after',
+              prompt_choices: [{ fact_id: witness.fact_id, text: witness.summary, at: witness.at }],
+            });
+          return recovered && !current
+            ? json({}, 503)
+            : json({
+                codex_hold_versions: { s1: recovered ? 'after' : 'before' },
+                semantic: { facts: [{ ...witness, codex_held: true }] },
+              });
+        },
+      },
+    });
+    await page.settle();
+    expect(verdict()).toContain("Can't tell");
+    recovered = true;
+    await page.poll({
+      ...driftBoard({
+        session: { ...quietCodex, last_activity: 851, codex_hold_version: 'after' },
+        store: { lines: [] },
+      }),
+      generated: 1802,
+    });
+    await page.settle();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Use your prompt' }));
+    await page.settle();
+    const option = screen.queryByRole('option', { name: /Keep every queued job/ });
+    if (current) {
+      expect(verdict()).toContain("Can't tell");
+      expect(option).toBeNull();
+    } else {
+      expect(verdict()).toContain('Compass found 1 departure');
+      expect(option).toBeVisible();
+    }
+  },
+);

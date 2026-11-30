@@ -1,4 +1,4 @@
-import type { PayloadData } from '../api/types';
+import type { PayloadData, ProjectContext } from '../api/types';
 import { compatSessKey } from '../api/identity';
 import { isRecord, type Row } from '../observed/values';
 
@@ -14,7 +14,7 @@ export function holdVersion(row: unknown): string | null | undefined {
     fields.every((field) => field === 'first_prompt' || field === 'title')
   )
     return version;
-  return fields === null || version != null || row['codexHoldEpoch'] !== undefined
+  return fields === null || version !== undefined || row['codexHoldEpoch'] !== undefined
     ? null
     : undefined;
 }
@@ -25,12 +25,18 @@ export function holdProof(row: unknown): string | undefined {
   return `${String(row['codexHoldEpoch'] ?? 0)}:${version}`;
 }
 
-export function holdVersions(data: PayloadData | null): ReadonlyMap<string, string> {
+/* A response can confirm the request's epoch only by naming the ranges it actually read. */
+export function responseHoldProof(row: unknown, version: unknown): string | undefined {
+  return typeof version === 'string' && version === holdVersion(row) ? holdProof(row) : undefined;
+}
+
+export function contextHoldProofs(data: PayloadData | null, body: ProjectContext) {
   const versions = new Map<string, string>();
   const sessions = data?.sessions;
   for (const session of Array.isArray(sessions) ? sessions : []) {
-    const version = holdProof(session);
-    if (version) versions.set(compatSessKey(session), version);
+    if (session?.harness !== 'codex') continue;
+    const proof = responseHoldProof(session, body?.codex_hold_versions?.[session.sid]);
+    if (proof) versions.set(compatSessKey(session), proof);
   }
   return versions;
 }
