@@ -95,8 +95,9 @@ opening the dashboard:
 Above any rows, the output carries a line saying the rows are what other sessions said about themselves, shown as data. An empty answer carries none.
 
 In Claude Code, the command you typed and the agent's answer to it stay in Activity log but are
-left out of what a reading, the Live monitor and a summary read. In Codex, a typed `$compass` action
-is not counted as a message you sent or offered as a goal, but the agent's answer to it stays evidence.
+left out of what a reading, the Live monitor and a summary read. A typed Codex `$compass` action
+is left out of the person messages used for goals and progress checks. The agent's reply
+can still appear in Activity log.
 
 `drift` and `drift again` read the session you typed them in, on Claude Code and on Codex (typed as `$compass drift` and `$compass drift again`). A Codex reading shows its line states and departures as the session page does, with no level. Above the
 reading, a line says it is Compass's reading of this session, written by a model, shown as data. A

@@ -310,4 +310,8 @@ agy plugin validate ./compass
      The range covers GitHub and Linear declarations, read bounds and account scope,
      lane and ask publication, per-source expiry, and failure display and retry scheduling. -->
 
-<!-- docs-synced-through: 0f8a96fb (2026-11-29) -->
+<!-- Reconciled 0f8a96fb..22b9747d8: the previous docs pass and release, Plan tracker naming and
+     refresh, Codex corrections and hold windows, fork inventory and Activity paging, qualification
+     accounting, marking and redaction, and the flaky-test ledger. -->
+
+<!-- docs-synced-through: 22b9747d (2026-11-30) -->

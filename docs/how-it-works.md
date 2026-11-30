@@ -52,8 +52,9 @@ A check goes like this:
    quote.
 4. On a Claude Code or Codex session, Steer back opens an editable message based on your goal
    or a saved outcome line. Use Copy message and follow the instructions in the box for your
-   session. Compass never sends it for you. On Codex, messages you send before the next progress
-   check completes stay in Activity log and cannot become goal or outcome lines.
+   session. Compass never sends it for you. On Codex, Copy message starts the hold. Messages
+   you send through the completion of the next saved progress check stay in Activity log and
+   cannot become goal or outcome lines. If the check saves no reading, the hold stays open.
 5. Once a reading is saved, the button reads Check progress again. New work, a changed goal
    or a withdrawn reading can make the card show Out of date. If a newer check fails to produce a
    reading, the card identifies any finding it shows from the earlier check. A check also keeps a
@@ -157,8 +158,9 @@ how much.
 
 GitHub milestones can show a due date. Compass reads Linear projects and their milestones
 through the `linear` CLI. Plan shows target, update and completion dates when Linear supplies
-them. Check Sources to see if a read is still running or was refused. An incomplete tracker
-read leaves progress unmeasured. Local file rows stay on the page when a tracker read expires.
+them. Plan can show a fresh tracker result while the next read runs. Check Sources for the
+read state. When an incomplete read has no fresh result to fall back on, progress from that
+source is unmeasured. Local file rows stay on the page.
 
 If you enable the lane summary in `compass-plan.json`, Claude Code or Codex adds the file-based
 summary to a new session's context. The harness sends it to its model provider and stores it
