@@ -952,7 +952,7 @@ class CorrectionRouteTest(_App):
         failed = check("c-fail", START.timestamp() + 5, "failed", source_session=source)
         read: list[str] = []
 
-        def context(_application: Any, row: dict[str, Any]) -> dict[str, Any]:
+        def context(_application: Any, row: dict[str, Any], **_options: Any) -> dict[str, Any]:
             read.append(str(row.get("harness")))
             return {"semantic": {"facts": [person, failed]}}
 

@@ -355,7 +355,9 @@ When the budget is spent, the session page names the limit and when the next che
 This reading looks wrong stores a local mark on the check without sending anything or spending a check.
 The mark sets aside its level and Steer back until you press Undo. Evidence keeps the marked findings
 available. Steer back is available for Claude Code and Codex. In Codex, use Copy message
-and paste the exact correction as your next message. A later direction alone offers no correction. A correction puts departures and failed checks first, dates
+and paste the exact correction as your next message. If Compass updates while a Claude Code
+correction is still waiting to be recognised, copy it again before pasting.
+A later direction alone offers no correction. A correction puts departures and failed checks first, dates
 a time from an earlier day, and asks for evidence where an outcome is not shown. Under each
 departure, and a contradicted claim, it carries the analysis's own explanation on an indented
 line starting "Why Compass reads this as drift:", redacted, bounded and cleaned so it cannot paste

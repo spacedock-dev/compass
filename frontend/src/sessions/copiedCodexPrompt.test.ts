@@ -24,3 +24,18 @@ it('a recognised Codex latest prompt is neither a draft nor a row goal', () => {
   expect(intentDraft(own, context)).toMatchObject({ text: own.title });
   expect(goalCell(own, context).text).toBe(own.title);
 });
+
+it('keeps an unresolved Codex prompt out of the goal draft', () => {
+  const context = sessionsContext({ annotate: true });
+  const session = {
+    harness: 'codex',
+    first_prompt: 'Keep the current parser',
+    first_prompt_at: 160,
+    title: 'Keep the retry interval',
+    prompt_at: 170,
+    prompt_states_work: true,
+    prompt_provenance: { first_prompt: 'unresolved', title: 'unresolved' },
+  };
+  expect(intentDraft(session, context)).toBeNull();
+  expect(goalCell(session, context).text).toBe('No goal yet');
+});

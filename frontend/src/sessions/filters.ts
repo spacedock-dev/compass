@@ -2,7 +2,7 @@ import { groupOf, groupName } from './declared';
 import { unmeasuredLocationNote, measuredLocation } from '../observed/location';
 import { nextNumber } from '../api/bootstrap';
 import { SHOWN } from '../language/glossary';
-import { isRecord, promptCopied, trimmed, type Row } from '../observed';
+import { isRecord, promptCopied, promptFromReader, trimmed, type Row } from '../observed';
 import { assignmentOf, sessionInstruction } from './intent';
 import { SESSION_LIST_WORDS, SESSION_ROW_WORDS } from '../language/glossary';
 import {
@@ -276,7 +276,7 @@ export function indexRow(row: SessionRow, context: SessionsContext): IndexedRow 
       ? field(HIDDEN.first, source['first_prompt'])
       : null;
   const latest =
-    source && session.titleKnown && !promptCopied(source, 'last_prompt')
+    source && session.titleKnown && promptFromReader(source, 'last_prompt')
       ? field(HIDDEN.latest, source['last_prompt'])
       : null;
   const stated = source?.['session_goal'];

@@ -35,6 +35,7 @@ def record_page(
     cursor_key: bytes,
     limit: int,
     before: str | None,
+    codex_versions: Mapping[str, copied_corrections.SourceVersion | None] | None = None,
 ) -> dict[str, Any]:
     """One page of a session's record as `/api/session-record` answers it, before `for_page`.
 
@@ -44,6 +45,12 @@ def record_page(
     result = record_pages.empty(harness, sid, "unavailable")
     index = None
     proofs: dict[str, str] | None = {} if harness == "codex" else None
+    if harness == "codex":
+        version = copied_corrections.codex_version(application.config, application.state, sid)
+        if codex_versions is None:
+            codex_versions = {sid: version}
+        elif codex_versions.get(sid) != version:
+            return result
     if len(matching) == 1:
         path = runtime_observer.resolve_transcript(
             application.config, application.state, harness, sid
@@ -70,7 +77,12 @@ def record_page(
         matching,
     )
     marked = copied_corrections.mark_current(
-        application.config, application.state, marked, matching, source_digests=proofs
+        application.config,
+        application.state,
+        marked,
+        matching,
+        source_digests=proofs,
+        codex_versions=codex_versions,
     )
     result["entries"] = marked["semantic"]["facts"]
     if index is not None:

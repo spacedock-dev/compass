@@ -4978,6 +4978,10 @@ message after the copy press. Any other next message spends the copy and keeps i
 authorship. Both sides use the existing newline, tab and edge-whitespace normalisation.
 The whitespace-folded digest still applies to Claude Code.
 
+In Codex, a typed `$compass` action leaves the copy waiting, as those actions are omitted from
+Activity and goal selection. An image or other attachment makes the next message the reader's,
+including when its text alone would match.
+
 The [delivery capture](captures/codex/correction-delivery-0.172.0-macos.jsonl) shows the
 same user `response_item` with `input_text` for interactive and headless delivery. The TUI's
 Enter sent the paste into the current turn while Codex was working. After an exec run ended,
@@ -4994,12 +4998,18 @@ searching later messages within its existing window and still accepts either dig
 waiting entries have no prefix proof. Previously recognised Claude Code messages retain their
 stored fact IDs.
 
-Codex keeps the prefix proof through the matched response so its fact identity cannot be
-reused by a different rollout. The stored answers and pending copies remain bounded. Activity,
-the goal picker, direction and outcome-line saves and the reading all use the recognised native
-fact ID. Row fields are attributed by which record they quote. A real request can share a
-correction's timestamp and still be offered. The frozen parser and qualification inputs stay
-unchanged.
+Codex keeps the prefix proof through the matched response so its fact identity stays tied to
+that rollout. The stored answers and pending copies remain bounded. Verification is shared
+across reads of the same file identity, size, modification and change times, and held copy state.
+A changed file requires a new prefix check.
+
+Activity, the goal picker, outcome-line saves and the reading share the result for each
+native fact ID. When a paste and another occurrence share an ID, or a read cannot verify the
+transcript version, the words display as the reader's and are unavailable for adoption.
+Prompt fields follow their native occurrence, so a reader prompt can share a timestamp with
+a correction and still be searchable and offered. Focused Drift binds prompt fields and evidence
+to the current rollout even when the board row is cached. The frozen parser and qualification
+inputs stay unchanged.
 
 ### Amended 2026-10-05: verified request age belongs to a line
 

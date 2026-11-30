@@ -86,7 +86,7 @@ _GOAL_FINDING: set[tuple[str, str, str]] = set()
 _GOAL_FINDING_LOCK = threading.Lock()
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from _typeshed import WriteableBuffer
 
@@ -640,12 +640,15 @@ def _session_context(
     application: Any,
     row: dict[str, Any],
     reach: runtime_project_context.PressWindow | None = None,
+    *,
+    codex_versions: Mapping[str, copied_corrections.SourceVersion | None] | None = None,
 ) -> dict[str, Any]:
     """One session's project context, without refreshing anything.
 
     `reach` is an Analyze press's own request to read the session's messages back to its window
     start; every other caller leaves it unset and reads the 400,000-byte tail as before.
     """
+    versions = _copy_versions(application, [row]) if codex_versions is None else codex_versions
     context = runtime_project_context.collect(
         application.config,
         application.state,
@@ -658,7 +661,21 @@ def _session_context(
         message_reach=reach,
     )
     marked = compass_turns.mark(application.config, application.state, context, [row])
-    return copied_corrections.mark_current(application.config, application.state, marked, [row])
+    return copied_corrections.mark_current(
+        application.config, application.state, marked, [row], codex_versions=versions
+    )
+
+
+def _copy_versions(
+    application: Any, rows: Iterable[Mapping[str, Any]]
+) -> dict[str, copied_corrections.SourceVersion | None]:
+    return {
+        str(row["sid"]): copied_corrections.codex_version(
+            application.config, application.state, str(row["sid"])
+        )
+        for row in rows
+        if row.get("harness") == "codex"
+    }
 
 
 # An Allow with no `words_destination` at all comes from a page older than the
@@ -1018,7 +1035,7 @@ def _remember_progress(
         on_progress_change()
 
 
-def _with_drift_view(
+def _with_drift_view(  # noqa: PLR0913 - the record page shares the context's source version
     application: Any,
     context: dict[str, Any],
     payload: dict[str, Any],
@@ -1028,6 +1045,7 @@ def _with_drift_view(
     transcript_at_start: row_progress.Transcript | None = None,
     *,
     on_progress_change: Callable[[], None] | None = None,
+    codex_versions: Mapping[str, copied_corrections.SourceVersion | None] | None = None,
 ) -> dict[str, Any]:
     """The focused session's Drift card answer and the source of the Sessions progress memo.
 
@@ -1076,6 +1094,7 @@ def _with_drift_view(
             cursor_key=cursor_key,
             limit=record_pages.PAGE_SIZE,
             before=None,
+            codex_versions=codex_versions,
         )
         record = page["entries"] if page.get("state") == "ok" else None
     except Exception as exc:  # noqa: BLE001 - the page without its record still shows the context
@@ -1225,6 +1244,17 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
     page. The reading route's `_session_context` still receives no levels.
     """
     rows = collected["sessions"]
+    versions = _copy_versions(application, rows)
+    if focus is not None and focus[0] == "codex":
+        rows = [
+            copied_corrections.refresh_codex_row(
+                application.config, application.state, row, codex_versions=versions
+            )
+            if row_progress.identity(row) == focus
+            else row
+            for row in rows
+        ]
+        collected = {**collected, "sessions": rows}
     transcript_at_start = None
     if focus is not None and collected.get("annotate") and not collected.get("annotate_unreadable"):
         matching = [row for row in rows if row_progress.identity(row) == focus]
@@ -1244,7 +1274,9 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         model_consent=model_consent,
         update_history=with_lease,
     )
-    result = copied_corrections.mark_current(application.config, application.state, result, rows)
+    result = copied_corrections.mark_current(
+        application.config, application.state, result, rows, codex_versions=versions
+    )
     if focus is not None:
         result = compass_turns.mark(
             application.config,
@@ -1265,6 +1297,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
             cursor_key,
             transcript_at_start,
             on_progress_change=on_progress_change,
+            codex_versions=versions,
         )
     return result
 
@@ -1414,6 +1447,7 @@ def _prompt_facts(
     """Verify this session's person words from the native source when the menu opens."""
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     wanted = {"harness": harness, "sid": sid}
+    versions = _copy_versions(application, [row])
     path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
     source = (
         runtime_project_context.transcript_user_facts(
@@ -1437,7 +1471,11 @@ def _prompt_facts(
         and fact.get("source_session") == wanted
     }
     marked = copied_corrections.mark_current(
-        application.config, application.state, {"semantic": {"facts": source}}, [row]
+        application.config,
+        application.state,
+        {"semantic": {"facts": source}},
+        [row],
+        codex_versions=versions,
     )
     return [
         fact
@@ -1445,6 +1483,10 @@ def _prompt_facts(
         if fact.get("source_session") == wanted
         and fact.get("fact_id") not in copied_ids
         and runtime_reading.author_of(fact) == runtime_reading.AUTHOR_PERSON
+        and (
+            harness != "codex"
+            or fact.get(copied_corrections.FACT_PROVENANCE) == copied_corrections.Provenance.READER
+        )
     ]
 
 
@@ -4775,11 +4817,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 break
         if len(rows) != 1:
             return annotation_store.OUTCOME_REFUSED
+        row = copied_corrections.refresh_codex_row(
+            application.config, application.state, rows[0], use_cache=False
+        )
         source = str(payload.get("adopt") or "")
         return annotation_store.adopt(
             application.config,
             application.state,
-            rows[0],
+            row,
             source=source,
             expected_text=payload.get("expected_prompt"),
             expected_at=payload.get("expected_prompt_at"),
@@ -4793,7 +4838,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # The explicit board adoption may deliberately replace a discard.
             reject_discarded=not standalone or settle_through is not None,
             chosen=(
-                self._chosen_prompt(rows[0], payload.get("prompt_fact"))
+                self._chosen_prompt(row, payload.get("prompt_fact"))
                 if source == runtime_reading.PROMPT_CHOSEN
                 else None
             ),
@@ -4854,6 +4899,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         refusal: dict[str, str] | None = None,
         lookup: runtime_project_context.DirectionLookup | None = None,
         listed_facts: list[dict[str, Any]] | None = None,
+        codex_versions: Mapping[str, copied_corrections.SourceVersion | None] | None = None,
     ) -> tuple[float, str, bool] | None:
         """A later direction's time, whole raw text and whether it was cut, or None.
 
@@ -4866,6 +4912,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         application = self.server.application
         harness, sid = str(row.get("harness")), str(row.get("sid"))
+        versions = _copy_versions(application, [row]) if codex_versions is None else codex_versions
+        if harness == "codex":
+            row = copied_corrections.refresh_codex_row(
+                application.config, application.state, row, codex_versions=versions
+            )
         entry = annotation_store.find(
             annotation_store.active(application.config, application.state), harness, sid
         )
@@ -4904,13 +4955,22 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not isinstance(fact, dict):
             return None
         marked = copied_corrections.mark_current(
-            application.config, application.state, {"semantic": {"facts": [fact]}}, [row]
+            application.config,
+            application.state,
+            {"semantic": {"facts": [fact]}},
+            [row],
+            codex_versions=versions,
         )
         fact = marked["semantic"]["facts"][0]
         if (
             fact.get("type") != "user_message"
             or fact.get("source_session") != {"harness": harness, "sid": sid}
             or fact.get(runtime_reading.COPIED_FLAG) is True
+            or (
+                harness == "codex"
+                and fact.get(copied_corrections.FACT_PROVENANCE)
+                != copied_corrections.Provenance.READER
+            )
             or fact.get("at") != lookup.at
         ):
             return None
@@ -4928,10 +4988,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         application = self.server.application
         row = self._session_row(harness, sid)
+        versions = _copy_versions(application, [row]) if row is not None else {}
+        if row is not None:
+            row = copied_corrections.refresh_codex_row(
+                application.config, application.state, row, codex_versions=versions
+            )
         adopt = payload.get("adopt")
         fact_id = str(payload.get("add_direction") or "")
         found = (
-            self._later_direction(row, fact_id, adopt if isinstance(adopt, str) else None)
+            self._later_direction(
+                row, fact_id, adopt if isinstance(adopt, str) else None, codex_versions=versions
+            )
             if row is not None and fact_id
             else None
         )
@@ -5006,6 +5073,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._reject(400)
             return
         row = self._session_row(str(harness), str(sid))
+        versions = _copy_versions(application, [row]) if row is not None else {}
         lookups = (
             runtime_project_context.direction_lookups(
                 config, application.state, str(harness), str(sid), ids
@@ -5021,7 +5089,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             else None
         )
         answers = [
-            self._direction_answer(row, str(harness), fact_id, lookup, listed_facts)
+            self._direction_answer(row, str(harness), fact_id, lookup, listed_facts, versions)
             for fact_id, lookup in zip(ids, lookups, strict=True)
         ]
         answer = {"results": answers} if batch else answers[0]
@@ -5034,12 +5102,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
         fact_id: str,
         lookup: runtime_project_context.DirectionLookup | None,
         listed_facts: list[dict[str, Any]] | None,
+        codex_versions: Mapping[str, copied_corrections.SourceVersion | None],
     ) -> dict[str, Any]:
         config = self.server.application.config
         refusal = {"reason": "not_found"}
         found = (
             self._later_direction(
-                row, fact_id, refusal=refusal, lookup=lookup, listed_facts=listed_facts
+                row,
+                fact_id,
+                refusal=refusal,
+                lookup=lookup,
+                listed_facts=listed_facts,
+                codex_versions=codex_versions,
             )
             if row is not None
             else None
@@ -5115,11 +5189,19 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # from does, so a refusal says nothing about which sessions exist.
         answer: dict[str, Any] = {"ok": False, "reason": correction.REASON_NOTHING}
         if row is not None:
+            versions = _copy_versions(application, [row])
+            row = copied_corrections.refresh_codex_row(
+                config, application.state, row, codex_versions=versions
+            )
             entry = annotation_store.find(
                 annotation_store.active(config, application.state), str(harness), str(sid)
             )
             route = runtime_reading_route.resolve(str(harness), config=config)
-            context = _session_context(self.server.application, row)
+            context = (
+                _session_context(application, row, codex_versions=versions)
+                if versions
+                else _session_context(application, row)
+            )
             latest = entry["revisions"][-1] if entry and entry["revisions"] else None
             request_sources = (
                 _request_sources(application, row, _facts_of(context), entry)
@@ -5467,6 +5549,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # One check tally for the press: its listing and its output tails read the same build.
         with runtime_project_context.shared_tallies():
             application = self.server.application
+            versions = _copy_versions(application, [row])
+            row = copied_corrections.refresh_codex_row(
+                application.config, application.state, row, codex_versions=versions
+            )
             # Read at each press, so a change on the Settings screen applies to the next one.
             limits = settings.load(application.config)
             transcript = (
@@ -5493,7 +5579,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 if revisions and press_stamp is not None
                 else None
             )
-            context = _session_context(application, row, reach)
+            context = (
+                _session_context(application, row, reach, codex_versions=versions)
+                if versions
+                else _session_context(application, row, reach)
+            )
             # What the press read back and the project cap kept, where it read back; else the
             # tail's.
             reached = (context.get("sources") or {}).get("message_reach")

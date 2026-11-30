@@ -49,6 +49,33 @@ if TYPE_CHECKING:
 from .test_first_layer_words import PUBLIC_TRACKER_TOKENS, _glossary_words
 
 
+class CopiedCorrectionDisclosureTest(unittest.TestCase):
+    def test_update_tells_the_reader_when_to_copy_a_claude_correction_again(self) -> None:
+        guide = SERVER_PATH.parent / "reference/intent-and-drift.md"
+        text = " ".join(guide.read_text(encoding="utf-8").split())
+        self.assertIn(
+            "If Compass updates while a Claude Code correction is still waiting to be "
+            "recognised, copy it again before pasting.",
+            text,
+        )
+
+    def test_copy_slots_and_write_failure_cover_claude_and_codex(self) -> None:
+        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        text = " ".join(
+            security.split("`POST /api/correction/copied` names", 1)[1]
+            .split("Steer back's correction.", 1)[0]
+            .split()
+        )
+        self.assertIn(
+            "A new copy for a real Claude Code or Codex session takes one of that session's eight waiting slots,",
+            text,
+        )
+        self.assertIn(
+            "A failed attempt to write a copy for either harness returns 503.",
+            text,
+        )
+
+
 class TrackerPlanGuideTest(unittest.TestCase):
     def test_workspace_tracker_refusal_sentences_are_documented(self) -> None:
         security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")

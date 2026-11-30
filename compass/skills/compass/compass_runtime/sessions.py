@@ -829,6 +829,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # it is a list to read, never a count. Filled by
         # `copied_corrections.attach`, and never in session history.
         "copied_prompts": [],
+        # Codex prompt fields' source attribution, filled by copied_corrections.attach.
+        "prompt_provenance": None,
         # What became of the notifications raised about this session, and
         # whether a dashboard tab has reported a notification lane of its own.
         # Declared here at their absent values on the rule above, and left empty

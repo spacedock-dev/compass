@@ -348,7 +348,7 @@ export function offeredDirection(
       .filter(Boolean),
   );
   const later = laterDirections(annotation, entries, session, draft).filter(
-    (entry) => !saved.has(String(entry.id || '')),
+    (entry) => !entry.copyUnresolved && !saved.has(String(entry.id || '')),
   );
   const ids = new Set(later.map((entry) => String(entry.id || '')));
   const cited = shape

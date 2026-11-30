@@ -140,7 +140,9 @@ class _Scan:
     def keep(self, fact: dict[str, Any], raw: bytes) -> None:
         fact_id = str(fact["fact_id"])
         if self.source_digests is not None and fact["type"] == "user_message":
-            self.source_digests.setdefault(fact_id, hashlib.sha256(raw.rstrip(b"\r")).hexdigest())
+            digest = hashlib.sha256(raw.rstrip(b"\r")).hexdigest()
+            if self.source_digests.setdefault(fact_id, digest) != digest:
+                self.source_digests[fact_id] = ""
         self.entries.setdefault(fact_id, fact)
 
 

@@ -129,6 +129,14 @@ export function promptCopied(session: Row | null | undefined, field: string): bo
   );
 }
 
+export function promptFromReader(session: Row | null | undefined, field: string): boolean {
+  const provenance = session?.['prompt_provenance'];
+  if (session?.['harness'] === 'codex' && isRecord(provenance)) {
+    return provenance[field] === 'reader';
+  }
+  return !promptCopied(session, field);
+}
+
 /* The readings a row's collector could not take from a store it opened, as names. `source_gaps` is an
    untrusted published array, so a non-array and a non-string member are both nothing. */
 export function gapNames(session: Row | null | undefined): string[] {

@@ -531,7 +531,7 @@ export function directionsOpen(
     source.all || source.entries,
     input.session,
     intentDraft(input),
-  );
+  ).filter((entry) => !entry.copyUnresolved);
 }
 
 /* The selected later direction: the reader's pick while it is still listed, and the newest otherwise. */

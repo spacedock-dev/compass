@@ -477,6 +477,9 @@ Steer back for Codex packages at 2,536,255 bytes on Node 26.10.0 and pnpm 12.19.
 The delivery hints and copied-prompt handling add 1,116 bytes. The page bound follows
 that measurement.
 
+Using Codex prompt provenance in Sessions search and adoption brings the package to
+2,536,507 bytes on the same toolchain, up 252 bytes. The page bound follows that measurement.
+
 ## View only
 
 Two layers hold it, and either alone is enough.

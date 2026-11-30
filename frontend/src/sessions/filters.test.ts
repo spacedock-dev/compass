@@ -149,6 +149,40 @@ describe('the words', () => {
     expect(hint('K')).toBeUndefined();
   });
 
+  it('only attributes the latest Codex prompt to the reader when its source is theirs', () => {
+    const fixture = sessionsSearchPayload() as Row;
+    const sessions = fixture['sessions'] as Row[];
+    const payload = {
+      ...fixture,
+      sessions: ['copy', 'unresolved', 'reader'].map((provenance, index) => ({
+        ...sessions[index],
+        harness: 'codex',
+        title: 'Keep the current parser',
+        prompt_at: GENERATED,
+        last_prompt: 'Keep the current parser. Rerun the zirconium cases.',
+        prompt_provenance: { last_prompt: provenance },
+      })),
+    };
+    const indexed = indexScreen(buildSessionsScreen(payload, observe(payload)));
+    const filtered = applyFilters(
+      indexed,
+      prepare({ ...EMPTY_FILTERS, query: 'zirconium' }, GENERATED, true),
+      String,
+    );
+    expect(filtered.shown).toBe(1);
+    expect(
+      indexed.filter(({ row }) => filtered.keys.has(row.key)).map(({ row }) => row.source),
+    ).toEqual([expect.objectContaining({ prompt_provenance: { last_prompt: 'reader' } })]);
+    expect([...filtered.hints.values()]).toEqual([
+      [
+        {
+          text: 'Matched in your latest prompt',
+          authoredExcerpt: expect.stringContaining('zirconium'),
+        },
+      ],
+    ]);
+  });
+
   it('require every term, each in any field', () => {
     expect(run({ query: 'release codex' }).letters).toBe('K');
     expect(run({ query: 'parser-fix' }).letters).toBe('C');

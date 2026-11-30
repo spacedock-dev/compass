@@ -54,6 +54,7 @@ export {
   payloadAskRows,
   payloadSessionRows,
   promptCopied,
+  promptFromReader,
   records,
   sessionKey,
   trimmed,

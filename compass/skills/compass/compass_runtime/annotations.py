@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, NotRequired, TypedDict
 from compass_runtime import (
     analyze_diagnostics,
     ci_read,
+    copied_corrections,
     reading,
     reading_evidence,
     reading_long_diagnostics,
@@ -3986,7 +3987,7 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
         return "", None
     if source == "first-prompt":
         # A correction the reader copied from Compass is not their goal (DRC-4678).
-        if reading.prompt_copied(row, "first_prompt"):
+        if not copied_corrections.prompt_reader(row, "first_prompt"):
             return "", None
         # Nor is a harness control it opened with (DRC-4766).
         if row.get("first_prompt_control") is True:
@@ -4000,7 +4001,7 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
     elif (
         source == "latest-prompt"
         and row.get("prompt_states_work") is True
-        and not reading.prompt_copied(row, "title")
+        and copied_corrections.prompt_reader(row, "title")
     ):
         text, at = row.get("title"), row.get("prompt_at")
     elif source == reading.SESSION_GOAL and harness in records.SESSION_GOAL_HARNESSES:
@@ -4176,6 +4177,13 @@ def _adoption(
     chosen: PromptChoice | None = None,
 ) -> dict[str, Any] | None:
     """The source this adoption resolves to from the server's own row, or None to refuse."""
+    field = {"first-prompt": "first_prompt", "latest-prompt": "title"}.get(source)
+    if (
+        row.get("harness") == "codex"
+        and field is not None
+        and not copied_corrections.prompt_reader(row, field, require=True)
+    ):
+        return None
     if source == reading.PROMPT_CHOSEN:
         text, at = (chosen["text"], chosen["at"]) if chosen else ("", None)
     else:

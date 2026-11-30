@@ -38,7 +38,7 @@ from typing import Any, TypeGuard
 
 from compass_runtime import declared_sessions
 
-from . import ci_read, levels, reading, records
+from . import ci_read, copied_corrections, levels, reading, records
 
 # The fields a row publishes under `annotation_`, in the order the page reads them
 # (`ANNOTATION_FIELDS` in `frontend/src/intent/annotation.ts`). A field missing here is one the page
@@ -367,20 +367,11 @@ def _outcome_lines(annotation: Json) -> list[tuple[int, str]]:
     return lines
 
 
-def _prompt_copied(session: Json, field: str) -> bool:
-    entries = _get(session, "copied_prompts")
-    entries = entries if isinstance(entries, list) else []
-    return any(
-        _is_record(entry)
-        and isinstance(entry.get("quoted_as"), list)
-        and field in entry["quoted_as"]
-        for entry in entries
-    )
-
-
 def _session_instruction(session: Json, label: str) -> dict[str, Json] | None:
     instruction = _get(session, "instruction")
-    if not _is_record(instruction) or _prompt_copied(session, "instruction"):
+    if not _is_record(instruction) or not copied_corrections.prompt_reader(
+        session if isinstance(session, dict) else {}, "instruction"
+    ):
         return None
     if _text(instruction.get("label")) != label:
         return None
@@ -395,7 +386,7 @@ def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] 
     text = ""
     at: float | None = None
     if source == "first-prompt":
-        if _prompt_copied(session, "first_prompt"):
+        if not copied_corrections.prompt_reader(session, "first_prompt"):
             return None
         text = _text(session.get("first_prompt"))
         at = _number(session.get("first_prompt_at"))
@@ -404,7 +395,9 @@ def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] 
         if asked:
             text = _text(asked.get("text"))
             at = _number(asked.get("at"))
-    elif session.get("prompt_states_work") is True and not _prompt_copied(session, "title"):
+    elif session.get("prompt_states_work") is True and copied_corrections.prompt_reader(
+        session, "title"
+    ):
         text = _text(session.get("title"))
         at = _number(session.get("prompt_at"))
     if not text:

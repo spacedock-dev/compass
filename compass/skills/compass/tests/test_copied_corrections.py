@@ -297,6 +297,60 @@ class CopyStoreTest(_Store):
 
 
 class MatchingTest(_Store):
+    def test_a_claude_copy_waiting_without_a_prefix_proof_expires_on_update(self) -> None:
+        initial = self.path.stat()
+        legacy: copies.Copy = {
+            "digest": copies.digest(COPIED),
+            "folded": copies.folded_digest(COPIED),
+            "copied_at": NOW - 1,
+            "ino": initial.st_ino,
+            "offset": initial.st_size,
+        }
+        path = Path(copies.store_path(self.config))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {
+                    "v": 1,
+                    "entries": [
+                        {"harness": "claude", "sid": SHORT, "copies": [legacy], "matches": []}
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.assertEqual((legacy,), copies.load(self.config)[("claude", SHORT)].copies)
+        _paste(self.session, STORED)
+        with self.path.open("ab") as stream:
+            stream.write(json.dumps(self.session.rows[-1]).encode() + b"\n")
+        self.assertEqual((), self.matched())
+        self.assertNotIn(("claude", SHORT), copies.load(self.config))
+
+    def test_refresh_does_not_reread_an_unchanged_transcript_prefix(self) -> None:
+        padding = json.dumps({"type": "progress", "data": "x" * (1 << 20)}).encode() + b"\n"
+        with self.path.open("ab") as stream:
+            stream.write(padding)
+        self.register(now=NOW)
+        row = _row()
+        copies.attach(self.config, self.state, [row])
+        prefix = copies._prefixes
+        bytes_read = 0
+
+        def count_prefix(handle: Any, ends: Any, extent: int) -> Any:
+            nonlocal bytes_read
+            result = prefix(handle, ends, extent)
+            bytes_read += handle.tell()
+            return result
+
+        with mock.patch.object(copies, "_prefixes", side_effect=count_prefix):
+            refreshed = _row()
+            copies.attach(self.config, self.state, [refreshed])
+            self.assertEqual(row["copied_prompts"], refreshed["copied_prompts"])
+            self.assertEqual(0, bytes_read)
+            self.path.touch()
+            copies.attach(self.config, self.state, [_row()])
+            self.assertEqual(self.path.stat().st_size, bytes_read)
+
     def test_a_reader_restarting_a_long_session_does_not_adopt_a_copied_correction_from_the_opening_range(
         self,
     ) -> None:
@@ -980,14 +1034,14 @@ class CodexCopyTest(_App):
     def app(self, **row: Any) -> aggregate.Application:
         def collect(config: Any, state: Any, *_args: Any) -> list[dict[str, Any]]:
             path = observer.resolve_transcript(config, state, "codex", CODEX_ID)
-            return [
-                _row(
-                    harness="codex",
-                    sid=CODEX_ID,
-                    **(transcripts.codex_instruction(config, state, path) if path else {}),
-                    **row,
-                )
-            ]
+            session = _row(harness="codex", sid=CODEX_ID)
+            session.pop("first_prompt")
+            session.pop("first_prompt_at")
+            if path:
+                session.update(transcripts.first_prompt(config, state, path, "codex"))
+                session.update(transcripts.codex_instruction(config, state, path))
+            session.update(row)
+            return [session]
 
         spec = aggregate.HarnessSpec(
             key="codex", label="Codex", discover=lambda *_: True, collect=collect
@@ -1210,6 +1264,23 @@ class CodexCopyTest(_App):
         )
         self.assertEqual(1, len(self.copied(at_time)))
 
+    def test_published_latest_prompt_provenance_follows_the_actual_codex_message(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20, complete_at=20.05)
+            row = self.get(port, "/api/data")["sessions"][0]
+            self.assertIn("14:02", row["last_prompt"])
+            self.assertEqual("copy", row["prompt_provenance"].get("last_prompt"))
+            # Same native time and rendered title, different words after the opening line.
+            reader = STORED.splitlines()[0] + "\nUse the ordinary retry interval."
+            self.message(reader, 20, complete_at=20.05)
+            self.state.snapshot.clear()
+            current = self.get(port, "/api/data")["sessions"][0]
+            self.assertEqual(row["title"], current["title"])
+            self.assertEqual(row["prompt_at"], current["prompt_at"])
+            self.assertIn("ordinary retry interval", current["last_prompt"])
+            self.assertEqual("reader", current["prompt_provenance"].get("last_prompt"))
+
     def test_switching_rollouts_never_reuses_a_cached_copy_for_reader_words(self) -> None:
         with self.serving() as port:
             self.copy(port)
@@ -1221,6 +1292,194 @@ class CodexCopyTest(_App):
             os.utime(self.path, (NOW + 20, old.stat().st_mtime + 1))
             self.assertEqual((), self.marks())
             self.assertEqual(set(), self.copied(self.native_facts(self.context(port))))
+
+    def assert_shared_id_is_unresolved(self, *, reader_first: bool) -> None:
+        opening = "Please preserve the integration suite and keep the retry behavior stable. " * 4
+        paste = opening + "Use the existing backoff helper."
+        reader = opening + "Remove the existing backoff helper."
+        with self.serving() as port:
+            if reader_first:
+                self.message(reader, 20)
+            self.copy(port, paste)
+            self.message(paste, 20)
+            if not reader_first:
+                self.message(reader, 20)
+            menu = self.context(port)
+            record = self.get(port, f"/api/session-record{CODEX_QUERY}")
+            facts = [f for f in self.native_facts(menu) if f["at"] == START.timestamp() + 20]
+            ids = {f["fact_id"] for f in facts}
+            self.assertEqual(1, len(ids))
+            self.assertTrue(ids & {f["fact_id"] for f in record["entries"]})
+            self.assertFalse(ids & {c["fact_id"] for c in menu["prompt_choices"]})
+            self.assertFalse(ids & self.copied(facts))
+            self.assertFalse(ids & self.copied(record["entries"]))
+            self.assertFalse(ids & {match["fact_id"] for match in self.marks()})
+
+    def test_paste_cannot_mark_earlier_reader_words_sharing_its_id(self) -> None:
+        self.assert_shared_id_is_unresolved(reader_first=True)
+
+    def test_paste_sharing_an_id_with_later_reader_words_is_unresolved(self) -> None:
+        self.assert_shared_id_is_unresolved(reader_first=False)
+
+    def test_image_only_message_spends_the_copy(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.append(
+                "response_item",
+                {"type": "message", "role": "user", "content": [{"type": "input_image"}]},
+                15,
+            )
+            self.message(STORED, 20)
+            self.assertEqual((), self.marks())
+            self.assertFalse(self.copied(self.native_facts(self.context(port))))
+
+    def test_codex_copy_uses_a_waiting_slot_and_reports_a_failed_write(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.assertEqual(1, len(copies.load(self.config)[("codex", CODEX_ID)].copies))
+            with mock.patch.object(copies, "_write", return_value=copies.OUTCOME_UNWRITABLE):
+                status, _ = self.post(port, {"harness": "codex", "sid": CODEX_ID, "text": OWN})
+            self.assertEqual(503, status)
+
+    def test_outcome_save_refuses_a_copy_while_codex_appends(self) -> None:
+        with self.serving() as port:
+            self.now = START.timestamp() + 10
+            self.assertEqual("stored", self.annotation(port, goal=FIRST)["outcome"])
+            self.copy(port)
+            self.message(STORED, 20)
+            self.now = NOW
+            self.get(port, "/api/data")
+            (paste,) = self.marks()
+            guard = copies._still_current
+            appended = False
+
+            def append_once(*args: Any) -> bool:
+                nonlocal appended
+                if not appended:
+                    self.append("event_msg", {"type": "task_started"}, 30)
+                    appended = True
+                return guard(*args)
+
+            with mock.patch.object(copies, "_still_current", side_effect=append_once):
+                saved = self.annotation(
+                    port, add_direction=paste["fact_id"], text=OWN, expected_revision=1
+                )
+            self.assertTrue(appended)
+            self.assertEqual(("refused", 1), (saved["outcome"], saved["revision"]))
+
+    def test_latest_prompt_save_refuses_a_copy_while_codex_appends(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            row = self.get(port, "/api/data")["sessions"][0]
+            row_sources = copies._codex_row_sources
+
+            def append_during_read(*args: Any) -> Any:
+                result = row_sources(*args)
+                self.append("event_msg", {"type": "task_started"}, 30)
+                return result
+
+            with mock.patch.object(copies, "_codex_row_sources", side_effect=append_during_read):
+                saved = self.annotation(
+                    port,
+                    adopt="latest-prompt",
+                    expected_prompt=row["title"],
+                    expected_prompt_at=row["prompt_at"],
+                    expected_revision=0,
+                )
+            self.assertEqual(("refused", None), (saved["outcome"], saved["revision"]))
+
+    def test_chosen_prompt_save_requires_resolved_codex_provenance(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            (match,) = self.marks()
+            facts = project_context.transcript_user_facts(
+                self.config, self.state, str(self.path), "codex", CODEX_ID, goal_choices=True
+            )
+            row = self.get(port, "/api/data")["sessions"][0]
+            choices = annotation_store.prompt_choices(
+                row, facts, self.config.annotation_goal_cap_chars
+            )
+            candidate = next(choice for choice in choices if choice["fact_id"] == match["fact_id"])
+            with mock.patch.object(copies, "_still_current", return_value=False):
+                saved = self.annotation(
+                    port,
+                    adopt="chosen-prompt",
+                    prompt_fact=match["fact_id"],
+                    expected_prompt=candidate["text"],
+                    expected_prompt_at=candidate["at"],
+                    expected_revision=0,
+                )
+            self.assertEqual(("refused", None), (saved["outcome"], saved["revision"]))
+
+    def test_replaced_rollout_gives_the_same_drift_draft_on_a_warm_or_fresh_board(self) -> None:
+        meta, *prompts = self.path.read_bytes().splitlines(keepends=True)
+        self.path.write_bytes(meta)
+        self.append("response_item", {"type": "reasoning", "encrypted_content": "z" * (2 << 20)}, 2)
+        with self.path.open("ab") as stream:
+            stream.writelines(prompts)
+
+        def drafted(port: int) -> bool:
+            return bool(self.context(port)["sources"]["work"]["drift_views"][0]["drafted"])
+
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            self.assertFalse(drafted(port))
+            self.get(port, "/api/data")
+            old = self.path
+            self.path = self.path.with_name(f"rollout-new-{CODEX_ID}.jsonl")
+            self.path.write_bytes(old.read_bytes())
+            os.utime(self.path, (NOW + 20, old.stat().st_mtime + 1))
+            warm = drafted(port)
+            self.state.snapshot.clear()
+            self.assertTrue(drafted(port))
+            self.assertTrue(warm)
+
+    def test_text_with_an_image_remains_the_readers_message(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.append(
+                "response_item",
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": STORED},
+                        {"type": "input_image"},
+                    ],
+                },
+                20,
+            )
+            self.assertEqual((), self.marks())
+            self.assertFalse(self.copied(self.native_facts(self.context(port))))
+
+    def test_compass_command_after_copy_leaves_the_next_message_available(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message("$compass drift", 15)
+            self.message(STORED, 20)
+            self.assertEqual([START.timestamp() + 20], [match["at"] for match in self.marks()])
+            self.assertFalse(copies.load(self.config).get(("codex", CODEX_ID), ((), ()))[0])
+
+    def test_editing_the_prefix_of_a_recognised_codex_paste_clears_its_mark(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            (match,) = self.marks()
+            before = self.path.stat()
+            original = self.path.read_bytes()
+            edited = original.replace(b'"source": "cli"', b'"source": "tui"', 1)
+            self.assertNotEqual(original, edited)
+            self.path.write_bytes(edited)
+            os.utime(self.path, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(before.st_size, self.path.stat().st_size)
+            self.assertEqual(before.st_ino, self.path.stat().st_ino)
+            self.assertEqual((), self.marks())
+            page = self.get(port, f"/api/session-record{CODEX_QUERY}")
+            fact = next(item for item in page["entries"] if item["fact_id"] == match["fact_id"])
+            self.assertEqual(runtime_reading.AUTHOR_PERSON, runtime_reading.author_of(fact))
 
     def test_reflowed_next_message_spends_the_copy_without_marking_a_later_exact_paste(
         self,
@@ -1245,6 +1504,62 @@ class CodexCopyTest(_App):
             self.copy(port)
             self.message(STORED, 40)
             self.assertEqual([START.timestamp() + 40], [m["at"] for m in self.marks()])
+
+    def test_same_size_edit_invalidates_the_copy_with_its_anchor_unchanged(self) -> None:
+        before = self.path.read_bytes()
+        edited = before.replace(b'"source": "cli"', b'"source": "tui"', 1)
+        self.assertNotEqual(before, edited)
+        original = self.path.stat()
+        with self.serving() as port:
+            self.copy(port)
+            self.assertEqual((), self.marks())  # Warm the unchanged prefix proof.
+            self.path.write_bytes(edited)
+            os.utime(self.path, ns=(original.st_atime_ns, original.st_mtime_ns))
+            current = self.path.stat()
+            self.assertEqual((original.st_ino, len(before)), (current.st_ino, current.st_size))
+            self.assertEqual((), self.marks())
+            self.message(STORED, 20)
+            self.assertEqual((), self.marks())
+
+    def test_an_inconsistent_anchor_with_a_valid_prefix_cannot_mark_the_paste(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.assertEqual((), self.marks())
+            path = Path(copies.store_path(self.config))
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            stored["entries"][0]["copies"][0]["last_user"][1] = "f" * 64
+            path.write_text(json.dumps(stored), encoding="utf-8")
+            self.assertEqual((), self.marks())
+            self.message(STORED, 20)
+            self.assertEqual((), self.marks())
+
+    def test_delayed_completion_does_not_spend_the_next_native_message(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.append(
+                "event_msg",
+                {
+                    "type": "item_completed",
+                    "item": {"type": "UserMessage", "content": [{"type": "str", "text": FIRST}]},
+                },
+                15,
+            )
+            self.message(STORED, 20)
+            self.assertEqual([START.timestamp() + 20], [match["at"] for match in self.marks()])
+
+    def test_activity_requires_the_source_digest_of_the_recognised_occurrence(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            (match,) = self.marks()
+            path = Path(copies.store_path(self.config))
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            stored["entries"][0]["matches"][0]["source"] = "f" * 64
+            path.write_text(json.dumps(stored), encoding="utf-8")
+            page = self.get(port, f"/api/session-record{CODEX_QUERY}")
+            fact = next(item for item in page["entries"] if item["fact_id"] == match["fact_id"])
+            self.assertEqual(runtime_reading.AUTHOR_PERSON, runtime_reading.author_of(fact))
+            self.assertEqual("unresolved", fact["copy_provenance"])
 
 
 class ForgetTest(unittest.TestCase):

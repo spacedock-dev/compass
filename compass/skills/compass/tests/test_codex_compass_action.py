@@ -13,9 +13,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import observer, project_context, records, transcripts
+from compass_runtime import copied_corrections, observer, project_context, records, transcripts
 
 from . import test_transcripts
 from .support import make_runtime
@@ -193,6 +194,8 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 self.config, self.state, str(self.path), now=NOW + 60, window_sec=86400
             )["goal"],
         )
+        with patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            row = copied_corrections.refresh_codex_row(self.config, self.state, row)
         self.assertEqual(
             annotation_store.OUTCOME_STORED,
             annotation_store.adopt(

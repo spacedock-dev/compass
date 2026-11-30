@@ -1,5 +1,5 @@
 import { nextNumber } from '../api/bootstrap';
-import { isRecord, promptCopied, type Row } from '../observed';
+import { isRecord, promptCopied, promptFromReader, type Row } from '../observed';
 
 /* The slice of the Intent step's semantics that a session row reads, and nothing the editor owns. The
    Intent step owns the goal box, the adopted-prompt menu and every held draft; a row only has to say what
@@ -105,7 +105,7 @@ export function promptCandidate(
   let text = '';
   let at: number | null = null;
   if (source === 'first-prompt') {
-    if (promptCopied(session, 'first_prompt')) return null;
+    if (!promptFromReader(session, 'first_prompt')) return null;
     text = String(session['first_prompt'] || '');
     at = nextNumber(session['first_prompt_at']);
   } else if (session['harness'] === 'claude') {
@@ -114,7 +114,7 @@ export function promptCandidate(
       text = String(asked['text'] || '');
       at = nextNumber(asked['at']);
     }
-  } else if (session['prompt_states_work'] === true && !promptCopied(session, 'title')) {
+  } else if (session['prompt_states_work'] === true && promptFromReader(session, 'title')) {
     text = String(session['title'] || '');
     at = nextNumber(session['prompt_at']);
   }

@@ -15,6 +15,8 @@ import json
 import os
 import re
 import threading
+from contextlib import suppress
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict
 
 from compass_runtime.config import (
@@ -27,7 +29,7 @@ from . import state as runtime_state
 
 if TYPE_CHECKING:
     from _hashlib import HASH
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
     from typing import BinaryIO
 
     from .config import RuntimeConfig
@@ -77,6 +79,10 @@ OUTCOME_UNCHANGED = "unchanged"
 OUTCOME_REFUSED = "refused"
 OUTCOME_UNWRITABLE = "unwritable"
 
+FACT_PROVENANCE = "copy_provenance"
+PROMPT_PROVENANCE = "prompt_provenance"
+_PROMPT_FIELDS = ("title", "last_prompt", "first_prompt", "instruction")
+
 _WRITE_LOCK = threading.Lock()
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _FACT_ID = re.compile(r"fact:[0-9a-f]{16}")
@@ -125,6 +131,38 @@ class Held(NamedTuple):
     matches: tuple[Match, ...]
 
 
+class Provenance(StrEnum):
+    READER = "reader"
+    COPY = "copy"
+    UNRESOLVED = "unresolved"
+
+
+class SourceVersion(NamedTuple):
+    path: str
+    stamp: tuple[int, int, int, int, int]
+
+
+class _CodexProof(NamedTuple):
+    version: SourceVersion | None = None
+    matches: tuple[Match, ...] = ()
+    ambiguous: frozenset[str] = frozenset()
+
+    def fact(self, fact_id: str, source: str | None) -> Provenance:
+        if self.version is None or fact_id in self.ambiguous:
+            return Provenance.UNRESOLVED
+        for match in self.matches:
+            if match["fact_id"] == fact_id:
+                return (
+                    Provenance.COPY
+                    if not source or source == match.get("source")
+                    else Provenance.UNRESOLVED
+                )
+        return Provenance.READER
+
+    def published_matches(self) -> tuple[Match, ...]:
+        return tuple(match for match in self.matches if match["fact_id"] not in self.ambiguous)
+
+
 class _Message(NamedTuple):
     position: int
     fact_id: str
@@ -135,6 +173,15 @@ class _Message(NamedTuple):
     # as its producer builds it, so the row's field can be placed on the message it quotes.
     line: str
     first: str
+
+
+def prompt_reader(row: Mapping[str, Any], field: str, *, require: bool = False) -> bool:
+    if row.get("harness") != "codex":
+        return not reading.prompt_copied(row, field)
+    provenance = row.get(PROMPT_PROVENANCE)
+    if provenance is None and not require:
+        return not reading.prompt_copied(row, field)
+    return records.as_dict(provenance).get(field) == Provenance.READER
 
 
 def normalise(text: str) -> str:
@@ -317,19 +364,45 @@ def _still_current(handle: BinaryIO, path: str, before: os.stat_result) -> bool:
     return _stamp(before) == _stamp(os.fstat(handle.fileno())) == _stamp(os.stat(path))
 
 
-def _prefixes(handle: BinaryIO, ends: Iterable[int], extent: int) -> dict[int, HASH]:
+def codex_version(config: RuntimeConfig, state: RuntimeState, sid: str) -> SourceVersion | None:
+    path = observer.resolve_transcript(config, state, "codex", sid)
+    if path:
+        try:
+            return SourceVersion(path, _stamp(os.stat(path)))
+        except OSError:
+            pass
+    return None
+
+
+def _prefixes(
+    handle: BinaryIO,
+    ends: Iterable[int],
+    extent: int,
+    *,
+    visit: Callable[[bytes], None] | None = None,
+) -> dict[int, HASH]:
     """Hash requested prefixes in one pass, retaining the state at each boundary."""
     result: dict[int, HASH] = {}
     proof = hashlib.sha256()
+    partial = b""
     handle.seek(0)
-    for end in sorted(set(ends)):
+    boundaries = set(ends)
+    if visit is not None:
+        boundaries.add(extent)
+    for end in sorted(boundaries):
         if end > extent:
             break
         while (left := end - handle.tell()) > 0:
-            chunk = handle.read(min(left, 1 << 20))
+            chunk = handle.read(min(left, 1 << 20)) if visit is None else handle.readline(left)
             if not chunk:
                 return result
             proof.update(chunk)
+            if visit is not None:
+                if chunk.endswith(b"\n"):
+                    visit(partial + chunk if partial else chunk)
+                    partial = b""
+                else:
+                    partial += chunk
         result[end] = proof.copy()
     return result
 
@@ -344,7 +417,8 @@ def _native_user(raw: bytes, harness: str) -> dict[str, Any] | None:
     if harness == "codex":
         if record.get("type") != "response_item" or observer.message_record_role(record) != "user":
             return None
-        if records.injected_prompt(_codex_text(record), harness):
+        text = _codex_text(record)
+        if text and (records.injected_prompt(text, harness) or records.codex_compass_command(text)):
             return None
     elif not observer.reader_record_candidate(record):
         return None
@@ -352,15 +426,10 @@ def _native_user(raw: bytes, harness: str) -> dict[str, Any] | None:
 
 
 def _codex_text(record: dict[str, Any]) -> str:
-    content = records.as_dict(record.get("payload")).get("content")
-    return records.extract_text(
-        [
-            block
-            for block in records.as_list(content)
-            if isinstance(block, dict) and block.get("type") == "input_text"
-        ],
-        cap=_MESSAGE_READ_CAP,
-    )
+    content = records.as_list(records.as_dict(record.get("payload")).get("content"))
+    if any(records.as_dict(block).get("type") != "input_text" for block in content):
+        return ""
+    return records.extract_text(content, cap=_MESSAGE_READ_CAP)
 
 
 def transcript_position(
@@ -492,10 +561,7 @@ def _record(
         current = [(copy, match) for copy, match in spent if copy in prior.copies]
         if not current:
             return None
-        updated = _held(
-            (copy for copy in prior.copies if all(copy != used for used, _ in current)),
-            (*prior.matches, *(match for _, match in current if match is not None)),
-        )
+        updated = _after_spent(prior, current)
         if updated.copies or updated.matches:
             stored[key] = updated
         else:
@@ -503,6 +569,14 @@ def _record(
         return stored
 
     _locked_update(config, change, lambda _message: None)
+
+
+def _after_spent(held: Held, spent: Iterable[tuple[Copy, Match | None]]) -> Held:
+    spent = tuple(spent)
+    return _held(
+        (copy for copy in held.copies if all(copy != used for used, _ in spent)),
+        (*held.matches, *(match for _, match in spent if match is not None)),
+    )
 
 
 def _write(
@@ -690,13 +764,16 @@ def _same(message: _Message, copy: Copy) -> bool:
 
 
 def _verified(
-    handle: BinaryIO, info: os.stat_result, entries: Iterable[Copy | Match]
+    handle: BinaryIO,
+    info: os.stat_result,
+    entries: Iterable[Copy | Match],
+    *,
+    visit: Callable[[bytes], None] | None = None,
 ) -> dict[int, HASH]:
-    return _prefixes(
-        handle,
-        (entry["boundary"]["end"] for entry in entries if _same_file(entry, info)),
-        info.st_size,
-    )
+    ends = (entry["boundary"]["end"] for entry in entries if _same_file(entry, info))
+    if visit is None:
+        return _prefixes(handle, ends, info.st_size)
+    return _prefixes(handle, ends, info.st_size, visit=visit)
 
 
 def _same_file(entry: Copy | Match, info: os.stat_result) -> bool:
@@ -730,9 +807,17 @@ def _copy_proof(
 def _recognise_claude(
     config: RuntimeConfig, state: RuntimeState, path: str, key: tuple[str, str], held: Held
 ) -> tuple[tuple[Match, ...], list[_Message]]:
+    cache_key = f"claude-copy-proof:{key[1]}:{path}"
     try:
         with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
             info = os.fstat(handle.fileno())
+            stamp = _stamp(info)
+            with state.cache_lock:
+                cached = state.metadata_cache.get(cache_key)
+            if cached is not None and cached["stamp"] == stamp and cached["held"] == held:
+                if _still_current(handle, path, info):
+                    return cached["matches"], list(cached["messages"])
+                return held.matches, []
             prefixes = _verified(handle, info, held.copies)
             waiting = [
                 copy
@@ -766,25 +851,41 @@ def _recognise_claude(
                     )
                 )
                 break
-    invalid = [copy for copy in held.copies if copy not in waiting]
-    if found or invalid:
-        _record(config, key, [*found, *((copy, None) for copy in invalid)])
-    return _held((), (*held.matches, *(match for _, match in found))).matches, messages
+    spent: list[tuple[Copy, Match | None]] = [
+        *found,
+        *((copy, None) for copy in held.copies if copy not in waiting),
+    ]
+    updated = _after_spent(held, spent)
+    if spent:
+        _record(config, key, spent)
+    if held.copies:
+        with state.cache_lock:
+            runtime_state.bounded_put(
+                state.metadata_cache,
+                cache_key,
+                {
+                    "stamp": stamp,
+                    "held": updated,
+                    "matches": updated.matches,
+                    "messages": tuple(messages),
+                },
+                limit=config.max_cache_entries,
+            )
+    return updated.matches, messages
 
 
 def _next_codex_user(
-    handle: BinaryIO, copy: Copy, extent: int, proof: HASH
+    handle: BinaryIO, copy: Copy, extent: int
 ) -> tuple[dict[str, Any], bytes] | None:
     offset = copy["offset"]
     handle.seek(max(0, offset - 1))
     if offset and handle.read(1) != b"\n":
         # A record already being written when Copy was pressed belongs before it.
-        proof.update(handle.readline(extent - offset))
+        handle.readline(extent - offset)
     while (left := extent - handle.tell()) > 0:
         raw = handle.readline(left)
         if not raw.endswith(b"\n"):
             break
-        proof.update(raw)
         record = _native_user(raw, "codex")
         if record is not None:
             return record, raw.rstrip(b"\r\n")
@@ -798,11 +899,10 @@ def _codex_match(
     candidate: tuple[dict[str, Any], bytes],
     info: os.stat_result,
     end: int,
-    proof: HASH,
 ) -> Match | None:
     record, raw = candidate
     text = _codex_text(record)
-    if len(text) >= _MESSAGE_READ_CAP or digest(text) != copy["digest"]:
+    if not text or len(text) >= _MESSAGE_READ_CAP or digest(text) != copy["digest"]:
         return None
     event = project_context._instruction_event(config, record, "codex", sid)  # noqa: SLF001
     if event is None:
@@ -813,14 +913,33 @@ def _codex_match(
         "at": float(event["at"]),
         "copied_at": copy["copied_at"],
         "ino": info.st_ino,
-        "boundary": {"device": info.st_dev, "end": end, "prefix": proof.hexdigest()},
+        "boundary": {"device": info.st_dev, "end": end, "prefix": ""},
         "source": hashlib.sha256(raw).hexdigest(),
     }
 
 
+def _codex_candidates(
+    config: RuntimeConfig, handle: BinaryIO, sid: str, info: os.stat_result, copies: Iterable[Copy]
+) -> list[tuple[Copy, bool, Match | None]]:
+    candidates: list[tuple[Copy, bool, Match | None]] = []
+    for copy in copies:
+        candidate = (
+            _next_codex_user(handle, copy, info.st_size)
+            if _same_file(copy, info) and copy["offset"] < info.st_size
+            else None
+        )
+        match = (
+            _codex_match(config, sid, copy, candidate, info, handle.tell())
+            if candidate is not None
+            else None
+        )
+        candidates.append((copy, candidate is not None, match))
+    return candidates
+
+
 def _recognise_codex(
     config: RuntimeConfig, state: RuntimeState, path: str, key: tuple[str, str], held: Held
-) -> tuple[Match, ...]:
+) -> _CodexProof:
     cache_key = f"codex-copies:{key[1]}:{path}"
     try:
         with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
@@ -829,40 +948,74 @@ def _recognise_codex(
             with state.cache_lock:
                 cached = state.metadata_cache.get(cache_key)
             if cached is not None and cached["stamp"] == stamp and cached["held"] == held:
-                return tuple(cached["matches"]) if _still_current(handle, path, info) else ()
-            prefixes = _verified(handle, info, (*held.copies, *held.matches))
+                return cached["proof"] if _still_current(handle, path, info) else _CodexProof()
+            candidates = _codex_candidates(config, handle, key[1], info, held.copies)
+            proposed = tuple(match for _, _, match in candidates if match is not None)
+            possible = tuple(
+                match
+                for match in (*held.matches, *proposed)
+                if _same_file(match, info) and match["boundary"]["end"] <= info.st_size
+            )
+            ambiguous, visit = _codex_occurrences(config, key[1], possible)
+            prefixes = _verified(
+                handle, info, (*held.copies, *possible), visit=visit if possible else None
+            )
             matches = [match for match in held.matches if _bound_proof(match, info, prefixes)]
             spent: list[tuple[Copy, Match | None]] = []
-            for copy in held.copies:
-                boundary_proof = _copy_proof(handle, copy, info, prefixes)
-                if boundary_proof is None:
+            for copy, has_message, match in candidates:
+                if _copy_proof(handle, copy, info, prefixes) is None:
                     spent.append((copy, None))
                     continue
-                proof = boundary_proof.copy()
-                candidate = _next_codex_user(handle, copy, info.st_size, proof)
-                if candidate is not None:
-                    match = _codex_match(
-                        config, key[1], copy, candidate, info, handle.tell(), proof
-                    )
-                    spent.append((copy, match))
+                if has_message:
                     if match is not None:
+                        prefix = prefixes.get(match["boundary"]["end"])
+                        if prefix is None:
+                            return _CodexProof()
+                        match["boundary"]["prefix"] = prefix.hexdigest()
                         matches.append(match)
+                    spent.append((copy, match))
             if not _still_current(handle, path, info):
-                return ()
+                return _CodexProof()
     except OSError:
-        return ()
-    result = _held((), matches).matches
+        return _CodexProof()
+    result = _CodexProof(
+        SourceVersion(path, stamp), _held((), matches).matches, frozenset(ambiguous)
+    )
     if spent:
         _record(config, key, spent)
-    else:
-        with state.cache_lock:
-            runtime_state.bounded_put(
-                state.metadata_cache,
-                cache_key,
-                {"stamp": stamp, "held": held, "matches": result},
-                limit=config.max_cache_entries,
-            )
+    with state.cache_lock:
+        runtime_state.bounded_put(
+            state.metadata_cache,
+            cache_key,
+            {"stamp": stamp, "held": _after_spent(held, spent) if spent else held, "proof": result},
+            limit=config.max_cache_entries,
+        )
     return result
+
+
+def _codex_occurrences(
+    config: RuntimeConfig, sid: str, matches: Iterable[Match]
+) -> tuple[set[str], Callable[[bytes], None]]:
+    """Resolve collisions while hashing, retaining only identities relevant to a copy."""
+    wanted = {match["fact_id"] for match in matches}
+    seen: set[str] = set()
+    ambiguous: set[str] = set()
+
+    def visit(raw: bytes) -> None:
+        record = _native_user(raw, "codex")
+        if record is None:
+            return
+        event = project_context._instruction_event(config, record, "codex", sid)  # noqa: SLF001
+        if event is None:
+            return
+        fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")  # noqa: SLF001
+        fact_id = str(fact["fact_id"])
+        if fact_id in wanted:
+            if fact_id in seen:
+                ambiguous.add(fact_id)
+            seen.add(fact_id)
+
+    return ambiguous, visit
 
 
 def _recognise(
@@ -871,10 +1024,25 @@ def _recognise(
     harness, sid = key
     path = observer.resolve_transcript(config, state, harness, sid)
     if harness == "codex":
-        return (_recognise_codex(config, state, path, key, held) if path else ()), []
+        return (_codex_proof(config, state, sid, held).published_matches() if path else ()), []
     if harness == "claude":
         return _recognise_claude(config, state, path, key, held) if path else (held.matches, [])
     return (), []
+
+
+def _codex_proof(
+    config: RuntimeConfig, state: RuntimeState, sid: str, held: Held | None = None
+) -> _CodexProof:
+    key = ("codex", sid)
+    for _ in range(2):
+        version = codex_version(config, state, sid)
+        if version is None:
+            break
+        entry = held if held is not None else load(config).get(key, Held((), ()))
+        proof = _recognise_codex(config, state, version.path, key, entry)
+        if proof.version == version and version == codex_version(config, state, sid):
+            return proof
+    return _CodexProof()
 
 
 def matched(
@@ -939,7 +1107,7 @@ def _quoted_as(
 
 
 def _codex_prompt_record(raw: bytes) -> tuple[str, float, bool] | None:
-    if b'"user' not in raw and b"UserMessage" not in raw:
+    if b'"user' not in raw and b"UserMessage" not in raw and b"\\u" not in raw:
         return None
     try:
         record = records.as_dict(json.loads(raw))
@@ -952,18 +1120,33 @@ def _codex_prompt_record(raw: bytes) -> tuple[str, float, bool] | None:
     return text.strip(), at, native
 
 
+def _codex_render(config: RuntimeConfig, text: str, cap: int) -> str:
+    return records.safe_text(transcripts.prompt_title(config, text, cap), cap + 1)
+
+
+def _latest_fields(
+    config: RuntimeConfig, row: Mapping[str, Any], text: str, at: float
+) -> list[str]:
+    if at != row.get("prompt_at"):
+        return []
+    if records.safe_text(text, records.LAST_PROMPT_CAP_CHARS) != row.get("last_prompt"):
+        return []
+    fields = ["last_prompt"]
+    title = _codex_render(config, text, records.PROMPT_TITLE_CAP_CHARS).strip()
+    if title and title == row.get("title"):
+        fields.append("title")
+    return fields
+
+
 def _codex_row_sources(config: RuntimeConfig, path: str, row: Mapping[str, Any]) -> dict[str, str]:
     sources: dict[str, str] = {}
     instruction = records.as_dict(row.get("instruction"))
     earlier = instruction if instruction.get("label") == "earlier" else {}
-    unresolved = {
-        field: at
-        for field, at in (("title", row.get("prompt_at")), ("instruction", earlier.get("at")))
-        if reading.valid_prompt_time(at) is not None
-    }
+    need_latest = reading.valid_prompt_time(row.get("prompt_at")) is not None
+    earlier_at = reading.valid_prompt_time(earlier.get("at"))
     aliases: dict[str, str] = {}
     for raw in runtime_io.reverse_lines(config, path):
-        if not unresolved and not aliases:
+        if not need_latest and earlier_at is None and not aliases:
             break
         prompt = _codex_prompt_record(raw)
         if prompt is None:
@@ -978,29 +1161,28 @@ def _codex_row_sources(config: RuntimeConfig, path: str, row: Mapping[str, Any])
                 if words == text
             )
             aliases.clear()
-        for field in [name for name, moment in unresolved.items() if moment == at]:
-            cap = (
-                records.PROMPT_TITLE_CAP_CHARS
-                if field == "title"
-                else records.INSTRUCTION_CAP_CHARS
-            )
-            rendered = transcripts.prompt_title(config, text, cap)
-            published = row.get("title") if field == "title" else earlier.get("text")
-            if not rendered or records.safe_text(rendered, cap + 1).strip() != published:
-                continue
-            del unresolved[field]
+        # The native title and last prompt share one occurrence, even at a shared time.
+        fields = _latest_fields(config, row, text, at) if need_latest else []
+        need_latest = False
+        if earlier_at == at and (
+            _codex_render(config, text, records.INSTRUCTION_CAP_CHARS).strip()
+            == earlier.get("text")
+        ):
+            fields.append("instruction")
+            earlier_at = None
+        for field in fields:
             if native:
                 sources[field] = hashlib.sha256(raw.rstrip(b"\r")).hexdigest()
             else:
                 aliases[field] = text
     if row.get("first_prompt"):
-        source = _codex_first_source(path, row.get("first_prompt_at"))
+        source = _codex_first_source(config, path, row)
         if source:
             sources["first_prompt"] = source
     return sources
 
 
-def _codex_first_source(path: str, first_at: Any) -> str:
+def _codex_first_source(config: RuntimeConfig, path: str, row: Mapping[str, Any]) -> str:
     # Use the opening prompt reader's byte window and the same admission rule.
     with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
         remaining = 2 << 20
@@ -1011,32 +1193,108 @@ def _codex_first_source(path: str, first_at: Any) -> str:
             remaining -= len(raw)
             prompt = _codex_prompt_record(raw)
             if prompt is not None:
-                _, at, native = prompt
-                if native and at == first_at:
+                text, at, native = prompt
+                rendered = _codex_render(config, text, records.INSTRUCTION_CAP_CHARS)
+                if (
+                    native
+                    and at == row.get("first_prompt_at")
+                    and rendered == row.get("first_prompt")
+                ):
                     return hashlib.sha256(raw.rstrip(b"\r\n")).hexdigest()
                 break
     return ""
 
 
-def _codex_quotes(
-    config: RuntimeConfig, state: RuntimeState, row: Mapping[str, Any], found: tuple[Match, ...]
-) -> dict[str, list[str]]:
-    path = observer.resolve_transcript(config, state, "codex", str(row.get("sid") or ""))
-    if not path:
-        return {}
-    try:
-        before = _stamp(os.stat(path))
-        sources = _codex_row_sources(config, path, row)
-        if _stamp(os.stat(path)) != before:
-            return {}
-    except OSError:
-        return {}
-    return {
-        match["fact_id"]: [
-            field for field, source in sources.items() if source == match.get("source")
-        ]
-        for match in found
-    }
+def _bind_codex_row(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    row: dict[str, Any],
+    proof: _CodexProof,
+    *,
+    use_cache: bool = True,
+) -> bool:
+    provenance = dict.fromkeys(_PROMPT_FIELDS, Provenance.UNRESOLVED)
+    sources: dict[str, str] = {}
+    version = proof.version
+    if version is not None:
+        with suppress(OSError):
+            sources = _row_sources(config, state, row, version, use_cache=use_cache)
+    current = version is not None and version == codex_version(config, state, str(row["sid"]))
+    by_source = {match.get("source"): match["fact_id"] for match in proof.matches}
+    if current:
+        for field, source in sources.items():
+            fact_id = by_source.get(source)
+            provenance[field] = proof.fact(fact_id, source) if fact_id else Provenance.READER
+    row[PROMPT_PROVENANCE] = provenance
+    row[reading.COPIED_PROMPTS] = [
+        {
+            **item,
+            reading.QUOTED_AS: [
+                field
+                for field in sources
+                if provenance[field] is Provenance.COPY
+                and by_source[sources[field]] == item["fact_id"]
+            ],
+        }
+        for item in _published(proof.published_matches() if current else ())
+    ]
+    return current
+
+
+def _row_sources(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    row: Mapping[str, Any],
+    version: SourceVersion,
+    *,
+    use_cache: bool,
+) -> dict[str, str]:
+    key = f"codex-prompt-sources:{row['sid']}:{version.path}"
+    fields = ("title", "last_prompt", "prompt_at", "instruction", "first_prompt", "first_prompt_at")
+    expected = (version, records.record_fingerprint([row.get(field) for field in fields]))
+    with state.cache_lock:
+        cached = state.metadata_cache.get(key) if use_cache else None
+    if cached is not None and cached["version"] == expected:
+        return dict(cached["sources"])
+    sources = _codex_row_sources(config, version.path, row)
+    if version == codex_version(config, state, str(row["sid"])):
+        with state.cache_lock:
+            runtime_state.bounded_put(
+                state.metadata_cache,
+                key,
+                {"version": expected, "sources": sources},
+                limit=config.max_cache_entries,
+            )
+    return sources
+
+
+def refresh_codex_row(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    row: dict[str, Any],
+    *,
+    use_cache: bool = True,
+    codex_versions: Mapping[str, SourceVersion | None] | None = None,
+) -> dict[str, Any]:
+    """Bind the focused or adopting row to the current rollout, even on a warm board."""
+    if row.get("harness") != "codex":
+        return row
+    sid = str(row["sid"])
+    fresh = dict(row)
+    for _ in range(2):
+        proof = _codex_proof(config, state, sid)
+        if codex_versions is not None and proof.version != codex_versions.get(sid):
+            proof = _CodexProof()
+        if proof.version is not None:
+            path = proof.version.path
+            fresh.update(transcripts.first_prompt(config, state, path, "codex"))
+            fresh.update(transcripts.codex_instruction(config, state, path))
+        if (
+            _bind_codex_row(config, state, fresh, proof, use_cache=use_cache)
+            or proof.version is None
+        ):
+            break
+    return fresh
 
 
 def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, Any]]) -> None:
@@ -1049,12 +1307,17 @@ def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, 
     for row in rows:
         key = _key(row.get("harness"), row.get("sid"))
         entry = held.get(key)
+        if key[0] == "codex":
+            if entry is None:
+                row[PROMPT_PROVENANCE] = dict.fromkeys(_PROMPT_FIELDS, Provenance.READER)
+                row[reading.COPIED_PROMPTS] = []
+                continue
+            proof = _codex_proof(config, state, key[1], entry)
+            if not _bind_codex_row(config, state, row, proof) and proof.version is not None:
+                _bind_codex_row(config, state, row, _codex_proof(config, state, key[1]))
+            continue
         found, messages = _recognise(config, state, key, entry) if entry else ((), [])
-        quoted = (
-            _codex_quotes(config, state, row, found)
-            if key[0] == "codex" and found
-            else _quoted_as(row, found, messages)
-        )
+        quoted = _quoted_as(row, found, messages)
         row[reading.COPIED_PROMPTS] = [
             {**item, reading.QUOTED_AS: quoted.get(item["fact_id"], [])}
             for item in _published(found)
@@ -1068,24 +1331,23 @@ def mark_current(
     rows: Iterable[Mapping[str, Any]],
     *,
     source_digests: Mapping[str, str] | None = None,
+    codex_versions: Mapping[str, SourceVersion | None] | None = None,
 ) -> dict[str, Any]:
     # Focused reads can see a different rollout extent than the memoised board.
     scoped = list(rows)
     codex = [row for row in scoped if row.get("harness") == "codex"]
     if not codex:
         return mark(context, scoped)
-    stored = load(config)
     fresh = [row for row in scoped if row.get("harness") != "codex"]
     for row in codex:
-        key = _key(row.get("harness"), row.get("sid"))
-        entry = stored.get(key)
-        found, _ = _recognise(config, state, key, entry) if entry else ((), [])
+        sid = str(row["sid"])
+        proof = _codex_proof(config, state, sid)
+        if codex_versions is not None and proof.version != codex_versions.get(sid):
+            proof = _CodexProof()
         fresh.append(
             {
                 **row,
-                reading.COPIED_PROMPTS: [
-                    {"fact_id": match["fact_id"], "source": match.get("source")} for match in found
-                ],
+                "_copy_proof": proof,
             }
         )
     return mark(context, fresh, source_digests=source_digests)
@@ -1102,19 +1364,25 @@ def mark(
     A copy of each marked fact, never the fact itself, so a cached context another caller holds
     is not changed under it.
     """
+    scoped = list(rows)
+    proofs = {
+        _key(row.get("harness"), row.get("sid")): row["_copy_proof"]
+        for row in scoped
+        if "_copy_proof" in row
+    }
     wanted = {
         _key(row.get("harness"), row.get("sid")): {
             str(entry.get("fact_id")): entry.get("source")
             for entry in row.get(reading.COPIED_PROMPTS) or ()
             if isinstance(entry, dict)
         }
-        for row in rows
+        for row in scoped
         if row.get(reading.COPIED_PROMPTS)
     }
     raw = context.get("semantic")
     semantic: dict[str, Any] = raw if isinstance(raw, dict) else {}
     facts = semantic.get("facts")
-    if not wanted or not isinstance(facts, list):
+    if not (wanted or proofs) or not isinstance(facts, list):
         return dict(context)
 
     def marked(fact: Any) -> Any:
@@ -1123,13 +1391,25 @@ def mark(
         session = fact.get("source_session")
         if not isinstance(session, dict):
             return fact
-        ids = wanted.get(_key(session.get("harness"), session.get("sid")), {})
+        key = _key(session.get("harness"), session.get("sid"))
+        ids = wanted.get(key, {})
         fact_id = str(fact.get("fact_id"))
         proof = (
             source_digests.get(fact_id)
             if source_digests is not None
             else fact.get("request_source_digest")
         )
+        if key in proofs:
+            provenance = (
+                Provenance.UNRESOLVED
+                if source_digests is not None and not proof
+                else proofs[key].fact(fact_id, proof)
+            )
+            return {
+                **fact,
+                FACT_PROVENANCE: provenance,
+                reading.COPIED_FLAG: provenance is Provenance.COPY,
+            }
         if fact_id in ids and (not proof or not ids[fact_id] or proof == ids[fact_id]):
             return {**fact, reading.COPIED_FLAG: True}
         return fact

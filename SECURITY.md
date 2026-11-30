@@ -3518,8 +3518,9 @@ digest also accepts whitespace reflow. Claude Code can match any later message i
 recognition window, the newest 64 MiB plus the opening 32 MiB.
 
 Codex checks only the next user message after Copy message. An exact paste uses the copy.
-A different message uses it too and stays your own words. Each press records the transcript
-file identity, the last complete user record's position and digest when present, and the digest
+A different message uses it too and stays your own words, including a message with an attachment.
+A typed `$compass` action leaves the copy waiting. Each press records the transcript file
+identity, the last complete user record's position and digest when present, and the digest
 of the prefix through the copy boundary. A changed or unavailable prefix withholds recognition.
 A Codex match keeps a prefix proof through the pasted record so switching to another rollout
 cannot carry the mark with it.
@@ -3539,10 +3540,10 @@ The route is guarded as `POST /api/direction` is: loopback only (or a reader sig
 refused to a document navigation and to a same-site or cross-site fetch, and 503 under
 `--no-annotations`. Every accepted registration answers the same `{"ok": true}`, whether the session
 exists, whether its harness is read and whether that text was copied before, so the route says
-nothing about which sessions exist. Two things remain. Each probe of a real Claude Code session
-stores a digest and takes one of its eight waiting slots, pushing out the oldest copy still waiting.
-And a store that cannot be written answers 503 only when a write was attempted, which happens only
-for a real Claude Code session. The Copy button in Steer back's box calls this route with the box's
+nothing about which sessions exist. A new copy for a real Claude Code or Codex session takes one
+of that session's eight waiting slots, pushing out the oldest waiting copy when the slots fill.
+A failed attempt to write a copy for either harness returns 503.
+The Copy button in Steer back's box calls this route with the box's
 exact text, after the clipboard took it and never before. The
 residual is a local process: any process that can reach the loopback route can record a digest.
 Each digest it records can mark one later message whose text matches exactly as Compass-assisted,

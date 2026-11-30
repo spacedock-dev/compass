@@ -106,6 +106,24 @@ describe('the question before the press', () => {
     expect(document.querySelector('[data-next-cockpit-direction-question]')).toBeNull();
   });
 
+  it('keeps a message with unresolved copy provenance out of direction adoption', async () => {
+    const page = mountSession({
+      store: SAVED,
+      session: SAVED_AT,
+      routes: {
+        '/api/project-context': record(
+          ...ONE,
+          fact('f2', 650, 'An unresolved prompt', {
+            copy_provenance: 'unresolved',
+          }),
+        ),
+      },
+    });
+    await settle(page);
+    expect(text('[data-next-cockpit-direction-whole]')).toContain('Do it the careful way');
+    expect(document.querySelector('[data-next-direction-select]')).toBeNull();
+  });
+
   it('names the selected direction of several and lets the reader pick another', async () => {
     const page = mountSession({
       store: SAVED,
