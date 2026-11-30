@@ -1470,6 +1470,13 @@ def _call_start_valid(body: Mapping[str, Any]) -> bool:
 
 
 def _try_lock(handle: Any) -> bool:
+    """Take the lock, or False only when another holder has it.
+
+    Held elsewhere, `msvcrt.locking` raises PermissionError and `flock` BlockingIOError, as
+    `compass_runtime.io` relies on. Any other failure (a filesystem without locks, say) is
+    raised as itself, because waiting for another reader would never resolve it.
+    """
+    busy: type[OSError] = PermissionError if sys.platform == "win32" else BlockingIOError
     try:
         if sys.platform == "win32":
             import msvcrt  # noqa: PLC0415 - Windows only
@@ -1480,15 +1487,19 @@ def _try_lock(handle: Any) -> bool:
             import fcntl  # noqa: PLC0415 - POSIX only
 
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    except busy:
         return False
+    except OSError as error:
+        raise abstention_ledger.LedgerError(
+            f"the Claude replay lock cannot be taken: {error.strerror or error}"
+        ) from error
     return True
 
 
 def _origin_config(config: Any, ledger: str) -> Any:
     """The reading config of the ledger a call was reserved on: only it can say the charge
     never landed. Reads only, as `reading_policy.charged` does."""
-    if ledger == str(config.state_dir):
+    if ledger == os.path.abspath(config.state_dir):
         return config
     return dataclasses.replace(config, state_dir=pathlib.Path(ledger), state_home=ledger)
 
@@ -2296,9 +2307,14 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
         record = dict(_load(paths["replay"]).get("cases") or {})
         spent = ledger.charged_inputs() if codex and not dry_run else set()
         witnessed = _Witnessed()
+        attached: dict[str, Any] = {}
         if claude_witness is not None:
+            wanted = {_inputs(every[key]) for key in chosen}
+            attached = _attached_sources(paths, committed, every, claude_witness, wanted)
             try:
-                witnessed = _witnessed_calls(claude_witness, held, every, reading_config, clock)
+                witnessed = _witnessed_calls(
+                    claude_witness, {**attached, **held}, every, reading_config, clock, wanted
+                )
             except (OSError, abstention_ledger.LedgerError) as error:
                 say(f"Refused: {error}. Nothing was read and nothing was charged.")
                 return 1
@@ -2312,6 +2328,7 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
             say,
             spent=spent,
             witnessed=witnessed,
+            attached=attached,
         )
         # Covered only by an Allow given for where these calls go (owner, 2026-10-02).
         answer = reading_policy.status(
@@ -2340,7 +2357,7 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
         files = _Files(paths, held, record, bindings, claude_witness)
         gate = _Gate(ledger, approve) if codex else None
         for key, sibling in plan.reused.items():
-            held[key] = held[sibling]
+            held[key] = held[sibling] if sibling in held else attached[sibling]
             if bindings is not None and sibling in bindings:
                 bindings[key] = bindings[sibling]
             record[key] = {
@@ -2392,12 +2409,41 @@ class _Witnessed:
         self.retryable: set[str] = set()
 
 
+def _attached_sources(
+    paths: Mapping[str, str],
+    committed: Committed,
+    cases: Mapping[str, Mapping[str, Any]],
+    witness: _ClaudeWitness,
+    wanted: set[str],
+) -> dict[str, Any]:
+    """Attached readings a chosen case's identical-input sibling can take instead of a call.
+
+    Only a reading attached under these committed marks, for a case in them, that still matches
+    its content witness. Anything else is no source, and its witness then marks the inputs lost.
+    """
+    body = _load(paths["readings"])
+    readings = body.get("readings")
+    if (
+        body.get("v") != 1
+        or body.get("digest_commit") != committed.commit
+        or body.get("marks_digest") != committed.marks_digest
+        or not isinstance(readings, dict)
+    ):
+        return {}
+    return {
+        key: reading
+        for key, reading in readings.items()
+        if key in cases and _inputs(cases[key]) in wanted and witness.matches(key, reading)
+    }
+
+
 def _witnessed_calls(
     witness: _ClaudeWitness,
     held: Mapping[str, Any],
     cases: Mapping[str, Mapping[str, Any]],
     config: Any,
     clock: Any,
+    wanted: set[str],
 ) -> _Witnessed:
     opened, finished = witness.calls()
     witnessed = _Witnessed()
@@ -2410,9 +2456,12 @@ def _witnessed_calls(
             witnessed.read.add(call["inputs"])
         else:
             witnessed.retryable.add(call["job"])
-    # A reading witnessed before calls were, for a case this packet no longer holds.
+    # A reading witnessed before calls were, for a case this packet no longer holds. Only cases
+    # sharing a chosen case's inputs are read: another case's witness cannot change this plan.
     witnessed.read |= {
-        _inputs(case) for key, case in cases.items() if key not in held and witness.witnessed(key)
+        _inputs(case)
+        for key, case in cases.items()
+        if key not in held and _inputs(case) in wanted and witness.witnessed(key)
     }
     return witnessed
 
@@ -2452,6 +2501,7 @@ def _plan(  # noqa: PLR0913 - the Codex ledger and the Claude witness each name 
     *,
     spent: set[str] | None = None,
     witnessed: _Witnessed | None = None,
+    attached: Mapping[str, Any] | None = None,
 ) -> _Plan:
     """The calls to make: one per distinct producer input that holds no reading yet.
 
@@ -2463,11 +2513,13 @@ def _plan(  # noqa: PLR0913 - the Codex ledger and the Claude witness each name 
     never pays twice. A case a stopped run charged and left without an outcome
     is not read again. A call that finished and failed is read again, charged
     again, as a fresh press is the retry on the board. `witnessed` is the Claude call witness,
-    which holds the same facts when the local record is gone.
+    which holds the same facts when the local record is gone. `attached` holds witnessed readings
+    `--attach-readings` took, which a sibling takes as it would a held one.
     """
     plan = _Plan()
     witnessed = witnessed or _Witnessed()
-    by_inputs = {_inputs(cases[key]): key for key in held if key in cases}
+    by_inputs = {_inputs(cases[key]): key for key in attached or () if key in cases}
+    by_inputs.update({_inputs(cases[key]): key for key in held if key in cases})
     charged = {
         _inputs(cases[k])
         for k in record
@@ -2658,7 +2710,8 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
                 )
             )
         started_at = clock()
-        files.start_call(inputs, job, started_at, str(press.config.state_dir))
+        # Absolute, so a resume from another working directory still names this ledger.
+        files.start_call(inputs, job, started_at, os.path.abspath(press.config.state_dir))
         mark(STATUS_PENDING, job=job, started_at=started_at)
         return job
 

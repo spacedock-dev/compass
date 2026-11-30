@@ -201,9 +201,13 @@ digest and job id. Deleting `replay.json` and `replayed-readings.json` therefore
 stopped call look unread. A call that started, has no outcome and may have been charged on its
 own ledger is not read again, whichever reading home the re-run uses. A call that returned a
 reading is never paid for again, for its case or for a sibling with the same inputs, even when
-the packet lost that reading. A call that returned a refusal is read again once, as it would be
-with the files in place, even if the run stopped before saving it. One replay of a set of
-committed marks runs at a time: a second refuses before it reads the packet files.
+the packet lost that reading. Only cases sharing a chosen case's inputs are consulted for that,
+so a damaged witness for other inputs does not stop the chosen case. A sibling of a reading
+`--attach-readings` took under the same committed marks, still matching its witness, takes that
+reading with no call. A call that returned a refusal is read again once, as it would be with
+the files in place, even if the run stopped before saving it. One replay of a set of committed
+marks runs at a time: a second refuses before it reads the packet files. A lock the filesystem
+cannot take at all refuses with its own error rather than as another replay.
 
 `--read` writes `replayed-readings.json` in exactly the shape `--attach-readings` takes, and
 `--attach-readings` and `--score` check readings against the witnesses under Git's common

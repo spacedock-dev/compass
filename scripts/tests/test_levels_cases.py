@@ -1303,6 +1303,83 @@ class ReadTest(CaseToolTestCase):
         self.assertEqual([], self.model.prompts)
         self.assertEqual(1, self.used())
 
+    def test_a_reading_home_named_relatively_is_the_same_home_from_another_directory(
+        self,
+    ) -> None:
+        case_id = self.marked("h", "h")
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.root)
+        self.config = levels_cases.reading_config("reading-home")
+        with (
+            unittest.mock.patch.object(self.policy, "reserve", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.read(case_id)
+        self.assertEqual("pending", self.record()["cases"][case_id]["status"])
+        os.chdir(self.repo)
+        self.config = levels_cases.reading_config(str(self.reading_home))
+        self.model = FakeModel()
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(1, self.used())
+
+    def test_a_sibling_of_an_attached_reading_takes_it_without_a_call(self) -> None:
+        self.build(self.case(), self.case(kind="other"))
+        self.mark(Answers("h", "h", "h", "h"))
+        self.commit_digest()
+        first, second = self.cases()
+        self.assertEqual(levels_cases._inputs(first), levels_cases._inputs(second))
+        reading = a_reading(time.time() + 60)
+        self.assertEqual(0, self.attach({first["id"]: reading}), self.out)
+        self.assertEqual(0, self.read(second["id"]), self.out)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual(0, self.used())
+        self.assertEqual(reading, self.replayed()["readings"][second["id"]])
+        self.assertEqual(first["id"], self.record()["cases"][second["id"]]["call"])
+
+    def test_an_edited_attached_reading_is_not_taken_by_its_sibling(self) -> None:
+        self.build(self.case(), self.case(kind="other"))
+        self.mark(Answers("h", "h", "h", "h"))
+        self.commit_digest()
+        first, second = self.cases()
+        self.assertEqual(0, self.attach({first["id"]: a_reading(time.time() + 60)}), self.out)
+        path = Path(levels_cases._paths(str(self.home))["readings"])
+        body = json.loads(path.read_text(encoding="utf-8"))
+        body["readings"][first["id"]]["read_at"] += 1
+        path.write_text(json.dumps(body), encoding="utf-8")
+        self.assertEqual(0, self.read(second["id"]), self.out)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual(0, self.used())
+        self.assertNotIn(second["id"], self.record()["cases"])
+
+    def test_a_corrupt_witness_for_unrelated_inputs_does_not_stop_the_chosen_case(self) -> None:
+        ids = self.four_cases()
+        cases = self.cases()
+        self.assertNotEqual(levels_cases._inputs(cases[0]), levels_cases._inputs(cases[1]))
+        self.assertEqual(0, self.attach({ids[1]: a_reading(time.time() + 60)}), self.out)
+        witnesses = list((self.repo / ".git/compass-level-readings").rglob("*.json"))
+        self.assertEqual(1, len(witnesses))
+        witnesses[0].write_bytes(b"{")
+        self.assertEqual(0, self.read(ids[0]), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(1, self.used())
+
+    def test_a_lock_that_fails_for_another_reason_says_so(self) -> None:
+        case_id = self.marked("h", "h")
+        if sys.platform == "win32":
+            self.skipTest("the POSIX lock call")
+        import fcntl  # noqa: PLC0415 - POSIX only
+
+        with unittest.mock.patch.object(
+            fcntl, "flock", side_effect=OSError(errno.ENOTSUP, "locking unsupported")
+        ):
+            self.assertEqual(1, self.read(case_id))
+        self.assertFalse(any("another replay" in line for line in self.out), self.out)
+        self.assertTrue(any("locking unsupported" in line for line in self.out), self.out)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual(0, self.used())
+
     def test_a_marker_whose_charge_never_landed_is_read(self) -> None:
         case_id = self.marked("h", "h")
         path = levels_cases._paths(str(self.home))["replay"]

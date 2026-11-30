@@ -1388,9 +1388,16 @@ checkpoint stays out of it: resume then stops for `reconcile-codex`, which can s
 it. The republished summary takes its charge count from those same verified calls, refunds
 excluded. Each attempt record carries the time it was scored, inside the digest the ledger
 witnessed, and the summary's dates are the latest of those, so a resume that scores nothing
-changes no date and an edited checkpoint cannot move one. A checkpoint written before attempts
-carried that time takes the time of its first resume instead, records it once as
-`legacy_scored_at`, and keeps it after.
+changes no date and an edited checkpoint cannot move one. When no verified attempt carries
+that time, nothing witnessed when they were scored: the summary's dates are then `null`, meaning
+unavailable, and no private field or resume time stands in for them.
+
+A checkpoint written by an earlier version of the scorer cannot resume into a new batch under
+this one. That is by design: the sealed grant pins the scorer and protocol digests, and this
+version changes both. Resume refuses on the grant before it verifies the checkpoint, so it
+launches nothing, charges nothing and rewrites neither the checkpoint nor its summary. What
+this version supports for such a checkpoint is read only: the summary the earlier version
+published stays as it was. Scoring more of that study under this version is not supported.
 
 Commit `docs/abstention/codex-reviews.json` as an object keyed by the canonical ledger
 digest of each receipt. Each receipt contains `v` (the integer 1), `grant` (the stable grant digest),

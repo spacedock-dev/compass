@@ -1348,7 +1348,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(first, self._public_dates())
         self.assertEqual(10, len(self.launches))
 
-    def test_a_legacy_checkpoint_keeps_one_scoring_time_across_resumes(self) -> None:
+    def test_a_legacy_checkpoint_publishes_its_scoring_time_as_unavailable(self) -> None:
         save = scorer._codex_save_attempt
 
         def legacy(ledger: Any, record: dict[str, Any], **kwargs: Any) -> None:
@@ -1362,17 +1362,17 @@ class CodexQualificationTest(_CodexInstallationFixture):
         private = json.loads(Path(self.results).read_bytes())
         private.pop("scored_at", None)
         private.pop("legacy_scored_at", None)
-        Path(self.results).write_text(json.dumps(private))
+        backup = json.dumps(private).encode()
+        # The same backup migrated twice, once carrying a private migration time: no private
+        # field and no resume time can stand in for a scoring time nothing witnessed.
         dates = []
-        for day in (1, 2):
+        for day, body in ((1, backup), (3, json.dumps(dict(private, legacy_scored_at=1)).encode())):
+            Path(self.results).write_bytes(body)
             with mock.patch.object(sys.modules[__name__], "AT", AT + 86400 * day):
                 self.assertEqual(2, self.run_one(resume=True, approve=False))
+            self.assertEqual(body, Path(self.results).read_bytes())
             dates.append(self._public_dates())
-        self.assertEqual(dates[0], dates[1])
-        self.assertEqual((AT + 30 + 86400, [AT + 30 + 86400] * 3), dates[0])
-        self.assertEqual(
-            AT + 30 + 86400, json.loads(Path(self.results).read_bytes())["legacy_scored_at"]
-        )
+        self.assertEqual([(None, [None] * 3)] * 2, dates)
         self.assertEqual(10, len(self.launches))
 
     def test_a_cleanup_failure_after_a_reply_keeps_its_grade_and_stops_the_next_launch(
