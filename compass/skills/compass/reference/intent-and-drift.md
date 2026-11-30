@@ -343,7 +343,8 @@ correction names no Compass entry number, and a departure cited at one of the ag
 quotes that message's first sentence ("where you said …"). On the session page, Steer back
 starts with a short editable message naming your goal or, when only lines are saved, the first
 line the check found a departure from. Copy message copies what you see. Compass never sends
-it for you. Where a mark or a reading of earlier words withholds it, the card says why. The
+it for you. If you copied a Claude Code correction before this update and haven't pasted it yet,
+copy it again. Where a mark or a reading of earlier words withholds it, the card says why. The
 quotes link counts distinct stored citations for the departures and opens Evidence at the first
 available quote. What the check read includes the written files grouped by folder. The
 session header offers Check progress again for current and stale readings. The control stays visible

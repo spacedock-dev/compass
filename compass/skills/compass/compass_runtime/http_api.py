@@ -1412,6 +1412,8 @@ def _prompt_facts(
     coverage: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Verify this session's person words from the native source when the menu opens."""
+    if row.get(runtime_reading.COPIED_PROMPTS, ()) is None:
+        return []
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     wanted = {"harness": harness, "sid": sid}
     path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
@@ -3555,7 +3557,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         try:
             row = self._published_row(harness, sid)
-            if row is None:
+            if row is None or row.get(runtime_reading.COPIED_PROMPTS, ()) is None:
                 return None
             facts = self._session_facts(row)
         except Exception:  # noqa: BLE001 (an unreadable record costs the window, never the save)
@@ -4034,6 +4036,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _reading_press(self, harness: str, sid: str, payload: dict[str, Any]) -> None:
         """An admitted press on one session: Keep's settlement, route, permission, job."""
+        if (
+            harness in copied_corrections.HARNESSES
+            and copied_corrections.load(self.server.application.config) is None
+        ):
+            self._store_unreadable("copied-correction-store-unavailable")
+            return
         self._keep_outcome = None
         self._keep_at: float | None = None
         self._press_revision: int | None = None
@@ -4083,7 +4091,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         return False
 
     def _store_unreadable(self, reason: str) -> None:
-        """503 for a press the annotation store could not be read for, saying why.
+        """503 for a press whose provenance or annotation store could not be read.
 
         Never the 200 "no annotated session by that name" a busy lock used to
         get: the session may have words that another dashboard's write is
@@ -4770,7 +4778,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             ]
             if rows:
                 break
-        if len(rows) != 1:
+        if len(rows) != 1 or rows[0].get(runtime_reading.COPIED_PROMPTS, ()) is None:
             return annotation_store.OUTCOME_REFUSED
         source = str(payload.get("adopt") or "")
         return annotation_store.adopt(
@@ -4867,7 +4875,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             annotation_store.active(application.config, application.state), harness, sid
         )
         floor = annotation_store.direction_floor(entry, row, adopt_source)
-        if floor is None:
+        if floor is None or row.get(runtime_reading.COPIED_PROMPTS, ()) is None:
             return None
         lookup = lookup or runtime_project_context.direction_lookup(
             application.config, application.state, harness, sid, fact_id

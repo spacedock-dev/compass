@@ -4931,6 +4931,10 @@ the later-direction floor (item 9).
    reader's while the tail holds it. Amended 2026-10-21: the harness's paste tags are taken off before
    the digest is computed, and a paste edited only in whitespace is also recognised
    ([the amendment](#amended-2026-10-21-a-pasted-correction-is-compasss-words-and-a-kept-direction-is-no-evidence)).
+   A same-inode rewrite can move an earlier message past the saved offset. Compass checks the
+   identity, prefix digest and last complete user-record anchor before trying to match a waiting
+   copy. A waiting entry from before this check has no proof and expires. Durable matches keep
+   their existing retention rule.
 10. Not accurate. A token the reader can set on a reading, stored with the annotation entry and
     removed with it. `--forget` does not reach it. It is never sent, never counted and never entered
     into abstention marks, and SECURITY.md notes it. The
@@ -6176,11 +6180,9 @@ could not read the prompts. Selecting still fills a draft and saves nothing.
 
 Copied-correction recognition now covers the same newest 64 MiB and opening
 32 MiB sources. A restart cannot expose an unmarked copied prompt merely because
-it is farther than the former 32 MiB tail. Incremental reads also clamp their
-cached end to the current tail allowance after a large append; they do not read
-an unbounded gap. Opening-range matches are cached separately and overlap is
-deduplicated in physical file order, preserving the first matching paste rule.
-The store still holds only digests, offsets and recognized identities.
+it is farther than the former 32 MiB tail. Candidate scans stay within those ranges after a large
+append. Compass deduplicates overlapping ranges in file order and keeps the first matching paste. The store holds digests, offsets and recognised identities. The copy boundary proof also
+holds the transcript's device and inode.
 
 A refused Goal, Add, activity-row Add or Keep says what happened beside the
 control pressed, with a persistent polite announcement, and keeps focus there.
