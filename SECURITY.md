@@ -4683,9 +4683,11 @@ attempt's witnessed digest, so a reservation another client records in between s
 it for reconciliation. Every resume republishes the summary from the verified checkpoint, with
 the charge count taken from the same verified calls and the date from the verified attempts,
 before it offers an approval or reserves a slot. Resume compares the packet
-checkpoint and each attempt to the witnessed ledger. Missing, rewritten or symlinked records
-refuse. The owner can settle an interrupted charge offline. A refund requires a reservation
-that never crossed the launch fence. An unarmed reservation can only remain pending or be
+checkpoint and each attempt to the witnessed ledger. A clean checkpoint that is one settled,
+unarmed refund behind can advance through the verified refund before a later reservation is
+reconciled. Missing, rewritten or symlinked records refuse. The owner can settle an interrupted
+charge offline. A refund requires a reservation that never crossed the launch fence.
+An unarmed reservation can only remain pending or be
 refunded. An existing attempt must match its witnessed digest and any witnessed classification.
 A fenced charge without a result receipt, or a witnessed usable grade whose attempt is
 missing, stays charged as outcome-unknown. Only a witnessed unusable grade can qualify for
@@ -4720,13 +4722,15 @@ durable per-event receipts and its own progress witness alongside the producer w
 committed checkpoint can advance to later printed prefixes. A lagging index can recover only
 under the single-event rule above. A restored ledger and receipt directory that conflict
 with the witness or a committed prefix still stop replay. Symlinked lock or receipt files
-also refuse. Each charge lands before launch and remains charged even after a failure. A replay
-with no uniquely prepared request or a prepared prompt digest that differs from the frozen
-case stops before approval or charge. Windows or a moved `HOME`
-refuses the account ledger.
+also refuse. Each charge lands before launch and remains charged even after a failure. Preview
+and live replay require every selected call to prepare a unique prompt matching the frozen case
+before approval starts. Live replay checks the actual prompt again before either ledger charges
+it. An unreadable replay allowance refuses by path before writes or reservations that depend on
+it. Windows or a moved `HOME` refuses the account ledger.
 
-Codex replay settlements bind each reading's contents to its charge. The Claude cohort writes
-a separate content witness under Git's common directory, keyed to the case and the committed
+Codex replay settlements bind each reading's contents to its charge. Attachment and scoring
+also require the charge's request to match the frozen prompt even for an earlier replay.
+The Claude cohort writes a separate content witness under Git's common directory, keyed to the case and the committed
 marks. Attachment checks every supplied reading against any existing witness before recording
 a new witness. Replay checks retained readings and refuses a selected case whose witness has
 no matching retained reading before it writes state or charges a call. The Claude cohort
@@ -4736,7 +4740,8 @@ reading ledger the call was reserved on and the outcome, nothing more. A call th
 no outcome and may have been charged on that ledger is not read again, and neither are the
 inputs of a call that returned a reading the packet no longer holds, even if the packet's replay
 and result files were deleted. A pending marker matching a witnessed start uses the originating
-ledger to determine whether its job was charged. A second replay of the same committed marks
+ledger to determine whether its job was charged. A damaged pending timestamp leaves the possible
+charge spent. A second replay of the same committed marks
 refuses while one runs. Scoring checks the attached readings against those digests and refuses
 if it cannot verify the replay ledger. The study records only the allowance genesis in the
 committable score.

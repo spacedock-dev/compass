@@ -1070,9 +1070,12 @@ class ReplayLedger:
             raise ReplayLedgerError(msg)
 
     @contextlib.contextmanager
-    def _locked(self) -> Iterator[None]:
+    def _locked(self, *, initializing: bool = False) -> Iterator[None]:
         try:
             self._require_paths()
+            if not initializing and not os.path.lexists(self.path):
+                msg = "the replay allowance is missing"
+                raise ReplayLedgerError(msg)
             with (
                 abstention_ledger.locked(self._progress_path()),
                 abstention_ledger.locked(self.path),
@@ -1083,7 +1086,7 @@ class ReplayLedger:
             raise ReplayLedgerError(str(error)) from error
 
     def initialize(self, total: int, now: float) -> str:
-        with self._locked():
+        with self._locked(initializing=True):
             progress_path = self._progress_path()
             if any(
                 os.path.lexists(path) for path in (self.path, self.receipts, progress_path)
@@ -1547,7 +1550,16 @@ _CALL_STAGES = {
 
 
 def _call_start_valid(body: Mapping[str, Any]) -> bool:
-    return _number(body["started_at"]) is not None and isinstance(body["ledger"], str)
+    return _valid_started_at(body["started_at"]) and isinstance(body["ledger"], str)
+
+
+def _valid_started_at(value: Any) -> bool:
+    # Compare directly so a damaged JSON integer cannot overflow float conversion.
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and (0 < value <= sys.float_info.max)
+    )
 
 
 def _try_lock(handle: Any) -> bool:
@@ -1585,6 +1597,15 @@ def _origin_config(config: Any, ledger: str) -> Any:
     return dataclasses.replace(config, state_dir=pathlib.Path(ledger), state_home=ledger)
 
 
+def _matches_frozen_prompt(case: Mapping[str, Any], request: Any) -> bool:
+    frozen = case.get("production_reading")
+    return (
+        isinstance(request, str)
+        and isinstance(frozen, dict)
+        and request == frozen.get("prompt_digest")
+    )
+
+
 def _binding_problem(
     case: Mapping[str, Any] | None,
     binding: Any,
@@ -1604,6 +1625,10 @@ def _binding_problem(
         (
             binding["producer"] == _producer(case),
             "its producer is not the one the case was frozen on",
+        ),
+        (
+            _matches_frozen_prompt(case, binding["request"]),
+            "its request differs from the frozen prompt",
         ),
         (charge is not None, "its charge was never approved"),
         (
@@ -1631,10 +1656,7 @@ def _allowance_charges(allowance_path: str | None) -> tuple[str, dict[str, dict[
     try:
         body = ReplayLedger(path).load()
     except ReplayLedgerError as error:
-        location = f" at {path}" if path else ""
-        raise ReplayLedgerError(
-            f"the replay allowance ledger{location} could not be verified ({error})"
-        ) from error
+        raise ReplayLedgerError(_allowance_problem(path, error)) from error
     events = body["events"]
     settled = {str(e["charge"]): e.get("reading") for e in events if e["kind"] == "settlement"}
     return str(body["genesis"]), {
@@ -1642,6 +1664,11 @@ def _allowance_charges(allowance_path: str | None) -> tuple[str, dict[str, dict[
         for e in events
         if e["kind"] == "charge"
     }
+
+
+def _allowance_problem(path: str | None, error: ReplayLedgerError) -> str:
+    location = f" at {path}" if path else ""
+    return f"the replay allowance ledger{location} could not be verified ({error})"
 
 
 def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
@@ -2310,11 +2337,10 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
     shown with the digest of the exact request. Reading consent, the tool-output grant and the
     rolling budget still apply.
 
-    Everything that can refuse does so before the first call: the committed
-    marks, the cases they bind, each case's mark and intent, the route, the
-    consent, the tool-output grant and the room left on the ledger. A case the
-    producer withholds is recorded as refused with its reason, and nothing
-    stands in for it.
+    Preflight checks the committed marks, the cases they bind, the route, the
+    grants and the room left on the ledger. For Codex it also checks all planned
+    prompts before the first approval. The live guards check again before
+    spending. A case the producer withholds is recorded as refused with its reason.
     """
     _reading, reading_policy, reading_route = _read_runtime()
     codex = cohort == COHORT_CODEX
@@ -2326,124 +2352,139 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
     ledger = ReplayLedger(
         allowance_path if allowance_path is not None or not codex else default_allowance_path()
     )
-    if codex and not dry_run:
-        try:
+    try:
+        if codex and not dry_run:
             ledger.load()
-        except ReplayLedgerError as error:
-            say(f"Refused: {error}. Nothing was read and nothing was charged.")
-            return 1
-        if approve is None:
-            say(
-                "Refused: a Codex replay needs the owner's approval of each call, "
-                "and none can be given here."
-            )
-            say("Nothing was read and nothing was charged.")
-            return 1
-    where = reading_route.destination(READ_PROVIDER) if destination is None else destination
-    if where != reading_route.VENDORS[READ_PROVIDER]:
-        say(f"Refused: the reading call would reach {where or 'an unnamed host'}, not OpenAI.")
-        return 1
-    paths = _paths(home, cohort)
-    claude_witness = None
-    if not codex:
-        try:
-            claude_witness = _ClaudeWitness(repo_root, committed)
-        except (OSError, abstention_ledger.LedgerError) as error:
-            say(f"Refused: {error}. Nothing was read and nothing was charged.")
-            return 1
-    with contextlib.ExitStack() as hold:
-        if claude_witness is not None and not dry_run:
-            # Two replays of these marks would each plan before the other charged. The second
-            # refuses before it reloads the packet files, plans or reserves.
-            try:
-                running = not hold.enter_context(claude_witness.exclusive())
-            except (OSError, abstention_ledger.LedgerError) as error:
-                say(f"Refused: {error}. Nothing was read and nothing was charged.")
-                return 1
-            if running:
+            if approve is None:
                 say(
-                    "Refused: another replay of these committed marks is running. "
-                    "Nothing was read and nothing was charged."
+                    "Refused: a Codex replay needs the owner's approval of each call, "
+                    "and none can be given here."
                 )
+                say("Nothing was read and nothing was charged.")
                 return 1
-        held = dict(_load(paths["replayed"]).get("readings") or {})
-        if claude_witness is not None:
-            try:
-                claude_witness.preflight_replay(held, chosen)
-            except (OSError, abstention_ledger.LedgerError) as error:
-                say(f"Refused: {error}. Nothing was read and nothing was charged.")
-                return 1
-        bindings: dict[str, Any] | None = (
-            dict(_load(paths["replayed"]).get("bindings") or {}) if codex else None
-        )
-        record = dict(_load(paths["replay"]).get("cases") or {})
-        spent = ledger.charged_inputs() if codex and not dry_run else set()
-        witnessed = _Witnessed()
-        if claude_witness is not None:
-            wanted = {_inputs(every[key]) for key in chosen}
-            try:
-                witnessed = _witnessed_calls(
-                    claude_witness, held, every, reading_config, clock, wanted
-                )
-            except (OSError, abstention_ledger.LedgerError) as error:
-                say(f"Refused: {error}. Nothing was read and nothing was charged.")
-                return 1
-        plan = _plan(
-            chosen,
-            every,
-            held,
-            record,
-            reading_config,
-            clock,
-            say,
-            spent=spent,
-            witnessed=witnessed,
-        )
-        # Covered only by an Allow given for where these calls go (owner, 2026-10-02).
-        answer = reading_policy.status(
-            reading_config, now=clock(), provider=READ_PROVIDER, destinations={READ_PROVIDER: where}
-        )
-        press = _Press(
-            where, reading_policy.tool_output_allowed(answer, READ_PROVIDER, where), reading_config
-        )
-        say(
-            f"{len(plan.groups)} call{'s' if len(plan.groups) != 1 else ''} for "
-            f"{sum(map(len, plan.groups.values()))} cases; "
-            f"ledger {answer.get('used')} of {answer.get('limit')}; "
-            f"tool output to {where} {'granted' if press.granted else 'not granted'}."
-        )
-        refusal = _budget_refusal(answer, len(plan.groups), granted=press.granted)
-        if not refusal and codex and not dry_run and len(plan.groups) > ledger.remaining():
-            refusal = (
-                f"the replay allowance holds {ledger.remaining()} calls, and this needs "
-                f"{len(plan.groups)}"
-            )
-        if refusal:
-            say(f"Refused: {refusal}. Nothing was read and nothing was charged.")
+        where = reading_route.destination(READ_PROVIDER) if destination is None else destination
+        if where != reading_route.VENDORS[READ_PROVIDER]:
+            say(f"Refused: the reading call would reach {where or 'an unnamed host'}, not OpenAI.")
             return 1
-        if dry_run:
-            return _dry_run(press, cases, marks, plan.groups, clock, say)
-        files = _Files(paths, held, record, bindings, claude_witness)
-        gate = _Gate(ledger, approve) if codex else None
-        for key, sibling in plan.reused.items():
-            _reuse_reading(press, cases[key], key, sibling, files, clock())
-        try:
-            if plan.reused:
-                files.save()
-            for keys in plan.groups.values():
-                if not _read_group(press, cases, keys, model, clock, files, say, gate):
+        paths = _paths(home, cohort)
+        claude_witness = None
+        if not codex:
+            try:
+                claude_witness = _ClaudeWitness(repo_root, committed)
+            except (OSError, abstention_ledger.LedgerError) as error:
+                say(f"Refused: {error}. Nothing was read and nothing was charged.")
+                return 1
+        with contextlib.ExitStack() as hold:
+            if claude_witness is not None and not dry_run:
+                # Two replays of these marks would each plan before the other charged. The second
+                # refuses before it reloads the packet files, plans or reserves.
+                try:
+                    running = not hold.enter_context(claude_witness.exclusive())
+                except (OSError, abstention_ledger.LedgerError) as error:
+                    say(f"Refused: {error}. Nothing was read and nothing was charged.")
                     return 1
-            files.save()
-        except (OSError, abstention_ledger.LedgerError) as error:
+                if running:
+                    say(
+                        "Refused: another replay of these committed marks is running. "
+                        "Nothing was read and nothing was charged."
+                    )
+                    return 1
+            held = dict(_load(paths["replayed"]).get("readings") or {})
+            if claude_witness is not None:
+                try:
+                    claude_witness.preflight_replay(held, chosen)
+                except (OSError, abstention_ledger.LedgerError) as error:
+                    say(f"Refused: {error}. Nothing was read and nothing was charged.")
+                    return 1
+            bindings: dict[str, Any] | None = (
+                dict(_load(paths["replayed"]).get("bindings") or {}) if codex else None
+            )
+            record = dict(_load(paths["replay"]).get("cases") or {})
+            spent = ledger.charged_inputs() if codex and not dry_run else set()
+            witnessed = _Witnessed()
+            if claude_witness is not None:
+                wanted = {_inputs(every[key]) for key in chosen}
+                try:
+                    witnessed = _witnessed_calls(
+                        claude_witness, held, every, reading_config, clock, wanted
+                    )
+                except (OSError, abstention_ledger.LedgerError) as error:
+                    say(f"Refused: {error}. Nothing was read and nothing was charged.")
+                    return 1
+            plan = _plan(
+                chosen,
+                every,
+                held,
+                record,
+                reading_config,
+                clock,
+                say,
+                spent=spent,
+                witnessed=witnessed,
+            )
+            # Covered only by an Allow given for where these calls go (owner, 2026-10-02).
+            answer = reading_policy.status(
+                reading_config,
+                now=clock(),
+                provider=READ_PROVIDER,
+                destinations={READ_PROVIDER: where},
+            )
+            press = _Press(
+                where,
+                reading_policy.tool_output_allowed(answer, READ_PROVIDER, where),
+                reading_config,
+            )
+            say(
+                f"{len(plan.groups)} call{'s' if len(plan.groups) != 1 else ''} for "
+                f"{sum(map(len, plan.groups.values()))} cases; "
+                f"ledger {answer.get('used')} of {answer.get('limit')}; "
+                f"tool output to {where} {'granted' if press.granted else 'not granted'}."
+            )
+            refusal = _budget_refusal(answer, len(plan.groups), granted=press.granted)
+            if not refusal and codex and not dry_run and len(plan.groups) > ledger.remaining():
+                refusal = (
+                    f"the replay allowance holds {ledger.remaining()} calls, and this needs "
+                    f"{len(plan.groups)}"
+                )
+            if refusal:
+                say(f"Refused: {refusal}. Nothing was read and nothing was charged.")
+                return 1
+            if dry_run:
+                return _dry_run(press, cases, marks, plan.groups, clock, say, codex=codex)
             if codex:
-                raise
-            say(f"Refused: {error}. No further readings were requested.")
-            return 1
-        if gate is not None:
-            say(f"Codex replay checkpoint: {json.dumps(ledger.checkpoint(), sort_keys=True)}")
-        if held:
-            say(f"Readings for --attach-readings: {paths['replayed']}")
-        return 0
+                for keys in plan.groups.values():
+                    case = cases[keys[0]]
+                    spy, _why = _prepare_prompt(press, case, clock())
+                    if _prepared_codex_request(case, keys[0], spy, say) is None:
+                        return 1
+            files = _Files(paths, held, record, bindings, claude_witness)
+            gate = _Gate(ledger, approve) if codex else None
+            for key, sibling in plan.reused.items():
+                _reuse_reading(press, cases[key], key, sibling, files, clock())
+            try:
+                if plan.reused:
+                    files.save()
+                for keys in plan.groups.values():
+                    if not _read_group(press, cases, keys, model, clock, files, say, gate):
+                        return 1
+                checkpoint = ledger.checkpoint() if gate is not None else None
+                files.save()
+            except (OSError, abstention_ledger.LedgerError) as error:
+                if codex:
+                    raise
+                say(f"Refused: {error}. No further readings were requested.")
+                return 1
+            if checkpoint is not None:
+                say(f"Codex replay checkpoint: {json.dumps(checkpoint, sort_keys=True)}")
+            if held:
+                say(f"Readings for --attach-readings: {paths['replayed']}")
+            return 0
+    except ReplayLedgerError as error:
+        say(
+            f"Refused: {_allowance_problem(ledger.path, error)}. "
+            "No further readings were requested."
+        )
+        return 1
 
 
 # A call's marker in `replay.json` before its outcome: `pending` is written just
@@ -2474,10 +2515,11 @@ class _Witnessed:
             not isinstance(entry, dict)
             or entry.get("status") != STATUS_PENDING
             or not isinstance(job := entry.get("job"), str)
+            or not _valid_started_at(at := entry.get("started_at"))
         ):
             return False
         started = self.unreserved.get((inputs, job))
-        return started is not None and started == _number(entry.get("started_at"))
+        return started is not None and started == at
 
 
 def _witnessed_calls(
@@ -2527,9 +2569,12 @@ def _in_flight(entry: Any, config: Any, clock: Any) -> bool:
         return True
     if entry.get("status") != STATUS_PENDING:
         return False
+    started_at = entry.get("started_at")
+    if not _valid_started_at(started_at):
+        return True
     _reading, reading_policy, _route = _read_runtime()
     landed = reading_policy.charged(
-        config, str(entry.get("job") or ""), started_at=entry.get("started_at"), now=clock()
+        config, str(entry.get("job") or ""), started_at=started_at, now=clock()
     )
     # None is "cannot say", which the ledger's own callers count as spent.
     return landed is not False
@@ -2758,6 +2803,30 @@ class _Gate:
         self.approve = approve
 
 
+def _prepare_prompt(press: _Press, case: Mapping[str, Any], now: float) -> tuple[_Spy, str]:
+    spy = _Spy()
+    _assessment, why, _spent = _produce(press.config, case, spy, press.tool_output(case), now)
+    return spy, why
+
+
+def _prepared_codex_request(case: Mapping[str, Any], key: str, spy: _Spy, say: Any) -> str | None:
+    if len(spy.prompts) != 1:
+        say(f"  {key}: no unique request prepared; nothing was sent or charged")
+        return None
+    request: str = _marker().production_prompt_digest(spy.prompts[0])
+    if not _matches_frozen_prompt(case, request):
+        say(
+            f"  {key}: prepared request differs from the frozen prompt. "
+            "Nothing was sent or charged."
+        )
+        return None
+    return request
+
+
+class _PromptMismatchError(Exception):
+    """The actual replay prompt changed after approval."""
+
+
 class _Pinned:
     """The model the owner approved a request for: it sends that request or nothing."""
 
@@ -2769,8 +2838,16 @@ class _Pinned:
     def available(self) -> bool:
         return bool(self.model.available())
 
+    def _matches(self, prompt: str) -> bool:
+        actual: str = _marker().production_prompt_digest(prompt)
+        return actual == self.request
+
+    def admit_prompt(self, prompt: str) -> None:
+        if not self._matches(prompt):
+            raise _PromptMismatchError
+
     def __call__(self, prompt: str, **kwargs: Any) -> tuple[str, str]:
-        if _marker().production_prompt_digest(prompt) != self.request:
+        if not self._matches(prompt):
             return "", "cancelled"
         return self.model(prompt, **kwargs)  # type: ignore[no-any-return]
 
@@ -2815,10 +2892,7 @@ def _read_group_assessments(
         )
     reply = _SharedReply(guarded)
     now = clock()
-    try:
-        assessment, why, spent = _produce(press.config, case, reply, first_output, now)
-    except ReplayLedgerError:
-        return {}, "ledger:replay-allowance", False
+    assessment, why, spent = _produce(press.config, case, reply, first_output, now)
     if assessment is None:
         return {}, why, spent
     readings = {}
@@ -2861,19 +2935,11 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
     inputs, request, approval = _inputs(case), "", ""
     charge: list[str] = []
     if gate is not None:
-        spy = _Spy()
-        _produce(press.config, case, spy, press.tool_output(case), clock())
-        if len(spy.prompts) != 1:
-            say(f"  {keys[0]}: no unique request prepared; nothing was sent or charged")
+        spy, _why = _prepare_prompt(press, case, clock())
+        prepared = _prepared_codex_request(case, keys[0], spy, say)
+        if prepared is None:
             return False
-        request = _marker().production_prompt_digest(spy.prompts[0])
-        frozen = case.get("production_reading")
-        if not isinstance(frozen, dict) or request != frozen.get("prompt_digest"):
-            say(
-                f"  {keys[0]}: prepared request differs from the frozen prompt. "
-                "Nothing was sent or charged."
-            )
-            return False
+        request = prepared
         approval = uuid.uuid4().hex
         asked = {
             "case": keys[0],
@@ -2913,18 +2979,27 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
         mark(STATUS_CHARGED, job=job, charged=True)
 
     inner = model if model is not None else reading.CodexReadingModel(press.config)
+    pinned = _Pinned(inner, request) if request else None
     guarded = reading_policy.GuardedModel(
         press.config,
-        _Pinned(inner, request) if request else inner,
+        pinned or inner,
         clock,
         provider=READ_PROVIDER,
         destination=press.where,
         on_reserved=on_reserved,
         before_reserve=before_reserve,
+        admit_prompt=pinned.admit_prompt if pinned is not None else None,
     )
-    readings, why, spent = _read_group_assessments(
-        press, cases, keys, guarded, clock, one_digest=gate is not None
-    )
+    try:
+        readings, why, spent = _read_group_assessments(
+            press, cases, keys, guarded, clock, one_digest=gate is not None
+        )
+    except _PromptMismatchError:
+        say(
+            f"  {keys[0]}: actual request differs from the frozen prompt. "
+            "Nothing was sent or charged."
+        )
+        return False
     if charge and gate is not None:
         gate.ledger.settle(
             charge[0],
@@ -2997,6 +3072,8 @@ def _dry_run(
     groups: Mapping[str, list[str]],
     clock: Any,
     say: Any,
+    *,
+    codex: bool,
 ) -> int:
     """What would be sent, and what any reply could score: counts, ids and closed tokens only.
 
@@ -3006,11 +3083,10 @@ def _dry_run(
     analysis outcome, and a reading would buy a result known in advance.
     """
     for keys in groups.values():
-        spy = _Spy()
         case = cases[keys[0]]
-        _assessment, why, _spent = _produce(
-            press.config, case, spy, press.tool_output(case), clock()
-        )
+        spy, why = _prepare_prompt(press, case, clock())
+        if codex and _prepared_codex_request(case, keys[0], spy, say) is None:
+            return 1
         facts = len(case.get("facts") or ())
         shown = (
             f"would send {spy.sizes[0]} prompt bytes over {facts} frozen facts"

@@ -1589,6 +1589,123 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, self.study().used())
         self.assertEqual(10, len(self.launches))
 
+    def _reserve_after_interrupted_refund(
+        self, *, pending_tenth: bool, extra_refund: bool = False
+    ) -> tuple[str, str]:
+        refunded = self._second_client_reserves_before_checkpoint(stop=pending_tenth)
+        study = self.study()
+        approval = study._state()[2][-1]["approval"]
+        request = self.requests[10]
+        save = scorer._codex_save_attempt
+        reopened: list[str] = []
+
+        def reserve_again() -> str:
+            return str(
+                study.reserve(
+                    request["slot"], request["request_digest"], approval=approval, guarded=True
+                )
+            )
+
+        def stop_after_refund(ledger: Any, record: Any, **kwargs: Any) -> None:
+            save(ledger, record, **kwargs)
+            self.assertEqual("refunded", record["classification"])
+            charge = reserve_again()
+            if extra_refund:
+                save(ledger, dict(record, charge_id=charge))
+                charge = reserve_again()
+            reopened.append(charge)
+            raise KeyboardInterrupt
+
+        with (
+            mock.patch.object(scorer, "_codex_save_attempt", new=stop_after_refund),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.reconcile(refunded, "refunded")
+        checkpoint = json.loads(Path(self.results).read_bytes())
+        self.assertEqual("", checkpoint["pending"])
+        self.assertEqual(10, len(checkpoint["calls"]))
+        self.assertEqual(["refunded", "charged"], [c["status"] for c in study._state()[2][-2:]])
+        return refunded, reopened[0]
+
+    def test_resume_publishes_the_settled_refund_before_the_open_reservation(self) -> None:
+        refunded, tail = self._reserve_after_interrupted_refund(pending_tenth=False)
+        study = self.study()
+        calls = study._state()[2]
+        self.assertEqual(2, self.run_one(resume=True, approve=False), self.output.getvalue())
+        self.assertIn("owner reconciliation", self.output.getvalue())
+        checkpoint = json.loads(Path(self.results).read_bytes())
+        self.assertEqual(calls[:-1], checkpoint["calls"])
+        self.assertEqual(refunded, checkpoint["records"]["attempts"][-1]["charge_id"])
+        self.assertEqual(0, self.reconcile(refunded, "refunded"))
+        self.assertEqual(calls, study._state()[2])
+        self.assertEqual(0, self.reconcile(tail, "refunded"))
+        self.assertEqual(10, study.used())
+        self.assertEqual(10, len(self.launches))
+
+    def test_direct_refund_publishes_the_previous_refund_before_acting_on_the_tail(self) -> None:
+        refunded, tail = self._reserve_after_interrupted_refund(pending_tenth=True)
+        study = self.study()
+        calls = study._state()[2]
+        with (
+            mock.patch.object(scorer, "_codex_save_attempt", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.reconcile(tail, "refunded")
+        checkpoint = json.loads(Path(self.results).read_bytes())
+        self.assertEqual(calls[:-1], checkpoint["calls"])
+        self.assertEqual(refunded, checkpoint["records"]["attempts"][-1]["charge_id"])
+        self.assertEqual(calls, study._state()[2])
+        self.assertEqual(0, self.reconcile(tail, "refunded"))
+        self.assertEqual(10, study.used())
+        self.assertEqual(10, len(self.launches))
+
+    def test_direct_confirmation_recovers_the_previous_refund_without_touching_the_tail(
+        self,
+    ) -> None:
+        refunded, tail = self._reserve_after_interrupted_refund(pending_tenth=False)
+        study = self.study()
+        calls = study._state()[2]
+        self.assertEqual(0, self.reconcile(refunded, "refunded"))
+        self.assertEqual(calls, study._state()[2])
+        self.assertEqual(calls[:-1], json.loads(Path(self.results).read_bytes())["calls"])
+        self.assertEqual(0, self.reconcile(tail, "refunded"))
+        self.assertEqual(10, study.used())
+        self.assertEqual(10, len(self.launches))
+
+    def test_a_missing_or_changed_refund_attempt_cannot_recover_the_checkpoint(self) -> None:
+        refunded, tail = self._reserve_after_interrupted_refund(pending_tenth=False)
+        study = self.study()
+        checkpoint = Path(self.results)
+        before = checkpoint.read_bytes()
+        receipt = Path(study.path + ".results", refunded + ".json")
+        record = json.loads(receipt.read_bytes())
+        for problem in ("missing", "changed"):
+            with self.subTest(problem=problem):
+                if problem == "missing":
+                    receipt.unlink()
+                else:
+                    receipt.write_text(json.dumps(dict(record, scored_at=record["scored_at"] + 1)))
+                self.assertEqual(
+                    2, self.run_one(resume=True, approve=False), self.output.getvalue()
+                )
+                self.assertEqual(2, self.reconcile(refunded, "refunded"))
+                self.assertEqual(2, self.reconcile(tail, "refunded"))
+                self.assertEqual(before, checkpoint.read_bytes())
+                self.assertEqual(11, study.used())
+                self.assertEqual(10, len(self.launches))
+
+    def test_a_checkpoint_two_settled_refunds_behind_cannot_recover(self) -> None:
+        _refunded, tail = self._reserve_after_interrupted_refund(
+            pending_tenth=False, extra_refund=True
+        )
+        checkpoint = Path(self.results)
+        before = checkpoint.read_bytes()
+        self.assertEqual(2, self.run_one(resume=True, approve=False), self.output.getvalue())
+        self.assertEqual(2, self.reconcile(tail, "refunded"))
+        self.assertEqual(before, checkpoint.read_bytes())
+        self.assertEqual(11, self.study().used())
+        self.assertEqual(10, len(self.launches))
+
     def test_recovery_refuses_a_rewritten_attempt_before_the_later_reservation(self) -> None:
         tail = self._second_client_reserves_before_checkpoint(stop=True)
         checkpoint = Path(self.results)

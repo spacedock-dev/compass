@@ -1417,8 +1417,9 @@ and republishes the summary from it before it offers an approval or reserves a s
 summary write that failed at a boundary cannot fall behind a new batch. If that publication
 fails again, resume stops there. If the scorer stopped after settlement, resume verifies the
 pending charge's immutable attempt against the ledger and advances the local checkpoint through
-that attempt. A later reservation stays outside the checkpoint and requires
-`reconcile-codex`. The command can also recover the verified prefix before settling or
+that attempt. It can also advance a clean checkpoint that is exactly one settled, unarmed refund
+behind after verifying the refund's immutable attempt. A later reservation stays outside the
+checkpoint and requires `reconcile-codex`. The command can also recover the verified prefix before settling or
 refunding that reservation. While the later reservation is open, `--confirm-charge ID` can
 confirm the immediately preceding settled attempt by its own ID.
 The republished summary takes its charge count from those same verified calls, refunds

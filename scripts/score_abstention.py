@@ -4430,12 +4430,19 @@ def _codex_check_settled_prefix(
     binding: Mapping[str, str],
     calls: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    # The checkpoint can lag the last settlement. The ledger witnesses the result digest, and
-    # the separate attempt must still prove the bytes before the pending marker can advance.
-    if resume is not None and calls and resume.get("pending") == calls[-1]["id"]:
+    if resume is not None and calls:
         call = calls[-1]
-        if call["status"] != "charged":
-            prior = _codex_without_pending(resume, calls)
+        pending = resume.get("pending")
+        settled_pending = pending == call["id"] and call["status"] != "charged"
+        # Another client can reserve the reopened slot before reconciliation publishes its refund.
+        missed_refund = (
+            pending == ""
+            and call["status"] == "refunded"
+            and call.get("launch_armed") is False
+            and resume.get("calls") == calls[:-1]
+        )
+        if settled_pending or missed_refund:
+            prior = _codex_without_pending(resume, calls) if settled_pending else resume
             attempts = _codex_check_attempts(ledger, prior, corpus, binding, calls[:-1])
             return [*attempts, _codex_read_attempt(ledger, call)]
     return _codex_check_attempts(ledger, resume, corpus, binding, calls)
@@ -4641,7 +4648,7 @@ def _reconcile_prior(
     if resume is not None and resume.get("pending") == calls[-1]["id"]:
         resume = _codex_without_pending(resume, calls)
     attempts = _codex_check_settled_prefix(ledger, resume, corpus, binding, calls[:-1])
-    if resume is not None and resume.get("pending"):
+    if resume is not None and resume.get("calls") != calls[:-1]:
         _codex_checkpoint(ledger, attempts, binding, corpus, results_path)
     return attempts
 
@@ -4810,7 +4817,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             )
         summary = _codex_summary(corpus, cases, attempts, verified_calls, binding, scored_at)
         if resume is not None:
-            if resume.get("pending"):
+            if resume.get("calls") != verified_calls:
                 # The caller loaded this file before taking the scorer lock.
                 current = abstention_ledger._review_json(  # noqa: SLF001
                     results_path, "Codex result checkpoint", cap=20_000_000
