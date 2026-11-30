@@ -480,6 +480,10 @@ Keeping an open session page safe across a dashboard restart or downgrade adds 2
 on the same toolchain. The measured page is 2,542,323 bytes, the ceiling in
 `frontend/build/page-size.test.mjs`.
 
+Verifying Codex hold versions on each read and recovering older citations on Refresh adds
+1,488 bytes on Node 26.10.0 and pnpm 12.19.0. The measured page sets the ceiling at
+2,543,811 bytes. The sample fixture limit stays at 250,000 bytes.
+
 ## View only
 
 Two layers hold it, and either alone is enough.

@@ -65,8 +65,7 @@ export function createRecordLoader({
     /* The last refresh went unanswered, so the same stamp is read again on the next call. */
     retry: boolean;
     refreshing: Promise<void> | null;
-    refreshAgain: boolean;
-    reclassifyNext: boolean;
+    nextRefresh: 'activity' | 'holds' | null;
     refreshRequest: AbortController | null;
   }
   const openings = new Map<string, Opening>();
@@ -290,21 +289,18 @@ export function createRecordLoader({
 
   function runRefresh(opening: Opening, reclassify = false): Promise<void> {
     const key = contextKey(opening.scope.projectKey, opening.scope.focus);
-    opening.reclassifyNext ||= reclassify;
-    if (opening.refreshing) {
-      opening.refreshAgain = true;
-      return opening.refreshing;
-    }
+    if (reclassify || opening.nextRefresh === null)
+      opening.nextRefresh = reclassify ? 'holds' : 'activity';
+    if (opening.refreshing) return opening.refreshing;
     // The clearing is inside the run, so a call that lands as the loop ends starts a new one.
     opening.refreshing = (async () => {
       try {
-        do {
-          opening.refreshAgain = false;
-          const reclassifying = opening.reclassifyNext;
-          opening.reclassifyNext = false;
+        while (opening.nextRefresh && !disposed && openings.get(key) === opening) {
+          const reclassifying = opening.nextRefresh === 'holds';
+          opening.nextRefresh = null;
           const answered = await refreshOnce(opening, reclassifying);
           if (!reclassifying) opening.retry = !answered;
-        } while (opening.refreshAgain && !disposed && openings.get(key) === opening);
+        }
       } finally {
         opening.refreshing = null;
         opening.refreshRequest = null;
@@ -369,8 +365,7 @@ export function createRecordLoader({
           stamp: undefined,
           retry: false,
           refreshing: null,
-          refreshAgain: false,
-          reclassifyNext: false,
+          nextRefresh: null,
           refreshRequest: null,
         };
         openings.set(key, opening);
