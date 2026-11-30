@@ -334,7 +334,10 @@ export function createBoardRuntime(options: RuntimeOptions) {
       const current = owned;
       if (!current) return Promise.resolve();
       const updated = current.refresh.refresh(flags);
-      if (flags.manual) void updated.then(() => current.readPlan(true));
+      if (flags.manual) {
+        void updated.then(() => current.readPlan(true));
+        return updated.then(() => current.record.reclassify());
+      }
       return updated;
     },
     /* Whether this tab holds the live stream: the one tab that raises a stage banner, so two open tabs do not

@@ -1,3 +1,5 @@
+import { compatSessKey } from '../api/identity';
+import { holdVersion } from './codexHolds';
 import type { PlanReading } from '../api/plan';
 import type {
   ModelNoticeRecord,
@@ -19,6 +21,7 @@ export type DataFailure =
 export interface ContextEntry {
   readonly data: ProjectContext | null;
   readonly revision: number;
+  readonly holdVersions?: ReadonlyMap<string, string>;
   readonly error: DataFailure | null;
 }
 
@@ -47,7 +50,7 @@ export const EMPTY_RECORD: RecordEntry = {
 };
 
 export interface BoardSnapshot {
-  /** The last accepted body, exactly as the server sent it. */
+  /** The last accepted body, with unreadable Codex hold classifications withheld. */
   readonly data: PayloadData | null;
   /** The `X-Compass-Revision` of that body, or '' when it carried none. */
   readonly revision: string;
@@ -110,6 +113,9 @@ export function createBoardStore(deps: {
   readonly reportError?: (error: unknown) => void;
 }) {
   let snapshot: BoardSnapshot = INITIAL;
+  let sawCodexHolds = false;
+  let codexHoldEpoch = 0;
+  let codexHolds = new Map<string, { epoch: number; version: string | null }>();
   let listenerErrors = 0;
   let windowStart = Number.NEGATIVE_INFINITY;
   let windowReports = 0;
@@ -151,6 +157,28 @@ export function createBoardStore(deps: {
     }
   }
 
+  function protectCodexHolds(body: PayloadData): PayloadData {
+    const sessions = body.sessions;
+    if (!Array.isArray(sessions)) return body;
+    sawCodexHolds ||= sessions.some((row) => holdVersion(row) !== undefined);
+    if (!sawCodexHolds) return body;
+    const current = new Map<string, { epoch: number; version: string | null }>();
+    const guarded = sessions.map((row) => {
+      if (row?.harness !== 'codex') return row;
+      const key = compatSessKey(row);
+      const version = holdVersion(row) ?? null;
+      const previous = codexHolds.get(key);
+      // The server hashes the ranges. A version can return after another version or a downgrade.
+      const epoch = previous?.version === version ? previous.epoch : ++codexHoldEpoch;
+      current.set(key, { epoch, version });
+      return version === null
+        ? { ...row, codex_held_prompt_fields: null, codexHoldEpoch: epoch }
+        : { ...row, codexHoldEpoch: epoch };
+    });
+    codexHolds = current;
+    return current.size ? { ...body, sessions: guarded } : body;
+  }
+
   return {
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -166,7 +194,7 @@ export function createBoardStore(deps: {
       const build = typeof body.build === 'string' ? body.build : '';
       publish({
         ...snapshot,
-        data: body,
+        data: protectCodexHolds(body),
         revision,
         acceptedCount: snapshot.acceptedCount + 1,
         failures: 0,

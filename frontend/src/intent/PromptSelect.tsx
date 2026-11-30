@@ -1,11 +1,12 @@
 import { GLOSSARY } from '../language/glossary';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import { compatSessKey } from '../api/identity';
 import { buttonVariants } from '../ui/button';
 import { Icon } from '../ui/icons';
 import { Popover, PopoverContent } from '../ui/popover';
 import { useFocusKey } from '../controls';
+import { holdsUnclassifiable } from '../store/codexHolds';
 import { sessionGoalCandidate } from '../sessions/intent';
 import {
   goalKey,
@@ -48,13 +49,30 @@ export function PromptSelect({
     ),
   ]);
   const supported = supportsPromptChoices(session);
-  const bounded = ctx.held.prompts.get(compatSessKey(session))?.bounded;
+  const read = ctx.held.prompts.get(compatSessKey(session));
+  const unclassifiable = holdsUnclassifiable(session, read?.holdVersion);
+  const bounded = !unclassifiable && read?.bounded;
   /* One label whatever the box holds: the face used to change to "Replace with your prompt", which made the
      control read as two. */
   const face = GLOSSARY.useYourPrompt.plain;
   const [open, setOpen] = useState(false);
   const focusKey = `${goalKey(session)}:prompt`;
   const ref = useFocusKey<HTMLButtonElement>(ctx.shell.controls.focusLane, focusKey);
+  const list = useRef<HTMLDivElement>(null);
+  const lastFocusedOption = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const option = lastFocusedOption.current;
+    if (
+      open &&
+      option &&
+      !option.isConnected &&
+      option.ownerDocument.activeElement === option.ownerDocument.body
+    ) {
+      list.current?.focus();
+      lastFocusedOption.current = null;
+    }
+  });
+
   // A last offer disappearing must state the absence in the popup the reader already opened.
   if (!menu.visible && !open && !offerWithoutCandidates) return null;
   const absent = (value: string, text: string) => (
@@ -102,7 +120,13 @@ export function PromptSelect({
           <div className="px-3.5 pt-2.5 pb-1 text-label text-muted-foreground">
             Your prompts in this session
           </div>
-          <div role="listbox" aria-label="Your prompts in this session" aria-busy={menu.pending}>
+          <div
+            ref={list}
+            role="listbox"
+            tabIndex={-1}
+            aria-label="Your prompts in this session"
+            aria-busy={menu.pending}
+          >
             {!menu.pending && bounded
               ? absent(
                   '__bound',
@@ -132,6 +156,9 @@ export function PromptSelect({
                         aria-selected={false}
                         key={option.value}
                         data-value={option.value}
+                        onFocus={(event) => {
+                          lastFocusedOption.current = event.currentTarget;
+                        }}
                         className="box-border block w-full min-h-[44px] cursor-pointer border-0 bg-transparent px-3.5 py-2 text-start text-body text-foreground hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:outline-none"
                         onClick={() => {
                           choosePrompt(
@@ -161,7 +188,10 @@ export function PromptSelect({
                       </button>
                     );
                   })
-                : absent('__empty', menu.failed || !supported ? EMPTY_FAILED : EMPTY_NONE)}
+                : absent(
+                    '__empty',
+                    menu.failed || !supported || unclassifiable ? EMPTY_FAILED : EMPTY_NONE,
+                  )}
           </div>
         </PopoverContent>
       </Popover>

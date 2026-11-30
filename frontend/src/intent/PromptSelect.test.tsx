@@ -1,8 +1,8 @@
 import { screen, waitFor } from '@testing-library/react';
 import { userEvent } from 'storybook/test';
 import { describe, expect, it } from 'vitest';
-import { goalBox, mountSession } from './panel.testing';
-import { json } from './testing';
+import { board, goalBox, mountSession, stored } from './panel.testing';
+import { json, mountIntent } from './testing';
 
 const choices = [{ fact_id: 'p1', text: 'Fix the login redirect', at: 100, cut: false }];
 const trigger = () => screen.getByRole('button', { name: 'Use your prompt' });
@@ -148,4 +148,80 @@ describe('a reader opening their prompts', () => {
     expect(select.getAttribute('aria-expanded')).toBe('false');
     expect(goalBox().value).toBe('Ship the queue worker');
   });
+});
+
+it('keeps the chosen Codex draft during a picker read under the same hold classification', async () => {
+  const session = { harness: 'codex', codex_held_prompt_fields: [], codex_hold_version: 'same' };
+  let reads = 0;
+  const page = mountIntent({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    data: board(session),
+    routes: {
+      '/api/project-context': (request) => {
+        if (!request.url.includes('prompts=1')) return json({});
+        return ++reads === 1
+          ? json({ prompt_choices: choices, prompt_hold_version: 'same' })
+          : 'hold';
+      },
+      '/api/annotate': () => stored(1),
+    },
+  });
+  await page.settle();
+  const user = userEvent.setup();
+  await user.click(trigger());
+  await user.click(await screen.findByRole('option', { name: /Fix the login redirect/ }));
+  expect(goalBox().value).toBe('Fix the login redirect');
+  await user.click(trigger());
+  expect(await screen.findByRole('option', { name: 'Loading your prompts' })).toBeVisible();
+  expect(goalBox().value).toBe('Fix the login redirect');
+  await page.release(
+    '/api/project-context',
+    json({ prompt_choices: choices, prompt_hold_version: 'same' }),
+  );
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Save goal' }));
+  expect(page.allPosts().find(({ path }) => path === '/api/annotate')?.body).toMatchObject({
+    adopt: 'chosen-prompt',
+    prompt_fact: 'p1',
+  });
+});
+
+it.each([undefined, null, 'different'])(
+  'keeps a prompt withdrawn when its response did not classify it for this board (%s)',
+  async (version) => {
+    const page = mountIntent({
+      hash: '#n=session:alpha%2Fapp:codex:s1',
+      data: board({ harness: 'codex', codex_hold_version: 'known', codex_held_prompt_fields: [] }),
+      routes: {
+        '/api/project-context': (request) =>
+          request.url.includes('prompts=1')
+            ? json({ prompt_choices: choices, prompt_hold_version: version })
+            : json({}),
+      },
+    });
+    await page.settle();
+    await userEvent.setup().click(trigger());
+    await page.settle();
+    expect(screen.queryByRole('option', { name: /Fix the login redirect/ })).toBeNull();
+    expect(screen.getByRole('listbox')).toBeVisible();
+  },
+);
+
+it('keeps prompts withdrawn after downgrading from a dashboard started with annotations off', async () => {
+  const page = mountIntent({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    data: {
+      ...board({ harness: 'codex', codex_hold_version: null, codex_held_prompt_fields: [] }),
+      annotate: false,
+    },
+    routes: { '/api/project-context': () => json({ prompt_choices: choices }) },
+  });
+  await page.settle();
+  for (const generated of [1802, 1803, 1804]) {
+    await page.poll({ ...board({ harness: 'codex' }), generated });
+  }
+  const picker = screen.queryByRole('button', { name: 'Use your prompt' });
+  if (picker) await userEvent.setup().click(picker);
+  await page.settle();
+  expect(screen.queryByRole('option', { name: /Fix the login redirect/ })).toBeNull();
 });

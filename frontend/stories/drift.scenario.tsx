@@ -173,6 +173,7 @@ export interface Scenario {
   /** Other sessions the board publishes after this one, for a story about the Project card's counts. */
   readonly others?: readonly Record<string, unknown>[];
   readonly facts?: readonly unknown[];
+  readonly recordPage?: (before: string | null) => unknown;
   readonly work?: Record<string, unknown>;
   /** The route for this harness, where a story is about a machine that is not the healthy one. */
   readonly route?: Record<string, unknown>;
@@ -515,7 +516,14 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
             },
           });
         if (url.startsWith('/api/session-record'))
-          return json({ state: 'ok', entries: [], next: null, reached_start: true });
+          return json(
+            scenario.recordPage?.(new URL(url, 'http://127.0.0.1').searchParams.get('before')) ?? {
+              state: 'ok',
+              entries: [],
+              next: null,
+              reached_start: true,
+            },
+          );
         if (url.startsWith('/api/annotations'))
           return json({ annotations: [], intent_revision: 'r1' });
         return json({});

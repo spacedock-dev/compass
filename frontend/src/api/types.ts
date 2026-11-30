@@ -100,6 +100,8 @@ export interface ObserverModelOffer {
 
 export interface ProjectContext {
   readonly semantic?: { readonly facts?: readonly SemanticFact[] };
+  readonly codex_hold_versions?: Readonly<Record<string, string | null>>;
+  readonly prompt_hold_version?: string | null;
   readonly observer_model?: ObserverModelOffer;
   readonly observers?: readonly {
     readonly harness: string;
@@ -125,6 +127,7 @@ export interface SemanticFact {
 
 export interface SessionRecord {
   readonly session: SessionIdentity;
+  readonly hold_version?: string | null;
   readonly entries: readonly SemanticFact[];
   readonly state: 'ok' | 'stale' | 'unsupported' | 'unavailable';
   readonly next: string | null;
@@ -159,7 +162,8 @@ export type AnnotateRefusal =
       readonly cap: number;
     }
   | { readonly code: 'too_many_lines'; readonly count: number; readonly max: number }
-  | { readonly code: 'unmatchable_session' };
+  | { readonly code: 'unmatchable_session' }
+  | { readonly code: 'stale_found_goal' };
 
 export interface AnnotateReceipt {
   readonly reason?: AnnotateRefusal | null;
@@ -180,6 +184,7 @@ export interface AnnotateReceipt {
 
 export interface DirectionReceipt {
   readonly ok?: boolean;
+  readonly hold_version?: string;
   readonly text?: string;
   readonly clipped?: boolean;
   readonly why?: string;

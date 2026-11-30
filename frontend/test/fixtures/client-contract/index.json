@@ -76,6 +76,13 @@
     },
     {
       "method": "POST",
+      "name": "annotate-stale-found-goal",
+      "route": "/api/annotate",
+      "sha256": "ee1a29a72b536c2c7635dcb6ea52e246b058b0fdb3adcb97f97283502a1187ce",
+      "status": 200
+    },
+    {
+      "method": "POST",
       "name": "annotate-stale-lines",
       "route": "/api/annotate",
       "sha256": "ac600d6186ce8c0ab694afa8d0991a397fe4f880d2428d189c6a80c93c92f5ab",
@@ -177,6 +184,13 @@
       "name": "cleared-after-dismiss",
       "route": "/api/cleared",
       "sha256": "1ae0b9c947f5420cf80ac9c5c6853de8f2a7a28e41fd984a1055a67c59154ab6",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "name": "context-codex-hold-reads",
+      "route": "/api/project-context",
+      "sha256": "0d034ef95cee60751f0622e02483d36a30d9d05f0846f06b6298b7075667a343",
       "status": 200
     },
     {
@@ -821,6 +835,13 @@
       "name": "reading-unknown-session",
       "route": "/api/reading",
       "sha256": "4adba973bd42cf751af1b85e37b23ce1a80ffa7b1c714e41c8b9fcfbd014b2af",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "name": "record-codex-hold-reads",
+      "route": "/api/session-record",
+      "sha256": "321fd0a732cc3156f0faf7b46a309d990eaeea095fd855b67eb11ec06a6f148b",
       "status": 200
     },
     {

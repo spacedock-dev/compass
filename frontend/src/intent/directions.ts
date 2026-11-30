@@ -1,3 +1,4 @@
+import { holdsUnclassifiable, responseHoldProof } from '../store/codexHolds';
 import { nextNumber, payloadSessions } from '../api/bootstrap';
 import { compatSessKey, contextKey, stableProjectKey } from '../api/identity';
 import type { SessionIdentity } from '../api/types';
@@ -387,8 +388,10 @@ export async function adoptDirectionAsGoal(
     const choice = answer && (answer as Record<string, unknown>)['goal_choice'];
     const record =
       choice && typeof choice === 'object' ? (choice as Record<string, unknown>) : null;
+    const proof = responseHoldProof(first.session, answer?.hold_version);
     if (
       answer?.ok !== true ||
+      holdsUnclassifiable(current, proof) ||
       !record ||
       record['fact_id'] !== factId ||
       typeof record['text'] !== 'string' ||
@@ -405,6 +408,7 @@ export async function adoptDirectionAsGoal(
       at: nextNumber(record['at']),
       cut: record['cut'] === true,
       direction: true,
+      holdVersion: proof,
       linesAnswer: savedLines(first.annotation).length ? null : 'keep',
     });
     ctx.held.cleared.delete(key);

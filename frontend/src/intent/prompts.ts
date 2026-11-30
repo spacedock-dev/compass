@@ -1,3 +1,4 @@
+import { holdProof, responseHoldProof } from '../store/codexHolds';
 import { compatSessKey } from '../api/identity';
 import type { Row } from '../observed';
 import { isRecord } from '../observed';
@@ -18,15 +19,18 @@ export async function loadPromptChoices(
   const key = compatSessKey(input.session);
   const known = ctx.held.prompts.get(key);
   if (known?.pending || known?.open) return;
+  const version = holdProof(input.session);
   ctx.held.prompts.set(key, {
     pending: true,
     open: true,
     choices: promptChoices(ctx.held, input.contexts, input.session),
+    holdVersion: version,
   });
   ctx.held.notify();
   let choices: PromptChoice[] = [];
   let failed = false;
   let bounded = false;
+  let confirmed: string | undefined;
   try {
     const result = await ctx.shell.runtime.client.getProjectContext({
       project: projectKey,
@@ -34,6 +38,7 @@ export async function loadPromptChoices(
       prompts: true,
     });
     const body = result.kind === 'ok' ? (result.body as unknown as Row) : null;
+    confirmed = responseHoldProof(input.session, body?.['prompt_hold_version']);
     const sources = isRecord(body?.['sources']) ? body['sources'] : null;
     const work = isRecord(sources?.['work']) ? sources['work'] : null;
     const unavailable = Array.isArray(work?.['unavailable']) ? work['unavailable'] : [];
@@ -68,6 +73,7 @@ export async function loadPromptChoices(
     choices,
     failed,
     bounded,
+    holdVersion: confirmed,
   });
   ctx.held.notify();
 }

@@ -1,3 +1,4 @@
+import { holdsUnclassifiable, holdVersion } from '../store/codexHolds';
 import { nextNumber } from '../api/bootstrap';
 import { compatSessKey } from '../api/identity';
 import { clock as clockText, isRecord, type Row } from '../observed';
@@ -83,8 +84,9 @@ export function choicesSettled(contexts: Contexts, session: Row): boolean {
    context has loaded. */
 export function promptChoices(held: Held, contexts: Contexts, session: Row): PromptChoice[] {
   if (session['codex_held_prompt_fields'] === null) return [];
+  const version = holdVersion(session);
   const scoped = contextsFor(contexts, session);
-  const heldIds = heldDirectionIds(scoped);
+  const heldIds = heldDirectionIds(scoped, session);
   const menu = held.prompts.get(compatSessKey(session));
   const usable = (choice: PromptChoice): boolean =>
     typeof choice.factId === 'string' &&
@@ -93,8 +95,11 @@ export function promptChoices(held: Held, contexts: Contexts, session: Row): Pro
     typeof choice.text === 'string' &&
     Boolean(choice.text.trim()) &&
     (nextNumber(choice.at) || 0) > 0;
-  if (menu && Array.isArray(menu.choices)) return menu.choices.filter(usable);
+  if (menu && Array.isArray(menu.choices))
+    return holdsUnclassifiable(session, menu.holdVersion) ? [] : menu.choices.filter(usable);
   for (const entry of scoped) {
+    if (holdsUnclassifiable(session, entry.holdVersions?.get(compatSessKey(session)))) continue;
+    if (version !== undefined && entry.data?.prompt_hold_version !== version) continue;
     const choices = (entry.data as unknown as Row | null)?.['prompt_choices'];
     if (!Array.isArray(choices)) continue;
     return choices
@@ -112,9 +117,11 @@ export function promptChoices(held: Held, contexts: Contexts, session: Row): Pro
   return [];
 }
 
-function heldDirectionIds(contexts: readonly ContextEntry[]): Set<unknown> {
+function heldDirectionIds(contexts: readonly ContextEntry[], session?: Row): Set<unknown> {
   const ids = new Set<unknown>();
   for (const entry of contexts) {
+    if (session && holdsUnclassifiable(session, entry.holdVersions?.get(compatSessKey(session))))
+      continue;
     const semantic = (entry.data as unknown as Row | null)?.['semantic'];
     const facts = isRecord(semantic) ? semantic['facts'] : null;
     if (!Array.isArray(facts)) continue;
@@ -144,8 +151,8 @@ export function chosenCandidate(held: Held, contexts: Contexts, session: Row): D
     return stated && stated.text === choice.text && stated.at === choice.at ? stated : null;
   }
   const found = choice.direction
-    ? session['codex_held_prompt_fields'] === null ||
-      heldDirectionIds(contextsFor(contexts, session)).has(choice.factId)
+    ? holdsUnclassifiable(session, choice.holdVersion) ||
+      heldDirectionIds(contextsFor(contexts, session), session).has(choice.factId)
       ? null
       : choice
     : promptChoices(held, contexts, session).find(

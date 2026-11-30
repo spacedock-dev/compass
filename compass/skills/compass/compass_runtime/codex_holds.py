@@ -361,27 +361,44 @@ def held_ids(facts: Iterable[Any], harness: str, sid: str) -> frozenset[str]:
     )
 
 
-def mark_facts(config: RuntimeConfig, facts: list[Any]) -> list[Any]:
+def classify_facts(
+    config: RuntimeConfig, facts: list[Any], *, focused_sid: str | None = None
+) -> tuple[list[Any], dict[str, str | None]]:
     # Only native user facts reach this pass. Their producer admits them on the
     # original content blocks, including the shared Codex command exclusion.
     sids = [_fact_sid(fact) for fact in facts]
-    if not config.annotations_enabled or not any(sids):
-        return facts
-    stored = _latest(config, set(sids) - {""})
-    return [
-        {**fact, HELD_FLAG: True}
-        if sid
-        and held(
-            None if stored is None else stored.sessions.get(sid, ()), fact_reference(fact, sid)
-        )
-        else fact
-        for fact, sid in zip(facts, sids, strict=True)
-    ]
+    named = set(sids) - {""}
+    if focused_sid:
+        named.add(focused_sid)
+    if not config.annotations_enabled or not named:
+        return facts, {}
+    stored = _latest(config, named)
+    ranges = {sid: None if stored is None else stored.sessions.get(sid, ()) for sid in named}
+    return (
+        [
+            {**fact, HELD_FLAG: True}
+            if sid and held(ranges[sid], fact_reference(fact, sid))
+            else fact
+            for fact, sid in zip(facts, sids, strict=True)
+        ],
+        {sid: version(windows) for sid, windows in ranges.items()},
+    )
 
 
-def mark(config: RuntimeConfig, context: dict[str, Any]) -> dict[str, Any]:
+def mark_facts(config: RuntimeConfig, facts: list[Any]) -> list[Any]:
+    return classify_facts(config, facts)[0]
+
+
+def mark(
+    config: RuntimeConfig, context: dict[str, Any], *, publish_versions: bool = False
+) -> dict[str, Any]:
     semantic = records.as_dict(context.get("semantic"))
     facts = semantic.get("facts")
     if isinstance(facts, list):
-        return {**context, "semantic": {**semantic, "facts": mark_facts(config, facts)}}
+        classified, versions = classify_facts(config, facts)
+        return {
+            **context,
+            "semantic": {**semantic, "facts": classified},
+            **({"codex_hold_versions": versions} if publish_versions and versions else {}),
+        }
     return context

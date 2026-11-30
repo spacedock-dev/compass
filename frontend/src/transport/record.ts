@@ -8,15 +8,15 @@ import {
   type RecordEntry,
 } from '../store/board';
 
+import { holdProof, responseHoldProof } from '../store/codexHolds';
+
 export const RECORD_PAGE_SIZE = 50;
 /* The most pages one finished press may read to find what its reading cites: 1,000 entries at fifty a page.
    Past it the reader's own Show more continues, so a reading that cites an id the record never held cannot
    walk a session's whole history. docs/design-reader-state.md#the-inventory owns this exception. */
 export const RESOLVE_MAX_PAGES = 20;
-/* The most pages one refresh may read to meet what the record already holds. A refresh asks for the newest page
-   and follows older ones only through a burst of more than a page since the last read, so one is almost always
-   one request. Past the cap the record starts again from the newest entries rather than walk a session's
-   history on a poll. */
+/* The most pages a refresh may read. Polls follow older pages only to bridge a burst of new entries. Refresh
+   can also revisit loaded messages whose hold classification changed, under the same bound. */
 export const REFRESH_MAX_PAGES = RESOLVE_MAX_PAGES;
 export interface RecordScope {
   readonly projectKey: string;
@@ -33,6 +33,15 @@ const mergeable = (record: RecordEntry | undefined): record is RecordEntry =>
 const newestFirst = (a: SemanticFact, b: SemanticFact): number =>
   b.at - a.at || (a.fact_id < b.fact_id ? -1 : a.fact_id > b.fact_id ? 1 : 0);
 
+/* Each page can have a different classification, since the record retains older pages. */
+function recordFacts(body: SessionRecord, version: string | undefined): readonly SemanticFact[] {
+  return body.session.harness === 'codex'
+    ? body.entries.map((fact) =>
+        fact.type === 'user_message' ? { ...fact, boardHoldVersion: version } : fact,
+      )
+    : body.entries;
+}
+
 // docs/design-reader-state.md#the-inventory owns this short lifetime. No subscription loads pages: the
 // reader's Show more does, and so does `resolve`, once, for the reading their own press just finished.
 export function createRecordLoader({
@@ -43,6 +52,7 @@ export function createRecordLoader({
   readonly store: BoardStore;
 }) {
   interface Opening {
+    readonly scope: RecordScope;
     holders: number;
     request: AbortController | null;
     pending: Promise<void> | null;
@@ -55,11 +65,29 @@ export function createRecordLoader({
     /* The last refresh went unanswered, so the same stamp is read again on the next call. */
     retry: boolean;
     refreshing: Promise<void> | null;
-    refreshAgain: boolean;
+    nextRefresh: { activity: boolean; holds: boolean } | null;
     refreshRequest: AbortController | null;
+    holdResume: { proof: string; before: string } | null;
   }
   const openings = new Map<string, Opening>();
   let disposed = false;
+
+  function boardRow(scope: RecordScope) {
+    const sessions = store.getSnapshot().data?.sessions;
+    if (!Array.isArray(sessions) || scope.focus.harness !== 'codex') return undefined;
+    return sessions.find((row) => row?.harness === 'codex' && row.sid === scope.focus.sid);
+  }
+
+  function staleMessages(scope: RecordScope, proof: string | undefined): Set<string> {
+    const record = store.getSnapshot().records.get(contextKey(scope.projectKey, scope.focus));
+    return new Set(
+      proof
+        ? record?.entries
+            .filter((fact) => fact.type === 'user_message' && fact['boardHoldVersion'] !== proof)
+            .map((fact) => fact.fact_id)
+        : [],
+    );
+  }
 
   function read(scope: RecordScope, opening: Opening): Promise<void> {
     const key = contextKey(scope.projectKey, scope.focus);
@@ -70,6 +98,7 @@ export function createRecordLoader({
     const owned = new AbortController();
     opening.request = owned;
     store.setRecord(key, { ...previous, status: 'loading', error: null });
+    const row = boardRow(scope);
     const current = () => !disposed && !owned.signal.aborted && openings.get(key) === opening;
     opening.pending = (async () => {
       let before = previous.next;
@@ -102,6 +131,7 @@ export function createRecordLoader({
           return;
         }
         if (body.state === 'stale') {
+          opening.holdResume = null;
           store.setRecord(key, {
             ...EMPTY_RECORD,
             status: 'stale',
@@ -123,7 +153,8 @@ export function createRecordLoader({
           return;
         }
         const merged = new Map(held.entries.map((fact) => [fact.fact_id, fact]));
-        for (const fact of body.entries) merged.set(fact.fact_id, fact);
+        for (const fact of recordFacts(body, responseHoldProof(row, body.hold_version)))
+          merged.set(fact.fact_id, fact);
         store.setRecord(key, {
           entries: [...merged.values()].sort(newestFirst),
           next: body.next,
@@ -158,7 +189,12 @@ export function createRecordLoader({
      bridged in `REFRESH_MAX_PAGES` starts the record again from the newest entries and says so. A refresh that
      does not answer changes nothing, and the next call tries it again even for the same stamp, so
      a transient failure on a session's last write is not left standing. */
-  async function refreshOnce(scope: RecordScope, opening: Opening): Promise<boolean> {
+  async function refreshOnce(
+    opening: Opening,
+    reclassify: boolean,
+    activity: boolean,
+  ): Promise<boolean> {
+    const { scope } = opening;
     const key = contextKey(scope.projectKey, scope.focus);
     const current = () => !disposed && openings.get(key) === opening;
     // The opening read, or an older page the reader asked for, settles before the newest end is read again.
@@ -168,8 +204,15 @@ export function createRecordLoader({
     opening.refreshRequest = owned;
     const fresh = new Map<string, SemanticFact>();
     let last: SessionRecord | null = null;
-    let met = false;
-    let before: string | null = null;
+    const row = boardRow(scope);
+    const target = reclassify ? holdProof(row) : undefined;
+    const stale = target ? staleMessages(scope, target) : null;
+    const resume =
+      target && opening.holdResume?.proof === target ? opening.holdResume.before : null;
+    let afterActivity = activity ? resume : null;
+    let before = activity ? null : resume;
+    let met = before !== null;
+    let nextHold: string | null = resume;
     for (let page = 0; page < REFRESH_MAX_PAGES; page += 1) {
       const result = await client.getSessionRecord({
         project: scope.projectKey,
@@ -182,6 +225,7 @@ export function createRecordLoader({
       // An answer that is not a page changes nothing, and the same stamp is read again next time.
       if (result.kind !== 'ok') return false;
       const body = result.body;
+      if (body.state === 'stale' && resume && before === resume) opening.holdResume = null;
       if (
         body.state !== 'ok' ||
         !Array.isArray(body.entries) ||
@@ -189,23 +233,39 @@ export function createRecordLoader({
         body.session.sid !== scope.focus.sid
       )
         return false;
-      for (const fact of body.entries) fresh.set(fact.fact_id, fact);
+      const proof = responseHoldProof(row, body.hold_version);
+      for (const fact of recordFacts(body, proof)) {
+        fresh.set(fact.fact_id, fact);
+        if (proof) stale?.delete(fact.fact_id);
+      }
       last = body;
       const held = store.getSnapshot().records.get(key);
       if (!mergeable(held)) return true;
-      const heldIds = new Set(held.entries.map((fact) => fact.fact_id));
-      met =
-        held.entries.length === 0 ||
-        body.reached_start ||
-        body.entries.some((fact) => heldIds.has(fact.fact_id));
-      if (met || !body.next) break;
-      before = body.next;
+      if (!met) {
+        const heldIds = new Set(held.entries.map((fact) => fact.fact_id));
+        met =
+          held.entries.length === 0 ||
+          body.reached_start ||
+          body.entries.some((fact) => heldIds.has(fact.fact_id));
+      }
+      if (met) {
+        if (proof && stale) nextHold = stale.size ? (afterActivity ?? body.next) : null;
+        // A new activity stamp still reads from the newest end. Once it joins the record, skip
+        // the pages the previous press already checked under this proof.
+        if (!proof || !target || !nextHold) break;
+        before = nextHold;
+        afterActivity = null;
+      } else {
+        if (!body.next) break;
+        before = body.next;
+      }
     }
     const held = store.getSnapshot().records.get(key);
     if (!current() || !mergeable(held) || !last) return true;
-    if (!met) {
+    if (!met && activity) {
       // An older page in flight was asked for with a cursor that no longer joins this record.
       opening.request?.abort();
+      opening.holdResume = null;
       store.setRecord(key, {
         ...EMPTY_RECORD,
         entries: [...fresh.values()].sort(newestFirst),
@@ -221,6 +281,7 @@ export function createRecordLoader({
     }
     const merged = new Map(held.entries.map((fact) => [fact.fact_id, fact]));
     for (const [id, fact] of fresh) merged.set(id, fact);
+    if (target) opening.holdResume = nextHold ? { proof: target, before: nextHold } : null;
     store.setRecord(key, {
       ...held,
       entries: [...merged.values()].sort(newestFirst),
@@ -245,17 +306,24 @@ export function createRecordLoader({
     }
     if (opening.stamp === stamp && !opening.retry) return opening.refreshing ?? Promise.resolve();
     opening.stamp = stamp;
-    if (opening.refreshing) {
-      opening.refreshAgain = true;
-      return opening.refreshing;
-    }
+    return runRefresh(opening);
+  }
+
+  function runRefresh(opening: Opening, reclassify = false): Promise<void> {
+    const key = contextKey(opening.scope.projectKey, opening.scope.focus);
+    opening.nextRefresh ??= { activity: false, holds: false };
+    if (reclassify) opening.nextRefresh.holds = true;
+    else opening.nextRefresh.activity = true;
+    if (opening.refreshing) return opening.refreshing;
     // The clearing is inside the run, so a call that lands as the loop ends starts a new one.
     opening.refreshing = (async () => {
       try {
-        do {
-          opening.refreshAgain = false;
-          opening.retry = !(await refreshOnce(scope, opening));
-        } while (opening.refreshAgain && !disposed && openings.get(key) === opening);
+        while (opening.nextRefresh && !disposed && openings.get(key) === opening) {
+          const { activity, holds } = opening.nextRefresh;
+          opening.nextRefresh = null;
+          const answered = await refreshOnce(opening, holds, activity || opening.retry);
+          opening.retry = !answered;
+        }
       } finally {
         opening.refreshing = null;
         opening.refreshRequest = null;
@@ -312,6 +380,7 @@ export function createRecordLoader({
       let opening = openings.get(key);
       if (!opening) {
         opening = {
+          scope,
           holders: 0,
           request: null,
           pending: null,
@@ -319,8 +388,9 @@ export function createRecordLoader({
           stamp: undefined,
           retry: false,
           refreshing: null,
-          refreshAgain: false,
+          nextRefresh: null,
           refreshRequest: null,
+          holdResume: null,
         };
         openings.set(key, opening);
         store.setRecord(key, EMPTY_RECORD);
@@ -348,6 +418,13 @@ export function createRecordLoader({
     refresh(scope: RecordScope, stamp: number): Promise<void> {
       const opening = openings.get(contextKey(scope.projectKey, scope.focus));
       return opening ? refresh(scope, stamp, opening) : Promise.resolve();
+    },
+    async reclassify(): Promise<void> {
+      await Promise.all(
+        [...openings.values()]
+          .filter(({ scope }) => staleMessages(scope, holdProof(boardRow(scope))).size > 0)
+          .map((opening) => runRefresh(opening, true)),
+      );
     },
     more(scope: RecordScope): Promise<void> {
       const opening = openings.get(contextKey(scope.projectKey, scope.focus));
