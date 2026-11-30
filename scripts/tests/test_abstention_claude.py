@@ -26,6 +26,10 @@ from unittest import mock
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from tests.test_study_redaction import QUOTED_CURL
+else:
+    from test_study_redaction import QUOTED_CURL
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import abstention_ledger
@@ -395,6 +399,34 @@ class TheFrozenChecksReachTheProducerTest(_Packet):
         self.assertIn(TAIL, model.prompts[0])
         self.assertTrue(self.committed()["cases"][self.cases[0]["id"]]["asks_output"])
 
+    def test_a_private_record_id_keeps_the_frozen_tail_and_flags(self) -> None:
+        case = self.cases[0]
+        check = case["producer_facts"][1]
+        record_id, masked_value = QUOTED_CURL
+        check["branch"]["record_id"] = record_id
+        pair = [record_id, check["summary"]]
+        case["tool_output"] = {
+            "tails": {record_id: TAIL},
+            "changed_after": [pair],
+            "read_incomplete": [pair],
+        }
+        row = next(
+            item
+            for item in mark_abstention.case_ledger(self.body(), case)
+            if item["type"] == "tool_report"
+        )
+        self.assertEqual((True, True), (row["changed_after"], row["read_incomplete"]))
+        self.assertEqual(TAIL, json.loads(row["tail"]))
+        model = _Model((_reply(line_1=("consistent", (2,))), "ok"))
+        self.score(model)
+        (prompt,) = model.prompts
+        self.assertIn(TAIL, prompt)
+        self.assertNotIn(masked_value, prompt)
+        self.assertEqual(
+            reading.RESULT_UNVERIFIABLE,
+            self.local()["records"][case["id"]]["criteria"]["line_1"]["result"],
+        )
+
     def test_an_unnamed_destination_refuses_to_score_before_anything(self) -> None:
         model = _Model()
         self.assertEqual(2, self.score(model, destination=""))
@@ -477,6 +509,19 @@ class WhatAConsistentRestsOnTest(_Packet):
         self.assertEqual("account", case["basis"]["goal"])
         self.assertEqual("tool", case["basis"]["line_1"])
         self.assertEqual(1, committed["counts"]["goal_consistent_on_account"])
+
+    def test_a_cited_failed_check_keeps_its_tool_basis_after_screening(self) -> None:
+        case = self.cases[0]
+        check = case["producer_facts"][1]
+        check.update(fact_id=QUOTED_CURL[0], result="failed")
+        reply = {
+            "goal": {"result": "departure", "cites": [2], "detail": "The recorded test failed."}
+        }
+        self.score(_Model((json.dumps(reply), "ok")))
+        local = self.local()["records"][case["id"]]
+        self.assertEqual(reading.RESULT_DEPARTURE, local["criteria"]["goal"]["result"])
+        self.assertEqual("The recorded test failed.", local["criteria"]["goal"]["detail"])
+        self.assertEqual("tool", self.committed()["cases"][case["id"]]["basis"]["goal"])
 
     def test_an_unjudged_line_has_no_basis(self) -> None:
         reply = _reply(

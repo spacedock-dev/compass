@@ -13,13 +13,20 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import analyze_campaign
 import mark_abstention
 import score_abstention
+
+if TYPE_CHECKING:
+    from tests.test_abstention_claude import _transcript
+    from tests.test_study_redaction import QUOTED_CURL
+else:
+    from test_abstention_claude import _transcript
+    from test_study_redaction import QUOTED_CURL
 
 mark_abstention._reading()
 from compass_runtime import annotations as annotation_store  # noqa: E402
@@ -227,6 +234,18 @@ class FullProductionFreezeTest(unittest.TestCase):
         self.entry["intent"] = revision
         with self.assertRaisesRegex(
             mark_abstention.FreezeError, "screened-production-prompt-differs"
+        ):
+            self.freeze()
+
+    def test_native_production_refuses_when_only_the_transcript_tail_changes(self) -> None:
+        check = _transcript(self.start, self.entry["sid"])
+        self.rows = [self.rows[0], *check]
+        self.write()
+        self.assertEqual({"toolu_1": "5 passed"}, self.freeze()["tool_output"]["tails"])
+        check[1]["message"]["content"][0]["content"] = QUOTED_CURL[0]
+        self.write()
+        with self.assertRaisesRegex(
+            mark_abstention.FreezeError, "claude-screened-production-prompt-differs"
         ):
             self.freeze()
 

@@ -7,6 +7,7 @@ marks' digest and the scored expectations reach the repository.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import errno
 import hashlib
@@ -1014,8 +1015,22 @@ class ReadTest(CaseToolTestCase):
         self.model = self._reply_detail(f"It used {QUOTED_CURL[1]}.")
         self.assertEqual(0, self.read(first, second), self.out)
         self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(f"It used {QUOTED_CURL[1]}.", self._detail(first))
         self.assertEqual("It used …REDACTED.", self._detail(second))
         self.assertEqual(0, self.attach_replayed(), self.out)
+
+    def test_a_siblings_value_is_scrubbed_before_the_producer_clips_its_detail(self) -> None:
+        first, second = self._case_siblings()
+        prefix = "The failed check used "
+        marker = "…REDACTED"
+        cap = len(prefix) + len(marker) + 1
+        self.config = dataclasses.replace(self.config, annotation_text_cap_chars=cap)
+        value = QUOTED_CURL[1]
+        self.model = self._reply_detail(f"{prefix}{value}.")
+        self.assertEqual(0, self.read(first, second), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(f"{prefix}{value[: cap - len(prefix)]}…", self._detail(first))
+        self.assertEqual(f"{prefix}{marker}.", self._detail(second))
 
     def test_later_reuse_scrubs_the_destination_and_keeps_the_witnessed_sibling(self) -> None:
         first, second = self._case_siblings()

@@ -4005,8 +4005,9 @@ For a recorded case with a production request, the tools build separate requests
 original saved revision and the screened inputs using the same historical source cut. This
 applies to Codex, native Claude Code and reviewed Claude Code exports. A digest difference
 after normalizing the request nonce refuses the freeze, including when evidence alone changed.
-An outcome that screening empties refuses the case even if another outcome survives. A
-typography-only optional goal retains its original spelling when the production field accepts it.
+An outcome that screening empties refuses the case even if another outcome survives. An optional
+goal made up of non-whitespace invisible characters, such as a soft hyphen or word joiner, retains
+its spelling when the production field accepts it.
 
 A fully withheld marking screen is skipped. An imported or resumed answer key cannot supply
 judgments for that screen, and the scorer rejects such marks before a call. The study inherits
@@ -4567,7 +4568,8 @@ The Codex freezer applies the [recorded request comparison](#the-abstention-chec
 before sealing the revision. The scorer recovers values
 masked by the command parser from the verified source cuts in memory and applies the
 production explanation scrub. If the mask set
-is partial, the reader withholds the explanation. The values themselves stay out of the
+is partial, the reader withholds the explanation. The scorer also screens model-authored detail
+before it binds or writes the attempt. The masked shell values themselves stay out of the
 packet and the prompt. Keep raw cuts out of caches, history and public artifacts.
 
 Before each OpenAI batch, show all ten registered slots (case alias and repetition), each exact
@@ -4589,8 +4591,8 @@ model/effort, purpose and call ceiling: the blind-marking set, then each review 
 `mark_abstention.py` masks credential shapes on intent marking screens and in their questions.
 Apply `redact_google_screen` to UTF-8 review text before presenting it for approval. The
 digest-only inventory accepts the screened bytes and refuses input the redactor would change.
-Blind-marking approval and consumption also refuse a snapshot containing a blank or marker-only
-screen.
+Preparing or consuming a blind-marking approval requires each screen to contain visible text
+after redaction markers and whitespace are removed.
 The tool seals an owner-approved one-use artifact. There is no Google sender in the tooling.
 Any future sender must call `consume_google_send` immediately before sending and transmit
 the immutable bytes it returns. Changed payloads,

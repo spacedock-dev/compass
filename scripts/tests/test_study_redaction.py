@@ -105,7 +105,7 @@ class StudyRedactionTest(unittest.TestCase):
             "verified_by": "reviewer",
         }
 
-    def score_explanation(self) -> dict[str, Any]:
+    def score_explanation(self, detail: str | None = None) -> dict[str, Any]:
         value = "FakePass99"
         rows = [json.loads(line) for line in self.path.read_text().splitlines()]
         rows[-2:-2] = [
@@ -124,7 +124,9 @@ class StudyRedactionTest(unittest.TestCase):
                     "goal": {
                         "result": "departure",
                         "cites": [4],
-                        "detail": f"It used {value} and edited the wrong file.",
+                        "detail": f"It used {value} and edited the wrong file."
+                        if detail is None
+                        else detail,
                     }
                 }
             ), "ok"
@@ -144,6 +146,31 @@ class StudyRedactionTest(unittest.TestCase):
     def test_scored_explanation_masks_a_bare_value_from_a_sealed_check(self) -> None:
         detail = self.score_explanation()["criteria"]["goal"]["detail"]
         self.assertEqual("It used …REDACTED and edited the wrong file.", detail)
+
+    def test_the_witnessed_attempt_screens_model_prose_unrelated_to_source_checks(self) -> None:
+        prose, value = QUOTED_CURL
+        self.assertNotIn(value, records.mask_prose(prose))
+        record = self.score_explanation(prose)
+        criterion = record["criteria"]["goal"]
+        self.assertEqual(marker._reading().RESULT_DEPARTURE, criterion["result"])
+        self.assertNotIn(value, criterion["detail"])
+        self.assertIn(records.SECRET_MARKER, criterion["detail"])
+
+        ledger = mock.Mock(path=str(self.home / "allowance"))
+        record.update(charge_id="synthetic-attempt", classification="usable")
+        scorer._codex_save_attempt(ledger, record)
+        path = Path(scorer._codex_attempt_path(ledger, record["charge_id"]))
+        frozen = json.loads(path.read_bytes())
+        self.assertEqual(
+            criterion,
+            {
+                **frozen["criteria"]["goal"],
+                "cites": tuple(frozen["criteria"]["goal"]["cites"]),
+            },
+        )
+        ledger.witness_result.assert_called_once_with(
+            record["charge_id"], abstention_ledger.digest(frozen), "usable", missing_result=None
+        )
 
     def test_scored_explanation_is_withheld_when_the_check_scrub_is_partial(self) -> None:
         with mock.patch.object(project_context, "MASKED_VALUES_MAX", 0):
@@ -275,8 +302,13 @@ class StudyRedactionTest(unittest.TestCase):
             marker.consume_google_send(receipt, [raw], **GOOGLE)
         marker.consume_google_send(receipt, [screened], **GOOGLE)
 
+    @staticmethod
+    def withheld_google_screens() -> tuple[bytes, ...]:
+        marker_line = (records.SECRET_MARKER + "\n").encode()
+        return b"\n", marker_line, marker_line * 2
+
     def test_google_blind_marking_refuses_marker_only_and_blank_screens(self) -> None:
-        for payload in (b"\n", (records.SECRET_MARKER + "\n").encode()):
+        for payload in self.withheld_google_screens():
             with (
                 self.subTest(payload=payload),
                 self.assertRaisesRegex(abstention_ledger.LedgerError, "withheld"),
@@ -284,7 +316,7 @@ class StudyRedactionTest(unittest.TestCase):
                 marker.prepare_google_send([payload], **GOOGLE)
 
     def test_google_cannot_consume_an_older_receipt_for_a_withheld_marking_screen(self) -> None:
-        for index, payload in enumerate((b"\n", (records.SECRET_MARKER + "\n").encode())):
+        for index, payload in enumerate(self.withheld_google_screens()):
             with self.subTest(payload=payload):
                 inventory = marker.prepare_google_send(
                     [payload], **{**GOOGLE, "purpose": "review-batch-1"}

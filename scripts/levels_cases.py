@@ -2722,17 +2722,6 @@ def _screen_reading(config: Any, assessment: dict[str, Any], output: Any) -> dic
     return {**assessment, "criteria": criteria}
 
 
-def _final_readings(
-    config: Any, assessment: dict[str, Any], outputs: Mapping[str, Any], *, one_digest: bool
-) -> tuple[dict[str, Any], str]:
-    readings = {key: _screen_reading(config, assessment, output) for key, output in outputs.items()}
-    if any(_admit(config, ready) is None for ready in readings.values()):
-        return {}, "store-refused"
-    if one_digest and len({reading_digest(ready) for ready in readings.values()}) > 1:
-        return {}, "replay-scrub-differs-between-cases"
-    return readings, ""
-
-
 def _reuse_reading(
     press: _Press, case: Mapping[str, Any], key: str, sibling: str, files: _Files, now: float
 ) -> None:
@@ -2779,6 +2768,69 @@ class _Pinned:
         if _marker().production_prompt_digest(prompt) != self.request:
             return "", "cancelled"
         return self.model(prompt, **kwargs)  # type: ignore[no-any-return]
+
+
+class _SharedReply:
+    """Keep the one guarded reply in memory for Claude siblings to resolve locally."""
+
+    def __init__(self, model: Any) -> None:
+        self.model = model
+        self.result: tuple[str, str] | None = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.model, name)
+
+    def __call__(self, prompt: str, **kwargs: Any) -> tuple[str, str]:
+        self.result = self.model(prompt, **kwargs)
+        return self.result
+
+    def replay(self, _prompt: str, **_kwargs: Any) -> tuple[str, str]:
+        return self.result if self.result is not None else ("", "cancelled")
+
+
+def _read_group_assessments(
+    press: _Press,
+    cases: Mapping[str, Mapping[str, Any]],
+    keys: list[str],
+    guarded: Any,
+    clock: Any,
+    *,
+    one_digest: bool,
+) -> tuple[dict[str, Any], str, bool]:
+    first = keys[0]
+    case = cases[first]
+    outputs = {key: press.replay_tool_output(cases[key]) for key in keys}
+    first_output = outputs[first]
+    if one_digest:
+        # Codex settles the group against one reading digest.
+        first_output = replace(
+            first_output,
+            masked_values=frozenset().union(*(output.masked_values for output in outputs.values())),
+            masked_values_partial=any(output.masked_values_partial for output in outputs.values()),
+        )
+    reply = _SharedReply(guarded)
+    now = clock()
+    try:
+        assessment, why, spent = _produce(press.config, case, reply, first_output, now)
+    except ReplayLedgerError:
+        return {}, "ledger:replay-allowance", False
+    if assessment is None:
+        return {}, why, spent
+    readings = {}
+    for key, output in outputs.items():
+        candidate = assessment
+        if key != first and not one_digest:
+            # Resolve again from the original reply before the producer clips the detail.
+            candidate, _why, _spent = _produce(press.config, case, reply.replay, output, now)
+        if candidate is None:
+            return {}, "store-refused", spent
+        ready = _screen_reading(press.config, candidate, output)
+        if _admit(press.config, ready) is None:
+            return {}, "store-refused", spent
+        readings[key] = ready
+    if one_digest and len({reading_digest(ready) for ready in readings.values()}) > 1:
+        return {}, "replay-scrub-differs-between-cases", spent
+    return readings, "", spent
 
 
 def _read_group(  # noqa: C901 - the gate adds one stage to each group
@@ -2858,23 +2910,8 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
         on_reserved=on_reserved,
         before_reserve=before_reserve,
     )
-    outputs = {key: press.replay_tool_output(cases[key]) for key in keys}
-    # The producer clips detail at its publication cap. Scrub the values from
-    # all destinations before that cut can split a value from a sibling.
-    combined = replace(
-        outputs[keys[0]],
-        masked_values=frozenset().union(*(output.masked_values for output in outputs.values())),
-        masked_values_partial=gate is not None
-        and any(output.masked_values_partial for output in outputs.values()),
-    )
-    try:
-        assessment, why, spent = _produce(press.config, case, guarded, combined, clock())
-    except ReplayLedgerError:
-        assessment, why, spent = None, "ledger:replay-allowance", False
-    readings, why = (
-        _final_readings(press.config, assessment, outputs, one_digest=gate is not None)
-        if assessment is not None
-        else ({}, why)
+    readings, why, spent = _read_group_assessments(
+        press, cases, keys, guarded, clock, one_digest=gate is not None
     )
     if charge and gate is not None:
         gate.ledger.settle(

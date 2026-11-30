@@ -1394,6 +1394,8 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
     names = CONSTRAINTS if revision is None else tuple(reading.constraints_for(lines))
     marks = {name: str(mark.get(name) or "") for name in names}
     harness = str((row or {}).get("harness") or case.get("harness") or "")
+    screened_facts = mark_abstention.screen_facts(facts)
+    tool_output = mark_abstention.screen_tool_output(tool_output)
     if withhold or row is None:
         assessment, why, spent = None, withhold or WITHHELD_ROW_ABSENT, False
     else:
@@ -1437,11 +1439,11 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
                 config,
                 row,
                 revisions,
-                mark_abstention.screen_facts(facts),
+                screened_facts,
                 now=now,
                 stamp_text="abstention check",
                 model=model,
-                tool_output=mark_abstention.screen_tool_output(tool_output),
+                tool_output=tool_output,
                 # The outcome lines are asked as the reading route asks them;
                 # the yardstick's one output line comes back as `line_1`.
                 read_lines=True,
@@ -1474,7 +1476,15 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
             assessment, why, spent = None, WITHHELD_LEDGER, False
         except mark_abstention.FreezeError:
             assessment, why, spent = None, "production-source-refused", False
-    stored = assessment["criteria"] if assessment else {}
+    stored = {
+        name: {
+            **criterion,
+            "detail": mark_abstention.screen_bounded_field(
+                criterion["detail"], config.annotation_text_cap_chars + 1
+            ),
+        }
+        for name, criterion in (assessment["criteria"] if assessment else {}).items()
+    }
     # Legacy packets retain their old questions. Prospective source freezes
     # bind the actual claims question before output and replay the same source.
     if reading.CONSTRAINT_CLAIMS in stored and reading.CONSTRAINT_CLAIMS not in names:
@@ -1490,12 +1500,13 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
     # selection, which only differs when the byte bound drops work.
     tails = tool_output.tails if tool_output is not None and tool_output.destination else None
     ledger = reading.build_ledger(
-        facts,
+        screened_facts,
         harness,
         str((row or {}).get("sid") or ""),
         tool_output=tails,
         changed_after=tool_output.changed_after if tool_output is not None else frozenset(),
         read_incomplete=tool_output.read_incomplete if tool_output is not None else frozenset(),
+        read_agent_words=read_agent_words,
     )
     return {
         "id": str(case.get("id") or ""),

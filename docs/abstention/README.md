@@ -144,14 +144,16 @@ producer are owner-gated spend and are not part of this check.
 
 ## Masked values, 2026-10-28
 
-The prospective Codex scorer recovers masked shell values from the sealed source cuts.
+The prospective Codex scorer recovers masked shell values from the sealed source cuts and
+screens model-authored detail before binding or storing the result.
 Levels replay uses those cuts for Codex and repeats the freeze's record selection for Claude
 Code. An explicit Claude Code cut keeps every qualifying record. An uncut case uses the full
 selected transcript. Replay withholds explanation prose when recovery is incomplete or the
 source cannot be verified against the frozen case.
 
 Each destination case's shell-value scrub and the shared prose redactor run before a new
-reading is stored, including when reusing a sibling's reading. A Codex reuse must still
+reading is stored, including when reusing a sibling's reading. Grouped Claude Code replay
+scrubs each case's explanation before clipping it. A Codex reuse must still
 match the settled reading digest. Earlier saved results can retain values exposed under
 the rules in effect when they were written. [Security policy](../../SECURITY.md#the-abstention-check)
 
@@ -1310,8 +1312,9 @@ person messages, lifecycle, parser, selected source identities and actual produc
 Freeze screens each field before composing a request, including tool output and source
 metadata. A recorded case compares the request built independently from the original saved
 revision and evidence with the screened request from the same cut. Freeze refuses a digest
-difference or any individual outcome emptied by screening. An optional goal containing only
-invisible typography retains its saved spelling when the production field accepts it.
+difference or any individual outcome emptied by screening. An optional goal made up of
+non-whitespace invisible characters, such as a soft hyphen or word joiner, retains its spelling
+when the production field accepts it.
 Freeze and revalidation use the ordinary turn scan budget for the rollout cuts. The read of
 the first record after capture counts against the budget even though the sealed prefix ends
 before it. Freeze applies the Analyze limits to the check listing and focused timeline. If
@@ -1490,7 +1493,8 @@ study needs a new prospective decision, with the failed record retained.
    batch. Run `mark_abstention.redact_google_screen` on the UTF-8 review text before showing the
    resulting bytes to the owner. `mark_abstention.prepare_google_send` verifies those bytes
    and inventories the digests from the same in-memory payload snapshot. Preparing or
-   consuming a blind-marking approval refuses a blank or marker-only screen.
+   consuming a blind-marking approval requires visible text after removing redaction markers
+   and whitespace from each screen.
    `approve_google_send` seals the owner-approved inventory in a private one-use artifact. No
    Google sender exists here. Any future sender must call `consume_google_send` immediately
    before sending and transmit only the immutable bytes it returns. Changed payloads or send

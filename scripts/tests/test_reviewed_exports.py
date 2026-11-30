@@ -23,10 +23,10 @@ import score_abstention as scoring
 
 if TYPE_CHECKING:
     from tests.test_mark_full_production import original_prompt, saved_goal
-    from tests.test_study_redaction import CORPUS
+    from tests.test_study_redaction import CORPUS, QUOTED_CURL
 else:
     from test_mark_full_production import original_prompt, saved_goal
-    from test_study_redaction import CORPUS
+    from test_study_redaction import CORPUS, QUOTED_CURL
 
 marking._reading()
 from compass_runtime.config import build_runtime_config  # noqa: E402
@@ -180,6 +180,40 @@ class ReviewedExportIntakeTest(unittest.TestCase):
         self.entry["intent"] = revision
         with self.assertRaisesRegex(marking.FreezeError, "screened-production-prompt-differs"):
             self.freeze(resolver)
+
+    def test_reviewed_export_refuses_when_only_the_transcript_tail_changes(self) -> None:
+        check = self.record("assistant", 3, "", "check", "person")
+        check["message"].update(
+            stop_reason="tool_use",
+            content=[
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "Bash",
+                    "input": {"command": "pytest"},
+                }
+            ],
+        )
+        output = self.record("user", 5, "", "result", "check")
+        result = {
+            "type": "tool_result",
+            "tool_use_id": "toolu_1",
+            "content": "5 passed",
+            "is_error": False,
+        }
+        output["message"]["content"] = [result]
+        self.rows[1]["parentUuid"] = "result"
+        self.rows[1:1] = [check, output]
+        self.write_source()
+        self.assertEqual(
+            {"toolu_1": "5 passed"}, self.freeze(self.resolver())["tool_output"]["tails"]
+        )
+        result["content"] = QUOTED_CURL[0]
+        self.write_source()
+        with self.assertRaisesRegex(
+            marking.FreezeError, "claude-screened-production-prompt-differs"
+        ):
+            self.freeze(self.resolver())
 
     def test_reviewed_export_refuses_each_outcome_emptied_by_screening(self) -> None:
         resolver = self.resolver()

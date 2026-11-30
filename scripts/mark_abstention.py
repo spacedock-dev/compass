@@ -192,10 +192,17 @@ def _screen_before_runtime_clip(text: str, limit: int) -> str:
 def screen_facts(facts: Iterable[Any]) -> list[Any]:
     """Screen the components the reader will later combine or quote."""
     reading = _reading()
-    screened = [screen_values(fact) for fact in facts]
-    for fact in screened:
+    screened = []
+    for original in facts:
+        fact = screen_values(original)
+        screened.append(fact)
         if not isinstance(fact, dict):
             continue
+        branch = original.get("branch")
+        if isinstance(branch, dict) and isinstance(branch.get("record_id"), str):
+            # This private key joins the check to frozen tails and completeness flags.
+            # The ledger never publishes it.
+            fact["branch"]["record_id"] = branch["record_id"]
         for field, cap in (
             ("summary", reading.LEDGER_SUMMARY_CAP_CHARS),
             (reading.WORDS_FIELD, reading.LEDGER_WORDS_CAP_CHARS),
@@ -285,7 +292,7 @@ def redact_google_screen(payload: bytes) -> bytes:
 def _screen_eligible(rendered: str) -> bool:
     from compass_runtime.records import SECRET_MARKER  # noqa: PLC0415 - see `_reading`
 
-    return rendered.strip() not in ("", SECRET_MARKER)
+    return bool(rendered.replace(SECRET_MARKER, "").strip())
 
 
 def prepare_google_send(
