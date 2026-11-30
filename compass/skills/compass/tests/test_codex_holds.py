@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import shutil
 import tempfile
 import time
 import unittest
@@ -410,13 +411,24 @@ class CodexHoldTest(unittest.TestCase):
             clock=lambda: now,
         )
         (entry,) = annotation_store.load(self.config)
+        asked: list[str] = []
 
         def model(prompt: str, **_opts: Any) -> tuple[str, str]:
+            asked.append(prompt)
             self.assertIn(OTHER, prompt)
             return '{"goal":{"result":"departure","cites":[1],"detail":"Direction changed."}}', "ok"
 
-        with mock.patch.object(unasked, "_Bound", return_value=model):
+        # Without a resolvable model CLI the route refuses first and this would pass vacuously.
+        with (
+            mock.patch.object(
+                shutil,
+                "which",
+                side_effect=lambda name, **_: "/bin/codex" if name == "codex" else None,
+            ),
+            mock.patch.object(unasked, "_Bound", return_value=model),
+        ):
             lane._read_and_raise(self.state, row, entry, now)
+        self.assertEqual(1, len(asked))
         self.assertFalse(any(row["constraint"] for row in departures.load(self.config)))
 
     def test_an_unasked_check_raises_a_departure_with_an_independent_witness(self) -> None:
@@ -434,7 +446,16 @@ class CodexHoldTest(unittest.TestCase):
         )
         (entry,) = annotation_store.load(self.config)
         reply = '{"goal":{"result":"departure","cites":[1,2],"detail":"Direction changed."}}'
-        with mock.patch.object(unasked, "_Bound", return_value=lambda *_a, **_k: (reply, "ok")):
+        # The lane resolves its reading route through `shutil.which`; CI runners have no model CLI,
+        # so stub it as test_unasked does or the route refuses before the stubbed model is reached.
+        with (
+            mock.patch.object(
+                shutil,
+                "which",
+                side_effect=lambda name, **_: "/bin/codex" if name == "codex" else None,
+            ),
+            mock.patch.object(unasked, "_Bound", return_value=lambda *_a, **_k: (reply, "ok")),
+        ):
             lane._read_and_raise(self.state, row, entry, now)
         self.assertEqual(
             [self.fact_at(START + 3)],
