@@ -40,8 +40,8 @@ A check goes like this:
 
 1. Open the Goal card to read the saved goal and what done looks like. Press Edit goal to
    change the words, or Use your prompt to start with a message from the session. The prompt
-   picker says when it finds no usable prompts or cannot read them. You can save up to six
-   lines describing what done looks like.
+   picker says when it finds no usable prompts, cannot read them, or cannot tell some of them
+   apart. You can save up to six lines describing what done looks like.
 2. Press Check progress. This sends the session's content to a model (see
    [what can leave your machine](#what-can-leave-your-machine)).
 3. Is it on track? shows On track, Slightly off course, Off course or Way off course when

@@ -2784,14 +2784,18 @@ of the reader's own prompts from the session's observed record, offered by "Use 
 
 If two Codex messages share a fact ID and the prompt scan cannot tell them apart, both are
 withheld. The prompt list says "Compass could not tell some of your prompts apart" and still
-offers independent prompts. Only the focused prompt scan reports this ambiguity.
+offers independent prompts that the scan verified. This notice also covers prompts too long to read
+whole. Saving a prompt or a Find goal result requires a fresh scan that proves each native source
+unique. If the scan has a gap or reaches its limit, Compass refuses the save.
 
-An adopted latest Codex prompt keeps the ID and time of the native message on the goal revision.
-When the displayed prompt comes from a completed-item mirror, the live board can recover the
-source from an adjacent matching native record. In a local sample of 20 recent rollouts, all 21
-adjacent pairs were within 2 milliseconds. The fallback uses that limit and requires complete,
-unchanged source coverage. A progress check uses the saved ID and time to recover whole words.
-Earlier revisions continue to use their recorded source time.
+An adopted latest Codex prompt keeps the ID, time and digest of the native record on the goal
+revision. When the displayed prompt comes from a completed-item mirror, the file-stamped
+instruction lookup can link it to a single matching native message in the same turn. In a local
+sample of 20 recent rollouts, all 21 adjacent pairs were within 2 milliseconds. The same turn
+and uniqueness checks apply when the mirror and native message share a timestamp. A progress
+check uses the digest to recover whole words from the native record. If that proof is missing
+or conflicts with the saved digest, the check uses the saved excerpt. This includes revisions
+saved before Compass recorded a digest.
 
 ### Amended 2026-10-01: "Use your prompt" fills the goal box
 

@@ -487,7 +487,9 @@ describe('a reader leaving a session page open while it writes', () => {
   });
 });
 
-it('keeps the record and menu open while a downgraded board cannot classify Codex holds', async () => {
+async function expectStaleHoldProofsToWithdraw(
+  change: 'downgraded board' | 'new classified version',
+) {
   const identity = { harness: 'codex', sid: 's1' };
   const words = 'Keep every queued job until delivery.';
   const departure = 'The queue discards jobs before delivery.';
@@ -563,7 +565,11 @@ it('keeps the record and menu open while a downgraded board cannot classify Code
 
   await page.poll({
     ...driftBoard({
-      session: { ...session, codex_hold_version: undefined, codex_held_prompt_fields: undefined },
+      session: {
+        ...session,
+        codex_hold_version: change === 'downgraded board' ? undefined : 'after',
+        codex_held_prompt_fields: change === 'downgraded board' ? undefined : ['title'],
+      },
       store: { lines: [] },
     }),
     generated: 1802,
@@ -580,7 +586,14 @@ it('keeps the record and menu open while a downgraded board cannot classify Code
       name: 'Compass could not read your prompts from this session.',
     }),
   ).toBeTruthy();
-  await page.poll({ ...driftBoard({ session, store: { lines: [] } }), generated: 1803 });
+  const restored = {
+    ...session,
+    codex_hold_version: change === 'downgraded board' ? 'before' : 'fresh',
+  };
+  await page.poll({
+    ...driftBoard({ session: restored, store: { lines: [] } }),
+    generated: 1803,
+  });
   await page.settle();
   expect(verdict()).toContain("Can't tell");
   expect(screen.queryByRole('option', { name: new RegExp(words) })).toBeNull();
@@ -592,11 +605,20 @@ it('keeps the record and menu open while a downgraded board cannot classify Code
         ? { prompt_choices: [{ fact_id: older.fact_id, at: older.at, text: words }] }
         : {}),
     });
-  await page.poll({ ...driftBoard({ session, store: { lines: [] } }), generated: 1804 });
+  await page.poll({
+    ...driftBoard({ session: restored, store: { lines: [] } }),
+    generated: 1804,
+  });
   await page.settle();
   expect(verdict()).toContain('Compass found 1 departure, at your message at');
   const user = userEvent.setup();
   await user.keyboard('{Escape}');
   await user.click(menu);
   expect(await screen.findByRole('option', { name: new RegExp(words) })).toBeTruthy();
-});
+}
+
+it('keeps the record and menu open while a downgraded board cannot classify Codex holds', () =>
+  expectStaleHoldProofsToWithdraw('downgraded board'));
+
+it('withdraws cached options and departures on the first classified hold version change', () =>
+  expectStaleHoldProofsToWithdraw('new classified version'));

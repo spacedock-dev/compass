@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import os
 import re
+import time
 import unicodedata
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -14,7 +16,7 @@ from . import records, sessions
 from . import state as runtime_state
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from .config import RuntimeConfig
     from .state import RuntimeState
@@ -616,7 +618,7 @@ _CodexCandidates = tuple[
     "tuple[str, float] | None",
     "tuple[str, float] | None",
     "tuple[str, float] | None",
-    "dict[str, Any] | None",
+    "tuple[dict[str, Any], bytes] | None",
 ]
 
 
@@ -647,7 +649,7 @@ def _codex_walk(config: RuntimeConfig, path: str) -> _CodexCandidates:
     prompt: tuple[str, float] | None = None
     preamble: tuple[str, float] | None = None
     older: tuple[str, float] | None = None
-    prompt_record: dict[str, Any] | None = None
+    prompt_record: tuple[dict[str, Any], bytes] | None = None
     reached_floor = False
     compacted = False
     for raw in runtime_io.reverse_lines(config, path):
@@ -684,7 +686,7 @@ def _codex_walk(config: RuntimeConfig, path: str) -> _CodexCandidates:
                 continue
             if prompt is None:
                 prompt = (body, at)
-                prompt_record = record
+                prompt_record = record, raw
                 if states_work(config, body):
                     break
             elif not compacted and states_work(config, body):
@@ -693,53 +695,135 @@ def _codex_walk(config: RuntimeConfig, path: str) -> _CodexCandidates:
     return (prompt, preamble if reached_floor else None, older, prompt_record)
 
 
+def native_codex_prompt_facts(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    path: str,
+    sid: str,
+    coverage: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """The native scan checks for duplicates before deduplication and blanks their proof."""
+    from . import project_context  # noqa: PLC0415 - the fact reader uses transcript titles
+
+    measured: dict[str, Any] = {}
+    facts = project_context.transcript_user_facts(
+        config, state, path, "codex", sid, goal_choices=True, coverage=measured
+    )
+    if coverage is not None:
+        coverage.update(
+            measured, ambiguous=any(not fact["request_source_digest"] for fact in facts)
+        )
+    if measured.get("state") != "ok" or measured.get("bound") is not None:
+        return []
+    return [
+        fact
+        for fact in facts
+        if fact["request_source_digest"] and fact.get(project_context.READER_WORDS_FIELD)
+    ]
+
+
+def _turn_ids(record: Mapping[str, Any]) -> set[str]:
+    payload = records.as_dict(record.get("payload"))
+    item = records.as_dict(payload.get("item"))
+    retained = records.as_dict(records.as_dict(record.get("metadata")).get("retained_source"))
+    return {
+        turn
+        for source in (record, payload, item, records.as_dict(retained.get("id")))
+        if isinstance(turn := source.get("turn_id"), str) and turn
+    }
+
+
+def _codex_mirror_native_digest(
+    config: RuntimeConfig,
+    path: str,
+    mirror: Mapping[str, Any],
+    stamp: tuple[int, int, int, int],
+) -> str | None:
+    """Prove the physical mirror pair before using the native reference for hold eligibility."""
+    from . import record_pages  # noqa: PLC0415 - share the file walker, not page composition
+
+    _, text, displayed_at = _codex_scan_record(dict(mirror))
+    if not displayed_at or not 0 < len(text) < records.EXTRACT_TEXT_CAP_CHARS:
+        return None
+    # The 20 newest measured rollouts had 21 completed-item pairs, all within 2 ms.
+    slack = 2 if records.as_dict(mirror.get("payload")).get("type") == "item_completed" else 0
+    seen_mirror = False
+    stop = False
+    digest = None
+
+    def visit(raw: bytes) -> None:
+        nonlocal seen_mirror, stop, digest
+        try:
+            record = records.as_dict(json.loads(raw))
+        except (ValueError, RecursionError):
+            stop, digest = True, None
+            return
+        kind, words, at = _codex_scan_record(record)
+        is_prompt = (
+            kind == "prompt"
+            and words.strip()
+            and not records.injected_prompt(words.strip(), "codex")
+        )
+        if not seen_mirror:
+            if is_prompt:
+                seen_mirror = record == mirror
+                stop = not seen_mirror
+        elif kind in {"floor", "compaction"}:
+            stop = True
+        elif is_prompt:
+            if at > displayed_at:
+                stop, digest = True, None
+            elif round((displayed_at - at) * 1000, 3) > slack:
+                stop = True
+            elif record.get("type") != "response_item" or words.strip() != text.strip():
+                stop = digest is None
+            elif digest is not None or len(_turn_ids(mirror) | _turn_ids(record)) > 1:
+                stop, digest = True, None
+            else:
+                digest = hashlib.sha256(raw.rstrip(b"\r")).hexdigest()
+
+    scan = record_pages.scan_source(
+        config,
+        path,
+        visit,
+        max_bytes=config.direction_scan_max_bytes,
+        deadline=time.monotonic() + config.direction_scan_max_seconds,
+        expected_stamp=stamp,
+        stop=lambda skipped: skipped or stop,
+    )
+    return digest if scan.state == "ok" and scan.bound is None and not scan.skipped else None
+
+
 def _codex_prompt_ref(
     config: RuntimeConfig,
     state: RuntimeState,
     path: str,
-    record: dict[str, Any] | None,
+    selected: tuple[dict[str, Any], bytes] | None,
     sid: str,
+    stamp: tuple[int, int, int, int],
 ) -> dict[str, Any] | None:
-    from . import codex_holds, project_context  # noqa: PLC0415 - the parser reads transcripts
+    from . import codex_holds  # noqa: PLC0415 - shared reference policy
 
-    if record is None:
+    if selected is None or not config.annotations_enabled:
         return None
-    if record.get("type") == "response_item":
-        fact = project_context._ordinary_word_fact(config, record, "codex", sid)  # noqa: SLF001
-    else:
-        fact = _codex_mirror_source(config, state, path, record, sid)
-    reference = codex_holds.fact_reference(fact, sid)
-    return dict(reference) if reference is not None else None
-
-
-def _codex_mirror_source(
-    config: RuntimeConfig, state: RuntimeState, path: str, record: dict[str, Any], sid: str
-) -> dict[str, Any] | None:
-    from . import project_context  # noqa: PLC0415 - the parser reads transcripts
-
-    _, text, displayed_at = _codex_scan_record(record)
-    if not displayed_at or not 0 < len(text) < records.EXTRACT_TEXT_CAP_CHARS:
-        return None
-    coverage: dict[str, Any] = {}
-    sources = project_context.transcript_user_facts(
-        config, state, path, "codex", sid, goal_choices=True, coverage=coverage
+    record, raw = selected
+    native = record.get("type") == "response_item"
+    digest = (
+        hashlib.sha256(raw.rstrip(b"\r")).hexdigest()
+        if native
+        else _codex_mirror_native_digest(config, path, record, stamp)
     )
-    if coverage.get("state") != "ok" or coverage.get("bound") is not None:
+    if digest is None:
         return None
-    # An unlinked mirror can only corroborate a unique, complete native
-    # message at its own instant. Subsequent eligibility uses that fact's time.
-    candidates = [fact for fact in sources if fact.get("at") == displayed_at]
-    if len(candidates) != 1:
-        return None
-    (fact,) = candidates
-    words = " ".join(records.mask_prose(text).split())
-    return (
-        fact
-        if fact.get("request_source_digest")
-        and fact.get(records.GOAL_SOURCE_CUT_FIELD) is not True
-        and records.safe_text(words, len(words) + 1) == fact.get(project_context.READER_WORDS_FIELD)
-        else None
-    )
+    for fact in native_codex_prompt_facts(config, state, path, sid):
+        if (
+            fact.get("request_source_digest") == digest
+            and fact.get("request_source_stamp") == stamp
+            and (native or fact.get(records.GOAL_SOURCE_CUT_FIELD) is not True)
+        ):
+            reference = codex_holds.fact_reference(fact, sid)
+            return dict(reference) if reference is not None else None
+    return None
 
 
 def codex_instruction(
@@ -796,7 +880,9 @@ def codex_instruction(
         "instruction": instruction_from(config, prompt, preamble, older, title_is_prompt=True),
     }
     if sid:
-        result["native_prompt"] = _codex_prompt_ref(config, state, path, prompt_record, sid)
+        # Keep source verification with this file version so a board poll can reuse it.
+        stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        result["native_prompt"] = _codex_prompt_ref(config, state, path, prompt_record, sid, stamp)
     with state.cache_lock:
         runtime_state.bounded_put(
             state.codex_instruction_cache,
@@ -1566,6 +1652,8 @@ def first_prompt(
     it (DRC-4766) offers nothing rather than the command. The read stops there
     either way: a later record is never called first.
     """
+    from . import codex_holds, project_context  # noqa: PLC0415 - shared parser
+
     empty: dict[str, Any] = {
         "first_prompt": "",
         "first_prompt_at": None,
@@ -1608,10 +1696,11 @@ def first_prompt(
                     # opening tag says a command was a local one (DRC-4764).
                     "first_prompt_control": harness_control_prompt(config, body),
                 }
-                if harness == "codex" and sid:
-                    result["native_first_prompt"] = _codex_prompt_ref(
-                        config, state, path, record, sid
-                    )
+                if harness == "codex" and sid and record.get("type") == "response_item":
+                    # The opening prompt is already the first genuine user record.
+                    # If it is a mirror, there is no preceding native prompt to prove a pair.
+                    fact = project_context._ordinary_word_fact(config, record, "codex", sid)  # noqa: SLF001
+                    result["native_first_prompt"] = codex_holds.fact_reference(fact, sid)
                 break
     except OSError:
         return empty

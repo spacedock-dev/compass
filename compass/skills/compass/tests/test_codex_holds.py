@@ -26,6 +26,7 @@ from compass_runtime import (
     reading_final_call,
     reading_goal_proof,
     terminal_drift,
+    transcripts,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
@@ -635,6 +636,172 @@ class CodexHoldTest(unittest.TestCase):
             )
         )
 
+    def test_a_mirror_cannot_borrow_a_prompt_from_another_turn(self) -> None:
+        port = self.start_server()
+        self.save_goal()
+        self.copy(port)
+        for elapsed, turn in ((6.001, "held"), (6.002, "eligible")):
+            self.message(OTHER, START + elapsed)
+            self.records[-1]["metadata"] = {
+                "retained_source": {"id": {"turn_id": turn, "role": "user", "message_id": turn}}
+            }
+            if turn == "held":
+                self.complete(START + 6.0015)
+        self.mirror(OTHER, START + 6.003, turn="held")
+        row = self.row()
+        self.assertEqual(OTHER, row["title"])
+        self.assertIsNone(row["codex_prompt_sources"]["title"])
+
+    def test_a_same_time_mirror_cannot_cross_task_started(self) -> None:
+        at = START + 6.001
+        self.message(OTHER, at)
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(at),
+                "payload": {"type": "task_started", "turn_id": "next"},
+            }
+        )
+        self.mirror(OTHER, at)
+        self.assertIsNone(self.row()["codex_prompt_sources"]["title"])
+
+    def test_a_mirror_cannot_choose_between_two_nearby_native_messages(self) -> None:
+        for elapsed in (6.001, 6.003):
+            self.message(OTHER, START + elapsed)
+        self.mirror(OTHER, START + 6.003)
+        self.assertIsNone(self.row()["codex_prompt_sources"]["title"])
+
+    def test_codex_writes_require_unique_native_records_and_complete_coverage(self) -> None:
+        port = self.start_server()
+        handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
+        handler.server = self.httpd
+        at = START + 6
+        opening = "Follow up on the delivery queue."
+        for skipped in (False, True):
+            with self.subTest(skipped=skipped):
+                self.records = self.records[:2]
+                self.message(opening, at)
+                self.records[-1]["payload"]["id"] = "one"
+                if skipped:
+                    self.records[-1]["payload"]["content"].append(
+                        {**IMAGE, "image_url": IMAGE["image_url"] + "A" * (17 * 1024 * 1024)}
+                    )
+                self.message(opening, at)
+                self.records[-1]["payload"]["id"] = "two"
+                self.write_rollout()
+                source: codex_holds.NativeReference = {"fact_id": self.fact_at(at), "at": at}
+                receipt = handler._found_goal_receipt(SID, opening, [source])
+                for fields in (
+                    {"adopt": "latest-prompt"},
+                    {"adopt": "chosen-prompt", "prompt_fact": source["fact_id"]},
+                    {"goal": opening, "found_goal": {"receipt": receipt, "sources": [source]}},
+                ):
+                    with self.subTest(source=fields.get("adopt", "find")):
+                        _, reply = self.request(
+                            port,
+                            "/api/annotate",
+                            {
+                                **fields,
+                                "expected_prompt": opening,
+                                "expected_prompt_at": at,
+                                "expected_revision": 0,
+                            },
+                        )
+                        if reply["outcome"] != "refused":
+                            annotation_store.clear(self.config, self.state, "codex", SID)
+                            self.state.snapshot.clear()
+                        self.assertEqual("refused", reply["outcome"])
+                self.assertIsNone(
+                    handler._guard_found_goal(SID, {"goal": opening, "cites": [source]})
+                )
+
+    def test_adopted_goal_recovery_refuses_rewritten_and_conflicting_native_words(self) -> None:
+        port = self.start_server()
+        at = START + 6.001
+        opening = "Follow up on the delivery queue."
+        original = opening + "\nKeep the parser."
+        self.message(original, at)
+        self.mirror(original, at + 0.002)
+        self.assertEqual(
+            "stored",
+            self.request(
+                port,
+                "/api/annotate",
+                {
+                    "adopt": "latest-prompt",
+                    "expected_prompt": opening,
+                    "expected_prompt_at": at,
+                    "expected_revision": 0,
+                },
+            )[1]["outcome"],
+        )
+        revision = annotation_store.load(self.config)[0]["revisions"][-1]
+        self.assertEqual(
+            (self.fact_at(at), " ".join(original.split())),
+            reading_goal_proof.adopted_prompt(revision, self.native(), "codex", SID),
+        )
+        tail = project_context._ordinary_word_fact(self.config, self.records[2], "codex", SID)
+        assert tail is not None
+        self.message(opening + "\nDelete the parser.", at)
+        with self.subTest(change="additional record and original words still in the context"):
+            candidates = reading._goal_source_candidates(self.row(), [tail], self.native())
+            self.assertIsNone(reading_goal_proof.adopted_prompt(revision, candidates, "codex", SID))
+        with self.subTest(change="replacement under the same ID"):
+            del self.records[2:4]
+            self.write_rollout()
+            self.assertEqual(revision["goal_source_fact_id"], self.fact_at(at))
+            self.assertIsNone(
+                reading_goal_proof.adopted_prompt(revision, self.native(), "codex", SID)
+            )
+        with self.subTest(change="saved before native content was recorded"):
+            legacy = {k: v for k, v in revision.items() if k != "goal_source_digest"}
+            self.assertIsNone(
+                reading_goal_proof.adopted_prompt(legacy, self.native(), "codex", SID)
+            )
+
+    def test_long_colliding_prompts_keep_an_independent_choice_and_withdraw_the_draft(self) -> None:
+        port = self.start_server()
+        opening = "Follow up on the delivery queue."
+        for ending in ("Ship the parser.", "Ship the tokenizer."):
+            self.message(f"{opening}\n{ending}" + " detail" * 360, START + 20)
+        with self.subTest(surface="picker"):
+            ctx = self.context(port, prompts=True)
+            self.assertEqual([FIRST], [choice["text"] for choice in ctx["prompt_choices"]])
+            self.assertTrue(ctx["prompt_scan"].get("ambiguous"))
+        with self.subTest(surface="terminal"):
+            row = self.row()
+            self.assertEqual(opening, row["title"])
+            self.assertIsNone(terminal_drift.prompt_candidate(row, "latest-prompt"))
+        (independent,) = ctx["prompt_choices"]
+        self.assertEqual(
+            "stored",
+            self.request(
+                port,
+                "/api/annotate",
+                {
+                    "adopt": "chosen-prompt",
+                    "prompt_fact": independent["fact_id"],
+                    "expected_prompt": independent["text"],
+                    "expected_prompt_at": independent["at"],
+                    "expected_revision": 0,
+                },
+            )[1]["outcome"],
+        )
+
+    def mirror(self, words: str, at: float, *, turn: str | None = None) -> None:
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(at),
+                "payload": {
+                    "type": "item_completed",
+                    "item": {"type": "UserMessage", "content": [{"type": "text", "text": words}]},
+                    **({"turn_id": turn} if turn else {}),
+                },
+            }
+        )
+        self.write_rollout()
+
     def test_a_later_mirror_cannot_borrow_the_identity_of_an_older_prompt(self) -> None:
         self.message(OTHER, START + 6)
         self.records.append(
@@ -1027,6 +1194,7 @@ class CodexHoldTest(unittest.TestCase):
 
                 for previous in range(cycle + 1):
                     self.assertEqual("refused", self.adopt_at(START + 11 + 4 * previous))
+        self.message(OTHER, START + 17)
         self.assertEqual("stored", self.adopt_at(START + 17))
 
     def test_the_33rd_window_rechecks_the_departure_on_both_surfaces(self) -> None:
@@ -1078,7 +1246,17 @@ class CodexHoldTest(unittest.TestCase):
             expected_at=at,
             now=self.now,
             expected_revision=revision,
-            chosen={"fact_id": "fixture", "at": at, "text": OTHER, "cut": False},
+            chosen={
+                "fact_id": next(
+                    (fact["fact_id"] for fact in self.native() if fact["at"] == at), "held-fixture"
+                ),
+                "at": at,
+                "text": OTHER,
+                "cut": False,
+            },
+            native_source_lookup=lambda: transcripts.native_codex_prompt_facts(
+                self.config, self.state, str(self.path), SID
+            ),
         )
 
 

@@ -456,6 +456,12 @@ fact interpretation. Page composition still imports the fact builders in the oth
 The local import avoids an import-time cycle, and neither direction lookup nor prompt recovery
 uses page composition or cursors.
 
+Codex latest-prompt verification stays in `transcripts` with the file-stamped instruction
+lookup. The mirror check uses a local import of `record_pages.scan_source` for the same bounded
+file walk. The HTTP picker, writer and recovery route use the transcript reader's proof that a
+native prompt is unique. `codex_reading` and `correction` use `reading_goal_proof` to compare
+that proof with the saved revision.
+
 The focused drift-view cache adds an inward edge from `http_api` to `state` for
 `bounded_put`. The HTTP assembly owns the derivation inputs; `RuntimeState` owns the per-application
 cache and lock. Reusing its insertion bound avoids a second eviction rule or a module-global cache.

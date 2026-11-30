@@ -25,7 +25,6 @@ from . import (
     quota,
     reach,
     reading,
-    reading_goal_proof,
     reading_policy,
     reading_route,
     records,
@@ -1289,7 +1288,6 @@ class Application:
         `_delivery_fields` is, `collect`'s statement cap.
         """
         copied_corrections.attach(self.config, self.state, rows)
-        reading_goal_proof.attach_latest_codex_sources(self.config, self.state, rows)
         codex_holds.attach(self.config, rows)
         return {}
 

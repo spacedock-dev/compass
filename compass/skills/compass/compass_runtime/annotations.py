@@ -475,6 +475,7 @@ class Provenance(TypedDict, total=False):
 
 class RevisionProvenance(Provenance, total=False):
     goal_source_fact_id: str
+    goal_source_digest: str
 
 
 class Window(TypedDict, total=False):
@@ -512,6 +513,7 @@ class Revision(TypedDict):
     goal_source: NotRequired[str]
     goal_source_at: NotRequired[float]
     goal_source_fact_id: NotRequired[str]
+    goal_source_digest: NotRequired[str]
     # Where this revision's evidence window opens, beside the save (item 13 of
     # the ruling `reading.TURN_STOP_HARNESSES` cites). Absent on a revision an
     # older build saved, which then opens at `reading.baseline_at`.
@@ -3534,7 +3536,10 @@ def _annotate(  # noqa: PLR0913
         # is written, so the guard (DRC-4732) loses nothing it protects.
         if (
             added is None
-            or (key[0] == "codex" and _held_save_source(config, key[1], existing, options))
+            or (
+                key[0] == "codex"
+                and not _verify_save_sources(config, key[1], existing, options, source_fields)
+            )
             or (
                 not _repeats_latest(existing, new_goal, new_texts, source_fields, options)
                 and _save_refused(existing, new_texts, options)
@@ -3981,6 +3986,11 @@ def _revision_provenance(value: Mapping[str, Any]) -> RevisionProvenance | None:
         if reference is None:
             return None
         result["goal_source_fact_id"] = reference["fact_id"]
+    if "goal_source_digest" in value:
+        digest = value["goal_source_digest"]
+        if "goal_source_fact_id" not in result or not _native_digest(digest):
+            return None
+        result["goal_source_digest"] = digest
     return result
 
 
@@ -4202,23 +4212,41 @@ def prompt_choices(
     return choices
 
 
-def _held_save_source(
-    config: RuntimeConfig, sid: str, existing: Annotation | None, options: Mapping[str, Any]
+def _native_digest(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
+
+
+def _verify_save_sources(
+    config: RuntimeConfig,
+    sid: str,
+    existing: Annotation | None,
+    options: Mapping[str, Any],
+    provenance: RevisionProvenance,
 ) -> bool:
     sources = list(options.get("native_sources", ()))
     if "direction_at" in options:
         sources.append(options.get("direction_source"))
     if not sources:
-        return False
+        return True
     windows = codex_holds.before_save(config, sid, _hold_completion(existing))
     references = [codex_holds.native_reference(source) for source in sources]
-    if any(codex_holds.held(windows, ref) for ref in references):
-        return True
     lookup = options.get("native_source_lookup")
-    if lookup is None:
+    if lookup is None or any(codex_holds.held(windows, ref) for ref in references):
         return False
-    native = [codex_holds.fact_reference(fact, sid) for fact in lookup()]
-    return any(native.count(ref) != 1 for ref in references)
+    facts = [(codex_holds.fact_reference(fact, sid), fact) for fact in lookup()]
+    for ref in references:
+        matches = [fact for current, fact in facts if current == ref]
+        if ref is None or len(matches) != 1:
+            return False
+        digest = matches[0].get("request_source_digest")
+        if not _native_digest(digest):
+            return False
+        if ref == {
+            "fact_id": provenance.get("goal_source_fact_id"),
+            "at": provenance.get("goal_source_at"),
+        }:
+            provenance["goal_source_digest"] = str(digest)
+    return True
 
 
 # One keyword per field an adoption carries, for `annotate`'s reason.

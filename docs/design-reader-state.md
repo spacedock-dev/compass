@@ -291,8 +291,9 @@ return to the invitation without opening anything. The popup now opens on the fi
 shows a disabled "Loading your prompts" item, and replaces that item with choices in the same
 popup. An empty read says none of the reader's prompts are in the recent part of the session that is read, and a failed read says so separately; neither is a silent closed menu.
 
-After the tab sees Codex hold classifications, a board that cannot classify them suspends
-cached reader-message citations and prompt choices. Activity log keeps the reader's words.
+When the Codex hold version changes or becomes unreadable, the tab withdraws cached prompt
+choices and departures that depended on those classifications. Activity log keeps the reader's
+words, and an open prompt list keeps focus.
 A focused option that disappears hands focus to the open list. Fresh context and record pages
 can restore their own eligible citations. Opening the prompt list again reads fresh choices.
 

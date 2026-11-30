@@ -1137,6 +1137,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `aggregate`, `http_api` and `cli` reach it.
         # Pure composition: the copy route's cap and harnesses, and the reading's rules.
         "compass_runtime.correction": {
+            "compass_runtime.reading_goal_proof",
             # The CI caution a steer back carries is worded where the CI read owns it.
             "compass_runtime.ci_read",
             "compass_runtime.copied_corrections",
@@ -1359,6 +1360,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `records.safe_text`, so the HTTP ingress bounds the text instead.
         "compass_runtime.asks": set(),
         "compass_runtime.codex_reading": {
+            "compass_runtime.reading_goal_proof",
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.codex_holds",
             "compass_runtime.config",
@@ -2101,6 +2103,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # question and option text it stores. The register route builds the
         # `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
+            "compass_runtime.transcripts",
             "compass_runtime.codex_holds",
             "compass_runtime.plan.publish",
             "compass_runtime.reading_evidence",
@@ -2549,6 +2552,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.tracker_refresh",
         },
         "compass_runtime.transcripts": {
+            "compass_runtime.record_pages",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",

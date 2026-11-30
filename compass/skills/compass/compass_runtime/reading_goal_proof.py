@@ -2,132 +2,37 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
-import time
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
-from . import codex_holds, observer, project_context, reading, record_pages, records, transcripts
+from . import codex_holds, reading, records
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from .config import RuntimeConfig
     from .reading_source_words import MessageWords
-    from .state import RuntimeState
-
-
-def _adjacent_native(
-    config: RuntimeConfig, path: str, row: Mapping[str, Any]
-) -> tuple[float, str, tuple[int, int, int, int]] | None:
-    """Follow the recorded native-message/UserMessage pair to a verified file position."""
-    mirror: tuple[str, float] | None = None
-    native: tuple[float, str] | None = None
-    stop = False
-
-    def visit(raw: bytes) -> None:
-        nonlocal mirror, native, stop
-        try:
-            record = records.as_dict(json.loads(raw))
-        except (ValueError, RecursionError):
-            stop = True
-            return
-        kind, words, at = transcripts._codex_scan_record(record)  # noqa: SLF001 - same display parser
-        payload = records.as_dict(record.get("payload"))
-        if mirror is not None:
-            stop = True
-            if (
-                kind == "prompt"
-                and record.get("type") == "response_item"
-                and words.strip() == mirror[0]
-                # The 20 newest local rollouts had 21 adjacent pairs, all within 2 ms.
-                and 0 < at < mirror[1]
-                and round((mirror[1] - at) * 1000, 3) <= 2
-            ):
-                native = (at, hashlib.sha256(raw.rstrip(b"\r")).hexdigest())
-            return
-        if kind != "prompt" or not words.strip() or records.injected_prompt(words.strip(), "codex"):
-            return
-        stop = True
-        if (
-            at == row.get("prompt_at")
-            and record.get("type") == "event_msg"
-            and payload.get("type") == "item_completed"
-            and 0 < len(words) < records.EXTRACT_TEXT_CAP_CHARS
-        ):
-            title = transcripts.prompt_title(config, words.strip(), records.PROMPT_TITLE_CAP_CHARS)
-            if records.safe_text(title, records.PROMPT_TITLE_CAP_CHARS + 1).strip() == row.get(
-                "title"
-            ):
-                mirror = (words.strip(), at)
-                stop = False
-
-    scan = record_pages.scan_source(
-        config,
-        path,
-        visit,
-        max_bytes=config.direction_scan_max_bytes,
-        deadline=time.monotonic() + config.direction_scan_max_seconds,
-        stop=lambda skipped: skipped or stop,
-    )
-    if native is None or scan.stamp is None or scan.state != "ok" or scan.skipped:
-        return None
-    return (*native, scan.stamp)
-
-
-def attach_latest_codex_sources(
-    config: RuntimeConfig, state: RuntimeState, rows: Sequence[dict[str, Any]]
-) -> None:
-    """Supply a native reference before the hold store classifies a displayed mirror."""
-    if not config.annotations_enabled:
-        return
-    for row in rows:
-        refs = records.as_dict(row.get(codex_holds.NATIVE_FIELDS))
-        if row.get("harness") != "codex" or not row.get("prompt_states_work") or refs.get("title"):
-            continue
-        sid = str(row["sid"])
-        path = observer.resolve_transcript(config, state, "codex", sid)
-        adjacent = _adjacent_native(config, path, row) if path else None
-        if path is None or adjacent is None:
-            continue
-        at, digest, stamp = adjacent
-        coverage: dict[str, Any] = {}
-        facts = project_context.transcript_user_facts(
-            config, state, path, "codex", sid, goal_choices=True, coverage=coverage
-        )
-        candidates = [fact for fact in facts if fact.get("at") == at]
-        # The physical pair identifies the candidate, and the existing menu scan rules
-        # out a collision elsewhere in the same verified rollout.
-        if (
-            coverage.get("state") != "ok"
-            or coverage.get("bound") is not None
-            or len(candidates) != 1
-        ):
-            continue
-        (fact,) = candidates
-        if (
-            fact.get("request_source_digest") == digest
-            and fact.get("request_source_stamp") == stamp
-            and fact.get(reading.WORDS_FIELD)
-            and fact.get(records.GOAL_SOURCE_CUT_FIELD) is not True
-        ):
-            row[codex_holds.NATIVE_FIELDS] = {
-                **refs,
-                "title": codex_holds.fact_reference(fact, sid),
-            }
 
 
 def adopted_prompt(
     revision: Mapping[str, Any], facts: Sequence[Mapping[str, Any]], harness: str, sid: str
 ) -> tuple[str, str] | None:
-    identity = revision.get("goal_source_fact_id")
-    if harness == "codex" and identity is not None:
-        facts = [
+    if harness == "codex" and revision.get("goal_source") == "latest-prompt":
+        identity = revision.get("goal_source_fact_id")
+        digest = revision.get("goal_source_digest")
+        if not identity or not digest:
+            return None
+        scanned = [
             fact
             for fact in facts
-            if fact.get("fact_id") == identity and fact.get("at") == revision.get("goal_source_at")
+            if (
+                fact.get("fact_id") == identity
+                and fact.get("at") == revision.get("goal_source_at")
+                and "request_source_digest" in fact
+            )
         ]
+        if any(fact["request_source_digest"] != digest for fact in scanned):
+            return None
+        facts = scanned
     return reading.adopted_prompt(revision, facts, harness, sid)
 
 

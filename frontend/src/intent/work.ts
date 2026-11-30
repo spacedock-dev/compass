@@ -193,7 +193,7 @@ export function workSource(
     ? semantic['facts']
         .filter(isRecord)
         .map((fact) =>
-          session['codexHoldEpoch'] !== undefined && fact['type'] === 'user_message'
+          version !== undefined && fact['type'] === 'user_message'
             ? { ...fact, boardHoldVersion: version }
             : fact,
         )

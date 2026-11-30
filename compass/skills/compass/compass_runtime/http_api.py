@@ -61,6 +61,7 @@ from compass_runtime import (
     summary_jobs,
     summary_store,
     terminal_sessions,
+    transcripts,
     tripwires,
     typed_press,
 )
@@ -1421,8 +1422,14 @@ def _prompt_facts(
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     wanted = {"harness": harness, "sid": sid}
     path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
-    source = (
-        runtime_project_context.transcript_user_facts(
+    if not path:
+        source = []
+    elif harness == "codex":
+        source = transcripts.native_codex_prompt_facts(
+            application.config, application.state, path, sid, coverage
+        )
+    else:
+        source = runtime_project_context.transcript_user_facts(
             application.config,
             application.state,
             path,
@@ -1431,9 +1438,6 @@ def _prompt_facts(
             goal_choices=True,
             coverage=coverage,
         )
-        if path
-        else []
-    )
     copied_ids = {
         fact.get("fact_id")
         for fact in facts
@@ -1489,19 +1493,13 @@ def _with_prompt_choices(
         if facts
         else []
     )
-    # The source scan blanks the otherwise complete words of colliding fact IDs.
-    # Neither the collision nor the withheld words have to leave this request.
-    ambiguous = harness == "codex" and any(
-        fact.get(runtime_reading.WORDS_FIELD) == "" and fact.get("request_words_digest")
-        for fact in facts
-    )
     return {
         **context,
         "prompt_choices": sorted(choices, key=lambda choice: -choice["at"]),
         "prompt_scan": {
             "state": coverage["state"],
             "bound": coverage["bound"],
-            **({"ambiguous": True} if ambiguous else {}),
+            **({"ambiguous": True} if coverage.get("ambiguous") else {}),
         },
     }
 
@@ -4563,10 +4561,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         if path is None:
             return []
-        facts = runtime_project_context.transcript_user_facts(
-            application.config, application.state, path, "codex", sid, goal_choices=True
+        return transcripts.native_codex_prompt_facts(
+            application.config, application.state, path, sid
         )
-        return [fact for fact in facts if fact.get(runtime_reading.WORDS_FIELD)]
 
     def _guard_found_goal(self, sid: str, found: dict[str, Any]) -> dict[str, Any] | None:
         sources = [codex_holds.native_reference(cite) for cite in found["cites"]]
@@ -5249,9 +5246,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 clock=clock,
                 person_at=_scan_of(context, str(harness), str(sid)).get("last_user_at"),
                 floor=annotation_store.direction_floor(entry, row),
-                goal_source_fact_id=latest.get("goal_source_fact_id")
+                goal_revision=latest
                 if latest and latest["n"] == row.get("annotation_revision")
                 else None,
+                goal_source_facts=codex_holds.mark_facts(config, self._codex_native_facts(str(sid)))
+                if latest and latest.get("goal_source_digest")
+                else (),
                 line_requests=runtime_reading.line_request_floors(
                     latest, request_sources, str(harness), str(sid)
                 )
@@ -5693,7 +5693,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 ),
                 goal_source_lookup=lambda: codex_holds.mark_facts(
                     application.config,
-                    runtime_project_context.transcript_user_facts(
+                    transcripts.native_codex_prompt_facts(
+                        application.config, application.state, transcript, str(row.get("sid"))
+                    )
+                    if row.get("harness") == "codex" and revisions[-1].get("goal_source_digest")
+                    else runtime_project_context.transcript_user_facts(
                         application.config,
                         application.state,
                         transcript,

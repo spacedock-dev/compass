@@ -762,6 +762,42 @@ export const AmbiguousPromptsLeaveAnIndependentChoice: Story = {
   },
 };
 
+export const OpenPromptMenuWithdrawsAChoiceWhenHoldsChange: Story = {
+  args: {
+    setup: {
+      session: { harness: 'codex', codex_hold_version: 'before', codex_held_prompt_fields: [] },
+      prompts: [{ fact_id: 'p1', text: 'Keep the parser small and pure', at: 1_760_000_100 }],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const trigger = within(card).getByRole('button', { name: 'Use your prompt' });
+    await userEvent.click(trigger);
+    const list = await within(canvasElement.ownerDocument.body).findByRole('listbox');
+    const options = within(list);
+    const prompt = /Keep the parser small and pure/;
+    const option = await options.findByRole('option', { name: prompt });
+    await waitFor(() => expect(option).toBeVisible());
+    option.focus();
+    const update = (
+      window as unknown as {
+        __updateIntentSession: (patch: Record<string, unknown>) => Promise<void>;
+      }
+    ).__updateIntentSession;
+    await update({ codex_hold_version: 'after', codex_held_prompt_fields: ['first_prompt'] });
+    await waitFor(async () => {
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await expect(options.queryByRole('option', { name: prompt })).toBeNull();
+      await expect(
+        options.getByRole('option', {
+          name: 'Compass could not read your prompts from this session.',
+        }),
+      ).toBeVisible();
+      await expect(list).toHaveFocus();
+    });
+  },
+};
+
 /* At phone width the Find goal and Use your prompt buttons must wrap below the "Goal" label, never squeeze it
    until the word breaks mid-way. */
 export const GoalLabelStaysOneWordAtPhoneWidth: Story = {

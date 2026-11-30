@@ -844,7 +844,7 @@ def _starter(goal_opening: str, first_departure: str | None) -> str:
     return ""
 
 
-def compose(
+def compose(  # noqa: PLR0913 - each argument is named at the correction route
     row: Mapping[str, Any],
     facts: Iterable[Any],
     *,
@@ -853,7 +853,8 @@ def compose(
     clock: Callable[[float], str] = clock_text,
     person_at: float | None = None,
     line_requests: Mapping[str, float] | None = None,
-    goal_source_fact_id: str | None = None,
+    goal_revision: Mapping[str, Any] | None = None,
+    goal_source_facts: Iterable[Any] = (),
 ) -> dict[str, Any]:
     """The correction for one session, or why there is none.
 
@@ -912,10 +913,14 @@ def compose(
             {
                 "goal_source": row["annotation_goal_source"],
                 "goal_source_at": row.get("annotation_goal_source_at"),
-                "goal_source_fact_id": goal_source_fact_id,
                 "goal": goal,
+                **(goal_revision or {}),
             },
-            codex_holds.eligible_facts(own),
+            codex_holds.eligible_facts(
+                goal_source_facts
+                if goal_revision and goal_revision.get("goal_source_digest")
+                else own
+            ),
             str(row.get("harness") or ""),
             str(row.get("sid") or ""),
         )

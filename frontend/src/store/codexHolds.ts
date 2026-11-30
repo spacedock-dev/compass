@@ -35,5 +35,5 @@ export function holdVersions(data: PayloadData | null): ReadonlyMap<string, stri
 
 export function holdsUnclassifiable(row: Row, cached?: unknown): boolean {
   const current = holdVersion(row);
-  return current === null || (row['codexHoldEpoch'] !== undefined && cached !== holdProof(row));
+  return current === null || (current !== undefined && cached !== holdProof(row));
 }

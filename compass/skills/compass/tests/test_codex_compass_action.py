@@ -207,6 +207,9 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 expected_text=MENTION,
                 expected_at=NOW + 10,
                 now=NOW + 60,
+                native_source_lookup=lambda: transcripts.native_codex_prompt_facts(
+                    self.config, self.state, str(self.path), row["sid"]
+                ),
             ),
         )
         saved = annotation_store.find(annotation_store.load(self.config), "codex", row["sid"])

@@ -181,9 +181,14 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
     )
     eligible = codex_holds.eligible_facts(facts)
     recovered_sources = codex_holds.eligible_facts(recovered_sources)
-    source_facts = (
-        _goal_source_candidates(row, eligible, recovered_sources) if adopted else eligible
-    )
+    # The context tail has no native record digest and cannot corroborate a saved proof.
+    source_facts = eligible
+    if adopted:
+        source_facts = (
+            _goal_source_candidates(row, (), recovered_sources)
+            if latest.get("goal_source_digest")
+            else _goal_source_candidates(row, eligible, recovered_sources)
+        )
     request_sources = listed_request_sources(eligible, recovered_sources)
     source = (
         reading_goal_proof.adopted_prompt(latest, source_facts, harness, sid) if adopted else None

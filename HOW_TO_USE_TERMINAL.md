@@ -114,7 +114,8 @@ Quiet  Claude Code  beta-api
 - `Not checked yet` matches the label at the right of a board row. Compass needs a reading route,
   a saved goal, expected outcome or draft it can check, and no recorded check or attempt. Codex
   rows omit the label. An unsaved prompt you chose in the dashboard stays in that browser, so
-  the terminal cannot use it as a draft. If the saved goal is unreadable, the terminal prints
+  the terminal cannot use it as a draft. Compass offers the latest Codex prompt only when it
+  can identify the native message it came from. If the saved goal is unreadable, the terminal prints
   `Goal: Saved goal unavailable` and offers no prompt. If there are no words to show, it omits
   the goal line.
 - `Slightly off course` or `Off course` comes from the same saved check as the Sessions row
