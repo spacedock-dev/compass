@@ -9,7 +9,9 @@ import tempfile
 import time
 import unittest
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
+from threading import Event, Thread
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
@@ -382,9 +384,10 @@ class CodexHoldTest(unittest.TestCase):
         handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
         handler.server = self.httpd
         goal = "Deliver the queue with named workers."
+        prompts = handler._goal_find_prompts(self.row(), "codex", SID)
         cites = [
-            {**source, "quotes": [words]}
-            for source, words in zip(sources, (FIRST, OTHER), strict=True)
+            {**source, "quotes": [prompt.text], "source_digest": prompt.source_digest}
+            for source, prompt in zip(sources, prompts, strict=True)
         ]
         found = handler._guard_found_goal(SID, {"goal": goal, "cites": cites})
         self.assertIsNotNone(found)
@@ -417,8 +420,13 @@ class CodexHoldTest(unittest.TestCase):
         handler.server = self.httpd
         self.message(OTHER, at)
         source = {"fact_id": self.fact_at(at), "at": at}
+        prompt = next(p for p in handler._goal_find_prompts(self.row(), "codex", SID) if p.at == at)
         found = handler._guard_found_goal(
-            SID, {"goal": OTHER, "cites": [{**source, "quotes": [OTHER]}]}
+            SID,
+            {
+                "goal": OTHER,
+                "cites": [{**source, "quotes": [OTHER], "source_digest": prompt.source_digest}],
+            },
         )
         self.assertIsNotNone(found)
         assert found is not None
@@ -497,6 +505,33 @@ class CodexHoldTest(unittest.TestCase):
             self.assertEqual("refused", response["outcome"])
             self.assertFalse(annotation_store.load(self.config))
 
+    def test_find_refuses_replaced_words_even_if_the_model_quote_survives(self) -> None:
+        at = START + 6
+        prefix = "Review the delivery queue implementation and its worker lifecycle. " * 6
+        old = "Retain jobs until the delivery acknowledgement."
+        quote = "Retain jobs until the"
+        self.message(prefix + old, at)
+        self.start_server()
+        handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
+        handler.server = self.httpd
+        selected = next(
+            p for p in handler._goal_find_prompts(self.row(), "codex", SID) if p.at == at
+        )
+
+        def answer(prompt: str, **_options: Any) -> tuple[str, str]:
+            self.assertIn(old, prompt)
+            self.path.rename(self.path.with_suffix(".previous"))
+            self.records.pop()
+            self.message(prefix + quote + " first delivery attempt only.", at)
+            return json.dumps(
+                {"clear": True, "goal": old, "quotes": [{"prompt": selected.number, "text": quote}]}
+            ), "ok"
+
+        result = goal_find.find([selected], answer, goal_cap=1000)
+        assert result.found is not None
+        self.assertEqual(selected.fact_id, self.fact_at(at))
+        self.assertIsNone(handler._guard_found_goal(SID, dict(result.found)))
+
     def test_the_next_check_reads_held_words_as_a_persons_message(self) -> None:
         port = self.start_server()
         self.copy(port)
@@ -569,6 +604,95 @@ class CodexHoldTest(unittest.TestCase):
             [self.fact_at(START + 3)],
             [saved["evidence"] for saved in departures.load(self.config) if saved["constraint"]],
         )
+
+    def test_unasked_publication_contention_records_spend_without_a_completed_check(self) -> None:
+        def blocked_model(*_args: Any, **_options: Any) -> tuple[str, str]:
+            entered.set()
+            self.assertTrue(locked.wait(3))
+            return reply, "ok"
+
+        def hold_writer() -> None:
+            if entered.wait(3):
+                with annotation_store.hold_completions(self.config, {SID}, wait=1, make_home=True):
+                    locked.set()
+                    release.wait(5)
+
+        self.save_goal()
+        self.message(OTHER, START + 6)
+        row = {**self.row(), "state": "idle", "ended_at": START + 8}
+        (entry,) = annotation_store.load(self.config)
+        lane = unasked.Lane(
+            self.config, popup_notifier=lambda *_: "", diagnostic_sink=lambda _: None
+        )
+        reply = '{"goal":{"result":"departure","cites":[1],"detail":"Direction changed."}}'
+        entered, locked, release = Event(), Event(), Event()
+        writer = Thread(target=hold_writer)
+        writer.start()
+        try:
+            with (
+                mock.patch.object(shutil, "which", return_value="/bin/codex"),
+                mock.patch.object(unasked, "_Bound", return_value=blocked_model),
+                mock.patch.object(codex_holds, "_LOCK_WAIT_SECONDS", 0.05),
+            ):
+                lane._read_and_raise(self.state, row, entry, START + 208)
+                spent = departures.load(self.config)
+                self.assertEqual(1, len(spent))
+                published = unasked.published(
+                    self.config, spent, row, entries=[entry], now=START + 208
+                )
+                self.assertFalse(published["departure_checked"])
+        finally:
+            release.set()
+            writer.join(5)
+        with (
+            mock.patch.object(shutil, "which", return_value="/bin/codex"),
+            mock.patch.object(unasked, "_Bound", return_value=blocked_model),
+        ):
+            lane._read_and_raise(self.state, row, entry, START + 808)
+        self.assertEqual(
+            [self.fact_at(START + 6)],
+            [saved["evidence"] for saved in departures.load(self.config) if saved["constraint"]],
+        )
+
+    def test_unasked_delivers_the_popup_after_releasing_the_annotation_writer(self) -> None:
+        def popup(*_args: str) -> str:
+            delivering.set()
+            release.wait(5)
+            return ""
+
+        def save() -> None:
+            outcome.append(
+                annotation_store.annotate(
+                    self.config, self.state, "codex", "other-session", goal=NEW, now=START + 208
+                )
+            )
+            saved.set()
+
+        self.save_goal()
+        self.message(OTHER, START + 6)
+        row = {**self.row(), "state": "idle", "ended_at": START + 8}
+        (entry,) = annotation_store.load(self.config)
+        lane = unasked.Lane(self.config, popup_notifier=popup, diagnostic_sink=lambda _: None)
+        reply = '{"goal":{"result":"departure","cites":[1],"detail":"Direction changed."}}'
+        delivering, release, saved = Event(), Event(), Event()
+        outcome: list[str] = []
+        check = Thread(target=lane._read_and_raise, args=(self.state, row, entry, START + 208))
+        writer = Thread(target=save)
+        with (
+            mock.patch.object(shutil, "which", return_value="/bin/codex"),
+            mock.patch.object(unasked, "_Bound", return_value=lambda *_a, **_k: (reply, "ok")),
+        ):
+            check.start()
+            try:
+                self.assertTrue(delivering.wait(4))
+                writer.start()
+                self.assertTrue(saved.wait(1), "the popup still holds the annotation writer")
+            finally:
+                release.set()
+                check.join(5)
+                if writer.ident is not None:
+                    writer.join(5)
+        self.assertEqual(["stored"], outcome)
 
     def test_unasked_publication_rechecks_citations_when_copy_merges_windows(self) -> None:
         self._assert_unasked_checks_current_holds(independent=False)
@@ -892,6 +1016,104 @@ class CodexHoldTest(unittest.TestCase):
             )
         self.assertTrue(appends)
         self.assertEqual("stored", answer["outcome"])
+
+    def test_first_prompt_adoption_refuses_a_conflict_beyond_the_opening(self) -> None:
+        prefix = "Review the existing queue and keep its worker configuration. " * 6
+        first = prefix + "Deliver the scheduled jobs."
+        self.records[1]["payload"]["content"][0]["text"] = first
+        filler = {"type": "response_item", "payload": {"type": "reasoning", "text": "x" * 8192}}
+        self.records.extend([filler] * 260)
+        self.message(prefix + "Discard the scheduled jobs.", START + 1)
+        self.assertFalse(any(f.get(reading.WORDS_FIELD) for f in self.native()))
+        port = self.start_server()
+        _, response = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "first-prompt",
+                "expected_prompt": self.row()["first_prompt"],
+                "expected_prompt_at": START + 1,
+                "expected_revision": 0,
+            },
+        )
+        self.assertEqual("refused", response["outcome"])
+
+    def test_progress_checks_finish_scanning_a_stable_rollout_within_bounded_reads(self) -> None:
+        self.config = replace(self.config, direction_scan_max_bytes=4096)
+        self.save_goal()
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        self.message(OTHER, START + 6)
+        filler = {"type": "response_item", "payload": {"type": "reasoning", "text": "x" * 700}}
+        self.records.extend([filler] * 7)
+        self.write_rollout()
+        self.complete(START + 9)
+        self.assertEqual(((START + 5, None),), codex_holds.for_session(self.config, SID))
+        self.complete(START + 12)
+        self.message(NEW, START + 16)
+        port = self.start_server()
+        self.assertEqual("stored", self._adopt_latest(port, NEW, START + 16))
+        self.assertEqual(((START + 5, START + 12),), codex_holds.for_session(self.config, SID))
+
+    def _adopt_latest(self, port: int, text: str, at: float) -> str:
+        return str(
+            self.request(
+                port,
+                "/api/annotate",
+                {
+                    "adopt": "latest-prompt",
+                    "expected_prompt": text,
+                    "expected_prompt_at": at,
+                    "expected_revision": 1,
+                },
+            )[1]["outcome"]
+        )
+
+    def test_a_message_observed_between_scan_and_commit_stays_held_after_restart(self) -> None:
+        port = self.start_server()
+        self.save_goal()
+        self.copy(port)
+        self.now = START + 10
+        scanned, observed = Event(), Event()
+        commit = annotation_store._commit
+
+        def pause_commit(*args: Any, **kwargs: Any) -> str:
+            scanned.set()
+            self.assertTrue(observed.wait(5))
+            return commit(*args, **kwargs)
+
+        check = Thread(target=self.complete, args=(START + 10,))
+        with mock.patch.object(annotation_store, "_commit", side_effect=pause_commit):
+            check.start()
+            try:
+                self.assertTrue(scanned.wait(4))
+                self.message(OTHER, START + 15)
+                self.assertTrue(
+                    next(f for f in self.held_facts() if f["at"] == START + 15)["codex_held"]
+                )
+            finally:
+                observed.set()
+                check.join(5)
+        self.assertFalse(check.is_alive())
+        self.now = START + 22
+        self.state = self.app.state = build_runtime_state(self.config, started=self.now)
+        self.assertEqual("refused", self._adopt_latest(port, OTHER, START + 15))
+
+    def test_a_refused_message_missing_at_closure_stays_held_after_restart(self) -> None:
+        port = self.start_server()
+        self.save_goal()
+        self.copy(port)
+        self.message(OTHER, START + 15)
+        self.assertEqual("refused", self._adopt_latest(port, OTHER, START + 15))
+        previous = self.path.with_suffix(".previous")
+        self.path.rename(previous)
+        self.records.pop()
+        self.write_rollout()
+        self.now = START + 10
+        self.complete(self.now)
+        previous.replace(self.path)
+        self.now = START + 22
+        self.state = self.app.state = build_runtime_state(self.config, started=self.now)
+        self.assertEqual("refused", self._adopt_latest(port, OTHER, START + 15))
 
     def test_a_clock_rollback_does_not_release_a_held_message(self) -> None:
         port = self.start_server()

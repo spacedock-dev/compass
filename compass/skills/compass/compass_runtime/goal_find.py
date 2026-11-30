@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, Protocol, TypedDict
 
 from . import annotations as annotation_store
 from . import reading, records
@@ -60,6 +60,7 @@ class Cite(TypedDict):
     ordinal: int | None
     at: float
     quotes: list[str]
+    source_digest: NotRequired[str]
 
 
 class Found(TypedDict):
@@ -79,6 +80,7 @@ class Prompt(NamedTuple):
     at: float
     ordinal: int | None
     text: str
+    source_digest: str = ""
 
 
 @dataclass(frozen=True)
@@ -103,7 +105,10 @@ def quotes_match(quotes: object, words: str) -> bool:
 
 
 def prompts_from_facts(
-    facts: Iterable[Mapping[str, Any]], *, ordinal: Callable[[str], int | None]
+    facts: Iterable[Mapping[str, Any]],
+    *,
+    ordinal: Callable[[str], int | None],
+    bind_sources: bool = False,
 ) -> list[Prompt]:
     """The reader's own prompts, oldest first, as they will be sent.
 
@@ -113,7 +118,7 @@ def prompts_from_facts(
     `MAX_PROMPTS` and `TOTAL_CHARS`. What is clipped here is what is sent and what a quote is
     checked against.
     """
-    found: dict[str, tuple[float, str]] = {}
+    found: dict[str, tuple[float, str, str]] = {}
     for fact in facts:
         if fact.get("type") != "user_message" or reading.author_of(fact) != reading.AUTHOR_PERSON:
             continue
@@ -124,8 +129,11 @@ def prompts_from_facts(
         text, _clipped, _fits = annotation_store.direction_review(
             words, annotation_store.DIRECTION_TEXT_CAP_CHARS
         )
+        digest = fact.get("request_source_digest") if bind_sources else ""
+        if not isinstance(digest, str):
+            continue
         if text and not records.harness_control(text):
-            found.setdefault(fact_id, (at, text))
+            found.setdefault(fact_id, (at, text, digest))
     ordered = sorted(found.items(), key=lambda item: (item[1][0], item[0]))
     if len(ordered) > MAX_PROMPTS:
         ordered = ordered[:FIRST_KEPT] + ordered[-(MAX_PROMPTS - FIRST_KEPT) :]
@@ -137,8 +145,9 @@ def prompts_from_facts(
             at,
             ordinal(fact_id),
             text if len(text) <= each else f"{text[: each - 1].rstrip()}…",
+            digest,
         )
-        for number, (fact_id, (at, text)) in enumerate(ordered, start=1)
+        for number, (fact_id, (at, text, digest)) in enumerate(ordered, start=1)
     ]
 
 
@@ -212,15 +221,19 @@ def _cites(quotes: list[tuple[int, str]], prompts: list[Prompt]) -> list[Cite] |
             return None
         if words not in grouped.setdefault(number, []):
             grouped[number].append(words)
-    return [
-        Cite(
-            fact_id=by_number[number].fact_id,
-            ordinal=by_number[number].ordinal,
-            at=by_number[number].at,
+    cites = []
+    for number in sorted(grouped):
+        prompt = by_number[number]
+        cite = Cite(
+            fact_id=prompt.fact_id,
+            ordinal=prompt.ordinal,
+            at=prompt.at,
             quotes=grouped[number],
         )
-        for number in sorted(grouped)
-    ]
+        if prompt.source_digest:
+            cite["source_digest"] = prompt.source_digest
+        cites.append(cite)
+    return cites
 
 
 class _Dropped(Exception):  # noqa: N818 (a rule's verdict on a reply, never an error to report)

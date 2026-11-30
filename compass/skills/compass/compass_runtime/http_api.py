@@ -4511,15 +4511,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
             status=502 if result.why == goal_find.WHY_MODEL_FAILED else 200,
         )
 
-    def _found_goal_receipt(self, sid: str, goal: str, facts: list[dict[str, Any]]) -> str:
-        sources = [
-            (
-                codex_holds.fact_reference(fact, sid),
-                hashlib.sha256(fact[runtime_reading.WORDS_FIELD].encode()).hexdigest(),
-            )
-            for fact in facts
-        ]
-        body = json.dumps(["found", sid, goal, sources], separators=(",", ":"), sort_keys=True)
+    def _found_goal_receipt(
+        self,
+        sid: str,
+        goal: str,
+        sources: Sequence[codex_holds.NativeReference | None],
+        digests: Sequence[str],
+    ) -> str:
+        body = json.dumps(
+            ["found", sid, goal, list(zip(sources, digests, strict=True))],
+            separators=(",", ":"),
+            sort_keys=True,
+        )
         return hmac.new(self.server.correction_copy_key, body.encode(), "sha256").hexdigest()
 
     def _found_goal_sources(
@@ -4549,10 +4552,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         if path is None:
             return []
-        if opening and (first := codex_holds.opening_prompt_facts(application.config, path, sid)):
-            return [fact for fact in first if fact.get(runtime_reading.WORDS_FIELD)]
-        facts = runtime_project_context.transcript_user_facts(
-            application.config, application.state, path, "codex", sid, goal_choices=True
+        facts = (
+            codex_holds.first_prompt_facts(application.config, path, sid)
+            if opening
+            else runtime_project_context.transcript_user_facts(
+                application.config, application.state, path, "codex", sid, goal_choices=True
+            )
         )
         return [fact for fact in facts if fact.get(runtime_reading.WORDS_FIELD)]
 
@@ -4573,9 +4578,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
     ) -> list[dict[str, Any]]:
         # The annotation writer calls this under its lock, after checking the hold window.
         facts = self._cited_codex_facts(sid, sources)
+        digests = [
+            digest if isinstance(digest := fact.get("request_source_digest"), str) else ""
+            for fact in facts
+        ]
         return (
             facts
-            if facts and hmac.compare_digest(receipt, self._found_goal_receipt(sid, goal, facts))
+            if facts
+            and all(digests)
+            and hmac.compare_digest(receipt, self._found_goal_receipt(sid, goal, sources, digests))
             else []
         )
 
@@ -4583,17 +4594,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
         cites = found["cites"]
         sources = [codex_holds.native_reference(cite) for cite in cites]
         facts = self._cited_codex_facts(sid, sources)
-        windows = codex_holds.for_session(self.server.application.config, sid)
+        windows = codex_holds.for_session(self.server.application.config, sid, sources)
         if not facts or any(codex_holds.held(windows, source) for source in sources):
             return None
+        digests = [cite.get("source_digest") for cite in cites]
         if any(
-            not goal_find.quotes_match(cite.get("quotes"), fact[runtime_reading.WORDS_FIELD])
-            for cite, fact in zip(cites, facts, strict=True)
+            not digest
+            or digest != fact.get("request_source_digest")
+            or not goal_find.quotes_match(cite.get("quotes"), fact[runtime_reading.WORDS_FIELD])
+            for cite, fact, digest in zip(cites, facts, digests, strict=True)
         ):
             return None
         return {
             **found,
-            "receipt": self._found_goal_receipt(sid, found["goal"], facts),
+            "cites": [{k: v for k, v in cite.items() if k != "source_digest"} for cite in cites],
+            "receipt": self._found_goal_receipt(sid, found["goal"], sources, digests),
             "hold_version": codex_holds.version(windows),
         }
 
@@ -4612,7 +4627,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             else None
         )
         return goal_find.prompts_from_facts(
-            facts, ordinal=lambda fact_id: index.ordinal(fact_id) if index else None
+            facts,
+            ordinal=lambda fact_id: index.ordinal(fact_id) if index else None,
+            bind_sources=harness == "codex",
         )
 
     def _goal_found(
@@ -5030,6 +5047,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return None
         marked = copied_corrections.mark({"semantic": {"facts": [fact]}}, [row])
         fact = marked["semantic"]["facts"][0]
+        reference = codex_holds.fact_reference(fact, sid)
         if (
             fact.get("type") != "user_message"
             or fact.get("source_session") != {"harness": harness, "sid": sid}
@@ -5037,8 +5055,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             or (
                 harness == "codex"
                 and codex_holds.held(
-                    codex_holds.for_session(application.config, sid),
-                    codex_holds.fact_reference(fact, sid),
+                    codex_holds.for_session(application.config, sid, (reference,)),
+                    reference,
                 )
             )
             or fact.get("at") != lookup.at

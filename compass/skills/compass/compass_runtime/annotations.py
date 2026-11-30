@@ -4196,8 +4196,8 @@ def _held_save_source(
         sources.append(options.get("direction_source"))
     if not sources:
         return False
-    windows = codex_holds.before_save(config, sid, _hold_completion(existing))
     references = [codex_holds.native_reference(source) for source in sources]
+    windows = codex_holds.before_save(config, sid, _hold_completion(existing), references)
     if any(codex_holds.held(windows, ref) for ref in references):
         return True
     lookup = options.get("native_source_lookup")

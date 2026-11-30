@@ -14,11 +14,13 @@ from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 from . import io as runtime_io
 from . import records
+from . import state as runtime_state
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
 
     from .config import RuntimeConfig
+    from .record_pages import SourceStamp
     from .state import RuntimeState
 
 WINDOWS_PER_SESSION: Final = 32
@@ -27,12 +29,11 @@ PROMPT_FIELDS: Final = "codex_held_prompt_fields"
 NATIVE_FIELDS: Final = "codex_prompt_sources"
 WINDOW_FIELD: Final = "codex_hold_windows"
 SOURCE_FIELDS: Final = {"first-prompt": "first_prompt", "latest-prompt": "title"}
-_FIRST_PROMPT_BYTES: Final = 2 * 1024 * 1024
 
 # Refuse further writes at this limit. Evicting a session would release its held messages.
 _READ_CAP_BYTES = 2 << 20
 _LOCK_WAIT_SECONDS = 10.0
-# Replacing null with any finite JSON float grows the file by fewer than 32 bytes.
+# Reserve room for the observed endpoint or a closing time for every pending window.
 _CLOSURE_RESERVE_BYTES = 32
 _WRITE_LOCK = threading.Lock()
 _Window = tuple[float, float | None]
@@ -43,7 +44,15 @@ Completion = tuple[str, float]
 @dataclass
 class _Store:
     sessions: dict[str, _Windows]
-    opened_after: dict[str, str]
+    opened_after: dict[str, tuple[str, float | None]]
+
+
+@dataclass(frozen=True)
+class HoldScanCheckpoint:
+    opening: tuple[float, str]
+    source_stamp: SourceStamp
+    end: int
+    greatest: float
 
 
 def store_path(config: RuntimeConfig) -> str:
@@ -101,18 +110,26 @@ def _read(config: RuntimeConfig) -> _Store | None:
 
 
 def _with_pending(windows: dict[str, _Windows], pending: Any) -> _Store | None:
-    if not isinstance(pending, dict) or any(
-        sid not in windows
-        or windows[sid][-1][1] is not None
-        or not isinstance(generation, str)
-        or (
+    if not isinstance(pending, dict):
+        return None
+    openings: dict[str, tuple[str, float | None]] = {}
+    for sid, raw in pending.items():
+        if sid not in windows or windows[sid][-1][1] is not None:
+            return None
+        observed = None
+        generation = raw
+        if isinstance(raw, list) and len(raw) == 2:
+            generation, at = raw
+            observed = _time(at)
+            if observed < windows[sid][-1][0]:
+                return None
+        if not isinstance(generation, str) or (
             generation
             and (len(generation) != 32 or any(c not in "0123456789abcdef" for c in generation))
-        )
-        for sid, generation in pending.items()
-    ):
-        return None
-    return _Store(windows, pending)
+        ):
+            return None
+        openings[sid] = (generation, observed)
+    return _Store(windows, openings)
 
 
 @contextlib.contextmanager
@@ -154,9 +171,15 @@ def _update(
             return stored
         data: dict[str, Any] = {"v": 1, "sessions": updated.sessions}
         if updated.opened_after:
-            data["opened_after"] = updated.opened_after
+            data["opened_after"] = {
+                sid: generation if observed is None else (generation, observed)
+                for sid, (generation, observed) in updated.opened_after.items()
+            }
         payload = json.dumps(data, separators=(",", ":"))
-        pending = sum(windows[-1][1] is None for windows in updated.sessions.values())
+        pending = sum(
+            windows[-1][1] is None and updated.opened_after.get(sid, ("", None))[1] is None
+            for sid, windows in updated.sessions.items()
+        )
         reserve = pending * _CLOSURE_RESERVE_BYTES if opening else 0
         if len(payload) + reserve > _READ_CAP_BYTES:
             return None
@@ -227,15 +250,36 @@ def _close_sessions(stored: _Store, completed: Mapping[str, Completion]) -> _Sto
         if not windows or windows[-1][1] is not None:
             continue
         opened = windows[-1][0]
-        if not generation or generation == opened_after.get(sid) or stamp < opened:
+        previous, observed = opened_after.get(sid, ("", None))
+        if not generation or generation == previous or stamp < opened:
             continue
-        closed = (*windows[:-1], (opened, stamp))
+        closed = (*windows[:-1], (opened, max(stamp, observed or 0.0)))
         sessions[sid] = _coalesce(tuple(sorted(closed, key=lambda pair: pair[0])))
         opened_after.pop(sid, None)
     return _Store(sessions, opened_after)
 
 
-def _latest(config: RuntimeConfig, sids: set[str]) -> _Store | None:
+def _advanced(stored: _Store, sightings: Mapping[str, float]) -> _Store:
+    opened_after = stored.opened_after.copy()
+    for sid, at in sightings.items():
+        windows = stored.sessions.get(sid, ())
+        generation, observed = opened_after.get(sid, ("", None))
+        if windows and windows[-1][1] is None and at >= windows[-1][0] and at > (observed or 0):
+            opened_after[sid] = (generation, at)
+    return _Store(stored.sessions, opened_after)
+
+
+def _observe(
+    config: RuntimeConfig, stored: _Store | None, sightings: Mapping[str, float]
+) -> _Store | None:
+    if stored is None or not sightings or _advanced(stored, sightings) == stored:
+        return stored
+    # Polls can see a pending window while a check is committing. Serialize
+    # the observed times with closure without waiting for the annotation writer.
+    return _update(config, lambda current: _advanced(current, sightings), wait=_LOCK_WAIT_SECONDS)
+
+
+def _latest(config: RuntimeConfig, sids: set[str], sightings: Mapping[str, float]) -> _Store | None:
     from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
 
     stored = _read(config)
@@ -249,9 +293,8 @@ def _latest(config: RuntimeConfig, sids: set[str]) -> _Store | None:
     # The lock order is annotation publication, then the hold file. A poll that
     # cannot take the writer lock leaves the pending window in force.
     with annotations.hold_completions(config, pending, wait=0.0, make_home=False) as completed:
-        if completed is None:
-            return _read(config)
-        return close_locked(config, completed)
+        stored = _read(config) if completed is None else close_locked(config, completed)
+        return _observe(config, stored, sightings)
 
 
 def close_locked(config: RuntimeConfig, completed: Mapping[str, Completion]) -> _Store | None:
@@ -264,7 +307,9 @@ def close_locked(config: RuntimeConfig, completed: Mapping[str, Completion]) -> 
 
 
 @contextlib.contextmanager
-def for_publication(config: RuntimeConfig, sid: str) -> Iterator[_Windows | None]:
+def for_publication(
+    config: RuntimeConfig, sid: str, references: Iterable[NativeReference]
+) -> Iterator[_Windows | None]:
     """Keep the last citation check and the background publication ordered with Copy."""
     from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
 
@@ -272,6 +317,7 @@ def for_publication(config: RuntimeConfig, sid: str) -> Iterator[_Windows | None
         config, {sid}, wait=_LOCK_WAIT_SECONDS, make_home=True
     ) as completed:
         stored = None if completed is None else close_locked(config, completed)
+        stored = _observe(config, stored, {sid: _greatest_time(references)})
         yield None if stored is None else stored.sessions.get(sid, ())
 
 
@@ -279,37 +325,74 @@ def completion_through(
     config: RuntimeConfig, state: RuntimeState, sid: str, stamp: float
 ) -> float | None:
     """Capture the closing endpoint at publication so a later retry reads the same boundary."""
-    from . import observer, project_context, record_pages  # noqa: PLC0415 - the parser reads holds
+    from . import observer  # noqa: PLC0415 - the parser reads holds
 
+    checkpoint = state.codex_hold_scans.pop(sid, None)
     stored = _read(config)
-    windows = stored.sessions.get(sid, ()) if stored is not None else ()
+    if stored is None:
+        return None
+    windows = stored.sessions.get(sid, ())
     if not windows or windows[-1][1] is not None:
         return None
     path = observer.resolve_transcript(config, state, "codex", sid)
     if path is None:
         return None
-    through = stamp
+    opening = (windows[-1][0], stored.opened_after.get(sid, ("", None))[0])
+    if checkpoint is not None and checkpoint.opening != opening:
+        checkpoint = None
+    verified = _scan_completion(config, path, sid, opening, checkpoint)
+    if verified is None:
+        return None
+    if verified.end == 0:
+        return max(stamp, verified.greatest)
+    # A record remains pending until adjacent scans reach byte zero on the
+    # same snapshot. An edit or append starts the proof again at the new end.
+    runtime_state.bounded_put(state.codex_hold_scans, sid, verified, limit=config.max_cache_entries)
+    return None
+
+
+def _scan_completion(
+    config: RuntimeConfig,
+    path: str,
+    sid: str,
+    opening: tuple[float, str],
+    checkpoint: HoldScanCheckpoint | None,
+) -> HoldScanCheckpoint | None:
+    from . import project_context, record_pages  # noqa: PLC0415 - the parser reads holds
+
+    greatest = checkpoint.greatest if checkpoint is not None else 0.0
 
     def visit(line: bytes) -> None:
-        nonlocal through
+        nonlocal greatest
         for _, fact, _ in project_context._instruction_facts(config, line, "codex", sid):  # noqa: SLF001
             if (reference := fact_reference(fact, sid)) is not None:
-                through = max(through, reference["at"])
+                greatest = max(greatest, reference["at"])
 
-    scan = record_pages.scan_source(
-        config,
-        path,
-        visit,
-        max_bytes=config.direction_scan_max_bytes,
-        deadline=time.monotonic() + config.direction_scan_max_seconds,
-    )
-    # After a backwards clock step, a message already on disk can postdate the check.
-    # A partial or moving source cannot prove that closing at its greatest time is safe.
-    return through if scan.state == "ok" and scan.reached_start and not scan.skipped else None
+    deadline = time.monotonic() + config.direction_scan_max_seconds
+
+    def read(prior: HoldScanCheckpoint | None) -> record_pages.SourceScan:
+        return record_pages.scan_source(
+            config,
+            path,
+            visit,
+            max_bytes=config.direction_scan_max_bytes,
+            deadline=deadline,
+            end=prior.end if prior is not None else None,
+            expected_source=prior.source_stamp if prior is not None else None,
+            complete_records=True,
+        )
+
+    scan = read(checkpoint)
+    if checkpoint is not None and scan.state == "stale" and not scan.scanned_bytes:
+        greatest = 0.0
+        scan = read(None)
+    if scan.state != "ok" or scan.skipped or scan.source_stamp is None:
+        return None
+    return HoldScanCheckpoint(opening, scan.source_stamp, scan.start, greatest)
 
 
-def opening_prompt_facts(config: RuntimeConfig, path: str, sid: str) -> list[dict[str, Any]]:
-    """Recheck the opening records without requiring an active rollout to stop appending."""
+def first_prompt_facts(config: RuntimeConfig, path: str, sid: str) -> list[dict[str, Any]]:
+    """Verify the opening and check for conflicts in the captured tail."""
     from . import project_context, record_pages  # noqa: PLC0415 - the parser reads holds
 
     scans: list[record_pages.SourceScan] = []
@@ -320,10 +403,10 @@ def opening_prompt_facts(config: RuntimeConfig, path: str, sid: str) -> list[dic
                 config,
                 path,
                 visit,
-                max_bytes=_FIRST_PROMPT_BYTES + 1,
+                max_bytes=config.direction_scan_max_bytes,
                 deadline=time.monotonic() + config.direction_scan_max_seconds,
-                end=_FIRST_PROMPT_BYTES,
                 append_safe=True,
+                opening_bytes=project_context.SEMANTIC_BACKFILL_MAX_BYTES - 1,
             )
         )
 
@@ -331,7 +414,7 @@ def opening_prompt_facts(config: RuntimeConfig, path: str, sid: str) -> list[dic
         config, b"", "codex", sid, goal_choices=True, read=read
     )
     scan = scans[0]
-    return facts if scan.state == "ok" and scan.reached_start and not scan.skipped else []
+    return facts if scan.state == "ok" and scan.bound != "time" and not scan.skipped else []
 
 
 def register(config: RuntimeConfig, sid: str, at: float) -> bool:
@@ -351,6 +434,7 @@ def register(config: RuntimeConfig, sid: str, at: float) -> bool:
         def change(stored: _Store) -> _Store:
             stored = _close_sessions(stored, completed)
             windows = stored.sessions.get(sid, ())
+            _, observed = stored.opened_after.get(sid, ("", None))
             if windows and windows[-1][1] is None:
                 # Moving the opening back can make an earlier check's wall time
                 # cross the new boundary. Anchor the repeated press too.
@@ -362,20 +446,32 @@ def register(config: RuntimeConfig, sid: str, at: float) -> bool:
                     windows = ((windows[0][0], windows[1][1]), *windows[2:])
             return _Store(
                 {**stored.sessions, sid: (*windows, (stamp_at_open, None))},
-                {**stored.opened_after, sid: generation},
+                {**stored.opened_after, sid: (generation, observed)},
             )
 
         return _update(config, change, wait=_LOCK_WAIT_SECONDS, opening=True) is not None
 
 
-def for_session(config: RuntimeConfig, sid: str) -> _Windows | None:
-    stored = _latest(config, {sid})
+def _greatest_time(references: Iterable[NativeReference | None]) -> float:
+    return max((reference["at"] for reference in references if reference is not None), default=0.0)
+
+
+def for_session(
+    config: RuntimeConfig, sid: str, references: Iterable[NativeReference | None] = ()
+) -> _Windows | None:
+    stored = _latest(config, {sid}, {sid: _greatest_time(references)})
     return None if stored is None else stored.sessions.get(sid, ())
 
 
-def before_save(config: RuntimeConfig, sid: str, completed: Completion) -> _Windows | None:
+def before_save(
+    config: RuntimeConfig,
+    sid: str,
+    completed: Completion,
+    references: Iterable[NativeReference | None],
+) -> _Windows | None:
     """Recheck under the annotation writer, using the completion it already holds."""
     stored = close_locked(config, {sid: completed})
+    stored = _observe(config, stored, {sid: _greatest_time(references)})
     return None if stored is None else stored.sessions.get(sid, ())
 
 
@@ -400,7 +496,11 @@ def attach(config: RuntimeConfig, rows: Iterable[dict[str, Any]]) -> None:
     codex = [row for row in rows if row.get("harness") == "codex"]
     if not config.annotations_enabled or not codex:
         return
-    stored = _latest(config, {str(row["sid"]) for row in codex})
+    sightings = {
+        str(row["sid"]): _greatest_time(prompt_reference(row, source) for source in SOURCE_FIELDS)
+        for row in codex
+    }
+    stored = _latest(config, set(sightings), sightings)
     for row in codex:
         row.update(
             published(row, None if stored is None else stored.sessions.get(str(row["sid"]), ()))
@@ -444,15 +544,17 @@ def mark_facts(config: RuntimeConfig, facts: list[Any]) -> list[Any]:
     sids = [_fact_sid(fact) for fact in facts]
     if not config.annotations_enabled or not any(sids):
         return facts
-    stored = _latest(config, set(sids) - {""})
+    references = [fact_reference(fact, sid) for fact, sid in zip(facts, sids, strict=True)]
+    sightings: dict[str, float] = {}
+    for sid, reference in zip(sids, references, strict=True):
+        if reference is not None:
+            sightings[sid] = max(sightings.get(sid, 0.0), reference["at"])
+    stored = _latest(config, set(sids) - {""}, sightings)
     return [
         {**fact, HELD_FLAG: True}
-        if sid
-        and held(
-            None if stored is None else stored.sessions.get(sid, ()), fact_reference(fact, sid)
-        )
+        if sid and held(None if stored is None else stored.sessions.get(sid, ()), reference)
         else fact
-        for fact, sid in zip(facts, sids, strict=True)
+        for fact, sid, reference in zip(facts, sids, references, strict=True)
     ]
 
 

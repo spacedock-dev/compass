@@ -3563,11 +3563,14 @@ and this dashboard process. Copy message sends the receipt and session ID to
 for every session ID. The page releases the correction to the clipboard after the dashboard
 confirms registration, and says Copied after the clipboard write succeeds.
 
-The owner-only `compass-codex-holds.json` keeps session IDs, opening and closing times, and the
-identifier of the latest recorded check at each pending opening. The annotation store keeps the
-completion identifier and time and, for a check that can close a window, the closing time it
-verified against the native record. After a backward clock step, this can extend to an already
-held message's timestamp. An unreadable, changing or incomplete record leaves the window open.
+The owner-only `compass-codex-holds.json` keeps session IDs and opening and closing times. Each
+pending opening also keeps the identifier of the latest recorded check when it opened and the
+greatest timestamp Compass has classified as held in that window. Closure includes that timestamp
+even if the message arrived during publication, the clock stepped back, or the rollout was
+replaced. The annotation store keeps the completion identifier and time and, for a check that
+can close a window, the closing time it verified against the native record. Compass can complete
+that verification across bounded reads of the same stable rollout. The checkpoint stays in memory
+and a change to the rollout restarts the scan. The window stays open until the record is verified.
 A second press during an open window uses the same window. At 32 windows per session, another
 press merges the oldest two and covers the time between them. That retention survives `--forget`.
 The dashboard receives the windows so it can recheck messages it already loaded. A missing store
@@ -3581,9 +3584,10 @@ route issues a receipt without taking a hold slot. Both routes answer 503 under
 `--no-annotations`.
 
 An untouched Codex Find goal result carries a dashboard-issued receipt and its cited native
-message references. Before offering the result, the dashboard verifies that the native messages
-are eligible and still contain the cited words. The receipt binds each reference to a digest of
-its source words, which the annotation writer checks against the current record. The receipt and
+message references. As it assembles the model input, Compass captures a digest of each native
+source record. Before offering the result, it verifies that the cited messages are eligible,
+still contain the quotes and have the same digests. The receipt binds those original digests to
+the result, and the annotation writer checks them against the current record. The receipt and
 digests stay out of persistent storage. The goal is only persisted when those sources still
 qualify or after the reader edits the proposed goal and saves their own words.
 

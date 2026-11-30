@@ -464,6 +464,8 @@ class Lane:
                 runtime_state.bounded_put(
                     state.unasked_last, key, now, limit=self.config.max_cache_entries
                 )
+        announce = self._finish_check(assessment, row, entry, now, facts, spent=_spent)
+        if _spent and announce is not None:
             remembered = dict(checked or {})
             for fact_id, fingerprint in fingerprints.items():
                 runtime_state.bounded_put(
@@ -475,31 +477,44 @@ class Lane:
             runtime_state.bounded_put(
                 self._checked, key, remembered, limit=self.config.max_cache_entries
             )
+        if announce:
+            self._raise(row, announce, now)
+
+    def _finish_check(
+        self,
+        assessment: runtime_reading.Assessment | None,
+        row: Mapping[str, Any],
+        entry: annotation_store.Annotation,
+        now: float,
+        facts: Sequence[Mapping[str, Any]],
+        *,
+        spent: bool,
+    ) -> list[departures.Check] | None:
+        """Return the departures to announce, or None when publication could not be verified."""
         with self._call_lock:
             cancelled = self._cancelled
-        if (cancelled or assessment is None) and _spent:
-            self._record_withdrawn(assessment, row, entry, now)
-            return
         if cancelled or assessment is None:
-            # A withheld reading spent nothing: `produce` refuses before the
-            # subprocess. Recording a check here would count a spend that did
-            # not happen against the reader's cap.
-            return
+            if spent:
+                self._record_withdrawn(assessment, row, entry, now)
+            return []
         harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
+        native = [
+            reference
+            for fact in facts
+            if harness == "codex" and (reference := codex_holds.fact_reference(fact, sid))
+        ]
         hold_guard = (
-            codex_holds.for_publication(self.config, sid)
+            codex_holds.for_publication(self.config, sid, native)
             if harness == "codex"
             else contextlib.nullcontext(())
         )
         with hold_guard as windows:
-            held_ids = {
-                reference["fact_id"]
-                for fact in facts
-                if harness == "codex"
-                and (reference := codex_holds.fact_reference(fact, sid)) is not None
-                and codex_holds.held(windows, reference)
-            }
-            self._publish(assessment, row, entry, now, held_ids)
+            if windows is not None:
+                held_ids = {ref["fact_id"] for ref in native if codex_holds.held(windows, ref)}
+                return self._publish(assessment, row, entry, now, held_ids)
+        if spent:
+            self._record_withdrawn(assessment, row, entry, now)
+        return None
 
     def _publish(
         self,
@@ -508,7 +523,7 @@ class Lane:
         entry: annotation_store.Annotation,
         now: float,
         held_ids: set[str],
-    ) -> None:
+    ) -> list[departures.Check]:
         raised = self._departures(assessment, row, now, held_ids)
         # The check is recorded whether or not it found anything, because it
         # spent a subprocess either way and that is what the caps bound. A check
@@ -532,12 +547,9 @@ class Lane:
             )
         if cancelled:
             self._record_withdrawn(assessment, row, entry, now)
-        elif raised:
-            # Only a departure is announced. The ruling refuses to tell the
-            # reader unasked that nothing departed: an unasked reassurance is
-            # the output the evidence-floor ruling called most damaging. The
-            # board says it on return, where they came looking.
-            self._announce(row, raised, landed=landed, now=now)
+        if not raised or cancelled:
+            return []
+        return raised if self._may_announce(landed) else []
 
     def _failed_results(
         self, state: RuntimeState, row: Mapping[str, Any], route: reading_route.Route
@@ -577,9 +589,7 @@ class Lane:
             quotable=press.quotable,
         )
 
-    def _announce(
-        self, row: Mapping[str, Any], raised: list[departures.Check], *, landed: bool, now: float
-    ) -> None:
+    def _may_announce(self, landed: bool) -> bool:
         """Raise a recorded departure unless it did not land or the reader has since said stop."""
         if not landed:
             # Raised nowhere rather than raised and unreviewable. A banner
@@ -591,15 +601,9 @@ class Lane:
                 "raised; the board would have contradicted the notification",
                 self.diagnostic_sink,
             )
-            return
+            return False
         with self._call_lock:
-            cancelled = self._cancelled
-        if cancelled:
-            # Revoked after the write: the finding stays on the board, which is
-            # where the reader reviews it, but nothing interrupts them after
-            # they said stop.
-            return
-        self._raise(row, raised, now)
+            return not self._cancelled
 
     def _record_withdrawn(
         self,
@@ -608,7 +612,7 @@ class Lane:
         entry: annotation_store.Annotation,
         now: float,
     ) -> None:
-        """Charge a spent call that produced no check: cancelled, or a model that failed.
+        """Charge a spent call that produced no verified check.
 
         A failed call is charged as well as a cancelled one. Before the Claude
         Code route the lane could not start a call without a Codex grant, so a

@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from _thread import LockType
     from array import array
 
+    from compass_runtime.codex_holds import HoldScanCheckpoint
     from compass_runtime.config import RuntimeConfig
     from compass_runtime.plan.tracker_refresh import TrackerRefresh
     from compass_runtime.row_progress import Memo
@@ -106,6 +107,7 @@ class RuntimeState:
     transcript_user_cache: dict[
         tuple[str, str, str], tuple[tuple[int, int, int, int], list[dict[str, Any]]]
     ] = field(default_factory=dict)
+    codex_hold_scans: dict[str, HoldScanCheckpoint] = field(default_factory=dict)
     # transcript path -> ((mtime_ns, size), the published instruction reading).
     # Both are `bounded_put` at `config.max_cache_entries`, like every cache
     # above them.

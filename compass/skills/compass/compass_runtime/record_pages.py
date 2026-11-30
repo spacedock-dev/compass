@@ -29,6 +29,7 @@ CURSOR_MAX_CHARS = 1024
 # frontend/src/transport/record.ts); the drift view merges the same first page, so the two are one.
 PAGE_SIZE = 50
 _CURSOR = re.compile(r"[A-Za-z0-9_-]+")
+SourceStamp = tuple[tuple[int, ...], tuple[int, ...]]
 
 
 def page_limit(raw: str) -> int:
@@ -135,6 +136,7 @@ class _Scan:
     # Asked after each visited line, with whether a region has been skipped so far. A press that
     # knows when it has read enough ends the scan; one that cannot trust a gap learns of it here.
     stop: Callable[[bool], bool] | None = None
+    append_proof: list[tuple[int, int, bytes]] | None = None
 
 
 def _take_lines(
@@ -221,6 +223,8 @@ def _read_chunk(source: BinaryIO, scan: _Scan, count: int, held: _Held, pending:
     scan.scanned += len(chunk)
     if len(chunk) != count:
         raise OSError("source changed during record scan")
+    if scan.append_proof is not None:
+        scan.append_proof.append((scan.position, count, hashlib.sha256(chunk).digest()))
     if scan.position and b"\n" not in chunk:
         held.add(chunk)
         return pending
@@ -256,6 +260,7 @@ def _scan(
             if scan.resume == initial_end:
                 scan.resume = scan.position
                 scan.discard = True
+                scan.skipped = True
             return
         count = min(scan.position, config.record_page_chunk_bytes, available)
         if count:
@@ -283,10 +288,10 @@ class SourceScan:
     stamp: tuple[int, int, int, int] | None = None
     skipped: bool = False
     start: int = 0
+    source_stamp: SourceStamp | None = None
 
 
-def _path_stamp(path: str) -> tuple[int, ...]:
-    info = os.lstat(path)
+def _source_stamp(info: os.stat_result) -> tuple[int, ...]:
     # Reading the file (or resolving its link) may update atime. That is not a
     # source change; retain the identity, content and admission metadata instead.
     return (
@@ -302,6 +307,41 @@ def _path_stamp(path: str) -> tuple[int, ...]:
     )
 
 
+def _path_stamp(path: str) -> tuple[int, ...]:
+    return _source_stamp(os.lstat(path))
+
+
+def _scan_at(
+    source: BinaryIO,
+    position: int,
+    *,
+    boundary: bool,
+    stop: Callable[[bool], bool] | None = None,
+    proof: list[tuple[int, int, bytes]] | None = None,
+) -> _Scan:
+    scan = _Scan(position, position, False, stop=stop, append_proof=proof)
+    if position and boundary:
+        source.seek(position - 1)
+        last = source.read(1)
+        scan.discard = last != b"\n"
+        scan.scanned = 1
+        if proof is not None:
+            proof.append((position - 1, 1, hashlib.sha256(last).digest()))
+    return scan
+
+
+def _matches_append_proof(
+    source: BinaryIO, proof: list[tuple[int, int, bytes]], deadline: float
+) -> bool:
+    for offset, count, digest in proof:
+        if time.monotonic() >= deadline:
+            return False
+        source.seek(offset)
+        if hashlib.sha256(source.read(count)).digest() != digest:
+            return False
+    return True
+
+
 def scan_source(  # noqa: PLR0913 - callers choose the source and both independent scan bounds
     config: RuntimeConfig,
     path: str,
@@ -313,6 +353,9 @@ def scan_source(  # noqa: PLR0913 - callers choose the source and both independe
     expected_stamp: tuple[int, int, int, int] | None = None,
     stop: Callable[[bool], bool] | None = None,
     append_safe: bool = False,
+    opening_bytes: int = 0,
+    expected_source: SourceStamp | None = None,
+    complete_records: bool = False,
 ) -> SourceScan:
     """Share page boundaries and chunk reads, normally requiring an unchanged file.
 
@@ -320,56 +363,77 @@ def scan_source(  # noqa: PLR0913 - callers choose the source and both independe
     ends the scan early; the caller owns why, since the scan reports only its own bounds.
 
     Directions inspect the whole allowance after a match, so another copy of
-    the identity in that coverage can still refuse it. No cursor or cache.
+    the identity in that coverage can still refuse it. An optional opening
+    scan shares the tail's captured file and cannot overlap its records.
     """
     scan: _Scan | None = None
+    opening: _Scan | None = None
     try:
         name_before = _path_stamp(path)
         with os.fdopen(runtime_io.open_harness(path), "rb") as source:
             info = os.fstat(source.fileno())
             device, inode, size, mtime, _, _ = _cursor_position(info, None, "")
             stamp = (device, inode, size, mtime)
-            if expected_stamp is not None and expected_stamp != stamp:
+            descriptor_before = _source_stamp(info)
+            source_stamp = (name_before, descriptor_before)
+            if (
+                _source_stamp(os.stat(path))[:2] != (device, inode)
+                or (expected_stamp is not None and expected_stamp != stamp)
+                or (expected_source is not None and expected_source != source_stamp)
+            ):
                 return SourceScan("stale")
             position = min(size, end) if end is not None else size
-            # The only append-safe reader verifies an immutable bounded prefix.
-            # Growth alone cannot distinguish new records from an edit plus an append.
-            if append_safe and position >= max_bytes:
+            proof: list[tuple[int, int, bytes]] | None = [] if append_safe else None
+            scan = _scan_at(
+                source,
+                position,
+                boundary=position < size or append_safe or complete_records,
+                stop=stop,
+                proof=proof,
+            )
+            if complete_records and scan.discard:
                 return SourceScan("stale")
-            prefix = source.read(position) if append_safe else b""
-            discard = False
-            boundary_bytes = 0
-            if position and (position < size or append_safe):
-                source.seek(position - 1)
-                discard = source.read(1) != b"\n"
-                boundary_bytes = 1
-            scan = _Scan(position, position, discard, scanned=boundary_bytes, stop=stop)
             bounded = replace(config, record_page_max_bytes=max_bytes)
             _scan(bounded, source, scan, "", "", 0, visit, deadline)
+            if opening_bytes and scan.resume:
+                opening = _scan_at(
+                    source, min(opening_bytes, scan.resume), boundary=True, proof=proof
+                )
+                bounded = replace(config, record_page_max_bytes=opening_bytes + 1)
+                _scan(bounded, source, opening, "", "", 0, visit, deadline)
             name_after = _path_stamp(path)
             after = os.fstat(source.fileno())
             grew = (
                 append_safe
+                and expected_source is None
                 and after.st_size > size
-                and name_after[6] > size
                 and name_after[:6] == name_before[:6]
-                and _same_file(after, device, inode, size, mtime)
-                and name_after[:2] == (device, inode)
+                and _source_stamp(after)[:6] == descriptor_before[:6]
+                and (name_after == name_before or name_after[:2] == (device, inode))
             )
-            if name_after != name_before and not grew:
+            if (name_after != name_before and not grew) or _source_stamp(os.stat(path))[:2] != (
+                device,
+                inode,
+            ):
                 raise OSError("record source path changed")  # noqa: TRY301 - stale paths must use the existing refusal handler
-            if grew:
-                source.seek(0)
-                if source.read(position) != prefix:
-                    return SourceScan("stale", scan.scanned)
-            if not grew and (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) != stamp:
+            # Growth alone cannot distinguish appending from an edit plus an append.
+            if grew and proof is not None and not _matches_append_proof(source, proof, deadline):
+                return SourceScan("stale", scan.scanned)
+            if not grew and _source_stamp(after) != descriptor_before:
                 return SourceScan("stale", scan.scanned)
     except (OSError, ValueError):
         return SourceScan(
             "stale" if scan is not None else "unavailable", scan.scanned if scan else 0
         )
     return SourceScan(
-        "ok", scan.scanned, scan.resume == 0, scan.bound, stamp, scan.skipped, scan.resume
+        "ok",
+        scan.scanned + (opening.scanned if opening else 0),
+        scan.resume == 0,
+        opening.bound if opening and opening.bound else scan.bound,
+        stamp,
+        scan.skipped or bool(opening and opening.skipped),
+        scan.resume,
+        source_stamp,
     )
 
 
