@@ -75,7 +75,8 @@ If the file grew during the read, Compass rereads the scanned chunks without
 buffering and compares their digests. A page can publish those matches once the
 admitted source has the same stamp before and after the entire reread. Further
 growth during verification requires another pass within the remaining byte and
-time allowances. A digest mismatch or a failed source check returns `stale`.
+time allowances to publish titles. A digest mismatch or a failed source check
+returns `stale`.
 
 The Codex scan normally reserves half the byte allowance (32 MiB) and the last
 tenth of the clock (half a second) for verification. A long reread leaves bytes
@@ -91,10 +92,13 @@ counts up to the first MiB. If an append interrupts a checkpoint with titles,
 it can retry within the remaining allowances before returning an empty page.
 When separate rereads would put the only proof with titles over budget, the
 reader verifies the empty prefix and extends that reread while the source stamp
-holds. It checks the stamp again before spending the bytes for a fresh empty
-read and charges each chunk read once. Every retry starts with a fresh source
-stamp, including after an attempt runs out of time. An empty checkpoint carries
-`bound: bytes`. If no proof fits the remaining allowances, the page is `stale`.
+holds. It checks the stamp before spending the bytes for a fresh empty read and
+charges each chunk read once. If growth interrupts the extension after that
+reserve is spent, the page returns the previously verified empty checkpoint
+with its original stamp. Every retry starts with a fresh source stamp,
+including after an attempt runs out of time. An empty checkpoint carries
+`bound: bytes`. If the reader verifies no checkpoint within the remaining
+allowances, the page is `stale`.
 Claude pages use the full allowance for the scan and require an unchanged path
 stamp during it.
 
@@ -185,11 +189,10 @@ from 96 to 105 messages.
 The page now asks for the newest page again when the session's published activity changes. The route
 and its cursors are unchanged and the server retains no records: the byte cursor already binds a snapshot
 end, so an append never shifts an older page, and a request without `before` is the newest page. The
-page merges what comes back by `fact_id`, leaves the older cursor and paging state alone, and never
-drops an entry it holds. This includes an older continuation reached through empty pages. When more
-than one page arrived since the last read it follows older pages
-until the newest page meets an entry it already holds, up to 20 pages, and past that starts again from
-the newest entries and says so. [Reader state](design-reader-state.md#the-inventory) owns the rule.
+page merges what comes back by `fact_id` and retains the entries it holds. When the reader has
+loaded titles and more than one page arrives, refresh follows older pages until it meets an entry
+it already holds, up to 20 pages. Past that it starts again from the newest entries and says so.
+[Reader state](design-reader-state.md#the-inventory) owns continuation selection.
 
 ## Fixed positions
 

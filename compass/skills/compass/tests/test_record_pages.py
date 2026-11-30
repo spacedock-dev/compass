@@ -608,6 +608,41 @@ class RecordPagesTest(unittest.TestCase):
         self.assertEqual(3, verified)
         self.assertEqual(("stale", [], None), (page["state"], page["entries"], page["next"]))
 
+    def test_codex_activity_keeps_the_empty_continuation_after_a_final_chunk_append(self) -> None:
+        chunk = 1024
+        budget = 64 * chunk
+        self.config = dataclasses.replace(
+            self.config, record_page_chunk_bytes=chunk, record_page_max_bytes=budget
+        )
+        self.write([self.record(1, harness="codex")])
+        with self.path.open("ab") as stream:
+            stream.write(3 * self.codex_reasoning_line(chunk))
+            stream.write(json.dumps(self.record(2, harness="codex")).encode() + b"\n")
+            stream.write(31 * self.codex_reasoning_line(chunk))
+        verified_bytes = 0
+
+        def append_at_the_byte_cap(size: int) -> bool:
+            nonlocal verified_bytes
+            verified_bytes += size
+            return verified_bytes == budget // 2
+
+        with self.growing_codex_verification(append_at_the_byte_cap):
+            page = self.page(harness="codex")
+
+        self.assertEqual(("ok", [], "bytes"), (page["state"], page["entries"], page["bound"]))
+        self.assertEqual(budget, page["scanned_bytes"])
+        self.assertIsNotNone(page["next"])
+        titles: list[str] = []
+        for _ in range(2):
+            page = self.page(harness="codex", before=page["next"])
+            self.assertEqual("ok", page["state"])
+            titles.extend(entry["summary"] for entry in page["entries"])
+        self.assertTrue(page["reached_start"])
+        self.assertEqual(
+            ["Build synthetic step 2.", "Build synthetic step 1."],
+            titles,
+        )
+
     def test_codex_activity_retries_a_message_checkpoint_after_an_empty_prefix(self) -> None:
         chunk = 1024
         self.config = dataclasses.replace(
