@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2539575,
+    "bytes": 2542883,
     "file": "react.html",
-    "sha256": "b1ad301d90859cb913659c25d64010c1f2017f982bf69176e28d784f54a1146a"
+    "sha256": "da75e7a00f3bf85ff1f0019256198c251f40f98e27040be20d3c8592904e5250"
   },
   "format": 1,
   "frontend": "react",
@@ -263,7 +263,7 @@
       },
       {
         "file": "frontend/src/api/types.ts",
-        "sha256": "7c7c9f1d9b961eb1d3ce4f22a15ab4c11fd75428f9581e300f74841687b2c030"
+        "sha256": "5a0e0e172a0c9ac0260a344336f4e96b280b86525507cc0fbf6369482312b4de"
       },
       {
         "file": "frontend/src/attention/AttentionAnnouncer.tsx",
@@ -831,7 +831,7 @@
       },
       {
         "file": "frontend/src/intent/PromptSelect.tsx",
-        "sha256": "5f6efda685835af719177570ceb5a838941d6b9ce0df74907c5dbb621e236392"
+        "sha256": "45512a3928dc5f631c30a99e573204c4aa9ea2e8a0e7807c2790558cfb56e729"
       },
       {
         "file": "frontend/src/intent/annotation.ts",
@@ -851,11 +851,11 @@
       },
       {
         "file": "frontend/src/intent/derive.ts",
-        "sha256": "50f9b5abffe6e51f95552bd11f9c8ff9a97bafd56d873a22a00a14e79f5deddd"
+        "sha256": "79c888a99532c52245a258898105bdd3a48251a917ca6ab3d2a17c3a39033fba"
       },
       {
         "file": "frontend/src/intent/directions.ts",
-        "sha256": "710b32b55fc1cf92c0c5bc3c354b17e649ed3830a3a64313147449d53b3ca96e"
+        "sha256": "cab6f2b48cb57b720e683616c63b71b7a406dffd5dcecfc96bcfcd03d8221186"
       },
       {
         "file": "frontend/src/intent/edit.ts",
@@ -867,7 +867,7 @@
       },
       {
         "file": "frontend/src/intent/held.ts",
-        "sha256": "4b6e5b1b865161190c46a0a106cda5e134d2da79e294dce70f82f8d0d03a1195"
+        "sha256": "d530f6de6be1bf2a559dbc339d5303703af02275b1e2e20f670dc2c1f8a73634"
       },
       {
         "file": "frontend/src/intent/index.ts",
@@ -899,11 +899,11 @@
       },
       {
         "file": "frontend/src/intent/prompts.ts",
-        "sha256": "aefb3b41c626c15ec3d566bfd487ae43657bbe654459f004e5e823d09a727076"
+        "sha256": "1f6b0fedd333f01f65b49ee5b3389cb7789b9db1e89f692cda571dc1400d4593"
       },
       {
         "file": "frontend/src/intent/save.ts",
-        "sha256": "e0fa0691051adfea4839343904fadb3c06251b1f2d4c8d9a27811ab2868bf67e"
+        "sha256": "8e59fcecd26d8ba51bf29468e1396010f8f7761e304eeaed44b868243f3cad28"
       },
       {
         "file": "frontend/src/intent/sentences.ts",
@@ -919,11 +919,11 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "e799dcd708253dde6a59c6e466c55adff72ec7522fb16de6501d3ea27737311e"
+        "sha256": "d47bb9085e8ddd34d5d23f20a659b04340b300fd6f9c052aacfaae0b52e7ffe7"
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "1f811c515db57a792fca745c56f25e33240a868a3f139b57a6fe6ac3ab88143a"
+        "sha256": "dfb314dc95a17eb9448b98dd62b30733fdc011cdad120621bddc56fd6f0dd87e"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1575,7 +1575,11 @@
       },
       {
         "file": "frontend/src/store/board.ts",
-        "sha256": "fb9eba9085e4b13309ea9826e5166bc68650cf2b8c24c1e33d171312b4800251"
+        "sha256": "f72f91939770f16e509f7f2001dd52c6e7d941658a102a4ac2948247b75a2add"
+      },
+      {
+        "file": "frontend/src/store/codexHolds.ts",
+        "sha256": "209e7e013d6d74a6fc1d2e5a382ab3f169850bc94171392427bc587121d86392"
       },
       {
         "file": "frontend/src/store/commit-gate.ts",
@@ -1699,7 +1703,7 @@
       },
       {
         "file": "frontend/src/transport/context.ts",
-        "sha256": "aa5bdc3dc98769ebe2cc7c53e263478b9ac02162cda873b72c8674c2861cc317"
+        "sha256": "a23f9f49257c0b210e118af0dc6a83c75d5164276dacafedce36b30ab00c45e3"
       },
       {
         "file": "frontend/src/transport/hooks.ts",
@@ -1723,7 +1727,7 @@
       },
       {
         "file": "frontend/src/transport/record.ts",
-        "sha256": "68279c591a51d8c0e27eab4687b2c0fa2168dec9afe0edcd8a1ac9dc1de24c91"
+        "sha256": "28e00b0e85b393b41d128401441c1ba72b1879a962f16ff7b985e6a1664f033e"
       },
       {
         "file": "frontend/src/transport/refresh.ts",
