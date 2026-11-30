@@ -1145,6 +1145,35 @@ class ReadTest(CaseToolTestCase):
         self.assertEqual(self.record()["cases"][ids[2]]["status"], "charged")
         self.assertTrue(any(ids[2] in x and "not read again" in x for x in self.out))
 
+    def test_deleting_the_replay_and_result_files_never_charges_a_stopped_call_twice(
+        self,
+    ) -> None:
+        ids = self.four_cases()
+        self.model = FakeModel(interrupt_at=1)
+        with self.assertRaises(KeyboardInterrupt):
+            self.read(ids[0])
+        self.assertEqual(1, self.used())
+        paths = levels_cases._paths(str(self.home))
+        for name in ("replay", "replayed"):
+            Path(paths[name]).unlink(missing_ok=True)
+        self.model = FakeModel()
+        self.assertEqual(0, self.read(ids[0]), self.out)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual(1, self.used())
+        self.assertTrue(any(ids[0] in x and "not read again" in x for x in self.out))
+
+    def test_deleting_the_files_leaves_a_finished_failure_retryable_as_before(self) -> None:
+        case_id = self.marked("h", "h")
+        self.model = FakeModel(status="failed")
+        self.read(case_id)
+        paths = levels_cases._paths(str(self.home))
+        for name in ("replay", "replayed"):
+            Path(paths[name]).unlink(missing_ok=True)
+        self.model = FakeModel()
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(2, self.used())
+
     def test_a_marker_whose_charge_never_landed_is_read(self) -> None:
         case_id = self.marked("h", "h")
         path = levels_cases._paths(str(self.home))["replay"]

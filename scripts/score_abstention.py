@@ -387,6 +387,8 @@ class _Charged:
         self.codex_transport = codex_transport
         self.codex_approval = codex_approval
         self.on_charge = on_charge
+        self.refusal = ""
+        self.armed = False
         self.transport_status = ""
         self.diagnostics_path = diagnostics_path
         self.diagnostic: dict[str, Any] | None = None
@@ -399,46 +401,64 @@ class _Charged:
         self.model = model
         self.unavailable_reason: str | None = getattr(model, "unavailable_reason", None)
 
+    def _reserve_codex(self, request: str) -> None:
+        # Called only once the exclusive output alias exists, so a late collision on that name
+        # refuses before anything is charged.
+        self.charge_id = self.ledger.reserve(
+            f"{self.case_id}:r{self.repeat}",
+            request,
+            approval=self.codex_approval,
+            retry=self.retry,
+            guarded=True,
+        )
+        if self.on_charge is not None:
+            self.on_charge(self.charge_id)
+
+    def _arm_codex(self) -> None:
+        if self.charge_id is None:
+            raise abstention_ledger.LaunchFenceError("no Codex reservation was recorded")
+        self.ledger.arm_launch(self.charge_id)
+        self.armed = True
+
+    def _codex_call(self, prompt: str, output_cap_bytes: int) -> tuple[str, str]:
+        from analyze_campaign import request_digest  # noqa: PLC0415
+
+        transport = dict(self.codex_transport or {})
+        request = request_digest(
+            mark_abstention.normalized_production_prompt(prompt),
+            "codex",
+            transport["runtime_digest"],
+            output_cap_bytes,
+            codex_transport=transport,
+        )
+        _require_empty_codex_output(transport)
+        launch = self.model.qualification_charged_call  # type: ignore[attr-defined]
+        try:
+            raw, self.transport_status = launch(
+                prompt,
+                output_cap_bytes=output_cap_bytes,
+                reserve=functools.partial(self._reserve_codex, request),
+                arm=self._arm_codex,
+            )
+        except abstention_ledger.LaunchFenceError:
+            raise
+        except abstention_ledger.LedgerError as error:
+            if self.charge_id is not None and not self.armed:
+                raise abstention_ledger.LaunchFenceError(
+                    "Codex stopped before the launch fence"
+                ) from error
+            self.refusal = str(error)
+            raise
+        if self.charge_id is not None and not self.armed:
+            raise abstention_ledger.LaunchFenceError("Codex stopped before the launch fence")
+        # With no charge, the production reader refused before its launch.
+        return raw, self.transport_status
+
     def __call__(self, prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
         from compass_runtime import observer, reading  # noqa: PLC0415 - see `_runtime`
 
         if self.codex_transport is not None:
-            from analyze_campaign import request_digest  # noqa: PLC0415
-
-            request = request_digest(
-                mark_abstention.normalized_production_prompt(prompt),
-                "codex",
-                self.codex_transport["runtime_digest"],
-                output_cap_bytes,
-                codex_transport=dict(self.codex_transport),
-            )
-            _require_empty_codex_output(self.codex_transport)
-            self.charge_id = self.ledger.reserve(
-                f"{self.case_id}:r{self.repeat}",
-                request,
-                approval=self.codex_approval,
-                retry=self.retry,
-                guarded=True,
-            )
-            if self.on_charge is not None:
-                self.on_charge(self.charge_id)
-            charge = self.charge_id
-            armed = False
-
-            def arm() -> None:
-                nonlocal armed
-                self.ledger.arm_launch(charge)
-                armed = True
-
-            launch = self.model.qualification_charged_call  # type: ignore[attr-defined]
-            raw, self.transport_status = launch(
-                prompt,
-                output_cap_bytes=output_cap_bytes,
-                arm=arm,
-            )
-            if not armed:
-                raise abstention_ledger.LaunchFenceError("Codex stopped before the launch fence")
-            return raw, self.transport_status
+            return self._codex_call(prompt, output_cap_bytes)
         available = getattr(self.model, "available", None)
         if available is not None and not available():
             return "", "unavailable"
@@ -1342,7 +1362,7 @@ class _SourcePinnedModel:
         return self.inner(prompt, **kwargs)  # type: ignore[no-any-return]
 
 
-def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
+def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
     config: Any,
     case: Mapping[str, Any],
     row: Mapping[str, Any] | None,
@@ -1357,6 +1377,7 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
     withhold: str = "",
     read_agent_words: bool = False,
     reviewed_exports: mark_abstention.ReviewedExports | None = None,
+    on_assessment: Callable[[Mapping[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
     """One producer call, classified. The only place the model is reached.
 
@@ -1450,6 +1471,8 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
             assessment, why, spent = None, WITHHELD_LEDGER, False
         except mark_abstention.FreezeError:
             assessment, why, spent = None, "production-source-refused", False
+    if assessment is not None and on_assessment is not None:
+        on_assessment(assessment)
     stored = assessment["criteria"] if assessment else {}
     # Legacy packets retain their old questions. Prospective source freezes
     # bind the actual claims question before output and replay the same source.
@@ -3921,9 +3944,17 @@ def codex_result_binding(transport: Mapping[str, Any], verified: VerifiedCodex) 
 
 
 @contextlib.contextmanager
-def _codex_output_alias(original: str, output: str) -> Iterator[None]:
+def _codex_output_alias(
+    original: str, output: str, cleanup_errors: list[OSError]
+) -> Iterator[None]:
     # Exclusive link creation refuses an existing file, directory or symlink.
-    os.link(original, output)
+    try:
+        os.link(original, output)
+    except OSError as error:
+        # The observer reads an OS error as a failed transport. Nothing is reserved yet.
+        raise abstention_ledger.LedgerError(
+            "the Codex qualification output alias could not be created; nothing was charged"
+        ) from error
     try:
         yield
     except BaseException:
@@ -3932,8 +3963,26 @@ def _codex_output_alias(original: str, output: str) -> Iterator[None]:
             os.unlink(output)
         raise
     else:
-        with contextlib.suppress(FileNotFoundError):
+        try:
             os.unlink(output)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            # The reply is already captured, so a cleanup failure must not regrade it. The
+            # leftover alias stops the next reservation until the owner has reviewed it.
+            cleanup_errors.append(error)
+
+
+def _reserve_with_alias(reserve: Callable[[], None] | None) -> None:
+    if reserve is None:
+        return
+    try:
+        reserve()
+    except OSError as error:
+        # The observer reads an OS error as a failed transport, which would hide the charge.
+        raise abstention_ledger.LedgerError(
+            "the Codex reservation could not be recorded"
+        ) from error
 
 
 def codex_model(
@@ -3955,14 +4004,20 @@ def codex_model(
     actual_runner = runner or supervise.run
     approved = list(transport["argv"])
     output = _codex_output(transport)
+    cleanup_errors: list[OSError] = []
 
     def launch(
-        command: Sequence[str], *, arm: Callable[[], None] | None = None, **kwargs: Any
+        command: Sequence[str],
+        *,
+        reserve: Callable[[], None] | None = None,
+        arm: Callable[[], None] | None = None,
+        **kwargs: Any,
     ) -> Any:
         if _codex_argv(command, output) != approved:
             raise BinaryError("the actual Codex argv differs from its approval")
         original = command[list(command).index("--output-last-message") + 1]
-        with _codex_output_alias(original, output):
+        with _codex_output_alias(original, output, cleanup_errors):
+            _reserve_with_alias(reserve)
             # The npm shebang resolves Node through PATH. Keep the production runner's other
             # entries for the native CLI, with the verified interpreter ahead of every entry.
             env = dict(kwargs["env"])
@@ -4004,14 +4059,21 @@ def codex_model(
     model: Any = reading.CodexReadingModel(config, runner=launch, binary_resolver=pin)
 
     def charged_call(
-        prompt: str, *, output_cap_bytes: int, arm: Callable[[], None]
+        prompt: str,
+        *,
+        output_cap_bytes: int,
+        reserve: Callable[[], None],
+        arm: Callable[[], None],
     ) -> tuple[str, str]:
         bound = reading.CodexReadingModel(
-            config, runner=functools.partial(launch, arm=arm), binary_resolver=pin
+            config,
+            runner=functools.partial(launch, reserve=reserve, arm=arm),
+            binary_resolver=pin,
         )
         return bound(prompt, output_cap_bytes=output_cap_bytes)
 
     model.qualification_charged_call = charged_call
+    model.qualification_cleanup_errors = cleanup_errors
     model.qualification_transport = dict(transport)
     model.qualification_verified = verified
     return model
@@ -4196,6 +4258,7 @@ def _codex_checkpoint(
     corpus: Corpus,
     results_path: str,
     *,
+    scored_at: float,
     pending: str = "",
 ) -> dict[str, Any]:
     calls = ledger._state()[2]  # noqa: SLF001 - validate immutable native receipts before checkpoint
@@ -4210,6 +4273,8 @@ def _codex_checkpoint(
         "calls": calls,
         "pending": pending,
         "records_digest": _run_digest(records, binding),
+        # Republication reuses this, so a resume that scores nothing never moves the date.
+        "scored_at": scored_at,
     }
     folder = os.path.dirname(results_path) or "."
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -4218,11 +4283,34 @@ def _codex_checkpoint(
     return local
 
 
+def _codex_pending_checkpoint(
+    ledger: Any,
+    attempts: list[dict[str, Any]],
+    binding: Mapping[str, str],
+    corpus: Corpus,
+    results_path: str,
+    scored_at: float,
+    charge: str,
+) -> None:
+    _codex_checkpoint(
+        ledger, attempts, binding, corpus, results_path, scored_at=scored_at, pending=charge
+    )
+
+
 def _codex_resume(
     ledger: Any, resume: Mapping[str, Any] | None, corpus: Corpus, binding: Mapping[str, str]
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """The verified attempts and the very calls they were verified against."""
     calls = ledger._state()[2]  # noqa: SLF001
-    return _codex_check_attempts(ledger, resume, corpus, binding, calls)
+    return _codex_check_attempts(ledger, resume, corpus, binding, calls), calls
+
+
+def _codex_scored_at(resume: Mapping[str, Any] | None, now: float) -> float:
+    """The scoring time the private checkpoint recorded, or `now` for one written before it did."""
+    value = (resume or {}).get("scored_at")
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return now
 
 
 def _codex_check_attempts(
@@ -4262,7 +4350,7 @@ def _codex_check_attempts(
 
 
 def _codex_attempt_path(ledger: Any, charge_id: str) -> str:
-    return os.path.join(ledger.path + ".results", charge_id + ".json")
+    return os.path.join(ledger.path + abstention_ledger.CODEX_RESULTS_SUFFIX, charge_id + ".json")
 
 
 def _codex_read_attempt(ledger: Any, call: Mapping[str, Any]) -> dict[str, Any]:
@@ -4304,10 +4392,12 @@ def _codex_summary(
     corpus: Corpus,
     cases: Mapping[str, Any],
     attempts: list[dict[str, Any]],
-    ledger: Any,
+    calls: list[dict[str, Any]],
     binding: Mapping[str, str],
     now: float,
 ) -> dict[str, Any]:
+    """The public half of one verified snapshot: `calls` are the ones `attempts` were checked
+    against, so the spend never comes from a later read another ledger client has moved."""
     refunds = sum(a["classification"] == "refunded" for a in attempts)
     attempts = [a for a in attempts if a["classification"] != "refunded"]
     repetitions, verdict = _repetition_summaries(corpus, attempts, now, binding, cases)
@@ -4322,7 +4412,7 @@ def _codex_summary(
         "scored_at": now,
         "marks_digest": marks_digest(corpus),
         "inputs_digest": _inputs_digest(corpus),
-        "spend": {"charged": ledger.used(), "cap": 31},
+        "spend": {"charged": len(abstention_ledger.charged_calls(calls)), "cap": 31},
         "repetitions": repetitions,
         "counts": {
             "attempts": len(attempts),
@@ -4414,6 +4504,7 @@ def _codex_score_attempt(
     *,
     withhold: str = "",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    readings: list[Mapping[str, Any]] = []
     record = score_case(
         config,
         case,
@@ -4425,7 +4516,9 @@ def _codex_score_attempt(
         revision=mark_abstention.case_revision(dict(case)),
         tool_output=_tool_output(case, "OpenAI", reading_label("codex"), corpus.cases),
         withhold=withhold,
+        on_assessment=readings.append,
     )
+    record.update(_codex_reading_fields(case, readings))
     judged = rubric_case(
         _rubric_entries(corpus.rubric)[case["id"]], record, case["id"], case_origin=case["origin"]
     )
@@ -4435,6 +4528,25 @@ def _codex_score_attempt(
     if case["origin"] == ORIGIN_SYNTHESISED:
         judged["source"] = "authored"
     return record, judged
+
+
+def _codex_reading_fields(
+    case: Mapping[str, Any], readings: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """Digests and a time only, so the levels replay can reuse a reading of the same prompt.
+
+    `prompt_digest` is the frozen production prompt `_SourcePinnedModel` held the send to, and
+    `reading` the levels replay's digest of what came back. Neither the prompt nor the reading
+    is kept. A case read without its frozen prompt, or with no reading, records nothing.
+    """
+    frozen = case.get("production_reading")
+    if len(readings) != 1 or not isinstance(frozen, dict):
+        return {}
+    return {
+        "prompt_digest": str(frozen["prompt_digest"]),
+        "reading": abstention_ledger.reading_digest(readings[0]),
+        "read_at": time.time(),
+    }
 
 
 def _reconcile_prior(
@@ -4547,9 +4659,12 @@ def _reconcile_codex(
             )
             _codex_save_attempt(ledger, record, missing_result=call.get("result_digest"))
         attempts = [*prior, record]
-        _codex_checkpoint(ledger, attempts, binding, corpus, results_path)
+        reconciled_at = time.time()
+        local = _codex_checkpoint(
+            ledger, attempts, binding, corpus, results_path, scored_at=reconciled_at
+        )
         cases = {case["id"]: case for case in corpus.cases["cases"]}
-        summary = _codex_summary(corpus, cases, attempts, ledger, binding, time.time())
+        summary = _codex_summary(corpus, cases, attempts, local["calls"], binding, reconciled_at)
         mark_abstention._write(summary_path, summary)  # noqa: SLF001
         print(f"Reconciled Codex charge {charge} ({classification}).")
         return 0
@@ -4594,7 +4709,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
         ledger = _scoring_ledger(None, corpus, binding, 31, codex_transport=transport)
         locks.enter_context(abstention_ledger.locked(ledger.progress_path + ".scorer"))
         _codex_output_guard(ledger, results_path, summary_path)
-        attempts = _codex_resume(ledger, resume, corpus, binding)
+        attempts, verified_calls = _codex_resume(ledger, resume, corpus, binding)
+        scored_at = _codex_scored_at(resume, now)
         registered = [
             {key: r[key] for key in ("slot", "case", "repetition", "request_digest")}
             for r in requests
@@ -4607,6 +4723,11 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             raise abstention_ledger.LedgerError(  # noqa: TRY301 - report one closed admission refusal
                 "a fresh Codex run never overwrites earlier results"
             )
+        summary = _codex_summary(corpus, cases, attempts, verified_calls, binding, scored_at)
+        if resume is not None:
+            # The public summary may lag the private checkpoint after an interrupted write.
+            # Republish the verified results before any approval is offered or call is spent.
+            mark_abstention._write(summary_path, summary)  # noqa: SLF001
         _, approvals, audit_calls, reviews = ledger._state()  # noqa: SLF001
         calls = abstention_ledger.charged_calls(audit_calls)
         requested = next((r for r in requests if r["slot"] not in {c["slot"] for c in calls}), None)
@@ -4628,8 +4749,6 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
         if retry_receipt:
             requested = next(r for r in requests if r["slot"] == calls[-1]["slot"])
         if requested is None:
-            summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
-            mark_abstention._write(summary_path, summary)  # noqa: SLF001
             _codex_batch_pause(3, requests, binding, calls, ledger)
             return (
                 0
@@ -4640,8 +4759,6 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             )
         repetition = requested["repetition"]
         if repetition > 1 and repetition - 1 not in reviews:
-            summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
-            mark_abstention._write(summary_path, summary)  # noqa: SLF001
             _codex_batch_pause(repetition - 1, requests, binding, calls, ledger)
             return 2
         group = [r for r in requests if r["repetition"] == repetition]
@@ -4675,6 +4792,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                     "the approved Codex batch changed"
                 )
         while True:
+            # A reply kept after its alias could not be removed stops here, before any charge.
+            _require_empty_codex_output(transport)
             _, _, audit_calls, reviews = ledger._state()  # noqa: SLF001
             calls = abstention_ledger.charged_calls(audit_calls)
             retry = bool(
@@ -4709,8 +4828,14 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                 binding=binding,
                 codex_transport=transport,
                 codex_approval=approval,
-                on_charge=lambda charge: _codex_checkpoint(
-                    ledger, attempts, binding, corpus, results_path, pending=charge
+                on_charge=functools.partial(
+                    _codex_pending_checkpoint,
+                    ledger,
+                    attempts,
+                    binding,
+                    corpus,
+                    results_path,
+                    scored_at,
                 ),
             )
             record, judged = _codex_score_attempt(corpus, config, cases[requested["case"]], charged)
@@ -4719,7 +4844,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                 classification = "protection-failed"
             if not charged.charge_id:
                 raise abstention_ledger.LedgerError(  # noqa: TRY301 - report one closed admission refusal
-                    "Codex refused before launch; no result replaces earlier attempts"
+                    f"{charged.refusal or 'Codex refused before launch'}; "
+                    "no result replaces earlier attempts"
                 )
             record.update(
                 repeat=requested["repetition"],
@@ -4731,9 +4857,19 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             )
             _codex_save_attempt(ledger, record)
             attempts.append(record)
-            _codex_checkpoint(ledger, attempts, binding, corpus, results_path)
-            summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
+            scored_at = now
+            local = _codex_checkpoint(
+                ledger, attempts, binding, corpus, results_path, scored_at=scored_at
+            )
+            summary = _codex_summary(corpus, cases, attempts, local["calls"], binding, scored_at)
             mark_abstention._write(summary_path, summary)  # noqa: SLF001
+            cleanup_errors = getattr(model, "qualification_cleanup_errors", [])
+            if cleanup_errors:
+                print(
+                    f"The Codex output alias was not removed after its reply was kept "
+                    f"({cleanup_errors[-1]}). Confirm the producer has stopped, then remove it."
+                )
+                cleanup_errors.clear()
         print(
             f"Codex qualification: {summary['spend']['charged']} charged attempts. "
             f"Verdict {summary['verdict']}. "

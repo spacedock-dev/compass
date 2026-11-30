@@ -4625,13 +4625,36 @@ independently. A process able to replace the witness and the trusted repository 
 local integrity checks. The protocol does not authenticate the owner or isolate processes
 sharing a UID.
 
-The scorer checkpoints the charge and records a durable launch fence after acquiring the
-output alias and checking the installation. It rechecks the installation before spawning Codex.
-A failure during preparation or a fence write failure stops scoring before another reservation.
+Accepted exposures (owner ruling, 2026-11-25). The independent witness and the committed
+checkpoints are the integrity boundary this study relies on. Three same-account attacks stay
+outside it:
+
+- Restoring the ledger, its receipts and the independent witness together to an earlier
+  state, between two committed checkpoints, allows a second producer reservation or replay
+  call for a slot while only one charge stays recorded.
+- Replacing every lock file both ledgers take, the witness-side locks included, lets two
+  writers reserve the same slot.
+- Deleting the Claude reading witness under Git's common directory lets an edited Claude
+  reading attachment be scored.
+
+Each needs a process running as the owner that rewrites files outside the study home. The
+owner accepts them because the study runs on the owner's own machine, the committed
+checkpoints are on GitHub, where a rollback past them refuses, and every batch needs the
+owner's approval with a review between batches. That review shows the charge count and
+checkpoint a rollback or a second writer would contradict.
+
+The scorer creates the output alias before it reserves the slot, so a collision on the alias
+refuses with nothing charged. It then checkpoints the charge and records a durable launch
+fence after checking the installation. It rechecks the installation before spawning Codex.
+A failure after the reservation and before the fence, or a fence write failure, stops scoring
+before another reservation.
 The scorer keeps an
 exclusive, digest-bound attempt record under
 `~/.cargento/codex-qualification-spend.json.results/`. These records hold local outcomes and
-bounded model explanations. Prompts and raw replies stay out. Resume compares the packet
+bounded model explanations, and for a call that returned a reading, the frozen prompt digest,
+the reading's digest and the time it was read. Prompts and raw replies stay out. Every resume
+republishes the summary from the verified checkpoint, with the charge count taken from the
+same verified calls, before it offers an approval or reserves a slot. Resume compares the packet
 checkpoint and each attempt to the witnessed ledger. Missing, rewritten or symlinked records
 refuse. The owner can settle an interrupted charge offline. A refund requires a reservation
 that never crossed the launch fence. An unarmed reservation can only remain pending or be
@@ -4651,7 +4674,8 @@ The scorer checks Node's target platform and architecture during package resolut
 it rechecks the launcher, Node, the package resolution, the npm manifests and the native executable.
 The argv names a private transient output alias of the production executor's temporary file.
 A stale alias refuses before reservation, including the retry. The alias is removed after the
-invocation. The proposed allowance registers thirty producer exposures and at most one charged
+invocation. If that removal fails after Codex returned, the reply keeps its grade, the scorer
+prints the error, and the leftover alias refuses the next reservation. The proposed allowance registers thirty producer exposures and at most one charged
 availability retry.
 Google marking and review need their own approved schedule and call ceilings. The proposed
 schedule allows 74 to 96 Google calls across both full cohorts, including two markers,
@@ -4676,13 +4700,20 @@ Codex replay settlements bind each reading's contents to its charge. The Claude 
 a separate content witness under Git's common directory, keyed to the case and the committed
 marks. Attachment checks every supplied reading against any existing witness before recording
 a new witness. Replay checks retained readings and refuses a selected case whose witness has
-no matching retained reading before it writes state or charges a call. Scoring checks the
-attached readings against those digests. The study records only the allowance genesis in the
+no matching retained reading before it writes state or charges a call. The Claude cohort
+also witnesses each call's start before its reservation, and its saved outcome, there, by
+inputs digest and ledger job id only. A call that started, has no saved outcome and may have
+been charged is not read again, even if the packet's replay and result files were deleted.
+Scoring checks the attached readings against those digests. The study records only the allowance genesis in the
 committable score.
 Each replay also needs one-call approval, reading consent, tool-output consent and capacity in
 the ordinary rolling reading-permission ledger. Deterministic level scoring makes no model
 call. Reuse needs exact input, prompt and producer bindings, with blind level marks predating
-the output. This replay allowance is separate from producer qualification and its retry.
+the output. A producer-qualification reading can be reused the same way: its charge binds the
+exact prompt sent, which must equal the case's frozen production prompt, in place of the
+inputs. Only a settled charge that was neither refunded nor kept as `outcome-unknown`, whose
+attempt still matches its witnessed digest and names its reading, qualifies. This replay
+allowance is separate from producer qualification and its retry.
 
 After each exposure, checkpoint; the next listed call and any explicitly included availability
 retry may run automatically within the approved batch. Stop after each batch for the owner's

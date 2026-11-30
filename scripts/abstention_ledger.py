@@ -1553,6 +1553,11 @@ def charged_calls(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [call for call in calls if call["status"] != "refunded"]
 
 
+def reading_digest(reading: Any) -> str:
+    """A hash of a reading as stored, shared by the levels replay and the qualification scorer."""
+    return digest(json.loads(json.dumps(reading)))
+
+
 def codex_retry_eligible(call: Mapping[str, Any]) -> bool:
     return call["status"] == "unusable" and (
         "launch_armed" not in call
@@ -1621,6 +1626,16 @@ class CodexLedger:
         self._authority()
 
     def _authority(self) -> None:
+        self._account_authority()
+        if (
+            codex_grant() != self.grant
+            or self.inputs != self.grant["bindings"]
+            or digest(self.transport) != self.grant["transport"]
+            or self.transport.get("runtime_digest") != self.inputs.get("runtime")
+        ):
+            raise LedgerError("the Codex grant, inputs or transport changed")
+
+    def _account_authority(self) -> None:
         # Recheck on every operation, including on an instance made before HOME moved.
         if os.getpid() != self.process_id:
             raise LedgerError("a Codex approval cannot cross a process boundary")
@@ -1638,13 +1653,6 @@ class CodexLedger:
         ):
             if os.path.islink(path):
                 raise LedgerError("Codex accounting cannot follow symlinks")
-        if (
-            codex_grant() != self.grant
-            or self.inputs != self.grant["bindings"]
-            or digest(self.transport) != self.grant["transport"]
-            or self.transport.get("runtime_digest") != self.inputs.get("runtime")
-        ):
-            raise LedgerError("the Codex grant, inputs or transport changed")
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
@@ -2077,3 +2085,82 @@ class CodexLedger:
     def settle(self, charge_id: str, status: str) -> None:
         """Classify once, retaining every charge. No invocation, retry or producer is launched."""
         self._charge_event(charge_id, "settlement", status=status)
+
+
+CODEX_RESULTS_SUFFIX = ".results"
+_CODEX_NOT_REUSABLE = ("charged", "refunded", CODEX_UNKNOWN_OUTCOME)
+
+
+class _CodexReadings(CodexLedger):
+    """The verified qualification ledger, read where its transport is not to hand.
+
+    Every receipt, the independent witness and the committed reviews are checked as the scorer
+    checks them; only the transport binding, which the levels replay cannot rebuild without
+    running the CLI, is left to the scorer that recorded each charge.
+    """
+
+    def __init__(self) -> None:
+        from pathlib import Path  # noqa: PLC0415 - Codex-only receipt handling
+
+        self.grant = codex_grant()
+        self.inputs = self.grant["bindings"]
+        self.transport = {}
+        self.binding = _codex_key(self.grant)
+        self.path = study_path("codex-qualification-spend.json") or ""
+        self.receipts = Path(self.path + ".receipts")
+        self.progress_path = os.path.join(checkpoint_root(), "codex-producer.json")
+        self.invocation = uuid.uuid4().hex
+        self.process_id = os.getpid()
+        self._authority()
+
+    def _authority(self) -> None:
+        self._account_authority()
+        if codex_grant() != self.grant:
+            raise LedgerError("the Codex grant changed")
+
+
+def codex_reusable_readings() -> dict[str, dict[str, Any]]:
+    """Qualification charges whose verified attempt names the reading its call returned.
+
+    Only a settled charge that was neither refunded nor kept as an unknown outcome, and whose
+    attempt still matches its witnessed result digest, is listed. An attempt written before
+    attempts named their reading is skipped, never guessed. `inputs` is None: the qualification
+    binds the exact prompt sent instead, which the levels replay compares in its place.
+    """
+    ledger = _CodexReadings()
+    reusable: dict[str, dict[str, Any]] = {}
+    for call in ledger._state()[2]:  # noqa: SLF001 - the verified receipts, as the scorer reads them
+        if call["status"] in _CODEX_NOT_REUSABLE or not codex_digest_valid(
+            call.get("result_digest")
+        ):
+            continue
+        path = os.path.join(ledger.path + CODEX_RESULTS_SUFFIX, call["id"] + ".json")
+        try:
+            record = _review_json(path, "Codex immutable attempt", cap=2_000_000)
+        except LedgerError:
+            continue
+        if (
+            not isinstance(record, dict)
+            or digest(record) != call["result_digest"]
+            or record.get("charge_id") != call["id"]
+            or record.get("classification") != call["status"]
+        ):
+            continue
+        read_at = record.get("read_at")
+        if (
+            not codex_digest_valid(record.get("reading"))
+            or not codex_digest_valid(record.get("prompt_digest"))
+            or not isinstance(read_at, (int, float))
+            or isinstance(read_at, bool)
+            or not math.isfinite(read_at)
+        ):
+            continue
+        reusable[call["id"]] = {
+            "id": call["id"],
+            "ledger": "qualification",
+            "inputs": None,
+            "request": record["prompt_digest"],
+            "at": read_at,
+            "reading": record["reading"],
+        }
+    return reusable

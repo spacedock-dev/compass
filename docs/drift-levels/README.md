@@ -195,6 +195,11 @@ a publication failure leaves the charge recorded. Before each charge `replay.jso
 with the job id the ledger records the charge under, and `charged` once the charge has committed.
 A re-run never reads a `charged` case again, since that call may have been paid for and its reading
 lost, and reads a `pending` one again only when the ledger says that job was never charged.
+The same start, and the call's saved outcome, are also witnessed under Git's common directory
+by inputs digest and job id. Deleting `replay.json` and `replayed-readings.json` therefore
+cannot make a stopped call look unread: a call that started, has no saved outcome and may
+have been charged is not read again. A call that finished and was refused is read again, as
+it would be with the files in place.
 
 `--read` writes `replayed-readings.json` in exactly the shape `--attach-readings` takes, and
 `--attach-readings` and `--score` check readings against the witnesses under Git's common
@@ -292,6 +297,16 @@ qualification PASS. A Codex result with a missing reading or an uncovered matrix
 case, change its mark or score only a live source. Attach readings by exact inputs, prompt,
 producer and request/charge receipts, not timestamps alone. A prior reading may be reused only
 if those bindings match and the blind level marks predate its output.
+
+That includes a reading from the producer qualification. Its ledger records the exact prompt
+each call sent rather than these inputs, so its charges carry no `inputs` field; the case's
+frozen production prompt digest must equal the prompt that charge sent instead, since that
+prompt is everything the producer read. Every other binding is checked as for a replay
+charge. Only a qualification charge that settled, was not refunded and is not
+`outcome-unknown`, and whose attempt record still matches its witnessed result digest and
+names the reading's digest and time, can be reused. Attempts recorded before attempts named
+their reading are skipped. Nothing from the qualification ledger is retained or sent here
+beyond those digests and times.
 
 Deterministic level scoring calls no model. Any needed readings have a separate, fixed total
 replay allowance of zero to twelve readings approved before replay, outside the thirty producer
