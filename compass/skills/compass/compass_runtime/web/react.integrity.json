@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2542883,
+    "bytes": 2542851,
     "file": "react.html",
-    "sha256": "da75e7a00f3bf85ff1f0019256198c251f40f98e27040be20d3c8592904e5250"
+    "sha256": "dc056ff8296558c2377a8877568700d30d734702561a1b314d27f6c4ee843e7b"
   },
   "format": 1,
   "frontend": "react",
@@ -919,7 +919,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "d47bb9085e8ddd34d5d23f20a659b04340b300fd6f9c052aacfaae0b52e7ffe7"
+        "sha256": "d8034d9c9b117730e238f48528306bd8a5c32d6ea00cd9d802baaf53a603b000"
       },
       {
         "file": "frontend/src/language/glossary.ts",
@@ -1579,7 +1579,7 @@
       },
       {
         "file": "frontend/src/store/codexHolds.ts",
-        "sha256": "209e7e013d6d74a6fc1d2e5a382ab3f169850bc94171392427bc587121d86392"
+        "sha256": "42980770c02b0df1af5e7bd6fc06e804de90afe9406de81ff5644714a0ce7070"
       },
       {
         "file": "frontend/src/store/commit-gate.ts",
