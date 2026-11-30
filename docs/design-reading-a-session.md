@@ -2189,10 +2189,30 @@ call and refuses the next send; Pause stops both providers, and `--no-observer-m
 Already-sent words cannot be recalled. A cancelled call, or one that started and failed, keeps a
 withdrawn check row for the caps, without a finding or a completed-check claim; without it a
 signed-out Claude Code CLI was started again on every state change. A withdrawn row is no later
-check for a standing raise's follow-up. The cancel test and the departure write share one lock, so
-a revoke lands before the write or after it, and a revoke after the write still suppresses the
-notification. A revoke removes the grant rather than writing the zero
+check for a standing raise's follow-up. A revoke removes the grant rather than writing the zero
 that older stores interpret as the master pause.
+
+The departure store commits the charge and a private evidence fingerprint together, before
+notification handoff. The fingerprint covers the eligible failed output as well as the work ledger
+and the saved revision. A restart match restores the in-memory entry fingerprints so a later
+partial read adds no work. While that saved intent remains eligible, the latest fingerprint
+survives unrelated row eviction. Older departure rows without a fingerprint keep their charges.
+A read of indeterminate history authorizes neither a check nor replacement of the file.
+
+Publication and Clear share the departure store's handoff lock across dashboards sharing a state
+home. When Clear wins, a spent call keeps its charge and drops its quotations. An ordinary edit
+can keep the revision the call read. Clear takes the handoff lock before the annotation writer.
+The notifier runs outside the annotation writer. It uses the committed payload and checks that
+the read revision survived while holding the handoff lock. Pause or revoke through
+the lane shares the notifier's cancellation lock.
+
+If an overlapping check finishes after the same fingerprint has already committed, its charge
+still counts. The existing departure keeps the only handoff.
+
+This gives at-most-once handoff after a committed departure. A crash after commit and before
+handoff can leave a board row without a popup. A crash after delivery and before outcome recording
+does not authorize a new check. The failed-output ledger still has one producer invocation per
+admitted check.
 
 ### The alternative that was rejected
 

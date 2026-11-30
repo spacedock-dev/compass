@@ -3449,35 +3449,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 reason["code"] = "unmatchable_session"
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is True:
-            # What went is what the store counted under its lock. The cached copy this route
-            # used to read first can trail a save from another tab, and a discard decided on it
-            # left the summary standing under words that were gone (DRC-4939).
-            counted = receipt if receipt is not None else {}
-            outcome = annotation_store.clear(
-                config,
-                state,
-                harness,
-                sid,
-                diagnostic_sink=application.diagnostic_sink,
-                receipt=counted,
-                # Checked when sent, as Keep's is: a discard from a page drawn
-                # before another tab's or dashboard's save is refused rather
-                # than taking words its reader never saw.
-                expected_revision=payload.get("expected_revision"),
-            )
-            withdrew = _withdraw_raises(application, outcome, harness, sid)
-            # Only words that were really discarded take the summary with them. A clear over
-            # nothing typed, or over a session already discarded, deleted nothing, and the
-            # summary does not depend on saved intent.
-            if outcome == annotation_store.OUTCOME_STORED and counted.get("removed_revisions"):
-                reading_long_coordinator.stop(
-                    application, f"{harness}:{sid}", reason="intent-changed"
-                )
-                try:
-                    summary = summary_jobs.discard(application, harness, sid)
-                except (OSError, ValueError):
-                    summary = "unwritable"
-        elif "add_direction" in payload:
+            return self._clear_annotation(harness, sid, payload.get("expected_revision"), receipt)
+        if "add_direction" in payload:
             outcome = self._add_direction(harness, sid, payload)
         elif "not_accurate" in payload:
             # A fourth arm on this route, for the settle arm's reason: the
@@ -3527,6 +3500,42 @@ class _RequestHandler(BaseHTTPRequestHandler):
             )
         else:
             outcome = self._save_annotation_words(harness, sid, payload, receipt, reason)
+        return outcome, withdrew, summary
+
+    def _clear_annotation(
+        self, harness: str, sid: str, expected_revision: Any, receipt: dict[str, int] | None
+    ) -> tuple[str, bool, str]:
+        application = self.server.application
+        config = application.config
+        state = application.state
+        summary = "untouched"
+        # What went is what the store counted under its lock. The cached copy this route
+        # used to read first can trail a save from another tab, and a discard decided on it
+        # left the summary standing under words that were gone (DRC-4939).
+        counted = receipt if receipt is not None else {}
+        with departures.handoff_order(config) as held:
+            if not held:
+                return annotation_store.OUTCOME_UNWRITABLE, True, summary
+            outcome = annotation_store.clear(
+                config,
+                state,
+                harness,
+                sid,
+                diagnostic_sink=application.diagnostic_sink,
+                receipt=counted,
+                # A discard from an older page must leave a newer save standing.
+                expected_revision=expected_revision,
+            )
+            withdrew = _withdraw_raises(application, outcome, harness, sid)
+        # Only words that were really discarded take the summary with them. A clear over
+        # nothing typed, or over a session already discarded, deleted nothing, and the
+        # summary does not depend on saved intent.
+        if outcome == annotation_store.OUTCOME_STORED and counted.get("removed_revisions"):
+            reading_long_coordinator.stop(application, f"{harness}:{sid}", reason="intent-changed")
+            try:
+                summary = summary_jobs.discard(application, harness, sid)
+            except (OSError, ValueError):
+                summary = "unwritable"
         return outcome, withdrew, summary
 
     def _save_annotation_words(

@@ -23,10 +23,8 @@ Durable, for `deliveries`' reason and one of its own: the whole framing is that
 you were away, so the read is later than the write by design and a restart in
 between is the expected case rather than an edge.
 
-A leaf, shaped on `deliveries`: `config` for the paths and caps, `records` for
-the untrusted-input discipline, `io` for the diagnostic sink. It reads nothing
-else in the runtime, which is what lets `unasked`, `aggregate` and `http_api`
-all consult it.
+A leaf shaped on `deliveries`. The lane supplies the eligible intent revisions
+for keeping an evicted departure's private fingerprint.
 
 ## The lock is not optional here
 
@@ -56,16 +54,18 @@ from the rows those words were read against and keeps the row for its spend.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import threading
-from typing import TYPE_CHECKING, Any, Final, TypedDict
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, NotRequired, TypedDict
 
 from . import io as runtime_io
 from . import records
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
     from .config import RuntimeConfig
 
@@ -181,11 +181,53 @@ class Check(TypedDict):
     cutoff: float
     cutoff_text: str
     withdrawn: bool
+    evidence_fingerprint: NotRequired[str]
+
+
+type IntentRevisions = set[tuple[str, str, int]]
+
+
+class Store(NamedTuple):
+    entries: tuple[Check, ...]
+    retained: dict[tuple[str, str], tuple[int, str]]
+
+    def includes(self, harness: str, sid: str, fingerprint: str) -> bool:
+        harness, sid = (
+            records.safe_text(harness, KEY_CAP_CHARS),
+            records.safe_text(sid, KEY_CAP_CHARS),
+        )
+        retained = self.retained.get((harness, sid))
+        return (retained is not None and retained[1] == fingerprint) or any(
+            entry["harness"] == harness
+            and entry["sid"] == sid
+            and not entry["withdrawn"]
+            and entry.get("evidence_fingerprint") == fingerprint
+            for entry in self.entries
+        )
+
+
+def _valid_fingerprint(value: Any) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
 def store_path(config: RuntimeConfig) -> str:
     """Beside the state file, and not per port, for `deliveries.store_path`'s reason."""
     return os.path.join(config.state_home, "compass-departures.json")
+
+
+_HANDOFF_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def handoff_order(config: RuntimeConfig) -> Iterator[bool]:
+    """Order Clear and departure publication across dashboards sharing a state home."""
+    with (
+        _HANDOFF_LOCK,
+        runtime_io.held_file_lock(
+            store_path(config) + ".lock", wait=10, root=str(config.state_home)
+        ) as held,
+    ):
+        yield held == runtime_io.LOCK_HELD
 
 
 def _entry(value: Any) -> Check | None:
@@ -205,7 +247,7 @@ def _entry(value: Any) -> Check | None:
     if not harness or not sid or at <= 0:
         return None
     revision = value.get("revision")
-    return {
+    entry: Check = {
         "harness": harness,
         "sid": sid,
         "at": at,
@@ -225,6 +267,14 @@ def _entry(value: Any) -> Check | None:
         "withdrawn": bool(value.get("withdrawn")),
     }
 
+    if "evidence_fingerprint" in value:
+        fingerprint = value["evidence_fingerprint"]
+        if not _valid_fingerprint(fingerprint):
+            return None
+        if entry["constraint"] and not entry["withdrawn"]:
+            entry["evidence_fingerprint"] = fingerprint
+    return entry
+
 
 def _bounded(entries: Iterable[Check], limit: int) -> tuple[Check, ...]:
     """The newest `limit` records, oldest evicted first."""
@@ -234,49 +284,111 @@ def _bounded(entries: Iterable[Check], limit: int) -> tuple[Check, ...]:
 
 def load(config: RuntimeConfig) -> tuple[Check, ...]:
     """Every record on disk, or none if there is none to trust."""
-    return _load_at(config, store_path(config))
+    store = read(config)
+    return _bounded(store.entries, config.departure_max_entries) if store is not None else ()
 
 
-def _load_at(config: RuntimeConfig, path: str) -> tuple[Check, ...]:
+def read(config: RuntimeConfig) -> Store | None:
+    """None means the charge history cannot be trusted for admission or an update."""
     try:
-        with os.fdopen(runtime_io.open_regular(path, root=str(config.state_home)), "rb") as handle:
+        with os.fdopen(
+            runtime_io.open_regular(store_path(config), root=str(config.state_home)), "rb"
+        ) as handle:
             raw = handle.read(config.departure_read_cap_bytes + 1)
         if len(raw) > config.departure_read_cap_bytes:
-            return ()
-        data = json.loads(raw or b"null")
+            return None
+        data = json.loads(raw)
+    except FileNotFoundError:
+        return Store((), {})
     except (OSError, ValueError, RecursionError):
-        return ()
-    if not isinstance(data, dict):
-        return ()
-    entries = data.get("entries")
-    if not isinstance(entries, list):
-        return ()
-    parsed = [entry for entry in (_entry(value) for value in entries) if entry is not None]
-    return _bounded(parsed, config.departure_max_entries)
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+        return None
+    parsed: list[Check] = []
+    for value in data["entries"]:
+        entry = _entry(value)
+        if entry is None:
+            return None
+        parsed.append(entry)
+    retained = _read_retained(data.get("retained", []))
+    # Keep all readable rows for accounting and for the next write. A lower row limit
+    # cannot make a previously charged check disappear at admission.
+    return Store(tuple(parsed), retained) if retained is not None else None
+
+
+def _read_retained(data: Any) -> dict[tuple[str, str], tuple[int, str]] | None:
+    if not isinstance(data, list):
+        return None
+    retained: dict[tuple[str, str], tuple[int, str]] = {}
+    for value in data:
+        if not isinstance(value, list) or len(value) != 4:
+            return None
+        harness, sid, revision, fingerprint = value
+        if (
+            not all(
+                isinstance(key, str) and 0 < len(key) <= KEY_CAP_CHARS for key in (harness, sid)
+            )
+            or type(revision) is not int
+            or not _valid_fingerprint(fingerprint)
+            or (harness, sid) in retained
+        ):
+            return None
+        retained[harness, sid] = revision, fingerprint
+    return retained
+
+
+def _keep_evicted(
+    store: Store,
+    kept: tuple[Check, ...],
+    eligible: Callable[[], IntentRevisions | None] | None,
+) -> dict[tuple[str, str], tuple[int, str]]:
+    if len(store.entries) == len(kept) and not store.retained:
+        return {}
+    retained = dict(store.retained)
+    # Read the full ordered input, so the newest fingerprint replaces any earlier one.
+    for entry in sorted(store.entries, key=lambda row: row["at"]):
+        if "evidence_fingerprint" in entry:
+            retained[entry["harness"], entry["sid"]] = (
+                entry["revision"],
+                entry["evidence_fingerprint"],
+            )
+    for entry in kept:
+        if "evidence_fingerprint" in entry:
+            retained.pop((entry["harness"], entry["sid"]), None)
+    revisions = eligible() if eligible is not None and retained else None
+    if revisions is None:
+        return retained
+    return {
+        (harness, sid): mark
+        for (harness, sid), mark in retained.items()
+        if (harness, sid, mark[0]) in revisions
+    }
 
 
 def save(
     config: RuntimeConfig,
     entries: Iterable[Check],
     *,
+    retained: dict[tuple[str, str], tuple[int, str]] | None = None,
+    eligible: Callable[[], IntentRevisions | None] | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> bool:
-    """Write the store, reporting whether it reached disk."""
-    return _save_at(config, entries, store_path(config), diagnostic_sink)
-
-
-def _save_at(
-    config: RuntimeConfig,
-    entries: Iterable[Check],
-    target: str,
-    diagnostic_sink: Callable[[str], None],
-) -> bool:
-    payload = {
-        "v": SCHEMA_VERSION,
-        "entries": [dict(entry) for entry in _bounded(entries, config.departure_max_entries)],
-    }
+    """Write a complete ledger within the reader's byte limit."""
+    store = Store(tuple(entries), retained or {})
+    kept = _bounded(store.entries, config.departure_max_entries)
+    carried = _keep_evicted(store, kept, eligible)
+    target = store_path(config)
     try:
-        runtime_io.atomic_write_owner_only(target, json.dumps(payload), root=str(config.state_home))
+        payload: dict[str, Any] = {"v": SCHEMA_VERSION, "entries": kept}
+        if carried:
+            payload["retained"] = [
+                [harness, sid, revision, fingerprint]
+                for (harness, sid), (revision, fingerprint) in carried.items()
+            ]
+        raw = json.dumps(payload, separators=(",", ":")).encode()
+        if len(raw) > config.departure_read_cap_bytes:
+            raise ValueError("Departure record exceeds the read limit")  # noqa: TRY301
+        runtime_io.atomic_write_owner_only(target, raw, root=str(config.state_home), sync=True)
     except (OSError, ValueError, TypeError, RecursionError):
         runtime_io.diag(
             f"Compass: could not write the departure record {runtime_io.value(target)}; "
@@ -291,19 +403,32 @@ def record(
     config: RuntimeConfig,
     entries: Iterable[Check],
     *,
+    eligible: Callable[[], IntentRevisions | None] | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> bool:
-    """Append one reading's departures, and say whether they reached disk.
-
-    Under `_WRITE_LOCK`, and a whole reading at once rather than one row per
-    call: a reading's departures are one raise, and splitting them would let a
-    restart between two writes publish half a raise.
-    """
-    fresh = [entry for entry in (_entry(dict(value)) for value in entries) if entry is not None]
+    """Append a check and report whether its requested finding was published."""
+    fresh = [entry for entry in (_entry(value) for value in entries) if entry is not None]
     if not fresh:
         return False
     with _WRITE_LOCK:
-        return save(config, [*load(config), *fresh], diagnostic_sink=diagnostic_sink)
+        store = read(config)
+        if store is None:
+            return False
+        first = fresh[0]
+        fingerprint = first.get("evidence_fingerprint")
+        duplicate = fingerprint is not None and store.includes(
+            first["harness"], first["sid"], fingerprint
+        )
+        # A second dashboard may have published this evidence during the call.
+        # Both calls cost capacity, while the committed departure gets one handoff.
+        landed = save(
+            config,
+            (*store.entries, *([_withdrawn(first)] if duplicate else fresh)),
+            retained=store.retained,
+            eligible=eligible,
+            diagnostic_sink=diagnostic_sink,
+        )
+        return landed and not duplicate
 
 
 def counts(entries: Iterable[Check], harness: str, sid: str, *, since: float) -> tuple[int, int]:
@@ -481,10 +606,12 @@ def published(entries: Iterable[Check], harness: str, sid: str) -> list[dict[str
     ]
     served: list[dict[str, Any]] = []
     for row in sorted(mine, key=lambda row: row["at"], reverse=True):
-        # `withdrawn` is a fact about the store and never leaves the server: a
-        # served row is by construction not withdrawn, so the key would carry
-        # one constant and invite a reader of the wire to think otherwise.
-        out = {key: value for key, value in row.items() if key != "withdrawn"}
+        # The withdrawal mark and the restart fingerprint stay private.
+        out = {
+            key: value
+            for key, value in row.items()
+            if key not in {"withdrawn", "evidence_fingerprint"}
+        }
         # `follow_up` is derived here and never read off the record. The file is
         # writable by any local process, and a sentence about what happened
         # after a raise is the one a rewriter would most want to choose; the
@@ -539,12 +666,15 @@ def withdraw(
     to withdraw is a success and not a silent write.
     """
     with _WRITE_LOCK:
-        stored = list(load(config))
-        kept = [
+        store = read(config)
+        if store is None:
+            return False
+        kept = tuple(
             _withdrawn(row) if row["harness"] == harness and row["sid"] == sid else row
-            for row in stored
-        ]
-        wanted = True
-        if kept != stored:
-            wanted = save(config, kept, diagnostic_sink=diagnostic_sink)
-        return wanted
+            for row in store.entries
+        )
+        retained = dict(store.retained)
+        removed = retained.pop((harness, sid), None)
+        return (kept == store.entries and removed is None) or save(
+            config, kept, retained=retained, diagnostic_sink=diagnostic_sink
+        )

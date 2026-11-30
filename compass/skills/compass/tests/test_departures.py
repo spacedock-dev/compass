@@ -55,6 +55,51 @@ def _check(**over: Any) -> departures.Check:
     return row  # type: ignore[return-value]
 
 
+class DeparturePersistenceTest(unittest.TestCase):
+    def test_a_private_fingerprint_does_not_change_the_public_row(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            config = _config(Path(temp))
+            charged = _check(evidence_fingerprint="a" * 64)
+            self.assertTrue(departures.record(config, [charged]))
+            stored = departures.load(config)
+
+        self.assertEqual("a" * 64, stored[0].get("evidence_fingerprint"))
+        self.assertEqual(
+            departures.published([_check()], "claude", "abcd1234"),
+            departures.published(stored, "claude", "abcd1234"),
+        )
+
+    def test_an_oversize_append_keeps_the_existing_charges_readable(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            config = _config(Path(temp), departure_read_cap_bytes=550)
+            self.assertTrue(departures.record(config, [_check()]))
+            path = Path(departures.store_path(config))
+            before = path.read_bytes()
+            large = _check(at=2_000.0, reading="x" * 800, evidence_fingerprint="a" * 64)
+
+            self.assertFalse(departures.record(config, [large], diagnostic_sink=lambda _: None))
+            self.assertEqual(before, path.read_bytes())
+            self.assertEqual(1, len(departures.load(config)))
+
+    def test_a_damaged_read_cannot_replace_the_ledger(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            config = _config(Path(temp))
+            path = Path(departures.store_path(config))
+            path.parent.mkdir()
+            for damaged in (b"{", b'{"entries":[{}]}', b'{"entries":[],"retained":[null]}'):
+                with self.subTest(damaged=damaged):
+                    path.write_bytes(damaged)
+                    self.assertFalse(
+                        departures.record(config, [_check()], diagnostic_sink=lambda _: None)
+                    )
+                    self.assertFalse(
+                        departures.withdraw(
+                            config, "claude", "abcd1234", diagnostic_sink=lambda _: None
+                        )
+                    )
+                    self.assertEqual(damaged, path.read_bytes())
+
+
 class DepartureWhySentenceTest(unittest.TestCase):
     """The four sentences, chosen once and read from three surfaces."""
 

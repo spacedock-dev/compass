@@ -26,6 +26,7 @@ from compass_runtime import (
     terminal_sessions,
     unasked,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime import events as runtime_events
 from compass_runtime import sessions as runtime_sessions
 
@@ -2297,7 +2298,7 @@ class QuietHoursTest(RuntimeTestCase):
         )
 
     def test_unasked_departure_suppressed_during_quiet_hours(self) -> None:
-        base_config, _ = runtime()
+        base_config, state = runtime()
         home = self.enterContext(tempfile.TemporaryDirectory())
         config = dataclasses.replace(
             base_config, state_home=home, quiet_hours_enabled=True, quiet_hours="22:00-08:00"
@@ -2325,10 +2326,12 @@ class QuietHoursTest(RuntimeTestCase):
                 "withdrawn": False,
             }
         ]
+        annotation_store.annotate(config, state, "claude", "s1", goal="Stay on topic")
+        entry = annotation_store.load(config)[0]
         self.assertTrue(departures.record(config, raised))
-        lane._raise(row, raised, now=t_quiet, digest=b"0" * 64)
+        lane._raise(row, raised, now=t_quiet, entry=entry)
         self.assertEqual([], fired)
-        lane._raise(row, raised, now=t_quiet + 12 * 3600, digest=b"0" * 64)
+        lane._raise(row, raised, now=t_quiet + 12 * 3600, entry=entry)
         self.assertEqual([("Claude may be going off track", "Goal: drifted")], fired)
 
     def test_aggregate_collect_suppresses_reach_during_quiet_hours(self) -> None:

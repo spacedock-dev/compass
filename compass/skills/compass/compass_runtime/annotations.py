@@ -1779,6 +1779,12 @@ def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
     return _read(config)
 
 
+def read_for_departures(config: RuntimeConfig) -> tuple[Annotation, ...] | None:
+    """Read saved intent without the writer. Atomic replacement supplies a complete snapshot."""
+    store = _read_store(config)
+    return store.entries if store.trusted and not store.kept_raw else None
+
+
 def _read(config: RuntimeConfig) -> tuple[Annotation, ...]:
     """Every annotation on disk, or none if there is none to trust."""
     return _read_store(config).entries

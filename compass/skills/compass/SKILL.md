@@ -178,7 +178,8 @@ text-free record of any session you discarded everything for;
 described in the [dashboard reference](reference/dashboard.md#launcher-declarations). `--forget`
 removes claims and leaves the lock;
 `compass-deliveries.json`, what became of each notification the board raised;
-`compass-departures.json`, what an unasked reading raised, written only with `--unasked-readings`;
+`compass-departures.json`, unasked checks and their private restart fingerprints;
+`compass-departures.json.lock`, the handoff lock used by unasked checks and Clear;
 `compass-ends.json`, the session ends the board observed, so a session that finished still reads as
 ended after a restart;
 `ci-read-off`, a one-line marker left while the page's switch for the pull request CI read is off;

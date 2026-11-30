@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, cast
 from unittest import mock
 
+from compass_runtime import annotations as annotation_store
 from compass_runtime import cli, departures, reading, reading_route, unasked
 from compass_runtime import observer as runtime_observer
 from compass_runtime.config import build_runtime_config
@@ -217,17 +218,14 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         )
 
     def _consider(self, lane: unasked.Lane) -> None:
-        entry = {
-            "harness": "claude",
-            "sid": "s-1",
-            "revisions": (
-                {"n": 1, "goal": "add retry to the webhook", "lines": (), "at": 4_000.0},
-            ),
-        }
+        annotation_store.annotate(
+            self.config, self.state, "claude", "s-1", goal="add retry to the webhook", now=4_000.0
+        )
+        entries = annotation_store.load(self.config)
         row = {"harness": "claude", "sid": "s-1", "state": "working", "project": "acme/widgets"}
-        lane.consider(self.state, [row], [cast("Any", entry)], now=NOW)
+        lane.consider(self.state, [row], entries, now=NOW)
         ended = {**row, "state": "idle", "ended_at": 4_900.0}
-        lane.consider(self.state, [ended], [cast("Any", entry)], now=NOW)
+        lane.consider(self.state, [ended], entries, now=NOW)
 
     def test_a_failed_check_after_the_goal_raises_a_departure_citing_it(self) -> None:
         facts = [WORDS, _report("ok", "passed", 4_100.0), _report("bad", "failed", 4_200.0)]
@@ -245,6 +243,38 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         self.assertEqual("bad", raised[0]["evidence"])
         self.assertEqual(1, len(self.popups))
         self.assertTrue(self.kwargs[0]["failures_only"])
+
+    def test_a_changed_failure_tail_reaches_the_model_after_restart(self) -> None:
+        facts = [WORDS, _report("bad", "failed", 4_200.0)]
+        answer = {"goal": {"result": "departure", "cites": [2], "detail": "Retry failed."}}
+        self._consider(self._lane(facts, answer))
+        self.assertEqual(1, len(self.popups))
+
+        self.state = build_runtime_state(self.config, started=5_500.0)
+        new_tail = "FAILED tests/bad.py::test_retry - semaphore never released"
+        self._consider(self._lane(facts, answer, tails={"call-bad": new_tail}))
+
+        self.assertEqual(2, len(self.prompts))
+        self.assertIn(new_tail, self.prompts[-1])
+        self.assertEqual(2, len(self.popups))
+
+    def test_losing_evidence_after_a_restart_match_does_not_start_a_check(self) -> None:
+        facts = [WORDS, _report("bad", "failed", 4_200.0)]
+        answer = {"goal": {"result": "departure", "cites": [2], "detail": "Retry failed."}}
+        self._consider(self._lane(facts, answer))
+        self.assertEqual(1, len(self.popups))
+
+        self.state = build_runtime_state(self.config, started=5_500.0)
+        restarted = self._lane(facts, answer)
+        self._consider(restarted)
+        self.assertEqual(1, len(self.prompts))
+        facts.pop()
+        answer["goal"]["cites"] = [1]
+        with mock.patch(__name__ + ".NOW", 6_601.0):
+            self._consider(restarted)
+
+        self.assertEqual(1, len(self.prompts))
+        self.assertEqual(1, len(self.popups))
 
     def _tool_output_for(self, *, partial: bool) -> Any:
         facts = [WORDS, _report("bad", "failed", 4_200.0)]

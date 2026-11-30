@@ -5031,9 +5031,8 @@ them, named in invariant 2 above and turned off by `--no-annotations`;
 [launcher parent claims](#launcher-parent-declarations-and-group-labels), removed by `--forget`
 while the lock remains;
 `compass-deliveries.json`, what became of each notification this board raised, described in
-Delivery records below; `compass-departures.json` and `compass-unasked-dispatches` with its lock,
-the checks and notification digests described in Unasked readings below and written only with
-that feature switched on; `compass-ends.json`, the
+Delivery records below; `compass-departures.json` and `compass-departures.json.lock`, the check
+store and its handoff lock described in Unasked readings below; `compass-ends.json`, the
 session ends this board observed, described in Session ends below; `ci-read-off`, the marker the
 Read pull request status switch in Settings leaves when it is off, described in Pull request CI reads
 above, which holds one line and is removed when the switch goes back on; and
@@ -5276,7 +5275,7 @@ prose a model wrote about your session, which is the same class of content the a
 already holds and is bounded the same way. On a Claude Code session it may quote a line of a failed
 check's output; it is scrubbed as a pressed reading's explanation is, of credential shapes and of the
 call's masked values, and the same text reaches the local notification. Nothing sends it anywhere.
-With the switch off the file is never created.
+New checks create the file only while unasked readings are on.
 
 The switch governs writing, not reading. A file that already exists is read on every collection and
 on every `GET /api/annotations` whether or not `--unasked-readings` was passed, and every raise it
@@ -5290,13 +5289,20 @@ and the row is marked withdrawn, so nothing quoting the words you took back surv
 `GET /api/annotations`. The row itself stays, holding only that a check ran and when, because the
 row is what the two caps above count and deleting it would refund the subprocess it spent.
 
-Before handing a popup to the notifier, the worker saves a SHA-256 digest of the session identity,
-saved annotation revision and evidence fingerprints in `compass-unasked-dispatches`. The file
-and its writer lock are owner-only (`0600` on POSIX). The file holds at most the newest 512 digests
-(32.5 KiB) and contains no session IDs, annotation text or evidence excerpts in readable form.
-The board never publishes the digests. Clear and `--forget` leave them in place to prevent
-another check on those same inputs. If the file cannot be written, the check stays on the board
-and counts toward both caps. The popup is withheld.
+Compass commits a SHA-256 fingerprint of the session, saved intent revision and check evidence
+with the charged departure, before handing the popup to the notifier. The fingerprint stays in the
+owner-only departure store and is omitted from board responses. It contains no readable text.
+When history rolls over, the store keeps the latest fingerprint for an eligible saved intent.
+Clear removes the fingerprint along with the quotations and keeps the charge. Older rows without a
+fingerprint still count toward the limits. If Compass cannot read the departure history, it leaves
+the file in place and skips the check.
+
+`compass-departures.json.lock` is an owner-only coordination file with no session data. Clear may
+create it even with unasked readings off. If Clear wins, a pending popup is skipped. If the
+notifier wins, Clear waits for that handoff to finish. The notifier runs outside the annotation
+writer. After a crash following the departure commit, unchanged evidence cannot trigger another
+check, even if the notifier had yet to run. In that case the departure can be on the board without
+a popup.
 
 Discarding here means the `clear` field of a `POST /api/annotate` body, which deletes every
 revision and, after a clear that took at least one revision, the session's stored summary. The

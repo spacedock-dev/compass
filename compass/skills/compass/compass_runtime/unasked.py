@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -85,20 +84,8 @@ DAY_SEC = departures.DAY_SEC
 UNCOVERED = "was not sent"
 
 
-def _dispatch_path(config: RuntimeConfig) -> str:
-    return os.path.join(config.state_home, "compass-unasked-dispatches")
-
-
-def _dispatch_digests(config: RuntimeConfig, path: str) -> list[bytes]:
-    limit = config.departure_max_entries * 65  # one SHA-256 hex digest and newline
-    try:
-        with os.fdopen(runtime_io.open_regular(path, root=config.state_home), "rb") as handle:
-            raw = handle.read(limit + 1)
-    except OSError:
-        return []
-    if len(raw) > limit:
-        return []
-    return [line for line in raw.splitlines() if len(line) == 64]
+def _fingerprint(value: object) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
 
 
 class _Bound(reading_policy.GuardedModel):
@@ -201,7 +188,8 @@ class Lane:
         # Read at most once per collection, and only once a candidate has been
         # found. `_claim` used to read it per row, which is a file read per row
         # per collection on a board where most rows are not candidates at all.
-        stored: tuple[departures.Check, ...] | None = None
+        stored: departures.Store | None = None
+        read_store = False
         # Two gates and they are not the same rule, which is why both stay.
         # `started` is one reading per COLLECTION and holds structurally: the
         # loop stops offering after the first. The in-flight slot is one reading
@@ -233,9 +221,10 @@ class Lane:
                 or not str(latest.get("goal") or "").strip()
             ):
                 continue
-            if stored is None:
-                stored = departures.load(self.config)
-            if not self._claim(state, key, stored, now=now):
+            if not read_store:
+                stored = departures.read(self.config)
+                read_store = True
+            if stored is None or not self._claim(state, key, stored.entries, now=now):
                 continue
             started = True
 
@@ -417,46 +406,23 @@ class Lane:
             self._provider = provider
             self._cancelled = False
         facts = self.facts_for(state, row, now)
-        # Count the evidence, not the row transition or the number of facts: a pending call's
-        # completed result changes an existing row. Compass answers never enter this ledger.
-        # Coverage becoming partial adds no project work. Normalize it before summary wording is
-        # composed; the producer below still receives the original facts, including that warning.
-        path = (
-            runtime_observer.resolve_transcript(
-                self.config, state, str(row.get("harness") or ""), str(row.get("sid") or "")
-            )
-            if row.get("harness") == "claude"
-            else ""
-        )
-        ledger = runtime_reading.build_ledger(
-            compass_turns.accounting_facts(path or "", facts),
-            str(row.get("harness") or ""),
-            str(row.get("sid") or ""),
-            tool_output={},
-        )
-        fingerprints = {
-            entry["id"]: hashlib.sha256(
-                json.dumps(entry, sort_keys=True, ensure_ascii=True).encode()
-            ).hexdigest()
-            for entry in ledger
-        }
-        latest: Mapping[str, Any] = entry["revisions"][-1] if entry["revisions"] else {}
-        fingerprints["intent"] = hashlib.sha256(
-            json.dumps(latest, sort_keys=True, ensure_ascii=True).encode()
-        ).hexdigest()
+        tool_output = self._failed_results(state, row, route)
+        harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
+        fingerprints = self._fingerprints(state, row, entry, facts, tool_output)
         key = f"{row.get('harness')}:{row.get('sid')}"
         checked = self._checked.get(key)
         # Losing old rows to a partial read is absence, not new work.
         if checked is not None and all(checked.get(k) == v for k, v in fingerprints.items()):
             return
-        digest = (
-            hashlib.sha256(
-                json.dumps((key, fingerprints), sort_keys=True, ensure_ascii=True).encode()
-            )
-            .hexdigest()
-            .encode("ascii")
-        )
-        if digest in _dispatch_digests(self.config, _dispatch_path(self.config)):
+        digest = _fingerprint((key, fingerprints))
+        # A call needs the charge writer operational at admission. Release the
+        # ordering point for the model so a Clear can still win publication.
+        with departures.handoff_order(self.config) as held:
+            stored = departures.read(self.config) if held else None
+        if stored is None:
+            return
+        if stored.includes(harness, sid, digest):
+            self._remember_checked(key, checked, fingerprints)
             return
         model_type = (
             runtime_reading.ClaudeReadingModel
@@ -473,7 +439,7 @@ class Lane:
             command_counts_lookup=lambda: self.command_counts_for(state, row),
             record_coverage_lookup=lambda: self.record_coverage_for(state, row),
             stamp_text=f"unasked check at {time.strftime('%H:%M', time.localtime(now))}",
-            tool_output=self._failed_results(state, row, route),
+            tool_output=tool_output,
             failures_only=True,
             model=_Bound(
                 self.config,
@@ -489,56 +455,118 @@ class Lane:
                 runtime_state.bounded_put(
                     state.unasked_last, key, now, limit=self.config.max_cache_entries
                 )
-            remembered = dict(checked or {})
-            for fact_id, fingerprint in fingerprints.items():
-                runtime_state.bounded_put(
-                    remembered,
-                    fact_id,
-                    fingerprint,
-                    limit=max(self.config.max_cache_entries, len(fingerprints)),
+            self._remember_checked(key, checked, fingerprints)
+        if assessment is None and not _spent:
+            return
+        raised = self._departures(assessment, row, now) if assessment is not None else []
+        for finding in raised:
+            finding["evidence_fingerprint"] = digest
+        landed = self._publish(assessment, row, entry, raised, now)
+        if landed and raised:
+            self._raise(row, raised, now, entry)
+
+    def _fingerprints(
+        self,
+        state: RuntimeState,
+        row: Mapping[str, Any],
+        entry: annotation_store.Annotation,
+        facts: Sequence[Mapping[str, Any]],
+        tool_output: runtime_reading.ToolOutput | None,
+    ) -> dict[str, str]:
+        # Count the evidence, not the row transition or the number of facts: a pending call's
+        # completed result changes an existing row. Compass answers never enter this ledger.
+        # Coverage becoming partial adds no project work. Normalize it before summary wording is
+        # composed; the producer below still receives the original facts, including that warning.
+        path = (
+            runtime_observer.resolve_transcript(
+                self.config, state, str(row.get("harness") or ""), str(row.get("sid") or "")
+            )
+            if row.get("harness") == "claude"
+            else ""
+        )
+        harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
+        ledger = runtime_reading.build_ledger(
+            compass_turns.accounting_facts(path or "", facts), harness, sid, tool_output={}
+        )
+        # Keep the work floor, but include changes to the failed tails the producer can read.
+        # Using the failure ledger excludes superseded failures and leaves passing tails local.
+        tails = (
+            {
+                fact["id"]: fact["tail"]
+                for fact in runtime_reading.build_ledger(
+                    facts, harness, sid, tool_output=tool_output.tails, failed_only=True
                 )
+                if fact.get("tail")
+            }
+            if tool_output and tool_output.tails
+            else {}
+        )
+        fingerprints = {fact["id"]: _fingerprint((fact, tails.get(fact["id"]))) for fact in ledger}
+        latest: Mapping[str, Any] = entry["revisions"][-1] if entry["revisions"] else {}
+        fingerprints["intent"] = _fingerprint(latest)
+        return fingerprints
+
+    def _eligible_revisions(self) -> departures.IntentRevisions | None:
+        saved = annotation_store.read_for_departures(self.config)
+        if saved is None:
+            return None
+        return {
+            (entry["harness"], entry["sid"], entry["revisions"][-1]["n"])
+            for entry in saved
+            if annotation_store.has_typed_goal(entry)
+            and entry["revisions"][-1].get("goal_source", "typed") == "typed"
+        }
+
+    def _revision_survived(self, entry: annotation_store.Annotation) -> bool:
+        current = annotation_store.find(
+            annotation_store.load(self.config), entry["harness"], entry["sid"]
+        )
+        return (
+            current is not None
+            and (
+                "long_incarnation" not in entry
+                or entry["long_incarnation"] == current.get("long_incarnation")
+            )
+            and entry["revisions"][-1] in current["revisions"]
+        )
+
+    def _publish(
+        self,
+        assessment: runtime_reading.Assessment | None,
+        row: Mapping[str, Any],
+        entry: annotation_store.Annotation,
+        raised: list[departures.Check],
+        now: float,
+    ) -> bool:
+        # Clear holds this ordering point from before the intent write through withdrawal.
+        # An edit can leave the exact earlier revision standing. A discard cannot.
+        with departures.handoff_order(self.config) as held, self._call_lock:
+            if not held:
+                return False
+            if assessment is None or self._cancelled or not self._revision_survived(entry):
+                self._record_withdrawn(row, entry, now)
+                return False
+            return departures.record(
+                self.config,
+                raised or [self._check(assessment, row, now)],
+                eligible=self._eligible_revisions,
+                diagnostic_sink=self.diagnostic_sink,
+            )
+
+    def _remember_checked(
+        self, key: str, checked: Mapping[str, str] | None, fingerprints: Mapping[str, str]
+    ) -> None:
+        remembered = dict(checked or {})
+        for fact_id, fingerprint in fingerprints.items():
             runtime_state.bounded_put(
-                self._checked, key, remembered, limit=self.config.max_cache_entries
+                remembered,
+                fact_id,
+                fingerprint,
+                limit=max(self.config.max_cache_entries, len(fingerprints)),
             )
-        with self._call_lock:
-            cancelled = self._cancelled
-        if (cancelled or assessment is None) and _spent:
-            self._record_withdrawn(assessment, row, entry, now)
-            return
-        if cancelled or assessment is None:
-            # A withheld reading spent nothing: `produce` refuses before the
-            # subprocess. Recording a check here would count a spend that did
-            # not happen against the reader's cap.
-            return
-        raised = self._departures(assessment, row, now)
-        # The check is recorded whether or not it found anything, because it
-        # spent a subprocess either way and that is what the caps bound. A check
-        # that raised nothing is one row with an empty constraint, which is also
-        # what lets the board say THIS session was looked at.
-        #
-        # The cancel test and the write share `_call_lock` so a revoke or Pause
-        # lands wholly before the write (only the spend is kept) or wholly after
-        # it. A test outside the lock let `stop` fall between the two and still
-        # publish the finding.
-        with self._call_lock:
-            cancelled = self._cancelled
-            landed = (
-                False
-                if cancelled
-                else departures.record(
-                    self.config,
-                    raised or [self._check(assessment, row, now)],
-                    diagnostic_sink=self.diagnostic_sink,
-                )
-            )
-        if cancelled:
-            self._record_withdrawn(assessment, row, entry, now)
-        elif raised:
-            # Only a departure is announced. The ruling refuses to tell the
-            # reader unasked that nothing departed: an unasked reassurance is
-            # the output the evidence-floor ruling called most damaging. The
-            # board says it on return, where they came looking.
-            self._announce(row, raised, digest, landed=landed, now=now)
+        runtime_state.bounded_put(
+            self._checked, key, remembered, limit=self.config.max_cache_entries
+        )
 
     def _failed_results(
         self, state: RuntimeState, row: Mapping[str, Any], route: reading_route.Route
@@ -578,55 +606,8 @@ class Lane:
             quotable=press.quotable,
         )
 
-    def _announce(
-        self,
-        row: Mapping[str, Any],
-        raised: list[departures.Check],
-        digest: bytes,
-        *,
-        landed: bool,
-        now: float,
-    ) -> None:
-        """Raise a recorded departure unless it did not land or the reader has since said stop."""
-        if not landed:
-            # Raised nowhere rather than raised and unreviewable. A banner
-            # saying a departure was found, over a board that has no record of
-            # one and says nothing departed, is the board contradicting its own
-            # alert. The write already logged why it failed.
-            runtime_io.diag(
-                "Compass: a departure was found and could not be recorded, so it was not "
-                "raised; the board would have contradicted the notification",
-                self.diagnostic_sink,
-            )
-            return
-        self._raise(row, raised, now, digest)
-
-    def _remember_dispatch(self, digest: bytes) -> bool:
-        config = self.config
-        path = _dispatch_path(config)
-        try:
-            with runtime_io.held_file_lock(path + ".lock", wait=0, root=config.state_home) as held:
-                if held == runtime_io.LOCK_HELD and config.departure_max_entries > 0:
-                    saved = _dispatch_digests(config, path)
-                    if digest in saved:
-                        return False
-                    newest = [*saved, digest][-config.departure_max_entries :]
-                    runtime_io.atomic_write_owner_only(
-                        path, b"\n".join(newest) + b"\n", root=config.state_home, sync=True
-                    )
-                    return True
-        except OSError:
-            pass
-        runtime_io.diag(
-            "Compass: a departure was recorded, but its notification could not be saved "
-            "for restart protection and will not be raised",
-            self.diagnostic_sink,
-        )
-        return False
-
     def _record_withdrawn(
         self,
-        assessment: Mapping[str, Any] | None,
         row: Mapping[str, Any],
         entry: annotation_store.Annotation,
         now: float,
@@ -641,12 +622,17 @@ class Lane:
         withdrawn row counts toward both caps and claims no completed check.
         """
         checked = self._check(
-            assessment or {"revision_read": entry["revisions"][-1]["n"], "cutoff": ""},
+            {"revision_read": entry["revisions"][-1]["n"], "cutoff": ""},
             row,
             now,
         )
         checked["withdrawn"] = True
-        departures.record(self.config, [checked], diagnostic_sink=self.diagnostic_sink)
+        departures.record(
+            self.config,
+            [checked],
+            eligible=self._eligible_revisions,
+            diagnostic_sink=self.diagnostic_sink,
+        )
 
     def stop(self, provider: str = "") -> None:
         """Stop this daemon's current unasked call on revoke or Pause model calls."""
@@ -728,7 +714,7 @@ class Lane:
         row: Mapping[str, Any],
         raised: Sequence[departures.Check],
         now: float,
-        digest: bytes,
+        entry: annotation_store.Annotation,
     ) -> None:
         """One banner per reading, not one per departure.
 
@@ -750,25 +736,12 @@ class Lane:
             else f"{len(raised)} constraints departed, including {first['constraint']}"
         )
         title = notifications.departure_title(label)
-        # A process can exit after the handoff and before it records an outcome.
-        # Save before handoff so a restart cannot spend again on these inputs.
-        if not self._remember_dispatch(digest):
-            return
-        with self._call_lock:
-            if self._cancelled:
+        # Clear takes the same ordering point before the annotation writer. Stop
+        # takes the call lock. Both must wait if the notifier has won handoff.
+        with departures.handoff_order(self.config) as held, self._call_lock:
+            if not held or self._cancelled or not self._revision_survived(entry):
                 return
-        # Clear blanks the constraint while keeping the spend. Consult the exact
-        # finding at handoff, after preparing the notification and outside the writer.
-        if not any(
-            not check["withdrawn"]
-            and all(
-                check[key] == first[key]
-                for key in ("harness", "sid", "at", "revision", "constraint")
-            )
-            for check in departures.load(self.config)
-        ):
-            return
-        outcome = self.popup_notifier(title, detail)
+            outcome = self.popup_notifier(title, detail)
         notifications.record_outcome(
             self.config, first["harness"], first["sid"], LANE, outcome, now
         )

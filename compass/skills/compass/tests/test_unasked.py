@@ -12,7 +12,8 @@ import shutil
 import tempfile
 import threading
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
@@ -29,6 +30,7 @@ from compass_runtime import (
     unasked,
 )
 from compass_runtime import annotations as annotation_store
+from compass_runtime import io as runtime_io
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -157,12 +159,16 @@ class _Harness:
         )
 
     def consider(self, rows: list[dict[str, Any]], *, now: float = 5_000.0) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        if not path.exists() and not path.parent.is_file():
+            annotation_store.save(self.config, (_annotation(),))
+        entries = annotation_store.load(self.config) or (_annotation(),)
         with mock.patch.object(
             shutil,
             "which",
             side_effect=lambda name, **_: f"/bin/{name}" if name == "codex" else None,
         ):
-            self.lane.consider(self.state, rows, [_annotation()], now=now)
+            self.lane.consider(self.state, rows, entries, now=now)
 
 
 class TheSwitchIsTheWholeGateTest(unittest.TestCase):
@@ -453,14 +459,14 @@ class ItEvaluatesOnAChangeAndNotPerCollectionTest(unittest.TestCase):
         # are not candidates that is a file read per row per collection, and
         # nothing else in the suite would have noticed.
         reads = 0
-        real_load = departures.load
+        real_load = departures.read
 
         def counted(config: Any) -> Any:
             nonlocal reads
             reads += 1
             return real_load(config)
 
-        with mock.patch.object(departures, "load", counted):
+        with mock.patch.object(departures, "read", counted):
             rows = [_row(f"s-{n}", "working") for n in range(20)]
             self.harness.lane.consider(self.harness.state, rows, [], now=5_000.0)
             moved = [_row(f"s-{n}", "idle") for n in range(20)]
@@ -474,7 +480,7 @@ class ItEvaluatesOnAChangeAndNotPerCollectionTest(unittest.TestCase):
         # whose candidates are all held off by a cap walks the whole list. Once
         # per row would be a file read per annotated session per collection.
         reads = 0
-        real_load = departures.load
+        real_load = departures.read
 
         def counted(config: Any) -> Any:
             nonlocal reads
@@ -502,7 +508,7 @@ class ItEvaluatesOnAChangeAndNotPerCollectionTest(unittest.TestCase):
         annotations = [_annotation(f"s-{n}") for n in range(20)]
         rows = [_row(f"s-{n}", "working") for n in range(20)]
         self.harness.lane.consider(self.harness.state, rows, annotations, now=5_000.0)
-        with mock.patch.object(departures, "load", counted):
+        with mock.patch.object(departures, "read", counted):
             moved = [_row(f"s-{n}", "idle") for n in range(20)]
             self.harness.lane.consider(self.harness.state, moved, annotations, now=5_000.0)
 
@@ -511,7 +517,7 @@ class ItEvaluatesOnAChangeAndNotPerCollectionTest(unittest.TestCase):
 
     def test_a_collection_with_candidates_reads_the_store_once(self) -> None:
         reads = 0
-        real_load = departures.load
+        real_load = departures.read
 
         def counted(config: Any) -> Any:
             nonlocal reads
@@ -525,7 +531,7 @@ class ItEvaluatesOnAChangeAndNotPerCollectionTest(unittest.TestCase):
         annotations = [_annotation(f"s-{n}") for n in range(20)]
         rows = [_row(f"s-{n}", "working") for n in range(20)]
         self.harness.lane.consider(self.harness.state, rows, annotations, now=5_000.0)
-        with mock.patch.object(departures, "load", counted):
+        with mock.patch.object(departures, "read", counted):
             moved = [_row(f"s-{n}", "idle") for n in range(20)]
             self.harness.lane.consider(self.harness.state, moved, annotations, now=5_000.0)
 
@@ -709,6 +715,245 @@ class PendingDeparturePopupTest(unittest.TestCase):
         self.assertEqual((1, 1), departures.counts(stored, "claude", "s-1", since=0))
         self.assertEqual([], self.harness.popups)
 
+    def _saved_check(self) -> tuple[Any, Any]:
+        app = aggregate.Application(
+            self.config,
+            build_runtime_state(self.config, started=1_000.0),
+            (),
+            native_notifier=lambda _: "",
+            popup_notifier=lambda *_: "",
+            diagnostic_sink=lambda _: None,
+        )
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            annotation_store.annotate(
+                self.config, app.state, "claude", "s-1", goal="Ship the cockpit"
+            ),
+        )
+        self.harness.assessment = _assessment(reading.RESULT_DEPARTURE)
+        self.harness.assessment["revision_read"] = 1
+        return support.notify_handler({}, application=app), annotation_store.load(self.config)
+
+    def test_clear_during_the_model_or_before_publication_keeps_only_the_charge(self) -> None:
+        for phase in ("produce", "_departures"):
+            with self.subTest(phase=phase):
+                self._clear_before_publication(phase)
+
+    def _clear_before_publication(self, phase: str) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            self.config = _config(Path(temp))
+            self.harness = _Harness(self.config, _assessment(reading.RESULT_DEPARTURE))
+            handler, entries = self._saved_check()
+            lane = self.harness.lane
+            work = getattr(lane, phase)
+            entered, release = threading.Event(), threading.Event()
+
+            def wait(*args: Any, **kwargs: Any) -> Any:
+                entered.set()
+                self.assertTrue(release.wait(5))
+                return work(*args, **kwargs)
+
+            with (
+                mock.patch.object(shutil, "which", return_value="/bin/claude"),
+                mock.patch.object(lane, phase, side_effect=wait),
+                ThreadPoolExecutor(max_workers=2) as workers,
+            ):
+                lane.consider(self.harness.state, [_row()], entries, now=5_000.0)
+                check = workers.submit(
+                    lane.consider, self.harness.state, [_row(state="idle")], entries, now=5_000.0
+                )
+                try:
+                    self.assertTrue(entered.wait(5))
+                    clear = workers.submit(
+                        handler._annotation_outcome,
+                        "claude",
+                        "s-1",
+                        {"clear": True, "expected_revision": 1},
+                    )
+                    self.assertEqual("stored", clear.result(timeout=3)[0])
+                finally:
+                    release.set()
+                check.result(timeout=5)
+
+            rows = departures.load(self.config)
+            self.assertEqual(1, len(rows))
+            self.assertEqual([], departures.published(rows, "claude", "s-1"))
+            self.assertEqual([], self.harness.popups)
+
+    def test_refused_clear_and_ordinary_edit_keep_the_read_revision_publishable(self) -> None:
+        for action in ("refused clear", "edit"):
+            with self.subTest(action=action):
+                self._publish_after_non_discard(action)
+
+    def _publish_after_non_discard(self, action: str) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            self.config = _config(Path(temp))
+            self.harness = _Harness(self.config, _assessment(reading.RESULT_DEPARTURE))
+            handler, entries = self._saved_check()
+            lane = self.harness.lane
+            produce = lane.produce
+
+            def edit_or_refuse(*args: Any, **kwargs: Any) -> Any:
+                self.assertEqual(
+                    "stored",
+                    annotation_store.annotate(
+                        self.config, self.harness.state, "claude", "s-1", goal="A new goal"
+                    ),
+                )
+                if action == "refused clear":
+                    outcome = handler._annotation_outcome(
+                        "claude", "s-1", {"clear": True, "expected_revision": 1}
+                    )
+                    self.assertEqual("refused", outcome[0])
+                return produce(*args, **kwargs)
+
+            with (
+                mock.patch.object(shutil, "which", return_value="/bin/claude"),
+                mock.patch.object(lane, "produce", side_effect=edit_or_refuse),
+            ):
+                lane.consider(self.harness.state, [_row()], entries, now=5_000.0)
+                lane.consider(self.harness.state, [_row(state="idle")], entries, now=5_000.0)
+            rows = departures.published(departures.load(self.config), "claude", "s-1")
+            self.assertEqual([1], [row["revision"] for row in rows])
+            self.assertEqual(1, len(self.harness.popups))
+
+    def test_clear_holds_handoff_until_its_departures_are_withdrawn(self) -> None:
+        handler, entries = self._saved_check()
+        lane = self.harness.lane
+        raise_pending, allow_raise = threading.Event(), threading.Event()
+        withdrawing, allow_withdraw = threading.Event(), threading.Event()
+        raised = lane._raise
+        withdraw = departures.withdraw
+
+        def wait_to_raise(*args: Any) -> None:
+            raise_pending.set()
+            self.assertTrue(allow_raise.wait(5))
+            raised(*args)
+
+        def wait_to_withdraw(*args: Any, **kwargs: Any) -> bool:
+            withdrawing.set()
+            self.assertTrue(allow_withdraw.wait(5))
+            return withdraw(*args, **kwargs)
+
+        with (
+            mock.patch.object(shutil, "which", return_value="/bin/claude"),
+            mock.patch.object(lane, "_raise", side_effect=wait_to_raise),
+            mock.patch.object(departures, "withdraw", side_effect=wait_to_withdraw),
+            ThreadPoolExecutor(max_workers=2) as workers,
+        ):
+            lane.consider(self.harness.state, [_row()], entries, now=5_000.0)
+            check = workers.submit(
+                lane.consider, self.harness.state, [_row(state="idle")], entries, now=5_000.0
+            )
+            try:
+                self.assertTrue(raise_pending.wait(5))
+                clear = workers.submit(
+                    handler._annotation_outcome, "claude", "s-1", {"clear": True}
+                )
+                self.assertTrue(withdrawing.wait(5))
+                allow_raise.set()
+                self.assertFalse(wait([check], timeout=0.25).done)
+            finally:
+                allow_raise.set()
+                allow_withdraw.set()
+            self.assertEqual("stored", clear.result(timeout=5)[0])
+            check.result(timeout=5)
+        self.assertEqual([], self.harness.popups)
+
+    def test_clear_or_stop_waits_for_a_handoff_that_entered_the_notifier(self) -> None:
+        for action in ("clear", "stop"):
+            with self.subTest(action=action):
+                self._handoff_before_clear_or_stop(action)
+
+    def _handoff_before_clear_or_stop(self, action: str) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            self.config = _config(Path(temp))
+            self.harness = _Harness(self.config, _assessment(reading.RESULT_DEPARTURE))
+            handler, entries = self._saved_check()
+            lane = self.harness.lane
+            entered, releasing, requested = threading.Event(), threading.Event(), threading.Event()
+            notify = lane.popup_notifier
+
+            def popup(title: str, detail: str) -> str | None:
+                entered.set()
+                self.assertTrue(releasing.wait(5))
+                return notify(title, detail)
+
+            def clear_or_stop() -> None:
+                requested.set()
+                if action == "clear":
+                    self.assertEqual(
+                        "stored", handler._annotation_outcome("claude", "s-1", {"clear": True})[0]
+                    )
+                else:
+                    lane.stop()
+
+            lane.popup_notifier = popup
+            with (
+                mock.patch.object(shutil, "which", return_value="/bin/claude"),
+                ThreadPoolExecutor(max_workers=2) as workers,
+            ):
+                lane.consider(self.harness.state, [_row()], entries, now=5_000.0)
+                check = workers.submit(
+                    lane.consider, self.harness.state, [_row(state="idle")], entries, now=5_000.0
+                )
+                try:
+                    self.assertTrue(entered.wait(5))
+                    cancellation = workers.submit(clear_or_stop)
+                    self.assertTrue(requested.wait(5))
+                    self.assertFalse(wait([cancellation], timeout=0.25).done)
+                finally:
+                    releasing.set()
+                check.result(timeout=5)
+                cancellation.result(timeout=5)
+            self.assertEqual(1, len(self.harness.popups))
+            if action == "clear":
+                self.assertEqual(
+                    [], departures.published(departures.load(self.config), "claude", "s-1")
+                )
+
+    def test_stop_before_notifier_entry_cancels_the_pending_popup(self) -> None:
+        _handler, entries = self._saved_check()
+        lane = self.harness.lane
+        dispatch = lane._raise
+
+        def stop_then_dispatch(*args: Any) -> None:
+            lane.stop()
+            dispatch(*args)
+
+        with (
+            mock.patch.object(shutil, "which", return_value="/bin/claude"),
+            mock.patch.object(lane, "_raise", side_effect=stop_then_dispatch),
+        ):
+            lane.consider(self.harness.state, [_row()], entries, now=5_000.0)
+            lane.consider(self.harness.state, [_row(state="idle")], entries, now=5_000.0)
+        self.assertEqual(1, len(departures.load(self.config)))
+        self.assertEqual([], self.harness.popups)
+
+    def test_departure_read_failure_after_commit_does_not_drop_the_handoff(self) -> None:
+        _handler, entries = self._saved_check()
+        lane = self.harness.lane
+        open_regular = runtime_io.open_regular
+        target = Path(departures.store_path(self.config))
+        failed = False
+
+        def fail_once(path: Any, **kwargs: Any) -> int:
+            nonlocal failed
+            if Path(path) == target and target.exists() and not failed:
+                failed = True
+                raise PermissionError("one transient read failure after departure publication")
+            return open_regular(path, **kwargs)
+
+        with (
+            mock.patch.object(shutil, "which", return_value="/bin/claude"),
+            mock.patch.object(runtime_io, "open_regular", side_effect=fail_once),
+        ):
+            lane.consider(self.harness.state, [_row()], entries, now=5_000.0)
+            lane.consider(self.harness.state, [_row(state="idle")], entries, now=5_000.0)
+
+        self.assertEqual(1, len(self.harness.popups))
+        self.assertEqual(1, len(departures.load(self.config)))
+
     def test_crash_after_delivery_cannot_repeat_the_check_on_restart(self) -> None:
         class ProcessExit(BaseException):
             pass
@@ -774,21 +1019,141 @@ class PendingDeparturePopupTest(unittest.TestCase):
             check.result(timeout=5)
         self.assertEqual(1, len(self.harness.popups))
 
-    def test_unwritable_dispatch_history_keeps_every_spend_charged(self) -> None:
-        path = Path(unasked._dispatch_path(self.config))
-        path.mkdir(parents=True)
-        for n in range(self.config.unasked_session_cap + 1):
-            self.harness.work_epoch = n
-            now = 5_000.0 + n * (self.config.unasked_session_floor_sec + 1)
-            self.harness.consider([_row()], now=now)
-            self.harness.consider([_row(state="idle")], now=now)
+    def test_an_identical_departure_committed_during_the_call_gets_one_popup(self) -> None:
+        _handler, entries = self._saved_check()
+        lane = self.harness.lane
+        other = _Harness(self.config, self.harness.assessment)
+        produce = lane.produce
 
-        cap = self.config.unasked_session_cap
-        self.assertEqual(cap, len(self.harness.readings))
-        self.assertEqual([], self.harness.popups)
+        def overlapping_call(*args: Any, **kwargs: Any) -> Any:
+            other.lane.consider(other.state, [_row()], entries, now=5_000.0)
+            other.lane.consider(other.state, [_row(state="idle")], entries, now=5_000.0)
+            return produce(*args, **kwargs)
+
+        with (
+            mock.patch.object(shutil, "which", return_value="/bin/claude"),
+            mock.patch.object(reading, "claim", return_value=True),
+            mock.patch.object(lane, "produce", side_effect=overlapping_call),
+        ):
+            lane.consider(self.harness.state, [_row()], entries, now=5_000.0)
+            lane.consider(self.harness.state, [_row(state="idle")], entries, now=5_000.0)
+
+        self.assertEqual(["s-1", "s-1"], self.harness.readings + other.readings)
         stored = departures.load(self.config)
-        self.assertEqual((cap, cap), departures.counts(stored, "claude", "s-1", since=0))
-        self.assertEqual(cap, len(departures.published(stored, "claude", "s-1")))
+        self.assertEqual((2, 2), departures.counts(stored, "claude", "s-1", since=0))
+        self.assertEqual(1, len(departures.published(stored, "claude", "s-1")))
+        self.assertEqual(1, len(self.harness.popups + other.popups))
+
+    def test_crash_immediately_after_the_charge_cannot_repeat_the_check(self) -> None:
+        class ProcessExit(BaseException):
+            pass
+
+        record = departures.record
+
+        def exit_after_record(*args: Any, **kwargs: Any) -> None:
+            self.assertTrue(record(*args, **kwargs))
+            raise ProcessExit
+
+        self.harness.consider([_row()])
+        with (
+            mock.patch.object(departures, "record", side_effect=exit_after_record),
+            self.assertRaises(ProcessExit),
+        ):
+            self.harness.consider([_row(state="idle")])
+        self.assertEqual(["s-1"], self.harness.readings)
+        self.assertEqual([], self.harness.popups)
+
+        restarted = _Harness(self.config, self.harness.assessment)
+        restarted.consider([_row(state="idle")], now=6_000.0)
+        restarted.consider([_row()], now=7_000.0)
+        self.assertEqual(([], []), (restarted.readings, restarted.popups))
+        self.assertEqual(
+            (1, 1), departures.counts(departures.load(self.config), "claude", "s-1", since=0)
+        )
+
+    def test_obsolete_dispatch_file_and_lock_cannot_drop_a_popup(self) -> None:
+        path = Path(self.config.state_home)
+        path.mkdir(parents=True, exist_ok=True)
+        for name in ("compass-unasked-dispatches", "compass-unasked-dispatches.lock"):
+            (path / name).mkdir()
+        self.harness.consider([_row()])
+        self.harness.consider([_row(state="idle")])
+
+        self.assertEqual(["s-1"], self.harness.readings)
+        self.assertEqual(1, len(self.harness.popups))
+        self.assertEqual(1, len(departures.load(self.config)))
+
+    def test_indeterminate_primary_history_refuses_spend_and_leaves_bytes(self) -> None:
+        path = Path(departures.store_path(self.config))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for damaged in (
+            b"",
+            b"{",
+            b'{"entries":[{}]}',
+            b"x" * (self.config.departure_read_cap_bytes + 1),
+        ):
+            with self.subTest(damaged=damaged[:32]):
+                path.write_bytes(damaged)
+                worker = _Harness(self.config, self.harness.assessment)
+                worker.consider([_row()])
+                worker.consider([_row(state="idle")])
+                self.assertEqual(([], []), (worker.readings, worker.popups))
+                self.assertEqual(damaged, path.read_bytes())
+
+    def test_a_lock_refusal_before_the_model_cannot_lose_a_charge(self) -> None:
+        with mock.patch.object(departures, "handoff_order", return_value=nullcontext(False)):
+            self.harness.consider([_row()])
+            self.harness.consider([_row(state="idle")])
+
+        self.assertEqual(([], []), (self.harness.readings, self.harness.popups))
+        self.assertEqual((), departures.load(self.config))
+
+    def test_an_unreadable_existing_history_is_not_an_empty_budget(self) -> None:
+        path = Path(departures.store_path(self.config))
+        self.harness.consider([_row()])
+        self.harness.consider([_row(state="idle")])
+        before = path.read_bytes()
+        worker = _Harness(self.config, self.harness.assessment)
+        worker.work_epoch = 1
+        open_regular = runtime_io.open_regular
+
+        def refused(path_arg: Any, **kwargs: Any) -> int:
+            if Path(path_arg) == path:
+                raise PermissionError("could not read the charge history")
+            return open_regular(path_arg, **kwargs)
+
+        with mock.patch.object(runtime_io, "open_regular", side_effect=refused):
+            worker.consider([_row()], now=6_000.0)
+            worker.consider([_row(state="idle")], now=7_000.0)
+
+        self.assertEqual(([], []), (worker.readings, worker.popups))
+        self.assertEqual(before, path.read_bytes())
+        self.assertEqual(1, len(departures.load(self.config)))
+
+    def test_eviction_keeps_the_last_fingerprint_for_eligible_intent(self) -> None:
+        config = _config(Path(self.config.state_home).parent, departure_max_entries=2)
+        assessment = _assessment(reading.RESULT_DEPARTURE)
+        assessment["revision_read"] = 1
+        worker = _Harness(config, assessment)
+        for index, sid in enumerate(("s-1", "s-2", "s-3")):
+            annotation_store.annotate(config, worker.state, "claude", sid, goal="Collect parcels")
+            for label in ("working", "idle"):
+                with mock.patch.object(shutil, "which", return_value="/bin/claude"):
+                    worker.lane.consider(
+                        worker.state,
+                        [_row(sid, label)],
+                        annotation_store.load(config),
+                        now=5_000.0 + 1_000 * index,
+                    )
+        self.assertEqual(3, len(worker.popups))
+        self.assertEqual(["s-2", "s-3"], [row["sid"] for row in departures.load(config)])
+
+        restarted = _Harness(config, self.harness.assessment)
+        with mock.patch.object(shutil, "which", return_value="/bin/claude"):
+            entries = annotation_store.load(config)
+            restarted.lane.consider(restarted.state, [_row()], entries, now=8_000.0)
+            restarted.lane.consider(restarted.state, [_row(state="idle")], entries, now=9_000.0)
+        self.assertEqual(([], []), (restarted.readings, restarted.popups))
 
 
 class TheRaiseCarriesItsOwnBaselineTest(unittest.TestCase):
@@ -1360,8 +1725,7 @@ class ARaiseThatCannotBeRecordedIsNotRaisedTest(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def test_an_unwritable_store_raises_no_banner(self) -> None:
-        # The state home is a file, so `save`'s makedirs fails and nothing
-        # reaches disk. Everything else about the lane still runs.
+        # A non-directory state home cannot establish an empty charge history.
         blocked = self.root / "state"
         blocked.parent.mkdir(parents=True, exist_ok=True)
         blocked.write_text("not a directory", encoding="utf-8")
@@ -1370,7 +1734,7 @@ class ARaiseThatCannotBeRecordedIsNotRaisedTest(unittest.TestCase):
         harness.consider([_row(state="working")])
         harness.consider([_row(state="idle")])
 
-        self.assertEqual(["s-1"], harness.readings, "the reading ran")
+        self.assertEqual([], harness.readings)
         self.assertEqual([], harness.popups)
         self.assertEqual((), departures.load(harness.config))
 
