@@ -37,6 +37,8 @@ from compass_runtime import io as runtime_io
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
+from .codex_fork_support import exec_meta, subagent_fork_meta
+
 SID = "019a2b3c-0000-7000-8000-000000000001"
 SHORT = SID[:8]
 # A child thread the root spawned, by its own id.
@@ -1361,6 +1363,49 @@ class ASubagentsCheckReachesThePageFromTheStore(CodexChecksTestCase):
         (scan,) = context["sources"]["work"]["tool_reports"]
         self.assertEqual(1, scan["subagent_transcripts"])
         self.assertEqual(0, scan["subagent_transcripts_unread"])
+
+    def test_subagent_fork_checks_keep_their_own_attribution(self) -> None:
+        spawner = exec_meta(SID, str(self.cwd), self.rollout.rows[0]["timestamp"])
+        self.rollout.rows[0] = spawner
+        self.rollout.subagent()
+        self.rollout.command("pytest tests/test_spawner.py", "1 passed")
+        self.rollout.save(self.path)
+        fork = Rollout(self.cwd, thread=CHILD, parent=SID, start_ms=self.rollout.ms)
+        fork.rows[:1] = [subagent_fork_meta(spawner, CHILD, fork.rows[0]["timestamp"]), spawner]
+        fork.command("pytest tests/test_child.py", "1 failed", exit_code=1)
+        child_path = self.store / f"rollout-2026-10-30T03-00-00-{CHILD}.jsonl"
+        fork.save(child_path)
+        state = build_runtime_state(self.config, started=self.NOW)
+
+        def checks(sid: str) -> list[tuple[str, str, str | None]]:
+            row = {
+                "project": "billing",
+                "harness": "codex",
+                "sid": sid,
+                "last_activity": self.NOW,
+                "active": True,
+                "cwd": str(self.cwd),
+            }
+            context = project_context.collect(
+                self.config, state, [row], "billing", now=self.NOW, focus=("codex", sid)
+            )
+            return [
+                (fact["summary"], fact["result"], fact.get("worker_kind"))
+                for fact in context["semantic"]["facts"]
+                if fact.get("type") == "tool_report" and fact.get("subject") == "check"
+            ]
+
+        self.assertEqual(
+            str(child_path), observer.resolve_transcript(self.config, state, "codex", CHILD)
+        )
+        self.assertEqual([("pytest tests/test_child.py", "failed", None)], checks(CHILD))
+        self.assertCountEqual(
+            [
+                ("pytest tests/test_spawner.py", "passed", None),
+                ("pytest tests/test_child.py", "failed", "subagent"),
+            ],
+            checks(SID),
+        )
 
     def test_the_press_reads_the_childs_tail(self) -> None:
         self.rollout.subagent()

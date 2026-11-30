@@ -86,6 +86,9 @@ def summarize_shape(path: Path) -> dict[str, Any]:  # noqa: C901, PLR0912, PLR09
                     continue
                 kind = payload.get("type")
                 if record.get("type") == "session_meta":
+                    # Forked subagents can repeat the spawner's metadata on the next line.
+                    if not first:
+                        continue
                     source = payload.get("source")
                     row["child"] = isinstance(source, dict) or bool(payload.get("parent_thread_id"))
                     row["source"] = (
