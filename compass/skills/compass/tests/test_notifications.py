@@ -2298,8 +2298,9 @@ class QuietHoursTest(RuntimeTestCase):
 
     def test_unasked_departure_suppressed_during_quiet_hours(self) -> None:
         base_config, _ = runtime()
+        home = self.enterContext(tempfile.TemporaryDirectory())
         config = dataclasses.replace(
-            base_config, quiet_hours_enabled=True, quiet_hours="22:00-08:00"
+            base_config, state_home=home, quiet_hours_enabled=True, quiet_hours="22:00-08:00"
         )
         t_quiet = time.mktime(datetime(2026, 9, 16, 23, 0, 0).timetuple())
         fired: list[tuple[str, str]] = []
