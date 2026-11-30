@@ -1305,8 +1305,10 @@ def has_calls(path: str | None = "") -> bool:
         return True
 
 
-# A separate prospective study. Nothing below is connected to a producer or CLI.
+# Codex qualification has its own grant and spend ledger.
 CODEX_GRANT_PATH = os.path.join(os.path.dirname(CLAUDE_SUMMARY_PATH), "codex-grant.json")
+CODEX_LEDGER_NAME = "codex-qualification-spend.json"
+CODEX_CHECKPOINT_NAME = "abstention-codex-results.json"
 CODEX_BINDINGS = frozenset(
     {"packet", "cases", "marks", "rubric", "source", "protocol", "runtime", "scorer"}
 )
@@ -1336,12 +1338,11 @@ def codex_digest_valid(value: Any) -> bool:
 
 
 def codex_grant() -> dict[str, Any]:
-    """Read only the fixed Codex grant, never Claude continuations or private cases.
+    """Read the fixed Codex grant and validate its registration."""
+    return _validate_codex_grant(_review_json(CODEX_GRANT_PATH, "Codex grant", cap=128_000))
 
-    No grant is shipped. Digests supplied by future intake/scorer code must be
-    independently recomputed before reservation. This PR cannot launch a producer.
-    """
-    value = _review_json(CODEX_GRANT_PATH, "Codex grant", cap=128_000)
+
+def _validate_codex_grant(value: Any) -> dict[str, Any]:
     if (
         not isinstance(value, dict)
         or set(value)
@@ -1417,6 +1418,66 @@ def _codex_key(grant: Mapping[str, Any]) -> str:
     )
 
 
+def _codex_artifact_exists(path: str) -> bool:
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def codex_prior_study_exists(ledger: str, packet_home: str) -> bool:
+    paths = (
+        CODEX_GRANT_PATH,
+        ledger,
+        f"{ledger}.receipts",
+        f"{ledger}.results",
+        os.path.join(os.path.dirname(CODEX_GRANT_PATH), "codex-results.json"),
+        os.path.join(packet_home, CODEX_CHECKPOINT_NAME),
+        _codex_progress_path(),
+    )
+    return any(map(_codex_artifact_exists, paths)) or bool(
+        committed_study_json(CODEX_REVIEWS, optional=True)
+    )
+
+
+def publish_codex_grant(value: dict[str, Any], marks_path: str) -> None:
+    """Install the owner's already-reviewed grant against the current answer key."""
+    grant = _validate_codex_grant(value)
+    ledger = study_path(CODEX_LEDGER_NAME)
+    if ledger is None or sys.platform == "win32" or home_moved():
+        raise LedgerError("Codex authority requires an unchanged canonical account HOME")
+    with codex_account_lock(ledger) as progress_path:
+        try:
+            with open(marks_path, "rb") as handle:
+                marks = hashlib.file_digest(handle, "sha256").hexdigest()
+        except OSError as error:
+            raise LedgerError("the Codex answer key cannot be read") from error
+        if marks != grant["bindings"]["marks"]:
+            raise LedgerError("the Codex answer key changed before grant publication")
+        folder = os.path.dirname(CODEX_GRANT_PATH)
+        if _codex_artifact_exists(CODEX_GRANT_PATH):
+            current = codex_grant()
+            if not (
+                current["phase"] == "prepared"
+                and grant["phase"] == "sealed"
+                and _codex_key(current) == _codex_key(grant)
+            ):
+                raise LedgerError("the existing Codex grant cannot be replaced")
+            _verify_codex_activation(ledger, progress_path, grant)
+            _write(CODEX_GRANT_PATH, grant)
+            _codex_sync_dir(folder)
+            return
+        if grant["phase"] != "prepared" or codex_prior_study_exists(
+            ledger, os.path.dirname(marks_path)
+        ):
+            raise LedgerError("an earlier Codex qualification exists or preparation is missing")
+        try:
+            write_receipt(CODEX_GRANT_PATH, grant, staging_folder=folder)
+        except FileExistsError as error:
+            raise LedgerError("the existing Codex grant cannot be replaced") from error
+
+
 def _codex_sync_dir(folder: str) -> None:
     if sys.platform != "win32":
         descriptor = os.open(folder, os.O_RDONLY)
@@ -1448,6 +1509,18 @@ def checkpoint_root() -> str:
     if path is None or os.path.islink(path):
         raise LedgerError("the independent qualification checkpoint directory is unavailable")
     return path
+
+
+def _codex_progress_path() -> str:
+    return os.path.join(checkpoint_root(), "codex-producer.json")
+
+
+@contextlib.contextmanager
+def codex_account_lock(path: str) -> Iterator[str]:
+    # Replacing a study-home lock cannot create a second writer to the shared witness.
+    progress_path = _codex_progress_path()
+    with locked(progress_path), locked(path):
+        yield progress_path
 
 
 def progress(genesis: str, events: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1590,6 +1663,87 @@ def _codex_result_allowed(
     )
 
 
+def _require_codex_review(
+    binding: str, proof: Any, batch: int, checkpoint: Mapping[str, Any], reviews: Mapping[str, Any]
+) -> None:
+    from analyze_campaign import review_receipt_valid  # noqa: PLC0415 - shared review rules
+
+    if not codex_digest_valid(proof):
+        raise LedgerError("the Codex review digest is invalid")
+    receipt = reviews.get(proof)
+    if (
+        not isinstance(receipt, dict)
+        or set(receipt) != {"v", "grant", "batch", "checkpoint", "review"}
+        or type(receipt["v"]) is not int
+        or receipt["v"] != 1
+        or receipt["grant"] != binding
+        or type(receipt["batch"]) is not int
+        or receipt["batch"] != batch
+        or receipt["checkpoint"] != checkpoint
+        or not review_receipt_valid(receipt["review"])
+        or digest(receipt) != proof
+    ):
+        raise LedgerError("the Codex review does not attest this committed checkpoint")
+
+
+def _read_codex_index(
+    path: str, binding: str, activation_anchor: str
+) -> tuple[dict[str, Any], str]:
+    body = _review_json(path, "activated Codex ledger", cap=1_000_000)
+    if (
+        not isinstance(body, dict)
+        or set(body) != {"v", "grant_digest", "genesis_nonce", "events"}
+        or type(body["v"]) is not int
+        or body["v"] != 1
+        or body["grant_digest"] != binding
+        or not isinstance(body["genesis_nonce"], str)
+        or not _CODEX_ID.fullmatch(body["genesis_nonce"])
+        or not isinstance(body["events"], list)
+        or len(body["events"]) > 256
+    ):
+        raise LedgerError("the Codex ledger changed")
+    genesis = dict(body, events=[])
+    anchor = digest(genesis)
+    if (
+        anchor != activation_anchor
+        or digest(
+            _review_json(
+                os.path.join(f"{path}.receipts", "genesis.json"),
+                "Codex genesis receipt",
+                cap=128_000,
+            )
+        )
+        != anchor
+    ):
+        raise LedgerError("the Codex genesis does not match reviewed activation")
+    return body, anchor
+
+
+def _verify_codex_activation(path: str, progress_path: str, grant: Mapping[str, Any]) -> None:
+    receipts = f"{path}.receipts"
+    if os.path.islink(os.path.dirname(path)) or os.path.islink(receipts):
+        raise LedgerError("Codex accounting cannot follow symlinks")
+    binding = _codex_key(grant)
+    body, anchor = _read_codex_index(path, binding, grant["activation_anchor"])
+    if (
+        body["events"]
+        or pending_index_event(receipts, progress_path, anchor, [], {"genesis.json"}, cap=128_000)
+        is not None
+    ):
+        raise LedgerError("Codex grant publication requires a zero-charge ledger")
+    reviews = codex_reviews()
+    _require_codex_review(binding, grant["genesis_review"], 0, progress(anchor, []), reviews)
+    _require_codex_committed_prefixes(binding, anchor, body["events"], reviews)
+
+
+def _require_codex_committed_prefixes(
+    binding: str, anchor: str, events: list[dict[str, Any]], reviews: Mapping[str, Any]
+) -> None:
+    for receipt in reviews.values():
+        if isinstance(receipt, dict) and receipt.get("grant") == binding:
+            require_progress_prefix(receipt.get("checkpoint"), anchor, events)
+
+
 _CodexState = tuple[dict[str, Any], dict[str, dict[str, Any]], list[dict[str, Any]], dict[int, str]]
 
 
@@ -1613,9 +1767,9 @@ class CodexLedger:
         self.transport = transport
         self.grant = codex_grant()
         self.binding = _codex_key(self.grant)
-        self.path = study_path("codex-qualification-spend.json") or ""
+        self.path = study_path(CODEX_LEDGER_NAME) or ""
         self.receipts = Path(self.path + ".receipts")
-        self.progress_path = os.path.join(checkpoint_root(), "codex-producer.json")
+        self.progress_path = _codex_progress_path()
         self.invocation = uuid.uuid4().hex
         self.process_id = os.getpid()
         self._authority()
@@ -1626,7 +1780,7 @@ class CodexLedger:
             raise LedgerError("a Codex approval cannot cross a process boundary")
         if sys.platform == "win32" or home_moved():
             raise LedgerError("Codex authority requires an unchanged canonical account HOME")
-        if self.path != study_path("codex-qualification-spend.json"):
+        if self.path != study_path(CODEX_LEDGER_NAME):
             raise LedgerError("the Codex account path moved")
         for path in (
             os.path.dirname(self.path),
@@ -1648,8 +1802,7 @@ class CodexLedger:
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
-        # Replacing a study-home lock cannot create a second writer to the shared witness.
-        with locked(self.progress_path), locked(self.path):
+        with codex_account_lock(self.path):
             yield
 
     def _persist(self, body: Mapping[str, Any]) -> None:
@@ -1665,24 +1818,7 @@ class CodexLedger:
     def _require_review(
         self, proof: Any, batch: int, checkpoint: Mapping[str, Any], reviews: Mapping[str, Any]
     ) -> None:
-        from analyze_campaign import review_receipt_valid  # noqa: PLC0415 - shared review rules
-
-        if not codex_digest_valid(proof):
-            raise LedgerError("the Codex review digest is invalid")
-        receipt = reviews.get(proof)
-        if (
-            not isinstance(receipt, dict)
-            or set(receipt) != {"v", "grant", "batch", "checkpoint", "review"}
-            or type(receipt["v"]) is not int
-            or receipt["v"] != 1
-            or receipt["grant"] != self.binding
-            or type(receipt["batch"]) is not int
-            or receipt["batch"] != batch
-            or receipt["checkpoint"] != checkpoint
-            or not review_receipt_valid(receipt["review"])
-            or digest(receipt) != proof
-        ):
-            raise LedgerError("the Codex review does not attest this committed checkpoint")
+        _require_codex_review(self.binding, proof, batch, checkpoint, reviews)
 
     def initialize(self) -> str:
         """Prepare zero-charge genesis once for review; never activate or launch anything."""
@@ -1954,32 +2090,7 @@ class CodexLedger:
             return self._load_state()
 
     def _load_index(self) -> tuple[dict[str, Any], str]:
-        body = _review_json(self.path, "activated Codex ledger", cap=1_000_000)
-        if (
-            not isinstance(body, dict)
-            or set(body) != {"v", "grant_digest", "genesis_nonce", "events"}
-            or type(body["v"]) is not int
-            or body["v"] != 1
-            or body["grant_digest"] != self.binding
-            or not isinstance(body["genesis_nonce"], str)
-            or not _CODEX_ID.fullmatch(body["genesis_nonce"])
-            or not isinstance(body["events"], list)
-            or len(body["events"]) > 256
-        ):
-            raise LedgerError("the Codex ledger changed")
-        genesis = dict(body, events=[])
-        anchor = digest(genesis)
-        if (
-            anchor != self.grant["activation_anchor"]
-            or digest(
-                _review_json(
-                    str(self.receipts / "genesis.json"), "Codex genesis receipt", cap=128_000
-                )
-            )
-            != anchor
-        ):
-            raise LedgerError("the Codex genesis does not match reviewed activation")
-        return body, anchor
+        return _read_codex_index(self.path, self.binding, self.grant["activation_anchor"])
 
     def _load_state(self) -> _CodexState:
         self._authority()
@@ -2007,20 +2118,13 @@ class CodexLedger:
                 raise LedgerError("the pending Codex event receipt has the wrong name")
             if witnessed:
                 state = extended_state
-        self._require_committed_prefixes(state[0], anchor, review_receipts)
+        _require_codex_committed_prefixes(self.binding, anchor, state[0]["events"], review_receipts)
         if tail is not None:
             if witnessed:
                 self._persist(state[0])
             else:
                 quarantine_index_event(path)
         return state
-
-    def _require_committed_prefixes(
-        self, body: Mapping[str, Any], anchor: str, review_receipts: Mapping[str, Any]
-    ) -> None:
-        for receipt in review_receipts.values():
-            if isinstance(receipt, dict) and receipt.get("grant") == self.binding:
-                require_progress_prefix(receipt.get("checkpoint"), anchor, body["events"])
 
     def _verify_events(
         self, body: dict[str, Any], anchor: str, review_receipts: Mapping[str, Any]

@@ -13,6 +13,7 @@ import ast
 import contextlib
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -90,6 +91,11 @@ def parser_digest() -> str:
             ast.dump(ast.parse(path.read_bytes()), include_attributes=False).encode() + b"\0"
         )
     return digest.hexdigest()
+
+
+def packet_parser_changed(cases: Iterable[dict[str, Any]]) -> bool:
+    here = parser_digest()
+    return any(case.get("parser") != here for case in cases)
 
 
 def _head(path: Path) -> tuple[str, str, float | None, str]:
@@ -201,23 +207,34 @@ def _seal(config: Any, path: Path, captured: float) -> dict[str, Any]:
     }
 
 
-def _refusals(path: str, sid: str) -> list[dict[str, Any]]:
+def _refusals(
+    config: Any,
+    path: str,
+    sid: str,
+    since: float,
+    timeline_people: set[tuple[object, ...]],
+) -> list[dict[str, Any]]:
     from compass_runtime import observer, records
     from compass_runtime import project_context as context
 
     result: list[dict[str, Any]] = []
     with open(path, "rb") as handle:
+        floor = Path(path).stat().st_size - context.SEMANTIC_BACKFILL_MAX_BYTES
+        offset = 0
         for index, raw in enumerate(handle):
+            # The reverse reader needs the preceding newline to include this line.
+            outside_history = floor > 0 and offset <= floor
+            offset += len(raw)
             record = json.loads(raw)
             payload = records.as_dict(record.get("payload"))
-            if (
+            native_user = (
                 record.get("type") == "response_item"
                 and payload.get("type") == "message"
                 and payload.get("role") == "user"
-                and (
-                    not context.codex_person_record(record)
-                    or observer.parse_reader_record(record, cap=len(raw)) is None
-                )
+            )
+            if native_user and (
+                not context.codex_person_record(record)
+                or observer.parse_reader_record(record, cap=len(raw)) is None
             ):
                 result.append(
                     {
@@ -225,6 +242,15 @@ def _refusals(path: str, sid: str) -> list[dict[str, Any]]:
                         "reason": "person-authorship-unconfirmed",
                     }
                 )
+            if native_user and outside_history:
+                event = context._instruction_event(config, record, "codex", sid)
+                # A warm board can retain directions outside the bounded backfill.
+                if (
+                    event is not None
+                    and event["at"] >= since
+                    and context._message_key(event) not in timeline_people
+                ):
+                    raise marker.FreezeError("codex-person-history-unconfirmed")
     return result
 
 
@@ -290,7 +316,7 @@ def _check_tally(config: Any, cut: str, child_cuts: tuple[str, ...]) -> Any:
 
 def _focused_facts(
     config: Any, cut: str, child_cuts: tuple[str, ...], sid: str, now: float
-) -> tuple[list[dict[str, Any]], Any]:
+) -> tuple[list[dict[str, Any]], Any, set[tuple[object, ...]]]:
     from compass_runtime import io as runtime_io
     from compass_runtime import project_context as context
 
@@ -310,7 +336,10 @@ def _focused_facts(
         _person_history(config, cut, sid, now),
         now=now,
     )
-    return semantic["facts"], context._press(tally)
+    timeline_people = {
+        context._message_key(event) for event in timeline if event["kind"] == "steer"
+    }
+    return semantic["facts"], context._press(tally), timeline_people
 
 
 def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
@@ -354,8 +383,6 @@ def _capture_screened_production(
 
 
 def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
-    from dataclasses import replace
-
     from compass_runtime import project_context as context
     from compass_runtime import transcripts
     from compass_runtime.collectors import codex
@@ -400,9 +427,8 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
         _verify_cuts((cut, *child_cuts), sources)
         # Analyze the entire already-bounded prefix. A current tail could lose the
         # task_complete needed to distinguish a late result from a resumed turn.
-        info = transcripts.analyze_codex_transcript(
-            replace(config, tail_bytes=config.turn_scan_max_bytes), cut
-        )
+        lifecycle_config = replace(config, tail_bytes=config.turn_scan_max_bytes)
+        info = transcripts.analyze_codex_transcript(lifecycle_config, cut)
         stop = codex.transcript_turn_end(
             config, info, work_activity=float(info.get("last_turn_ts") or 0), blocked=False
         )
@@ -423,9 +449,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
         if captured < stop + config.reading_settle_sec:
             raise marker.FreezeError("captured-before-settled")
         for child in child_cuts:
-            child_info = transcripts.analyze_codex_transcript(
-                replace(config, tail_bytes=config.turn_scan_max_bytes), child
-            )
+            child_info = transcripts.analyze_codex_transcript(lifecycle_config, child)
             child_stop = codex.transcript_turn_end(
                 config,
                 child_info,
@@ -438,8 +462,17 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
                 or child_info.get("last_event_ts", 0) > stop
             ):
                 raise marker.FreezeError("codex-child-active")
-        facts, press = _focused_facts(config, cut, child_cuts, sid, captured)
-        refusals = _refusals(cut, sid)
+        facts, press, timeline_people = _focused_facts(config, cut, child_cuts, sid, captured)
+        window_start = marker._reading().window_start(
+            marker.case_revision({"harness": "codex", "intent": saved_intent})
+        )
+        refusals = _refusals(
+            config,
+            cut,
+            sid,
+            max(window_start, captured - context.SEMANTIC_HISTORY_HORIZON_SEC),
+            timeline_people,
+        )
     case: dict[str, Any] = {
         "codex_format": marker.FORMAT_CODEX,
         "id": marker._case_id("codex", sid),
