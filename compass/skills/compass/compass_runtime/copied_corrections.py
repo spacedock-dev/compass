@@ -620,9 +620,8 @@ def _scan(
 def _messages(
     config: RuntimeConfig, handle: BinaryIO, sid: str, start: int, size: int, resume: int | None
 ) -> tuple[list[_Message], int]:
-    tail = max(start, size - config.direction_scan_max_bytes)
     if resume is not None:
-        return _scan(config, handle, sid, max(tail, resume), size)
+        start = max(start, resume)
     return _message_ranges(config, handle, sid, start, size)
 
 

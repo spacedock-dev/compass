@@ -680,6 +680,15 @@ class MatchingTest(_Store):
                     self.assertEqual((), self.matched())
                     scan.assert_called()
 
+    def test_a_large_append_keeps_a_later_paste_in_the_opening_range(self) -> None:
+        self.config = dataclasses.replace(self.config, direction_scan_max_bytes=2048)
+        self.register(now=NOW)
+        self.assertEqual((), self.matched())
+        pasted_at = self.append_prompt(" ".join(STORED.split()))
+        with self.path.open("ab") as stream:
+            stream.write(b'{"type":"progress","data":"' + b"x" * 4096 + b'"}\n')
+        self.assertEqual([pasted_at], [match["at"] for match in self.matched()])
+
     def test_claude_keeps_a_later_reflowed_match_after_an_unrelated_message(self) -> None:
         self.register(now=NOW)
         _paste(self.session, OWN)
