@@ -37,8 +37,8 @@ An `ok` page has a non-null `next` until it consumes the record down to byte zer
 than defaulted from an empty result. `bound` is `bytes` or `time` only when the
 scan stops short of both the requested count and the start. An image-filled
 page with no entries can still have a continuation. `scanned_bytes` counts the
-actual file bytes read by the page reader, including reread boundary fragments;
-it does not include the ordinary collection used to match session identity.
+file bytes read by the page reader, including verification reads when a Codex
+rollout grows. It excludes the ordinary collection used to match session identity.
 
 `state` is `ok`, `stale`, `unsupported`, or `unavailable`. Other harnesses are
 unsupported. Unknown or ambiguous project/session matches and missing sources
@@ -65,24 +65,43 @@ canonical encoding, integer range and offset range are checked before seeking.
 The key carries no session information and no page cache; restarting the server
 invalidates old cursors. Cursors do not contain a filesystem path or message text.
 Another file, a replacement, a shorter file, or a same-size modified file answers
-stale, including shrinkage after an earlier append. Append-only growth preserves the original snapshot end, so new records do
-not appear among older pages. A same-inode rewrite followed by growth cannot be
-distinguished from an append by these stamps; the harness's append-only contract
-is required. A source changed during the request is checked again before reply.
+stale, including shrinkage after an earlier append. Append-only growth preserves
+the original snapshot end and keeps new records out of older pages. Between
+requests, cursor stamps rely on the harness's append-only contract.
+
+After scanning a Codex page, Compass reopens the named source under the same
+admission rules. This catches a replacement behind an unchanged symbolic link.
+If the file grew during the read, Compass rereads the scanned chunks without
+buffering and compares their digests. A page can publish those matches once the
+admitted source has the same stamp before and after the entire reread. Further
+growth during verification requires another pass within the remaining byte and
+time allowances. A digest mismatch or a failed source check returns `stale`.
+
+The Codex scan reserves half the byte allowance (32 MiB) and the last tenth of
+the clock (half a second) for verification. `scanned_bytes` includes every
+verification attempt. A scan that reaches its earlier deadline can return its
+verified entries with `bound: time` and a continuation. If repeated appends leave
+too few bytes for another full verification, the reader can verify a shorter page
+containing the first group of complete entries it found. That page has its own
+cursor and `bound: bytes`. If no proof fits the remaining allowances, the page is
+`stale`. Claude pages use the full allowance for the scan and require an unchanged
+path stamp during it.
 
 Chunk-boundary fragments are joined before decoding. A chunk with no line boundary in it is held and
 joined once with the others when a boundary or the start arrives; joining each one as it was read
 re-copied the growing partial line every time, so a single 20 MiB line cost 1.8 seconds and a 65 MiB
 line spent the whole 5-second clock at 33 MiB, which would have left Show more retrying the same line
-without ever discarding it. Invalid partial final lines
-are ignored, as they are by the existing context builders. At a byte-bound stop,
+without ever discarding it. The first chunk of a Codex page checks the last byte of
+its captured range, including when a cursor resumes a page that ran out of time
+before reading that byte. A pending discard from the cursor takes precedence. If
+the last byte is anything other than a newline, the page skips the last line even
+if it already parses as JSON. At a byte-bound stop,
 the unconsumed boundary line is reread with the next request's fresh allowance.
 A single line larger than a whole allowance is skipped through its delimiter,
 across as many requests as necessary, so a large image cannot trap Show more.
 This also limits an oversized message record: a message encoded in a line larger
-than 64 MiB cannot be recovered by these pages (a press, which keeps its own 16 MiB line limit, skips
-a message line over 16 MiB). This is a bounded source reader,
-not a guarantee that arbitrary-size JSON records can be decoded. Pagination
+than the scan allowance (64 MiB for Claude, 32 MiB for Codex) is skipped. A press
+keeps its own 16 MiB line limit. Pagination
 follows file order and sorts each returned page by time; it does not sort an
 unread portion of a transcript whose timestamps disagree with file order.
 
@@ -169,8 +188,8 @@ the index and the pages cannot disagree about what a message is. It reads in tit
 fact id hashes the 112-character title and never the full text, and masking a 256 KiB single-word
 message took minutes in the first build, which hung the collection that calls the index. A transcript only gains records at
 its end, so the index is extended from the bytes appended since and the pass is paid once. A shrunk
-or replaced file resets it, a last record still missing its newline is numbered as a page reads it and
-read again whole on the next pass, and a line over 16 MiB is skipped to its delimiter. A page parses a line up to its 64 MiB budget,
+or replaced file resets it. The index can number a parseable last record before its newline and
+reads it again whole on the next pass. It skips a line over 16 MiB to its delimiter. A page can parse a line up to its scan allowance,
 but masking a message that size takes minutes and this pass runs on every collection of the
 focused session, so a message on a line between the two is listed by a page without a number and
 no other number depends on it. The pass has its own allowance
