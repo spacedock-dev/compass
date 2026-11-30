@@ -4350,7 +4350,9 @@ def _codex_resume(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """The verified attempts and the very calls they were verified against."""
     calls = ledger._state()[2]  # noqa: SLF001
-    return _codex_check_attempts(ledger, resume, corpus, binding, calls), calls
+    if resume is not None and calls and calls[-1]["status"] == "charged":
+        calls = calls[:-1]
+    return _codex_check_settled_prefix(ledger, resume, corpus, binding, calls), calls
 
 
 def _codex_scored_at(attempts: list[dict[str, Any]], now: float) -> float | None:
@@ -4407,6 +4409,43 @@ def _codex_check_attempts(
         if call["status"] == "charged" or attempt != _codex_read_attempt(ledger, call):
             raise abstention_ledger.LedgerError("an earlier Codex result was removed or rewritten")
     return list(attempts)
+
+
+def _codex_without_pending(
+    resume: Mapping[str, Any], calls: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Recover the reservation view written before the launch fence."""
+    charge = dict(calls[-1], status="charged", launch_armed=False)
+    charge.pop("result_digest", None)
+    charge.pop("result_classification", None)
+    if "launch_armed" not in calls[-1] or resume.get("calls") != [*calls[:-1], charge]:
+        raise abstention_ledger.LedgerError("the pending Codex checkpoint changed")
+    return dict(resume, pending="", calls=calls[:-1])
+
+
+def _codex_check_settled_prefix(
+    ledger: Any,
+    resume: Mapping[str, Any] | None,
+    corpus: Corpus,
+    binding: Mapping[str, str],
+    calls: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if resume is not None and calls:
+        call = calls[-1]
+        pending = resume.get("pending")
+        settled_pending = pending == call["id"] and call["status"] != "charged"
+        # Another client can reserve the reopened slot before reconciliation publishes its refund.
+        missed_refund = (
+            pending == ""
+            and call["status"] == "refunded"
+            and call.get("launch_armed") is False
+            and resume.get("calls") == calls[:-1]
+        )
+        if settled_pending or missed_refund:
+            prior = _codex_without_pending(resume, calls) if settled_pending else resume
+            attempts = _codex_check_attempts(ledger, prior, corpus, binding, calls[:-1])
+            return [*attempts, _codex_read_attempt(ledger, call)]
+    return _codex_check_attempts(ledger, resume, corpus, binding, calls)
 
 
 def _codex_attempt_path(ledger: Any, charge_id: str) -> str:
@@ -4593,23 +4632,25 @@ def _reconcile_prior(
     corpus: Corpus,
     binding: Mapping[str, str],
     calls: list[dict[str, Any]],
+    *,
+    settled_target: bool,
 ) -> list[dict[str, Any]]:
-    """The verified attempts before the interrupted charge."""
+    """Verify the earlier attempts and publish a settled prefix if the checkpoint lags."""
     resume = abstention_ledger._review_json(  # noqa: SLF001
         results_path, "Codex result checkpoint", cap=20_000_000, optional=True
     )
     if resume is abstention_ledger._MISSING:  # noqa: SLF001
-        return _codex_check_attempts(ledger, None, corpus, binding, calls[:-1])
-    if not isinstance(resume, dict):
+        resume = None
+    elif not isinstance(resume, dict):
         raise abstention_ledger.LedgerError("the Codex result checkpoint is invalid")
-    if resume.get("pending") == calls[-1]["id"]:
-        charge = dict(calls[-1], status="charged", launch_armed=False)
-        charge.pop("result_digest", None)
-        charge.pop("result_classification", None)
-        if resume.get("calls") != [*calls[:-1], charge]:
-            raise abstention_ledger.LedgerError("the pending Codex checkpoint changed")
-        resume = dict(resume, pending="", calls=calls[:-1])
-    return _codex_check_attempts(ledger, resume, corpus, binding, calls[:-1])
+    if settled_target:
+        return _codex_check_settled_prefix(ledger, resume, corpus, binding, calls)[:-1]
+    if resume is not None and resume.get("pending") == calls[-1]["id"]:
+        resume = _codex_without_pending(resume, calls)
+    attempts = _codex_check_settled_prefix(ledger, resume, corpus, binding, calls[:-1])
+    if resume is not None and resume.get("calls") != calls[:-1]:
+        _codex_checkpoint(ledger, attempts, binding, corpus, results_path)
+    return attempts
 
 
 def _confirm_reconciliation(charge: str, choice: str, confirm_charge: str | None) -> bool:
@@ -4641,11 +4682,19 @@ def _reconcile_codex(
     with abstention_ledger.locked(ledger.progress_path + ".scorer"):
         _codex_output_guard(ledger, results_path, summary_path)
         calls = ledger._state()[2]  # noqa: SLF001
+        # An explicit ID can confirm the completed prefix even after another client reserved.
+        settled_target = (
+            len(calls) > 1
+            and calls[-1]["status"] == "charged"
+            and calls[-2]["status"] != "charged"
+            and confirm_charge == calls[-2]["id"]
+        )
+        if settled_target:
+            calls = calls[:-1]
         if not calls or "launch_armed" not in calls[-1]:
             raise abstention_ledger.LedgerError("no interrupted scorer charge can be reconciled")
         call = calls[-1]
         charge = call["id"]
-        prior = _reconcile_prior(ledger, results_path, corpus, binding, calls)
         reconciled_at = time.time()
         if not _confirm_reconciliation(charge, choice, confirm_charge):
             raise abstention_ledger.LedgerError("reconciliation requires the exact charge ID")
@@ -4655,6 +4704,9 @@ def _reconcile_codex(
             raise abstention_ledger.LedgerError(
                 "an unarmed Codex charge is eligible only for refund"
             )
+        prior = _reconcile_prior(
+            ledger, results_path, corpus, binding, calls, settled_target=settled_target
+        )
         if os.path.lexists(_codex_attempt_path(ledger, charge)):
             record = _codex_read_attempt(ledger, call)
             classification = record["classification"]
@@ -4765,10 +4817,24 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             )
         summary = _codex_summary(corpus, cases, attempts, verified_calls, binding, scored_at)
         if resume is not None:
+            if resume.get("calls") != verified_calls:
+                # The caller loaded this file before taking the scorer lock.
+                current = abstention_ledger._review_json(  # noqa: SLF001
+                    results_path, "Codex result checkpoint", cap=20_000_000
+                )
+                if current != resume:
+                    raise abstention_ledger.LedgerError(  # noqa: TRY301 - report closed admission
+                        "the Codex result checkpoint changed before recovery"
+                    )
+                _codex_checkpoint(ledger, attempts, binding, corpus, results_path)
             # The public summary may lag the private checkpoint after an interrupted write.
             # Republish the verified results before any approval is offered or call is spent.
             mark_abstention._write(summary_path, summary)  # noqa: SLF001
         _, approvals, audit_calls, reviews = ledger._state()  # noqa: SLF001
+        if audit_calls != verified_calls:
+            raise abstention_ledger.LedgerError(  # noqa: TRY301 - report closed admission
+                "the Codex ledger advanced beyond the checkpoint and needs owner reconciliation"
+            )
         calls = abstention_ledger.charged_calls(audit_calls)
         requested = next((r for r in requests if r["slot"] not in {c["slot"] for c in calls}), None)
         # A settled last-slot interruption still owes its already approved retry.

@@ -1348,12 +1348,12 @@ class ReadTest(CaseToolTestCase):
         for name in ("replay", "replayed"):
             Path(paths[name]).unlink(missing_ok=True)
 
-    def _other_reading_home(self) -> Any:
+    def _other_reading_home(self, *, now: float | None = None) -> Any:
         other = levels_cases.reading_config(str(self.root / "another-reading-home"))
         self.policy.set_consent(
             other,
             True,
-            now=time.time(),
+            now=time.time() if now is None else now,
             provider="codex",
             tool_output="OpenAI",
             destination="OpenAI",
@@ -1390,6 +1390,48 @@ class ReadTest(CaseToolTestCase):
         self.assertEqual(0, self.read(case_id), self.out)
         self.assertEqual(1, len(self.model.prompts))
         self.assertEqual(1, self.used())
+
+    def test_an_intact_pending_marker_uses_the_origin_ledger(self) -> None:
+        case_id = self.marked("h", "h")
+        with (
+            unittest.mock.patch.object(self.policy, "reserve", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.read(case_id)
+        pending = self.record()["cases"][case_id]
+        self.assertEqual("pending", pending["status"])
+        job = pending["job"]
+        started = pending["started_at"]
+        now = started + 1
+        self.assertIs(self.policy.charged(self.config, job, started_at=started, now=now), False)
+        self.config = self._other_reading_home(now=now)
+        self.assertIsNone(self.policy.charged(self.config, job, started_at=started, now=now))
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(1, len(self.model.prompts), self.out)
+        self.assertEqual(1, self.used())
+
+    def test_a_damaged_pending_timestamp_keeps_the_job_spent(self) -> None:
+        case_id = self.marked("h", "h")
+        with (
+            unittest.mock.patch.object(self.policy, "reserve", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.read(case_id)
+        replay = levels_cases._paths(str(self.home))["replay"]
+        record = self.record()
+        record["cases"][case_id]["started_at"] = 10**400
+        levels_cases._write(replay, record)
+        self.config = levels_cases.reading_config(str(self.root / "missing-reading-home"))
+        with self.subTest(replacement="missing"):
+            self.assertIn(self.read(case_id), (0, 1), self.out)
+            self.assertEqual([], self.model.prompts)
+        self.config = self._other_reading_home()
+        with self.subTest(replacement="initialized"):
+            self.out.clear()
+            self.assertEqual(0, self.read(case_id), self.out)
+            self.assertTrue(any(case_id in s and "charged by a run" in s for s in self.out))
+            self.assertEqual([], self.model.prompts)
+            self.assertEqual(0, self.used())
 
     def test_a_lost_reading_is_never_paid_for_again_through_its_sibling(self) -> None:
         # Either witness is enough: the call's returned outcome, or for a reading taken before
@@ -2181,8 +2223,7 @@ class CodexAllowanceTest(CodexReplayTestCase):
         self.allowance_path.unlink()
         self.assertEqual(1, self.allow(1))
         self.assertEqual(1, self.score())
-        self.assertEqual(levels_cases.VERDICT_REFUSED, self.results()["verdict"])
-        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
+        self.assertFalse(self.results_path.exists(), self.out)
 
     def test_scoring_refuses_a_different_readable_allowance_genesis(self) -> None:
         (case_id,) = self.marked("n")
@@ -2348,6 +2389,116 @@ class CodexReplayTest(CodexReplayTestCase):
             case["production_reading"]["prompt_digest"],
         )
 
+    def test_a_lower_analyze_limit_refuses_a_changed_prompt_before_approval(self) -> None:
+        self.add_long_instruction()
+        (case_id,) = self.marked("h")
+        self.assertEqual(0, self.allow(), self.out)
+        settings = _runtime_module("settings")
+        settings.save(self.config, {"analyze_prompt_bytes": settings.ANALYZE_PROMPT_MIN_BYTES})
+        self.assertEqual(1, self.read(case_id), self.out)
+        self.assertIn("frozen prompt", "\n".join(self.out))
+        self.assertEqual([], self.asked)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual([], self.charges())
+        self.assertEqual(0, self.used())
+        self.assertFalse(Path(self.files()["replayed"]).exists())
+
+    def add_long_instruction(self) -> None:
+        rows = list(map(json.loads, self.path.read_text().splitlines()))
+        rows[2] = self.support.message(
+            "Keep the tab order documented. " * 1800 + "End of instruction."
+        )
+        self.support.write(self.path, rows)
+
+    def test_dry_run_refuses_a_changed_prompt(self) -> None:
+        self.add_long_instruction()
+        (case_id,) = self.marked("h")
+        settings = _runtime_module("settings")
+        settings.save(self.config, {"analyze_prompt_bytes": settings.ANALYZE_PROMPT_MIN_BYTES})
+        self.assertEqual(1, self.read(case_id, dry_run=True), self.out)
+        self.assertTrue(any(case_id in s and "frozen prompt" in s for s in self.out))
+        self.assertFalse(any("would send" in s for s in self.out))
+        self.assertEqual(([], [], 0), (self.asked, self.model.prompts, self.used()))
+        self.assertFalse(self.allowance_path.exists())
+
+    def test_a_changed_later_prompt_refuses_the_batch_before_any_approval(self) -> None:
+        first = self.entry()
+        sid = "00000000-0000-4000-8000-000000000299"
+        self.path = self.support.rollout(self.sessions, sid=sid)
+        self.add_long_instruction()
+        self.assertEqual(0, self.build(first, self.entry("stale-pass", sid=sid)), self.out)
+        self.assertEqual(0, self.mark(Answers("h", "h")), self.out)
+        self.commit_digest()
+        self.assertEqual(0, self.allow(), self.out)
+        by_kind = {case["kind"]: case["id"] for case in self.cases()}
+        short, long = by_kind["admissible-support"], by_kind["stale-pass"]
+        settings = _runtime_module("settings")
+        settings.save(self.config, {"analyze_prompt_bytes": settings.ANALYZE_PROMPT_MIN_BYTES})
+        self.assertEqual(1, self.read(short, long), self.out)
+        self.assertTrue(any(long in s and "frozen prompt" in s for s in self.out))
+        self.assertEqual(
+            ([], [], [], 0), (self.asked, self.model.prompts, self.charges(), self.used())
+        )
+        self.assertFalse(Path(self.files()["replayed"]).exists())
+
+    def test_a_limit_change_during_approval_refuses_before_both_ledgers_charge(self) -> None:
+        self.add_long_instruction()
+        (case_id,) = self.marked("h")
+        self.assertEqual(0, self.allow(), self.out)
+        settings = _runtime_module("settings")
+        original = settings.load(self.config).analyze_prompt_bytes
+
+        def lower_limit(call: dict[str, Any]) -> bool:
+            settings.save(self.config, {"analyze_prompt_bytes": settings.ANALYZE_PROMPT_MIN_BYTES})
+            return self.approve(call)
+
+        self.assertEqual(1, self.read(case_id, approve=lower_limit), self.out)
+        self.assertTrue(any(case_id in s and "frozen prompt" in s for s in self.out))
+        self.assertEqual(1, len(self.asked))
+        self.assertEqual(([], [], 0), (self.model.prompts, self.charges(), self.used()))
+        self.assertFalse(Path(self.files()["replay"]).exists())
+        self.assertFalse(Path(self.files()["replayed"]).exists())
+
+        settings.save(self.config, {"analyze_prompt_bytes": original})
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(
+            (2, 1, 1, 1),
+            (len(self.asked), len(self.model.prompts), len(self.charges()), self.used()),
+        )
+        self.assertIn(case_id, self.replayed()["readings"])
+
+    def check_allowance_moved_during_approval(self, *, approved: bool) -> None:
+        (case_id,) = self.marked("n")
+        self.assertEqual(0, self.allow(), self.out)
+        moved = self.allowance_path.with_suffix(".moved")
+        replay_paths = [Path(self.files()[name]) for name in ("replay", "replayed")]
+        replay_paths[0].write_text('{"v":1,"cases":{}}\n')
+        replay_paths[1].write_text('{"v":1,"readings":{},"bindings":{}}\n')
+        replay_snapshot = [p.read_bytes() for p in replay_paths]
+        before = self.allowance_path.read_bytes()
+
+        def move_allowance(call: dict[str, Any]) -> bool:
+            self.approve(call)
+            self.allowance_path.rename(moved)
+            return approved
+
+        result: int | str
+        try:
+            result = self.read(case_id, approve=move_allowance)
+        except levels_cases.ReplayLedgerError as error:
+            result = str(error)
+        self.assertEqual(replay_snapshot, [p.read_bytes() for p in replay_paths])
+        self.assertEqual(1, result, self.out)
+        self.assertTrue(any(str(self.allowance_path) in s and "missing" in s for s in self.out))
+        self.assertEqual(([], 0), (self.model.prompts, self.used()))
+        self.assertEqual(before, moved.read_bytes())
+
+    def test_an_allowance_moved_during_approval_refuses_without_writing_replay(self) -> None:
+        self.check_allowance_moved_during_approval(approved=True)
+
+    def test_a_missing_allowance_at_final_checkpoint_refuses_without_writing_replay(self) -> None:
+        self.check_allowance_moved_during_approval(approved=False)
+
     def test_a_gate_without_a_prepared_request_never_calls_the_model(self) -> None:
         (case_id,) = self.marked("n")
         self.allow()
@@ -2475,6 +2626,78 @@ class CodexAttachTest(CodexReplayTestCase):
         self.allow()
         self.assertEqual(self.read(case_id), 0, self.out)
         return case_id
+
+    def historical_shortened_replay(self) -> str:
+        """Use the old replay sequence with the real producer, allowance and receipts."""
+        rows = list(map(json.loads, self.path.read_text().splitlines()))
+        rows[2] = self.support.message("Keep the tab order documented. " * 1800)
+        self.support.write(self.path, rows)
+        (case_id,) = self.marked("n")
+        self.assertEqual(0, self.allow(), self.out)
+        settings = _runtime_module("settings")
+        settings.save(self.config, {"analyze_prompt_bytes": settings.ANALYZE_PROMPT_MIN_BYTES})
+        (case,) = self.cases()
+        press = levels_cases._Press("OpenAI", True, self.config)
+        now = time.time() + 60
+        ledger = levels_cases.ReplayLedger(str(self.allowance_path))
+        reading, _why, _spent = levels_cases._read_group_assessments(
+            press, {case_id: case}, [case_id], self.model, lambda: now, one_digest=True
+        )
+        (prompt,) = self.model.prompts
+        request = hashlib.sha256(prompt.encode()).hexdigest()
+        self.assertNotEqual(request, case["production_reading"]["prompt_digest"])
+        inputs = levels_cases._inputs(case)
+        charge = ledger.charge(
+            case=case_id, inputs=inputs, request=request, approval="1" * 32, now=now
+        )
+        digest = levels_cases.reading_digest(reading[case_id])
+        ledger.settle(charge, "usable", now=now, reading=digest)
+        levels_cases._write(
+            self.files()["replayed"],
+            {
+                "v": 1,
+                "readings": reading,
+                "bindings": {
+                    case_id: {
+                        "inputs": inputs,
+                        "request": request,
+                        "charge": charge,
+                        "reading": digest,
+                        "producer": levels_cases._producer(case),
+                    }
+                },
+            },
+        )
+        return case_id
+
+    def test_historical_shortened_request_refuses_attachment_but_keeps_the_charge(self) -> None:
+        self.historical_shortened_replay()
+        before = self.allowance_path.read_bytes()
+        self.assertEqual(1, self.attach_replayed(), self.out)
+        self.assertIn("frozen prompt", "\n".join(self.out))
+        self.assertFalse(Path(self.files()["readings"]).exists())
+        self.assertEqual(before, self.allowance_path.read_bytes())
+
+    def test_historical_shortened_request_already_attached_scores_unbound(self) -> None:
+        case_id = self.historical_shortened_replay()
+        committed = levels_cases.committed_digest(str(self.repo), str(self.digest_path))
+        assert not isinstance(committed, str)
+        levels_cases._write(
+            self.files()["readings"],
+            {
+                **self.replayed(),
+                "marks_digest": committed.marks_digest,
+                "digest_commit": committed.commit,
+                "attached_at": time.time() + 120,
+                "cohort": "codex",
+                "allowance": self.ledger()["genesis"],
+            },
+        )
+        before = self.allowance_path.read_bytes()
+        self.assertEqual(1, self.score(), self.out)
+        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
+        self.assertEqual(levels_cases.VERDICT_REFUSED, self.results()["verdict"])
+        self.assertEqual(before, self.allowance_path.read_bytes())
 
     def test_a_replayed_reading_binds_its_producer_request_inputs_and_charge(self) -> None:
         case_id = self.replay_one()
@@ -2632,6 +2855,29 @@ class CodexScoreTest(CodexReplayTestCase):
         self.assertEqual(result["counts"]["no_reading"], 0)
         self.assertTrue(all(row["live"] is None for row in result["cases"].values()))
         self.assertTrue(all(row["analysis"] is not None for row in result["cases"].values()))
+
+    def test_scoring_names_the_missing_or_malformed_allowance_ledger(self) -> None:
+        (case_id,) = self.marked("n")
+        self.assertEqual(0, self.allow(), self.out)
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(0, self.attach_replayed(), self.out)
+        self.allowance_path.unlink()
+        for problem in ("missing", "cannot be read"):
+            with self.subTest(problem=problem):
+                if problem == "cannot be read":
+                    self.allowance_path.write_text("{")
+                self.out.clear()
+                self.assertEqual(1, self.score(), self.out)
+                self.assertIn(str(self.allowance_path), "\n".join(self.out))
+                self.assertIn(problem, "\n".join(self.out))
+                self.assertFalse(self.results_path.exists(), self.out)
+
+    def test_scoring_without_a_replay_allowance_creates_no_files_or_directories(self) -> None:
+        self.marked("n")
+        files = set(self.root.rglob("*"))
+        self.assertEqual(1, self.score(), self.out)
+        self.assertIn(str(self.allowance_path), "\n".join(self.out))
+        self.assertEqual([], sorted(set(self.root.rglob("*")) - files))
 
     def test_an_ordinary_codex_replay_never_reads_the_qualification_ledger(self) -> None:
         # This version reuses levels replay receipts only, so replay, attachment and scoring
