@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -21,9 +21,51 @@ import analyze_campaign
 import mark_abstention
 import score_abstention
 
+if TYPE_CHECKING:
+    from tests.test_abstention_claude import _transcript
+    from tests.test_study_redaction import QUOTED_CURL
+else:
+    from test_abstention_claude import _transcript
+    from test_study_redaction import QUOTED_CURL
+
 mark_abstention._reading()
+from compass_runtime import annotations as annotation_store  # noqa: E402
 from compass_runtime import project_context, reading  # noqa: E402
 from compass_runtime.config import build_runtime_config  # noqa: E402
+
+
+def saved_goal(config: Any, intent: dict[str, Any], goal: str) -> dict[str, Any]:
+    saved = annotation_store._revision(
+        {**intent, "n": 1, "goal": goal, "lines": [{"text": "Tab keeps focus", "source": "typed"}]},
+        config.annotation_line_cap_chars,
+        config.annotation_goal_cap_chars,
+    )
+    assert saved is not None
+    return {**saved, "lines": list(saved["lines"])}
+
+
+def original_prompt(
+    config: Any, case: dict[str, Any], revision: dict[str, Any], **source: Any
+) -> str:
+    person = mark_abstention.native_case_person_lookup(case, config=config, **source)
+    final = mark_abstention.native_case_final_lookup(case, config=config, **source)
+    sink = mock.Mock(return_value=("{}", "ok"))
+    reading.produce(
+        config,
+        case["row_snapshot"],
+        [revision],
+        case["producer_facts"],
+        model=sink,
+        now=case["captured_at"],
+        stamp_text="independent production reading",
+        read_lines=True,
+        read_agent_words=True,
+        admit_turn_stop=True,
+        person_source_lookup=person,
+        final_source_lookup=final,
+    )
+    sink.assert_called_once()
+    return str(sink.call_args.args[0])
 
 
 class FrozenPromptBoundariesTest(unittest.TestCase):
@@ -163,6 +205,63 @@ class FullProductionFreezeTest(unittest.TestCase):
         second = self.freeze()
         self.assertEqual(first, second)
         self.assertEqual([], mark_abstention.content_refusal(self.config, first, str(self.path)))
+
+    def test_original_saved_goal_matches_native_production(self) -> None:
+        for goal in ("Preserve focus", "\u00ad", "\u2060"):
+            with self.subTest(goal=goal):
+                revision = saved_goal(self.config, self.entry["intent"], goal)
+                self.entry["intent"] = revision
+                case = self.freeze()
+                prompt = original_prompt(
+                    self.config, case, revision, index={"syntheti": str(self.path)}
+                )
+                self.assertIn(goal, prompt)
+                self.assertEqual(
+                    mark_abstention.production_prompt_digest(prompt),
+                    case["production_reading"]["prompt_digest"],
+                )
+                self.assertEqual(
+                    [], mark_abstention.content_refusal(self.config, case, str(self.path))
+                )
+
+    def test_native_production_refuses_an_intent_that_changes_the_request(self) -> None:
+        baseline = self.freeze()
+        revision = saved_goal(self.config, self.entry["intent"], "Run with MODE=debug.")
+        self.assertIn(
+            revision["goal"],
+            original_prompt(self.config, baseline, revision, index={"syntheti": str(self.path)}),
+        )
+        self.entry["intent"] = revision
+        with self.assertRaisesRegex(
+            mark_abstention.FreezeError, "screened-production-prompt-differs"
+        ):
+            self.freeze()
+
+    def test_native_production_refuses_when_only_the_transcript_tail_changes(self) -> None:
+        check = _transcript(self.start, self.entry["sid"])
+        self.rows = [self.rows[0], *check]
+        self.write()
+        self.assertEqual({"toolu_1": "5 passed"}, self.freeze()["tool_output"]["tails"])
+        check[1]["message"]["content"][0]["content"] = QUOTED_CURL[0]
+        self.write()
+        with self.assertRaisesRegex(
+            mark_abstention.FreezeError, "claude-screened-production-prompt-differs"
+        ):
+            self.freeze()
+
+    def test_native_production_refuses_each_outcome_emptied_by_screening(self) -> None:
+        for lines in (["\u00ad"], ["Keep focus", "\u00ad"]):
+            with self.subTest(lines=lines):
+                self.entry["intent"]["lines"] = lines
+                with self.assertRaisesRegex(mark_abstention.FreezeError, "screened-intent-empty"):
+                    self.freeze()
+
+    def test_unexpanded_legacy_intent_cannot_freeze_an_outcomeless_packet(self) -> None:
+        intent = self.entry["intent"]
+        del intent["lines"]
+        intent["output"] = "Tab keeps focus"
+        with self.assertRaisesRegex(mark_abstention.FreezeError, "no-outcome-line"):
+            self.freeze(production=False)
 
     def test_agent_claims_and_whole_final_are_frozen_only_on_explicit_opt_in(self) -> None:
         legacy = self.freeze(production=False)

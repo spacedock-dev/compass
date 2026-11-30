@@ -3995,6 +3995,26 @@ The one exception is a set of synthetic cases written for this repository and ru
 model, in `scripts/premarked_cases.py` and its test. They hold invented repositories, commands and
 commits and no session text, so they are committed; recorded cases stay local as above.
 
+The qualification tools screen individual fields before joining, quoting or clipping them.
+They screen bounded display text again after clipping. This covers case labels, evidence
+sources and confidence, ledger identifiers and summaries, excerpts, tails, saved goal metadata,
+historical yardsticks and authored rubric facts. Packet preparation refuses metadata keys or
+authored provenance identities that screening would change.
+
+For a recorded case with a production request, the tools build separate requests from the
+original saved revision and the screened inputs using the same historical source cut. This
+applies to Codex, native Claude Code and reviewed Claude Code exports. A digest difference
+after normalizing the request nonce refuses the freeze, including when evidence alone changed.
+An outcome that screening empties refuses the case even if another outcome survives. An optional
+goal made up of non-whitespace invisible characters, such as a soft hyphen or word joiner, retains
+its spelling when the production field accepts it.
+
+A fully withheld marking screen is skipped. An imported or resumed answer key cannot supply
+judgments for that screen, and the scorer rejects such marks before a call. The study inherits
+the dashboard's masking limits. In free text, an escaped space after
+`Authorization:Basic` can leave a padded Basic value visible. Review the exact screens and
+outputs before sharing them.
+
 A scoring run names its producer with a required `--producer`. No Codex spend is authorized for
 this qualification; `--producer codex` scores only the separate Codex qualification, under its own
 grant and batch approvals. A Claude Code run spends the operator's Anthropic capacity through `reading.ClaudeReadingModel`, the
@@ -4544,14 +4564,12 @@ owner-only directory (0700) and file (0600). They retain a cut only during deriv
 pinned reader invocation and remove it on completion, refusal or exception. Abrupt termination may leave a private
 temporary copy for the owner to remove. This promises neither secure erasure nor isolation from
 another process running under the same account. Redact before clipping or displaying screens.
-The Codex freezer masks credential shapes in the hand-typed goal and outcome lines before
-sealing the revision. The study's prose scan keeps the layout of unmasked text so the
-frozen request can match what Analyze sends. The freezer screens the bounded text again
-to catch credential shapes exposed by clipping. A recorded case is refused if screening
-changes the request Analyze builds from the saved revision. The scorer recovers values
+The Codex freezer applies the [recorded request comparison](#the-abstention-check)
+before sealing the revision. The scorer recovers values
 masked by the command parser from the verified source cuts in memory and applies the
 production explanation scrub. If the mask set
-is partial, the reader withholds the explanation. The values themselves stay out of the
+is partial, the reader withholds the explanation. The scorer also screens model-authored detail
+before it binds or writes the attempt. The masked shell values themselves stay out of the
 packet and the prompt. Keep raw cuts out of caches, history and public artifacts.
 
 Before each OpenAI batch, show all ten registered slots (case alias and repetition), each exact
@@ -4573,6 +4591,8 @@ model/effort, purpose and call ceiling: the blind-marking set, then each review 
 `mark_abstention.py` masks credential shapes on intent marking screens and in their questions.
 Apply `redact_google_screen` to UTF-8 review text before presenting it for approval. The
 digest-only inventory accepts the screened bytes and refuses input the redactor would change.
+Preparing or consuming a blind-marking approval requires each screen to contain visible text
+after redaction markers and whitespace are removed.
 The tool seals an owner-approved one-use artifact. There is no Google sender in the tooling.
 Any future sender must call `consume_google_send` immediately before sending and transmit
 the immutable bytes it returns. Changed payloads,
@@ -4717,6 +4737,19 @@ inputs of a call that returned a reading the packet no longer holds, even if the
 and result files were deleted. A second replay of the same committed marks refuses while one
 runs. Scoring checks the attached readings against those digests. The study records only the allowance genesis in the
 committable score.
+
+Both levels replay cohorts recover masked shell values in memory. Codex uses sealed source
+cuts. Claude Code uses the same records as its freeze, including every qualifying record
+for an explicit cut or the full selected transcript for an uncut case. The replay verifies
+the source digest and frozen evidence. If recovery fails, is partial, or cannot establish
+that evidence, replay withholds explanation prose. This includes older Claude Code packets
+without a source digest.
+
+Before storing a new replayed reading, the tool applies the destination case's own shell-value
+scrub and the shared prose redactor. The same rules apply when reusing a sibling's reading.
+A Codex reuse that would change the settled reading digest is refused. Earlier saved readings
+and historical abstention scorer results can still contain a bare value from a masked command.
+
 Each replay also needs one-call approval, reading consent, tool-output consent and capacity in
 the ordinary rolling reading-permission ledger. Deterministic level scoring makes no model
 call. Reuse needs exact input, prompt and producer bindings, with blind level marks predating

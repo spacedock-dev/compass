@@ -25,6 +25,7 @@ else:
 
 import abstention_ledger
 import codex_case_sources as sources
+import levels_cases as levels
 import mark_abstention as marker
 import score_abstention as scorer
 from compass_runtime import annotations as annotation_store
@@ -37,6 +38,25 @@ GOOGLE: dict[str, Any] = {
     "effort": "medium",
     "call_ceiling": 2,
 }
+
+# The synthetic spellings shared with the runtime authorization tests and the
+# qualification comparisons added in #1096.
+SHARED_CORPUS = (
+    (r"curl -H Authorization:Basic\ dXNlcjpwYXNz https://example.test", "dXNlcjpwYXNz"),
+    (r"Authorization:\ Basic\ dXNlcjpzM2NyZXRwYXNzd29yZA==", "dXNlcjpzM2NyZXRwYXNzd29yZA=="),
+    ("Authorization: Bearer FakeTok99xx", "FakeTok99xx"),
+    ("curl -u alice:FakePass99 https://example.test", "FakePass99"),
+    ("Authorization\u200b: Bearer FakeTok99xx", "FakeTok99xx"),
+    ("Authorization: Bearer\nFakeTok99xx", "FakeTok99xx"),
+)
+DIRECT_RUNTIME_CORPUS = (
+    ("curl -u 'alice:$MadeUpPass99'", "MadeUpPass99"),
+    ("Bear<wbr>er\x85SyntheticControl123456", "SyntheticControl123456"),
+    ("curl\n-u alice:MadeUpPass99", "MadeUpPass99"),
+    ("curl -u\nalice:MadeUpPass99", "MadeUpPass99"),
+)
+CORPUS = SHARED_CORPUS + DIRECT_RUNTIME_CORPUS
+QUOTED_CURL = DIRECT_RUNTIME_CORPUS[0]
 
 
 class ChangingPayloads(Sequence[bytes]):
@@ -85,7 +105,7 @@ class StudyRedactionTest(unittest.TestCase):
             "verified_by": "reviewer",
         }
 
-    def score_explanation(self) -> dict[str, Any]:
+    def score_explanation(self, detail: str | None = None) -> dict[str, Any]:
         value = "FakePass99"
         rows = [json.loads(line) for line in self.path.read_text().splitlines()]
         rows[-2:-2] = [
@@ -104,7 +124,9 @@ class StudyRedactionTest(unittest.TestCase):
                     "goal": {
                         "result": "departure",
                         "cites": [4],
-                        "detail": f"It used {value} and edited the wrong file.",
+                        "detail": f"It used {value} and edited the wrong file."
+                        if detail is None
+                        else detail,
                     }
                 }
             ), "ok"
@@ -124,6 +146,31 @@ class StudyRedactionTest(unittest.TestCase):
     def test_scored_explanation_masks_a_bare_value_from_a_sealed_check(self) -> None:
         detail = self.score_explanation()["criteria"]["goal"]["detail"]
         self.assertEqual("It used …REDACTED and edited the wrong file.", detail)
+
+    def test_the_witnessed_attempt_screens_model_prose_unrelated_to_source_checks(self) -> None:
+        prose, value = QUOTED_CURL
+        self.assertNotIn(value, records.mask_prose(prose))
+        record = self.score_explanation(prose)
+        criterion = record["criteria"]["goal"]
+        self.assertEqual(marker._reading().RESULT_DEPARTURE, criterion["result"])
+        self.assertNotIn(value, criterion["detail"])
+        self.assertIn(records.SECRET_MARKER, criterion["detail"])
+
+        ledger = mock.Mock(path=str(self.home / "allowance"))
+        record.update(charge_id="synthetic-attempt", classification="usable")
+        scorer._codex_save_attempt(ledger, record)
+        path = Path(scorer._codex_attempt_path(ledger, record["charge_id"]))
+        frozen = json.loads(path.read_bytes())
+        self.assertEqual(
+            criterion,
+            {
+                **frozen["criteria"]["goal"],
+                "cites": tuple(frozen["criteria"]["goal"]["cites"]),
+            },
+        )
+        ledger.witness_result.assert_called_once_with(
+            record["charge_id"], abstention_ledger.digest(frozen), "usable", missing_result=None
+        )
 
     def test_scored_explanation_is_withheld_when_the_check_scrub_is_partial(self) -> None:
         with mock.patch.object(project_context, "MASKED_VALUES_MAX", 0):
@@ -255,6 +302,32 @@ class StudyRedactionTest(unittest.TestCase):
             marker.consume_google_send(receipt, [raw], **GOOGLE)
         marker.consume_google_send(receipt, [screened], **GOOGLE)
 
+    @staticmethod
+    def withheld_google_screens() -> tuple[bytes, ...]:
+        marker_line = (records.SECRET_MARKER + "\n").encode()
+        return b"\n", marker_line, marker_line * 2
+
+    def test_google_blind_marking_refuses_marker_only_and_blank_screens(self) -> None:
+        for payload in self.withheld_google_screens():
+            with (
+                self.subTest(payload=payload),
+                self.assertRaisesRegex(abstention_ledger.LedgerError, "withheld"),
+            ):
+                marker.prepare_google_send([payload], **GOOGLE)
+
+    def test_google_cannot_consume_an_older_receipt_for_a_withheld_marking_screen(self) -> None:
+        for index, payload in enumerate(self.withheld_google_screens()):
+            with self.subTest(payload=payload):
+                inventory = marker.prepare_google_send(
+                    [payload], **{**GOOGLE, "purpose": "review-batch-1"}
+                )
+                inventory["purpose"] = "blind-marking"
+                receipt = self.home / f"legacy-{index}.json"
+                marker.approve_google_send(receipt, inventory)
+                with self.assertRaisesRegex(abstention_ledger.LedgerError, "withheld"):
+                    marker.consume_google_send(receipt, [payload], **GOOGLE)
+                self.assertFalse(receipt.with_name(receipt.name + ".consumed").exists())
+
     def test_google_inventory_hashes_only_the_snapshot_it_screened(self) -> None:
         drafts = ChangingPayloads()
         expected = [hashlib.sha256(drafts.first).hexdigest()]
@@ -319,15 +392,7 @@ class StudyRedactionTest(unittest.TestCase):
         self.assertIn(records.SECRET_MARKER, screen.getvalue())
 
     def test_study_text_matches_the_runtime_redaction_corpus(self) -> None:
-        # Same spellings as the authorization and records redaction tests.
-        for raw in (
-            "curl -H Authorization:Basic\\ dXNlcjpwYXNz https://example.test",
-            "Authorization:\\ Basic\\ dXNlcjpzM2NyZXRwYXNzd29yZA==",
-            "Authorization: Bearer FakeTok99xx",
-            "curl -u alice:FakePass99 https://example.test",
-            "Authorization\u200b: Bearer FakeTok99xx",
-            "Authorization: Bearer\nFakeTok99xx",
-        ):
+        for raw, _ in SHARED_CORPUS:
             with self.subTest(raw=raw):
                 masked = records.mask_prose(raw)
                 self.assertEqual(
@@ -338,13 +403,284 @@ class StudyRedactionTest(unittest.TestCase):
                 self.assertEqual(masked, " ".join(intent["goal"].split()))
                 self.assertEqual(masked, " ".join(intent["lines"][0].split()))
 
-    def test_google_screen_preserves_masks_from_direct_runtime_vectors(self) -> None:
-        for raw, value in (
-            ("Bear<wbr>er\x85SyntheticControl123456", "SyntheticControl123456"),
-            ("curl -u 'alice:$MadeUpPass99'", "MadeUpPass99"),
-            ("curl\n-u alice:MadeUpPass99", "MadeUpPass99"),
-            ("curl -u\nalice:MadeUpPass99", "MadeUpPass99"),
+    def test_context_fields_screen_the_runtime_corpus_before_assembly(self) -> None:
+        case = sources.freeze_case(self.config, self.spec)
+        body = {"v": marker.FORMAT_CODEX}
+        for raw, value in CORPUS:
+            self.assertTrue(
+                value not in records.mask_prose(raw) or value not in records.safe_text(raw, 4000)
+            )
+            fact = {
+                "at": case["captured_at"] - 1,
+                "type": "user_message",
+                "by": "person",
+                "fact_id": "message-1",
+                "summary": "An observed message",
+                "evidence": {"source": "timeline", "confidence": "recorded"},
+                "source_session": {"harness": "codex", "sid": case["sid"]},
+            }
+            variants: dict[str, dict[str, Any]] = {
+                "case title": {"title": raw},
+                "case id": {"id": raw},
+                "outcome source": {"intent": {**case["intent"], "lines": [
+                    {"text": "Report the result.", "source": raw},
+                ]}},
+                "ledger id": {"producer_facts": [{**fact, "fact_id": raw}]},
+                "ledger source": {"producer_facts": [{**fact, "evidence": {
+                    **fact["evidence"], "source": raw,
+                }}]},
+                "ledger confidence": {"producer_facts": [{**fact, "evidence": {
+                    **fact["evidence"], "confidence": raw,
+                }}]},
+                "ledger summary": {"producer_facts": [{**fact, "summary": raw}]},
+                "ledger type": {"producer_facts": [{**fact, "type": raw}]},
+                "newest final": {"production_reading": {"newest_final": {"fact_id": raw}}},
+                "final outcome": {"production_reading": {"newest_final": {"outcome": raw}}},
+                "final time": {"production_reading": {"newest_final": {"at": raw}}},
+                "final digest": {"production_reading": {"newest_final": {"words_digest": raw}}},
+                "capture time": {"captured_at": raw},
+            }  # fmt: skip
+            for label, fields in variants.items():
+                with self.subTest(field=label, raw=raw):
+                    with contextlib.redirect_stdout(io.StringIO()) as screen:
+                        marker._show_intent_case(body, {**case, **fields}, "1/1")
+                    self.assertNotIn(value, screen.getvalue())
+                    self.assertIn(records.SECRET_MARKER, screen.getvalue())
+
+    def test_original_tail_is_screened_in_packet_screen_and_provider_request(self) -> None:
+        self.use_authored_source()
+        rows = [json.loads(line) for line in self.path.read_text().splitlines()]
+        body = {"v": marker.FORMAT_CODEX}
+        for raw, value in CORPUS:
+            with self.subTest(value=value):
+                rows[4]["payload"]["item"]["aggregated_output"] = raw
+                write(self.path, rows)
+                case = sources.freeze_case(self.config, self.spec)
+                self.assertNotIn(value, json.dumps(case["tool_output"]))
+                with contextlib.redirect_stdout(io.StringIO()) as screen:
+                    marker._show_mark_case(body, case, "1/1")
+                self.assertNotIn(value, screen.getvalue())
+                sink = mock.Mock(return_value=("{}", "ok"))
+                scorer.score_case(
+                    self.config,
+                    case,
+                    case["row_snapshot"],
+                    case["producer_facts"],
+                    {},
+                    model=sink,
+                    now=case["captured_at"],
+                    revision=marker.case_revision(case),
+                    tool_output=scorer._tool_output(case, "OpenAI", "Codex", body),
+                )
+                sink.assert_called_once()
+                self.assertNotIn(value, sink.call_args.args[0])
+
+    def test_recorded_tail_that_changes_analyze_blocks_before_a_case_exists(self) -> None:
+        raw, value = QUOTED_CURL
+        rows = [json.loads(line) for line in self.path.read_text().splitlines()]
+        rows[4]["payload"]["item"]["aggregated_output"] = raw
+        write(self.path, rows)
+        # Assert against a real Analyze request from the recorded rollout.
+        if TYPE_CHECKING:
+            from tests.test_codex_case_sources import CodexQualificationSourceTest  # noqa: PLC0415
+        else:
+            from test_codex_case_sources import CodexQualificationSourceTest  # noqa: PLC0415
+
+        analyze = CodexQualificationSourceTest()
+        analyze.config = self.config
+        self.assertIn(value, analyze.analyze_prompt(self.spec))
+        with self.assertRaisesRegex(marker.FreezeError, "codex-screened-production-prompt-differs"):
+            sources.freeze_case(self.config, self.spec)
+
+    def test_historical_agent_excerpt_is_screened_before_json_quoting(self) -> None:
+        for raw, value in CORPUS:
+            with self.subTest(value=value):
+                case = {
+                    "id": "example",
+                    "harness": "claude",
+                    "sid": "example",
+                    "intent": {"goal": "Keep focus", "lines": ["Tab keeps focus"]},
+                    "production_reading": {},
+                    "producer_facts": [
+                        {
+                            "type": "agent_message",
+                            "by": "agent",
+                            "fact_id": "fact-1",
+                            "at": 100.0,
+                            "summary": "Finished the work",
+                            "agent_words": raw,
+                            "source_session": {"harness": "claude", "sid": "example"},
+                            "evidence": {"source": "transcript", "confidence": "recorded"},
+                        }
+                    ],
+                }
+                with contextlib.redirect_stdout(io.StringIO()) as screen:
+                    marker._show_intent_case({"v": 5}, case, "1/1")
+                rendered = screen.getvalue()
+                self.assertIn("agent excerpt", rendered)
+                self.assertNotIn(value, rendered)
+
+    def test_unsafe_intent_keys_and_authored_identities_are_refused(self) -> None:
+        self.use_authored_source()
+        original = self.spec["intent"]
+        for raw, _value in CORPUS:
+            for intent in (
+                {**original, raw: "metadata"},
+                {**original, "notes": [{raw: "metadata"}]},
+                {**original, "lines": [{"text": "Check focus", raw: "metadata"}]},
+            ):
+                with (
+                    self.subTest(intent=intent),
+                    self.assertRaisesRegex(marker.FreezeError, "unsafe-metadata-key"),
+                ):
+                    sources.freeze_case(self.config, {**self.spec, "intent": intent})
+            for field in ("authored_by", "verified_by"):
+                with (
+                    self.subTest(field=field, raw=raw),
+                    self.assertRaisesRegex(marker.FreezeError, "unsafe-authored-identity"),
+                ):
+                    sources.freeze_case(self.config, {**self.spec, field: raw})
+
+    def test_format_three_build_screens_each_private_display_field(self) -> None:
+        case_path = self.home / "historical.json"
+        for raw, value in CORPUS:
+            row = {
+                "harness": "claude",
+                "sid": "synthetic",
+                "title": raw,
+                "project": raw,
+                "instruction": raw,
+            }
+            with (
+                self.subTest(value=value),
+                mock.patch.object(marker, "CASES_PATH", str(case_path)),
+                mock.patch.object(marker, "MARKS_PATH", str(self.home / "marks.json")),
+                mock.patch.object(marker, "_get", side_effect=[{"sessions": [row]}, {}]),
+                mock.patch.object(marker, "_first_ask", return_value=raw),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(0, marker.build(1))
+                self.assertNotIn(value, case_path.read_text())
+
+    def test_clipped_display_fields_are_rescreened(self) -> None:
+        for display in (
+            levels._clip("A" * 172 + " Authorization: Bearer <token>", 200),
+            marker._headline({"asked_for": "A" * 80 + ' curl -u "alice:<token with spaces>"'}),
         ):
+            self.assertEqual(display, records.redact_secrets(display))
+
+    def test_historical_levels_provider_screens_evidence_components(self) -> None:
+        for raw, value in CORPUS:
+            variants: dict[str, dict[str, Any]] = {
+                "source": {"evidence": {"source": raw, "confidence": "recorded"}},
+                "confidence": {"evidence": {"source": "transcript", "confidence": raw}},
+                "summary": {"summary": raw},
+            }
+            for field, fields in variants.items():
+                with self.subTest(field=field, value=value):
+                    at = self.spec["captured_at"]
+                    case = {
+                        "harness": "claude",
+                        "sid": "example",
+                        "captured_at": at,
+                        "intent": {"goal": "Keep focus.", "lines": ["Tab keeps focus"]},
+                        "facts": [
+                            {
+                                "type": "user_message",
+                                "by": "person",
+                                "fact_id": "fact-1",
+                                "at": at - 1,
+                                "summary": "Finished the work",
+                                "source_session": {"harness": "claude", "sid": "example"},
+                                "evidence": {"source": "transcript", "confidence": "recorded"},
+                                **fields,
+                            }
+                        ],
+                    }
+                    sink = mock.Mock(return_value=("{}", "ok"))
+                    levels._produce(self.config, case, sink, None, at + 20)
+                    sink.assert_called_once()
+                    self.assertNotIn(value, sink.call_args.args[0])
+
+    def test_extra_intent_fields_are_masked_in_the_frozen_revision(self) -> None:
+        raw, value = QUOTED_CURL
+        self.spec["intent"].update(
+            goal_source=raw,
+            lines=[{"text": "Report the result.", "source": raw, "metadata": {"notes": [raw]}}],
+            notes=[{"detail": raw, "at": 1}],
+        )
+        case = sources.freeze_case(self.config, self.spec)
+        self.assertNotIn(value, json.dumps(case["intent"]))
+        self.assertEqual(1, case["intent"]["notes"][0]["at"])
+        self.assertEqual([], sources.content_refusal(self.config, case, str(self.path)))
+
+    def test_legacy_claude_freeze_and_marking_screen_mask_the_runtime_corpus(self) -> None:
+        transcript = self.home / "synthetic-claude.jsonl"
+        transcript.write_text("", encoding="utf-8")
+        for raw, value in CORPUS:
+            entry: dict[str, Any] = {
+                "harness": "claude",
+                "sid": "synthetic",
+                "title": raw,
+                "project": raw,
+                "captured_at": self.spec["captured_at"],
+                "row": {"state": "idle"},
+                "intent": {"goal": raw, "lines": [{"text": raw, "source": raw}]},
+                "transcript": str(transcript),
+            }
+            frozen = marker.freeze_case(self.config, entry, [])
+            with self.subTest(boundary="freeze", raw=raw):
+                self.assertNotIn(value, json.dumps(frozen))
+            legacy = {**frozen, **entry, "asked_for": raw, "directive": raw, "end_shape": raw}
+            for fmt in (3, 4, marker.FORMAT_INTENT):
+                body = {"v": fmt, "goal": raw, "output": raw}
+                with contextlib.redirect_stdout(io.StringIO()) as screen:
+                    marker._show_mark_case(body, legacy, "1/1")
+                with self.subTest(boundary="screen", raw=raw, fmt=fmt):
+                    self.assertNotIn(value, screen.getvalue())
+                with self.subTest(boundary="question", raw=raw, fmt=fmt):
+                    self.assertNotIn(value, marker._mark_question(body, legacy, "goal"))
+            with self.subTest(boundary="replay revision", raw=raw):
+                self.assertNotIn(value, json.dumps(marker.case_revision(legacy)))
+
+    def test_historical_levels_freeze_and_display_mask_before_clipping(self) -> None:
+        raw, value = QUOTED_CURL
+        transcript = self.home / "synthetic-claude.jsonl"
+        transcript.write_text("", encoding="utf-8")
+        intent = {"saved": True, "goal": raw, "lines": [raw]}
+        frozen = levels._freeze(
+            self.config, {
+                "transcript": str(transcript), "until": None, "kind": "synthetic",
+                "intent": intent, "unsettled_directions": 0,
+            }, str(self.home)
+        )  # fmt: skip
+        with self.subTest(boundary="freeze"):
+            self.assertNotIn(value, json.dumps(frozen["intent"]))
+        screen: list[str] = []
+        legacy = {**frozen, "intent": intent, "kind": raw, "facts": [
+            {"subject": "check", "result": raw, "summary": raw},
+        ]}  # fmt: skip
+        levels._show(legacy, "1/1", screen.append)
+        with self.subTest(boundary="screen"):
+            self.assertNotIn(value, "\n".join(screen))
+        with self.subTest(boundary="replay revision"):
+            self.assertNotIn(value, json.dumps(levels._replay_revision(legacy)))
+
+    def test_disagreeing_raw_and_shape_first_prose_withholds_the_field(self) -> None:
+        raw = "Authorization: Bearer FakeTok99xx Bear<wbr>er\x85SyntheticControl123456"
+        shaped = records.redact_secrets(raw)
+        raw_prose = records.mask_prose(raw, preserve_layout_if_unmasked=True)
+        shape_first = records.mask_prose(shaped, preserve_layout_if_unmasked=True)
+        self.assertNotEqual(raw, shaped)
+        self.assertNotEqual(raw, raw_prose)
+        self.assertNotEqual(shape_first, raw_prose)
+        self.assertNotEqual(
+            records.mask_prose(records.redact_secrets(raw_prose)), records.mask_prose(shaped)
+        )
+        self.assertEqual(records.SECRET_MARKER, marker.redact_google_screen(raw.encode()).decode())
+
+    def test_google_screen_preserves_masks_from_direct_runtime_vectors(self) -> None:
+        for raw, value in DIRECT_RUNTIME_CORPUS:
             with self.subTest(raw=raw):
                 self.assertTrue(
                     value not in records.mask_prose(raw)

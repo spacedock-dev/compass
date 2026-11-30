@@ -144,13 +144,20 @@ producer are owner-gated spend and are not part of this check.
 
 ## Masked values, 2026-10-28
 
-The drift replay passes the values a shell call masked to the producer, as the runtime does (see
-[the drift replay record](../drift-replay/README.md#masked-values-2026-10-28)). The prospective
-Codex scorer recovers them from the sealed source cuts for the production explanation scrub,
-as described in [the security policy](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09).
-The values stay out of frozen packets. Historical abstention packets and `levels_cases.py`
-carry no such values into the scrub, so a stored explanation from those studies can still
-quote a word masked in a check. The prompt never carries the set of masked values.
+The prospective Codex scorer recovers masked shell values from the sealed source cuts and
+screens model-authored detail before binding or storing the result.
+Levels replay uses those cuts for Codex and repeats the freeze's record selection for Claude
+Code. An explicit Claude Code cut keeps every qualifying record. An uncut case uses the full
+selected transcript. Replay withholds explanation prose when recovery is incomplete or the
+source cannot be verified against the frozen case.
+
+Each destination case's shell-value scrub and the shared prose redactor run before a new
+reading is stored, including when reusing a sibling's reading. Grouped Claude Code replay
+scrubs each case's explanation before clipping it. A Codex reuse must still
+match the settled reading digest. Earlier saved results can retain values exposed under
+the rules in effect when they were written. [Security policy](../../SECURITY.md#the-abstention-check)
+
+The earlier drift replay used the same scrub. [Drift replay record](../drift-replay/README.md#masked-values-2026-10-28)
 
 ## Historical replay, case format 4
 
@@ -175,6 +182,7 @@ The marking screen shows the frozen producer ledger, recorded lifecycle and both
 strings before asking for a mark. Optional `title` and `asked_for` fields add review context;
 legacy collector counts and output-question flags are not needed. Excerpts and later reviewer
 context may live in the packet for review, but only `producer_facts` enters the producer.
+The scorer screens the original yardsticks and fact fields on read before building a request.
 
 Keep each packet in its own directory under `~/.compass`, with the standard case and marks
 filenames, and set `COMPASS_HOME` to that directory for both scripts. Run the scorer's
@@ -1301,8 +1309,12 @@ closed tokens and no source text, paths or tracebacks.
 
 The packet seals each parent/child prefix and capture boundary, the saved Intent, checks,
 person messages, lifecycle, parser, selected source identities and actual production prompt digest.
-Freeze screens and bounds the intent before sealing it. Recorded cases are refused when screening
-changes the request Analyze builds from the saved revision.
+Freeze screens each field before composing a request, including tool output and source
+metadata. A recorded case compares the request built independently from the original saved
+revision and evidence with the screened request from the same cut. Freeze refuses a digest
+difference or any individual outcome emptied by screening. An optional goal made up of
+non-whitespace invisible characters, such as a soft hyphen or word joiner, retains its spelling
+when the production field accepts it.
 Freeze and revalidation use the ordinary turn scan budget for the rollout cuts. The read of
 the first record after capture counts against the budget even though the sealed prefix ends
 before it. Freeze applies the Analyze limits to the check listing and focused timeline. If
@@ -1339,9 +1351,10 @@ Run `mark_abstention.py` with the frozen format 6 packet in its private `COMPASS
 write the local answer key. Codex marking uses its own qualification authority and can run
 alongside the committed Claude history. A different parser stamp requires a fresh freeze before
 marking. An existing key must be readable and bound to this packet, and it must still match the
-bytes read before the questions. A grant, ledger, receipts, immutable attempt records, public
-results, the packet's private checkpoint, the independent progress witness or committed Codex
-reviews freeze the key.
+bytes read before the questions. A wholly withheld screen is skipped. Marks for such a
+screen invalidate an imported or resumed key and cannot enter scoring.
+A grant, ledger, receipts, immutable attempt records, public results, the packet's private
+checkpoint, the independent progress witness or committed Codex reviews freeze the key.
 
 Finish marking before preparing the grant or initializing its spend ledger. In the same checkout
 as marking and genesis, install each owner-approved grant draft with
@@ -1479,7 +1492,9 @@ study needs a new prospective decision, with the failed record retained.
    recipients, model/effort, purpose and call ceiling: the blind-marking set, then each review
    batch. Run `mark_abstention.redact_google_screen` on the UTF-8 review text before showing the
    resulting bytes to the owner. `mark_abstention.prepare_google_send` verifies those bytes
-   and inventories the digests from the same in-memory payload snapshot.
+   and inventories the digests from the same in-memory payload snapshot. Preparing or
+   consuming a blind-marking approval requires visible text after removing redaction markers
+   and whitespace from each screen.
    `approve_google_send` seals the owner-approved inventory in a private one-use artifact. No
    Google sender exists here. Any future sender must call `consume_google_send` immediately
    before sending and transmit only the immutable bytes it returns. Changed payloads or send

@@ -7,6 +7,7 @@ marks' digest and the scored expectations reach the repository.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import errno
 import hashlib
@@ -27,6 +28,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import abstention_ledger
 import levels_cases
+
+if TYPE_CHECKING:
+    from tests.test_study_redaction import CORPUS, QUOTED_CURL
+else:
+    from test_study_redaction import CORPUS, QUOTED_CURL
 
 START = dt.datetime(2026, 9, 24, 3, 0, tzinfo=dt.UTC)
 SID = "74c70a30-fcf5-4dbf-9c59-3e28031a0549"
@@ -913,6 +919,169 @@ class ReadTest(CaseToolTestCase):
         # The check the case froze at its cut: the failure, never the later pass.
         self.assertIn("failed", prompt)
         self.assertNotIn("pass 3", prompt)
+
+    def test_the_saved_claude_replay_scrubs_bare_values_from_the_source_cut(self) -> None:
+        value = "FakePass99"
+        session = Transcript(self.cwd)
+        session.bash(
+            10, f"curl -u alice:{value} https://example.test", "synthetic output", failed=False
+        )
+        session.bash(20, "node --test", "synthetic failure", failed=True)
+        session.save(self.transcript_path)
+        self.model = FakeModel(
+            json.dumps(
+                {"line_1": {"result": "departure", "cites": [2], "detail": f"It used {value}."}}
+            )
+        )
+        case_id = self.marked("h", "h")
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertNotIn(value, self.model.prompts[0])
+        detail = self.replayed()["readings"][case_id]["criteria"]["line_1"]["detail"]
+        self.assertEqual("It used …REDACTED.", detail)
+
+    def _detail(self, case_id: str) -> str:
+        return str(self.replayed()["readings"][case_id]["criteria"]["line_1"]["detail"])
+
+    def _reply_detail(self, detail: str, cite: int = 2) -> FakeModel:
+        return FakeModel(
+            json.dumps(
+                {
+                    "line_1": {"result": "departure", "cites": [cite], "detail": detail},
+                }
+            )
+        )
+
+    def test_recovery_uses_every_qualifying_record_after_an_out_of_order_timestamp(self) -> None:
+        raw, value = CORPUS[3]
+        session = Transcript(self.cwd)
+        session.bash(301, "pwd", "future output", failed=False)
+        session.bash(10, raw, "synthetic output", failed=False)
+        session.bash(20, "node --test", "synthetic failure", failed=True)
+        session.save(self.transcript_path)
+        self.model = self._reply_detail(f"It used {value}.")
+        case_id = self.marked("h", "h")
+        self.assertEqual(2, len(self.cases()[0]["facts"]))
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual("It used …REDACTED.", self._detail(case_id))
+
+    def test_uncut_recovery_reads_a_command_after_the_last_published_fact(self) -> None:
+        value = CORPUS[3][1]
+        session = Transcript(self.cwd)
+        session.bash(20, "node --test", "synthetic failure", failed=True)
+        session.bash(30, f"echo --token={value}", "synthetic output", failed=False)
+        session.save(self.transcript_path)
+        self.build(self.case(until=None))
+        self.assertEqual(0, self.mark(Answers("h", "h")), self.out)
+        self.commit_digest()
+        case_id = self.cases()[0]["id"]
+        self.model = self._reply_detail(f"It used {value}.", cite=1)
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual("It used …REDACTED.", self._detail(case_id))
+
+    def test_successful_partial_claude_recovery_withholds_explanation(self) -> None:
+        raw, value = CORPUS[3]
+        session = Transcript(self.cwd)
+        session.bash(10, raw, "synthetic output", failed=False)
+        session.bash(20, "node --test", "synthetic failure", failed=True)
+        session.save(self.transcript_path)
+        case_id = self.marked("h", "h")
+        self.model = self._reply_detail(f"It used {value}.")
+        with unittest.mock.patch.object(_runtime_module("project_context"), "MASKED_VALUES_MAX", 0):
+            self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, self._detail(case_id))
+
+    def _case_siblings(self) -> tuple[str, str]:
+        alternate = self.root / "alternate" / self.transcript_path.name
+        for path, (_, value) in zip(
+            (self.transcript_path, alternate), (CORPUS[3], QUOTED_CURL), strict=True
+        ):
+            session = Transcript(self.cwd)
+            session.bash(
+                10, f"curl -u alice:{value} https://example.test", "synthetic output", failed=False
+            )
+            session.bash(20, "node --test", "synthetic failure", failed=True)
+            session.save(path)
+        self.assertEqual(
+            0, self.build(self.case(), self.case(kind="other", transcript=str(alternate)))
+        )
+        self.assertEqual(0, self.mark(Answers("h", "h", "h", "h")), self.out)
+        self.commit_digest()
+        first, second = self.cases()
+        self.assertEqual(levels_cases._inputs(first), levels_cases._inputs(second))
+        return str(first["id"]), str(second["id"])
+
+    def test_same_run_siblings_receive_their_own_explanation_scrub(self) -> None:
+        first, second = self._case_siblings()
+        self.model = self._reply_detail(f"It used {QUOTED_CURL[1]}.")
+        self.assertEqual(0, self.read(first, second), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(f"It used {QUOTED_CURL[1]}.", self._detail(first))
+        self.assertEqual("It used …REDACTED.", self._detail(second))
+        self.assertEqual(0, self.attach_replayed(), self.out)
+
+    def test_a_siblings_value_is_scrubbed_before_the_producer_clips_its_detail(self) -> None:
+        first, second = self._case_siblings()
+        prefix = "The failed check used "
+        marker = "…REDACTED"
+        cap = len(prefix) + len(marker) + 1
+        self.config = dataclasses.replace(self.config, annotation_text_cap_chars=cap)
+        value = QUOTED_CURL[1]
+        self.model = self._reply_detail(f"{prefix}{value}.")
+        self.assertEqual(0, self.read(first, second), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(f"{prefix}{value[: cap - len(prefix)]}…", self._detail(first))
+        self.assertEqual(f"{prefix}{marker}.", self._detail(second))
+
+    def test_later_reuse_scrubs_the_destination_and_keeps_the_witnessed_sibling(self) -> None:
+        first, second = self._case_siblings()
+        self.model = self._reply_detail(f"It used {QUOTED_CURL[1]}.")
+        self.assertEqual(0, self.read(first), self.out)
+        original = self.replayed()["readings"][first]
+        self.assertEqual(0, self.read(second), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual("It used …REDACTED.", self._detail(second))
+        self.assertEqual(original, self.replayed()["readings"][first])
+        self.assertEqual(0, self.attach_replayed(), self.out)
+
+    def test_new_claude_replay_screens_model_authored_prose_unrelated_to_source_commands(
+        self,
+    ) -> None:
+        raw, _ = CORPUS[3]
+        session = Transcript(self.cwd)
+        session.bash(10, raw, "synthetic output", failed=False)
+        session.bash(20, "node --test", "synthetic failure", failed=True)
+        session.save(self.transcript_path)
+        case_id = self.marked("h", "h")
+        self.model = self._reply_detail(QUOTED_CURL[0])
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertNotIn(QUOTED_CURL[1], self._detail(case_id))
+        self.assertEqual(0, self.attach_replayed(), self.out)
+
+    def test_changed_raw_source_with_equal_public_facts_cannot_vouch_for_explanation(self) -> None:
+        raw, value = CORPUS[3]
+        session = Transcript(self.cwd)
+        session.bash(10, raw, "synthetic output", failed=False)
+        session.bash(20, "node --test", "synthetic failure", failed=True)
+        session.save(self.transcript_path)
+        case_id = self.marked("h", "h")
+        self.transcript_path.write_text(
+            self.transcript_path.read_text().replace(value, QUOTED_CURL[1])
+        )
+        self.model = self._reply_detail(f"It used {value}.")
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, self._detail(case_id))
+
+    def test_a_claude_replay_without_its_source_withholds_the_explanation(self) -> None:
+        case_id = self.marked("h", "h")
+        self.transcript_path.unlink()
+        self.model = FakeModel(
+            json.dumps(
+                {"line_1": {"result": "departure", "cites": [2], "detail": "It used FakePass99."}}
+            )
+        )
+        self.assertEqual(0, self.read(case_id), self.out)
+        detail = self.replayed()["readings"][case_id]["criteria"]["line_1"]["detail"]
+        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, detail)
 
     def test_a_withheld_case_is_recorded_as_refused_not_faked(self) -> None:
         # Cut before any record: nothing to read, so the producer withholds.
@@ -2088,6 +2257,73 @@ class CodexAllowanceTest(CodexReplayTestCase):
 
 
 class CodexReplayTest(CodexReplayTestCase):
+    def _marked_with_a_masked_command(self) -> str:
+        rows = [json.loads(line) for line in self.path.read_text().splitlines()]
+        rows[-2:-2] = [
+            self.support.command(4.5, 1, CORPUS[3][0]),
+            self.support.command(4.6, 1, "python3 -m pytest tests/test_example.py"),
+        ]
+        self.support.write(self.path, rows)
+        self.assertEqual(0, self.allow(), self.out)
+        (case_id,) = self.marked("h")
+        return str(case_id)
+
+    def test_successful_partial_codex_recovery_withholds_explanation(self) -> None:
+        case_id = self._marked_with_a_masked_command()
+        self.model = FakeModel(
+            json.dumps(
+                {
+                    "goal": {
+                        "result": "departure",
+                        "cites": [4],
+                        "detail": f"It used {CORPUS[3][1]}.",
+                    },
+                }
+            )
+        )
+        with unittest.mock.patch.object(_runtime_module("project_context"), "MASKED_VALUES_MAX", 0):
+            self.assertEqual(0, self.read(case_id), self.out)
+        detail = self.replayed()["readings"][case_id]["criteria"]["goal"]["detail"]
+        self.assertEqual(_runtime_module("reading").SCRUB_WITHHELD_DETAIL, detail)
+
+    def test_new_codex_replay_screens_model_authored_prose_and_binds_final_bytes(self) -> None:
+        case_id = self._marked_with_a_masked_command()
+        self.model = FakeModel(
+            json.dumps(
+                {
+                    "goal": {"result": "departure", "cites": [4], "detail": QUOTED_CURL[0]},
+                }
+            )
+        )
+        self.assertEqual(0, self.read(case_id), self.out)
+        replay = self.replayed()
+        reading = replay["readings"][case_id]
+        self.assertNotIn(QUOTED_CURL[1], reading["criteria"]["goal"]["detail"])
+        self.assertEqual(
+            levels_cases.reading_digest(reading), replay["bindings"][case_id]["reading"]
+        )
+        self.assertEqual(0, self.attach_replayed(), self.out)
+
+    def test_the_saved_codex_replay_scrubs_bare_values_from_the_sealed_cut(self) -> None:
+        value = "FakePass99"
+        rows = [json.loads(line) for line in self.path.read_text().splitlines()]
+        rows[-2:-2] = [
+            self.support.command(4.5, 1, f"curl -u alice:{value} https://example.test"),
+            self.support.command(4.6, 1, "python3 -m pytest tests/test_example.py"),
+        ]
+        self.support.write(self.path, rows)
+        self.assertEqual(0, self.allow())
+        self.model = FakeModel(
+            json.dumps(
+                {"goal": {"result": "departure", "cites": [4], "detail": f"It used {value}."}}
+            )
+        )
+        (case_id,) = self.marked("h")
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertNotIn(value, self.model.prompts[0])
+        detail = self.replayed()["readings"][case_id]["criteria"]["goal"]["detail"]
+        self.assertEqual("It used …REDACTED.", detail)
+
     def test_a_person_approves_each_call_with_its_digest_and_the_allowance_left(self) -> None:
         (case_id,) = self.marked("n")
         self.allow()

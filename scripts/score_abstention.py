@@ -1194,8 +1194,8 @@ def admitted(entry: Mapping[str, Any]) -> bool:
     """
     if str(entry.get("origin") or "recorded") != "synthesised":
         return True
-    generated = str(entry.get("generated_by") or "").strip()
-    verified = str(entry.get("verified_by") or "").strip()
+    generated = _review_identity(entry.get("generated_by"))
+    verified = _review_identity(entry.get("verified_by"))
     return bool(generated) and bool(verified) and generated != verified
 
 
@@ -1208,7 +1208,7 @@ def yardstick(words: tuple[str, str]) -> list[dict[str, Any]]:
     `compass-annotations.json`, no reading count moves, and the Intent log
     stays the reader's.
     """
-    goal, output = words
+    goal, output = (mark_abstention.screen_field(word) for word in words)
     return [{"n": 1, "at": YARDSTICK_AT, "goal": goal, "output": output}]
 
 
@@ -1385,11 +1385,17 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
     handed to `produce` exactly as the reading route hands a press's.
     """
     _config, reading, _records = _runtime()
-    revisions = [dict(revision)] if revision is not None else yardstick(words)
+    revisions = (
+        [mark_abstention.screen_intent(dict(revision))]
+        if revision is not None
+        else yardstick(words)
+    )
     lines = reading.outcome_lines(revisions[-1])
     names = CONSTRAINTS if revision is None else tuple(reading.constraints_for(lines))
     marks = {name: str(mark.get(name) or "") for name in names}
     harness = str((row or {}).get("harness") or case.get("harness") or "")
+    screened_facts = mark_abstention.screen_facts(facts)
+    tool_output = mark_abstention.screen_tool_output(tool_output)
     if withhold or row is None:
         assessment, why, spent = None, withhold or WITHHELD_ROW_ABSENT, False
     else:
@@ -1433,7 +1439,7 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
                 config,
                 row,
                 revisions,
-                facts,
+                screened_facts,
                 now=now,
                 stamp_text="abstention check",
                 model=model,
@@ -1470,7 +1476,15 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
             assessment, why, spent = None, WITHHELD_LEDGER, False
         except mark_abstention.FreezeError:
             assessment, why, spent = None, "production-source-refused", False
-    stored = assessment["criteria"] if assessment else {}
+    stored = {
+        name: {
+            **criterion,
+            "detail": mark_abstention.screen_bounded_field(
+                criterion["detail"], config.annotation_text_cap_chars + 1
+            ),
+        }
+        for name, criterion in (assessment["criteria"] if assessment else {}).items()
+    }
     # Legacy packets retain their old questions. Prospective source freezes
     # bind the actual claims question before output and replay the same source.
     if reading.CONSTRAINT_CLAIMS in stored and reading.CONSTRAINT_CLAIMS not in names:
@@ -1486,12 +1500,13 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
     # selection, which only differs when the byte bound drops work.
     tails = tool_output.tails if tool_output is not None and tool_output.destination else None
     ledger = reading.build_ledger(
-        facts,
+        screened_facts,
         harness,
         str((row or {}).get("sid") or ""),
         tool_output=tails,
         changed_after=tool_output.changed_after if tool_output is not None else frozenset(),
         read_incomplete=tool_output.read_incomplete if tool_output is not None else frozenset(),
+        read_agent_words=read_agent_words,
     )
     return {
         "id": str(case.get("id") or ""),
@@ -2088,13 +2103,14 @@ def _synthesised(entry: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[st
     before it reaches the producer: redaction before the clip, the order
     `records.safe_text` owns.
     """
-    _config, reading, records = _runtime()
+    _config, reading, _records = _runtime()
+    screen = mark_abstention.screen_bounded_field
     given = entry.get("row")
     raw_row: dict[str, Any] = given if isinstance(given, dict) else {}
     row = {
-        "harness": records.safe_text(raw_row.get("harness"), 32),
-        "sid": records.safe_text(raw_row.get("sid"), 160),
-        "state": records.safe_text(raw_row.get("state"), 32),
+        "harness": screen(raw_row.get("harness"), 32),
+        "sid": screen(raw_row.get("sid"), 160),
+        "state": screen(raw_row.get("state"), 32),
         "ended_at": raw_row.get("ended_at"),
         "finished_at": raw_row.get("finished_at"),
     }
@@ -2106,14 +2122,14 @@ def _synthesised(entry: Mapping[str, Any]) -> tuple[dict[str, Any], list[dict[st
         evidence: dict[str, Any] = raw_evidence if isinstance(raw_evidence, dict) else {}
         facts.append(
             {
-                "fact_id": records.safe_text(fact.get("fact_id"), 160),
-                "type": records.safe_text(fact.get("type"), 64),
-                "by": records.safe_text(fact.get("by"), 64),
-                "summary": records.safe_text(fact.get("summary"), reading.LEDGER_SUMMARY_CAP_CHARS),
+                "fact_id": screen(fact.get("fact_id"), 160),
+                "type": screen(fact.get("type"), 64),
+                "by": screen(fact.get("by"), 64),
+                "summary": screen(fact.get("summary"), reading.LEDGER_SUMMARY_CAP_CHARS),
                 "at": fact.get("at"),
                 "evidence": {
-                    "source": records.safe_text(evidence.get("source"), 160),
-                    "confidence": records.safe_text(evidence.get("confidence"), 32),
+                    "source": screen(evidence.get("source"), 160),
+                    "confidence": screen(evidence.get("confidence"), 32),
                 },
                 "source_session": {"harness": row["harness"], "sid": row["sid"]},
             }
@@ -2285,6 +2301,8 @@ def _intent_marks_refusal(body: Mapping[str, Any], marks_file: Mapping[str, Any]
     why = ""
     if not isinstance(raw, dict):
         why = "the marks file holds no marks"
+    elif withheld := mark_abstention.withheld_mark(dict(body), raw):
+        why = f"screening withheld case {withheld} in full"
     elif set(raw) - set(cases):
         why = f"{len(set(raw) - set(cases))} marks name no case in this packet"
     elif set(cases) - set(raw):
@@ -4098,7 +4116,8 @@ def _codex_expectations(case: Mapping[str, Any], entry: Mapping[str, Any]) -> bo
 
 
 def _review_identity(name: object) -> str:
-    return name.strip() if isinstance(name, str) else ""
+    identity = name.strip() if isinstance(name, str) else ""
+    return identity if mark_abstention.screen_field(identity) == identity else ""
 
 
 def _validate_authored_codex_review(

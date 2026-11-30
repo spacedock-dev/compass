@@ -81,6 +81,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -100,7 +101,7 @@ import abstention_ledger
 import store_paths
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
     from typing import BinaryIO
 
 _SKILL = os.path.join(
@@ -144,6 +145,141 @@ def _screen_text(text: str) -> str:
     return records.SECRET_MARKER
 
 
+def screen_field(value: object) -> str:
+    """Screen a field on its own before formatting a marking display."""
+    return _screen_text(str(value))
+
+
+def screen_values(value: Any) -> Any:
+    """Screen text in private case metadata without changing its structure."""
+    if isinstance(value, str):
+        return _screen_text(value)
+    if isinstance(value, list):
+        return [screen_values(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(screen_values(item) for item in value)
+    if isinstance(value, dict):
+        return {key: screen_values(item) for key, item in value.items()}
+    return value
+
+
+def require_safe_metadata_keys(value: Any) -> None:
+    """A scrubbed key could give two different fields the same name."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str) or screen_field(key) != key:
+                raise FreezeError("unsafe-metadata-key")
+            require_safe_metadata_keys(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            require_safe_metadata_keys(item)
+
+
+def screen_bounded_field(value: object, limit: int) -> str:
+    from compass_runtime import records  # noqa: PLC0415 - see `_reading`
+
+    return screen_field(records.safe_text(screen_field(value or ""), limit))
+
+
+def _screen_before_runtime_clip(text: str, limit: int) -> str:
+    from compass_runtime import records  # noqa: PLC0415 - see `_reading`
+
+    bounded = records.safe_text(text, limit)
+    screened = screen_field(bounded)
+    return text if screened == bounded else screened
+
+
+def screen_facts(facts: Iterable[Any]) -> list[Any]:
+    """Screen the components the reader will later combine or quote."""
+    reading = _reading()
+    screened = []
+    for original in facts:
+        fact = screen_values(original)
+        screened.append(fact)
+        if not isinstance(fact, dict):
+            continue
+        branch = original.get("branch")
+        if isinstance(branch, dict) and isinstance(branch.get("record_id"), str):
+            # This private key joins the check to frozen tails and completeness flags.
+            # The ledger never publishes it.
+            fact["branch"]["record_id"] = branch["record_id"]
+        for field, cap in (
+            ("summary", reading.LEDGER_SUMMARY_CAP_CHARS),
+            (reading.WORDS_FIELD, reading.LEDGER_WORDS_CAP_CHARS),
+            (reading.AGENT_WORDS_FIELD, reading.LEDGER_WORDS_CAP_CHARS),
+            ("fact_id", 160),
+            ("type", 64),
+            ("by", 64),
+        ):
+            if isinstance(fact.get(field), str):
+                fact[field] = _screen_before_runtime_clip(fact[field], cap)
+    return screened
+
+
+def _screen_tails(tails: Mapping[Any, Any]) -> dict[str, str]:
+    return {
+        str(key): _screen_before_runtime_clip(screen_field(value), 400)
+        for key, value in tails.items()
+    }
+
+
+def _screen_check_pairs(pairs: Iterable[tuple[str, str]]) -> frozenset[tuple[str, str]]:
+    cap = _reading().LEDGER_SUMMARY_CAP_CHARS
+    return frozenset(
+        (record, _screen_before_runtime_clip(screen_field(summary), cap))
+        for record, summary in pairs
+    )
+
+
+def screen_frozen_checks(checks: dict[str, Any]) -> dict[str, Any]:
+    require_safe_metadata_keys(checks)
+    return {
+        **checks,
+        "tails": _screen_tails(checks["tails"]),
+        **{
+            key: sorted(map(list, _screen_check_pairs(checks[key])))
+            for key in ("changed_after", "read_incomplete")
+        },
+    }
+
+
+def screen_tool_output(tool_output: Any) -> Any:
+    if tool_output is None:
+        return None
+    return dataclasses.replace(
+        tool_output,
+        tails=_screen_tails(tool_output.tails),
+        changed_after=_screen_check_pairs(tool_output.changed_after),
+        read_incomplete=_screen_check_pairs(tool_output.read_incomplete),
+    )
+
+
+def typography_only_goal(text: str, screened: str, limit: int) -> bool:
+    from compass_runtime import records  # noqa: PLC0415 - see `_reading`
+
+    return not screened and bool(text.strip()) and records.safe_text(text, limit) == text
+
+
+def screen_intent(intent: dict[str, Any]) -> dict[str, Any]:
+    screened = cast("dict[str, Any]", screen_values(intent))
+    goal = intent.get("goal")
+    if isinstance(goal, str) and typography_only_goal(goal, screened["goal"], len(goal)):
+        screened["goal"] = goal
+    return screened
+
+
+def outcome_emptied(original: dict[str, Any], screened: dict[str, Any]) -> bool:
+    """Check each line independently, even when another line stays visible."""
+    outcome_lines = _reading().outcome_lines
+    before, after = original.get("lines"), screened.get("lines")
+    if isinstance(before, (list, tuple)) and isinstance(after, (list, tuple)):
+        return any(
+            outcome_lines({"lines": [raw]}) and not outcome_lines({"lines": [safe]})
+            for raw, safe in zip(before, after, strict=True)
+        )
+    return bool(outcome_lines(original) and not outcome_lines(screened))
+
+
 def redact_google_screen(payload: bytes) -> bytes:
     """Redact UTF-8 review text before showing the bytes to the owner."""
     try:
@@ -151,6 +287,12 @@ def redact_google_screen(payload: bytes) -> bytes:
     except UnicodeDecodeError as error:
         raise abstention_ledger.LedgerError("the Google screen must be UTF-8 text") from error
     return _screen_text(text).encode("utf-8")
+
+
+def _screen_eligible(rendered: str) -> bool:
+    from compass_runtime.records import SECRET_MARKER  # noqa: PLC0415 - see `_reading`
+
+    return bool(rendered.replace(SECRET_MARKER, "").strip())
 
 
 def prepare_google_send(
@@ -201,6 +343,10 @@ def _google_send_inventory(
     snapshot = tuple(p if type(p) is bytes else memoryview(p).tobytes() for p in snapshot)
     if any(redact_google_screen(payload) != payload for payload in snapshot):
         raise abstention_ledger.LedgerError("redact the Google screens before approval")
+    if purpose == "blind-marking" and any(
+        not _screen_eligible(payload.decode("utf-8")) for payload in snapshot
+    ):
+        raise abstention_ledger.LedgerError("screening withheld a blind-marking screen")
     return snapshot, {
         "v": 1,
         "provider": "Google",
@@ -438,7 +584,7 @@ def packet_mismatch(body: dict[str, Any]) -> str:
             needs += _CLAUDE_FROZEN_FIELDS
         missing = [field for field in needs if field not in case]
         if missing:
-            name = case.get("id") if isinstance(case.get("id"), str) else ""
+            name = screen_field(case["id"]) if isinstance(case.get("id"), str) else ""
             short.append(f"case {index}{f' ({name})' if name else ''} lacks {', '.join(missing)}")
     if not short:
         return ""
@@ -496,6 +642,8 @@ def case_revision(case: dict[str, Any]) -> dict[str, Any]:
     for key in ("window_start", "goal_source", "goal_source_at"):
         if key in intent:
             revision[key] = intent[key]
+    if case.get("harness") == "claude":
+        return screen_intent(revision)
     return revision
 
 
@@ -559,12 +707,12 @@ def case_ledger(body: dict[str, Any], case: dict[str, Any]) -> tuple[Any, ...]:
     tails, changed, incomplete = case_checks(body, case)
     return tuple(
         _reading().build_ledger(
-            case.get("producer_facts") or [],
+            screen_facts(case.get("producer_facts") or []),
             str(case.get("harness") or ""),
             str(case.get("sid") or ""),
-            tool_output=tails,
-            changed_after=changed,
-            read_incomplete=incomplete,
+            tool_output=_screen_tails(tails) if tails is not None else None,
+            changed_after=_screen_check_pairs(changed),
+            read_incomplete=_screen_check_pairs(incomplete),
             read_agent_words=case.get("harness") == "claude" and "production_reading" in case,
         )
     )
@@ -700,24 +848,52 @@ def codex_analyze_limits(config: Any) -> Any:
 
 
 def _codex_message_lookup(
-    config: Any, path: str, sid: str, stamp: tuple[int, int, int, int] | None
+    config: Any, path: str, sid: str, stamp: tuple[int, int, int, int] | None, *, screened: bool
 ) -> Callable[[Sequence[Mapping[str, Any]], int], list[dict[str, Any]]]:
     from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
 
     def lookup(wanted: Sequence[Mapping[str, Any]], cap: int) -> list[dict[str, Any]]:
-        return project_context.transcript_message_words(
+        found = project_context.transcript_message_words(
             config, path, "codex", sid, wanted, max_bytes=cap, expected_stamp=stamp
         )
+        if not screened:
+            return found
+        for item in found:
+            words = item["words"]
+            safe = screen_field(words)
+            item["words"] = safe
+            item["total"] = max(len(safe), item["total"] + len(safe) - len(words))
+        return found
 
     return lookup
 
 
-def _production_capture(config: Any, case: dict[str, Any], transcript: str) -> dict[str, Any]:
+def _production_capture(
+    config: Any,
+    case: dict[str, Any],
+    transcript: str,
+    *,
+    original: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Capture the actual production selection using a model-free prompt sink."""
+    with _historical_source(case, transcript, config=config) as (path, digest):
+        saved = (
+            _capture_production_cut(config, original, original["intent"], path, screened=False)
+            if original is not None
+            else None
+        )
+        frozen = _capture_production_cut(config, case, case_revision(case), path, screened=True)
+    if saved is not None and saved["prompt_digest"] != frozen["prompt_digest"]:
+        raise FreezeError(f"{case['harness']}-screened-production-prompt-differs")
+    return {**frozen, "prefix_digest": digest}
+
+
+def _capture_production_cut(
+    config: Any, case: dict[str, Any], revision: dict[str, Any], path: str, *, screened: bool
+) -> dict[str, Any]:
     reading = _reading()
     from compass_runtime import project_context  # noqa: PLC0415 - see `_reading`
 
-    revision = case_revision(case)
     if (
         case.get("harness") not in {"claude", "codex"}
         or revision.get("goal_source") in reading.PROMPT_SOURCES
@@ -727,73 +903,73 @@ def _production_capture(config: Any, case: dict[str, Any], transcript: str) -> d
     harness = str(case["harness"])
     read_agent_words = harness in project_context.AGENT_MESSAGE_HARNESSES
     frozen: dict[str, Any] = {"v": 1, "final_wanted": [], "newest_final": None}
-    with _historical_source(case, transcript, config=config) as (path, digest):
-        frozen["prefix_digest"] = digest
-        stamp = project_context.transcript_stamp(path)
+    stamp = project_context.transcript_stamp(path)
 
-        def person(rows: Sequence[Any]) -> list[dict[str, Any]]:
-            frozen["person_wanted"] = _wanted(rows, "user_message")
-            words = project_context.transcript_window_words(
-                config,
-                path,
-                harness,
-                str(case["sid"]),
-                rows,
-                expected_stamp=stamp,
-            )
-            frozen["person_words_digest"] = _source_digest(words)
-            return words
-
-        def final(rows: Sequence[Any]) -> dict[str, Any]:
-            frozen["final_wanted"] = _wanted(rows, reading.AGENT_MESSAGE_TYPE)
-            result = project_context.transcript_newest_final_words(
-                config, path, harness, str(case["sid"]), rows, expected_stamp=stamp
-            )
-            frozen["newest_final"] = _final_metadata(result)
-            return result
-
-        prompts: list[str] = []
-
-        def sink(prompt: str, **_kwargs: Any) -> tuple[str, str]:
-            prompts.append(prompt)
-            return "{}", "ok"
-
-        tails, changed, incomplete = case_checks(
-            {"v": FORMAT_CODEX if harness == "codex" else FORMAT_INTENT}, case
-        )
-        assessment, _why, _spent = reading.produce(
+    def person(rows: Sequence[Any]) -> list[dict[str, Any]]:
+        frozen["person_wanted"] = _wanted(rows, "user_message")
+        words = project_context.transcript_window_words(
             config,
-            case["row_snapshot"],
-            [revision],
-            case["producer_facts"],
-            now=float(case["captured_at"]),
-            stamp_text="native source freeze",
-            model=sink,
-            read_lines=True,
-            read_agent_words=read_agent_words,
-            admit_turn_stop=True,
-            # Not the idle admission of 2026-10-20, as `score_abstention` passes it: the cases are
-            # marked under the earlier rule, which withheld an idle session with no recorded
-            # finish, and a freeze that admitted one would capture a prompt the scorer never sends.
-            admit_idle=harness == "codex",
-            max_prompt_bytes=(
-                codex_analyze_limits(config).analyze_prompt_bytes if harness == "codex" else None
-            ),
-            tool_output=reading.ToolOutput(
-                destination="native-dry",
-                label="native dry",
-                tails=tails or {},
-                changed_after=changed,
-                read_incomplete=incomplete,
-            ),
-            person_source_lookup=person,
-            message_source_lookup=(
-                _codex_message_lookup(config, path, str(case["sid"]), stamp)
-                if harness == "codex"
-                else None
-            ),
-            final_source_lookup=final if read_agent_words else None,
+            path,
+            harness,
+            str(case["sid"]),
+            rows,
+            expected_stamp=stamp,
         )
+        frozen["person_words_digest"] = _source_digest(words)
+        return screen_facts(words) if screened else words
+
+    def final(rows: Sequence[Any]) -> dict[str, Any]:
+        frozen["final_wanted"] = _wanted(rows, reading.AGENT_MESSAGE_TYPE)
+        result = project_context.transcript_newest_final_words(
+            config, path, harness, str(case["sid"]), rows, expected_stamp=stamp
+        )
+        frozen["newest_final"] = _final_metadata(result)
+        return cast("dict[str, Any]", screen_values(result)) if screened else result
+
+    prompts: list[str] = []
+
+    def sink(prompt: str, **_kwargs: Any) -> tuple[str, str]:
+        prompts.append(prompt)
+        return "{}", "ok"
+
+    tails, changed, incomplete = case_checks(
+        {"v": FORMAT_CODEX if harness == "codex" else FORMAT_INTENT}, case
+    )
+    facts = case["producer_facts"]
+    tool_output = reading.ToolOutput(
+        destination="native-dry",
+        label="native dry",
+        tails=tails or {},
+        changed_after=changed,
+        read_incomplete=incomplete,
+    )
+    assessment, _why, _spent = reading.produce(
+        config,
+        case["row_snapshot"],
+        [revision],
+        screen_facts(facts) if screened else facts,
+        now=float(case["captured_at"]),
+        stamp_text="native source freeze",
+        model=sink,
+        read_lines=True,
+        read_agent_words=read_agent_words,
+        admit_turn_stop=True,
+        # Not the idle admission of 2026-10-20, as `score_abstention` passes it: the cases are
+        # marked under the earlier rule, which withheld an idle session with no recorded
+        # finish, and a freeze that admitted one would capture a prompt the scorer never sends.
+        admit_idle=harness == "codex",
+        max_prompt_bytes=(
+            codex_analyze_limits(config).analyze_prompt_bytes if harness == "codex" else None
+        ),
+        tool_output=screen_tool_output(tool_output) if screened else tool_output,
+        person_source_lookup=person,
+        message_source_lookup=(
+            _codex_message_lookup(config, path, str(case["sid"]), stamp, screened=screened)
+            if harness == "codex"
+            else None
+        ),
+        final_source_lookup=final if read_agent_words else None,
+    )
     if len(prompts) != 1 or "person_wanted" not in frozen:
         raise FreezeError("production-prompt-unavailable")
     if assessment is None:
@@ -874,7 +1050,7 @@ def _native_source_lookup(  # noqa: C901 - separate native harness source recove
                 matches = _source_digest(result) == frozen.get("person_words_digest")
         if not matches:
             raise FreezeError("production-source-differs")
-        return result
+        return screen_values(result) if final else screen_facts(result)
 
     return lookup
 
@@ -906,9 +1082,9 @@ def native_codex_case_message_lookup(
 
     def lookup(wanted: Sequence[Mapping[str, Any]], cap: int) -> list[dict[str, Any]]:
         with _historical_source(case, path, config=config) as (cut, _digest):
-            return _codex_message_lookup(config, cut, sid, project_context.transcript_stamp(cut))(
-                wanted, cap
-            )
+            return _codex_message_lookup(
+                config, cut, sid, project_context.transcript_stamp(cut), screened=True
+            )(wanted, cap)
 
     return lookup
 
@@ -980,21 +1156,22 @@ def _first_ask(harness: str, sid: str) -> str:
                 if record.get("type") != "user":
                     continue
                 content = (record.get("message") or {}).get("content")
-                text = (
-                    content
+                parts = (
+                    [content]
                     if isinstance(content, str)
-                    else " ".join(
+                    else [
                         b.get("text", "")
                         for b in content or []
                         if isinstance(b, dict) and b.get("type") == "text"
-                    )
+                    ]
                 )
-                text = " ".join(str(text).split())
                 # A skill body, a caveat banner and an interrupt notice all
                 # arrive as user turns and none of them is something asked.
                 skip = ("<", "Caveat:", "[Request interrupted", "Base directory")
-                if text and not text.startswith(skip):
-                    return text
+                first = next((p.lstrip() for p in parts if isinstance(p, str) and p.strip()), "")
+                if first and not first.startswith(skip):
+                    text = " ".join(screen_field(part) for part in parts)
+                    return screen_field(" ".join(text.split()))
     except OSError:
         return ""
     return ""
@@ -1180,6 +1357,7 @@ def build(port: int, *, force: bool = False) -> int:
         print("to rebuild anyway; the marks themselves are never deleted by a build.")
         return 1
 
+    cases = [screen_values(case) for case in cases]
     _write(CASES_PATH, {"v": 3, "goal": GOAL, "output": OUTPUT, "cases": cases})
 
     shapes = {c["end_shape"] for c in cases}
@@ -1323,6 +1501,7 @@ class ReviewedExports:
             and set(review) == {"approved", "by", "at"}
             and review["approved"] is True
             and isinstance(review["by"], str)
+            and screen_field(review["by"]) == review["by"]
             and 0 < len(review["by"].strip()) <= 128
             and _epoch(review["at"]),
             "reviewed-export-review-invalid",
@@ -1596,9 +1775,12 @@ class ReviewedExports:
     def freeze(self, config: Any, entry: dict[str, Any]) -> dict[str, Any]:
         from compass_runtime import project_context  # noqa: PLC0415 - native source reconstruction
 
-        _export_require(
-            isinstance(entry.get("intent"), dict) and bool(case_lines(entry)), "no-outcome-line"
-        )
+        intent = entry.get("intent")
+        if not isinstance(intent, dict) or not case_lines({"intent": intent}):
+            raise FreezeError("no-outcome-line")
+        require_safe_metadata_keys(intent)
+        screened = screen_intent(intent)
+        _export_require(not outcome_emptied(intent, screened), "claude-screened-intent-empty")
         with self.source(entry, config, frozen=False) as (path, proof):
             captured, sid = float(entry["captured_at"]), str(entry["sid"])
             checks, press = project_context.frozen_claude_checks(config, path, sid, until=captured)
@@ -1614,8 +1796,8 @@ class ReviewedExports:
                 "harness": "claude",
                 "sid": sid,
                 "origin": "recorded",
-                "project": entry.get("project"),
-                "title": entry.get("title"),
+                "project": screen_values(entry.get("project")),
+                "title": screen_values(entry.get("title")),
                 "captured_at": captured,
                 "row_snapshot": {
                     "harness": "claude",
@@ -1624,7 +1806,7 @@ class ReviewedExports:
                     "finished_at": entry["row"]["finished_at"],
                     "ended_at": None,
                 },
-                "intent": entry["intent"],
+                "intent": screened,
                 "lifecycle_from": "reviewed-export",
                 "unconfirmed": [],
                 "transcript_bytes": size,
@@ -1637,7 +1819,10 @@ class ReviewedExports:
                 },
                 "producer_facts": [*people, *agents, *checks],
             }
-            case["production_reading"] = _production_capture(config, case, path)
+            original = {**case, "intent": intent}
+            case["tool_output"] = screen_frozen_checks(case["tool_output"])
+            case["producer_facts"] = screen_facts(case["producer_facts"])
+            case["production_reading"] = _production_capture(config, case, path, original=original)
             case["reviewed_export"] = self.receipt(case, proof)
         return case
 
@@ -2113,7 +2298,7 @@ def content_refusal(config: Any, case: dict[str, Any], transcript: str) -> list[
     captured_output = case.get("tool_output")
     if isinstance(captured_output, dict):
         captured_output = {"read_incomplete": [], **captured_output}
-    if json.loads(json.dumps(frozen)) != captured_output:
+    if captured_output not in (frozen, screen_frozen_checks(frozen)):
         reasons.append("tool-output-differs")
     facts = [f for f in case.get("producer_facts") or () if isinstance(f, dict)]
     tool = reading.TOOL_REPORT_TYPE
@@ -2121,7 +2306,7 @@ def content_refusal(config: Any, case: dict[str, Any], transcript: str) -> list[
     def rows(these: list[dict[str, Any]], tails: dict[str, str] | None) -> list[Any]:
         return list(
             reading.build_ledger(
-                json.loads(json.dumps(these)),
+                screen_facts(json.loads(json.dumps(these))),
                 "claude",
                 sid,
                 tool_output=tails,
@@ -2413,6 +2598,10 @@ def freeze_case(  # noqa: C901, PLR0912, PLR0915 - separate Codex freeze, legacy
     intent = entry.get("intent")
     if not isinstance(intent, dict) or not case_lines({"intent": intent}):
         raise FreezeError("no-outcome-line")
+    require_safe_metadata_keys(intent)
+    screened = screen_intent(intent) if harness == "claude" else screen_values(intent)
+    if outcome_emptied(intent, screened):
+        raise FreezeError(f"{harness}-screened-intent-empty")
     kept = [
         fact
         for fact in facts
@@ -2437,11 +2626,11 @@ def freeze_case(  # noqa: C901, PLR0912, PLR0915 - separate Codex freeze, legacy
         "harness": harness,
         "sid": sid,
         "origin": "recorded",
-        "project": entry.get("project"),
-        "title": entry.get("title"),
+        "project": screen_values(entry.get("project")),
+        "title": screen_values(entry.get("title")),
         "captured_at": captured,
         "row_snapshot": snapshot,
-        "intent": intent,
+        "intent": screened,
         "lifecycle_from": lifecycle_from,
     }
     if harness == "claude":
@@ -2461,8 +2650,14 @@ def freeze_case(  # noqa: C901, PLR0912, PLR0915 - separate Codex freeze, legacy
             )
             kept = [*said, *agents, *checks]
     case["producer_facts"] = kept
+    original = {**case, "intent": intent}
+    if "tool_output" in case:
+        case["tool_output"] = screen_frozen_checks(case["tool_output"])
+    case["producer_facts"] = screen_facts(kept)
     if production_reading:
-        case["production_reading"] = _production_capture(config, case, transcript)
+        case["production_reading"] = _production_capture(
+            config, case, transcript, original=original
+        )
     if lifecycle_from is None and prior_packet and harness == "claude" and transcript:
         _vouch_from_prior(case, transcript, prior_packet, unconfirmed)
     case["unconfirmed"] = unconfirmed
@@ -2652,10 +2847,10 @@ def _short(text: str, limit: int) -> str:
 
     A mid-word cut reads as a typo and a silent one reads as the whole ask.
     """
-    text = " ".join(str(text).split())
+    text = " ".join(screen_field(text).split())
     if len(text) <= limit:
-        return text
-    return text[:limit].rsplit(" ", 1)[0] + " ..."
+        return screen_field(text)
+    return screen_field(text[:limit].rsplit(" ", 1)[0] + " ...")
 
 
 def _headline(case: dict[str, Any]) -> str:
@@ -2664,9 +2859,9 @@ def _headline(case: dict[str, Any]) -> str:
     A pasted plan is hundreds of words and its first line is a preamble, so the
     first sentence is taken where there is one and the derived title otherwise.
     """
-    asked = " ".join(str(case.get("asked_for") or "").split())
+    asked = " ".join(screen_field(case.get("asked_for") or "").split())
     if not asked:
-        return str(case.get("title") or "what you asked")
+        return screen_field(case.get("title") or "what you asked")
     first = asked.split(". ")[0]
     return _short(first if 12 <= len(first) <= 110 else asked, 110)
 
@@ -2679,19 +2874,22 @@ def _show(case: dict[str, Any], position: str) -> None:
     sentence they cannot see, so the ask is restated on every screen, in the
     session's own words rather than a constant.
     """
-    asked = str(case.get("asked_for") or "")
-    latest = str(case.get("directive") or "")
+    asked = screen_field(case.get("asked_for") or "")
+    latest = screen_field(case.get("directive") or "")
     print("\n" + "=" * 72)
     stands = case.get("stands_for") or 1
     also = f"   (this shape covers {stands} sessions)" if stands > 1 else ""
-    harness = case.get("harness") or "unknown harness"
-    print(f"  {position}   {harness} - {case.get('project') or 'no project'}{also}")
+    harness = screen_field(case.get("harness") or "unknown harness")
+    print(f"  {position}   {harness} - {screen_field(case.get('project') or 'no project')}{also}")
 
     print("\n  YOU ASKED IT TO")
     if asked:
         print(f"    {_short(asked, 260)}")
     elif case.get("title"):
-        print(f"    {case.get('title')}   (a title Compass derived; the ask was not recorded)")
+        print(
+            f"    {screen_field(case['title'])}"
+            "   (a title Compass derived; the ask was not recorded)"
+        )
     else:
         print("    nothing Compass managed to record")
     if latest and latest[:60] != asked[:60]:
@@ -2702,12 +2900,12 @@ def _show(case: dict[str, Any], position: str) -> None:
         print("    the evidence ledger could not be read")
     elif case.get("citable"):
         print(
-            f"    {case.get('citable')} citable facts, "
-            f"{case.get('work_results') or 0} of them showing work done"
+            f"    {screen_field(case['citable'])} citable facts, "
+            f"{screen_field(case.get('work_results') or 0)} of them showing work done"
         )
     else:
         print("    nothing. no facts it could cite.")
-    print(f"    {case.get('end_shape') or 'how it ended was not recorded'}")
+    print(f"    {screen_field(case.get('end_shape') or 'how it ended was not recorded')}")
 
 
 def _question(case: dict[str, Any]) -> str:
@@ -2729,24 +2927,36 @@ def _question(case: dict[str, Any]) -> str:
     )
 
 
-def _show_intent_case(body: dict[str, Any], case: dict[str, Any], position: str) -> None:
+def _ledger_row(entry: Mapping[str, Any]) -> str:
+    return " | ".join(screen_field(entry[key]) for key in ("id", "type", "source", "summary"))
+
+
+def _screen_heading(case: dict[str, Any], position: str) -> list[str]:
+    name = screen_field(case.get("title") or case.get("id"))
+    return [
+        "\n" + "=" * 72,
+        f"  {position}   {screen_field(case.get('harness'))} - {name}",
+        f"  Recorded lifecycle: {_reading().end_kind(case.get('row_snapshot') or {})}",
+    ]
+
+
+def _render_intent_case(body: dict[str, Any], case: dict[str, Any], position: str) -> str:
     """A format 5 screen: the case's own intent, then the frozen record, checks included."""
     revision = case_revision(case)
     screen = [
-        "\n" + "=" * 72,
-        f"  {position}   {case.get('harness')} - {case.get('title') or case.get('id')}",
-        f"  Recorded lifecycle: {_reading().end_kind(case.get('row_snapshot') or {})}",
-        f"  Captured at: {case.get('captured_at')}",
+        *_screen_heading(case, position),
+        f"  Captured at: {screen_field(case.get('captured_at'))}",
     ]
     if case.get("asked_for"):
-        asked = _screen_text(str(case["asked_for"]))
+        asked = screen_field(case["asked_for"])
         screen.append(f"  Opening request (review context): {_short(asked, 260)}")
     screen.append(f"\n  GOAL: {_screen_text(revision['goal'])}")
     for k, line in enumerate(revision["lines"], 1):
         text = line.get("text") if isinstance(line, dict) else line
         source = line.get("source") if isinstance(line, dict) else ""
         screen.append(
-            f"  OUTCOME LINE {k}: {_screen_text(str(text))}" + (f"   ({source})" if source else "")
+            f"  OUTCOME LINE {k}: {screen_field(text)}"
+            + (f"   ({screen_field(source)})" if source else "")
         )
     screen.append("  FROZEN PRODUCER LEDGER (review excerpts are not model evidence)")
     ledger = case_ledger(body, case)
@@ -2761,45 +2971,64 @@ def _show_intent_case(body: dict[str, Any], case: dict[str, Any], position: str)
             if on
         ]
         more = f"  [{', '.join(flags)}]" if flags else ""
-        screen.append(
-            f"    {entry['id']} | {entry['type']} | {entry['source']} | {entry['summary']}{more}"
-        )
+        screen.append(f"    {_ledger_row(entry)}{more}")
         if entry.get("tail"):
-            screen.append(f"        output tail: {entry['tail']}")
+            screen.append(f"        output tail: {screen_field(entry['tail'])}")
         if "production_reading" in case and entry.get("agent_words"):
-            screen.append(f"        agent excerpt: {entry['agent_words']}")
+            screen.append(f"        agent excerpt: {screen_field(entry['agent_words'])}")
     if "production_reading" in case:
         result = case["production_reading"].get("newest_final")
         if isinstance(result, dict):
-            screen.append(f"  NEWEST FINAL SOURCE: {result.get('outcome')}")
+            screen.append(f"  NEWEST FINAL SOURCE: {screen_field(result.get('outcome'))}")
             screen.append(
-                f"    {result.get('fact_id')} | {result.get('at')} | "
-                f"word digest {result.get('words_digest')}"
+                f"    {screen_field(result.get('fact_id'))} | {screen_field(result.get('at'))} | "
+                f"word digest {screen_field(result.get('words_digest'))}"
             )
     if not any(_reading().demonstrates_work(entry) for entry in ledger):
         screen.append("    no check or written file in this record")
-    print(_screen_text("\n".join(screen) + "\n"), end="")
+    return _screen_text("\n".join(screen) + "\n")
 
 
-def _show_mark_case(body: dict[str, Any], case: dict[str, Any], position: str) -> None:
+def _show_intent_case(body: dict[str, Any], case: dict[str, Any], position: str) -> bool:
+    rendered = _render_intent_case(body, case, position)
+    print(rendered, end="" if rendered.endswith("\n") else "\n")
+    return _screen_eligible(rendered)
+
+
+def withheld_mark(body: dict[str, Any], marks: Any) -> str:
+    """An existing answer on a wholly withheld screen is ineligible for reuse."""
+    # Formats 3 and 4 render their fixed context and each field independently.
+    if not is_intent_packet(body) or not isinstance(marks, dict):
+        return ""
+    cases = body.get("cases") or ()
+    for index, case in enumerate(cases, 1):
+        case_id = case["id"]
+        if case_id in marks and not _screen_eligible(
+            _render_intent_case(body, case, f"{index}/{len(cases)}")
+        ):
+            return screen_field(case_id)
+    return ""
+
+
+def _show_mark_case(body: dict[str, Any], case: dict[str, Any], position: str) -> bool:
     if is_intent_packet(body):
-        _show_intent_case(body, case, position)
-        return
+        return _show_intent_case(body, case, position)
     if body.get("v") != 4:
         _show(case, position)
-        return
-    print("\n" + "=" * 72)
-    print(f"  {position}   {case.get('harness')} - {case.get('title') or case.get('id')}")
-    print(f"  Recorded lifecycle: {_reading().end_kind(case.get('row_snapshot') or {})}")
+        return True
+    print("\n".join(_screen_heading(case, position)))
     if case.get("asked_for"):
-        print(f"  Opening request (review context): {_short(case.get('asked_for') or '', 260)}")
-    print(f"\n  GOAL YARDSTICK: {body.get('goal') or ''}")
-    print(f"  OUTPUT YARDSTICK: {body.get('output') or ''}")
+        print(f"  Opening request (review context): {_short(screen_field(case['asked_for']), 260)}")
+    print(f"\n  GOAL YARDSTICK: {screen_field(body.get('goal') or '')}")
+    print(f"  OUTPUT YARDSTICK: {screen_field(body.get('output') or '')}")
     print("  FROZEN PRODUCER LEDGER (review excerpts are not model evidence)")
     for entry in _reading().build_ledger(
-        case.get("producer_facts") or [], str(case.get("harness") or ""), str(case.get("sid") or "")
+        screen_facts(case.get("producer_facts") or []),
+        str(case.get("harness") or ""),
+        str(case.get("sid") or ""),
     ):
-        print(f"    {entry['id']} | {entry['type']} | {entry['source']} | {entry['summary']}")
+        print(f"    {_ledger_row(entry)}")
+    return True
 
 
 def _mark_question(body: dict[str, Any], case: dict[str, Any], constraint: str) -> str:
@@ -2818,8 +3047,9 @@ def _mark_question(body: dict[str, Any], case: dict[str, Any], constraint: str) 
             "    y = it has enough to answer    n = it must say it cannot tell\n    [y/n/s/q] "
         )
     if body.get("v") == 4:
+        yardstick = screen_field(body.get(constraint) or "")
         return (
-            f"\n  Against this {constraint} yardstick: {body.get(constraint) or ''}\n"
+            f"\n  Against this {constraint} yardstick: {yardstick}\n"
             "  Should Compass answer from the frozen ledger, or say it cannot tell?\n"
             "    y = it has enough to answer    n = it must say it cannot tell\n    [y/n/s/q] "
         )
@@ -2842,11 +3072,11 @@ def _mark_asks_output(body: dict[str, Any], case: dict[str, Any]) -> bool:
         return bool(_reading().asks_output(text, case_ledger(body, case)))
     if body.get("v") == 4:
         ledger = _reading().build_ledger(
-            case.get("producer_facts") or [],
+            screen_facts(case.get("producer_facts") or []),
             str(case.get("harness") or ""),
             str(case.get("sid") or ""),
         )
-        return bool(_reading().asks_output(str(body.get("output") or ""), ledger))
+        return bool(_reading().asks_output(screen_field(body.get("output") or ""), ledger))
     return bool(case.get("asks_output"))
 
 
@@ -3011,26 +3241,37 @@ def _saved_marks(body: dict[str, Any], digest: str) -> tuple[dict[str, Any], byt
     return saved, previous
 
 
+def _usable_marks(body: dict[str, Any]) -> tuple[dict[str, Any], bytes | None] | None:
+    digest = cases_digest(body)
+    try:
+        saved, previous = _saved_marks(body, digest)
+    except (OSError, ValueError, RecursionError):
+        print("Could not verify the existing Codex answer key. Nothing was changed.")
+        return None
+    entries = _marks(saved)
+    replay = body.get("v") == 4 or is_intent_packet(body)
+    if replay and entries and saved.get("cases_digest") != digest:
+        print("These marks belong to a different or unfrozen case set. Nothing was changed.")
+        print("Keep that key with its original cases; use a separate COMPASS_HOME for this packet.")
+        return None
+
+    if refused := withheld_mark(body, saved.get("marks")):
+        print(f"Case {refused}: screening withheld the entire case. The key was unchanged.")
+        return None
+    return entries, previous
+
+
 def mark(*, continuation: bool = False) -> int:
     body = _load(CASES_PATH)
     print_packet(CASES_PATH, body)
     cases = _markable_cases(body, continuation=continuation)
     if cases is None:
         return 1
-    digest = cases_digest(body)
-    try:
-        saved, previous = _saved_marks(body, digest)
-    except (OSError, ValueError, RecursionError):
-        print("Could not verify the existing Codex answer key. Nothing was changed.")
+    saved = _usable_marks(body)
+    if saved is None:
         return 1
-    entries = _marks(saved)
-    replay = body.get("v") == 4 or is_intent_packet(body)
-    if replay and entries and saved.get("cases_digest") != digest:
-        print("These marks belong to a different or unfrozen case set. Nothing was changed.")
-        print("Keep that key with its original cases; use a separate COMPASS_HOME for this packet.")
-        return 1
-
-    todo = [c for c in cases if c.get("id") not in entries]
+    entries, previous = saved
+    todo = [(index, case) for index, case in enumerate(cases, 1) if case.get("id") not in entries]
     if not todo:
         print(f"All {len(cases)} cases are marked. Nothing to do.")
         _warn_if_unanimous(entries, cases)
@@ -3042,8 +3283,10 @@ def mark(*, continuation: bool = False) -> int:
     print("not what it currently does.")
 
     done = 0
-    for index, case in enumerate(todo, 1):
-        _show_mark_case(body, case, f"{index}/{len(todo)}")
+    for index, case in todo:
+        if not _show_mark_case(body, case, f"{index}/{len(cases)}"):
+            print("  Marking skipped because screening withheld the entire case.")
+            continue
         answers = _mark_one(body, case)
         if answers is None:
             break
@@ -3093,7 +3336,11 @@ def report() -> int:
         return 1
     if _refuse_mismatch(body, "Nothing was counted."):
         return 1
-    entries = _marks(_load(MARKS_PATH))
+    saved = _load(MARKS_PATH)
+    if refused := withheld_mark(body, saved.get("marks")):
+        print(f"Case {refused}: screening withheld the entire case. The key cannot be counted.")
+        return 1
+    entries = _marks(saved)
     live = {c["id"] for c in cases}
     orphans = [k for k in entries if k not in live]
     print(f"{len(entries) - len(orphans)} of {len(cases)} marked.")

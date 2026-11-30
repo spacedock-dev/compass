@@ -51,6 +51,7 @@ import sys
 import tempfile
 import time
 import uuid
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import abstention_ledger
@@ -352,20 +353,98 @@ def _cut(source: str, until: float, into: str) -> str:
     return path
 
 
+@dataclass(frozen=True)
+class _ClaudeEvidence:
+    facts: list[dict[str, Any]]
+    scan: dict[str, Any]
+    cwd: str
+    captured_at: float | None
+    source_digest: str | None
+    masked_values: frozenset[str]
+    partial: bool
+
+
+def _claude_source_files(path: str) -> list[str]:
+    _config, context, _levels = _runtime()
+    return [path, *sorted(context._admitted_subagent_paths(path, None))]  # noqa: SLF001
+
+
+def _claude_source_digest(
+    paths: list[str], stamps: list[tuple[int, int, int, int] | None], limit: int
+) -> str | None:
+    sizes = [stamp[2] for stamp in stamps if stamp is not None]
+    if len(sizes) != len(paths) or sum(sizes) > limit:
+        return None
+    root = os.path.dirname(paths[0])
+    sources = []
+    for path, size in zip(paths, sizes, strict=True):
+        remaining = size
+        hashed = hashlib.sha256()
+        with open(path, "rb") as handle:
+            while remaining:
+                chunk = handle.read(min(remaining, 65_536))
+                if not chunk:
+                    raise OSError("Claude replay source moved")
+                hashed.update(chunk)
+                remaining -= len(chunk)
+        sources.append((os.path.relpath(path, root), hashed.hexdigest()))
+    return digest(sources)
+
+
+def _claude_evidence(
+    config: Any, source: str, until: float | None, sid: str, scratch: str
+) -> _ClaudeEvidence:
+    _config, context, _levels = _runtime()
+    original = context.transcript_stamp(source)
+    if original is None:
+        raise OSError("Claude replay source is unavailable")
+    # Levels cuts filter every record. The abstention prefix stops at the first
+    # later timestamp and would miss an out-of-order record retained here.
+    path = _cut(source, until, scratch) if until is not None else source
+    paths = _claude_source_files(path)
+    stamps = [context.transcript_stamp(member) for member in paths]
+    source_digest = _claude_source_digest(paths, stamps, config.turn_scan_max_bytes)
+    with context.shared_tallies():
+        rows, scan = context.claude_tool_reports(config, path, sid)
+        tally = context._claude_tally(config, path)  # noqa: SLF001 - same production tally
+    facts = [
+        context._semantic_fact_from_event(row, row["kind"], "tool_report", "")  # noqa: SLF001
+        for row in rows
+    ]
+    captured = until if until is not None else max((float(row["at"]) for row in rows), default=None)
+    cwd = next((str(row["cwd"]) for row in _records(path) if isinstance(row.get("cwd"), str)), "")
+    if (
+        context.transcript_stamp(source) != original
+        or _claude_source_files(path) != paths
+        or [context.transcript_stamp(member) for member in paths] != stamps
+    ):
+        raise OSError("Claude replay source moved")
+    return _ClaudeEvidence(
+        facts=_marker().screen_facts(facts),
+        scan=dict(scan),
+        cwd=cwd,
+        captured_at=captured,
+        source_digest=source_digest,
+        masked_values=frozenset(tally.masked_values),
+        partial=bool(
+            tally.masked_values_partial
+            or tally.parent_failed
+            or tally.orphan_unread
+            or tally.named_unread
+            or scan.get("unread_calls")
+            or scan.get("subagent_transcripts_unread")
+            or tally.reads_from is not None
+            or source_digest is None
+        ),
+    )
+
+
 def _freeze(config: Any, entry: Mapping[str, Any], scratch: str) -> dict[str, Any]:
     """Layer 1's published facts and full-scan counts, exactly as the runtime builds them."""
-    _config, project_context, _levels = _runtime()
     source = str(entry["transcript"])
     sid = pathlib.Path(source).stem
     until = _number(entry["until"])
-    path = _cut(source, until, scratch) if until is not None else source
-    rows, scan = project_context.claude_tool_reports(config, path, sid)
-    facts = [
-        project_context._semantic_fact_from_event(row, row["kind"], "tool_report", "")  # noqa: SLF001
-        for row in rows
-    ]
-    captured = until if until is not None else max((float(r["at"]) for r in rows), default=None)
-    cwd = next((str(r["cwd"]) for r in _records(path) if isinstance(r.get("cwd"), str)), "")
+    evidence = _claude_evidence(config, source, until, sid, scratch)
     intent = entry["intent"]
     return {
         "id": case_id(sid, until, str(entry["kind"])),
@@ -374,16 +453,15 @@ def _freeze(config: Any, entry: Mapping[str, Any], scratch: str) -> dict[str, An
         "sid": sid,
         "transcript": source,
         "until": until,
-        "captured_at": captured,
-        "facts": facts,
-        "scan": dict(scan),
-        "intent": {
-            "saved": intent["saved"],
-            "goal": intent["goal"],
-            "lines": list(intent["lines"]),
-        },
+        "captured_at": evidence.captured_at,
+        "facts": evidence.facts,
+        "scan": evidence.scan,
+        "source_digest": evidence.source_digest,
+        "intent": _marker().screen_values(
+            {"saved": intent["saved"], "goal": intent["goal"], "lines": list(intent["lines"])}
+        ),
         "unsettled_directions": entry["unsettled_directions"],
-        "cwd": cwd,
+        "cwd": evidence.cwd,
     }
 
 
@@ -418,7 +496,7 @@ def _freeze_codex(config: Any, entry: Mapping[str, Any]) -> dict[str, Any]:
         "id": case_id(str(sealed["sid"]), captured, str(entry["kind"]), "codex"),
         "kind": entry["kind"],
         "until": None,
-        "facts": facts,
+        "facts": _marker().screen_facts(facts),
         "scan": dict(scan),
         "unsettled_directions": entry["unsettled_directions"],
         "cwd": cwd if isinstance(cwd, str) and os.path.isabs(cwd) else "",
@@ -546,8 +624,9 @@ def _ensure(path: str) -> str:
 
 
 def _clip(value: Any, limit: int) -> str:
-    text = " ".join(str(value or "").split())
-    return text if len(text) <= limit else text[: limit - 3] + "..."
+    screen = _marker().screen_field
+    text = " ".join(screen(value or "").split())
+    return str(screen(text if len(text) <= limit else text[: limit - 3] + "..."))
 
 
 def _saved(case: Mapping[str, Any]) -> bool:
@@ -559,15 +638,17 @@ def _show(case: Mapping[str, Any], position: str, say: Any) -> None:
     """One self-contained screen: the intent, the frozen record, and nothing the rules concluded."""
     captured = _number(case.get("captured_at")) or 0.0
     intent = case.get("intent") or {}
+    screen = _marker().screen_field
     say("\n" + "=" * 72)
-    say(f"  {position}   case {case['id']}   kind: {case['kind']}")
+    say(f"  {position}   case {screen(case['id'])}   kind: {screen(case['kind'])}")
     state = "SAVED" if _saved(case) else "DRAFTED, NEVER SAVED"
     say(f"\n  INTENT ({state})\n    Goal: {_clip(intent.get('goal'), 200)}")
     for number, line in enumerate(intent.get("lines") or [], 1):
-        say(f"    {number}. {_clip(line, 200)}")
+        text = line.get("text") if isinstance(line, dict) else line
+        say(f"    {number}. {_clip(text, 200)}")
     if not intent.get("lines"):
         say("    (no expected-outcome line)")
-    say(f"  Unsettled later directions: {case.get('unsettled_directions')}")
+    say(f"  Unsettled later directions: {screen(case.get('unsettled_directions'))}")
     say("\n  RECORDED CHECKS AND WRITES (seconds before the cut)")
     for fact in case.get("facts") or []:
         ago = captured - (_number(fact.get("at")) or captured)
@@ -578,12 +659,12 @@ def _show(case: Mapping[str, Any], position: str, say: Any) -> None:
             )
             extra += ", work record not fully read" if fact.get("read_incomplete") else ""
             line = _clip(fact.get("summary"), 90)
-            say(f"    -{ago:6.0f}s  check  {fact.get('result')}{extra}: {line}")
+            say(f"    -{ago:6.0f}s  check  {screen(fact.get('result'))}{extra}: {line}")
         else:
             say(f"    -{ago:6.0f}s  wrote  {_clip(fact.get('summary'), 90)}")
     scan = case.get("scan") or {}
     counts = ("passed", "failed", "not_recorded", "background", "written_paths", "outside_paths")
-    say("  Full scan: " + ", ".join(f"{k} {scan.get(k, 0)}" for k in counts))
+    say("  Full scan: " + ", ".join(f"{k} {screen(scan.get(k, 0))}" for k in counts))
     changed = _number(scan.get("last_changing_command_at"))
     if changed is not None:
         say(f"  Last shell command that may change files: {captured - changed:.0f}s before the cut")
@@ -1942,11 +2023,12 @@ def _replay_revision(case: Mapping[str, Any]) -> dict[str, Any]:
     if case.get("harness") == "codex":
         return dict(_marker().case_revision(dict(case)))
     intent = case.get("intent") or {}
+    screen = _marker().screen_field
     return {
         "n": 1,
         "at": REPLAY_INTENT_AT,
-        "goal": str(intent.get("goal") or ""),
-        "lines": [str(line) for line in intent.get("lines") or ()],
+        "goal": screen(intent.get("goal") or ""),
+        "lines": [screen(line) for line in intent.get("lines") or ()],
     }
 
 
@@ -2174,12 +2256,12 @@ def _produce(
 ) -> tuple[Any, str, bool]:
     """One producer call on the frozen case, as the board's press composes it."""
     reading, reading_policy, reading_route = _read_runtime()
+    marker = _marker()
     codex = case.get("harness") == "codex"
     if codex:
         # Exactly as the production capture asked at freeze time (`_production_capture`), and the
         # recovered words are checked against it: the prompt is the one the producer qualification
         # was held to, never a levels-only rewording of it.
-        marker = _marker()
         facts = list(case.get("producer_facts") or ())
         extra: dict[str, Any] = {
             "admit_idle": True,
@@ -2200,12 +2282,12 @@ def _produce(
             config,
             _replay_row(case),
             [_replay_revision(case)],
-            facts,
+            marker.screen_facts(facts),
             now=now,
             stamp_text=f"{reading_route.MODELS[READ_PROVIDER]} · replayed "
             f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(now))}",
             model=model,
-            tool_output=tool_output,
+            tool_output=marker.screen_tool_output(tool_output),
             read_lines=True,
             admit_turn_stop=True,
             **extra,
@@ -2354,17 +2436,7 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
         files = _Files(paths, held, record, bindings, claude_witness)
         gate = _Gate(ledger, approve) if codex else None
         for key, sibling in plan.reused.items():
-            held[key] = held[sibling]
-            if bindings is not None and sibling in bindings:
-                bindings[key] = bindings[sibling]
-            record[key] = {
-                "status": STATUS_READ,
-                "withheld": "",
-                "spent": False,
-                "charged": False,
-                "call": sibling,
-                "at": clock(),
-            }
+            _reuse_reading(press, cases[key], key, sibling, files, clock())
         try:
             if plan.reused:
                 files.save()
@@ -2592,6 +2664,86 @@ class _Press:
             read_incomplete=_check_pairs(case, "read_incomplete"),
         )
 
+    def replay_tool_output(self, case: Mapping[str, Any]) -> Any:
+        """Recover the production scrub inputs only for a reading that can be stored."""
+        tool_output = self.tool_output(case)
+        marker = _marker()
+        _config, context, _levels = _runtime()
+        try:
+            if case.get("harness") == "codex":
+                values, partial = _codex_sources().masked_check_values(
+                    self.config, dict(case), str(case["sources"]["parent"]["path"])
+                )
+            else:
+                values, partial = self._claude_scrub(case)
+        except (OSError, marker.FreezeError, context.FrozenCheckCutoffUnreachableError):
+            values, partial = frozenset(), True
+        return replace(tool_output, masked_values=values, masked_values_partial=partial)
+
+    def _claude_scrub(self, case: Mapping[str, Any]) -> tuple[frozenset[str], bool]:
+        if not case.get("source_digest"):
+            return frozenset(), True
+        with tempfile.TemporaryDirectory(prefix="compass-level-scrub-") as scratch:
+            evidence = _claude_evidence(
+                self.config,
+                str(case["transcript"]),
+                _number(case.get("until")),
+                str(case["sid"]),
+                scratch,
+            )
+        agrees = (
+            evidence.source_digest == case["source_digest"]
+            and evidence.captured_at == case.get("captured_at")
+            and digest(evidence.facts) == digest(case.get("facts"))
+            and evidence.scan == case.get("scan")
+        )
+        return (evidence.masked_values, evidence.partial) if agrees else (frozenset(), True)
+
+
+def _screen_reading(config: Any, assessment: dict[str, Any], output: Any) -> dict[str, Any]:
+    reading, _policy, _route = _read_runtime()
+    from compass_runtime import records  # noqa: PLC0415 - same runtime as the producer
+
+    criteria = {}
+    values = records.explanation_values(output.masked_values)
+    cap = config.annotation_text_cap_chars + 1
+    for name, criterion in assessment["criteria"].items():
+        detail = criterion.get("detail", "")
+        if not detail:
+            criteria[name] = criterion
+            continue
+        scrub = records.scrub(detail, values, prose=True)
+        safe = (
+            reading.SCRUB_WITHHELD_DETAIL
+            if output.masked_values_partial or not scrub.complete
+            else _marker().screen_bounded_field(scrub.text, cap)
+        )
+        criteria[name] = {**criterion, "detail": safe}
+    return {**assessment, "criteria": criteria}
+
+
+def _reuse_reading(
+    press: _Press, case: Mapping[str, Any], key: str, sibling: str, files: _Files, now: float
+) -> None:
+    ready = _screen_reading(press.config, files.held[sibling], press.replay_tool_output(case))
+    why = ""
+    if files.bindings is not None:
+        binding = files.bindings.get(sibling) or {}
+        if binding.get("reading") == reading_digest(ready):
+            files.bindings[key] = binding
+        else:
+            why = "replay-scrub-differs-from-settlement"
+    if not why:
+        files.held[key] = ready
+    files.record[key] = {
+        "status": STATUS_REFUSED if why else STATUS_READ,
+        "withheld": why,
+        "spent": False,
+        "charged": False,
+        "call": sibling,
+        "at": now,
+    }
+
 
 class _Gate:
     """What a Codex call needs besides the reading home: the owner's approval and the allowance."""
@@ -2616,6 +2768,69 @@ class _Pinned:
         if _marker().production_prompt_digest(prompt) != self.request:
             return "", "cancelled"
         return self.model(prompt, **kwargs)  # type: ignore[no-any-return]
+
+
+class _SharedReply:
+    """Keep the one guarded reply in memory for Claude siblings to resolve locally."""
+
+    def __init__(self, model: Any) -> None:
+        self.model = model
+        self.result: tuple[str, str] | None = None
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.model, name)
+
+    def __call__(self, prompt: str, **kwargs: Any) -> tuple[str, str]:
+        self.result = self.model(prompt, **kwargs)
+        return self.result
+
+    def replay(self, _prompt: str, **_kwargs: Any) -> tuple[str, str]:
+        return self.result if self.result is not None else ("", "cancelled")
+
+
+def _read_group_assessments(
+    press: _Press,
+    cases: Mapping[str, Mapping[str, Any]],
+    keys: list[str],
+    guarded: Any,
+    clock: Any,
+    *,
+    one_digest: bool,
+) -> tuple[dict[str, Any], str, bool]:
+    first = keys[0]
+    case = cases[first]
+    outputs = {key: press.replay_tool_output(cases[key]) for key in keys}
+    first_output = outputs[first]
+    if one_digest:
+        # Codex settles the group against one reading digest.
+        first_output = replace(
+            first_output,
+            masked_values=frozenset().union(*(output.masked_values for output in outputs.values())),
+            masked_values_partial=any(output.masked_values_partial for output in outputs.values()),
+        )
+    reply = _SharedReply(guarded)
+    now = clock()
+    try:
+        assessment, why, spent = _produce(press.config, case, reply, first_output, now)
+    except ReplayLedgerError:
+        return {}, "ledger:replay-allowance", False
+    if assessment is None:
+        return {}, why, spent
+    readings = {}
+    for key, output in outputs.items():
+        candidate = assessment
+        if key != first and not one_digest:
+            # Resolve again from the original reply before the producer clips the detail.
+            candidate, _why, _spent = _produce(press.config, case, reply.replay, output, now)
+        if candidate is None:
+            return {}, "store-refused", spent
+        ready = _screen_reading(press.config, candidate, output)
+        if _admit(press.config, ready) is None:
+            return {}, "store-refused", spent
+        readings[key] = ready
+    if one_digest and len({reading_digest(ready) for ready in readings.values()}) > 1:
+        return {}, "replay-scrub-differs-between-cases", spent
+    return readings, "", spent
 
 
 def _read_group(  # noqa: C901 - the gate adds one stage to each group
@@ -2695,34 +2910,29 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
         on_reserved=on_reserved,
         before_reserve=before_reserve,
     )
-    try:
-        assessment, why, spent = _produce(
-            press.config, case, guarded, press.tool_output(case), clock()
-        )
-    except ReplayLedgerError:
-        assessment, why, spent = None, "ledger:replay-allowance", False
-    if assessment is not None and _admit(press.config, assessment) is None:
-        assessment, why = None, "store-refused"
+    readings, why, spent = _read_group_assessments(
+        press, cases, keys, guarded, clock, one_digest=gate is not None
+    )
     if charge and gate is not None:
         gate.ledger.settle(
             charge[0],
-            "usable" if assessment is not None else "unusable",
+            "usable" if readings else "unusable",
             now=clock(),
-            reading=reading_digest(assessment) if assessment is not None else None,
+            reading=reading_digest(readings[keys[0]]) if readings else None,
         )
     for key in keys:
-        if assessment is not None:
-            files.held[key] = assessment
+        if key in readings:
+            files.held[key] = readings[key]
             if files.bindings is not None and charge:
                 files.bindings[key] = {
                     "producer": _producer(case),
                     "request": request,
                     "inputs": inputs,
                     "charge": charge[0],
-                    "reading": reading_digest(assessment),
+                    "reading": reading_digest(readings[key]),
                 }
         files.record[key] = {
-            "status": STATUS_READ if assessment is not None else STATUS_REFUSED,
+            "status": STATUS_READ if key in readings else STATUS_REFUSED,
             "withheld": why,
             "spent": spent,
             "charged": bool(charged),
@@ -2732,7 +2942,7 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
         say(f"  {key}: {files.record[key]['status']}{f' ({why})' if why else ''}")
     # Witnessed before the packet saves it, so a stop on either side of that save leaves a
     # refused call retryable once and a returned reading never paid for again.
-    files.finish_call(inputs, job, STATUS_READ if assessment is not None else STATUS_REFUSED)
+    files.finish_call(inputs, job, STATUS_READ if readings else STATUS_REFUSED)
     files.save()
     return True
 

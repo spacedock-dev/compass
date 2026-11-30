@@ -13,13 +13,20 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import abstention_ledger
 import mark_abstention as marking
 import score_abstention as scoring
+
+if TYPE_CHECKING:
+    from tests.test_mark_full_production import original_prompt, saved_goal
+    from tests.test_study_redaction import CORPUS, QUOTED_CURL
+else:
+    from test_mark_full_production import original_prompt, saved_goal
+    from test_study_redaction import CORPUS, QUOTED_CURL
 
 marking._reading()
 from compass_runtime.config import build_runtime_config  # noqa: E402
@@ -146,6 +153,92 @@ class ReviewedExportIntakeTest(unittest.TestCase):
         return marking.make_vouch(
             observations=(), ends=(), index={}, config=self.config, reviewed_exports=resolver
         )
+
+    def test_original_saved_goal_matches_reviewed_export_production(self) -> None:
+        resolver = self.resolver()
+        for goal in ("Keep keyboard focus.", "\u00ad", "\u2060"):
+            with self.subTest(goal=goal):
+                revision = saved_goal(self.config, self.entry["intent"], goal)
+                self.entry["intent"] = revision
+                case = self.freeze(resolver)
+                prompt = original_prompt(self.config, case, revision, reviewed_exports=resolver)
+                self.assertIn(goal, prompt)
+                self.assertEqual(
+                    marking.production_prompt_digest(prompt),
+                    case["production_reading"]["prompt_digest"],
+                )
+                self.assertEqual([], self.vouch(resolver)(case))
+
+    def test_reviewed_export_refuses_an_intent_that_changes_the_request(self) -> None:
+        resolver = self.resolver()
+        baseline = self.freeze(resolver)
+        revision = saved_goal(self.config, self.entry["intent"], "Run with MODE=debug.")
+        self.assertIn(
+            revision["goal"],
+            original_prompt(self.config, baseline, revision, reviewed_exports=resolver),
+        )
+        self.entry["intent"] = revision
+        with self.assertRaisesRegex(marking.FreezeError, "screened-production-prompt-differs"):
+            self.freeze(resolver)
+
+    def test_reviewed_export_refuses_when_only_the_transcript_tail_changes(self) -> None:
+        check = self.record("assistant", 3, "", "check", "person")
+        check["message"].update(
+            stop_reason="tool_use",
+            content=[
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "Bash",
+                    "input": {"command": "pytest"},
+                }
+            ],
+        )
+        output = self.record("user", 5, "", "result", "check")
+        result = {
+            "type": "tool_result",
+            "tool_use_id": "toolu_1",
+            "content": "5 passed",
+            "is_error": False,
+        }
+        output["message"]["content"] = [result]
+        self.rows[1]["parentUuid"] = "result"
+        self.rows[1:1] = [check, output]
+        self.write_source()
+        self.assertEqual(
+            {"toolu_1": "5 passed"}, self.freeze(self.resolver())["tool_output"]["tails"]
+        )
+        result["content"] = QUOTED_CURL[0]
+        self.write_source()
+        with self.assertRaisesRegex(
+            marking.FreezeError, "claude-screened-production-prompt-differs"
+        ):
+            self.freeze(self.resolver())
+
+    def test_reviewed_export_refuses_each_outcome_emptied_by_screening(self) -> None:
+        resolver = self.resolver()
+        for lines in (["\u00ad"], ["Keep focus", "\u00ad"]):
+            with self.subTest(lines=lines):
+                self.entry["intent"]["lines"] = lines
+                with self.assertRaisesRegex(marking.FreezeError, "screened-intent-empty"):
+                    self.freeze(resolver)
+
+    def test_reviewed_export_screens_project_title_and_extra_intent_before_storing(self) -> None:
+        resolver = self.resolver()
+        for raw, value in CORPUS:
+            with self.subTest(value=value):
+                self.entry.update(project=raw, title=raw)
+                self.entry["intent"]["notes"] = [raw]
+                self.entry["intent"]["lines"][0]["review_note"] = raw
+                case = self.freeze(resolver)
+                for field in ("project", "title", "intent"):
+                    self.assertNotIn(value, json.dumps(case[field]), field)
+
+    def test_reviewed_export_rejects_a_reviewer_identity_requiring_screening(self) -> None:
+        self.receipt["review"]["by"] = CORPUS[6][0]
+        self.write_manifest()
+        with self.assertRaisesRegex(marking.FreezeError, "reviewed-export-review-invalid"):
+            self.resolver()
 
     @staticmethod
     def model(called: list[Any]) -> Any:

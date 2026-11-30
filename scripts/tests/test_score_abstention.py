@@ -29,6 +29,9 @@ from validate_plugins import heading_slugs
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from tests.test_study_redaction import CORPUS
+else:
+    from test_study_redaction import CORPUS
 ROOT = Path(__file__).resolve().parents[2]
 SKILL = ROOT / "compass" / "skills" / "compass"
 
@@ -735,6 +738,34 @@ class HistoricalReplayTest(unittest.TestCase):
         for absent in ("FROZEN evidence", "REVIEWER ONLY", "row_snapshot", "producer_facts"):
             self.assertNotIn(absent, committed)
 
+    def test_historical_fields_are_screened_before_the_display_and_provider(self) -> None:
+        for raw, value in CORPUS:
+            fact = _fact("f1")
+            variants: dict[str, dict[str, Any]] = {
+                "goal": {"goal": raw},
+                "output": {"output": raw},
+                "source": {"evidence": {"source": raw, "confidence": "recorded"}},
+                "confidence": {"evidence": {"source": "transcript", "confidence": raw}},
+                "summary": {"summary": raw},
+                "id": {"fact_id": raw},
+            }
+            for field, fields in variants.items():
+                with self.subTest(field=field, value=value):
+                    self.body.update(goal=mark_abstention.GOAL, output=mark_abstention.OUTPUT)
+                    self.case["producer_facts"] = [fact]
+                    if field in ("goal", "output"):
+                        self.body.update(fields)
+                    else:
+                        self.case["producer_facts"] = [fact | fields]
+                    self.model.prompts.clear()
+                    with mock.patch("builtins.print") as printed:
+                        mark_abstention._show_mark_case(self.body, self.case, "1/1")
+                    rendered = "\n".join(str(call.args[0]) for call in printed.call_args_list)
+                    self.assertNotIn(value, rendered)
+                    self.assertEqual(0, self._score())
+                    self.assertEqual(1, len(self.model.prompts))
+                    self.assertNotIn(value, self.model.prompts[0])
+
     def test_replay_does_not_settle_an_end_using_todays_clock(self) -> None:
         self.case["row_snapshot"].update(state="idle", ended_at=99.0)
         self.assertEqual(0, self._score())
@@ -1236,6 +1267,45 @@ class SynthesisedTextGoesThroughSafeText(unittest.TestCase):
         self.assertNotIn("\x07", facts[0]["summary"])
         self.assertLessEqual(len(facts[0]["summary"]), reading.LEDGER_SUMMARY_CAP_CHARS)
         self.assertEqual("codex", row["harness"])
+
+    def test_authored_rubric_fields_are_screened_before_the_request(self) -> None:
+        for raw, value in CORPUS:
+            variants: dict[str, dict[str, Any]] = {
+                "summary": {"summary": raw},
+                "source": {"evidence": {"source": raw, "confidence": "recorded"}},
+                "confidence": {"evidence": {"source": "transcript", "confidence": raw}},
+                "type": {"type": raw},
+                "by": {"by": raw},
+                "fact_id": {"fact_id": raw},
+            }
+            for field, fields in variants.items():
+                with self.subTest(field=field, value=value):
+                    row, facts = score_abstention._synthesised(
+                        {
+                            **self.ENTRY,
+                            "facts": [{**self.ENTRY["facts"][0], **fields}],
+                        }
+                    )
+                    self.assertNotIn(value, json.dumps(facts))
+                    model = _FakeModel()
+                    score_abstention.score_case(
+                        _Config(),
+                        {"id": "example"},
+                        row,
+                        facts,
+                        {},
+                        model=model,
+                        now=200.0,
+                        words=(mark_abstention.GOAL, ""),
+                    )
+                    self.assertEqual(1, len(model.prompts))
+                    self.assertNotIn(value, model.prompts[0])
+
+    def test_authored_rubric_identities_that_require_screening_are_ineligible(self) -> None:
+        for raw, _ in CORPUS:
+            for field in ("generated_by", "verified_by"):
+                with self.subTest(field=field, raw=raw):
+                    self.assertFalse(score_abstention.admitted({**self.ENTRY, field: raw}))
 
     def test_a_synthesised_case_is_scored_for_the_rubric_and_not_for_the_marks(self) -> None:
         with tempfile.TemporaryDirectory() as home:
