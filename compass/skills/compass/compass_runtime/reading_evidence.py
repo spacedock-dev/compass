@@ -30,7 +30,7 @@ import math
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 
-from . import levels, reading
+from . import codex_holds, levels, reading
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -158,7 +158,7 @@ def latest_direction(
     who = {"harness": row.get("harness"), "sid": row.get("sid")}
     times = [
         float(fact["at"])
-        for fact in facts
+        for fact in codex_holds.eligible_facts(facts)
         if isinstance(fact, dict)
         and fact.get("fact_id")
         and fact.get("source_session") == who

@@ -38,6 +38,7 @@ RECORDED_CONTEXT = (
 
 ROOT = SERVER_PATH.parents[3]
 ALLOWANCE = ROOT / "frontend" / "test" / "fixtures" / "prompt-allowance.json"
+CODEX_READY = ROOT / "frontend" / "test" / "fixtures" / "terminal-codex-correction.json"
 
 NOW = 1_800_000_000.0
 KEY = "claude:abc"
@@ -1506,7 +1507,7 @@ def a_codex_board(*, assessed: bool = True, view: dict[str, Any] | None = None, 
 
 
 class ACodexReadingTest(unittest.TestCase):
-    """A Codex reading prints what the session page shows for it: no level, no correction."""
+    """A Codex reading prints what the session page shows, including a correction for a departure."""
 
     def test_a_person_reads_a_stored_codex_reading_as_the_page_shows_it(self) -> None:
         board = a_codex_board()
@@ -1518,17 +1519,55 @@ class ACodexReadingTest(unittest.TestCase):
         self.assertNotIn("Read this session's drift on its page", out)
         self.assertEqual(0, board.readings_started())
 
-    def test_a_person_reading_codex_is_shown_no_level_and_is_offered_no_correction(self) -> None:
-        board = a_codex_board()
-        _code, out, _err = drift(board, harness="codex")
+    def test_a_person_reading_codex_gets_a_correction_but_no_level_even_if_the_view_carried_one(
+        self,
+    ) -> None:
+        carried = a_codex_view(
+            analysis={"level": "high", "reasons": [], "withheld": False},
+            pill={"level": "high", "source": "analysis", "so_far": False},
+        )
+        self.assertEqual("high", terminal_drift.adapt(carried).level)
+        board = a_codex_board(view=carried)
+        code, out, err = drift(board, harness="codex")
+        self.assertEqual((0, ""), (code, err))
         self.assertNotIn("Level:", out)
-        self.assertNotIn("orrection", out)
-        self.assertNotIn("/api/correction", [path for path, _ in board.posts])
+        self.assertIn("Correction to copy:\nSteer back: keep tabs.", out)
+        self.assertIn("/api/correction", [path for path, _ in board.posts])
 
-    def test_a_person_is_shown_no_level_even_if_a_codex_view_carried_one(self) -> None:
-        carried = a_codex_view(analysis={"level": "high", "reasons": [], "withheld": False})
-        _code, out, _err = drift(a_codex_board(view=carried), harness="codex")
-        self.assertNotIn("Level:", out)
+    def test_the_manual_describes_both_codex_correction_outputs(self) -> None:
+        manual = (ROOT / "MANUAL.md").read_text(encoding="utf-8")
+        option = next(
+            line for line in manual.splitlines() if line.startswith("| `--drift [again]`")
+        )
+        self.assertIn("composed correction to copy for Claude Code and Codex", option)
+        self.assertIn("a correction is ready on the session page", option)
+        self.assertIn("the page shows, with no level.", option)
+
+    def test_ready_line_names_the_invoked_codex_action_and_preserves_claude_wording(self) -> None:
+        codex = json.loads(CODEX_READY.read_text(encoding="utf-8"))
+        for harness, make_board in (("codex", a_codex_board), ("claude", stored)):
+            for again in (False, True):
+                with self.subTest(harness=harness, again=again):
+                    board = make_board()
+                    code, out, _err = drift(
+                        board,
+                        harness=harness,
+                        at_shell=False,
+                        in_session=True,
+                        again=again,
+                    )
+                    self.assertEqual(0, code)
+                    ready = next(line for line in out.splitlines() if "correction is ready" in line)
+                    action = "drift again" if again else "drift"
+                    expected = (
+                        codex[action]
+                        if harness == "codex"
+                        else "A correction is ready to copy on the session page. "
+                        "This output shows only that it is ready."
+                    )
+                    self.assertEqual(expected, ready)
+                    self.assertNotIn("Steer back: keep tabs.", out)
+                    self.assertEqual(int(again), board.model_calls)
 
     def test_a_person_sees_a_codex_earlier_departure_the_page_keeps_in_view(self) -> None:
         prior = {

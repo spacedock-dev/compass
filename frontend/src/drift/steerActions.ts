@@ -111,6 +111,8 @@ export async function composeCorrection(
     const parts = reply.ok && body && body['ok'] === true ? correctionParts(body['parts']) : null;
     if (reply.ok && parts) {
       next.parts = parts;
+      const receipt = body?.['copy_receipt'];
+      if (typeof receipt === 'string' && receipt) next.copyReceipt = receipt;
       const starter = body?.['starter'];
       if (
         typeof starter === 'string' &&
@@ -184,9 +186,8 @@ export async function recomposeCorrection(ctx: DriftCtx, identity: SessionIdenti
   return composeCorrection(ctx, identity, correctionStamp(session ? annotationOf(session) : null));
 }
 
-/* Copy writes the box's exact text and only then records it, so a paste of it coming back reads as Compass's
-   words. The text is frozen at the press, so what is recorded is what was shown. Never a text composed from a
-   record that no longer holds unless the reader made it theirs, and never provisional composition text. */
+/* Copy freezes the exact text at the press. Codex waits for durable registration before delivering it.
+   Claude Code registers the text after delivery so the transcript can recognize its source. */
 export async function copyCorrection(ctx: DriftCtx, identity: SessionIdentity): Promise<void> {
   const { drift, intent, shell } = ctx;
   const session = liveRow(intent, identity);
@@ -213,7 +214,32 @@ export async function copyCorrection(ctx: DriftCtx, identity: SessionIdentity): 
   try {
     const clipboard = shell.controls.clipboard();
     if (!text || !clipboard) throw new Error('clipboard unavailable');
-    await clipboard.writeText(text);
+    if (identity.harness === 'codex') {
+      if (!held.copyReceipt) throw new Error('copy registration unavailable');
+      const request = bounded(ctx);
+      const confirmed = shell.runtime.client
+        .postCorrectionCopied({ ...identity, receipt: held.copyReceipt }, request.signal)
+        .then((result) => {
+          if (
+            result.kind !== 'ok' ||
+            result.body['ok'] !== true ||
+            result.body['registered'] !== true
+          ) {
+            throw new Error('copy registration unavailable');
+          }
+          return text;
+        })
+        .finally(request.done);
+      if (clipboard.writeTextAfter) {
+        const write = clipboard.writeTextAfter.bind(clipboard);
+        const deliver = async () => write(confirmed);
+        await Promise.all([confirmed, deliver()]);
+      } else {
+        await clipboard.writeText(await confirmed);
+      }
+    } else {
+      await clipboard.writeText(text);
+    }
     copied = true;
   } catch {
     copied = false;
@@ -223,7 +249,7 @@ export async function copyCorrection(ctx: DriftCtx, identity: SessionIdentity): 
   held.cue = copied ? 'copied' : 'failed';
   drift.notify();
   requestFocus(ctx, `correction-copy:${key}`);
-  if (!copied) return;
+  if (!copied || identity.harness === 'codex') return;
   const request = bounded(ctx);
   try {
     await shell.runtime.client.postCorrectionCopied({ ...identity, text }, request.signal);

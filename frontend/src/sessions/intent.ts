@@ -1,5 +1,5 @@
 import { nextNumber } from '../api/bootstrap';
-import { isRecord, promptCopied, type Row } from '../observed';
+import { isRecord, promptCopied, promptHeld, type Row } from '../observed';
 
 /* The slice of the Intent step's semantics that a session row reads, and nothing the editor owns. The
    Intent step owns the goal box, the adopted-prompt menu and every held draft; a row only has to say what
@@ -105,7 +105,7 @@ export function promptCandidate(
   let text = '';
   let at: number | null = null;
   if (source === 'first-prompt') {
-    if (promptCopied(session, 'first_prompt')) return null;
+    if (promptCopied(session, 'first_prompt') || promptHeld(session, 'first_prompt')) return null;
     text = String(session['first_prompt'] || '');
     at = nextNumber(session['first_prompt_at']);
   } else if (session['harness'] === 'claude') {
@@ -114,9 +114,18 @@ export function promptCandidate(
       text = String(asked['text'] || '');
       at = nextNumber(asked['at']);
     }
-  } else if (session['prompt_states_work'] === true) {
+  } else if (session['prompt_states_work'] === true && !promptHeld(session, 'title')) {
     text = String(session['title'] || '');
     at = nextNumber(session['prompt_at']);
+  }
+  if (session['harness'] === 'codex' && 'codex_prompt_sources' in session) {
+    const native = session['codex_prompt_sources'];
+    const ref = isRecord(native)
+      ? native[source === 'first-prompt' ? 'first_prompt' : 'title']
+      : null;
+    if (!isRecord(ref) || typeof ref['fact_id'] !== 'string') return null;
+    at = nextNumber(ref['at']);
+    if (!at) return null;
   }
   return text ? { text, at: at !== null && at > 0 ? at : null, source } : null;
 }

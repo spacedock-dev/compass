@@ -12,6 +12,7 @@ export type Announce = (key: string, text: string) => void;
 
 export interface ClipboardLike {
   writeText(text: string): Promise<void>;
+  writeTextAfter?(text: Promise<string>): Promise<void>;
 }
 
 export type CueState =
@@ -40,8 +41,22 @@ export interface ControlsDeps {
 
 function browserClipboard(): ClipboardLike | null {
   try {
-    const clipboard = globalThis.navigator.clipboard as ClipboardLike | undefined;
-    return typeof clipboard?.writeText === 'function' ? clipboard : null;
+    const clipboard = globalThis.navigator.clipboard;
+    if (typeof clipboard?.writeText !== 'function') return null;
+    return {
+      writeText: (text) => clipboard.writeText(text),
+      ...(typeof clipboard.write === 'function' && typeof ClipboardItem === 'function'
+        ? {
+            // WebKit requires the write to begin while the click still grants clipboard access.
+            writeTextAfter: (text) => {
+              const blob = text.then((value) => new Blob([value], { type: 'text/plain' }));
+              // A browser can refuse the write before reading the ClipboardItem.
+              void blob.catch(() => undefined);
+              return clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+            },
+          }
+        : {}),
+    };
   } catch {
     return null;
   }

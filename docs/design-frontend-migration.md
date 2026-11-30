@@ -24,6 +24,10 @@ and [shell test](../frontend/src/plan/PlanRoute.test.tsx) cover its states and r
 
 ## Held to recorded answers
 
+The recorded page offered Steer back for Claude Code. The differential test compares the
+recordings at that historical reach. The Codex correction stories verify the new offer, the
+delivery hints and the held-message display.
+
 Departure (2026-11-24, saved progress): the far-right Sessions cell shows the current saved departure pill,
 Out of date or Goal too vague to check. `frontend/test/sessionCanvasRowDeviation.ts` sets aside that cell's
 `data-next-drift-pill` or `data-next-row-absence` in the comparison. The Sessions canvas story checks the

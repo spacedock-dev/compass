@@ -193,6 +193,10 @@ class APersonsCodexCompassActionTest(unittest.TestCase):
                 self.config, self.state, str(self.path), now=NOW + 60, window_sec=86400
             )["goal"],
         )
+        native = transcripts.codex_instruction(
+            self.config, self.state, str(self.path), sid=row["sid"]
+        )
+        row["codex_prompt_sources"] = {"title": native.get("native_prompt")}
         self.assertEqual(
             annotation_store.OUTCOME_STORED,
             annotation_store.adopt(

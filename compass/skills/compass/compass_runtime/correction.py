@@ -41,7 +41,7 @@ import unicodedata
 import zoneinfo
 from typing import TYPE_CHECKING, Any
 
-from . import ci_read, copied_corrections, reading, records
+from . import ci_read, codex_holds, codex_reading, copied_corrections, reading, records
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -89,9 +89,8 @@ UTC_OFFSET_MAX_MINUTES = 16 * 60
 # between two cited times does not draw one of them an hour off (review, 2026-10-20). IANA names
 # are under 32 characters; the bound only keeps a request from making the lookup read a long one.
 TIME_ZONE_MAX_CHARS = 64
-# Claude Code only, as the copy route is: a correction offered where a paste cannot be recognised
-# coming back would count as the reader's own words.
-HARNESSES = copied_corrections.HARNESSES
+# The copy route protects these sessions' intent from a correction sent back.
+HARNESSES = copied_corrections.HARNESSES | {"codex"}
 
 # Names what the 6,560 bounds, the goal and lines, since the page counts the whole text to the cap.
 TOO_LONG = (
@@ -381,7 +380,8 @@ def unsettled_direction_facts(
     return [
         fact
         for fact in _own(row, facts)
-        if reading.unsettled_direction(
+        if not codex_holds.marked_held(fact)
+        and reading.unsettled_direction(
             fact, floor=floor, settled=row.get("annotation_settled_through"), until=until
         )
     ]
@@ -658,7 +658,7 @@ def _current_rows(
         lines_judged=lines_judged,
         sid=str(row.get("sid") or ""),
         line_requests=line_requests,
-        settled=reading.settled_reader_words(
+        settled=codex_reading.uncitable_reader_words(
             facts,
             str(row.get("harness") or ""),
             str(row.get("sid") or ""),
@@ -905,7 +905,7 @@ def compose(
                 "goal_source_at": row.get("annotation_goal_source_at"),
                 "goal": goal,
             },
-            own,
+            codex_holds.eligible_facts(own),
             str(row.get("harness") or ""),
             str(row.get("sid") or ""),
         )

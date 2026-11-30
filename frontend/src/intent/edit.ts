@@ -4,6 +4,7 @@ import { annotationDiscarded, characterCount, goalCap, heldCap, scrub } from './
 import { pendingHas, type Ctx, announce } from './context';
 import {
   goalBaseline,
+  goalDraftValue,
   goalKey,
   intentKey,
   linesDraft,
@@ -51,7 +52,11 @@ export function typeGoal(ctx: Ctx, input: DraftInput, raw: string): string {
   ctx.held.editingGoals.add(key);
   const value = scrub(raw);
   const baseline = goalBaseline(input);
-  const before = ctx.held.goals.has(key) ? (ctx.held.goals.get(key) ?? baseline) : baseline;
+  const before = goalDraftValue(input);
+  const sessionKey = compatSessKey(input.session);
+  const found = ctx.held.found.get(sessionKey);
+  if (found?.receipt && before !== value)
+    ctx.held.found.set(sessionKey, { ...found, edited: true });
   const cap = goalCap(input.payload);
   sayWhenOver(ctx, key, before, value, cap, (length) => goalOverLimit(length, cap));
   ctx.held.clearActionFeedback(compatSessKey(input.session));
@@ -103,6 +108,7 @@ export function clearGoal(ctx: Ctx, input: DraftInput): void {
   const key = goalKey(input.session);
   ctx.held.clearActionFeedback(compatSessKey(input.session));
   ctx.held.cleared.add(key);
+  ctx.held.found.delete(compatSessKey(input.session));
   ctx.held.goals.set(key, '');
   ctx.held.chosen.delete(key);
   ctx.held.drop(key);

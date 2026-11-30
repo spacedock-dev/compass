@@ -28,8 +28,8 @@ from compass_runtime.config import (
     remove_state_file,
 )
 
+from . import codex_holds, observer, project_context, reading, records, transcripts
 from . import io as runtime_io
-from . import observer, project_context, reading, records, transcripts
 from . import state as runtime_state
 
 if TYPE_CHECKING:
@@ -355,6 +355,10 @@ def register(
         return stored
 
     return _locked_update(config, change, diagnostic_sink)
+
+
+def register_codex(config: RuntimeConfig, sid: str, *, now: float) -> str:
+    return OUTCOME_STORED if codex_holds.register(config, sid, now) else OUTCOME_UNWRITABLE
 
 
 def _record(config: RuntimeConfig, key: tuple[str, str], found: list[tuple[str, Match]]) -> None:

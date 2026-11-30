@@ -52,6 +52,9 @@ export interface FoundCite {
 export interface FoundGoal {
   readonly text: string;
   readonly foundAt: number;
+  readonly receipt?: string;
+  readonly holdVersion?: string;
+  readonly edited?: boolean;
   readonly label: string;
   readonly cites: readonly FoundCite[];
 }

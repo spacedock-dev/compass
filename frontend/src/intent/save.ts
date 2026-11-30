@@ -18,6 +18,7 @@ import {
   chosenCandidate,
   directionLinesQuestion,
   discardKey,
+  foundGoal,
   goalKey,
   intentChanges,
   intentOverLimit,
@@ -352,8 +353,16 @@ async function saveWork(
     return null;
   }
   const body: Record<string, unknown> = { harness: identity.harness, sid: identity.sid };
-  if (changes.goal) body['goal'] = changes.typed;
-  else if (changes.lines) body['goal'] = null;
+  if (changes.goal) {
+    body['goal'] = changes.typed;
+    const found = foundGoal(input);
+    if (found?.receipt) {
+      body['found_goal'] = {
+        receipt: found.receipt,
+        sources: found.cites.map((cite) => ({ fact_id: cite.factId, at: cite.at })),
+      };
+    }
+  } else if (changes.lines) body['goal'] = null;
   const sent = frozen ? frozen.sent : null;
   if (frozen) {
     body['lines'] = frozen.sent;

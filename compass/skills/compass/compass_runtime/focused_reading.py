@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from . import annotations as annotation_store
 from . import (
     ci_read,
+    codex_holds,
     compass_turns,
     copied_corrections,
     correction,
@@ -68,7 +69,7 @@ def record_page(
         matching,
     )
     marked = copied_corrections.mark(marked, matching)
-    result["entries"] = marked["semantic"]["facts"]
+    result["entries"] = codex_holds.mark_facts(application.config, marked["semantic"]["facts"])
     if index is not None:
         # Each message's fixed number (DRC-4897), so a page of any age numbers it the same way.
         result["entries"] = entry_numbers.with_message_ordinals(index, result["entries"])
@@ -192,7 +193,8 @@ def request_sources(
         else []
     )
     return runtime_reading.listed_request_sources(
-        [fact for fact in facts if isinstance(fact, dict)], recovered
+        codex_holds.eligible_facts(fact for fact in facts if isinstance(fact, dict)),
+        codex_holds.eligible_facts(codex_holds.mark_facts(application.config, recovered)),
     )
 
 

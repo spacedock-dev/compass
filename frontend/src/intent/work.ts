@@ -40,6 +40,7 @@ export interface WorkEntry {
   /** A check's own identity, directory included; empty where the server published none. */
   readonly checkId: string;
   readonly copied: boolean;
+  readonly codexHeld?: boolean;
   readonly work: boolean;
   readonly result: string;
   readonly resultSource: string;
@@ -121,6 +122,12 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         subject: String(fact['subject'] || ''),
         checkId: String(fact['check_id'] || ''),
         copied: fact['copied'] === true,
+        ...(fact['codex_held'] === true ||
+        (session['harness'] === 'codex' &&
+          session['codex_held_prompt_fields'] === null &&
+          fact['type'] === 'user_message')
+          ? { codexHeld: true }
+          : {}),
         work: workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),
@@ -187,10 +194,11 @@ export function workSource(
        carries no number, and the context's fixed one is not replaced by none. */
     const held = merged.get(fact.fact_id);
     const kept = held?.['ordinal'];
-    merged.set(
-      fact.fact_id,
-      fact.ordinal == null && typeof kept === 'number' ? { ...fact, ordinal: kept } : fact,
-    );
+    merged.set(fact.fact_id, {
+      ...fact,
+      ...(fact.ordinal == null && typeof kept === 'number' ? { ordinal: kept } : {}),
+      ...(held?.['codex_held'] === true ? { codex_held: true } : {}),
+    });
   }
   const all = workEntries(session, record ? { facts: [...merged.values()] } : data['semantic']);
   const entries = all;
@@ -437,7 +445,11 @@ export function laterDirections(
   if (typedAt === null) return [];
   return (entries || []).filter((entry) => {
     const at = nextNumber(entry.at);
-    return at !== null && at > typedAt && personAuthored(entry);
+    const unreadableHold =
+      entry.type === 'user_message' && session?.['codex_held_prompt_fields'] === null;
+    return (
+      at !== null && at > typedAt && !entry.codexHeld && !unreadableHold && personAuthored(entry)
+    );
   });
 }
 

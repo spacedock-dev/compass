@@ -85,6 +85,8 @@ _SESSION_FIELDS: Final = (
     "prompt_at",
     "session_goal",
     "copied_prompts",
+    "codex_held_prompt_fields",
+    "codex_prompt_sources",
     "annotation_goal",
     "annotation_goal_source",
     "annotation_goal_unreadable",
@@ -714,7 +716,9 @@ def _goal(source: Row, *, annotate: bool, unreadable: bool) -> tuple[str, str]:
     asked = _asked(source) if harness == "claude" else ""
     codex_prompt = (
         _text(source.get("title")).strip()
-        if harness == "codex" and source.get("prompt_states_work") is True
+        if harness == "codex"
+        and source.get("prompt_states_work") is True
+        and not _prompt_held(source, "title")
         else ""
     )
     prompt = asked or codex_prompt
@@ -814,13 +818,18 @@ def _asked(source: Row) -> str:
     return _text(instruction.get("text")).strip()
 
 
+def _prompt_held(source: Row, field: str) -> bool:
+    fields = source.get("codex_held_prompt_fields", [])
+    return fields is None or (isinstance(fields, list) and field in fields)
+
+
 def _prompt_candidate(source: Row, which: str) -> tuple[str, str] | None:
     harness = _text(source.get("harness"))
     if harness not in {"claude", "codex"}:
         return None
     text, at = "", None
     if which == "first-prompt":
-        if _copied(source, "first_prompt"):
+        if _copied(source, "first_prompt") or _prompt_held(source, "first_prompt"):
             return None
         text, at = _text(source.get("first_prompt")), _num(source.get("first_prompt_at"))
     elif harness == "claude":
@@ -828,8 +837,16 @@ def _prompt_candidate(source: Row, which: str) -> tuple[str, str] | None:
         if asked:
             instruction = source["instruction"]
             text, at = _text(instruction.get("text")), _num(instruction.get("at"))
-    elif source.get("prompt_states_work") is True:
+    elif source.get("prompt_states_work") is True and not _prompt_held(source, "title"):
         text, at = _text(source.get("title")), _num(source.get("prompt_at"))
+    if harness == "codex" and "codex_prompt_sources" in source:
+        native = source.get("codex_prompt_sources")
+        ref = (
+            native.get("first_prompt" if which == "first-prompt" else "title")
+            if isinstance(native, dict)
+            else None
+        )
+        at = _num(ref.get("at")) if isinstance(ref, dict) and ref.get("fact_id") else None
     return (text, which) if text and at is not None and at > 0 else None
 
 

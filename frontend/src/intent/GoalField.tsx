@@ -10,6 +10,7 @@ import {
   directionLinesQuestion,
   foundGoal,
   goalBaseline,
+  goalDraftValue,
   goalKey,
   goalRefused,
   goalEndedNote,
@@ -98,7 +99,7 @@ export function GoalField() {
   const key = goalKey(session);
   const drafted = intentDraft(input);
   const saved = goalBaseline(input);
-  const text = held.goals.has(key) ? (held.goals.get(key) ?? saved) : saved;
+  const text = goalDraftValue(input);
   const count = characterCount(text);
   const over = count > cap;
   const untouched = Boolean(drafted) && text === drafted?.text;
@@ -225,7 +226,7 @@ export function GoalField() {
 export function ClearGoal() {
   const { ctx, input, session } = usePanel();
   const key = goalKey(session);
-  const text = ctx.held.goals.get(key) ?? goalBaseline(input);
+  const text = goalDraftValue(input);
   return (
     <ActionButton
       label="Clear"

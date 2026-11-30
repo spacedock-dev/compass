@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { contextKey } from '../api/identity';
-import { entryLabel, entryNumbering, labelOrder, workEntries, workSource } from './work';
+import {
+  entryLabel,
+  entryNumbering,
+  labelOrder,
+  laterDirections,
+  personAuthored,
+  workEntries,
+  workSource,
+} from './work';
 
 /* A message is numbered by its rank in the session and a check or file by the message it follows and its place
    after that message, so a number never moves when the page holds more or fewer entries. */
@@ -151,5 +159,31 @@ describe('when the page can use the server numbers', () => {
     const source = workSource(map, '/p', session, record as never);
     expect(source.all?.[0]?.ordinal).toBe(41);
     expect(source.ordinals).toBe(true);
+  });
+});
+
+describe('a held Codex message in the observed record', () => {
+  it('keeps reader authorship and stays out of later directions when an older page merges', () => {
+    const codex = { harness: 'codex', sid: 's1' };
+    const message = fact('m', 100, { source_session: codex });
+    const map = new Map([
+      [
+        contextKey('/p', codex),
+        {
+          data: { semantic: { facts: [{ ...message, codex_held: true }] } },
+          revision: 1,
+          error: null,
+        },
+      ],
+    ]);
+    const record = { status: 'loaded', entries: [message] };
+    const source = workSource(map, '/p', codex, record as never);
+    expect(source.all?.map((entry) => entry.summary)).toEqual(['m']);
+    expect(personAuthored(source.all?.[0])).toBe(true);
+    expect(laterDirections(null, source.all, codex, { at: 90 })).toEqual([]);
+    const unreadable = { ...codex, codex_held_prompt_fields: null };
+    expect(
+      laterDirections(null, workEntries(codex, { facts: [message] }), unreadable, { at: 90 }),
+    ).toEqual([]);
   });
 });

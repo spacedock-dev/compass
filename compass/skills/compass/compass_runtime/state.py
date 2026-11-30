@@ -115,7 +115,7 @@ class RuntimeState:
     # opposite case — an idle or `?all=1` row re-read on each refresh, where the
     # walk is over a file that stopped changing — and that is the population
     # where the walk is long, because it reaches back through a finished turn.
-    codex_instruction_cache: dict[str, tuple[int, int, dict[str, Any]]] = field(
+    codex_instruction_cache: dict[str, tuple[int, int, int, dict[str, Any]]] = field(
         default_factory=dict
     )
     claude_instruction_cache: dict[str, tuple[int, int, dict[str, Any] | None]] = field(

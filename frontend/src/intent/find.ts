@@ -73,7 +73,14 @@ export function parseFound(raw: unknown, label: string): FoundGoal | null {
     } else cites.push(entry);
   }
   return text && foundAt !== null && foundAt > 0 && cites.length
-    ? { text, foundAt, label, cites }
+    ? {
+        text,
+        foundAt,
+        label,
+        cites,
+        ...(typeof raw['receipt'] === 'string' ? { receipt: raw['receipt'] } : {}),
+        ...(typeof raw['hold_version'] === 'string' ? { holdVersion: raw['hold_version'] } : {}),
+      }
     : null;
 }
 
@@ -149,7 +156,7 @@ export async function findGoal(ctx: Ctx, identity: SessionIdentity): Promise<voi
     }
     const named = isRecord(answer['route']) ? textOf(answer['route']['label']) : '';
     const found = parseFound(answer['found'], named || label);
-    if (!found) {
+    if (!found || (identity.harness === 'codex' && !found.receipt)) {
       said(answer['why'] === 'no-prompts' ? FIND_GOAL_NO_PROMPTS : FIND_GOAL_NOTHING);
       await refresh(ctx);
       return;

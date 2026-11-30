@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     ci_read,
+    codex_holds,
     copied_corrections,
     reading,
     reading_final_call,
@@ -342,10 +343,11 @@ def prepare(  # noqa: C901, PLR0911, PLR0912, PLR0913 - ordered preparation refu
         raw = revision.get("lines")
         unposed_rows = tuple(raw) if isinstance(raw, (list, tuple)) else ()
         unposed, revision = saved_lines, {**revision, "lines": []}
-    facts = deepcopy(list(collection.evidence.facts))
+    facts: list[Mapping[str, Any]] = deepcopy(list(collection.evidence.facts))
     facts = copied_corrections.mark({"semantic": {"facts": facts}}, [frozen_row])["semantic"][
         "facts"
     ]
+    facts = codex_holds.mark_facts(config, facts)
     native_facts = tuple(facts)
     ci_record = ci_result.value() if ci_result is not None else None
     ci_unbound = ci_not_applicable(collection, ci_result)

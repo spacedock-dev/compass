@@ -50,9 +50,10 @@ A check goes like this:
    always use that approach for departures. The quotes link counts the entries cited by the
    finding and opens Evidence under Show technical details, with focus on the first available
    quote.
-4. When Steer back is available, it opens an editable message based on your goal or a saved
-   line describing what done looks like. Use Copy message and paste it into the session
-   yourself. Compass never sends it for you.
+4. On a Claude Code or Codex session, Steer back opens an editable message based on your goal
+   or a saved outcome line. Use Copy message and follow the instructions in the box for your
+   session. Compass never sends it for you. On Codex, messages you send before the next progress
+   check completes stay in Activity log and cannot become goal or outcome lines.
 5. Once a reading is saved, the button reads Check progress again. New work, a changed goal
    or a withdrawn reading can make the card show Out of date. If a newer check fails to produce a
    reading, the card identifies any finding it shows from the earlier check. A check also keeps a

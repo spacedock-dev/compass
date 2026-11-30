@@ -177,7 +177,11 @@ export function correctionIds(
   source: Pick<WorkSource, 'state' | 'all' | 'entries'> | null | undefined,
 ): Set<string> | null {
   return recordRead(source)
-    ? new Set((source?.all || source?.entries || []).map((entry) => String(entry.id || '')))
+    ? new Set(
+        (source?.all || source?.entries || [])
+          .filter((entry) => !entry.codexHeld)
+          .map((entry) => String(entry.id || '')),
+      )
     : null;
 }
 
@@ -207,6 +211,7 @@ export function correctionFailedIds(
 }
 
 export interface HeldCorrection {
+  copyReceipt?: string;
   /** Which composition this is, so a new one remounts the editor and an edit to one never does. */
   readonly id: number;
   open: boolean;
@@ -258,8 +263,7 @@ export interface SteerOffer {
 
 /* Whether there is anything to steer from, by the server's own rule (`correction.compose`) over what this
    page holds, or null: saved words, and a departure that survives in a reading of those words, a failed
-   check after them, or a later direction. Claude Code only, as the copy route is, so a paste of it can be
-   recognised coming back. A claim alone is a question and always secondary. */
+   check after them, or a later direction. A claim alone is a question and always secondary. */
 export function steerOffer(input: {
   readonly session: Row;
   readonly annotation: Annotation | null | undefined;

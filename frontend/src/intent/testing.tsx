@@ -32,6 +32,7 @@ export interface IntentShellOptions {
   readonly data?: unknown;
   readonly strict?: boolean;
   readonly focusCapability?: string;
+  readonly clipboardMode?: 'deferred' | 'rejected';
   readonly routes?: Record<string, Handler>;
 }
 
@@ -90,6 +91,10 @@ export function mountIntent(options: IntentShellOptions = {}) {
     return Promise.resolve(respond());
   };
   const written: string[] = [];
+  const writeText = async (text: string) => {
+    if (options.clipboardMode === 'rejected') throw new Error('Clipboard refused');
+    written.push(text);
+  };
   const shell = createShell({
     env,
     router,
@@ -106,10 +111,10 @@ export function mountIntent(options: IntentShellOptions = {}) {
     host: { reload: () => undefined, streamSupported: true },
     reducedMotion: () => false,
     clipboard: () => ({
-      writeText: (text: string) => {
-        written.push(text);
-        return Promise.resolve();
-      },
+      writeText,
+      ...(options.clipboardMode === 'deferred'
+        ? { writeTextAfter: async (text: Promise<string>) => writeText(await text) }
+        : {}),
     }),
   });
   const tree =

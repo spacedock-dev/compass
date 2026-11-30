@@ -1088,6 +1088,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # collectors and whichever one is added next. `records` is a leaf, so
         # this stays inward.
         "compass_runtime.aggregate": {
+            "compass_runtime.codex_holds",
             # Board polls revalidate the progress words from the focused view.
             "compass_runtime.row_progress",
             "compass_runtime.declared_sessions",
@@ -1141,10 +1142,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.copied_corrections",
             "compass_runtime.reading",
             "compass_runtime.records",
+            "compass_runtime.codex_holds",
+            "compass_runtime.codex_reading",
         },
         # The page's derivation of a reading's shape, ported for the terminal: the closed vocabularies
         # and the stored reading's validators are spelt where the reading and the CI read own them.
         "compass_runtime.drift_view": {
+            "compass_runtime.codex_holds",
             "compass_runtime.declared_sessions",
             "compass_runtime.ci_read",
             # The level names, spelt where the producer owns them.
@@ -1154,6 +1158,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # Record paging, message ordinals and stored-reading evidence extracted from http_api.
         "compass_runtime.focused_reading": {
+            "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
             "compass_runtime.semantic_history",
             "compass_runtime.annotations",
@@ -1179,7 +1184,16 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.state",
         },
+        "compass_runtime.codex_holds": {
+            # A missed close reads the latest assessment from its store.
+            # This edge is function-local because annotation writes consult holds.
+            "compass_runtime.annotations",
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.records",
+        },
         "compass_runtime.copied_corrections": {
+            "compass_runtime.codex_holds",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.observer",
@@ -1231,6 +1245,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             # Revoke and Pause cancel only this lane's supervised child.
             "compass_runtime.supervise",
             "compass_runtime.compass_turns",
+            "compass_runtime.codex_holds",
+            "compass_runtime.codex_reading",
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
@@ -1342,6 +1358,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # without a cycle. The consequence is that it cannot reach
         # `records.safe_text`, so the HTTP ingress bounds the text instead.
         "compass_runtime.asks": set(),
+        "compass_runtime.codex_reading": {
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.codex_holds",
+            "compass_runtime.config",
+            "compass_runtime.declared_sessions",
+            "compass_runtime.observer",
+            "compass_runtime.reading",
+            "compass_runtime.records",
+        },
         "compass_runtime.collectors": set(),
         # `sessions` arrived with the event envelope: an event timestamp passes
         # through the same plausibility filter as every store timestamp, so a
@@ -1533,6 +1558,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # shape belongs with the producer, and it stays a DAG: `reading`
         # imports neither this module nor `state`.
         "compass_runtime.annotations": {
+            "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.reading_long_diagnostics",
@@ -1571,6 +1597,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading",
             "compass_runtime.records",
             "compass_runtime.reading_source_words",
+            "compass_runtime.codex_holds",
         },
         "compass_runtime.reading_passes": {
             "compass_runtime.reading",
@@ -1587,6 +1614,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.reading_evidence": {
             "compass_runtime.levels",
             "compass_runtime.reading",
+            "compass_runtime.codex_holds",
         },
         "compass_runtime.reading_final_call": {
             "compass_runtime.analyze_diagnostics",
@@ -1599,6 +1627,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_passes",
             "compass_runtime.reading_policy",
             "compass_runtime.reading_reconcile_packet",
+            "compass_runtime.codex_holds",
+            "compass_runtime.codex_reading",
         },
         "compass_runtime.reading_map_series": {
             "compass_runtime.analyze_diagnostics",
@@ -1723,6 +1753,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         "compass_runtime.reading_native": {
+            "compass_runtime.codex_holds",
             "compass_runtime.ci_read",
             "compass_runtime.reading_ci_acquire",
             "compass_runtime.config",
@@ -2070,6 +2101,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # question and option text it stores. The register route builds the
         # `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
+            "compass_runtime.codex_holds",
             "compass_runtime.plan.publish",
             "compass_runtime.reading_evidence",
             # One derivation keeps the page and the Sessions progress memo in agreement.
@@ -2149,6 +2181,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.ci_read",
             # The `compass_turn` mark on the facts a reading and the Live monitor read.
             "compass_runtime.compass_turns",
+            "compass_runtime.codex_reading",
         },
         # Above aggregate, events and probe, and the module that starts the
         # runtime's standing threads (a reading job's thread is `reading_jobs`'). Nothing imports it except the assembly point and the
@@ -2521,6 +2554,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.state",
+            "compass_runtime.codex_holds",
+            "compass_runtime.project_context",
         },
         "compass_runtime.turns": {
             "compass_runtime.config",

@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import { Icon } from '../ui/icons';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useFocusKey } from '../controls';
+import { validResumeToken } from '../controls/resumeCommand';
 import { ActionButton } from '../intent/ActionButton';
 import { openGoalEditor } from '../intent/edit';
 import { GLOSSARY } from '../language/glossary';
@@ -91,6 +92,11 @@ function CorrectionBox({
 }) {
   const { ctx, model } = useDrift();
   const { key, identity } = model;
+  const headless = model.session['headless'];
+  const showDelivery = model.harness === 'codex' && typeof headless === 'boolean';
+  /* The owner asked for a usable command above the technical disclosure. First-layer copy checks
+     still cover the instructions and treat only the recorded ID as source text. */
+  const resumeId = model.session['resume_id'];
   const draft = correctionDraft(held);
   /* What the box last drew, for a recomposition to freeze before the record can renumber its parts. */
   useEffect(() => rememberShown(held, draft));
@@ -173,7 +179,11 @@ function CorrectionBox({
         defaultValue={initial}
         data-next-cockpit-correction-key={key}
         data-next-focus={`correction:${key}`}
-        aria-describedby="next-cockpit-correction-hint"
+        aria-describedby={
+          showDelivery
+            ? 'next-cockpit-correction-delivery next-cockpit-correction-hint'
+            : 'next-cockpit-correction-hint'
+        }
       />
       <div className="next-cockpit-steer-tools">
         <Button
@@ -229,6 +239,29 @@ function CorrectionBox({
         >
           {held.paintWhy || ''}
         </p>
+        {showDelivery ? (
+          <p className="next-cockpit-reading-why" id="next-cockpit-correction-delivery">
+            {headless ? (
+              <>
+                After the run ends, resume it with the correction on standard input
+                {validResumeToken(resumeId) ? (
+                  <>
+                    {' '}
+                    using{' '}
+                    <code>
+                      codex exec resume <span data-authored>{resumeId}</span> -
+                    </code>
+                    . Outside a trusted folder, add <code>--skip-git-repo-check</code>.
+                  </>
+                ) : (
+                  '. The session ID is unavailable.'
+                )}
+              </>
+            ) : (
+              'Paste it into the Codex session and press Enter. If Codex is working, Enter gives it to the current turn.'
+            )}
+          </p>
+        ) : null}
         <p className="next-cockpit-reading-why" id="next-cockpit-correction-hint">
           {CORRECTION_HINT}
         </p>

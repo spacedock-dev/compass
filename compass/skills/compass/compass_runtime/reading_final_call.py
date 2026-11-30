@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 from . import (
     analyze_diagnostics,
+    codex_holds,
+    codex_reading,
     reading,
     reading_goal_proof,
     reading_map_series,
@@ -52,7 +54,10 @@ class Inputs:
 
 def _request_data(inputs: Inputs) -> tuple[dict[str, float], frozenset[str], float | None]:
     harness, sid = str(inputs.row["harness"]), str(inputs.row["sid"])
-    sources = reading.listed_request_sources(inputs.facts, inputs.recovered_sources)
+    sources = reading.listed_request_sources(
+        codex_holds.eligible_facts(inputs.facts),
+        codex_holds.eligible_facts(inputs.recovered_sources),
+    )
     revision = inputs.revision
     if inputs.unposed_rows:
         revision = {**revision, "lines": list(inputs.unposed_rows)}
@@ -64,7 +69,7 @@ def _request_data(inputs: Inputs) -> tuple[dict[str, float], frozenset[str], flo
         )
         or None
     )
-    uncitable = reading.settled_reader_words(
+    uncitable = codex_reading.uncitable_reader_words(
         inputs.facts,
         harness,
         sid,

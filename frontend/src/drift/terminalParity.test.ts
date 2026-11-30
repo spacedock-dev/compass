@@ -170,3 +170,30 @@ it('a person has a named drawn example of every reachable level and source', () 
   expect(fallback.some((view) => view.stale === null)).toBe(true);
   expect(fallback.some((view) => view.stale?.kind === 'work')).toBe(true);
 });
+
+it('withdraws a departure when the refreshed Codex record holds its sole witness', () => {
+  const item = structuredClone(
+    namedCases().find((candidate) => candidate.name === 'a-codex-departure-reads-as-a-departure'),
+  );
+  if (!item) throw new Error('Missing Codex departure fixture');
+  const facts = (item.context as { semantic: { facts: Record<string, unknown>[] } }).semantic.facts;
+  const first = facts[0];
+  if (!first) throw new Error('Missing departure witness');
+  const stale = { ...first, type: 'user_message', by: 'person', at: 110 };
+  Object.assign(first, stale, { codex_held: true });
+  const refreshed = { ...item, record: { entries: [stale] } };
+  expect(pageView(refreshed)).toMatchObject({ departures: [], cited: [] });
+  facts.push({
+    ...first,
+    fact_id: 'independent',
+    type: 'agent_message',
+    by: 'agent',
+    at: 111,
+    codex_held: false,
+  });
+  const assessment = item.session['annotation_assessment'] as {
+    criteria: { goal: { cites: string[] } };
+  };
+  assessment.criteria.goal.cites.push('independent');
+  expect(pageView(refreshed)).toMatchObject({ departures: ['goal'], cited: ['independent'] });
+});

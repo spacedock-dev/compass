@@ -348,6 +348,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
             publication["harness"],
             publication["sid"],
             assessment=assessment,
+            completed_at=marker["terminal_at"],
             on_a_check=on_a_check,
             job_id=marker["job_id"],
             long_target=annotation_store.LongTarget(
