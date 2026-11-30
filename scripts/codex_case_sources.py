@@ -98,11 +98,6 @@ def packet_parser_changed(cases: Iterable[dict[str, Any]]) -> bool:
     return any(case.get("parser") != here for case in cases)
 
 
-def _analyze_scan_config(config: Any) -> Any:
-    limits = marker.codex_analyze_limits(config)
-    return replace(config, turn_scan_max_bytes=limits.analyze_scan_megabytes * 1024 * 1024)
-
-
 def _head(path: Path) -> tuple[str, str, float | None, str]:
     from compass_runtime import project_context as context
     from compass_runtime import records
@@ -218,8 +213,6 @@ def _refusals(
     sid: str,
     since: float,
     timeline_people: set[tuple[object, ...]],
-    *,
-    expanded_scan: bool,
 ) -> list[dict[str, Any]]:
     from compass_runtime import observer, records
     from compass_runtime import project_context as context
@@ -249,11 +242,9 @@ def _refusals(
                         "reason": "person-authorship-unconfirmed",
                     }
                 )
-            if expanded_scan or (native_user and outside_history):
+            if native_user and outside_history:
                 event = context._instruction_event(config, record, "codex", sid)
-                # A warm board can retain directions outside the backfill or evict
-                # directions within it. A newly admitted bundle must be independent
-                # of that history: the focused timeline must supply its own directions.
+                # A warm board can retain directions outside the bounded backfill.
                 if (
                     event is not None
                     and event["at"] >= since
@@ -419,25 +410,24 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
     intent = _redact_intent(config, saved_intent)
     if not marker.case_lines({"intent": intent}):
         raise marker.FreezeError("codex-screened-intent-empty")
-    scan_config = _analyze_scan_config(config)
     sources: dict[str, Any] = {
         "v": 1,
         "root": str(root),
         "captured_at": captured,
-        "parent": _seal(scan_config, path, captured),
-        "children": [_seal(scan_config, child, captured) for child in children],
+        "parent": _seal(config, path, captured),
+        "children": [_seal(config, child, captured) for child in children],
         "intent_digest": marker._source_digest(intent),
     }
     sources["selection_digest"] = marker._source_digest(
         [str(root), str(path), [str(p) for p in children]]
     )
     with context.frozen_codex_sources(
-        scan_config, str(path), until=captured, child_paths=[str(p) for p in children]
+        config, str(path), until=captured, child_paths=[str(p) for p in children]
     ) as (cut, child_cuts):
         _verify_cuts((cut, *child_cuts), sources)
         # Analyze the entire already-bounded prefix. A current tail could lose the
         # task_complete needed to distinguish a late result from a resumed turn.
-        lifecycle_config = replace(config, tail_bytes=scan_config.turn_scan_max_bytes)
+        lifecycle_config = replace(config, tail_bytes=config.turn_scan_max_bytes)
         info = transcripts.analyze_codex_transcript(lifecycle_config, cut)
         stop = codex.transcript_turn_end(
             config, info, work_activity=float(info.get("last_turn_ts") or 0), blocked=False
@@ -472,20 +462,16 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
                 or child_info.get("last_event_ts", 0) > stop
             ):
                 raise marker.FreezeError("codex-child-active")
-        facts, press, timeline_people = _focused_facts(scan_config, cut, child_cuts, sid, captured)
+        facts, press, timeline_people = _focused_facts(config, cut, child_cuts, sid, captured)
         window_start = marker._reading().window_start(
             marker.case_revision({"harness": "codex", "intent": saved_intent})
         )
-        bundle_bytes = sources["parent"]["bytes"] + sum(
-            child["bytes"] for child in sources["children"]
-        )
         refusals = _refusals(
-            scan_config,
+            config,
             cut,
             sid,
             max(window_start, captured - context.SEMANTIC_HISTORY_HORIZON_SEC),
             timeline_people,
-            expanded_scan=bundle_bytes > config.turn_scan_max_bytes,
         )
     case: dict[str, Any] = {
         "codex_format": marker.FORMAT_CODEX,
@@ -550,13 +536,12 @@ def _historical_cuts(config: Any, case: dict[str, Any], transcript: str) -> Any:
         "selection_digest"
     ) != marker._source_digest([str(root), str(path), [str(p) for p in children]]):
         raise marker.FreezeError("codex-source-selection-differs")
-    scan_config = _analyze_scan_config(config)
-    if sources["parent"] != _seal(scan_config, path, captured) or sources["children"] != [
-        _seal(scan_config, child, captured) for child in children
+    if sources["parent"] != _seal(config, path, captured) or sources["children"] != [
+        _seal(config, child, captured) for child in children
     ]:
         raise marker.FreezeError("production-source-differs")
     with context.frozen_codex_sources(
-        scan_config, str(path), until=captured, child_paths=[str(p) for p in children]
+        config, str(path), until=captured, child_paths=[str(p) for p in children]
     ) as (cut, cuts):
         _verify_cuts((cut, *cuts), sources)
         yield cut, cuts
@@ -576,7 +561,7 @@ def masked_check_values(
 
     try:
         with _historical_cuts(config, case, transcript) as (cut, cuts):
-            tally = _check_tally(_analyze_scan_config(config), cut, cuts)
+            tally = _check_tally(config, cut, cuts)
             return frozenset(tally.masked_values), bool(tally.masked_values_partial)
     except (OSError, context.FrozenCheckCutoffUnreachableError) as error:
         raise marker.FreezeError("codex-check-scrub-unconfirmed") from error

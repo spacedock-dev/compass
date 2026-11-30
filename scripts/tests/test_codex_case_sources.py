@@ -335,6 +335,45 @@ class CodexQualificationSourceTest(unittest.TestCase):
         self.assertEqual((1, 0), (result, asked), printed)
         self.assertFalse(marks_path.exists())
 
+    def test_a_person_cannot_mark_when_only_the_codex_witness_or_reviews_survive(self) -> None:
+        cases_path, marks_path = self.home / "cases.json", self.home / "marks.json"
+        self.freeze_at_cli(self.authored_spec(), cases_path)
+        witness = self.home / ".compass-qualification-checkpoints/codex-producer.json"
+        witness.parent.mkdir()
+        checkpoint = abstention_ledger.progress("ab" * 32, [{"kind": "charge"}] * 10)
+        review = {"batch": 1, "grant": "cd" * 32, "checkpoint": checkpoint}
+        for source in ("witness", "review"):
+            for during_input in (False, True):
+                with (
+                    self.subTest(source=source, during_input=during_input),
+                    mock.patch.object(
+                        abstention_ledger, "committed_study_json", return_value={}
+                    ) as committed,
+                ):
+
+                    def leave_evidence(kind: str) -> None:
+                        if kind == "witness":
+                            witness.write_text(json.dumps(checkpoint))
+                        else:
+                            committed.return_value = {abstention_ledger.digest(review): review}
+
+                    def answer(_prompt: str, kind: str = source) -> str:
+                        leave_evidence(kind)
+                        return "n"
+
+                    if not during_input:
+                        leave_evidence(source)
+                    try:
+                        result, printed, asked = self.mark_at_cli(
+                            cases_path, marks_path, answer=answer if during_input else None
+                        )
+                        self.assertEqual(1, result, printed)
+                        self.assertEqual(during_input, asked > 0, printed)
+                        self.assertFalse(marks_path.exists())
+                    finally:
+                        marks_path.unlink(missing_ok=True)
+                        witness.unlink(missing_ok=True)
+
     def test_a_person_freezes_the_analyze_prompt_without_codex_agent_text(self) -> None:
         root = self.home / "codex/sessions/2026/11/07"
         path = rollout(root)
@@ -452,7 +491,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 self.assertIn(sentinel, prompt)
                 self.assert_prompt_equal(production, prompt)
 
-    def test_a_person_freezes_and_replays_checks_beyond_the_turn_scan_budget(self) -> None:
+    def test_a_person_cannot_freeze_checks_beyond_the_turn_scan_budget(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
         rows = [json.loads(line) for line in path.read_text().splitlines()]
@@ -467,13 +506,13 @@ class CodexQualificationSourceTest(unittest.TestCase):
         size = path.stat().st_size
         self.assertGreater(size, self.config.turn_scan_max_bytes)
         self.assertLess(size, 1024 * 1024)
-        with mock.patch.object(settings, "load", return_value=limits):
-            case, production, frozen = self.analyze_and_freeze(entry(root, path))
-            scored, leveled = self.replay_prompts(case)
-        self.assertIn(early_check, production)
-        for name, prompt in (("frozen", frozen), ("scored", scored), ("levels", leveled)):
-            with self.subTest(prompt=name):
-                self.assert_prompt_equal(production, prompt)
+        with (
+            mock.patch.object(settings, "load", return_value=limits),
+            self.assertRaisesRegex(
+                context.FrozenCheckCutoffUnreachableError, "codex cutoff exceeds byte budget"
+            ),
+        ):
+            sources.freeze_case(self.config, entry(root, path))
 
     def test_a_person_cannot_freeze_when_an_earlier_refresh_can_change_the_prompt(self) -> None:
         root = self.home / "codex/sessions"
@@ -481,7 +520,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         instruction = "preserve the report appendix and its index."
         rows[2] = message(f"Please {instruction}")
-        self.config = replace(self.config, turn_scan_max_bytes=2_048, tail_bytes=1_800)
+        self.config = replace(self.config, tail_bytes=1_800)
         warm = state.RuntimeState(self.config, AT)
         spec = entry(root, path)
         limits = settings.DEFAULTS._replace(analyze_scan_megabytes=1)
@@ -554,7 +593,9 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 with mock.patch.object(self, "config", cold_config):
                     self.assertIn(instruction, self.analyze_prompt(spec))
 
-                with self.assertRaisesRegex(marker.FreezeError, "codex-person-history-unconfirmed"):
+                with self.assertRaisesRegex(
+                    context.FrozenCheckCutoffUnreachableError, "codex cutoff exceeds byte budget"
+                ):
                     sources.freeze_case(self.config, spec)
 
     def test_freeze_accepts_history_before_the_saved_evidence_window(self) -> None:
@@ -575,6 +616,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         )
         spec = entry(root, path)
         spec["intent"].update(at=AT + 4.5, window_start=AT + 2)
+        self.config = replace(self.config, tail_bytes=2048)
         with mock.patch.object(context, "SEMANTIC_BACKFILL_MAX_BYTES", 4_096):
             _, production, frozen = self.analyze_and_freeze(spec)
         self.assertNotIn(earlier, production)
@@ -584,25 +626,23 @@ class CodexQualificationSourceTest(unittest.TestCase):
     def test_a_person_freezes_with_a_stop_beyond_the_collector_tail(self) -> None:
         spec = self.authored_spec()
         path = Path(spec["transcript"])
-        self.config = replace(self.config, turn_scan_max_bytes=2_048)
+        self.config = replace(self.config, tail_bytes=2_048)
         with path.open("a") as handle:
             for number in range(16):
                 handle.write(json.dumps(event("thread_settings_applied", 7 + number / 100)) + "\n")
         limits = settings.DEFAULTS._replace(analyze_scan_megabytes=1)
-        self.assertNotIn(b"task_complete", path.read_bytes()[-self.config.turn_scan_max_bytes :])
+        self.assertNotIn(b"task_complete", path.read_bytes()[-self.config.tail_bytes :])
         with mock.patch.object(settings, "load", return_value=limits):
             case = sources.freeze_case(self.config, spec)
         self.assertEqual(spec["row"]["turn_end_at"], case["row_snapshot"]["turn_end_at"])
 
-    def test_a_person_cannot_freeze_a_rollout_above_the_analyze_scan_limit(self) -> None:
+    def test_a_person_cannot_look_past_the_turn_scan_budget_for_the_cutoff(self) -> None:
         spec = self.authored_spec()
         path = Path(spec["transcript"])
-        rows = [json.loads(line) for line in path.read_text().splitlines()]
-        checks = [command(2 + number / 100) for number in range(12)]
-        for check in checks:
-            check["payload"]["item"]["aggregated_output"] = "x" * 90_000
-        write(path, [*rows[:3], *checks, *rows[3:]])
-        self.config = replace(self.config, turn_scan_max_bytes=2_048)
+        self.config = replace(self.config, turn_scan_max_bytes=path.stat().st_size)
+        late_record = event("thread_settings_applied", 40)
+        with path.open("a") as handle:
+            handle.write(json.dumps(late_record) + "\n")
         with (
             mock.patch.object(
                 settings, "load", return_value=settings.DEFAULTS._replace(analyze_scan_megabytes=1)

@@ -2908,15 +2908,9 @@ def _codex_marking_refusal() -> bool:
     if ledger is None:
         print("The account's canonical Codex spend ledger is unavailable.")
         return True
-    paths = abstention_ledger.codex_run_artifacts(ledger, os.path.dirname(CASES_PATH))
     try:
-        frozen = any(
-            map(
-                abstention_ledger.codex_artifact_exists,
-                (abstention_ledger.CODEX_GRANT_PATH, *paths),
-            )
-        )
-    except OSError:
+        frozen = abstention_ledger.codex_prior_study_exists(ledger, os.path.dirname(CASES_PATH))
+    except (OSError, abstention_ledger.LedgerError):
         print("The Codex qualification authority could not be checked. The key is frozen.")
         return True
     if frozen:

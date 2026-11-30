@@ -1418,22 +1418,27 @@ def _codex_key(grant: Mapping[str, Any]) -> str:
     )
 
 
-def codex_run_artifacts(ledger: str, packet_home: str) -> tuple[str, ...]:
-    return (
-        ledger,
-        f"{ledger}.receipts",
-        f"{ledger}.results",
-        os.path.join(os.path.dirname(CODEX_GRANT_PATH), "codex-results.json"),
-        os.path.join(packet_home, CODEX_CHECKPOINT_NAME),
-    )
-
-
-def codex_artifact_exists(path: str) -> bool:
+def _codex_artifact_exists(path: str) -> bool:
     try:
         os.lstat(path)
     except FileNotFoundError:
         return False
     return True
+
+
+def codex_prior_study_exists(ledger: str, packet_home: str) -> bool:
+    paths = (
+        CODEX_GRANT_PATH,
+        ledger,
+        f"{ledger}.receipts",
+        f"{ledger}.results",
+        os.path.join(os.path.dirname(CODEX_GRANT_PATH), "codex-results.json"),
+        os.path.join(packet_home, CODEX_CHECKPOINT_NAME),
+        _codex_progress_path(),
+    )
+    return any(map(_codex_artifact_exists, paths)) or bool(
+        committed_study_json(CODEX_REVIEWS, optional=True)
+    )
 
 
 def publish_codex_grant(value: dict[str, Any], marks_path: str) -> None:
@@ -1450,7 +1455,8 @@ def publish_codex_grant(value: dict[str, Any], marks_path: str) -> None:
             raise LedgerError("the Codex answer key cannot be read") from error
         if marks != grant["bindings"]["marks"]:
             raise LedgerError("the Codex answer key changed before grant publication")
-        if codex_artifact_exists(CODEX_GRANT_PATH):
+        folder = os.path.dirname(CODEX_GRANT_PATH)
+        if _codex_artifact_exists(CODEX_GRANT_PATH):
             current = codex_grant()
             if not (
                 current["phase"] == "prepared"
@@ -1459,12 +1465,17 @@ def publish_codex_grant(value: dict[str, Any], marks_path: str) -> None:
             ):
                 raise LedgerError("the existing Codex grant cannot be replaced")
             _verify_codex_activation(ledger, progress_path, grant)
-        elif grant["phase"] != "prepared" or any(
-            map(codex_artifact_exists, codex_run_artifacts(ledger, os.path.dirname(marks_path)))
+            _write(CODEX_GRANT_PATH, grant)
+            _codex_sync_dir(folder)
+            return
+        if grant["phase"] != "prepared" or codex_prior_study_exists(
+            ledger, os.path.dirname(marks_path)
         ):
             raise LedgerError("an earlier Codex qualification exists or preparation is missing")
-        _write(CODEX_GRANT_PATH, grant)
-        _codex_sync_dir(os.path.dirname(CODEX_GRANT_PATH))
+        try:
+            write_receipt(CODEX_GRANT_PATH, grant, staging_folder=folder)
+        except FileExistsError as error:
+            raise LedgerError("the existing Codex grant cannot be replaced") from error
 
 
 def _codex_sync_dir(folder: str) -> None:
@@ -1720,9 +1731,17 @@ def _verify_codex_activation(path: str, progress_path: str, grant: Mapping[str, 
         is not None
     ):
         raise LedgerError("Codex grant publication requires a zero-charge ledger")
-    _require_codex_review(
-        binding, grant["genesis_review"], 0, progress(anchor, []), codex_reviews()
-    )
+    reviews = codex_reviews()
+    _require_codex_review(binding, grant["genesis_review"], 0, progress(anchor, []), reviews)
+    _require_codex_committed_prefixes(binding, anchor, body["events"], reviews)
+
+
+def _require_codex_committed_prefixes(
+    binding: str, anchor: str, events: list[dict[str, Any]], reviews: Mapping[str, Any]
+) -> None:
+    for receipt in reviews.values():
+        if isinstance(receipt, dict) and receipt.get("grant") == binding:
+            require_progress_prefix(receipt.get("checkpoint"), anchor, events)
 
 
 _CodexState = tuple[dict[str, Any], dict[str, dict[str, Any]], list[dict[str, Any]], dict[int, str]]
@@ -2099,20 +2118,13 @@ class CodexLedger:
                 raise LedgerError("the pending Codex event receipt has the wrong name")
             if witnessed:
                 state = extended_state
-        self._require_committed_prefixes(state[0], anchor, review_receipts)
+        _require_codex_committed_prefixes(self.binding, anchor, state[0]["events"], review_receipts)
         if tail is not None:
             if witnessed:
                 self._persist(state[0])
             else:
                 quarantine_index_event(path)
         return state
-
-    def _require_committed_prefixes(
-        self, body: Mapping[str, Any], anchor: str, review_receipts: Mapping[str, Any]
-    ) -> None:
-        for receipt in review_receipts.values():
-            if isinstance(receipt, dict) and receipt.get("grant") == self.binding:
-                require_progress_prefix(receipt.get("checkpoint"), anchor, body["events"])
 
     def _verify_events(
         self, body: dict[str, Any], anchor: str, review_receipts: Mapping[str, Any]
