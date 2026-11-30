@@ -154,6 +154,12 @@ class _Scan:
     discard_from_cursor: bool = False
     checkpoints: list[_PageCheckpoint] = field(default_factory=list)
 
+    def discarded(self, start: int) -> None:
+        self.discard = False
+        if self.oversized_end is not None and self.visit_skipped is not None:
+            self.visit_skipped(start, self.oversized_end)
+        self.oversized_end = None
+
 
 def _remember_codex_progress(scan: _Scan, initial_end: int, chunks: int) -> None:
     if scan.resume >= initial_end:
@@ -170,12 +176,6 @@ def _remember_codex_progress(scan: _Scan, initial_end: int, chunks: int) -> None
     checkpoints.append(
         _PageCheckpoint(scan.scanned, chunks, scan.resume, scan.discard, scan.entries.copy())
     )
-
-    def discarded(self, start: int) -> None:
-        self.discard = False
-        if self.oversized_end is not None and self.visit_skipped is not None:
-            self.visit_skipped(start, self.oversized_end)
-        self.oversized_end = None
 
 
 def _skipped_chunks(
