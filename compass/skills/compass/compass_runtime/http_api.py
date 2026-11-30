@@ -649,7 +649,7 @@ def _session_context(
     row: dict[str, Any],
     reach: runtime_project_context.PressWindow | None = None,
     *,
-    for_reading: bool = False,
+    for_reading: bool = True,
 ) -> dict[str, Any]:
     """One session's project context, without refreshing anything.
 
@@ -957,7 +957,7 @@ def _lease_inputs(
         return None
     entry = annotation_store.find(annotation_store.active(config, application.state), harness, sid)
     saved = live_estimate.saved_intent(row)
-    facts = _facts_of(_session_context(application, dict(row)))
+    facts = _facts_of(_session_context(application, dict(row), for_reading=False))
     floor = annotation_store.direction_floor(entry, row)
     estimate = live_estimate.for_session(
         config,
@@ -5144,7 +5144,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 annotation_store.active(config, application.state), str(harness), str(sid)
             )
             route = runtime_reading_route.resolve(str(harness), config=config)
-            context = _session_context(self.server.application, row)
+            context = _session_context(self.server.application, row, for_reading=False)
             latest = entry["revisions"][-1] if entry and entry["revisions"] else None
             request_sources = (
                 _request_sources(application, row, _facts_of(context), entry)
@@ -5516,7 +5516,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 if revisions and press_stamp is not None
                 else None
             )
-            context = _session_context(application, row, reach, for_reading=True)
+            context = _session_context(application, row, reach)
             # What the press read back and the project cap kept, where it read back; else the
             # tail's.
             reached = (context.get("sources") or {}).get("message_reach")
@@ -5668,7 +5668,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _session_facts(self, row: dict[str, Any]) -> list[Any]:
         """The observed record for one session, without refreshing anything."""
-        return _facts_of(_session_context(self.server.application, row))
+        return _facts_of(_session_context(self.server.application, row, for_reading=False))
 
     def _reading_arguments(
         self,

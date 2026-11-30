@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import copied_corrections, project_context, reading
+from compass_runtime import cli, copied_corrections, project_context, reading
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -331,8 +331,10 @@ class RecordPagesTest(unittest.TestCase):
         self.assertTrue(project_context.for_page(marked)["semantic"]["facts"][0]["copied"])
 
     def test_a_reader_gets_pages_only_for_a_bounded_known_project_session(self) -> None:
-        self.write([self.record(n) for n in range(60)])
-        server = make_server()
+        self.write([self.record(n) for n in range(59)])
+        state = build_runtime_state(self.config, started=1)
+        app = cli.build_application(self.config, state)
+        server = make_server(application=app)
         self.addCleanup(server.server_close)
         row: dict[str, Any] = {
             "harness": "claude",
@@ -340,10 +342,6 @@ class RecordPagesTest(unittest.TestCase):
             "project": "example",
             "project_key": "git:example",
         }
-        event = project_context._instruction_event(self.config, self.record(59), "claude", "root")
-        assert event is not None
-        fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")
-        row[reading.COPIED_PROMPTS] = [{"fact_id": fact["fact_id"]}]
         server.application.collect_json = lambda **_: (1, json.dumps({"sessions": [row]}).encode())
         thread = threading.Thread(target=poll_fast(server), daemon=True)
         thread.start()
@@ -359,6 +357,21 @@ class RecordPagesTest(unittest.TestCase):
             return response.status, json.loads(body) if response.status == 200 else None
 
         with mock.patch("compass_runtime.observer.resolve_transcript", return_value=str(self.path)):
+            text = "Build synthetic step 59. Later words stay private."
+            position = copied_corrections.transcript_position(self.config, state, "claude", "root")
+            self.assertEqual(
+                copied_corrections.OUTCOME_STORED,
+                copied_corrections.register(
+                    self.config,
+                    "claude",
+                    "root",
+                    text,
+                    now=1,
+                    position=position,
+                ),
+            )
+            with self.path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(self.record(59, text=text)) + "\n")
             status, page = request("?project=git:example&session=claude:root")
             self.assertEqual(200, status)
             self.assertEqual(50, len(page["entries"]))
