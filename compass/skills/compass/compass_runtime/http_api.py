@@ -636,10 +636,20 @@ class CompassHTTPServer(ThreadingHTTPServer):
         self.server_port = int(bound[1])
 
 
+def _current_copy_rows(application: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    current = [dict(row) for row in rows]
+    claude = [row for row in current if row.get("harness") in copied_corrections.HARNESSES]
+    if claude:
+        copied_corrections.attach(application.config, application.state, claude)
+    return current
+
+
 def _session_context(
     application: Any,
     row: dict[str, Any],
     reach: runtime_project_context.PressWindow | None = None,
+    *,
+    for_reading: bool = False,
 ) -> dict[str, Any]:
     """One session's project context, without refreshing anything.
 
@@ -658,7 +668,11 @@ def _session_context(
         message_reach=reach,
     )
     marked = compass_turns.mark(application.config, application.state, context, [row])
-    return copied_corrections.mark(marked, [row])
+    return copied_corrections.mark(
+        marked,
+        [row] if for_reading else _current_copy_rows(application, [row]),
+        for_reading=for_reading,
+    )
 
 
 # An Allow with no `words_destination` at all comes from a page older than the
@@ -1244,6 +1258,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         model_consent=model_consent,
         update_history=with_lease,
     )
+    rows = _current_copy_rows(application, rows)
     result = copied_corrections.mark(result, rows)
     if focus is not None:
         result = compass_turns.mark(
@@ -1259,7 +1274,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         result = _with_drift_view(
             application,
             result,
-            collected,
+            {**collected, "sessions": rows},
             focus,
             project,
             cursor_key,
@@ -1412,8 +1427,6 @@ def _prompt_facts(
     coverage: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Verify this session's person words from the native source when the menu opens."""
-    if row.get(runtime_reading.COPIED_PROMPTS, ()) is None:
-        return []
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     wanted = {"harness": harness, "sid": sid}
     path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
@@ -1437,7 +1450,9 @@ def _prompt_facts(
         and fact.get(runtime_reading.COPIED_FLAG) is True
         and fact.get("source_session") == wanted
     }
-    marked = copied_corrections.mark({"semantic": {"facts": source}}, [row])
+    marked = copied_corrections.mark(
+        {"semantic": {"facts": source}}, _current_copy_rows(application, [dict(row)])
+    )
     return [
         fact
         for fact in marked["semantic"]["facts"]
@@ -3507,9 +3522,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # surface's WIDTH. The store clamps `settle_through` to now and
             # refuses a bool, so nothing here needs to re-check the number
             # beyond refusing what is not one.
-            outcome = annotation_store.settle(
-                config,
-                state,
+            outcome = self._settle_directions(
                 harness,
                 sid,
                 through=settle_through,
@@ -3518,7 +3531,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 # its revision, and the older "The baseline still applies"
                 # press on the page sends none.
                 expected_revision=payload.get("expected_revision"),
-                diagnostic_sink=application.diagnostic_sink,
             )
         else:
             # One clock read for both, so the window start is "at or before"
@@ -3557,7 +3569,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         try:
             row = self._published_row(harness, sid)
-            if row is None or row.get(runtime_reading.COPIED_PROMPTS, ()) is None:
+            if row is None:
                 return None
             facts = self._session_facts(row)
         except Exception:  # noqa: BLE001 (an unreadable record costs the window, never the save)
@@ -4036,12 +4048,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _reading_press(self, harness: str, sid: str, payload: dict[str, Any]) -> None:
         """An admitted press on one session: Keep's settlement, route, permission, job."""
-        if (
-            harness in copied_corrections.HARNESSES
-            and copied_corrections.load(self.server.application.config) is None
-        ):
-            self._store_unreadable("copied-correction-store-unavailable")
-            return
         self._keep_outcome = None
         self._keep_at: float | None = None
         self._press_revision: int | None = None
@@ -4604,6 +4610,26 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         return None
 
+    def _settle_directions(
+        self, harness: str, sid: str, *, through: Any, now: float, expected_revision: Any
+    ) -> str:
+        application = self.server.application
+        if (
+            harness in copied_corrections.HARNESSES
+            and copied_corrections.load(application.config) is None
+        ):
+            return annotation_store.OUTCOME_REFUSED
+        return annotation_store.settle(
+            application.config,
+            application.state,
+            harness,
+            sid,
+            through=through,
+            now=now,
+            expected_revision=expected_revision,
+            diagnostic_sink=application.diagnostic_sink,
+        )
+
     def _keep(self, harness: str, sid: str, payload: dict[str, Any]) -> bool:
         """ "Keep my intent and analyze": settle first, and answer 422 if that is refused.
 
@@ -4625,15 +4651,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         outcome = (
             self._adopt_prompt(harness, sid, payload, settle_through=through, now=now)
             if "adopt" in payload
-            else annotation_store.settle(
-                application.config,
-                application.state,
-                harness,
-                sid,
-                through=through,
-                now=now,
-                expected_revision=expected,
-                diagnostic_sink=application.diagnostic_sink,
+            else self._settle_directions(
+                harness, sid, through=through, now=now, expected_revision=expected
             )
             if isinstance(expected, int) and not isinstance(expected, bool)
             else annotation_store.OUTCOME_REFUSED
@@ -4778,7 +4797,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             ]
             if rows:
                 break
-        if len(rows) != 1 or rows[0].get(runtime_reading.COPIED_PROMPTS, ()) is None:
+        if len(rows) != 1:
             return annotation_store.OUTCOME_REFUSED
         source = str(payload.get("adopt") or "")
         return annotation_store.adopt(
@@ -4875,7 +4894,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             annotation_store.active(application.config, application.state), harness, sid
         )
         floor = annotation_store.direction_floor(entry, row, adopt_source)
-        if floor is None or row.get(runtime_reading.COPIED_PROMPTS, ()) is None:
+        if floor is None:
             return None
         lookup = lookup or runtime_project_context.direction_lookup(
             application.config, application.state, harness, sid, fact_id
@@ -4908,12 +4927,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
         fact = lookup.fact
         if not isinstance(fact, dict):
             return None
-        marked = copied_corrections.mark({"semantic": {"facts": [fact]}}, [row])
-        fact = marked["semantic"]["facts"][0]
+        marked = copied_corrections.mark(
+            {"semantic": {"facts": [fact]}}, _current_copy_rows(application, [row])
+        )
+        facts = _facts_of(marked)
         if (
-            fact.get("type") != "user_message"
+            not facts
+            or fact.get("type") != "user_message"
             or fact.get("source_session") != {"harness": harness, "sid": sid}
-            or fact.get(runtime_reading.COPIED_FLAG) is True
+            or runtime_reading.author_of(facts[0]) != runtime_reading.AUTHOR_PERSON
             or fact.get("at") != lookup.at
         ):
             return None
@@ -5494,7 +5516,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 if revisions and press_stamp is not None
                 else None
             )
-            context = _session_context(application, row, reach)
+            context = _session_context(application, row, reach, for_reading=True)
             # What the press read back and the project cap kept, where it read back; else the
             # tail's.
             reached = (context.get("sources") or {}).get("message_reach")

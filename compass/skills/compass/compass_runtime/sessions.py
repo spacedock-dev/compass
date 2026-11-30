@@ -825,8 +825,8 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         "annotation_prior_departures": [],
         # The messages in this session recognised as a correction the reader
         # copied from Compass, each `{"fact_id", "at"}` (DRC-4678). `[]` is
-        # every row with none, which is also every row nothing was copied for:
-        # it is a list to read, never a count. Filled by
+        # every row with none. None means attribution could not be checked.
+        # It is a list to read, never a count. Filled by
         # `copied_corrections.attach`, and never in session history.
         "copied_prompts": [],
         # What became of the notifications raised about this session, and

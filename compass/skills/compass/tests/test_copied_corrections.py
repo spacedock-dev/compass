@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import hashlib
 import http.client
 import json
 import os
@@ -25,10 +26,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, http_api, observer, project_context
+from compass_runtime import aggregate, drift_view, http_api, observer, project_context
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
 from compass_runtime import io as runtime_io
@@ -147,6 +149,16 @@ class _Store(unittest.TestCase):
     def register(self, text: str = COPIED, *, now: float, sid: str = SHORT) -> str:
         return copies.register(self.config, "claude", sid, text, now=now, position=self.position())
 
+    def append_prompt(self, text: str) -> float:
+        at = _paste(self.session, text)
+        with self.path.open("ab") as stream:
+            stream.write(json.dumps(self.session.rows[-1]).encode() + b"\n")
+        return at
+
+    def append_progress(self) -> None:
+        with self.path.open("ab") as stream:
+            stream.write(b'{"type":"progress"}\n')
+
     def facts(self) -> list[dict[str, Any]]:
         context = project_context.collect(
             self.config, self.state, [_row()], "billing", now=NOW, focus=("claude", SHORT)
@@ -195,6 +207,67 @@ class CopyStoreTest(_Store):
         self.assertNotIn("Steer back", raw)
         if sys.platform != "win32":
             self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
+
+    def test_recopy_before_refresh_replaces_a_rewritten_boundary(self) -> None:
+        self.assertEqual(copies.OUTCOME_STORED, self.register(now=NOW))
+        before = self.path.read_bytes()
+        self.path.write_bytes(before.replace(b"5 passed", b"5 failed", 1))
+        self.assertEqual(copies.OUTCOME_STORED, self.register(now=NOW + 1))
+        at = self.append_prompt(STORED)
+        self.assertEqual([at], [match["at"] for match in self.matched()])
+
+    def test_recopy_after_the_paste_keeps_the_valid_earliest_boundary(self) -> None:
+        self.assertEqual(copies.OUTCOME_STORED, self.register(now=NOW))
+        at = self.append_prompt(STORED)
+        self.assertEqual(copies.OUTCOME_UNCHANGED, self.register(now=NOW + 1))
+        self.assertEqual([at], [match["at"] for match in self.matched()])
+
+    def test_rewrite_between_the_boundary_stat_and_read_declines_the_copy(self) -> None:
+        self.append_prompt(STORED)
+        before = self.path.read_bytes()
+        real = os.fstat
+
+        def rewrite(fd: int) -> os.stat_result:
+            info = real(fd)
+            self.path.write_bytes(b" " * len(before) + b"\n" + before)
+            return info
+
+        local_os = mock.Mock(wraps=os)
+        local_os.fstat.side_effect = lambda fd: (
+            rewrite(fd) if local_os.fstat.call_count == 1 else real(fd)
+        )
+        with mock.patch.object(copies, "os", local_os):
+            position = copies.transcript_position(self.config, self.state, "claude", SHORT)
+        self.assertEqual(
+            copies.OUTCOME_REFUSED,
+            copies.register(self.config, "claude", SHORT, COPIED, now=NOW, position=position),
+        )
+        self.assertEqual((), self.matched())
+
+    def test_replacing_the_path_during_capture_declines_the_copy(self) -> None:
+        before = self.path.read_bytes()
+        original = copies._claude_user_record
+
+        def replace(raw: bytes) -> bool:
+            changed = self.path.with_suffix(".new")
+            changed.write_bytes(before)
+            changed.replace(self.path)
+            return original(raw)
+
+        local_os = mock.Mock(wraps=os)
+        # The old descriptor can still report its original stamp after a path replacement.
+        local_os.fstat.return_value = self.path.stat()
+        with (
+            mock.patch.object(copies, "os", local_os),
+            mock.patch.object(copies, "_claude_user_record", side_effect=replace),
+        ):
+            self.assertIsNone(copies.transcript_position(self.config, self.state, "claude", SHORT))
+
+    def test_capture_does_not_anchor_an_incomplete_user_record(self) -> None:
+        original = self.position()
+        self.append_prompt(OWN)
+        self.path.write_bytes(self.path.read_bytes()[:-1])
+        self.assertEqual(original.last_user, self.position().last_user)
 
     def test_what_cannot_be_a_copied_correction_is_refused_and_writes_nothing(self) -> None:
         cases: tuple[tuple[str, Any, str], ...] = (
@@ -292,6 +365,97 @@ class CopyStoreTest(_Store):
 
 
 class MatchingTest(_Store):
+    def test_malformed_ledger_entries_are_unavailable(self) -> None:
+        self.register(now=NOW)
+        path = Path(copies.store_path(self.config))
+        data = json.loads(path.read_bytes())
+        entry = data["entries"][0]
+        for damaged in (
+            {**data, "v": 2},
+            {**data, "entries": [None]},
+            {**data, "entries": [{**entry, "sid": ""}]},
+            {**data, "entries": [{**entry, "copies": None}]},
+            {**data, "entries": [{**entry, "matches": None}]},
+            {**data, "entries": [{**entry, "copies": [None]}]},
+            {**data, "entries": [{**entry, "matches": [None]}]},
+            {**data, "entries": [entry, entry]},
+        ):
+            with self.subTest(damaged=damaged):
+                path.write_text(json.dumps(damaged), encoding="utf-8")
+                self.assertIsNone(copies.load(self.config))
+        raw = json.dumps(data).encode()
+        path.write_bytes(raw + b" " * (copies._READ_CAP_BYTES + 1 - len(raw)))
+        self.assertIsNone(copies.load(self.config))
+
+    def test_a_damaged_boundary_is_not_a_legacy_copy(self) -> None:
+        self.register(now=NOW)
+        path = Path(copies.store_path(self.config))
+        saved = json.loads(path.read_bytes())
+        entry = saved["entries"][0]
+        original = entry["copies"][0]
+        for damaged in (
+            {**original, "boundary": {**original["boundary"], "end": original["offset"] + 1}},
+            {key: value for key, value in original.items() if key != "last_user"},
+            {**original, "last_user": [original["offset"] + 1, "a" * 64]},
+        ):
+            with self.subTest(damaged=damaged):
+                entry["copies"] = [damaged]
+                path.write_text(json.dumps(saved), encoding="utf-8")
+                self.assertIsNone(copies.load(self.config))
+
+    def test_a_changed_waiting_digest_invalidates_the_scan_cache(self) -> None:
+        self.register(OWN, now=NOW)
+        at = self.append_prompt(STORED)
+        self.assertEqual((), self.matched())
+        path = Path(copies.store_path(self.config))
+        saved = json.loads(path.read_bytes())
+        stored = saved["entries"][0]["copies"][0]
+        stored.update(digest=copies.digest(COPIED), folded=copies.folded_digest(COPIED))
+        path.write_text(json.dumps(saved), encoding="utf-8")
+        self.assertEqual([at], [match["at"] for match in self.matched()])
+
+    def test_incomplete_anchor_cannot_prove_a_copy_even_with_the_right_digest(self) -> None:
+        self.append_prompt(OWN)
+        content = self.path.read_bytes()[:-1]
+        self.path.write_bytes(content)
+        pos = self.position()
+        anchor_at = content.rfind(b"\n") + 1
+        false_anchor = (anchor_at, hashlib.sha256(content[anchor_at:]).hexdigest())
+        copies.register(
+            self.config,
+            "claude",
+            SHORT,
+            COPIED,
+            now=NOW,
+            position=pos._replace(last_user=false_anchor),
+        )
+        self.append_progress()
+        at = self.append_prompt(STORED)
+        self.assertNotIn(at, [match["at"] for match in self.matched()])
+
+    def test_nonmatching_appends_read_only_new_bytes(self) -> None:
+        padding = b'{"type":"progress","data":"' + b"x" * (1 << 20) + b'"}\n'
+        with self.path.open("ab") as stream:
+            stream.write(padding)
+        self.register(now=NOW)
+        with self.path.open("ab") as stream:
+            stream.write(padding)
+        self.assertEqual((), self.matched())
+        with (
+            mock.patch.object(copies, "_prefixes", wraps=copies._prefixes) as proof,
+            mock.patch.object(copies, "_scan", wraps=copies._scan) as scan,
+        ):
+            for _ in range(3):
+                self.append_progress()
+                self.assertEqual((), self.matched())
+            proof.assert_not_called()
+        self.assertLess(sum(call.args[4] - call.args[3] for call in scan.call_args_list), 1000)
+        self.assertTrue(self.ledger()[("claude", SHORT)].copies)
+        self.path.write_bytes(self.path.read_bytes().replace(b"5 passed", b"5 failed", 1))
+        at = self.append_prompt(STORED)
+        self.assertNotIn(at, [match["at"] for match in self.matched()])
+        self.assertNotIn(("claude", SHORT), self.ledger())
+
     def test_same_size_edit_invalidates_a_warm_copy_with_its_anchor_unchanged(self) -> None:
         before = self.path.read_bytes()
         edited = before.replace(b"5 passed", b"5 failed", 1)
@@ -307,11 +471,9 @@ class MatchingTest(_Store):
             (current.st_ino, current.st_size, current.st_mtime_ns),
         )
         self.assertEqual((), self.matched())
-        self.assertNotIn(("claude", SHORT), self.ledger())
-        with self.path.open("ab") as stream:
-            _paste(self.session, STORED)
-            stream.write(json.dumps(self.session.rows[-1]).encode() + b"\n")
+        self.append_prompt(STORED)
         self.assertEqual((), self.matched())
+        self.assertNotIn(("claude", SHORT), self.ledger())
 
     def test_an_inconsistent_anchor_with_a_valid_prefix_cannot_mark_the_paste(self) -> None:
         self.register(now=NOW)
@@ -320,11 +482,9 @@ class MatchingTest(_Store):
         stored = json.loads(path.read_text(encoding="utf-8"))
         stored["entries"][0]["copies"][0]["last_user"][1] = "f" * 64
         path.write_text(json.dumps(stored), encoding="utf-8")
+        self.append_prompt(STORED)
         self.assertEqual((), self.matched())
         self.assertNotIn(("claude", SHORT), self.ledger())
-        _paste(self.session, STORED)
-        self.session.save(self.path)
-        self.assertEqual((), self.matched())
 
     def test_copy_proof_requires_both_parts_of_the_file_identity(self) -> None:
         position = self.position()
@@ -358,21 +518,60 @@ class MatchingTest(_Store):
         with self.path.open("ab") as stream:
             stream.write(b" " * ((2 << 20) + 1) + b"\n")
         self.register(now=NOW)
+        offset = self.path.stat().st_size
+        at = self.append_prompt(STORED)
         prefix = copies._prefixes
 
-        def bounded_prefix(handle: Any, ends: Any, extent: int) -> Any:
+        def bounded_prefix(handle: Any, ends: Any) -> Any:
             counted = mock.Mock(wraps=handle)
-            result = prefix(counted, ends, extent)
+            result = prefix(counted, ends)
             sizes = [call.args[0] for call in counted.read.call_args_list]
             self.assertGreater(len(sizes), 1)
             self.assertTrue(all(0 < size <= 1 << 20 for size in sizes))
-            self.assertEqual(extent, sum(sizes))
+            self.assertEqual(offset, sum(sizes))
             counted.readline.assert_not_called()
             return result
 
         with mock.patch.object(copies, "_prefixes", side_effect=bounded_prefix) as checked:
-            self.assertEqual((), self.matched())
+            self.assertEqual([at], [match["at"] for match in self.matched()])
         checked.assert_called_once()
+
+    def test_a_replaced_candidate_after_its_prefix_is_verified_is_not_recognised(self) -> None:
+        self.register(now=NOW)
+        self.append_prompt(STORED)
+        proof = copies._copy_proof
+
+        def replace_candidate(*args: Any) -> bool:
+            valid = proof(*args)
+            transcript = self.path.read_bytes()
+            changed = transcript.replace(b"placeholder parser", b"replacement parser", 1)
+            self.assertNotEqual(transcript, changed)
+            self.assertEqual(len(transcript), len(changed))
+            self.path.write_bytes(changed)
+            return valid
+
+        with mock.patch.object(copies, "_copy_proof", side_effect=replace_candidate):
+            self.assertEqual((), self.matched())
+        self.assertEqual((), self.matched())
+
+    def test_a_paste_on_a_cache_hit_is_read_before_publishing_absence(self) -> None:
+        self.register(now=NOW)
+        self.assertEqual((), self.matched())
+        local_os = mock.Mock(wraps=os)
+        real = os.fstat
+        pasted: list[float] = []
+
+        def append_after_stat(fd: int) -> os.stat_result:
+            info = real(fd)
+            if not pasted:
+                pasted.append(self.append_prompt(STORED))
+            return info
+
+        local_os.fstat.side_effect = append_after_stat
+        with mock.patch.object(copies, "os", local_os):
+            found = self.matched()
+        self.assertEqual(1, len(pasted))
+        self.assertEqual(pasted, [match["at"] for match in found])
 
     def test_a_rewrite_during_the_candidate_scan_withholds_the_match(self) -> None:
         self.register(now=NOW)
@@ -448,29 +647,38 @@ class MatchingTest(_Store):
         self.assertNotIn(("claude", SHORT), self.ledger())
 
     def test_refresh_does_not_reread_an_unchanged_transcript_prefix(self) -> None:
-        padding = json.dumps({"type": "progress", "data": "x" * (1 << 20)}).encode() + b"\n"
-        with self.path.open("ab") as stream:
-            stream.write(padding)
         self.register(now=NOW)
         row = _row()
         copies.attach(self.config, self.state, [row])
-        prefix = copies._prefixes
-        bytes_read = 0
-
-        def count_prefix(handle: Any, ends: Any, extent: int) -> Any:
-            nonlocal bytes_read
-            result = prefix(handle, ends, extent)
-            bytes_read += handle.tell()
-            return result
-
-        with mock.patch.object(copies, "_prefixes", side_effect=count_prefix):
+        with mock.patch.object(copies, "_scan", wraps=copies._scan) as scan:
             refreshed = _row()
             copies.attach(self.config, self.state, [refreshed])
             self.assertEqual(row["copied_prompts"], refreshed["copied_prompts"])
-            self.assertEqual(0, bytes_read)
-            self.path.touch()
-            copies.attach(self.config, self.state, [_row()])
-            self.assertEqual(self.path.stat().st_size, bytes_read)
+            scan.assert_not_called()
+
+    def test_each_changed_stamp_field_invalidates_a_warm_transcript_cache(self) -> None:
+        self.register(now=NOW)
+        info = self.path.stat()
+        for field in ("st_size", "st_mtime_ns", "st_ctime_ns"):
+            with self.subTest(field=field):
+                self.assertEqual((), self.matched())
+                changed = SimpleNamespace(
+                    st_dev=info.st_dev,
+                    st_ino=info.st_ino,
+                    st_size=info.st_size,
+                    st_mtime_ns=info.st_mtime_ns,
+                    st_ctime_ns=info.st_ctime_ns,
+                )
+                setattr(changed, field, getattr(info, field) + 1)
+                local_os = mock.Mock(wraps=os)
+                local_os.fstat.return_value = changed
+                local_os.stat.return_value = changed
+                with (
+                    mock.patch.object(copies, "os", local_os),
+                    mock.patch.object(copies, "_scan", wraps=copies._scan) as scan,
+                ):
+                    self.assertEqual((), self.matched())
+                    scan.assert_called()
 
     def test_claude_keeps_a_later_reflowed_match_after_an_unrelated_message(self) -> None:
         self.register(now=NOW)
@@ -804,6 +1012,24 @@ class AdoptionByFactIdTest(_App):
         row: dict[str, Any] = app.collect(show_all=True)["sessions"][0]
         return row
 
+    def test_growth_during_recognition_keeps_a_match_without_relabelling_own_words(self) -> None:
+        pasted_at, own_at = self.shared_moment()
+        scan = copies._messages
+
+        def scan_then_append(*args: Any, **kwargs: Any) -> Any:
+            messages = scan(*args, **kwargs)
+            self.append_progress()
+            return messages
+
+        with mock.patch.object(copies, "_messages", side_effect=scan_then_append):
+            for _ in range(2):
+                row = self.row(OWN, own_at)
+                self.assertEqual([pasted_at], [entry["at"] for entry in row["copied_prompts"]])
+                self.assertEqual([], row["copied_prompts"][0]["quoted_as"])
+                self.assertEqual(
+                    (OWN, own_at), annotation_store.prompt_candidate(row, "latest-prompt")
+                )
+
     def test_a_typed_prompt_sharing_a_pasted_corrections_time_is_still_adoptable(self) -> None:
         pasted_at, own_at = self.shared_moment()
         row = self.row(OWN, own_at)
@@ -911,6 +1137,82 @@ class CopiedRouteTest(_App):
 
     def body(self, **over: Any) -> dict[str, Any]:
         return {"harness": "claude", "sid": SHORT, "text": COPIED, **over}
+
+    def test_appending_during_annotation_cannot_save_a_paste(self) -> None:
+        self.register(now=NOW - 1)
+        path = Path(copies.store_path(self.config))
+        waiting = path.read_bytes()
+        at = self.append_prompt(STORED)
+        fact_id = next(f["fact_id"] for f in self.user_facts() if f["at"] == at)
+        app = self.app(instruction={"label": "asked", "text": LINE, "at": at})
+        scan = copies._messages
+
+        def scan_then_append(*args: Any, **kwargs: Any) -> Any:
+            messages = scan(*args, **kwargs)
+            self.append_progress()
+            return messages
+
+        with (
+            mock.patch.object(self, "app", return_value=app),
+            self.serving() as port,
+            mock.patch.object(copies, "_messages", side_effect=scan_then_append),
+        ):
+            target = {"harness": "claude", "sid": SHORT, "expected_revision": 0}
+            for fields in (
+                {"adopt": "latest-prompt", "expected_prompt": LINE, "expected_prompt_at": at},
+                {
+                    "adopt": "chosen-prompt",
+                    "prompt_fact": fact_id,
+                    "expected_prompt": STORED,
+                    "expected_prompt_at": at,
+                },
+            ):
+                with self.subTest(fields=fields):
+                    path.write_bytes(waiting)
+                    _, body = self.post(port, {**target, **fields}, path="/api/annotate")
+                    self.assertEqual("refused", body["outcome"])
+
+    def test_a_paste_after_a_warm_board_cannot_be_saved_as_an_outcome(self) -> None:
+        self.register(now=NOW - 1)
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                self.config,
+                self.state,
+                "claude",
+                SHORT,
+                goal="Finish the lexer",
+                now=START.timestamp(),
+            ),
+        )
+        app = self.app()
+        app.collect_json(show_all=False)
+        at = self.append_prompt(STORED)
+        fact_id = next(f["fact_id"] for f in self.user_facts() if f["at"] == at)
+        scan = copies._messages
+
+        def scan_then_append(*args: Any, **kwargs: Any) -> Any:
+            messages = scan(*args, **kwargs)
+            self.append_progress()
+            return messages
+
+        with (
+            mock.patch.object(self, "app", return_value=app),
+            self.serving() as port,
+            mock.patch.object(copies, "_messages", side_effect=scan_then_append),
+        ):
+            _, body = self.post(
+                port,
+                {
+                    "harness": "claude",
+                    "sid": SHORT,
+                    "expected_revision": 1,
+                    "add_direction": fact_id,
+                    "text": STORED,
+                },
+                path="/api/annotate",
+            )
+            self.assertEqual("refused", body["outcome"])
 
     def test_a_copy_through_the_route_recognises_the_paste_that_follows(self) -> None:
         with self.serving() as port:
@@ -1087,26 +1389,88 @@ class CopiedRouteTest(_App):
         self.assertEqual((200, False), (pasted[0], pasted[1]["ok"]))
         self.assertEqual((200, True, OWN), (own[0], own[1]["ok"], own[1]["text"]))
 
-    def test_an_unavailable_ledger_withholds_a_later_direction_and_progress_check(self) -> None:
+    def test_an_unavailable_ledger_withholds_unverified_prompts_from_every_consumer(self) -> None:
         self.now = START.timestamp() + self.session.seconds + 1
         self.register(now=self.now)
-        pasted_at = _paste(self.session, STORED)
-        self.session.save(self.path)
+        pasted_at = self.append_prompt(STORED)
         fact_id = next(fact["fact_id"] for fact in self.user_facts() if fact["at"] == pasted_at)
         path = Path(copies.store_path(self.config))
         path.write_bytes(path.read_bytes()[:-1])
-        target = {"harness": "claude", "sid": SHORT}
-        with self.serving() as port:
+        app = self.app(instruction={"label": "asked", "text": LINE, "at": pasted_at})
+        collected = app.collect(show_all=True)
+        row = collected["sessions"][0]
+        self.assertIsNone(drift_view.intent_draft(collected, row, None))
+        self.assertEqual(("", None), annotation_store.prompt_candidate(row, "latest-prompt"))
+        target = {"harness": "claude", "sid": SHORT, "expected_revision": 0}
+        with mock.patch.object(self, "app", return_value=app), self.serving() as port:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            self.addCleanup(conn.close)
+            query = f"?session=claude:{SHORT}&project=billing"
+            conn.request("GET", "/api/project-context" + query + "&prompts=1")
+            context = json.loads(conn.getresponse().read())
+            conn.request("GET", "/api/session-record" + query)
+            record = json.loads(conn.getresponse().read())
+            self.assertEqual([], context["prompt_choices"])
+            for entries in (context["semantic"]["facts"], record["entries"]):
+                self.assertFalse(any(f.get("type") == "user_message" for f in entries))
             status, direction = self.post(
                 port, {**target, "fact_id": fact_id}, path="/api/direction"
             )
             self.assertEqual((200, False), (status, direction["ok"]))
-            status, reading = self.post(
-                port, {**target, "press": True, "observer_model": 1}, path="/api/reading"
-            )
-            self.assertEqual(
-                (503, "copied-correction-store-unavailable"), (status, reading["reason"])
-            )
+            for fields in (
+                {
+                    "adopt": "latest-prompt",
+                    "expected_prompt": LINE,
+                    "expected_prompt_at": pasted_at,
+                },
+                {
+                    "adopt": "chosen-prompt",
+                    "prompt_fact": fact_id,
+                    "expected_prompt": STORED,
+                    "expected_prompt_at": pasted_at,
+                },
+                {"add_direction": fact_id, "text": STORED},
+                {"settle_through": pasted_at},
+            ):
+                with self.subTest(fields=fields):
+                    _, body = self.post(port, {**target, **fields}, path="/api/annotate")
+                    self.assertEqual("refused", body["outcome"])
+
+    def test_a_stale_board_cannot_offer_or_save_a_prompt_after_ledger_damage(self) -> None:
+        self.register(now=NOW - 1)
+        at = self.append_prompt(OWN)
+        fact_id = next(f["fact_id"] for f in self.user_facts() if f["at"] == at)
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                self.config,
+                self.state,
+                "claude",
+                SHORT,
+                goal="Finish the lexer",
+                now=at - 1,
+            ),
+        )
+        with self.serving() as port:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            self.addCleanup(conn.close)
+            conn.request("GET", "/api/data")
+            conn.getresponse().read()
+            path = Path(copies.store_path(self.config))
+            path.write_bytes(path.read_bytes()[:-1])
+            query = f"?session=claude:{SHORT}&project=billing"
+            conn.request("GET", "/api/project-context" + query + "&prompts=1")
+            context = json.loads(conn.getresponse().read())
+            conn.request("GET", "/api/session-record" + query)
+            record = json.loads(conn.getresponse().read())
+            self.assertEqual([], context["prompt_choices"])
+            for entries in (context["semantic"]["facts"], record["entries"]):
+                self.assertFalse(any(f.get("fact_id") == fact_id for f in entries))
+            target = {"harness": "claude", "sid": SHORT, "expected_revision": 1}
+            for fields in ({"add_direction": fact_id, "text": OWN}, {"settle_through": at}):
+                with self.subTest(fields=fields):
+                    _, body = self.post(port, {**target, **fields}, path="/api/annotate")
+                    self.assertEqual("refused", body["outcome"])
 
     def test_a_paste_written_during_the_registration_never_shows_as_the_readers_words(
         self,

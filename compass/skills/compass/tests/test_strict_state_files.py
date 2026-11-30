@@ -150,6 +150,7 @@ class StrictStateFilesTest(unittest.TestCase):
             (
                 Path(copied_corrections.store_path(config)),
                 {
+                    "v": copied_corrections.SCHEMA_VERSION,
                     "entries": [
                         {
                             **row,
@@ -158,10 +159,10 @@ class StrictStateFilesTest(unittest.TestCase):
                                 {"fact_id": "fact:" + "a" * 16, "at": 100, "copied_at": 90}
                             ],
                         }
-                    ]
+                    ],
                 },
                 lambda: copied_corrections._read(config),
-                {},
+                None,
             ),
             (
                 Path(tripwires.store_path(config)),

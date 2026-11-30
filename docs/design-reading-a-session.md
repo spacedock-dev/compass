@@ -4932,8 +4932,11 @@ the later-direction floor (item 9).
    the digest is computed, and a paste edited only in whitespace is also recognised
    ([the amendment](#amended-2026-10-21-a-pasted-correction-is-compasss-words-and-a-kept-direction-is-no-evidence)).
    A same-inode rewrite can move an earlier message past the saved offset. Compass checks the
-   identity, prefix digest and last complete user-record anchor before trying to match a waiting
-   copy. A waiting entry from before this check has no proof and expires. Durable matches keep
+   identity, prefix digest and last complete user-record anchor before accepting a candidate.
+   It captures the boundary from one stable view and declines the capture if that view changes.
+   Polls without a candidate use an append cursor and skip the prefix digest. A second copy keeps
+   the first boundary while it remains verifiable and replaces it when the recorded prefix is
+   invalid. A waiting entry from before this check has no proof and expires. Durable matches keep
    their existing retention rule.
 10. Not accurate. A token the reader can set on a reading, stored with the annotation entry and
     removed with it. `--forget` does not reach it. It is never sent, never counted and never entered

@@ -102,6 +102,7 @@ class Position(NamedTuple):
     ino: int
     boundary: Boundary
     last_user: tuple[int, str] | None
+    path: str = ""
 
 
 class Copy(TypedDict):
@@ -210,26 +211,32 @@ def _copy(value: Any) -> Copy | None:
     found = value.get("digest")
     moment = reading.valid_prompt_time(value.get("copied_at"))
     ino, offset = _count(value.get("ino")), _count(value.get("offset"))
-    if not isinstance(found, str) or not _DIGEST.fullmatch(found):
-        return None
-    if moment is None or ino is None or offset is None:
+    if (
+        not isinstance(found, str)
+        or not _DIGEST.fullmatch(found)
+        or moment is None
+        or ino is None
+        or offset is None
+    ):
         return None
     copy: Copy = {"digest": found, "copied_at": moment, "ino": ino, "offset": offset}
     folded = value.get("folded")
     if isinstance(folded, str) and _DIGEST.fullmatch(folded):
         copy["folded"] = folded
+    if "boundary" not in value and "last_user" not in value:
+        return copy
     boundary = _boundary(value.get("boundary"))
+    if boundary is None or boundary["end"] != offset or "last_user" not in value:
+        return None
+    copy["boundary"] = boundary
     last = value.get("last_user")
-    if boundary is not None and boundary["end"] == offset and "last_user" in value:
-        if last is None:
-            copy["last_user"] = None
-        elif isinstance(last, list) and len(last) == 2:
-            at, source = _count(last[0]), _source_digest(last[1])
-            if at is not None and at < offset and source:
-                copy["last_user"] = (at, source)
-        if "last_user" in copy:
-            copy["boundary"] = boundary
-    return copy
+    if last is None:
+        copy["last_user"] = None
+    elif isinstance(last, list) and len(last) == 2:
+        at, source = _count(last[0]), _source_digest(last[1])
+        if at is not None and at < offset and source:
+            copy["last_user"] = (at, source)
+    return copy if "last_user" in copy else None
 
 
 def _match(value: Any) -> Match | None:
@@ -326,14 +333,12 @@ def _still_current(handle: BinaryIO, path: str, before: os.stat_result) -> bool:
     return _stamp(before) == _stamp(os.fstat(handle.fileno())) == _stamp(os.stat(path))
 
 
-def _prefixes(handle: BinaryIO, ends: Iterable[int], extent: int) -> dict[int, str]:
+def _prefixes(handle: BinaryIO, ends: Iterable[int]) -> dict[int, str]:
     """Hash requested prefixes in one pass without loading them into memory."""
     result: dict[int, str] = {}
     proof = hashlib.sha256()
     handle.seek(0)
     for end in sorted(set(ends)):
-        if end > extent:
-            break
         while (left := end - handle.tell()) > 0:
             chunk = handle.read(min(left, _PREFIX_CHUNK_BYTES))
             if not chunk:
@@ -377,18 +382,10 @@ def transcript_position(
                 "end": info.st_size,
                 "prefix": proof.hexdigest(),
             }
-            # An append during the press is fine if the bytes at the original end still agree.
+            # A larger extent cannot establish what was there before the first read.
             if not _still_current(handle, path, info):
-                after = os.stat(path)
-                prefixes = _prefixes(handle, [info.st_size], after.st_size)
-                if (
-                    (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino)
-                    or after.st_size <= info.st_size
-                    or prefixes.get(info.st_size) != boundary["prefix"]
-                    or not _still_current(handle, path, after)
-                ):
-                    return None
-            return Position(info.st_ino, boundary, last_user)
+                return None
+            return Position(info.st_ino, boundary, last_user, path)
     except OSError:
         return None
 
@@ -434,8 +431,7 @@ def register(
 
     `position` is where the session's transcript ended when the copy was made
     (`transcript_position`); only a message written past it can match, whatever its clock says.
-    A digest still waiting for its message answers `unchanged` and keeps its first position, so
-    a second registration cannot move where it matches from or earn a second match.
+    A valid waiting digest keeps its earliest boundary. Re-copying can replace an expired one.
     """
     key = _key(harness, sid)
     moment = reading.valid_prompt_time(now)
@@ -462,13 +458,29 @@ def register(
 
     def change(stored: dict[tuple[str, str], Held]) -> dict[tuple[str, str], Held] | None:
         prior = stored.get(key, Held((), ()))
-        waiting = tuple(held for held in prior.copies if "boundary" in held)
-        if any(held["digest"] == copy["digest"] for held in waiting):
+        waiting = prior.copies
+        duplicate = next((held for held in waiting if held["digest"] == copy["digest"]), None)
+        if duplicate is not None and _valid_boundary(position.path, duplicate):
             return None
-        stored[key] = _held((*waiting, copy), prior.matches)
+        stored[key] = _held((*(held for held in waiting if held != duplicate), copy), prior.matches)
         return stored
 
-    return _locked_update(config, change, diagnostic_sink)
+    try:
+        return _locked_update(config, change, diagnostic_sink)
+    except OSError:
+        return OUTCOME_UNWRITABLE
+
+
+def _valid_boundary(path: str, copy: Copy) -> bool:
+    with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not _same_file(copy, info) or copy["offset"] > info.st_size:
+            return False
+        prefixes = _prefixes(handle, [copy["offset"]])
+        valid = _copy_proof(handle, copy, prefixes)
+        if not _still_current(handle, path, info):
+            raise OSError("transcript changed while verifying the previous copy")
+        return valid
 
 
 def _record(
@@ -606,8 +618,17 @@ def _scan(
 
 
 def _messages(
+    config: RuntimeConfig, handle: BinaryIO, sid: str, start: int, size: int, resume: int | None
+) -> tuple[list[_Message], int]:
+    tail = max(start, size - config.direction_scan_max_bytes)
+    if resume is not None:
+        return _scan(config, handle, sid, max(tail, resume), size)
+    return _message_ranges(config, handle, sid, start, size)
+
+
+def _message_ranges(
     config: RuntimeConfig, handle: BinaryIO, sid: str, start: int, size: int
-) -> list[_Message]:
+) -> tuple[list[_Message], int]:
     tail = max(start, size - config.direction_scan_max_bytes)
     opening_end = min(tail, _OPENING_SCAN_CAP_BYTES)
     opening = (
@@ -615,14 +636,12 @@ def _messages(
         if start < opening_end
         else []
     )
-    found = sorted(
-        [*opening, *_scan(config, handle, sid, tail, size)[0]], key=lambda message: message.position
-    )
+    latest, end = _scan(config, handle, sid, tail, size)
     # The evidence source keeps the first occurrence of each fact id.
     unique: dict[str, _Message] = {}
-    for message in found:
+    for message in (*opening, *latest):
         unique.setdefault(message.fact_id, message)
-    return list(unique.values())
+    return list(unique.values()), end
 
 
 def _same(message: _Message, copy: Copy) -> bool:
@@ -638,10 +657,8 @@ def _same_file(copy: Copy, info: os.stat_result) -> bool:
     return bool(boundary and copy["ino"] == info.st_ino and boundary["device"] == info.st_dev)
 
 
-def _copy_proof(
-    handle: BinaryIO, copy: Copy, info: os.stat_result, prefixes: dict[int, str]
-) -> bool:
-    if not _same_file(copy, info) or prefixes.get(copy["offset"]) != copy["boundary"]["prefix"]:
+def _copy_proof(handle: BinaryIO, copy: Copy, prefixes: dict[int, str]) -> bool:
+    if prefixes.get(copy["offset"]) != copy["boundary"]["prefix"]:
         return False
     anchor = copy["last_user"]
     if anchor is None:
@@ -652,38 +669,61 @@ def _copy_proof(
     return raw.endswith(b"\n") and hashlib.sha256(raw).hexdigest() == expected
 
 
+class _Recognition(NamedTuple):
+    messages: list[_Message]
+    end: int
+    spent: list[tuple[Copy, Match | None]]
+
+
+def _read_recognition(
+    config: RuntimeConfig,
+    handle: BinaryIO,
+    sid: str,
+    info: os.stat_result,
+    held: Held,
+    resume: int | None,
+    *,
+    retry: bool,
+) -> _Recognition:
+    waiting = [
+        copy for copy in held.copies if _same_file(copy, info) and copy["offset"] <= info.st_size
+    ]
+    start = min([max(0, info.st_size - config.tail_bytes), *(c["offset"] for c in waiting)])
+    messages, end = (
+        _message_ranges(config, handle, sid, start, info.st_size)
+        if retry
+        else _messages(config, handle, sid, start, info.st_size, resume)
+    )
+    taken = {match["fact_id"] for match in held.matches}
+    possible = [copy for copy in waiting if _candidate(copy, messages, taken) is not None]
+    if resume is not None and possible:
+        # The append cursor is a search hint. Re-read the evidence range before taking a match.
+        messages, end = _message_ranges(config, handle, sid, start, info.st_size)
+        possible = [copy for copy in waiting if _candidate(copy, messages, taken) is not None]
+    if possible:
+        prefixes = _prefixes(handle, (copy["offset"] for copy in possible))
+        invalid = [copy for copy in possible if not _copy_proof(handle, copy, prefixes)]
+        waiting = [copy for copy in waiting if copy not in invalid]
+    return _Recognition(messages, end, _claude_candidates(held, waiting, messages))
+
+
 def _recognise(
     config: RuntimeConfig, state: RuntimeState, key: tuple[str, str], held: Held
-) -> tuple[tuple[Match, ...], list[_Message]]:
+) -> tuple[tuple[Match, ...], list[_Message] | None]:
     harness, sid = key
-    if harness not in HARNESSES:
-        return (), []
     path = observer.resolve_transcript(config, state, harness, sid)
     if not path:
-        return held.matches, []
+        return held.matches, None
     cache_key = f"claude-copy-proof:{sid}:{path}"
+    with state.cache_lock:
+        cached = state.metadata_cache.get(cache_key)
     try:
-        with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
-            info = os.fstat(handle.fileno())
-            stamp = _stamp(info)
-            with state.cache_lock:
-                cached = state.metadata_cache.get(cache_key)
-            if cached is not None and cached["stamp"] == stamp and cached["held"] == held:
-                messages = list(cached["messages"]) if _still_current(handle, path, info) else []
-                return held.matches, messages
-            prefixes = _prefixes(
-                handle,
-                (copy["offset"] for copy in held.copies if _same_file(copy, info)),
-                info.st_size,
-            )
-            waiting = [copy for copy in held.copies if _copy_proof(handle, copy, info, prefixes)]
-            start = min([max(0, info.st_size - config.tail_bytes), *(c["offset"] for c in waiting)])
-            messages = _messages(config, handle, sid, start, info.st_size)
-            if not _still_current(handle, path, info):
-                return held.matches, []
+        result = _stable_recognition(config, path, sid, held, cached)
     except OSError:
-        return held.matches, []
-    spent = _claude_candidates(held, waiting, messages)
+        result = None
+    if result is None:
+        return held.matches, None
+    stamp, (messages, end, spent) = result
     if spent:
         _record(config, key, spent)
     updated = _after_spent(held, spent)
@@ -691,10 +731,39 @@ def _recognise(
         runtime_state.bounded_put(
             state.metadata_cache,
             cache_key,
-            {"stamp": stamp, "held": updated, "messages": tuple(messages)},
+            {"stamp": stamp, "held": updated, "messages": tuple(messages), "end": end},
             limit=config.max_cache_entries,
         )
     return updated.matches, messages
+
+
+def _stable_recognition(
+    config: RuntimeConfig, path: str, sid: str, held: Held, cached: dict[str, Any] | None
+) -> tuple[tuple[int, int, int, int, int], _Recognition] | None:
+    for _attempt in range(2):
+        with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
+            info = os.fstat(handle.fileno())
+            stamp = _stamp(info)
+            same_state = cached is not None and cached["held"] == held
+            if same_state and cached is not None and cached["stamp"] == stamp:
+                result = _Recognition(list(cached["messages"]), cached["end"], [])
+            else:
+                resume = None
+                if same_state and cached is not None and not held.matches:
+                    old = cached["stamp"]
+                    if old[:2] == stamp[:2] and old[2] < stamp[2]:
+                        resume = cached["end"]
+                result = _read_recognition(
+                    config, handle, sid, info, held, resume, retry=_attempt != 0
+                )
+            if _still_current(handle, path, info):
+                return stamp, result
+            after = os.stat(path)
+            if (after.st_dev, after.st_ino) != stamp[:2] or after.st_size <= info.st_size:
+                break
+        # Reopen on growth so the retry cannot read stale buffered bytes.
+        cached = None
+    return None
 
 
 def _claude_candidates(
@@ -705,25 +774,29 @@ def _claude_candidates(
         (copy, None) for copy in held.copies if copy not in waiting
     ]
     for copy in waiting:
-        for message in messages:
-            if (
-                message.position >= copy["offset"]
-                and _same(message, copy)
-                and message.fact_id not in taken
-            ):
-                taken.add(message.fact_id)
-                spent.append(
-                    (
-                        copy,
-                        {
-                            "fact_id": message.fact_id,
-                            "at": message.at,
-                            "copied_at": copy["copied_at"],
-                        },
-                    )
+        message = _candidate(copy, messages, taken)
+        if message is not None:
+            taken.add(message.fact_id)
+            spent.append(
+                (
+                    copy,
+                    {"fact_id": message.fact_id, "at": message.at, "copied_at": copy["copied_at"]},
                 )
-                break
+            )
     return spent
+
+
+def _candidate(copy: Copy, messages: Iterable[_Message], taken: set[str]) -> _Message | None:
+    return next(
+        (
+            message
+            for message in messages
+            if message.position >= copy["offset"]
+            and _same(message, copy)
+            and message.fact_id not in taken
+        ),
+        None,
+    )
 
 
 def matched(
@@ -802,33 +875,46 @@ def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, 
     held = load(config)
     for row in rows:
         key = _key(row.get("harness"), row.get("sid"))
-        if held is None and key[0] in HARNESSES:
-            row[reading.COPIED_PROMPTS] = None
-            continue
         entry = held.get(key) if held is not None else None
-        found, messages = _recognise(config, state, key, entry) if entry else ((), [])
-        quoted = _quoted_as(row, found, messages) if found else {}
+        found, messages = (
+            _recognise(config, state, key, entry)
+            if entry is not None and key[0] in HARNESSES
+            else ((), [] if held is not None or key[0] not in HARNESSES else None)
+        )
+        if messages is None:
+            instruction = records.as_dict(row.get("instruction"))
+            if instruction.get("label") == "asked":
+                row["instruction"] = None
+            row["first_prompt"] = ""
+            row["first_prompt_at"] = None
+            if entry is None or entry.copies:
+                row[reading.COPIED_PROMPTS] = None
+                continue
+        quoted = _quoted_as(row, found, messages) if found and messages is not None else {}
         row[reading.COPIED_PROMPTS] = [
             {**item, reading.QUOTED_AS: quoted.get(item["fact_id"], [])}
             for item in _published(found)
         ]
 
 
-def mark(context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """The project context with each recognised user message marked `copied`.
+def mark(
+    context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]], *, for_reading: bool = False
+) -> dict[str, Any]:
+    """Mark recognised copies. Withhold unverified user messages from interactive consumers.
 
     A copy of each marked fact, never the fact itself, so a cached context another caller holds
     is not changed under it.
     """
-    wanted = {
-        _key(row.get("harness"), row.get("sid")): {
-            str(entry.get("fact_id"))
-            for entry in row.get(reading.COPIED_PROMPTS) or ()
-            if isinstance(entry, dict)
-        }
-        for row in rows
-        if row.get(reading.COPIED_PROMPTS)
-    }
+    wanted: dict[tuple[str, str], set[str] | None] = {}
+    for row in rows:
+        entries = row.get(reading.COPIED_PROMPTS, ())
+        key = _key(row.get("harness"), row.get("sid"))
+        if entries is None and not for_reading:
+            wanted[key] = None
+        elif entries:
+            wanted[key] = {
+                str(entry.get("fact_id")) for entry in entries if isinstance(entry, dict)
+            }
     raw = context.get("semantic")
     semantic: dict[str, Any] = raw if isinstance(raw, dict) else {}
     facts = semantic.get("facts")
@@ -842,6 +928,14 @@ def mark(context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[
         if not isinstance(session, dict):
             return fact
         ids = wanted.get(_key(session.get("harness"), session.get("sid")), set())
+        if ids is None:
+            return None
         return {**fact, reading.COPIED_FLAG: True} if str(fact.get("fact_id")) in ids else fact
 
-    return {**context, "semantic": {**semantic, "facts": [marked(fact) for fact in facts]}}
+    return {
+        **context,
+        "semantic": {
+            **semantic,
+            "facts": [value for fact in facts if (value := marked(fact)) is not None],
+        },
+    }

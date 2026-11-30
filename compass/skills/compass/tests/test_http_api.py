@@ -30,6 +30,7 @@ from compass_runtime import (
     aggregate,
     claude_settings,
     cli,
+    copied_corrections,
     departures,
     http_api,
     lifecycle,
@@ -5929,6 +5930,21 @@ class ReadingRouteTest(unittest.TestCase):
         entry = annotation_store.find(annotation_store.load(config), harness, "s1")
         assert entry is not None
         return str(entry.get("assessment", {}).get("stamp", ""))
+
+    def test_a_damaged_copy_ledger_does_not_block_a_claude_progress_check(self) -> None:
+        config, state = self._runtime()
+        app = self._app(config, state, "claude")
+        path = Path(copied_corrections.store_path(config))
+        path.write_text('{"v":1,"entries":[{"harness":"claude","sid":"other"', encoding="utf-8")
+        with (
+            self._counting_model(("claude",), harness="claude") as calls,
+            self._serving(app) as port,
+        ):
+            status, body = self._post(
+                port, self._claude_press(provider="claude", allow=True, words_destination="")
+            )
+        self.assertEqual(202, status, body)
+        self.assertEqual(1, len(calls))
 
     def test_a_claude_reading_notices_its_wider_content_without_renewing_allow(self) -> None:
         config, state = self._runtime()

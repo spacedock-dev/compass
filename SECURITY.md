@@ -3526,18 +3526,20 @@ beside the annotation store, owner-only through a temp file and a rename, under 
 and 32 recognised messages per session, the oldest of each dropped. Dropping the oldest waiting
 digest drops only a copy whose message never arrived: a message already recognised keeps its mark
 until 32 later recognised messages in that session push it out, and then it reads as the reader's
-own words again. `--forget` deletes the file, and `--no-annotations` turns it off. A digest still
-waiting answers without storing anything, so registering one twice earns no second match. Only
-Claude Code sessions are read for a match. A user message written after the point the transcript
+own words again. `--forget` deletes the file, and `--no-annotations` turns it off. A valid waiting
+digest keeps its earliest copy point. Copying it again after a rewrite replaces the expired
+copy point. Only Claude Code sessions are read for a match. A user message written after the point the transcript
 had reached when the text was copied, whose digest computed from its raw text before any redaction
 or clipping matches exactly (or by the whitespace-folded digest), is Compass-assisted, whatever either
 clock says. Claude Code wraps a paste in its own `pasted_content` tags, which are taken off before
 either digest is computed; words typed around the paste make a different message. Compass checks
 the saved proof before matching. A waiting copy expires if its transcript was replaced, its
-prefix was rewritten, or the copy has no proof. Candidate messages are read after the copy point within the newest 64 MiB and
-the opening 32 MiB. Each digest binds the first matching message. A recognised message keeps its
-mark after the tail moves past it. An unreadable copy store refuses new copy registrations and
-Claude Code progress checks. Compass treats an assisted message as `derived` evidence. It
+prefix was rewritten, or the copy has no proof. Candidate messages are read after the copy point
+within the newest 64 MiB and the opening 32 MiB. Each digest binds the first matching message.
+A recognised message keeps its mark after the tail moves past it. When the copy store is
+unreadable, Compass withholds unverified Claude Code prompts from Activity and goal and outcome
+adoption. It refuses new copy registrations. A progress check can still run against a saved goal.
+Compass treats an assisted message as `derived` evidence. It
 excludes that message from goal adoption, the start of the evidence window, `POST /api/direction`,
 and unsettled later directions. It also omits the message from the stated goal, the assignment
 and exact directions. Reader edits inside a copied correction are exempt from the

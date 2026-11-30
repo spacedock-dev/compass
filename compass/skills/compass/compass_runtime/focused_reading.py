@@ -67,7 +67,10 @@ def record_page(
         {"semantic": {"facts": result["entries"]}},
         matching,
     )
-    marked = copied_corrections.mark(marked, matching)
+    current = [dict(row) for row in matching if row.get("harness") in copied_corrections.HARNESSES]
+    if current:
+        copied_corrections.attach(application.config, application.state, current)
+        marked = copied_corrections.mark(marked, current)
     result["entries"] = marked["semantic"]["facts"]
     if index is not None:
         # Each message's fixed number (DRC-4897), so a page of any age numbers it the same way.
