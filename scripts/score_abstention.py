@@ -825,8 +825,8 @@ class PinnedCodex:
 
 
 def _codex_probe_environment() -> dict[str, str]:
-    # HOME participates in Node's package lookup. Keep producer sign-in and Node
-    # overrides out of subprocesses that only inspect the installation.
+    # HOME participates in Node's package lookup. Filter the producer credentials and Node
+    # overrides before resolving the package.
     return {key: os.environ[key] for key in ("HOME", "PATH") if key in os.environ}
 
 
@@ -875,6 +875,29 @@ def _codex_manifest(path: pathlib.Path) -> dict[str, Any]:
 
 def _codex_native_candidates(root: pathlib.Path, target: str) -> list[pathlib.Path]:
     return [root / "vendor" / target / directory / "codex" for directory in ("bin", "codex")]
+
+
+def _verify_codex_versions(verified: VerifiedCodex, runner: Callable[..., Any]) -> None:
+    pin = PinnedCodex(verified)
+    pin("codex")
+    for label, command in (
+        ("native executable", [verified.native, "--version"]),
+        ("launcher", [verified.node_target, verified.path, "--version"]),
+    ):
+        # Codex can load ~/.codex/.env even for --version.
+        with tempfile.TemporaryDirectory(prefix="codex-version-") as scratch:
+            home = os.path.join(scratch, "home")
+            codex_home = os.path.join(scratch, "codex")
+            os.mkdir(home, mode=0o700)
+            os.mkdir(codex_home, mode=0o700)
+            env = _codex_probe_environment()
+            env.update(HOME=home, CODEX_HOME=codex_home)
+            result = runner(
+                command, capture_output=True, text=True, check=False, timeout=10, cwd=home, env=env
+            )
+        if result.returncode != 0 or result.stdout.strip() != verified.version:
+            raise BinaryError(f"the Codex {label} did not report the verified npm version")
+        pin("codex")
 
 
 def verify_codex_binary(  # noqa: C901, PLR0912, PLR0915 - independent installation guards
@@ -1011,22 +1034,7 @@ def verify_codex_binary(  # noqa: C901, PLR0912, PLR0915 - independent installat
             platform_package,
             resolved_manifest,
         )
-        PinnedCodex(verified)("codex")
-        for label, command in (
-            ("native executable", [str(native), "--version"]),
-            ("launcher", [node_target, str(launcher), "--version"]),
-        ):
-            result = runner(
-                command,
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=10,
-                env=_codex_probe_environment(),
-            )
-            if result.returncode != 0 or result.stdout.strip() != verified.version:
-                raise BinaryError(f"the Codex {label} did not report the verified npm version")
-            PinnedCodex(verified)("codex")
+        _verify_codex_versions(verified, runner)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         raise BinaryError("the Codex installation could not be independently verified") from error
     else:
@@ -4267,13 +4275,7 @@ def _codex_save_attempt(
         ledger.witness_result(
             charge_id, record_digest, record["classification"], missing_result=missing_result
         )
-    # Publishing only the synced file lets reconciliation distinguish missing output from
-    # an existing immutable attempt, even after interruption during serialization.
-    with tempfile.TemporaryDirectory(prefix=".attempt-", dir=folder) as temporary:
-        staged = os.path.join(temporary, charge_id + ".json")
-        abstention_ledger.write_receipt(staged, record)
-        os.link(staged, path, follow_symlinks=False)
-        abstention_ledger._codex_sync_dir(folder)  # noqa: SLF001
+    abstention_ledger.write_receipt(path, record)
     ledger.settle(charge_id, record["classification"])
 
 
@@ -4445,6 +4447,19 @@ def _confirm_reconciliation(charge: str, choice: str, confirm_charge: str | None
     return sys.stdin.isatty() and input("Type the charge ID to confirm: ").strip() == charge
 
 
+def _missing_codex_classification(call: Mapping[str, Any], choice: str) -> str:
+    witnessed = call.get("result_classification")
+    if witnessed in abstention_ledger.CODEX_NONRETRYABLE_OUTCOMES:
+        return str(witnessed)
+    if witnessed is None:
+        if "result_digest" in call:
+            raise abstention_ledger.LedgerError("the missing Codex result has no witnessed outcome")
+        # An interrupted write can hide a semantic failure just as easily as a transport failure.
+        if call["launch_armed"]:
+            return abstention_ledger.CODEX_UNKNOWN_OUTCOME
+    return choice
+
+
 def _reconcile_codex(
     corpus: Corpus,
     config: Any,
@@ -4471,30 +4486,28 @@ def _reconcile_codex(
             raise abstention_ledger.LedgerError("the Codex charge may have reached the producer")
         if os.path.lexists(_codex_attempt_path(ledger, charge)):
             record = _codex_read_attempt(ledger, call)
+            classification = record["classification"]
             permitted = (
-                record["classification"]
-                in ("usable", *abstention_ledger.CODEX_NONRETRYABLE_FAILURES)
-                if choice == "usable"
-                else record["classification"] == choice
+                classification == choice
+                or (
+                    choice == "usable"
+                    and classification in abstention_ledger.CODEX_NONRETRYABLE_OUTCOMES
+                )
+                or (
+                    choice == "unusable"
+                    and classification == abstention_ledger.CODEX_UNKNOWN_OUTCOME
+                )
             )
             if not permitted:
                 raise abstention_ledger.LedgerError(
                     "the choice conflicts with the existing attempt"
                 )
             if call["status"] == "charged":
-                ledger.settle(charge, record["classification"])
+                ledger.settle(charge, classification)
         else:
             if choice == "usable" or call["status"] != "charged":
                 raise abstention_ledger.LedgerError("reconciliation needs the existing attempt")
-            witnessed = call.get("result_classification")
-            if "result_digest" in call and witnessed is None:
-                raise abstention_ledger.LedgerError(
-                    "the missing Codex result has no witnessed outcome"
-                )
-            # Losing a result file must not grant an availability retry.
-            classification = (
-                witnessed if witnessed in abstention_ledger.CODEX_NONRETRYABLE_FAILURES else choice
-            )
+            classification = _missing_codex_classification(call, choice)
             entry = next(item for item in ledger.grant["exposures"] if item["slot"] == call["slot"])
             case = next(case for case in corpus.cases["cases"] if case["id"] == entry["case"])
             record, judged = _codex_score_attempt(
@@ -4518,7 +4531,7 @@ def _reconcile_codex(
         cases = {case["id"]: case for case in corpus.cases["cases"]}
         summary = _codex_summary(corpus, cases, attempts, ledger, binding, time.time())
         mark_abstention._write(summary_path, summary)  # noqa: SLF001
-        print(f"Reconciled Codex charge {charge}.")
+        print(f"Reconciled Codex charge {charge} ({classification}).")
         return 0
 
 

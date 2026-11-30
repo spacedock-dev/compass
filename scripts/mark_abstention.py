@@ -214,8 +214,9 @@ def _google_send_inventory(
 
 
 def _google_send_receipt(path: pathlib.Path, body: dict[str, Any]) -> None:
+    path = path.absolute()
     try:
-        abstention_ledger.write_receipt(str(path.absolute()), body)
+        abstention_ledger.write_receipt(str(path), body, staging_folder=str(path.parent))
     except OSError as error:
         raise abstention_ledger.LedgerError(
             "the Google send receipt exists or cannot be written"

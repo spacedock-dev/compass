@@ -1360,12 +1360,15 @@ For an interrupted charge, run `python3 scripts/score_abstention.py reconcile-co
 to retain a scorer-written attempt whose digest matches, including a protection failure.
 If the attempt is missing and its charge is unsettled, choose `unusable`. A witnessed
 semantic, coverage or protection failure keeps its classification and remains ineligible
-for an availability retry. Failure to persist the launch fence stops the run before another
-reservation. Choose `refunded` only for a reservation that never crossed
+for an availability retry. If the charge crossed the launch fence and has no result receipt,
+reconciliation records `outcome-unknown`. That slot stays charged, is ineligible for a retry,
+and prevents the repetition from passing. Resume can continue the remaining approved slots.
+Failure to persist the launch fence stops the run before another reservation. Choose
+`refunded` only for a reservation that never crossed
 the durable launch fence. The command asks for the exact charge ID. In a non-interactive
 invocation pass `--confirm-charge ID`. Reconciliation records the attempt and advances the
 checkpoint without a producer call. A refund retains its audit record and restores the
-same approved slot. Uncertain sends stay charged.
+same approved slot.
 
 The local results use `abstention-codex-results.json` in the packet home. The committable
 half uses `docs/abstention/codex-results.json`.

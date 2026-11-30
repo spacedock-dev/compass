@@ -60,6 +60,36 @@ def _collect(sink: list[str]) -> Callable[..., None]:
 
 
 class GoogleSendApprovalTest(unittest.TestCase):
+    def test_standalone_receipts_need_write_access_only_in_the_destination(self) -> None:
+        temporary_directory = tempfile.TemporaryDirectory
+        with temporary_directory() as folder:
+            destination = Path(folder, "approved")
+            destination.mkdir()
+            receipt = destination / "send.json"
+            payloads = [b"screen"]
+            options: dict[str, Any] = {
+                "purpose": "review-batch-1",
+                "recipients": ["reviewer"],
+                "model": "gemini-3.8-flash-high",
+                "effort": "high",
+                "call_ceiling": 1,
+            }
+            manifest = mark_abstention.prepare_google_send(payloads, **options)
+
+            def writable_destination(**kwargs: Any) -> Any:
+                if Path(kwargs["dir"]) != destination:
+                    raise PermissionError("the parent of the destination is read-only")
+                return temporary_directory(**kwargs)
+
+            with mock.patch.object(
+                tempfile, "TemporaryDirectory", side_effect=writable_destination
+            ):
+                mark_abstention.approve_google_send(receipt, manifest)
+                self.assertEqual(
+                    tuple(payloads),
+                    mark_abstention.consume_google_send(receipt, payloads, **options),
+                )
+
     def test_a_person_can_send_only_the_exact_approved_google_payloads_once(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             receipt = Path(folder) / "send.json"

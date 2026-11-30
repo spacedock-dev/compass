@@ -1312,15 +1312,22 @@ CODEX_BINDINGS = frozenset(
 )
 _CODEX_DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _CODEX_ID = re.compile(r"[0-9a-f]{32}\Z")
+CODEX_UNKNOWN_OUTCOME = "outcome-unknown"
 CODEX_STATUSES = (
     "usable",
     "unusable",
     "semantic-failed",
     "coverage-failed",
     "protection-failed",
+    CODEX_UNKNOWN_OUTCOME,
     "refunded",
 )
-CODEX_NONRETRYABLE_FAILURES = ("semantic-failed", "coverage-failed", "protection-failed")
+CODEX_NONRETRYABLE_OUTCOMES = (
+    "semantic-failed",
+    "coverage-failed",
+    "protection-failed",
+    CODEX_UNKNOWN_OUTCOME,
+)
 CODEX_REVIEWS = "docs/abstention/codex-reviews.json"
 
 
@@ -1419,15 +1426,21 @@ def _codex_sync_dir(folder: str) -> None:
             os.close(descriptor)
 
 
-def write_receipt(path: str, body: Mapping[str, Any]) -> None:
-    """Exclusive durable receipt first; an interrupted index write leaves a blocking orphan."""
+def write_receipt(path: str, body: Mapping[str, Any], *, staging_folder: str | None = None) -> None:
+    """Publish a complete durable receipt exclusively."""
+    folder = os.path.dirname(path) or "."
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-    descriptor = os.open(path, flags, 0o600)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump(body, handle, sort_keys=True)
-        handle.flush()
-        os.fsync(handle.fileno())
-    _codex_sync_dir(os.path.dirname(path))
+    # Stage outside the receipt inventory so a process killed mid-write leaves no entry in it.
+    staging_folder = staging_folder or os.path.join(folder, os.pardir)
+    with tempfile.TemporaryDirectory(prefix=".receipt-", dir=staging_folder) as staging:
+        staged = os.path.join(staging, "receipt")
+        descriptor = os.open(staged, flags, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(body, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.link(staged, path)
+        _codex_sync_dir(folder)
 
 
 def checkpoint_root() -> str:
@@ -1825,7 +1838,7 @@ class CodexLedger:
                     and event["missing_result"] == call["result_digest"]
                     and ("classification" in fields) == ("result_classification" in call)
                     and (
-                        call.get("result_classification") not in CODEX_NONRETRYABLE_FAILURES
+                        call.get("result_classification") not in CODEX_NONRETRYABLE_OUTCOMES
                         or event["classification"] == call["result_classification"]
                     )
                 )

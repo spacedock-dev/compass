@@ -280,7 +280,9 @@ process.exit(child.status ?? 1);
         def probe(argv: list[str], *, env: dict[str, str], **_kwargs: Any) -> Any:
             if argv[0] == node and node not in identified:
                 unpinned.append(argv[1])
-            forwarded.update(credentials.keys() & env.keys())
+            forwarded.update((credentials.keys() - {"CODEX_HOME"}) & env.keys())
+            if env.get("CODEX_HOME") == credentials["CODEX_HOME"]:
+                forwarded.add("CODEX_HOME")
             return mock.Mock(returncode=0, stdout="null" if "-e" in argv else "codex-cli 0.167.0")
 
         self.version_runner.side_effect = probe
@@ -294,6 +296,51 @@ process.exit(child.status ?? 1);
         lookup.assert_called()
         self.version_runner.assert_called()
         self.assertEqual(([], set()), (unpinned, forwarded))
+
+    def test_version_checks_cannot_read_either_codex_account(self) -> None:
+        default_home = self.home / "account"
+        selected_codex_home = self.home / "selected-codex"
+        for account in (default_home / ".codex", selected_codex_home):
+            account.mkdir(parents=True)
+            (account / ".env").write_text("SYNTHETIC_ACCOUNT=1\n")
+            (account / "config.toml").write_text('model = "synthetic"\n')
+        checks = []
+        reads = []
+        directories: list[tuple[int, list[Path]]] = []
+
+        def fake_codex(argv: list[str], *, env: dict[str, str], **kwargs: Any) -> Any:
+            home = Path(env["HOME"])
+            codex_home = Path(env.get("CODEX_HOME", str(home / ".codex")))
+            checks.append((argv, home, codex_home, kwargs.get("cwd")))
+            for base in {codex_home, home / ".codex"}:
+                for name in (".env", "config.toml"):
+                    path = base / name
+                    if path.is_file():
+                        reads.append(path)
+            directories.extend(
+                (path.stat().st_mode & 0o077, list(path.iterdir())) for path in (home, codex_home)
+            )
+            return mock.Mock(returncode=0, stdout="codex-cli 0.167.0")
+
+        self.version_runner.side_effect = fake_codex
+        with mock.patch.dict(
+            os.environ, {"HOME": str(default_home), "CODEX_HOME": str(selected_codex_home)}
+        ):
+            self.verify()
+        self.assertEqual([], reads)
+        self.assertEqual(
+            [[str(self.native), "--version"], [str(self.node), str(self.launcher), "--version"]],
+            [argv for argv, _, _, _ in checks],
+        )
+        self.assertEqual(2, len({home for _, home, _, _ in checks}))
+        self.assertEqual(2, len({codex_home for _, _, codex_home, _ in checks}))
+        self.assertEqual([(0, [])] * 4, directories)
+        for _, home, codex_home, cwd in checks:
+            self.assertEqual(str(home), cwd)
+            self.assertNotEqual(default_home, home)
+            self.assertNotEqual(selected_codex_home, codex_home)
+            self.assertFalse(home.exists())
+            self.assertFalse(codex_home.exists())
 
     def test_a_person_can_pin_the_current_platform_package_layout(self) -> None:
         self.platform_package()
@@ -449,6 +496,17 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.corpus = scorer.Corpus(body, marks, json.dumps(marks).encode(), rubric)
         self.requests = scorer.prepare_codex_requests(self.corpus, self.config, self.transport)
         self.inputs = scorer.codex_bindings(self.corpus)
+        self._seal_grant()
+        self.results = str(self.home / "packet/abstention-codex-results.json")
+        self.summary = str(self.home / "codex-results.json")
+        self.launches: list[dict[str, Any]] = []
+        self.status = "ok"
+        self.interrupt = False
+        self.semantic = False
+        self.before_launch: Any = None
+        self.binding = scorer.codex_result_binding(self.transport, self.verified)
+
+    def _seal_grant(self) -> None:
         self.grant = {
             "v": 1,
             "study": "codex-qualification",
@@ -474,14 +532,6 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.reviews[proof] = receipt
         self.grant.update(phase="sealed", activation_anchor=anchor, genesis_review=proof)
         self.write_grant()
-        self.results = str(self.home / "packet/abstention-codex-results.json")
-        self.summary = str(self.home / "codex-results.json")
-        self.launches: list[dict[str, Any]] = []
-        self.status = "ok"
-        self.interrupt = False
-        self.semantic = False
-        self.before_launch: Any = None
-        self.binding = scorer.codex_result_binding(self.transport, self.verified)
 
     def write_grant(self) -> None:
         self.grant_path.write_text(json.dumps(self.grant))
@@ -619,7 +669,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
             self.run_one()
         self.assertEqual(3, len(self.launches))
         self.assertEqual(2, self.run_one(approve=False, resume=True))
-        self.assertEqual(10, len(self.launches))
+        self.assertEqual(10, len(self.launches), self.output.getvalue())
         self.assertEqual(10, len({r["charge"] for r in self.launches}))
 
     def test_a_person_stops_before_the_next_launch_if_a_request_in_the_batch_changes(self) -> None:
@@ -745,10 +795,65 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(2, self.reconcile(charge, "refunded"))
         self.assertEqual(0, self.reconcile(charge, "unusable"))
         attempt = Path(self.study().path + ".results", charge + ".json")
-        self.assertEqual("unusable", json.loads(attempt.read_text())["classification"])
+        self.assertEqual("outcome-unknown", json.loads(attempt.read_text())["classification"])
         self.assertEqual(2, self.run_one(resume=True))
-        self.assertEqual(11, len(self.launches))
+        self.assertEqual(10, len(self.launches))
         self.assertEqual(1, sum(row["charge"] == charge for row in self.launches))
+
+    def test_a_semantic_failure_without_a_result_receipt_cannot_unlock_a_retry(self) -> None:
+        write = authority.write_receipt
+        grades: list[str] = []
+
+        def no_space(path: str, body: dict[str, Any]) -> None:
+            if body.get("kind") == "result" and not grades:
+                grades.append(body["classification"])
+                raise OSError(errno.ENOSPC, "injected first result receipt failure")
+            write(path, body)
+
+        self.semantic = True
+        with mock.patch.object(authority, "write_receipt", side_effect=no_space):
+            self.assertEqual(2, self.run_one())
+        self.assertEqual(["semantic-failed"], grades)
+        self.assertEqual(1, len(self.launches))
+        self.assertIn("injected first result receipt failure", self.output.getvalue())
+        (pending,) = self.study()._state()[2]
+        self.assertTrue(pending["launch_armed"])
+        self.assertEqual("charged", pending["status"])
+        self.assertNotIn("result_digest", pending)
+        self.assertEqual(1, self.study().used())
+
+        self.semantic = False
+        self.assertEqual(0, self.reconcile(pending["id"], "unusable"))
+        self.assertEqual(1, self.study().used())
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(10, len(self.launches), self.output.getvalue())
+        calls = self.study()._state()[2]
+        self.assertEqual(10, self.study().used())
+        self.assertEqual(10, len({call["slot"] for call in calls}))
+        self.assertEqual(
+            [call["id"] for call in calls], [launch["charge"] for launch in self.launches]
+        )
+        self.assertFalse(any(call["retry"] for call in calls))
+        self.assertEqual("outcome-unknown", calls[0]["status"])
+        summary = json.loads(Path(self.summary).read_text())
+        self.assertEqual(scorer.VERDICT_BLOCKED, summary["repetitions"][0]["summary"]["verdict"])
+
+    def test_reconciliation_can_finish_after_publishing_an_unknown_outcome(self) -> None:
+        self.interrupt = True
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_one()
+        self.interrupt = False
+        charge = self.launches[0]["charge"]
+        with (
+            mock.patch.object(authority.CodexLedger, "settle", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.reconcile(charge, "unusable")
+        (pending,) = self.study()._state()[2]
+        self.assertEqual("outcome-unknown", pending["result_classification"])
+        self.assertEqual(0, self.reconcile(charge, "unusable"))
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(10, len(self.launches), self.output.getvalue())
 
     def test_reconciliation_keeps_the_witnessed_output_if_settlement_was_interrupted(self) -> None:
         with (
@@ -835,16 +940,17 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertFalse(any(row["retry"] for row in local["calls"]))
 
     def test_a_witnessed_but_missing_output_can_be_reconciled_as_unusable(self) -> None:
-        write = authority.write_receipt
+        dump = json.dump
 
-        def stop_before_result(path: str, body: Any) -> None:
-            if Path(path).parent.name.startswith(".attempt-"):
-                Path(path).write_bytes(b'{"partial":')
+        def stop_before_result(body: dict[str, Any], stream: Any, **kwargs: Any) -> None:
+            if "charge_id" in body and "classification" in body:
+                stream.write('{"partial":')
+                stream.flush()
                 raise KeyboardInterrupt
-            write(path, body)
+            dump(body, stream, **kwargs)
 
         with (
-            mock.patch.object(authority, "write_receipt", side_effect=stop_before_result),
+            mock.patch.object(json, "dump", side_effect=stop_before_result),
             self.assertRaises(KeyboardInterrupt),
         ):
             self.run_one()
@@ -857,7 +963,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         write = authority.write_receipt
 
         def interrupt_publication(path: str, body: Any) -> None:
-            if Path(path).parent.name.startswith(".attempt-"):
+            if Path(path).parent.name.endswith(".results"):
                 raise KeyboardInterrupt
             write(path, body)
 
@@ -974,10 +1080,12 @@ class CodexQualificationTest(_CodexInstallationFixture):
 
     def test_a_person_cannot_swap_the_cli_between_approval_and_the_runner(self) -> None:
         link = os.link
+        output = scorer._codex_output(self.transport)
 
-        def swap(*args: Any, **kwargs: Any) -> None:
-            link(*args, **kwargs)
-            self.native.write_bytes(self.native.read_bytes() + b"changed at launch")
+        def swap(source: str, destination: str, **kwargs: Any) -> None:
+            link(source, destination, **kwargs)
+            if destination == output:
+                self.native.write_bytes(self.native.read_bytes() + b"changed at launch")
 
         with mock.patch("score_abstention.os.link", side_effect=swap):
             self.assertEqual(2, self.run_one())
@@ -987,14 +1095,17 @@ class CodexQualificationTest(_CodexInstallationFixture):
     def test_pin_refusal_before_spawn_keeps_reservation_refundable(self) -> None:
         link = os.link
         native = self.native.read_bytes()
+        output = scorer._codex_output(self.transport)
 
-        def change_after_alias(*args: Any, **kwargs: Any) -> None:
-            link(*args, **kwargs)
-            self.native.write_bytes(native + b"changed before the runner")
+        def change_after_alias(source: str, destination: str, **kwargs: Any) -> None:
+            link(source, destination, **kwargs)
+            if destination == output:
+                self.native.write_bytes(native + b"changed before the runner")
 
         with mock.patch.object(os, "link", side_effect=change_after_alias):
             self.assertEqual(2, self.run_one())
         self.assertEqual([], self.launches)
+        self.assertEqual(1, self.study().used(), self.output.getvalue())
         call = self.study()._state()[2][-1]
         self.assertIs(call["launch_armed"], False)
         self.assertEqual("charged", call["status"])
@@ -1046,6 +1157,34 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertIs(call["launch_armed"], False)
         self.assertIs(call["retry"], False)
         self.assertEqual(0, self.reconcile(call["id"], "refunded"))
+
+    def test_a_partial_launch_receipt_leaves_the_reservation_refundable(self) -> None:
+        dump = json.dump
+        failures: list[str] = []
+
+        def partial_write(body: dict[str, Any], stream: Any, **kwargs: Any) -> None:
+            if body.get("kind") == "launch" and not failures:
+                stream.write("{")
+                stream.flush()
+                failures.append(body["id"])
+                raise OSError(errno.ENOSPC, "injected write after receipt open")
+            dump(body, stream, **kwargs)
+
+        with mock.patch.object(json, "dump", side_effect=partial_write):
+            self.assertEqual(2, self.run_one())
+        (event,) = failures
+        self.assertEqual([], self.launches)
+        self.assertIn("the Codex launch fence could not be persisted", self.output.getvalue())
+        study = self.study()
+        self.assertFalse((study.receipts / f"launch-{event}.json").exists())
+        (call,) = study._state()[2]
+        self.assertEqual("charged", call["status"])
+        self.assertFalse(call["launch_armed"])
+        self.assertEqual(0, self.reconcile(call["id"], "refunded"))
+        self.assertEqual(0, study.used())
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(10, len(self.launches))
+        self.assertFalse(any(row["retry"] for row in study._state()[2]))
 
     def test_supervised_fence_and_node_checks_leave_the_spawn_lock_available(self) -> None:
         from compass_runtime import supervise  # noqa: PLC0415 - deferred runtime

@@ -4608,11 +4608,13 @@ transport digest, never its absolute CLI paths or actual argv. Approval is speci
 registered batch and lists its ten exact request digests and retry permission. Each slot is
 consumed under the same lock that records the charge. A valid checkpoint can resume unconsumed
 slots under that batch receipt across process invocations; charges are never renewed.
-The producer writes and syncs each exclusive receipt, then advances a progress witness before
-replacing the ledger index. The witness is under the canonical account's
-`~/.compass-qualification-checkpoints/`, outside the study and packet homes. It binds the genesis,
-event and reservation counts, and event digest. Both ledgers also lock there so replacing
-a study-home lock cannot create a second writer. A partial write or a restored, erased or
+The producer syncs each receipt in a private staging directory and publishes it exclusively.
+It then advances a progress witness before replacing the ledger index. The witness is under
+the canonical account's `~/.compass-qualification-checkpoints/`, outside the study and packet
+homes. It binds the genesis, event and reservation counts, and event digest. Both ledgers
+also lock there so replacing a study-home lock cannot create a second writer.
+A failed staging write leaves the receipt
+inventory intact. A published receipt without its ledger update or a restored, erased or
 rewritten study ledger refuses against these records. Committed genesis and batch review
 receipts also bind the corresponding event prefixes. Keep the owner-reviewed commits
 independently. A process able to replace the witness and the trusted repository can defeat
@@ -4627,16 +4629,18 @@ exclusive, digest-bound attempt record under
 bounded model explanations. Prompts and raw replies stay out. Resume compares the packet
 checkpoint and each attempt to the witnessed ledger. Missing, rewritten or symlinked records
 refuse. The owner can settle an interrupted charge offline. A refund requires a reservation
-that never crossed the launch fence. The result witness preserves semantic, coverage and
-protection failures even if the attempt file is missing. An existing attempt must match
-its witnessed digest and any witnessed classification before it can be retained.
+that never crossed the launch fence. A fenced attempt without a durable outcome stays
+charged and ineligible for the availability retry. The result witness preserves semantic,
+coverage and protection failures even if the attempt file is missing. An existing attempt must
+match its witnessed digest and any witnessed classification before it can be retained.
 
 The approved argv invokes npm's `bin/codex.js` with the pinned Node found first on the child
 PATH. The scorer locates a candidate native executable and pins Node before running it.
-Both the native executable and the launcher must report the package version. Local resolution
-and version checks receive only `HOME` and `PATH` from the caller's environment. The scorer
-checks Node's target platform and architecture during package resolution. Before launch it
-rechecks the launcher, Node, the package resolution, the npm manifests and the native executable.
+Both the native executable and the launcher must report the package version. Node's package
+resolution receives the caller's `HOME` and `PATH`. Each version check receives the caller's
+`PATH`, its own empty private `HOME` and `CODEX_HOME`, and runs from that private home.
+The scorer checks Node's target platform and architecture during package resolution. Before launch
+it rechecks the launcher, Node, the package resolution, the npm manifests and the native executable.
 The argv names a private transient output alias of the production executor's temporary file.
 A stale alias refuses before reservation, including the retry. The alias is removed after the
 invocation. The proposed allowance registers thirty producer exposures and at most one charged
