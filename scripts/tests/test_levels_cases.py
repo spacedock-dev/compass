@@ -1567,6 +1567,96 @@ class CodexReplayTestCase(CodexCohortTestCase):
 
 
 class CodexAllowanceTest(CodexReplayTestCase):
+    def test_interrupted_replay_index_retains_exactly_one_charge(self) -> None:
+        def charge(ledger: levels_cases.ReplayLedger) -> str:
+            return ledger.charge(case="a", inputs="i1", request="r", approval="p1", now=2.0)
+
+        for cut in (
+            "before-witness",
+            "after-witness",
+            "missing",
+            "ambiguous",
+            "digest",
+            "invalid",
+            "prefix",
+        ):
+            with self.subTest(cut=cut):
+                self.doCleanups()
+                self.setUp()
+                self.assertEqual(0, self.allow(2))
+                ledger = levels_cases.ReplayLedger(str(self.allowance_path))
+                prior = self.allowance_path.read_bytes()
+                before_witness = cut == "before-witness"
+                interrupted_write = (
+                    unittest.mock.patch.object(
+                        abstention_ledger, "write_progress", side_effect=OSError("cut")
+                    )
+                    if before_witness
+                    else unittest.mock.patch.object(ledger, "_persist", side_effect=OSError("cut"))
+                )
+                with interrupted_write, self.assertRaises(levels_cases.ReplayLedgerError):
+                    charge(ledger)
+                (candidate,) = set(Path(ledger.receipts).glob("*.json")) - {
+                    Path(ledger.receipts, "genesis.json")
+                }
+                reopened = levels_cases.ReplayLedger(str(self.allowance_path))
+
+                if cut in ("missing", "ambiguous", "digest", "invalid", "prefix"):
+                    self._damage_replay_recovery(candidate, cut)
+                    with self.assertRaises(levels_cases.ReplayLedgerError):
+                        reopened.remaining()
+                    self.assertEqual(prior, self.allowance_path.read_bytes())
+                    continue
+
+                repair = (
+                    unittest.mock.patch.object(os, "replace", side_effect=OSError("second cut"))
+                    if before_witness
+                    else unittest.mock.patch.object(
+                        reopened, "_persist", side_effect=OSError("second cut")
+                    )
+                )
+                with repair, self.assertRaisesRegex(levels_cases.ReplayLedgerError, "second cut"):
+                    reopened.remaining()
+                self.assertTrue(candidate.is_file())
+                self.assertEqual(prior, self.allowance_path.read_bytes())
+                if before_witness:
+                    self.assertEqual(2, reopened.remaining())
+                    self.assertEqual(set(), reopened.charged_inputs())
+                    self.assertFalse(candidate.exists())
+                    self.assertEqual(prior, self.allowance_path.read_bytes())
+                    charge(reopened)
+                else:
+                    self.assertTrue(candidate.is_file())
+                    self.assertEqual(1, reopened.remaining())
+                    with self.assertRaisesRegex(levels_cases.ReplayLedgerError, "charged already"):
+                        charge(reopened)
+                with unittest.mock.patch.object(reopened, "_persist", side_effect=AssertionError):
+                    self.assertEqual(1, reopened.remaining())
+                    self.assertEqual({"i1"}, reopened.charged_inputs())
+                    self.assertEqual(1, len(reopened.charges()))
+
+    def _damage_replay_recovery(self, candidate: Path, cut: str) -> None:
+        if cut == "missing":
+            candidate.unlink()
+        elif cut == "ambiguous":
+            candidate.with_name("f" * 32 + ".json").write_bytes(candidate.read_bytes())
+        elif cut == "digest":
+            event = json.loads(candidate.read_bytes())
+            event["inputs"] = "changed"
+            candidate.write_text(json.dumps(event))
+        elif cut == "invalid":
+            event = json.loads(candidate.read_bytes())
+            del event["inputs"]
+            candidate.write_text(json.dumps(event))
+            index = self.ledger()
+            abstention_ledger.write_progress(
+                str(self.root / "witness/codex-replay.json"),
+                abstention_ledger.progress(index["genesis"], [*index["events"], event]),
+            )
+        else:
+            checkpoint = json.loads((self.root / "witness/codex-replay.json").read_bytes())
+            self.committed_checkpoint.update(checkpoint, events_digest="f" * 64)
+
     def test_a_person_fixes_the_total_replay_allowance_once(self) -> None:
         self.assertEqual(self.allow(2), 0, self.out)
         self.assertEqual(self.ledger()["allowance"], 2)

@@ -41,7 +41,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
-import itertools
 import json
 import os
 import pathlib
@@ -1029,19 +1028,20 @@ class ReplayLedger:
 
     def _load(self) -> dict[str, Any]:
         read = abstention_ledger._review_json  # noqa: SLF001 - bounded no-follow accounting reader
-        body = read(self.path, "replay allowance", cap=64_000)
+        index = read(self.path, "replay allowance", cap=64_000)
         if (
-            not isinstance(body, dict)
-            or set(body) != {"v", "allowance", "approved_at", "genesis", "events"}
-            or body["v"] != 2
-            or type(body["allowance"]) is not int
-            or not 0 <= body["allowance"] <= REPLAY_ALLOWANCE_MAX
-            or not isinstance(body["events"], list)
-            or len(body["events"]) > 2 * body["allowance"]
-            or not all(isinstance(event, dict) for event in body["events"])
+            not isinstance(index, dict)
+            or set(index) != {"v", "allowance", "approved_at", "genesis", "events"}
+            or index["v"] != 2
+            or type(index["allowance"]) is not int
+            or not 0 <= index["allowance"] <= REPLAY_ALLOWANCE_MAX
+            or not isinstance(index["events"], list)
+            or len(index["events"]) > 2 * index["allowance"]
+            or not all(isinstance(event, dict) for event in index["events"])
         ):
             msg = "the replay allowance is not fixed, or its index is invalid"
             raise ReplayLedgerError(msg)
+        body: dict[str, Any] = index
         genesis = read(os.path.join(self.receipts, "genesis.json"), "replay genesis", cap=4096)
         if (
             not isinstance(genesis, dict)
@@ -1050,46 +1050,71 @@ class ReplayLedger:
         ):
             msg = "the replay allowance does not match its genesis"
             raise ReplayLedgerError(msg)
-        abstention_ledger.read_progress(
-            self._progress_path(), abstention_ledger.progress(body["genesis"], body["events"])
+        expected = self._verify_events(body)
+        tail = abstention_ledger.pending_index_event(
+            self.receipts,
+            self._progress_path(),
+            body["genesis"],
+            body["events"],
+            expected,
+            cap=4096,
         )
+        if tail is not None:
+            path, event, witnessed = tail
+            extended = dict(body, events=[*body["events"], event])
+            if self._verify_events(extended) - expected != {os.path.basename(path)}:
+                msg = "the pending replay event receipt has the wrong name"
+                raise ReplayLedgerError(msg)
+            if witnessed:
+                body = extended
         committed = abstention_ledger.committed_study_json(CODEX_REPLAY_CHECKPOINT)
         abstention_ledger.require_progress_prefix(committed, body["genesis"], body["events"])
-        self._verify_events(body)
+        if tail is not None:
+            if witnessed:
+                self._persist(body)
+            else:
+                abstention_ledger.quarantine_index_event(path)
         return body
 
-    def _verify_events(self, body: Mapping[str, Any]) -> None:
+    def _verify_events(self, body: Mapping[str, Any]) -> set[str]:
+        if len(body["events"]) > 2 * body["allowance"]:
+            msg = "the replay event allowance is spent"
+            raise ReplayLedgerError(msg)
         expected = {"genesis.json"}
         charged: set[str] = set()
         settled: set[str] = set()
+        inputs: set[str] = set()
+        approvals: set[str] = set()
         for event in body["events"]:
             kind, event_id = event.get("kind"), event.get("id")
-            if kind not in ("charge", "settlement") or not _replay_id(event_id):
+            if not _replay_event_shape(event):
                 msg = "the replay event identity changed"
                 raise ReplayLedgerError(msg)
             name = f"{event_id}.json"
-            if (
-                name in expected
-                or abstention_ledger._review_json(  # noqa: SLF001
+            if name in expected or digest(
+                abstention_ledger._review_json(  # noqa: SLF001
                     os.path.join(self.receipts, name), "replay event receipt", cap=4096
                 )
-                != event
-            ):
+            ) != digest(event):
                 msg = "a replay receipt was repeated or rewritten"
                 raise ReplayLedgerError(msg)
             expected.add(name)
             if kind == "charge":
+                if event["inputs"] in inputs or event["approval"] in approvals:
+                    msg = "a replay charge repeats inputs or approval"
+                    raise ReplayLedgerError(msg)
+                inputs.add(event["inputs"])
+                approvals.add(event["approval"])
                 charged.add(event_id)
             elif event.get("charge") not in charged - settled:
                 msg = "a replay settlement has no open charge"
                 raise ReplayLedgerError(msg)
             else:
                 settled.add(event["charge"])
-        with os.scandir(self.receipts) as scan:
-            files = {item.name for item in itertools.islice(scan, 2 * REPLAY_ALLOWANCE_MAX + 2)}
-        if len(charged) > body["allowance"] or files != expected:
-            msg = "the replay receipt chain has missing or orphan events"
+        if len(charged) > body["allowance"]:
+            msg = "the fixed replay allowance is spent"
             raise ReplayLedgerError(msg)
+        return expected
 
     def genesis(self) -> str:
         return str(self.load()["genesis"])
@@ -1114,6 +1139,9 @@ class ReplayLedger:
     def _append(self, body: dict[str, Any], **fields: Any) -> str:
         event_id = uuid.uuid4().hex
         event = {"id": event_id, **fields}
+        if not _replay_event_shape(event):
+            msg = "the replay event is invalid"
+            raise ReplayLedgerError(msg)
         abstention_ledger.write_receipt(os.path.join(self.receipts, event_id + ".json"), event)
         body["events"].append(event)
         abstention_ledger.write_progress(
@@ -1166,6 +1194,22 @@ def _replay_id(value: Any) -> bool:
     # The receipt name must never be a path supplied by the mutable index.
     return (
         isinstance(value, str) and len(value) == 32 and all(c in "0123456789abcdef" for c in value)
+    )
+
+
+def _replay_event_shape(event: Mapping[str, Any]) -> bool:
+    if not _replay_id(event.get("id")) or type(event.get("at")) not in (int, float):
+        return False
+    common = {"id", "kind", "at"}
+    if event.get("kind") == "charge":
+        fields = {"case", "inputs", "request", "approval"}
+        return set(event) == common | fields and all(isinstance(event[key], str) for key in fields)
+    return (
+        event.get("kind") == "settlement"
+        and set(event) == common | {"charge", "status", "reading"}
+        and _replay_id(event["charge"])
+        and isinstance(event["status"], str)
+        and (event["reading"] is None or isinstance(event["reading"], str))
     )
 
 

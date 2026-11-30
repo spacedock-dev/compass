@@ -1461,9 +1461,44 @@ def progress(genesis: str, events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def read_progress(path: str, expected: Mapping[str, Any]) -> None:
-    if _review_json(path, "qualification progress witness", cap=4096) != expected:
-        raise LedgerError("qualification progress differs from its independent checkpoint")
+def pending_index_event(
+    receipts: str,
+    progress_path: str,
+    genesis: str,
+    events: list[dict[str, Any]],
+    expected_names: set[str],
+    *,
+    cap: int,
+) -> tuple[str, dict[str, Any], bool] | None:
+    """Locate a single candidate under both locks. The caller must replay it before repair."""
+    witness = _review_json(progress_path, "qualification progress witness", cap=4096)
+    current = digest(witness) == digest(progress(genesis, events))
+    with os.scandir(receipts) as scan:
+        names = {item.name for item in itertools.islice(scan, len(expected_names) + 2)}
+    extra = names - expected_names
+    if expected_names - names or len(extra) > 1:
+        raise LedgerError("the qualification receipt chain has missing or orphan events")
+    if current and not extra:
+        return None
+    if extra:
+        (name,) = extra
+        path = os.path.join(receipts, name)
+        event = _review_json(path, "qualification event receipt", cap=cap)
+        if isinstance(event, dict) and (
+            current or digest(witness) == digest(progress(genesis, [*events, event]))
+        ):
+            return path, event, not current
+    raise LedgerError("qualification progress differs from its independent checkpoint")
+
+
+def quarantine_index_event(path: str) -> None:
+    inventory = os.path.dirname(path)
+    parent = os.path.dirname(inventory) or "."
+    quarantine = tempfile.mkdtemp(prefix=".quarantined-receipt-", dir=parent)
+    os.replace(path, os.path.join(quarantine, os.path.basename(path)))
+    _codex_sync_dir(quarantine)
+    _codex_sync_dir(parent)
+    _codex_sync_dir(inventory)
 
 
 def write_progress(path: str, value: Mapping[str, Any], *, initialize: bool = False) -> None:
@@ -1509,13 +1544,53 @@ def require_progress_prefix(checkpoint: Any, genesis: str, events: list[dict[str
         not isinstance(checkpoint, dict)
         or type(checkpoint.get("event_count")) is not int
         or not 0 <= checkpoint["event_count"] <= len(events)
-        or checkpoint != progress(genesis, events[: checkpoint["event_count"]])
+        or digest(checkpoint) != digest(progress(genesis, events[: checkpoint["event_count"]]))
     ):
         raise LedgerError("qualification progress does not extend the committed checkpoint")
 
 
 def charged_calls(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [call for call in calls if call["status"] != "refunded"]
+
+
+def codex_retry_eligible(call: Mapping[str, Any]) -> bool:
+    return call["status"] == "unusable" and (
+        "launch_armed" not in call
+        or (call["launch_armed"] and call.get("result_classification") == "unusable")
+    )
+
+
+def missing_codex_result(call: Mapping[str, Any]) -> str | None:
+    witnessed = call.get("result_classification")
+    if call["launch_armed"] is False:
+        return "refunded"
+    if witnessed == "usable" or "result_digest" not in call:
+        return CODEX_UNKNOWN_OUTCOME
+    # A digest-only witness can verify existing bytes, but cannot classify missing bytes.
+    return witnessed
+
+
+def _codex_result_allowed(
+    event: Mapping[str, Any], call: Mapping[str, Any], fields: set[str]
+) -> bool:
+    grade = event.get("classification")
+    if "launch_armed" not in call or not codex_digest_valid(event.get("result_digest")):
+        return False
+    if call["launch_armed"] is False:
+        if grade != "refunded":
+            return False
+    elif "classification" in fields and (grade not in CODEX_STATUSES or grade == "refunded"):
+        return False
+    if "result_digest" not in call:
+        return fields in ({"result_digest"}, {"result_digest", "classification"})
+    return (
+        fields == {"result_digest", "missing_result", "classification"}
+        and event["missing_result"] == call["result_digest"]
+        and grade == missing_codex_result(call)
+    )
+
+
+_CodexState = tuple[dict[str, Any], dict[str, dict[str, Any]], list[dict[str, Any]], dict[int, str]]
 
 
 class CodexLedger:
@@ -1585,8 +1660,7 @@ class CodexLedger:
         return progress(digest(dict(body, events=[])), body["events"])
 
     def checkpoint(self) -> dict[str, Any]:
-        with self.locked():
-            return self._progress(self._state()[0])
+        return self._progress(self._state()[0])
 
     def _require_review(
         self, proof: Any, batch: int, checkpoint: Mapping[str, Any], reviews: Mapping[str, Any]
@@ -1658,7 +1732,7 @@ class CodexLedger:
         if retry:
             if (
                 not prior
-                or prior[-1]["status"] != "unusable"
+                or not codex_retry_eligible(prior[-1])
                 or any(call["retry"] for call in calls)
             ):
                 raise LedgerError("only one approved Codex availability retry is allowed")
@@ -1817,34 +1891,14 @@ class CodexLedger:
         if call is None or call["status"] != "charged":
             raise LedgerError("the Codex charge is missing or already settled")
         fields = set(event) - common - {"charge"}
-        if event["kind"] == "launch" and not fields and call.get("launch_armed") is False:
-            call["launch_armed"] = True
-        elif (
-            event["kind"] == "result"
-            and "launch_armed" in call
-            and ("classification" not in fields or event["classification"] in CODEX_STATUSES)
-            and (
-                (
-                    fields in ({"result_digest"}, {"result_digest", "classification"})
-                    and "result_digest" not in call
-                )
-                or (
-                    fields
-                    in (
-                        {"result_digest", "missing_result"},
-                        {"result_digest", "missing_result", "classification"},
-                    )
-                    and "result_digest" in call
-                    and event["missing_result"] == call["result_digest"]
-                    and ("classification" in fields) == ("result_classification" in call)
-                    and (
-                        call.get("result_classification") not in CODEX_NONRETRYABLE_OUTCOMES
-                        or event["classification"] == call["result_classification"]
-                    )
-                )
-            )
-            and codex_digest_valid(event.get("result_digest"))
+        if (
+            event["kind"] == "launch"
+            and not fields
+            and call.get("launch_armed") is False
+            and "result_digest" not in call
         ):
+            call["launch_armed"] = True
+        elif event["kind"] == "result" and _codex_result_allowed(event, call, fields):
             call["result_digest"] = event["result_digest"]
             if "classification" in fields:
                 call["result_classification"] = event["classification"]
@@ -1852,7 +1906,7 @@ class CodexLedger:
             event["kind"] == "settlement"
             and fields == {"status"}
             and event["status"] in CODEX_STATUSES
-            and (event["status"] != "refunded" or call.get("launch_armed") is False)
+            and (event["status"] == "refunded") == (call.get("launch_armed") is False)
             and ("launch_armed" not in call or "result_digest" in call)
             and event["status"] == call.get("result_classification", event["status"])
         ):
@@ -1863,7 +1917,7 @@ class CodexLedger:
     def _charge_event(self, charge_id: str, kind: str, **fields: Any) -> None:
         self._authority()
         with self.locked():
-            body, _, calls, _ = self._state()
+            body, _, calls, _ = self._load_state()
             self._replay_charge_event(
                 {"kind": kind, "charge": charge_id, **fields}, calls, {"kind"}
             )
@@ -1893,12 +1947,13 @@ class CodexLedger:
             **fields,
         )
 
-    def _state(  # noqa: C901 - revalidate both witnesses and every ledger receipt
-        self,
-    ) -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[dict[str, Any]], dict[int, str]]:
+    def _state(self) -> _CodexState:
+        """Read verified state and repair a provable index lag under both locks."""
         self._authority()
-        if self.grant["phase"] != "sealed":
-            raise LedgerError("the Codex genesis has not been reviewed and sealed")
+        with self.locked():
+            return self._load_state()
+
+    def _load_index(self) -> tuple[dict[str, Any], str]:
         body = _review_json(self.path, "activated Codex ledger", cap=1_000_000)
         if (
             not isinstance(body, dict)
@@ -1913,21 +1968,63 @@ class CodexLedger:
         ):
             raise LedgerError("the Codex ledger changed")
         genesis = dict(body, events=[])
+        anchor = digest(genesis)
         if (
-            digest(genesis) != self.grant["activation_anchor"]
-            or _review_json(
-                str(self.receipts / "genesis.json"), "Codex genesis receipt", cap=128_000
+            anchor != self.grant["activation_anchor"]
+            or digest(
+                _review_json(
+                    str(self.receipts / "genesis.json"), "Codex genesis receipt", cap=128_000
+                )
             )
-            != genesis
+            != anchor
         ):
             raise LedgerError("the Codex genesis does not match reviewed activation")
-        read_progress(self.progress_path, self._progress(body))
-        anchor = digest(genesis)
+        return body, anchor
+
+    def _load_state(self) -> _CodexState:
+        self._authority()
+        if self.grant["phase"] != "sealed":
+            raise LedgerError("the Codex genesis has not been reviewed and sealed")
+        body, anchor = self._load_index()
         review_receipts = codex_reviews()
         self._require_review(self.grant["genesis_review"], 0, progress(anchor, []), review_receipts)
+        state, expected = self._verify_events(body, anchor, review_receipts)
+        tail = pending_index_event(
+            str(self.receipts), self.progress_path, anchor, body["events"], expected, cap=128_000
+        )
+        if tail is not None:
+            path, event, witnessed = tail
+            if len(body["events"]) == 256:
+                raise LedgerError("the bounded Codex event allowance is full")
+            extended = dict(body, events=[*body["events"], event])
+            try:
+                extended_state, extended_names = self._verify_events(
+                    extended, anchor, review_receipts
+                )
+            except (KeyError, TypeError) as error:
+                raise LedgerError("the pending Codex event receipt is invalid") from error
+            if extended_names - expected != {os.path.basename(path)}:
+                raise LedgerError("the pending Codex event receipt has the wrong name")
+            if witnessed:
+                state = extended_state
+        self._require_committed_prefixes(state[0], anchor, review_receipts)
+        if tail is not None:
+            if witnessed:
+                self._persist(state[0])
+            else:
+                quarantine_index_event(path)
+        return state
+
+    def _require_committed_prefixes(
+        self, body: Mapping[str, Any], anchor: str, review_receipts: Mapping[str, Any]
+    ) -> None:
         for receipt in review_receipts.values():
             if isinstance(receipt, dict) and receipt.get("grant") == self.binding:
                 require_progress_prefix(receipt.get("checkpoint"), anchor, body["events"])
+
+    def _verify_events(
+        self, body: dict[str, Any], anchor: str, review_receipts: Mapping[str, Any]
+    ) -> tuple[_CodexState, set[str]]:
         expected = {"genesis.json"}
         approvals: dict[str, dict[str, Any]] = {}
         calls: list[dict[str, Any]] = []
@@ -1947,10 +2044,9 @@ class CodexLedger:
             ids.add(event["id"])
             name = f"{event['kind']}-{event['id']}.json"
             expected.add(name)
-            if (
+            if digest(
                 _review_json(str(self.receipts / name), "Codex immutable receipt", cap=128_000)
-                != event
-            ):
+            ) != digest(event):
                 raise LedgerError("the Codex receipt was removed or rewritten")
             checkpoint = (
                 progress(anchor, body["events"][:index]) if event["kind"] == "review" else None
@@ -1963,14 +2059,7 @@ class CodexLedger:
                 checkpoint=checkpoint,
                 review_receipts=review_receipts,
             )
-        # Bound the scan so foreign contents cannot turn authority checks into an unbounded read.
-        try:
-            names = {item.name for item in itertools.islice(self.receipts.iterdir(), 258)}
-        except OSError as error:
-            raise LedgerError("the Codex receipts cannot be read") from error
-        if names != expected:
-            raise LedgerError("the Codex receipt chain has missing or orphan reservations")
-        return body, approvals, calls, reviews
+        return (body, approvals, calls, reviews), expected
 
     def _append(self, body: dict[str, Any], kind: str, **fields: Any) -> str:
         if len(body["events"]) >= 256:
@@ -1983,9 +2072,7 @@ class CodexLedger:
         return str(event["id"])
 
     def used(self) -> int:
-        self._authority()
-        with self.locked():
-            return len(charged_calls(self._state()[2]))
+        return len(charged_calls(self._state()[2]))
 
     def settle(self, charge_id: str, status: str) -> None:
         """Classify once, retaining every charge. No invocation, retry or producer is launched."""

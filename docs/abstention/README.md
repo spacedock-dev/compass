@@ -1218,10 +1218,12 @@ The grant holds only the transport digest; absolute CLI paths and actual argv st
 A batch approval lists the exact ten registered slot/request digests of one repetition and
 whether it includes the single availability retry. Reservation consumes one listed slot at a
 time under the account lock before returning a charge. A changed or already consumed slot
-refuses. The local ledger must match the progress witness outside the study home. A restored
-ledger and receipt directory together still refuse. Missing receipts or an interrupted write
-block further reservations. Each ten-case repetition needs a committed batch review before
-the next begins. Review and passing the repetition are separate decisions.
+refuses. The ledger checks its receipts against the progress witness outside the study home
+and every committed checkpoint. If an append stopped after publishing one receipt, reopening
+quarantines it when the old state still matches the witness. If the receipt extends the index
+to match the witness, reopening repairs only the index. Missing receipts or conflicting
+evidence block further reservations. Each ten-case repetition needs a committed batch review
+before the next begins. Review and passing the repetition are separate decisions.
 
 The proposed claim is limited to Codex analysis levels. Live estimate and Live monitor stay
 Claude-only. The [owner ruling](../design-reading-a-session.md#owner-ruling-2026-11-09-prospective-codex-analysis-qualification)
@@ -1357,21 +1359,24 @@ reserves a slot or the retry. Review and clear that alias after establishing tha
 process has stopped.
 
 For an interrupted charge, run `python3 scripts/score_abstention.py reconcile-codex usable`
-to retain a scorer-written attempt whose digest matches, including a protection failure.
-If the attempt is missing and its charge is unsettled, choose `unusable`. A witnessed
-semantic, coverage or protection failure keeps its classification and remains ineligible
-for an availability retry. If the charge crossed the launch fence and has no result receipt,
-reconciliation records `outcome-unknown`. That slot stays charged, is ineligible for a retry,
-and prevents the repetition from passing. Resume can continue the remaining approved slots.
-Failure to persist the launch fence stops the run before another reservation. Choose
-`refunded` only for a reservation that never crossed
-the durable launch fence. The command asks for the exact charge ID. In a non-interactive
+to retain a matching usable attempt or a witnessed failure that cannot retry. Choose
+`unusable` for a witnessed unusable attempt or when a fenced charge has no attempt file.
+A witnessed `usable` grade without its attempt,
+or a fenced charge without a result receipt, becomes `outcome-unknown`. That slot stays
+charged, is ineligible for a retry, and prevents the repetition from passing. Other
+witnessed grades keep their classification. Only a witnessed `unusable` grade can qualify
+for the availability retry. A legacy digest-only receipt needs its original attempt.
+Resume can continue the remaining approved slots.
+Failure before the launch fence stops the run before another reservation. Choose
+`refunded` for a reservation that never crossed the durable fence.
+The command asks for the exact charge ID. In a non-interactive
 invocation pass `--confirm-charge ID`. Reconciliation records the attempt and advances the
 checkpoint without a producer call. A refund retains its audit record and restores the
 same approved slot.
 
 The local results use `abstention-codex-results.json` in the packet home. The committable
-half uses `docs/abstention/codex-results.json`.
+half uses `docs/abstention/codex-results.json`. If summary publication fails at a batch
+boundary, resume verifies the local checkpoint and republishes the summary before returning.
 
 Commit `docs/abstention/codex-reviews.json` as an object keyed by the canonical ledger
 digest of each receipt. Each receipt contains `v` (the integer 1), `grant` (the stable grant digest),

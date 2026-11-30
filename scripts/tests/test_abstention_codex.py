@@ -174,6 +174,48 @@ class CodexAuthority(unittest.TestCase):
             self.batch(study)
         self.launch.assert_not_called()
 
+    def test_guarded_results_and_settlements_obey_the_launch_fence(self) -> None:
+        study = self.activate()
+        approval = self.batch(study, retry=True)
+        before = study.reserve(self.slots[0], self.request, approval=approval, guarded=True)
+        result, replacement = authority.digest("attempt"), authority.digest("audit")
+
+        with self.assertRaises(authority.LedgerError):
+            study.witness_result(before, result, "unusable")
+        study.witness_result(before, result, "refunded")
+        with self.assertRaises(authority.LaunchFenceError):
+            study.arm_launch(before)
+        with self.assertRaises(authority.LedgerError):
+            study.settle(before, "unusable")
+        study.settle(before, "refunded")
+
+        armed = study.reserve(self.slots[0], self.request, approval=approval, guarded=True)
+        study.arm_launch(armed)
+        with self.assertRaises(authority.LedgerError):
+            study.witness_result(armed, result, "refunded")
+        study.witness_result(armed, result, "usable")
+        for grade, predecessor in (("unusable", result), ("outcome-unknown", replacement)):
+            with self.assertRaises(authority.LedgerError):
+                study.witness_result(armed, replacement, grade, missing_result=predecessor)
+        study.witness_result(armed, replacement, "outcome-unknown", missing_result=result)
+        with self.assertRaises(authority.LedgerError):
+            study.settle(armed, "refunded")
+        study.settle(armed, "outcome-unknown")
+        self.assertEqual(1, self.study().used())
+
+        unarmed = study.reserve(self.slots[1], self.request, approval=approval, guarded=True)
+        # Publish a consistent index, receipt and witness without using live admission.
+        with study.locked():
+            study._append(
+                study._load_state()[0],
+                "result",
+                charge=unarmed,
+                result_digest=result,
+                classification="unusable",
+            )
+        with self.assertRaisesRegex(authority.LedgerError, "charge transition"):
+            self.study().used()
+
     def test_boolean_review_version_is_refused(self) -> None:
         study = self.study()
         anchor = study.initialize()
@@ -441,16 +483,15 @@ class CodexAuthority(unittest.TestCase):
             self.reserve(study, approval)
         self.launch.assert_not_called()
 
-    def test_a_person_cannot_continue_with_missing_receipts_or_an_orphan_reservation(self) -> None:
+    def test_a_lagging_index_recovers_but_missing_charge_receipts_refuse(self) -> None:
         study = self.activate()
         approval = self.approve(study)
         before = Path(study.path).read_bytes()
         self.reserve(study, approval)
         charged = Path(study.path).read_bytes()
         Path(study.path).write_bytes(before)
-        with self.assertRaises(authority.LedgerError):
-            study.used()
-        Path(study.path).write_bytes(charged)
+        self.assertEqual(1, study.used())
+        self.assertEqual(json.loads(charged), json.loads(Path(study.path).read_bytes()))
         next(study.receipts.glob("charge-*.json")).unlink()
         with self.assertRaises(authority.LedgerError):
             study.used()
@@ -563,7 +604,7 @@ class CodexAuthority(unittest.TestCase):
         attempted = threading.Event()
         second_read = threading.Event()
         append = first._append
-        read_state = second._state
+        read_state = second._load_state
 
         def pause_before_receipt(*args: Any, **kwargs: Any) -> str:
             reached.set()
@@ -582,7 +623,7 @@ class CodexAuthority(unittest.TestCase):
 
         with (
             mock.patch.object(first, "_append", side_effect=pause_before_receipt),
-            mock.patch.object(second, "_state", side_effect=second_state),
+            mock.patch.object(second, "_load_state", side_effect=second_state),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
             pending = pool.submit(first.reserve, self.slots[0], self.request, approval=approval)
@@ -794,7 +835,7 @@ with mock.patch.object(authority, 'real_home', return_value=home), mock.patch.ob
         self.assertEqual(0, study.used())
         self.launch.assert_not_called()
 
-    def test_a_person_cannot_refund_a_charge_when_the_index_write_is_interrupted(self) -> None:
+    def test_a_person_recovers_the_charge_when_the_index_write_is_interrupted(self) -> None:
         study = self.activate()
         approval = self.approve(study)
         with (
@@ -804,10 +845,94 @@ with mock.patch.object(authority, 'real_home', return_value=home), mock.patch.ob
             self.reserve(study, approval)
         self.launch.assert_not_called()
         self.assertEqual(1, len(list(study.receipts.glob("charge-*.json"))))
-        with self.assertRaises(authority.LedgerError):
-            self.study().used()
+        self.assertEqual(1, self.study().used())
         with self.assertRaises(authority.LedgerError):
             self.study().initialize()
+
+    def test_interrupted_event_publication_recovers_the_witnessed_producer_state(self) -> None:
+        for cut in (
+            "before-witness",
+            "after-witness",
+            "missing",
+            "ambiguous",
+            "digest",
+            "invalid",
+            "prefix",
+        ):
+            with self.subTest(cut=cut):
+                self.doCleanups()
+                self.setUp()
+                study = self.activate()
+                approval = self.batch(study)
+                charge = study.reserve(self.slots[0], self.request, approval=approval, guarded=True)
+                index = Path(study.path)
+                prior = index.read_bytes()
+                before_witness = cut == "before-witness"
+                interrupted_write = (
+                    mock.patch.object(authority, "write_progress", side_effect=OSError("cut"))
+                    if before_witness
+                    else mock.patch.object(study, "_persist", side_effect=OSError("cut"))
+                )
+                with interrupted_write, self.assertRaises(authority.LaunchFenceError):
+                    study.arm_launch(charge)
+                self.launch.assert_not_called()
+                (candidate,) = study.receipts.glob("launch-*.json")
+                reopened = self.study()
+
+                if cut in ("missing", "ambiguous", "digest", "invalid", "prefix"):
+                    self._damage_launch_recovery(study, candidate, cut)
+                    with self.assertRaises(authority.LedgerError):
+                        reopened.used()
+                    self.assertEqual(prior, index.read_bytes())
+                    continue
+
+                repair = (
+                    mock.patch.object(os, "replace", side_effect=OSError("second cut"))
+                    if before_witness
+                    else mock.patch.object(reopened, "_persist", side_effect=OSError("second cut"))
+                )
+                with repair, self.assertRaisesRegex(OSError, "second cut"):
+                    reopened.used()
+                self.assertTrue(candidate.is_file())
+                self.assertEqual(prior, index.read_bytes())
+                self.assertEqual(1, reopened.used())
+                (call,) = reopened._state()[2]
+                self.assertEqual(charge, call["id"])
+                self.assertIs(call["launch_armed"], not before_witness)
+                if before_witness:
+                    self.assertFalse(candidate.exists())
+                    self.assertEqual(prior, index.read_bytes())
+                    self.assertEqual(
+                        1, len(list(index.parent.glob(".quarantined-receipt-*/" + candidate.name)))
+                    )
+                    reopened.witness_result(charge, authority.digest("audit"), "refunded")
+                    reopened.settle(charge, "refunded")
+                else:
+                    self.assertTrue(candidate.is_file())
+                    with self.assertRaises(authority.LedgerError):
+                        reopened.witness_result(charge, authority.digest("audit"), "refunded")
+                    with mock.patch.object(reopened, "_persist", side_effect=AssertionError):
+                        self.assertEqual(1, reopened.used())
+
+    def _damage_launch_recovery(self, study: Any, candidate: Path, cut: str) -> None:
+        if cut == "missing":
+            candidate.unlink()
+        elif cut == "ambiguous":
+            candidate.with_name("launch-" + "f" * 32 + ".json").write_bytes(candidate.read_bytes())
+        elif cut in ("digest", "invalid"):
+            event = json.loads(candidate.read_bytes())
+            event["charge"] = "f" * 32
+            candidate.write_text(json.dumps(event))
+            if cut == "invalid":
+                index = json.loads(Path(study.path).read_bytes())
+                authority.write_progress(
+                    study.progress_path,
+                    study._progress(dict(index, events=[*index["events"], event])),
+                )
+        else:
+            checkpoint = json.loads(Path(study.progress_path).read_bytes())
+            checkpoint["events_digest"] = "f" * 64
+            self.reviews["conflict"] = {"grant": study.binding, "checkpoint": checkpoint}
 
     def test_a_person_cannot_copy_a_claude_receipt_into_codex_accounting(self) -> None:
         study = self.activate()

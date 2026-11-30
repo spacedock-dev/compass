@@ -305,8 +305,11 @@ allowance. The allowance command prints the genesis checkpoint to commit as
 `docs/drift-levels/codex-replay-checkpoint.json` before the first replay. After each run, the
 owner can commit the printed progress checkpoint to retain the latest reviewed prefix.
 Replay receipts are synced in private staging before publication, so a write interrupted
-during staging leaves the receipt inventory intact.
-A restored index and receipt folder still fail against the separate progress witness.
+during staging leaves the receipt inventory intact. If publication stopped before the witness
+advanced, reopening quarantines the sole valid extra receipt and keeps the prior allowance
+state. If the witness advanced and the sole extra receipt reproduces it, reopening repairs
+the index and retains the charge. A restored index and receipt folder still fail if they
+conflict with the witness or the committed checkpoint.
 Windows or a moved `HOME` refuses the account ledger. A reading attaches only with its
 producer, request digest, exact inputs, approved charge and content digest. The scorer checks
 those bindings again. The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)

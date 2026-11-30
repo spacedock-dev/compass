@@ -2675,7 +2675,7 @@ class CodexCampaign(authority.CodexLedger):
         """Approve ten exact registered requests, optionally including one availability retry."""
         self._authority()
         with self.locked():
-            body, approvals, calls, reviews = self._state()
+            body, approvals, calls, reviews = self._load_state()
             listed = dict(requests)
             self._batch_eligible(approvals, calls, reviews, repetition, listed, retry)
             return self._append(
@@ -2692,7 +2692,7 @@ class CodexCampaign(authority.CodexLedger):
         """Record one owner's approval for this invocation, request, slot and retry bit."""
         self._authority()
         with self.locked():
-            body, _, calls, reviews = self._state()
+            body, _, calls, reviews = self._load_state()
             self._eligible(calls, reviews, slot, binding, retry)
             return self._append(
                 body,
@@ -2710,7 +2710,7 @@ class CodexCampaign(authority.CodexLedger):
         """Consume one invocation-bound approval and charge atomically under the account lock."""
         self._authority()
         with self.locked():
-            body, approvals, calls, reviews = self._state()
+            body, approvals, calls, reviews = self._load_state()
             self._eligible(calls, reviews, slot, binding, retry)
             receipt = approvals.get(approval)
             if not receipt or (
@@ -2733,7 +2733,7 @@ class CodexCampaign(authority.CodexLedger):
         """Record owner-reviewed batch results without claiming the batch passed or sending data."""
         self._authority()
         with self.locked():
-            body, approvals, calls, reviews = self._state()
+            body, approvals, calls, reviews = self._load_state()
             fields = {
                 "batch": batch,
                 "proof_digest": proof_digest,

@@ -4613,26 +4613,34 @@ It then advances a progress witness before replacing the ledger index. The witne
 the canonical account's `~/.compass-qualification-checkpoints/`, outside the study and packet
 homes. It binds the genesis, event and reservation counts, and event digest. Both ledgers
 also lock there so replacing a study-home lock cannot create a second writer.
-A failed staging write leaves the receipt
-inventory intact. A published receipt without its ledger update or a restored, erased or
-rewritten study ledger refuses against these records. Committed genesis and batch review
-receipts also bind the corresponding event prefixes. Keep the owner-reviewed commits
+A failed staging write leaves the receipt inventory intact. Both ledgers validate the
+receipts, replay the events and check the committed prefixes before repairing an interrupted
+append. If the index and witness agree and the sole extra receipt is a valid next event,
+the ledger quarantines it outside the receipt inventory. The prior state still governs.
+If the witness is one event ahead and the sole extra receipt reproduces it, the ledger
+replaces only the index. Missing receipts, multiple candidates, or a conflicting witness
+or committed prefix stop recovery. Committed genesis and batch review receipts bind the
+corresponding event prefixes. Keep the owner-reviewed commits
 independently. A process able to replace the witness and the trusted repository can defeat
 local integrity checks. The protocol does not authenticate the owner or isolate processes
 sharing a UID.
 
 The scorer checkpoints the charge and records a durable launch fence after acquiring the
 output alias and checking the installation. It rechecks the installation before spawning Codex.
-A fence write failure stops scoring before another reservation. The scorer keeps an
+A failure during preparation or a fence write failure stops scoring before another reservation.
+The scorer keeps an
 exclusive, digest-bound attempt record under
 `~/.cargento/codex-qualification-spend.json.results/`. These records hold local outcomes and
 bounded model explanations. Prompts and raw replies stay out. Resume compares the packet
 checkpoint and each attempt to the witnessed ledger. Missing, rewritten or symlinked records
 refuse. The owner can settle an interrupted charge offline. A refund requires a reservation
-that never crossed the launch fence. A fenced attempt without a durable outcome stays
-charged and ineligible for the availability retry. The result witness preserves semantic,
-coverage and protection failures even if the attempt file is missing. An existing attempt must
-match its witnessed digest and any witnessed classification before it can be retained.
+that never crossed the launch fence. An unarmed reservation can only remain pending or be
+refunded. An existing attempt must match its witnessed digest and any witnessed classification.
+A fenced charge without a result receipt, or a witnessed usable grade whose attempt is
+missing, stays charged as outcome-unknown. Only a witnessed unusable grade can qualify for
+the availability retry. Semantic, coverage and protection failures keep their witnessed
+classification when the attempt file is missing. A legacy digest-only receipt requires the
+original attempt.
 
 The approved argv invokes npm's `bin/codex.js` with the pinned Node found first on the child
 PATH. The scorer locates a candidate native executable and pins Node before running it.
@@ -4657,8 +4665,9 @@ Later analysis-level replay needs a separate fixed total in
 `~/.cargento/codex-levels-replay-spend.json`. Fix it once with `levels_cases.py --cohort codex`
 and commit the printed genesis checkpoint before approving calls. The replay ledger uses
 durable per-event receipts and its own progress witness alongside the producer witness. The
-committed checkpoint can advance to later printed prefixes. An erased or restored study ledger
-refuses, including one whose receipts were restored with it. Symlinked lock or receipt files
+committed checkpoint can advance to later printed prefixes. A lagging index can recover only
+under the single-event rule above. A restored ledger and receipt directory that conflict
+with the witness or a committed prefix still stop replay. Symlinked lock or receipt files
 also refuse. Each charge lands before launch and remains charged even after a failure. A replay
 with no uniquely prepared request stops before approval or charge. Windows or a moved `HOME`
 refuses the account ledger.

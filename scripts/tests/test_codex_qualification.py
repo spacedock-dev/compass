@@ -800,6 +800,81 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
         self.assertEqual(1, sum(row["charge"] == charge for row in self.launches))
 
+    def test_pre_fence_setup_failure_requires_refund_before_resume(self) -> None:
+        link = os.link
+        output = scorer._codex_output(self.transport)
+
+        def refuse_alias(source: str, target: str, **kwargs: Any) -> None:
+            if target == output:
+                raise OSError(errno.ENOSPC, "injected alias creation failure")
+            link(source, target, **kwargs)
+
+        with mock.patch.object(os, "link", side_effect=refuse_alias):
+            self.assertEqual(2, self.run_one())
+        self.assertIn("launch fence", self.output.getvalue())
+        self.assertEqual([], self.launches)
+        (pending,) = self.study()._state()[2]
+        self.assertEqual("charged", pending["status"])
+        self.assertFalse(pending["launch_armed"])
+        self.assertNotIn("result_digest", pending)
+        self.assertEqual(0, self.reconcile(pending["id"], "refunded"))
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(10, len(self.launches))
+        self.assertFalse(any(call["retry"] for call in self.study()._state()[2]))
+
+    def test_cleanup_error_preserves_supervisor_failure_through_reconciliation(self) -> None:
+        from compass_runtime import supervise  # noqa: PLC0415 - deferred runtime
+
+        unlink = os.unlink
+        for failure in (supervise.UnstoppedError, supervise.OversizedError):
+            for interrupted in (False, True):
+                with self.subTest(failure=failure.__name__, interrupted=interrupted):
+                    self.doCleanups()
+                    self.setUp()
+                    output = scorer._codex_output(self.transport)
+                    runner = self.fake_runner
+
+                    def fail_after_launch(
+                        *args: Any,
+                        run: Any = runner,
+                        error: type[Exception] = failure,
+                        **kwargs: Any,
+                    ) -> None:
+                        run(*args, **kwargs)
+                        raise error
+
+                    def fail_cleanup(path: str, alias: str = output, **kwargs: Any) -> None:
+                        unlink(path, **kwargs)
+                        if path == alias:
+                            raise FileNotFoundError(path)
+
+                    settlement = (
+                        mock.patch.object(
+                            authority.CodexLedger, "settle", side_effect=KeyboardInterrupt
+                        )
+                        if interrupted
+                        else contextlib.nullcontext()
+                    )
+                    with (
+                        mock.patch.object(self, "fake_runner", side_effect=fail_after_launch),
+                        mock.patch.object(os, "unlink", side_effect=fail_cleanup),
+                        settlement,
+                    ):
+                        if interrupted:
+                            with self.assertRaises(KeyboardInterrupt):
+                                self.run_one()
+                        else:
+                            self.assertEqual(2, self.run_one())
+                    (call, *_) = self.study()._state()[2]
+                    self.assertEqual("protection-failed", call["result_classification"])
+                    if interrupted:
+                        self.assertEqual(0, self.reconcile(call["id"], "usable"))
+                        self.assertEqual(2, self.run_one(resume=True))
+                    (settled,) = self.study()._state()[2]
+                    self.assertEqual("protection-failed", settled["status"])
+                    self.assertFalse(settled["retry"])
+                    self.assertEqual(1, len(self.launches))
+
     def test_a_semantic_failure_without_a_result_receipt_cannot_unlock_a_retry(self) -> None:
         write = authority.write_receipt
         grades: list[str] = []
@@ -939,7 +1014,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual("refunded", local["records"]["attempts"][0]["classification"])
         self.assertFalse(any(row["retry"] for row in local["calls"]))
 
-    def test_a_witnessed_but_missing_output_can_be_reconciled_as_unusable(self) -> None:
+    def test_missing_witnessed_usable_attempt_stays_charged_without_retry(self) -> None:
         dump = json.dump
 
         def stop_before_result(body: dict[str, Any], stream: Any, **kwargs: Any) -> None:
@@ -958,6 +1033,68 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(2, self.reconcile(charge, "usable"))
         self.assertEqual(0, self.reconcile(charge, "unusable"))
         self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(10, len(self.launches))
+        calls = self.study()._state()[2]
+        self.assertEqual(10, self.study().used())
+        self.assertEqual(10, len({call["slot"] for call in calls}))
+        self.assertFalse(any(call["retry"] for call in calls))
+        self.assertEqual("outcome-unknown", calls[0]["status"])
+        summary = json.loads(Path(self.summary).read_text())
+        self.assertEqual(scorer.VERDICT_BLOCKED, summary["repetitions"][0]["summary"]["verdict"])
+
+    def test_missing_witnessed_unusable_attempt_can_use_the_availability_retry(self) -> None:
+        write = authority.write_receipt
+
+        def interrupt_attempt(path: str, body: dict[str, Any]) -> None:
+            if "charge_id" in body:
+                raise KeyboardInterrupt
+            write(path, body)
+
+        self.status = "failed"
+        with (
+            mock.patch.object(authority, "write_receipt", side_effect=interrupt_attempt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.run_one()
+        (call,) = self.study()._state()[2]
+        self.assertEqual("unusable", call["result_classification"])
+        self.assertEqual(0, self.reconcile(call["id"], "unusable"))
+        self.status = "ok"
+        self.assertEqual(2, self.run_one(resume=True))
+        calls = self.study()._state()[2]
+        self.assertEqual(11, len(self.launches))
+        self.assertEqual("unusable", calls[0]["status"])
+        self.assertEqual(calls[0]["slot"], calls[1]["slot"])
+        self.assertEqual(1, sum(call["retry"] for call in calls))
+
+    def test_unarmed_reconciliation_accepts_only_refund(self) -> None:
+        with (
+            mock.patch.object(scorer, "_codex_checkpoint", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.run_one()
+        (unarmed,) = self.study()._state()[2]
+        self.assertFalse(unarmed["launch_armed"])
+        for choice in ("usable", "unusable"):
+            self.output = io.StringIO()
+            with (
+                contextlib.redirect_stdout(self.output),
+                self.assertRaisesRegex(authority.LedgerError, "unarmed.*refund"),
+            ):
+                scorer._reconcile_codex(
+                    self.corpus,
+                    self.config,
+                    self.transport,
+                    self.binding,
+                    self.results,
+                    self.summary,
+                    choice=choice,
+                    confirm_charge=unarmed["id"],
+                )
+            self.assertEqual([unarmed], self.study()._state()[2])
+        self.assertEqual([], self.launches)
+        self.assertEqual(0, self.reconcile(unarmed["id"], "refunded"))
+        self.assertEqual(0, self.study().used())
 
     def test_missing_witnessed_failure_never_unlocks_availability_retry(self) -> None:
         write = authority.write_receipt
@@ -1014,6 +1151,65 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(2, self.run_one(resume=True))
         self.assertEqual(1, len(self.launches))
         self.assertIn("charged", Path(self.results).read_text())
+
+    def test_resume_republishes_verified_summary_at_batch_and_final_boundaries(self) -> None:
+        write = marker._write
+        for reconcile_final in (False, True):
+            with self.subTest(reconcile_final=reconcile_final):
+                self.doCleanups()
+                self.setUp()
+                for batch in (1, 2, 3):
+                    boundary = batch * 10
+
+                    def fail_publication(
+                        path: str, body: dict[str, Any], attempts: int = boundary
+                    ) -> None:
+                        if path == self.summary and body["counts"]["attempts"] == attempts:
+                            raise OSError("injected boundary summary write failure")
+                        write(path, body)
+
+                    with mock.patch.object(marker, "_write", side_effect=fail_publication):
+                        if reconcile_final and batch == 3:
+                            self._interrupt_final_settlement()
+                        else:
+                            self.assertEqual(2, self.run_one(resume=batch > 1))
+                        self.assertEqual(boundary, self.study().used())
+                        self.assertEqual(
+                            boundary - 1,
+                            json.loads(Path(self.summary).read_bytes())["counts"]["attempts"],
+                        )
+                        self.assertEqual(2, self.run_one(resume=True, approve=False))
+                        self.assertIn(
+                            "injected boundary summary write failure", self.output.getvalue()
+                        )
+                    with mock.patch.object(
+                        scorer, "_codex_owner_approval", side_effect=AssertionError
+                    ):
+                        self.assertEqual(0 if batch == 3 else 2, self.run_one(resume=True))
+                    summary = json.loads(Path(self.summary).read_bytes())
+                    self.assertEqual(boundary, summary["counts"]["attempts"])
+                    self.assertEqual(boundary, summary["spend"]["charged"])
+                    self.assertEqual("passed" if batch == 3 else "blocked", summary["verdict"])
+                    self.assertEqual(boundary, len(self.launches))
+                    if batch < 3:
+                        self.review_batch(batch)
+
+    def _interrupt_final_settlement(self) -> None:
+        settle = authority.CodexLedger.settle
+
+        def stop_at_last(ledger: Any, charge: str, status: str) -> None:
+            if len(self.launches) == 30:
+                raise KeyboardInterrupt
+            settle(ledger, charge, status)
+
+        with (
+            mock.patch.object(authority.CodexLedger, "settle", new=stop_at_last),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.run_one(resume=True)
+        self.assertEqual(2, self.reconcile(self.launches[-1]["charge"], "usable"))
+        self.assertEqual(30, len(json.loads(Path(self.results).read_bytes())["calls"]))
+        self.assertEqual("usable", self.study()._state()[2][-1]["status"])
 
     def test_a_person_cannot_rewrite_earlier_results_or_start_over(self) -> None:
         self.run_one()

@@ -119,7 +119,7 @@ import codex_case_sources
 import mark_abstention
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
     from typing import TypeGuard
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -423,12 +423,21 @@ class _Charged:
             if self.on_charge is not None:
                 self.on_charge(self.charge_id)
             charge = self.charge_id
+            armed = False
+
+            def arm() -> None:
+                nonlocal armed
+                self.ledger.arm_launch(charge)
+                armed = True
+
             launch = self.model.qualification_charged_call  # type: ignore[attr-defined]
             raw, self.transport_status = launch(
                 prompt,
                 output_cap_bytes=output_cap_bytes,
-                arm=lambda: self.ledger.arm_launch(charge),
+                arm=arm,
             )
+            if not armed:
+                raise abstention_ledger.LaunchFenceError("Codex stopped before the launch fence")
             return raw, self.transport_status
         available = getattr(self.model, "available", None)
         if available is not None and not available():
@@ -3911,6 +3920,22 @@ def codex_result_binding(transport: Mapping[str, Any], verified: VerifiedCodex) 
     }
 
 
+@contextlib.contextmanager
+def _codex_output_alias(original: str, output: str) -> Iterator[None]:
+    # Exclusive link creation refuses an existing file, directory or symlink.
+    os.link(original, output)
+    try:
+        yield
+    except BaseException:
+        # Cleanup must not replace a supervisor failure with a transport error.
+        with contextlib.suppress(OSError):
+            os.unlink(output)
+        raise
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(output)
+
+
 def codex_model(
     config: Any, verified: VerifiedCodex, transport: Mapping[str, Any], *, runner: Any = None
 ) -> Any:
@@ -3937,9 +3962,7 @@ def codex_model(
         if _codex_argv(command, output) != approved:
             raise BinaryError("the actual Codex argv differs from its approval")
         original = command[list(command).index("--output-last-message") + 1]
-        # Exclusive link creation refuses an existing file, directory or symlink.
-        os.link(original, output)
-        try:
+        with _codex_output_alias(original, output):
             # The npm shebang resolves Node through PATH. Keep the production runner's other
             # entries for the native CLI, with the verified interpreter ahead of every entry.
             env = dict(kwargs["env"])
@@ -3977,8 +4000,6 @@ def codex_model(
                 _metadata(os.fstat(stream.fileno()))
                 stream.write(reply)
             return result
-        finally:
-            os.unlink(output)
 
     model: Any = reading.CodexReadingModel(config, runner=launch, binary_resolver=pin)
 
@@ -4447,17 +4468,11 @@ def _confirm_reconciliation(charge: str, choice: str, confirm_charge: str | None
     return sys.stdin.isatty() and input("Type the charge ID to confirm: ").strip() == charge
 
 
-def _missing_codex_classification(call: Mapping[str, Any], choice: str) -> str:
-    witnessed = call.get("result_classification")
-    if witnessed in abstention_ledger.CODEX_NONRETRYABLE_OUTCOMES:
-        return str(witnessed)
-    if witnessed is None:
-        if "result_digest" in call:
-            raise abstention_ledger.LedgerError("the missing Codex result has no witnessed outcome")
-        # An interrupted write can hide a semantic failure just as easily as a transport failure.
-        if call["launch_armed"]:
-            return abstention_ledger.CODEX_UNKNOWN_OUTCOME
-    return choice
+def _missing_codex_classification(call: Mapping[str, Any]) -> str:
+    classification = abstention_ledger.missing_codex_result(call)
+    if classification is None:
+        raise abstention_ledger.LedgerError("the missing Codex result has no witnessed outcome")
+    return classification
 
 
 def _reconcile_codex(
@@ -4484,6 +4499,10 @@ def _reconcile_codex(
             raise abstention_ledger.LedgerError("reconciliation requires the exact charge ID")
         if choice == "refunded" and call["launch_armed"]:
             raise abstention_ledger.LedgerError("the Codex charge may have reached the producer")
+        if choice != "refunded" and not call["launch_armed"]:
+            raise abstention_ledger.LedgerError(
+                "an unarmed Codex charge is eligible only for refund"
+            )
         if os.path.lexists(_codex_attempt_path(ledger, charge)):
             record = _codex_read_attempt(ledger, call)
             classification = record["classification"]
@@ -4495,7 +4514,8 @@ def _reconcile_codex(
                 )
                 or (
                     choice == "unusable"
-                    and classification == abstention_ledger.CODEX_UNKNOWN_OUTCOME
+                    and record.get("withheld") == "interrupted-charge"
+                    and classification in abstention_ledger.CODEX_NONRETRYABLE_OUTCOMES
                 )
             )
             if not permitted:
@@ -4507,7 +4527,7 @@ def _reconcile_codex(
         else:
             if choice == "usable" or call["status"] != "charged":
                 raise abstention_ledger.LedgerError("reconciliation needs the existing attempt")
-            classification = _missing_codex_classification(call, choice)
+            classification = _missing_codex_classification(call)
             entry = next(item for item in ledger.grant["exposures"] if item["slot"] == call["slot"])
             case = next(case for case in corpus.cases["cases"] if case["id"] == entry["case"])
             record, judged = _codex_score_attempt(
@@ -4599,7 +4619,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                 and "requests" in a
                 and calls
                 and calls[-1]["slot"] in a["requests"]
-                and calls[-1]["status"] == "unusable"
+                and abstention_ledger.codex_retry_eligible(calls[-1])
                 and a["repetition"] not in reviews
                 and not any(c["retry"] for c in calls)
             ),
@@ -4609,6 +4629,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             requested = next(r for r in requests if r["slot"] == calls[-1]["slot"])
         if requested is None:
             summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
+            mark_abstention._write(summary_path, summary)  # noqa: SLF001
             _codex_batch_pause(3, requests, binding, calls, ledger)
             return (
                 0
@@ -4619,6 +4640,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             )
         repetition = requested["repetition"]
         if repetition > 1 and repetition - 1 not in reviews:
+            summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
+            mark_abstention._write(summary_path, summary)  # noqa: SLF001
             _codex_batch_pause(repetition - 1, requests, binding, calls, ledger)
             return 2
         group = [r for r in requests if r["repetition"] == repetition]
@@ -4657,7 +4680,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             retry = bool(
                 receipt["retry"]
                 and calls
-                and calls[-1]["status"] == "unusable"
+                and abstention_ledger.codex_retry_eligible(calls[-1])
                 and calls[-1]["slot"] in listed
                 and not any(c["retry"] for c in calls)
             )
