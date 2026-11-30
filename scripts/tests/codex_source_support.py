@@ -16,7 +16,15 @@ import mark_abstention as marker  # noqa: E402
 marker._reading()
 
 from compass_runtime import config as runtime_config  # noqa: E402
-from tests.codex_fork_support import exec_meta, subagent_fork_meta, user_fork_meta  # noqa: E402
+
+# Appended, not prepended: `tests` here may already resolve to scripts/tests, and the dashboard's
+# test folder must not shadow anything the scripts suite imports.
+sys.path.append(str(ROOT / "compass/skills/compass/tests"))
+from codex_fork_support import (  # type: ignore[import-not-found]  # noqa: E402 (path set above)
+    exec_meta,
+    subagent_fork_meta,
+    user_fork_meta,
+)
 
 SID = "00000000-0000-4000-8000-000000000001"
 CHILD = "00000000-0000-4000-8000-000000000002"
