@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2543811,
+    "bytes": 2544247,
     "file": "react.html",
-    "sha256": "9830009aa28f4b4022f2677abb9f175d38cf194d09c7c1befd59175ac628d90d"
+    "sha256": "11f7ad438a67f4e6220ea9a051e9d7da01ce8af810ed701a701120c0e3a7dec7"
   },
   "format": 1,
   "frontend": "react",
@@ -1727,7 +1727,7 @@
       },
       {
         "file": "frontend/src/transport/record.ts",
-        "sha256": "57968b1d6c58cd80eecb55c2c4484d25d81a4ba59f96ba8c606ec501925fb2fe"
+        "sha256": "2148654442cafd47f873d2009f6ca8c265ad9d3c4f4e6060806bec1b929805a6"
       },
       {
         "file": "frontend/src/transport/refresh.ts",

@@ -484,6 +484,9 @@ Verifying Codex hold versions on each read and recovering older citations on Ref
 1,488 bytes on Node 26.10.0 and pnpm 12.19.0. The measured page sets the ceiling at
 2,543,811 bytes. The sample fixture limit stays at 250,000 bytes.
 
+Retrying the newest activity read after a failed hold reread and resuming loaded pages on the next
+Refresh add 436 bytes on the same toolchain, setting the page ceiling at 2,544,247 bytes.
+
 ## View only
 
 Two layers hold it, and either alone is enough.
