@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2544247,
+    "bytes": 2546611,
     "file": "react.html",
-    "sha256": "11f7ad438a67f4e6220ea9a051e9d7da01ce8af810ed701a701120c0e3a7dec7"
+    "sha256": "d904b2366b91867a58e0273b5f88cd0421d10f7a88bec59b6653650846d8160d"
   },
   "format": 1,
   "frontend": "react",
@@ -831,7 +831,7 @@
       },
       {
         "file": "frontend/src/intent/PromptSelect.tsx",
-        "sha256": "6b0b9428cb65ad80c84420e935995805e1b6066486ae5e8eced81ebb161fb95e"
+        "sha256": "1219cff0868abceaf64bd556c5aada1fa0821ff1ee3ac8bf4cb558682bc27bb7"
       },
       {
         "file": "frontend/src/intent/annotation.ts",
@@ -851,11 +851,11 @@
       },
       {
         "file": "frontend/src/intent/derive.ts",
-        "sha256": "a1f301e164ea9b2d7099dcbf0e077798a09f86e601e05bd1a8d772ceb090635c"
+        "sha256": "b843399bf879f1bb30a827aa024485c1663a74072659fc1ebe00d23e3619044d"
       },
       {
         "file": "frontend/src/intent/directions.ts",
-        "sha256": "042d3aec6efd2fdf0d584e2e3ba9248f439548dcdfd1a8296a7301d1b8366090"
+        "sha256": "16305bbb4919664969346720f325724b73865433441ce98ec00a00a97f021c85"
       },
       {
         "file": "frontend/src/intent/edit.ts",
@@ -867,7 +867,7 @@
       },
       {
         "file": "frontend/src/intent/held.ts",
-        "sha256": "97005e863634fd1e26c82c62472e852fa4303e8544ce7fdf0bb5be97c9875610"
+        "sha256": "0b5737739edb614825ea657f59f534c7b8709b213630152761bc4055932b28aa"
       },
       {
         "file": "frontend/src/intent/index.ts",
@@ -899,11 +899,11 @@
       },
       {
         "file": "frontend/src/intent/prompts.ts",
-        "sha256": "3768ff721eff4c49a8dc0f36a14f8fd2cfc0bbf2c9063a3818b515c31ea10c20"
+        "sha256": "6980d7e538d15e9522bcb01cb2c4f3c2f047e82bad859a8a4ba38f2f0832c3c3"
       },
       {
         "file": "frontend/src/intent/save.ts",
-        "sha256": "8e59fcecd26d8ba51bf29468e1396010f8f7761e304eeaed44b868243f3cad28"
+        "sha256": "68244602072883b808fb6217a88ddc437d1a7b95b0c6d59a9f288891bdde7fdf"
       },
       {
         "file": "frontend/src/intent/sentences.ts",
@@ -923,7 +923,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "1f811c515db57a792fca745c56f25e33240a868a3f139b57a6fe6ac3ab88143a"
+        "sha256": "2bdbd27aa7e00643b5f368ef459a50c2882cdf3f8c6948b8e8664b9a536527a5"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1295,7 +1295,7 @@
       },
       {
         "file": "frontend/src/sessions/intent.ts",
-        "sha256": "882b82302214662a15f518a0ce1fae43ddf5245212ef1a26ee3438131b31a984"
+        "sha256": "11cb1242bd3cbf30302c17c902acfb575bf4284536f079b6227b975d636b570e"
       },
       {
         "file": "frontend/src/sessions/notes.ts",
