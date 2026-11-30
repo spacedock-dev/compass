@@ -4791,15 +4791,18 @@ Owner ruling (DRC-5634):
 > and it neither demotes nor clears a departure. One simple rule for every consumer.
 
 The offer and delivery hints apply to Codex departures. Levels stay withheld on the board and
-in terminal output. The copy records a time for the full session ID. Every native user message
-in the window is held through the first stored check's completion time, inclusive. A failed or
-withheld check leaves the window open. If closure is missed, the next consumer uses the latest
-stored completion it can read. An open window covers a second Copy message press. At 33 windows
-the oldest two merge, including any gap between them, so earlier holds survive retention.
+in terminal output. Copy records a time for the full session ID. Every native user message in
+the window is held through the first subsequent stored check's completion time, inclusive.
+The Copy records the current completion identifier under the same lock as assessment
+publication, so a check already completed before the press cannot close the window. A failed
+or withheld check leaves the window open. If closure is missed, a consumer can use a newer
+stored completion. An open window covers a second Copy message press. At 33 windows the two
+oldest merge, including any gap between them, so earlier holds survive retention.
 
-The next check still reads the session. A Codex `$compass` action is excluded at native message
-admission, before text is flattened. Rollout replacement and partial lines cannot move the
-window. The store keeps only timestamps and session IDs. The
+The next check still reads the session. A Codex `$compass` action is excluded at native
+message admission, before text is flattened. Rollout replacement and partial lines cannot
+move the window. The store keeps session IDs, times and the completion identifiers needed to
+order a Copy against earlier checks. The
 [security contract](../SECURITY.md#analyze-drift-cancel-and-copied-corrections) covers errors and
 retention.
 

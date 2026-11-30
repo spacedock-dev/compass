@@ -19,7 +19,7 @@ export interface PriorDeparture {
   readonly readAt: number;
   /** The earlier departure, parsed by the same rules a reading's own row is. */
   readonly row: Criterion;
-  /** Every id it cites, held or not: what a press of its citation asks the record for. */
+  /** The cited IDs a press of its citation asks the record for. */
   readonly cites: readonly string[];
   /** The standing reading's row for the same line. */
   readonly later: Criterion;
@@ -38,6 +38,7 @@ export function priorDepartures(
 ): PriorDeparture[] {
   if (!shape || shape.malformed || !Array.isArray(stored)) return [];
   const newest = new Map<string, PriorDeparture>();
+  const heldIds = new Set(entries.filter((entry) => entry.codexHeld).map((entry) => entry.id));
   for (const item of stored as unknown[]) {
     if (!isRecord(item) || !isRecord(item['criterion'])) continue;
     const key = String(item['key'] ?? '');
@@ -62,7 +63,7 @@ export function priorDepartures(
     if (row.result !== DEPARTURE) continue;
     const held = newest.get(key);
     const cites = Array.isArray(raw['cites'])
-      ? [...new Set(raw['cites'].map(String).filter(Boolean))]
+      ? [...new Set(raw['cites'].map(String).filter((id) => id && !heldIds.has(id)))]
       : [];
     if (!held || readAt > held.readAt) newest.set(key, { key, readAt, row, cites, later, answer });
   }

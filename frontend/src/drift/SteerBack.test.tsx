@@ -45,9 +45,15 @@ function mountSteer(extra: Record<string, unknown> = {}) {
   });
 }
 
-function mountCodexSteer(text: string, extra: Record<string, unknown> = {}, copyAvailable = true) {
+function mountCodexSteer(
+  text: string,
+  extra: Record<string, unknown> = {},
+  copyAvailable = true,
+  clipboardMode?: 'deferred' | 'rejected',
+) {
   return mountSteer({
     hash: '#n=session:alpha%2Fapp:codex:s1',
+    clipboardMode,
     session: { ...session, harness: 'codex', ...extra },
     facts: [
       fact('c1', 500, {
@@ -63,9 +69,10 @@ function mountCodexSteer(text: string, extra: Record<string, unknown> = {}, copy
       },
     },
     routes: {
-      '/api/correction': () => json({ ok: true, parts: [text] }),
+      '/api/correction': () =>
+        json({ ok: true, parts: [text], copy_receipt: 'confirmed-composition' }),
       '/api/correction/copied': () =>
-        copyAvailable ? json({ ok: true }) : new Response(null, { status: 503 }),
+        copyAvailable ? json({ ok: true, registered: true }) : json({ ok: true }),
     },
   });
 }
@@ -86,17 +93,32 @@ describe('Steer back', () => {
     expect(textOf('[data-next-correction-cue]')).toBe('Copied');
     expect(corrections(page).map((request) => request.body)).toEqual([
       expect.objectContaining({ harness: 'codex', sid: 's1' }),
-      { harness: 'codex', sid: 's1' },
+      { harness: 'codex', sid: 's1', receipt: 'confirmed-composition' },
     ]);
   });
 
-  it('keeps the clipboard untouched when a Codex hold cannot be registered', async () => {
-    const page = mountCodexSteer('Please continue from here.', {}, false);
+  it.each([undefined, 'deferred'] as const)(
+    'keeps the clipboard untouched on an unconfirmed Codex hold (%s)',
+    async (mode) => {
+      const page = mountCodexSteer('Please continue from here.', {}, false, mode);
+      await page.settle();
+      await press(byAction('steer-back'));
+      await page.settle();
+      await press(byAction('correction-copy'));
+      await page.settle();
+      expect(page.written).toEqual([]);
+      expect(textOf('[data-next-correction-cue]')).toBe('Copy unavailable');
+    },
+  );
+
+  it('does not say Copied if the clipboard refuses a registered correction', async () => {
+    const page = mountCodexSteer('Please continue from here.', {}, true, 'rejected');
     await page.settle();
     await press(byAction('steer-back'));
     await page.settle();
     await press(byAction('correction-copy'));
     await page.settle();
+    expect(corrections(page)).toHaveLength(2);
     expect(page.written).toEqual([]);
     expect(textOf('[data-next-correction-cue]')).toBe('Copy unavailable');
   });

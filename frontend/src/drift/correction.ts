@@ -177,7 +177,11 @@ export function correctionIds(
   source: Pick<WorkSource, 'state' | 'all' | 'entries'> | null | undefined,
 ): Set<string> | null {
   return recordRead(source)
-    ? new Set((source?.all || source?.entries || []).map((entry) => String(entry.id || '')))
+    ? new Set(
+        (source?.all || source?.entries || [])
+          .filter((entry) => !entry.codexHeld)
+          .map((entry) => String(entry.id || '')),
+      )
     : null;
 }
 
@@ -207,6 +211,7 @@ export function correctionFailedIds(
 }
 
 export interface HeldCorrection {
+  copyReceipt?: string;
   /** Which composition this is, so a new one remounts the editor and an edit to one never does. */
   readonly id: number;
   open: boolean;

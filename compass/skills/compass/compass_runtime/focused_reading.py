@@ -193,8 +193,8 @@ def request_sources(
         else []
     )
     return runtime_reading.listed_request_sources(
-        [fact for fact in facts if isinstance(fact, dict)],
-        codex_holds.mark_facts(application.config, recovered),
+        codex_holds.eligible_facts(fact for fact in facts if isinstance(fact, dict)),
+        codex_holds.eligible_facts(codex_holds.mark_facts(application.config, recovered)),
     )
 
 

@@ -48,12 +48,12 @@ function browserClipboard(): ClipboardLike | null {
       ...(typeof clipboard.write === 'function' && typeof ClipboardItem === 'function'
         ? {
             // WebKit requires the write to begin while the click still grants clipboard access.
-            writeTextAfter: (text) =>
-              clipboard.write([
-                new ClipboardItem({
-                  'text/plain': text.then((value) => new Blob([value], { type: 'text/plain' })),
-                }),
-              ]),
+            writeTextAfter: (text) => {
+              const blob = text.then((value) => new Blob([value], { type: 'text/plain' }));
+              // A browser can refuse the write before reading the ClipboardItem.
+              void blob.catch(() => undefined);
+              return clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+            },
           }
         : {}),
     };

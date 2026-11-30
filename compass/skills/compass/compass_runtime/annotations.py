@@ -606,6 +606,7 @@ class Annotation(TypedDict):
     settled: NotRequired[Settlement]
     assessment: NotRequired[reading.Assessment]
     reading_completed_at: NotRequired[float]
+    reading_generation: NotRequired[str]
     # Latest kept outcome, which can be a refusal beside an older assessment.
     # Absent/None means no measurement, including readings stored by older builds.
     reading_diagnostic: NotRequired[dict[str, Any] | None]
@@ -860,6 +861,29 @@ def _locked_store(
         if why is not None:
             why.append(FRESH_UNAVAILABLE if held == runtime_io.LOCK_DENIED else FRESH_BUSY)
         yield None
+
+
+def _hold_completion(entry: Annotation | None) -> codex_holds.Completion:
+    if entry is None:
+        return "", 0.0
+    return entry.get("reading_generation", ""), entry.get("reading_completed_at", 0.0)
+
+
+@contextlib.contextmanager
+def hold_completions(
+    config: RuntimeConfig, sids: set[str], *, wait: float, make_home: bool
+) -> Iterator[dict[str, codex_holds.Completion] | None]:
+    """Share the publication lock with Copy and lazy closure."""
+    with _store_locks(config, None, wait=wait, make_home=make_home) as held:
+        store = _read_store(config) if held == runtime_io.LOCK_HELD else None
+        if store is None or not store.trusted:
+            yield None
+        else:
+            yield {
+                entry["sid"]: _hold_completion(entry)
+                for entry in store.entries
+                if entry["harness"] == "codex" and entry["sid"] in sids
+            }
 
 
 def _name_unlockable(config: RuntimeConfig, diagnostic_sink: Callable[[str], None]) -> None:
@@ -1482,6 +1506,9 @@ def _read_assessment_metadata(entry: Annotation, value: dict[str, Any]) -> None:
         completed = reading.valid_prompt_time(value.get("reading_completed_at"))
         if completed is not None:
             entry["reading_completed_at"] = completed
+            generation = value.get("reading_generation")
+            if isinstance(generation, str) and re.fullmatch(r"[0-9a-f]{32}", generation):
+                entry["reading_generation"] = generation
     if "reading_evidence" in value:
         entry["reading_evidence"] = reading_evidence.validate(value["reading_evidence"])
 
@@ -2339,6 +2366,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
         "assessment",
         "reading_evidence",
         "reading_completed_at",
+        "reading_generation",
         "reading_diagnostic",
         "long_diagnostic",
         "readings",
@@ -2354,6 +2382,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
             "prior_departures",
             "reading_evidence",
             "reading_completed_at",
+            "reading_generation",
         }:
             continue
         if name not in updated and name in existing:
@@ -2794,6 +2823,7 @@ def _with_reading(
         )
         if completion is not None:
             updated["reading_completed_at"] = completion
+            updated["reading_generation"] = uuid.uuid4().hex
     # Only a record of this very reading; any other leaves it with none, which draws no level.
     checked = reading_evidence.validate(evidence)
     if checked is not None and checked["read_at"] == assessment.get("read_at"):
@@ -2941,7 +2971,7 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
         # Close while this is still the latest assessment. If the hold write
         # fails, the separately persisted completion supports lazy closure.
         if outcome == OUTCOME_STORED and completion is not None:
-            codex_holds.close(config, key[1], completion)
+            codex_holds.close_locked(config, {key[1]: _hold_completion(updated)})
         return outcome
 
 
@@ -3040,6 +3070,8 @@ def annotate(  # noqa: PLR0913
     read_from_now: bool = False,
     receipt: MutableMapping[str, int] | None = None,
     reason: MutableMapping[str, str | int] | None = None,
+    found_sources: Sequence[codex_holds.NativeReference] | None = None,
+    native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> str:
     """Save what the reader typed. Returns an `OUTCOMES` token.
@@ -3077,18 +3109,27 @@ def annotate(  # noqa: PLR0913
     legacy = lines is None and isinstance(output, str)
     if legacy:
         lines = [output]
-    if expected_revision is not None and (
+    if (expected_revision is not None or found_sources is not None) and (
         isinstance(expected_revision, bool) or not isinstance(expected_revision, int)
     ):
         return OUTCOME_REFUSED
     aligned = _aligned_origins(origins, lines, config.annotation_line_cap_chars)
-    if aligned is False:
+    if aligned is False or (
+        found_sources is not None
+        and (harness != "codex" or not found_sources or native_source_lookup is None)
+    ):
         return OUTCOME_REFUSED
     options: dict[str, Any] = {
         "legacy_output": legacy,
         "origins": aligned,
         "read_from_now": read_from_now,
     }
+    if found_sources is not None:
+        options.update(
+            native_sources=found_sources,
+            native_source_lookup=native_source_lookup,
+            empty_goal_only=True,
+        )
     if expected_revision is not None:
         options["expected_revision"] = expected_revision
     return _annotate(
@@ -4039,6 +4080,13 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
         text, at = goal.get("offered") or goal.get("text"), goal.get("at")
     else:
         return "", None
+    if (
+        harness == "codex"
+        and source in codex_holds.SOURCE_FIELDS
+        and codex_holds.NATIVE_FIELDS in row
+    ):
+        reference = codex_holds.prompt_reference(row, source)
+        at = reference["at"] if reference is not None else None
     return (text if isinstance(text, str) else "", reading.valid_prompt_time(at))
 
 
@@ -4133,18 +4181,20 @@ def prompt_choices(
 def _held_save_source(
     config: RuntimeConfig, sid: str, existing: Annotation | None, options: Mapping[str, Any]
 ) -> bool:
-    times = []
-    source = options.get("goal_source")
-    if source in reading.PROMPT_SOURCES and source != reading.SESSION_GOAL:
-        times.append(options.get("goal_source_at"))
+    sources = list(options.get("native_sources", ()))
     if "direction_at" in options:
-        times.append(options["direction_at"])
-    if not times:
+        sources.append(options.get("direction_source"))
+    if not sources:
         return False
-    windows = codex_holds.before_save(
-        config, sid, existing.get("reading_completed_at") if existing else None
-    )
-    return any(codex_holds.held(windows, at) for at in times)
+    windows = codex_holds.before_save(config, sid, _hold_completion(existing))
+    references = [codex_holds.native_reference(source) for source in sources]
+    if any(codex_holds.held(windows, ref) for ref in references):
+        return True
+    lookup = options.get("native_source_lookup")
+    if lookup is None:
+        return False
+    native = [codex_holds.fact_reference(fact, sid) for fact in lookup()]
+    return any(native.count(ref) != 1 for ref in references)
 
 
 # One keyword per field an adoption carries, for `annotate`'s reason.
@@ -4160,6 +4210,7 @@ def adopt(  # noqa: PLR0913
     expected_revision: int | None = None,
     settle_through: Any = None,
     chosen: PromptChoice | None = None,
+    native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
     receipt: MutableMapping[str, int] | None = None,
     read_from_now: bool = False,
     empty_intent_only: bool = False,
@@ -4203,6 +4254,7 @@ def adopt(  # noqa: PLR0913
         receipt=receipt,
         adoption={
             **options,
+            "native_source_lookup": native_source_lookup,
             "empty_goal_only": expected_revision is None,
             "empty_intent_only": empty_intent_only,
             "reject_discarded": reject_discarded,
@@ -4235,7 +4287,18 @@ def _adoption(
         or reading.valid_prompt_time(expected_at) != at
     ):
         return None
-    return {"goal": text, "goal_source": source, "goal_source_at": at}
+    options: dict[str, Any] = {"goal": text, "goal_source": source, "goal_source_at": at}
+    if row.get("harness") == "codex" and source in {
+        *codex_holds.SOURCE_FIELDS,
+        reading.PROMPT_CHOSEN,
+    }:
+        reference = (
+            codex_holds.native_reference(chosen)
+            if source == reading.PROMPT_CHOSEN
+            else codex_holds.prompt_reference(row, source)
+        )
+        options["native_sources"] = [reference]
+    return options
 
 
 def _settle_moment_ok(value: Any) -> bool:
@@ -4271,6 +4334,7 @@ def add_direction(  # noqa: PLR0913
     expected_prompt_at: Any = None,
     window_start: Any = None,
     diagnostic_sink: Callable[[str], None] = print,
+    native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
     source_facts: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     """Add a later direction as an outcome line. Returns an `OUTCOMES` token.
@@ -4315,7 +4379,7 @@ def add_direction(  # noqa: PLR0913
         return OUTCOME_REFUSED
     line: OutcomeLine = {"text": texts[0], "source": LINE_ENTRY, "source_id": fact}
     request = reading.line_request_binding(
-        source_facts,
+        codex_holds.eligible_facts(source_facts),
         source_id=fact,
         text=texts[0],
         harness=str(row.get("harness") or ""),
@@ -4339,6 +4403,8 @@ def add_direction(  # noqa: PLR0913
             "replace": replace,
             "row": row,
             "direction_at": at,
+            "native_source_lookup": native_source_lookup,
+            "direction_source": {"fact_id": fact, "at": at},
             "settle_through": at,
         },
     )

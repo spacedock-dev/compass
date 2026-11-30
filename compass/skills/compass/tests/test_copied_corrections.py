@@ -726,19 +726,18 @@ class CopiedRouteTest(_App):
     def test_an_unknown_session_answers_one_body_and_stores_nothing(self) -> None:
         with self.serving() as port:
             unknown = self.post(port, self.body(sid="unknown-session"))
-            other = self.post(port, self.body(harness="codex"))
+            codex = self.post(port, self.body(harness="codex"))
         self.assertEqual((200, {"ok": True}), unknown)
-        self.assertEqual((200, {"ok": True}), other)
+        self.assertEqual((200, {"ok": False}), codex)
         self.assertFalse(os.path.lexists(copies.store_path(self.config)))
 
-    def test_every_accepted_registration_answers_one_body(self) -> None:
+    def test_every_claude_registration_answers_one_body(self) -> None:
         with self.serving() as port:
             answers = {
                 self.post(port, self.body())[1].__repr__(),
                 self.post(port, self.body())[1].__repr__(),
                 self.post(port, self.body(text="A new text."))[1].__repr__(),
                 self.post(port, self.body(sid="unknown-session"))[1].__repr__(),
-                self.post(port, self.body(harness="codex"))[1].__repr__(),
             }
         self.assertEqual({repr({"ok": True})}, answers)
 

@@ -341,15 +341,14 @@ export function criterion(
   scope = '',
   requestAt: number | null = null,
 ): Criterion {
-  /* Refused like any citation that does not resolve. The producer never numbers such an entry, so this holds
-     only for a reading stored before it stopped. */
+  const object = raw !== null && raw !== undefined && typeof raw === 'object';
+  const declared = object ? String(raw['result'] || '') : '';
   let cited = citations(raw, entries).filter(
     (entry) =>
       !beforeWindow(entry, windowStart) &&
-      (requestAt === null || (nextNumber(entry.at) || 0) > requestAt),
+      (requestAt === null || (nextNumber(entry.at) || 0) > requestAt) &&
+      (declared !== DEPARTURE || !entry.codexHeld),
   );
-  const object = raw !== null && raw !== undefined && typeof raw === 'object';
-  const declared = object ? String(raw['result'] || '') : '';
   const stored = object ? String(raw['why'] || '') : '';
   let limitText = limit || '';
   const claims = key === CLAIMS;

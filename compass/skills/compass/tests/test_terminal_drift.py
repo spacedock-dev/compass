@@ -1534,6 +1534,15 @@ class ACodexReadingTest(unittest.TestCase):
         self.assertIn("Correction to copy:\nSteer back: keep tabs.", out)
         self.assertIn("/api/correction", [path for path, _ in board.posts])
 
+    def test_the_manual_describes_both_codex_correction_outputs(self) -> None:
+        manual = (ROOT / "MANUAL.md").read_text(encoding="utf-8")
+        option = next(
+            line for line in manual.splitlines() if line.startswith("| `--drift [again]`")
+        )
+        self.assertIn("composed correction to copy for Claude Code and Codex", option)
+        self.assertIn("a correction is ready on the session page", option)
+        self.assertIn("the page shows, with no level.", option)
+
     def test_ready_line_names_the_invoked_codex_action_and_preserves_claude_wording(self) -> None:
         codex = json.loads(CODEX_READY.read_text(encoding="utf-8"))
         for harness, make_board in (("codex", a_codex_board), ("claude", stored)):

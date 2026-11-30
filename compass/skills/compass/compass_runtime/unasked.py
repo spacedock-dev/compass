@@ -44,7 +44,16 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
-from . import compass_turns, departures, notifications, reading_policy, reading_route, supervise
+from . import (
+    codex_holds,
+    codex_reading,
+    compass_turns,
+    departures,
+    notifications,
+    reading_policy,
+    reading_route,
+    supervise,
+)
 from . import io as runtime_io
 from . import observer as runtime_observer
 from . import project_context as runtime_project_context
@@ -138,7 +147,7 @@ class Lane:
         # Injected so a test can assert on the ABSENCE of a subprocess, which is
         # the first acceptance criterion and cannot be asserted against a
         # function that decides for itself whether to run one.
-        self.produce = produce or runtime_reading.produce
+        self.produce = produce or codex_reading.produce
         self.facts_for = facts_for or self._facts
         self.press_for = press_for or runtime_project_context.press_checks
         # The same two measurements a pressed reading carries, so the cutoff counts the other
@@ -326,7 +335,7 @@ class Lane:
             context = compass_turns.mark(self.config, state, context, [row])
         semantic = context.get("semantic") if isinstance(context, dict) else None
         facts = semantic.get("facts", []) if isinstance(semantic, dict) else []
-        return list(facts) if isinstance(facts, list) else []
+        return codex_holds.mark_facts(self.config, facts) if isinstance(facts, list) else []
 
     def _command_counts(self, _state: RuntimeState, row: Mapping[str, Any]) -> Mapping[str, Any]:
         key = (str(row.get("harness") or ""), str(row.get("sid") or ""))

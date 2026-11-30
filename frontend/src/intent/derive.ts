@@ -253,7 +253,13 @@ export function foundGoal(input: DraftInput): FoundGoal | null {
   const { held, payload, session } = input;
   if (!annotateOn(payload) || storeUnreadable(payload)) return null;
   const found = held.found.get(compatSessKey(session));
-  if (!found) return null;
+  if (!found || found.edited) return null;
+  if (session['harness'] === 'codex') {
+    if (!found.receipt || session['codex_held_prompt_fields'] === null) return null;
+    if (found.holdVersion && session['codex_hold_version'] !== found.holdVersion) return null;
+    const heldIds = heldDirectionIds(contextsFor(input.contexts, session));
+    if (found.cites.some((cite) => heldIds.has(cite.factId))) return null;
+  }
   if (String(savedGoal(input) || '').trim()) return null;
   if (sessionGoalCandidate(session)) return null;
   return held.goals.get(goalKey(session)) === found.text ? found : null;
@@ -307,6 +313,15 @@ export function intentDraft(input: DraftInput): Draft | null {
 export function goalBaseline(input: DraftInput): string {
   const drafted = intentDraft(input);
   return drafted ? drafted.text : String(input.annotation?.['goal'] || '');
+}
+
+export function goalDraftValue(input: DraftInput): string {
+  const { held, session } = input;
+  const found = held.found.get(compatSessKey(session));
+  if (session['harness'] === 'codex' && found && !found.edited && !foundGoal(input)) {
+    return goalBaseline(input);
+  }
+  return held.goals.get(goalKey(session)) ?? goalBaseline(input);
 }
 
 /* Whether the stored reading refused the saved goal as too vague to analyze against. Read from the stored
@@ -376,10 +391,10 @@ export function intentUnsaved(input: DraftInput): boolean {
   /* `/api/reading` refuses an implicit adoption over a saved goal, so a prompt chosen over one waits for its
      save as a typed edit does. */
   if (chosenOverSaved(input)) return true;
-  const typed = held.goals.get(goalKey(session));
+  const typed = goalDraftValue(input);
   /* A found goal standing in the box is the working goal, as a /goal is: it is not an edit, so a reading may
      start on it (the press saves it first, as typed words). */
-  if (typed !== undefined && !foundGoal(input)) {
+  if (!foundGoal(input)) {
     const draft = intentDraft(input);
     const stands = draft ? draft.text : String(savedGoal(input) || '');
     if (typed !== stands) return true;
@@ -408,8 +423,9 @@ export function intentChanges(input: DraftInput): Changes {
   const key = goalKey(session);
   const baseline = goalBaseline(input);
   const stored = String(annotation?.['goal'] || '');
-  const typed = held.goals.has(key) ? (held.goals.get(key) ?? baseline) : baseline;
-  const goal = typed !== baseline && typed !== stored;
+  const typed = goalDraftValue(input);
+  const found = foundGoal(input);
+  const goal = Boolean(found?.receipt) || (typed !== baseline && typed !== stored);
   const lines = linesChanged(linesDraft(held, session, annotation), annotation);
   /* A prompt chosen from the menu is a change the box shows and the store does not hold, so Save intent
      adopts it, over saved words or an empty goal alike. */
@@ -420,7 +436,7 @@ export function intentChanges(input: DraftInput): Changes {
     Boolean(chosenCandidate(held, input.contexts, session));
   /* An untouched draft is not an edit, so Undo has nothing to undo, but Save intent adopts it: the one
      way to save it. */
-  const adoptable = typed === baseline && Boolean(intentDraft(input));
+  const adoptable = !found?.receipt && typed === baseline && Boolean(intentDraft(input));
   return {
     goal,
     lines,
@@ -792,10 +808,9 @@ export function goalSourceLine(input: DraftInput): string {
   const { held, session, annotation } = input;
   const key = goalKey(session);
   const drafted = intentDraft(input);
-  const baseline = goalBaseline(input);
   const discarded = annotationDiscarded(annotation);
   const stored = discarded ? '' : String(annotation?.['goal'] || '');
-  const text = held.goals.has(key) ? (held.goals.get(key) ?? baseline) : baseline;
+  const text = goalDraftValue(input);
   if (!text.trim()) return '';
   const cut = goalCut(goalCap(input.payload));
   const found = foundGoal(input);

@@ -118,6 +118,15 @@ export function promptCandidate(
     text = String(session['title'] || '');
     at = nextNumber(session['prompt_at']);
   }
+  if (session['harness'] === 'codex' && 'codex_prompt_sources' in session) {
+    const native = session['codex_prompt_sources'];
+    const ref = isRecord(native)
+      ? native[source === 'first-prompt' ? 'first_prompt' : 'title']
+      : null;
+    if (!isRecord(ref) || typeof ref['fact_id'] !== 'string') return null;
+    at = nextNumber(ref['at']);
+    if (!at) return null;
+  }
   return text ? { text, at: at !== null && at > 0 ? at : null, source } : null;
 }
 

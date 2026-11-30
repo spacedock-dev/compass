@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any
 
-from . import reading, records
+from . import codex_holds, reading, records
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -124,6 +124,7 @@ def restore(
             if _whole(goal) and not goal.endswith("…")
             else None
         )
+    facts = codex_holds.eligible_facts(facts)
     joined = _joined(facts, words, harness, sid)
     candidates = reading._goal_source_candidates(  # noqa: SLF001 - existing ambiguity/copied policy
         row, facts, [fact for _, fact in joined]

@@ -231,8 +231,8 @@ The posture rests on two invariants:
    owns its bounds. The fifth, `POST /api/reading/cancel`, marks the running analysis cancelled,
    rewrites its recovery marker under the state directory, and kills its CLI's process group; the
    cancelled outcome it causes is written by the analysis's own job, into the same annotation entry
-   `POST /api/reading` writes. The sixth, `POST /api/correction/copied`, records the digest of a
-   correction you copied, never its text, in `compass-copied-corrections.json`. [Check progress,
+   `POST /api/reading` writes. The sixth, `POST /api/correction/copied`, registers the digest of a Claude Code
+   correction or a Codex hold window in its local store. [Check progress,
    Cancel and copied corrections](#analyze-drift-cancel-and-copied-corrections) owns its bounds.
    The seventh, `POST /api/summary/delete`, deletes one stored summary, and reading one writes
    too: a focused `GET /api/project-context` records its last access time, named with the other
@@ -3557,20 +3557,30 @@ once, up to the per-session bound. A marked message is not person-authored evide
 unsettled later direction, so a process that records the exact text of a short direction in
 advance can keep that direction from raising the later-direction question and from blocking an On track answer.
 
-For Codex, `POST /api/correction/copied` takes the session ID and records the press time before
-the copy reaches the clipboard. The owner-only local store `compass-codex-holds.json` keeps
-only session IDs and opening and closing times. A second press during an open window uses the
-same window. The next completed progress check closes it. At 32 windows per session, adding
-another merges the oldest two and covers the time between them. A missing store starts empty.
-An unreadable or truncated store withholds adoption of every Codex message while it is unreadable.
-Activity log still shows the reader's words. Holds survive `--forget` so previously held
-messages remain ineligible for adoption. `--no-annotations` disables adoption for the run.
+For Codex, a successful `POST /api/correction` includes an opaque receipt tied to the session
+and this dashboard process. Copy message sends the receipt and session ID to
+`POST /api/correction/copied`. Requests without a valid receipt get the same unconfirmed answer
+for every session ID. The page releases the correction to the clipboard after the dashboard
+confirms registration, and says Copied after the clipboard write succeeds.
 
-A local process that can reach the route can open a window on a published Codex session. Messages
-in the window cannot be adopted as goals or outcome lines or opened as later directions. A
-registration that cannot persist, including when the 2 MiB store is full, answers 503.
-`POST /api/correction` composes the message without taking a hold slot. Both routes answer 503 under
+The owner-only `compass-codex-holds.json` keeps session IDs, opening and closing times, and the
+identifier of the latest recorded check at each pending opening. The annotation store keeps the
+corresponding completion identifier and time. A subsequent stored progress check closes the
+window, including when its time ties the opening. A second press during an open window uses the
+same window. At 32 windows per session, another press merges the oldest two and covers the time
+between them. That retention survives `--forget`. A missing store starts empty. If the store is
+unreadable, Compass withholds Codex messages from adoption and Activity log still shows them.
+
+A process with a valid receipt can open a window on its published Codex session. A registration
+that cannot persist answers 503, including when cross-process locking is unavailable or the
+2 MiB store cannot fit the opening and all still-pending endpoints. The guarded composition
+route issues a receipt without taking a hold slot. Both routes answer 503 under
 `--no-annotations`.
+
+An untouched Codex Find goal result carries a dashboard-issued receipt and its cited native
+message references. The dashboard checks the citations before offering the result and checks
+them again before an annotation write. The goal is only persisted when those sources still
+qualify or after the reader edits the proposed goal and saves their own words.
 
 Steer back's correction. `POST /api/correction` names a session and nothing
 else, and answers a correction the server composes without a model from that session's published

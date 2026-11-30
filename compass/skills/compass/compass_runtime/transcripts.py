@@ -613,7 +613,10 @@ def _codex_scan_record(record: dict[str, Any]) -> tuple[str, str, float]:
 
 
 _CodexCandidates = tuple[
-    "tuple[str, float] | None", "tuple[str, float] | None", "tuple[str, float] | None"
+    "tuple[str, float] | None",
+    "tuple[str, float] | None",
+    "tuple[str, float] | None",
+    "dict[str, Any] | None",
 ]
 
 
@@ -644,6 +647,7 @@ def _codex_walk(config: RuntimeConfig, path: str) -> _CodexCandidates:
     prompt: tuple[str, float] | None = None
     preamble: tuple[str, float] | None = None
     older: tuple[str, float] | None = None
+    prompt_record: dict[str, Any] | None = None
     reached_floor = False
     compacted = False
     for raw in runtime_io.reverse_lines(config, path):
@@ -680,15 +684,67 @@ def _codex_walk(config: RuntimeConfig, path: str) -> _CodexCandidates:
                 continue
             if prompt is None:
                 prompt = (body, at)
+                prompt_record = record
                 if states_work(config, body):
                     break
             elif not compacted and states_work(config, body):
                 older = (body, at)
                 break
-    return (prompt, preamble if reached_floor else None, older)
+    return (prompt, preamble if reached_floor else None, older, prompt_record)
 
 
-def codex_instruction(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, Any]:
+def _codex_prompt_ref(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    path: str,
+    record: dict[str, Any] | None,
+    sid: str,
+) -> dict[str, Any] | None:
+    from . import codex_holds, project_context  # noqa: PLC0415 - the parser reads transcripts
+
+    if record is None:
+        return None
+    if record.get("type") == "response_item":
+        fact = project_context._ordinary_word_fact(config, record, "codex", sid)  # noqa: SLF001
+    else:
+        fact = _codex_mirror_source(config, state, path, record, sid)
+    reference = codex_holds.fact_reference(fact, sid)
+    return dict(reference) if reference is not None else None
+
+
+def _codex_mirror_source(
+    config: RuntimeConfig, state: RuntimeState, path: str, record: dict[str, Any], sid: str
+) -> dict[str, Any] | None:
+    from . import project_context  # noqa: PLC0415 - the parser reads transcripts
+
+    _, text, displayed_at = _codex_scan_record(record)
+    if not displayed_at or not 0 < len(text) < records.EXTRACT_TEXT_CAP_CHARS:
+        return None
+    coverage: dict[str, Any] = {}
+    sources = project_context.transcript_user_facts(
+        config, state, path, "codex", sid, goal_choices=True, coverage=coverage
+    )
+    if coverage.get("state") != "ok" or coverage.get("bound") is not None:
+        return None
+    # An unlinked mirror can only corroborate a unique, complete native
+    # message at its own instant. Subsequent eligibility uses that fact's time.
+    candidates = [fact for fact in sources if fact.get("at") == displayed_at]
+    if len(candidates) != 1:
+        return None
+    (fact,) = candidates
+    words = " ".join(records.mask_prose(text).split())
+    return (
+        fact
+        if fact.get("request_source_digest")
+        and fact.get(records.GOAL_SOURCE_CUT_FIELD) is not True
+        and records.safe_text(words, len(words) + 1) == fact.get(project_context.READER_WORDS_FIELD)
+        else None
+    )
+
+
+def codex_instruction(
+    config: RuntimeConfig, state: RuntimeState, path: str, *, sid: str = ""
+) -> dict[str, Any]:
     """Codex's session title, newest prompt and instruction line, or nothing.
 
     Read backward from EOF rather than out of the bounded tail, the mechanism
@@ -709,13 +765,14 @@ def codex_instruction(config: RuntimeConfig, state: RuntimeState, path: str) -> 
             "prompt_states_work": False,
             "prompt_at": None,
         }
-    cache_key = (stat.st_mtime_ns, stat.st_size)
+    cache_key = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    cache_slot = f"{sid}\0{path}" if sid else path
     with state.cache_lock:
-        cached = state.codex_instruction_cache.get(path)
-    if cached is not None and cached[:2] == cache_key:
-        return cached[2]
+        cached = state.codex_instruction_cache.get(cache_slot)
+    if cached is not None and cached[:3] == cache_key:
+        return cached[3]
 
-    prompt, preamble, older = _codex_walk(config, path)
+    prompt, preamble, older, prompt_record = _codex_walk(config, path)
 
     # Rendered first and scrubbed second, never the other way round: `safe_text`
     # turns a newline into a space, so a prompt scrubbed first has no first line
@@ -738,10 +795,12 @@ def codex_instruction(config: RuntimeConfig, state: RuntimeState, path: str) -> 
         ),
         "instruction": instruction_from(config, prompt, preamble, older, title_is_prompt=True),
     }
+    if sid:
+        result["native_prompt"] = _codex_prompt_ref(config, state, path, prompt_record, sid)
     with state.cache_lock:
         runtime_state.bounded_put(
             state.codex_instruction_cache,
-            path,
+            cache_slot,
             (*cache_key, result),
             limit=config.max_cache_entries,
         )
@@ -1494,7 +1553,7 @@ def codex_plan(config: RuntimeConfig, state: RuntimeState, path: str) -> list[di
 
 
 def first_prompt(
-    config: RuntimeConfig, state: RuntimeState, path: str, harness: str
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str, *, sid: str = ""
 ) -> dict[str, Any]:
     """The first genuine user record, never a generated title or compacted summary.
 
@@ -1516,7 +1575,7 @@ def first_prompt(
         stat = os.stat(path)
     except OSError:
         return empty
-    key = f"first-prompt:{harness}:{path}"
+    key = f"first-prompt:{harness}:{sid}:{path}"
     stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
     with state.cache_lock:
         cached = state.metadata_cache.get(key)
@@ -1549,6 +1608,10 @@ def first_prompt(
                     # opening tag says a command was a local one (DRC-4764).
                     "first_prompt_control": harness_control_prompt(config, body),
                 }
+                if harness == "codex" and sid:
+                    result["native_first_prompt"] = _codex_prompt_ref(
+                        config, state, path, record, sid
+                    )
                 break
     except OSError:
         return empty
@@ -1579,7 +1642,11 @@ def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, flo
         return None
     # Compass's own command is skipped like an injected record, so the goal drafts from the
     # reader's next prompt; a control such as `/clear` still stops the read (SECURITY.md).
-    if not body.strip() or records.injected_prompt(body, harness) or records.compass_command(body):
+    if (
+        not body.strip()
+        or records.injected_prompt(body, harness)
+        or (harness == "claude" and records.compass_command(body))
+    ):
         return None
     return body, at
 

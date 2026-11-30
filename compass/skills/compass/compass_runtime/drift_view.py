@@ -420,6 +420,9 @@ def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] 
     elif session.get("prompt_states_work") is True:
         text = _text(session.get("title"))
         at = _number(session.get("prompt_at"))
+    if harness == "codex" and codex_holds.NATIVE_FIELDS in session:
+        native = codex_holds.prompt_reference(session, source)
+        at = native["at"] if native is not None else None
     if not text:
         return None
     return {"text": text, "at": at if at is not None and at > 0 else None}
@@ -512,7 +515,7 @@ def later_directions(
     return [
         entry
         for entry in entries
-        if reading.unsettled_direction(_direction_fact(entry), floor=floor)
+        if not entry.codex_held and reading.unsettled_direction(_direction_fact(entry), floor=floor)
     ]
 
 
@@ -529,7 +532,8 @@ def conflict_candidates(
     return [
         entry
         for entry in entries
-        if reading.unsettled_direction(
+        if not entry.codex_held
+        and reading.unsettled_direction(
             _direction_fact(entry),
             floor=floor,
             settled=_get(annotation, "settled_through"),
@@ -843,14 +847,15 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
     the safe direction. A departure is demoted too under an output limit, which is stricter than the
     letter of rule 5 and the direction the ruling calls safe.
     """
+    is_object = isinstance(raw, (dict, list))
+    declared = _text(_get(raw, "result")) if is_object else ""
     cited = [
         entry
         for entry in _cited(raw, entries)
         if not _before_window(entry, window_start)
         and (request_at is None or (_number(entry.at) or 0) > request_at)
+        and (declared != reading.RESULT_DEPARTURE or not entry.codex_held)
     ]
-    is_object = isinstance(raw, (dict, list))
-    declared = _text(_get(raw, "result")) if is_object else ""
     stored = _text(_get(raw, "why")) if is_object else ""
     limit_text = LIMIT_ROUTE if limit else ""
     claims = key == _CLAIMS
@@ -1490,6 +1495,7 @@ def prior_departures(  # noqa: C901 - one continue per rule an earlier departure
     """
     if shape is None or shape.malformed or not isinstance(stored, list):
         return []
+    held_ids = {entry.id for entry in entries if entry.codex_held}
     newest: dict[str, Prior] = {}
     for item in stored:
         if not _is_record(item) or not _is_record(item.get("criterion")):
@@ -1527,7 +1533,9 @@ def prior_departures(  # noqa: C901 - one continue per rule an earlier departure
             continue
         cites = raw.get("cites")
         listed = (
-            tuple(dict.fromkeys(c for c in (_str(cite) for cite in cites) if c))
+            tuple(
+                dict.fromkeys(c for c in (_str(cite) for cite in cites) if c and c not in held_ids)
+            )
             if isinstance(cites, list)
             else ()
         )

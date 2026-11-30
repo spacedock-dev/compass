@@ -16,12 +16,18 @@ from urllib.parse import urlencode
 from compass_runtime import (
     aggregate,
     codex_holds,
+    codex_reading,
+    correction,
+    departures,
     http_api,
     project_context,
     reading,
+    reading_final_call,
     terminal_drift,
+    unasked,
 )
 from compass_runtime import annotations as annotation_store
+from compass_runtime import io as runtime_io
 from compass_runtime.collectors import codex
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -111,6 +117,7 @@ class CodexHoldTest(unittest.TestCase):
         thread = serve_until_closed(httpd)
         self.addCleanup(thread.join, 5)
         self.addCleanup(httpd.shutdown)
+        self.httpd = httpd
         return int(httpd.server_port)
 
     def request(
@@ -137,8 +144,38 @@ class CodexHoldTest(unittest.TestCase):
         (row,) = self.app.collect(show_all=True)["sessions"]
         return dict(row)
 
+    def copy_receipt(self, port: int) -> str:
+        with mock.patch.object(correction, "compose", return_value={"ok": True}):
+            status, answer = self.request(port, "/api/correction", {})
+        self.assertEqual(200, status)
+        return str(answer["copy_receipt"])
+
     def copy(self, port: int) -> None:
-        self.assertEqual((200, {"ok": True}), self.request(port, "/api/correction/copied", {}))
+        receipt = self.copy_receipt(port)
+        self.assertEqual(
+            (200, {"ok": True, "registered": True}),
+            self.request(port, "/api/correction/copied", {"receipt": receipt}),
+        )
+
+    def test_copy_with_a_receipt_is_unconfirmed_if_the_rollout_disappears(self) -> None:
+        port = self.start_server()
+        receipt = self.copy_receipt(port)
+        self.path.unlink()
+        self.assertEqual(
+            (200, {"ok": False}),
+            self.request(port, "/api/correction/copied", {"receipt": receipt}),
+        )
+        self.assertFalse(Path(codex_holds.store_path(self.config)).exists())
+
+    def test_copy_with_a_receipt_reports_a_persistence_failure(self) -> None:
+        port = self.start_server()
+        receipt = self.copy_receipt(port)
+        with mock.patch.object(runtime_io, "atomic_write_owner_only", side_effect=OSError):
+            self.assertEqual(
+                (503, {"ok": False}),
+                self.request(port, "/api/correction/copied", {"receipt": receipt}),
+            )
+        self.assertFalse(Path(codex_holds.store_path(self.config)).exists())
 
     def context(self, port: int, *, prompts: bool = False) -> dict[str, Any]:
         query = urlencode(
@@ -205,6 +242,79 @@ class CodexHoldTest(unittest.TestCase):
         )
         self.now = max(self.now, at + 1)
 
+    def test_a_previous_completion_cannot_close_a_new_press(self) -> None:
+        self.save_goal()
+        for seconds in (10, 5):
+            with self.subTest(seconds=seconds):
+                self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+                self.complete(START + 10, started=START + 10)
+                self.assertTrue(codex_holds.register(self.config, SID, START + seconds))
+                self.message(OTHER, START + 11)
+                self.row()
+                self.assertEqual("refused", self.adopt_at(START + 11))
+                self.complete(START + 12, started=START + 10)
+                self.message(NEW, START + 13)
+                self.assertFalse(
+                    next(f for f in self.held_facts() if f["summary"] == NEW).get(
+                        codex_holds.HELD_FLAG
+                    )
+                )
+
+    def test_a_second_copy_after_rollback_cannot_make_a_prior_check_eligible(self) -> None:
+        self.save_goal()
+        self.assertTrue(codex_holds.register(self.config, SID, START + 10))
+        self.complete(START + 8)
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        self.message(OTHER, START + 11)
+        self.assertTrue(
+            next(f for f in self.held_facts() if f["summary"] == OTHER).get(codex_holds.HELD_FLAG)
+        )
+
+    def test_a_delayed_close_cannot_reuse_the_previous_publication(self) -> None:
+        self.save_goal()
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        with mock.patch.object(codex_holds, "close_locked"):
+            self.complete(START + 8)
+        self.assertTrue(codex_holds.register(self.config, SID, START + 8))
+        self.message(OTHER, START + 9)
+        self.assertTrue(
+            next(f for f in self.held_facts() if f["summary"] == OTHER).get(codex_holds.HELD_FLAG)
+        )
+        self.complete(START + 11)
+        self.message(NEW, START + 12)
+        self.assertFalse(
+            next(f for f in self.held_facts() if f["summary"] == NEW).get(codex_holds.HELD_FLAG)
+        )
+
+    def test_copy_without_a_composition_is_uniformly_unconfirmed(self) -> None:
+        port = self.start_server()
+        self.assertEqual((200, {"ok": False}), self.request(port, "/api/correction/copied", {}))
+        self.assertEqual(
+            (200, {"ok": False}),
+            self.request(port, "/api/correction/copied", {"sid": "missing"}),
+        )
+
+    def test_copy_flushes_the_file_and_replacement_directory(self) -> None:
+        with mock.patch.object(os, "fsync", wraps=os.fsync) as sync:
+            self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        self.assertGreaterEqual(sync.call_count, 2 if os.name != "nt" else 1)
+
+    def test_copy_refuses_unsupported_locking(self) -> None:
+        with mock.patch.object(runtime_io, "_lock_fd", return_value=runtime_io.LOCK_UNSUPPORTED):
+            self.assertFalse(codex_holds.register(self.config, SID, START + 5))
+        self.assertFalse(Path(codex_holds.store_path(self.config)).exists())
+
+    def test_copy_reserves_space_for_every_pending_endpoint(self) -> None:
+        self.save_goal()
+        self.assertTrue(codex_holds.register(self.config, "other", START + 5))
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        path = Path(codex_holds.store_path(self.config))
+        admitted = path.stat().st_size
+        path.unlink()
+        with mock.patch.object(codex_holds, "_READ_CAP_BYTES", admitted):
+            self.assertTrue(codex_holds.register(self.config, "other", START + 5))
+            self.assertFalse(codex_holds.register(self.config, SID, START + 5))
+
     def test_copy_keeps_only_one_open_window_and_only_ids_and_times(self) -> None:
         port = self.start_server()
         self.copy(port)
@@ -212,7 +322,7 @@ class CodexHoldTest(unittest.TestCase):
         self.copy(port)
         stored = Path(codex_holds.store_path(self.config)).read_text()
         self.assertEqual(
-            {"v": 1, "sessions": {SID: [[START + 5, None]]}},
+            {"v": 1, "sessions": {SID: [[START + 5, None]]}, "opened_after": {SID: ""}},
             json.loads(stored),
         )
         self.assertFalse((self.store / "compass-copied-corrections.json").exists())
@@ -254,6 +364,30 @@ class CodexHoldTest(unittest.TestCase):
         prompts = http_api._RequestHandler._goal_find_prompts(handler, self.row(), "codex", SID)  # type: ignore[arg-type]
         self.assertEqual([FIRST], [prompt.text for prompt in prompts])
 
+    def test_a_stale_multi_source_find_cannot_save_after_one_source_is_held(self) -> None:
+        port = self.start_server()
+        self.message(OTHER, START + 6)
+        sources = [{"fact_id": self.fact_at(at), "at": at} for at in (START + 1, START + 6)]
+        handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
+        handler.server = self.httpd
+        goal = "Deliver the queue with named workers."
+        found = handler._guard_found_goal(SID, {"goal": goal, "cites": sources})
+        self.assertIsNotNone(found)
+        assert found is not None
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        self.assertIsNone(handler._guard_found_goal(SID, {"goal": goal, "cites": sources}))
+        _, response = self.request(
+            port,
+            "/api/annotate",
+            {
+                "goal": goal,
+                "expected_revision": 0,
+                "found_goal": {"receipt": found["receipt"], "sources": sources},
+            },
+        )
+        self.assertEqual("refused", response["outcome"])
+        self.assertIsNone(self.row()["annotation_revision"])
+
     def test_the_next_check_reads_held_words_as_a_persons_message(self) -> None:
         port = self.start_server()
         self.copy(port)
@@ -263,15 +397,121 @@ class CodexHoldTest(unittest.TestCase):
         self.assertTrue(fact["codex_held"])
         self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
 
+    def test_an_unasked_reading_cannot_raise_a_departure_on_held_words_alone(self) -> None:
+        self.save_goal()
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        self.message(OTHER, START + 6)
+        row = {**self.row(), "state": "idle", "ended_at": START + 8}
+        now = START + 208
+        lane = unasked.Lane(
+            self.config,
+            popup_notifier=lambda *_: "",
+            diagnostic_sink=lambda *_: None,
+            clock=lambda: now,
+        )
+        (entry,) = annotation_store.load(self.config)
+
+        def model(prompt: str, **_opts: Any) -> tuple[str, str]:
+            self.assertIn(OTHER, prompt)
+            return '{"goal":{"result":"departure","cites":[1],"detail":"Direction changed."}}', "ok"
+
+        with mock.patch.object(unasked, "_Bound", return_value=model):
+            lane._read_and_raise(self.state, row, entry, now)
+        self.assertFalse(any(row["constraint"] for row in departures.load(self.config)))
+
+    def test_an_unasked_check_raises_a_departure_with_an_independent_witness(self) -> None:
+        self.save_goal()
+        self.message(NEW, START + 3)
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        self.message(OTHER, START + 6)
+        row = {**self.row(), "state": "idle", "ended_at": START + 8}
+        now = START + 208
+        lane = unasked.Lane(
+            self.config,
+            popup_notifier=lambda *_: "",
+            diagnostic_sink=lambda *_: None,
+            clock=lambda: now,
+        )
+        (entry,) = annotation_store.load(self.config)
+        reply = '{"goal":{"result":"departure","cites":[1,2],"detail":"Direction changed."}}'
+        with mock.patch.object(unasked, "_Bound", return_value=lambda *_a, **_k: (reply, "ok")):
+            lane._read_and_raise(self.state, row, entry, now)
+        self.assertEqual(
+            [self.fact_at(START + 3)],
+            [saved["evidence"] for saved in departures.load(self.config) if saved["constraint"]],
+        )
+
+    def test_requested_and_long_checks_keep_independent_evidence(self) -> None:
+        self.save_goal()
+        self.message(NEW, START + 3)
+        self.assertTrue(codex_holds.register(self.config, SID, START + 5))
+        self.message(OTHER, START + 6)
+        row = {**self.row(), "state": "idle", "ended_at": START + 8}
+        facts = self.held_facts()
+        (entry,) = annotation_store.load(self.config)
+        revision = entry["revisions"][-1]
+        now = START + 208
+        independent = self.fact_at(START + 3)
+        for cites, result, ids in (
+            ([2], reading.RESULT_UNVERIFIABLE, ()),
+            ([1, 2], reading.RESULT_DEPARTURE, (independent,)),
+        ):
+            with self.subTest(citations=cites):
+                raw = json.dumps(
+                    {
+                        "goal": {
+                            "result": "departure",
+                            "cites": cites,
+                            "detail": "Direction changed.",
+                        }
+                    }
+                )
+
+                def model(prompt: str, reply: str = raw, **_opts: Any) -> tuple[str, str]:
+                    self.assertIn(OTHER, prompt)
+                    return reply, "ok"
+
+                assessment, why, spent = codex_reading.produce(
+                    self.config,
+                    row,
+                    entry["revisions"],
+                    facts,
+                    now=now,
+                    stamp_text="test",
+                    model=model,
+                )
+                self.assertEqual(("", True), (why, spent))
+                assert assessment is not None
+                short = assessment["criteria"]["goal"]
+                self.assertEqual((result, ids), (short["result"], short["cites"]))
+
+                inputs = reading_final_call.Inputs(
+                    row=row, revision=revision, facts=tuple(facts), tool_output=None
+                )
+                selected = reading_final_call.scope_floor(inputs, scope=reading.SCOPE_FINAL)
+                final, why = reading_final_call._resolve(
+                    raw,
+                    SimpleNamespace(selection=selected),  # type: ignore[arg-type]
+                    inputs,
+                    {"window": {"scope": reading.SCOPE_FINAL, "open_call_at": None}},
+                    240,
+                    1000,
+                    800,
+                )
+                self.assertEqual("ok", why)
+                assert final is not None
+                self.assertEqual((result, ids), (final["goal"]["result"], final["goal"]["cites"]))
+
     def test_direction_lookup_refuses_held_words(self) -> None:
         port = self.start_server()
         self.copy(port)
         self.message(OTHER, START + 6)
         fact_id = self.fact_at(START + 6)
-        found = project_context.direction_lookup(self.config, self.state, "codex", SID, fact_id)
-        self.assertEqual("", found.words.text)
+        self.save_goal()
         code, answer = self.request(port, "/api/direction", {"fact_id": fact_id})
         self.assertEqual((200, False, "not_found"), (code, answer["ok"], answer["reason"]))
+        _, batch = self.request(port, "/api/direction", {"fact_ids": [fact_id]})
+        self.assertEqual([answer], batch["results"])
 
     def test_annotate_refuses_a_held_outcome_line(self) -> None:
         port = self.start_server()
@@ -323,6 +563,130 @@ class CodexHoldTest(unittest.TestCase):
             },
         )
         self.assertEqual("refused", answer["outcome"])
+
+    def test_a_unique_native_message_can_supply_a_same_time_mirror(self) -> None:
+        port = self.start_server()
+        self.message(OTHER, START + 6)
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(START + 6),
+                "payload": {
+                    "type": "item_completed",
+                    "item": {"type": "UserMessage", "content": [{"type": "text", "text": OTHER}]},
+                },
+            }
+        )
+        self.write_rollout()
+        row = self.row()
+        candidate = terminal_drift.prompt_candidate(row, "latest-prompt")
+        self.assertIsNotNone(candidate)
+        self.assertEqual(self.fact_at(START + 6), row["codex_prompt_sources"]["title"]["fact_id"])
+        _, reply = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "latest-prompt",
+                "expected_prompt": OTHER,
+                "expected_prompt_at": START + 6,
+                "expected_revision": 0,
+            },
+        )
+        self.assertEqual("stored", reply["outcome"])
+
+    def test_a_mirror_does_not_choose_between_identical_native_words(self) -> None:
+        for identifier in ("first", "second"):
+            self.message(OTHER, START + 6)
+            self.records[-1]["id"] = identifier
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(START + 6),
+                "payload": {
+                    "type": "item_completed",
+                    "item": {"type": "UserMessage", "content": [{"type": "text", "text": OTHER}]},
+                },
+            }
+        )
+        self.write_rollout()
+        self.assertIsNone(terminal_drift.prompt_candidate(self.row(), "latest-prompt"))
+
+    def test_the_same_native_message_is_refused_across_its_later_mirror(self) -> None:
+        port = self.start_server()
+        self.save_goal()
+        self.copy(port)
+        self.message(OTHER, START + 6.001)
+        self.complete(START + 6.002)
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(START + 6.003),
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "UserMessage",
+                        "id": "u1",
+                        "content": [{"type": "text", "text": OTHER}],
+                    },
+                },
+            }
+        )
+        self.write_rollout()
+        row = self.row()
+        self.assertNotIn(
+            OTHER, [p["text"] for p in self.context(port, prompts=True)["prompt_choices"]]
+        )
+        self.assertIsNone(terminal_drift.prompt_candidate(row, "latest-prompt"))
+        _, reply = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "latest-prompt",
+                "expected_prompt": OTHER,
+                "expected_prompt_at": row["prompt_at"],
+                "expected_revision": row["annotation_revision"],
+            },
+        )
+        self.assertEqual("refused", reply["outcome"])
+        self.assertEqual(row["annotation_revision"], self.row()["annotation_revision"])
+
+    def test_the_writer_refuses_a_native_prompt_removed_after_the_row_was_read(self) -> None:
+        port = self.start_server()
+        row = self.row()
+        original = annotation_store.adopt
+
+        def removed(*args: Any, **kwargs: Any) -> str:
+            self.path.unlink()
+            return original(*args, **kwargs)
+
+        with mock.patch.object(annotation_store, "adopt", side_effect=removed):
+            _, reply = self.request(
+                port,
+                "/api/annotate",
+                {
+                    "adopt": "latest-prompt",
+                    "expected_prompt": FIRST,
+                    "expected_prompt_at": row["prompt_at"],
+                    "expected_revision": 0,
+                },
+            )
+        self.assertEqual("refused", reply["outcome"])
+        self.assertFalse(annotation_store.load(self.config))
+
+    def test_first_prompt_remains_adoptable_after_a_cached_collection(self) -> None:
+        port = self.start_server()
+        row = self.row()
+        _, answer = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "first-prompt",
+                "expected_prompt": FIRST,
+                "expected_prompt_at": row["first_prompt_at"],
+                "expected_revision": 0,
+            },
+        )
+        self.assertEqual("stored", answer["outcome"])
 
     def test_terminal_prompt_candidate_withholds_held_sources(self) -> None:
         port = self.start_server()
@@ -401,7 +765,7 @@ class CodexHoldTest(unittest.TestCase):
         self.save_goal()
         self.copy(port)
         self.message(OTHER, START + 7)
-        with mock.patch.object(codex_holds, "close"):
+        with mock.patch.object(codex_holds, "close_locked"):
             self.complete(START + 9, started=START + 6)
         self.state = build_runtime_state(self.config, started=self.now)
         self.message(NEW, START + 10)
@@ -494,7 +858,10 @@ class CodexHoldTest(unittest.TestCase):
             },
         )
         self.assertEqual("refused", latest["outcome"])
-        self.assertEqual((503, {"ok": False}), self.request(port, "/api/correction/copied", {}))
+        self.assertEqual(
+            (503, {"ok": False}),
+            self.request(port, "/api/correction/copied", {"receipt": self.copy_receipt(port)}),
+        )
 
     def test_nine_and_then_thirty_three_cycles_keep_earlier_holds(self) -> None:
         self.save_goal()
@@ -508,14 +875,57 @@ class CodexHoldTest(unittest.TestCase):
                 assert windows is not None
                 self.assertEqual(min(cycle + 1, 32), len(windows))
                 self.assertTrue(
-                    all(codex_holds.held(windows, START + 11 + 4 * n) for n in range(cycle + 1))
+                    all(
+                        codex_holds.held(windows, {"fact_id": "held", "at": START + 11 + 4 * n})
+                        for n in range(cycle + 1)
+                    )
                 )
-                self.assertEqual(cycle == 32, codex_holds.held(windows, START + 13))
-                self.assertFalse(codex_holds.held(windows, START + 17))
+                self.assertEqual(
+                    cycle == 32, codex_holds.held(windows, {"fact_id": "gap", "at": START + 13})
+                )
+                self.assertFalse(codex_holds.held(windows, {"fact_id": "gap", "at": START + 17}))
 
                 for previous in range(cycle + 1):
                     self.assertEqual("refused", self.adopt_at(START + 11 + 4 * previous))
         self.assertEqual("stored", self.adopt_at(START + 17))
+
+    def test_the_33rd_window_rechecks_the_departure_on_both_surfaces(self) -> None:
+        self.save_goal()
+        case = deepcopy(BY_NAME["a-codex-departure-reads-as-a-departure"])
+        row = case["session"]
+        row.update(sid=SID, annotation_at=START + 14, annotation_goal_saved_at=START + 14)
+        row["annotation_assessment"].update(
+            read_at=START + 200, revision_read_at=START + 14, evidence_through=START + 199
+        )
+        facts = case["context"]["semantic"]["facts"]
+        facts[0].update(type="user_message", by="person", at=START + 13, source_session=IDENTITY)
+        for cycle in range(32):
+            opened = START + 10 + 4 * cycle
+            self.assertTrue(codex_holds.register(self.config, SID, opened))
+            self.complete(opened + 2)
+
+        def result() -> tuple[list[str], list[str], bool]:
+            case["context"]["semantic"]["facts"] = codex_holds.mark_facts(self.config, facts)
+            answer = view(case)
+            composed = correction.compose(
+                row, case["context"]["semantic"]["facts"], floor=START + 14, lines_judged=True
+            )
+            return answer["departures"], answer["cited"], composed["ok"]
+
+        self.assertEqual((["goal"], ["m1"], True), result())
+        self.assertTrue(codex_holds.register(self.config, SID, START + 138))
+        self.assertEqual(([], [], False), result())
+        facts.append(
+            {
+                **facts[0],
+                "type": "agent_message",
+                "by": "agent",
+                "fact_id": "work2",
+                "at": START + 15,
+            }
+        )
+        row["annotation_assessment"]["criteria"]["goal"]["cites"].append("work2")
+        self.assertEqual((["goal"], ["work2"], True), result())
 
     def adopt_at(self, at: float) -> str:
         revision = self.row()["annotation_revision"]
@@ -545,11 +955,14 @@ class HoldRulesTest(unittest.TestCase):
         self.assertEqual(reading.AUTHOR_PERSON, reading.author_of(fact))
         self.assertEqual(
             frozenset({"held"}),
-            reading.settled_reader_words(
+            codex_reading.uncitable_reader_words(
                 [fact], "codex", SID, floor=START + 2, settled_through=None
             ),
         )
-        self.assertEqual(START + 8, reading.typed_window_start([fact], "codex", SID, START + 8))
+        self.assertEqual(
+            START + 8,
+            reading.typed_window_start(codex_holds.eligible_facts([fact]), "codex", SID, START + 8),
+        )
 
     def test_a_held_message_cannot_bind_an_outcome_request(self) -> None:
         fact = {
@@ -564,14 +977,21 @@ class HoldRulesTest(unittest.TestCase):
 
         def binding(source: dict[str, Any]) -> reading.LineRequest | None:
             return reading.line_request_binding(
-                [source], source_id="source", text=OTHER, harness="codex", sid=SID, now=START + 8
+                codex_holds.eligible_facts([source]),
+                source_id="source",
+                text=OTHER,
+                harness="codex",
+                sid=SID,
+                now=START + 8,
             )
 
         self.assertIsNotNone(binding(fact))
         self.assertEqual([fact], reading.listed_request_sources([fact], [fact]))
         held = {**fact, "codex_held": True}
         self.assertIsNone(binding(held))
-        self.assertEqual([], reading.listed_request_sources([fact], [held]))
+        self.assertEqual(
+            [], reading.listed_request_sources([fact], codex_holds.eligible_facts([held]))
+        )
 
     def test_a_saved_goal_cannot_reread_a_held_prompt_as_its_source(self) -> None:
         fact = {
@@ -584,7 +1004,9 @@ class HoldRulesTest(unittest.TestCase):
         revision = {"goal_source": "chosen-prompt", "goal_source_at": START + 6, "goal": OTHER}
         self.assertEqual(("source", OTHER), reading.adopted_prompt(revision, [fact], "codex", SID))
         self.assertIsNone(
-            reading.adopted_prompt(revision, [{**fact, "codex_held": True}], "codex", SID)
+            reading.adopted_prompt(
+                revision, codex_holds.eligible_facts([{**fact, "codex_held": True}]), "codex", SID
+            )
         )
 
     def test_a_held_later_direction_leaves_a_codex_departure_standing_without_a_level(self) -> None:

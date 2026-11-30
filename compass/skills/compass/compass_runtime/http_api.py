@@ -7,6 +7,7 @@ import contextlib
 import copy
 import errno
 import hashlib
+import hmac
 import io
 import ipaddress
 import json
@@ -28,6 +29,7 @@ from compass_runtime import (
     board_explanations,
     ci_read,
     codex_holds,
+    codex_reading,
     compass_turns,
     copied_corrections,
     correction,
@@ -400,6 +402,7 @@ class CompassHTTPServer(ThreadingHTTPServer):
         self.application = application
         # Authentication material only; pages and transcript bytes are never cached.
         self.record_cursor_key = os.urandom(32)
+        self.correction_copy_key = os.urandom(32)
         self.page_bytes = page_bytes
         self.injected_page_bytes = (
             injected_page_bytes if injected_page_bytes is not None else page_bytes
@@ -3431,7 +3434,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
         application = self.server.application
         config = application.config
         state = application.state
-        goal, output = payload.get("goal"), payload.get("output")
         settle_through = payload.get("settle_through")
         withdrew = True
         summary = "untouched"
@@ -3524,30 +3526,52 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 diagnostic_sink=application.diagnostic_sink,
             )
         else:
-            # One clock read for both, so the window start is "at or before"
-            # the very save it is stored beside.
-            now = application.clock()
-            outcome = annotation_store.annotate(
-                config,
-                state,
-                harness,
-                sid,
-                goal=goal,
-                group=payload.get("group"),
-                output=output,
-                lines=payload.get("lines"),
-                expected_revision=payload.get("expected_revision"),
-                origins=payload.get("origins"),
-                now=now,
-                window_start=self._typed_window_start(harness, sid, now)
-                if any(k in payload for k in ("goal", "output", "lines"))
-                else None,
-                read_from_now=payload.get("read_from_now") is True,
-                receipt=receipt,
-                reason=reason,
-                diagnostic_sink=application.diagnostic_sink,
-            )
+            outcome = self._save_annotation_words(harness, sid, payload, receipt, reason)
         return outcome, withdrew, summary
+
+    def _save_annotation_words(
+        self,
+        harness: str,
+        sid: str,
+        payload: dict[str, Any],
+        receipt: dict[str, int] | None,
+        reason: dict[str, str | int] | None,
+    ) -> str:
+        application = self.server.application
+        config, state = application.config, application.state
+        goal, output = payload.get("goal"), payload.get("output")
+        # One clock read for both, so the window start is "at or before"
+        # the very save it is stored beside.
+        now = application.clock()
+        native_sources = None
+        if "found_goal" in payload:
+            native_sources = self._found_goal_sources(harness, sid, goal, payload["found_goal"])
+            if native_sources is None:
+                return annotation_store.OUTCOME_REFUSED
+        return annotation_store.annotate(
+            config,
+            state,
+            harness,
+            sid,
+            goal=goal,
+            group=payload.get("group"),
+            output=output,
+            lines=payload.get("lines"),
+            expected_revision=payload.get("expected_revision"),
+            origins=payload.get("origins"),
+            now=now,
+            window_start=self._typed_window_start(harness, sid, now)
+            if any(k in payload for k in ("goal", "output", "lines"))
+            else None,
+            read_from_now=payload.get("read_from_now") is True,
+            receipt=receipt,
+            found_sources=native_sources,
+            native_source_lookup=(lambda: self._codex_native_facts(sid))
+            if native_sources is not None
+            else None,
+            reason=reason,
+            diagnostic_sink=application.diagnostic_sink,
+        )
 
     def _typed_window_start(self, harness: str, sid: str, saved_at: float) -> float | None:
         """Where typed words saved now start reading work, or None for the save time.
@@ -3565,7 +3589,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             facts = self._session_facts(row)
         except Exception:  # noqa: BLE001 (an unreadable record costs the window, never the save)
             return None
-        return runtime_reading.typed_window_start(facts, harness, sid, saved_at)
+        return runtime_reading.typed_window_start(
+            codex_holds.eligible_facts(facts), harness, sid, saved_at
+        )
 
     def _reading_refusal(self, payload: dict[str, Any], *, off: bool = False) -> int | None:
         """The status this press must be refused with, or None to proceed.
@@ -4470,6 +4496,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         found = (
             {**result.found, "found_at": application.clock()} if result.found is not None else None
         )
+        if found is not None and harness == "codex":
+            found = self._guard_found_goal(sid, found)
         self._goal_found(
             found,
             result.why,
@@ -4478,6 +4506,61 @@ class _RequestHandler(BaseHTTPRequestHandler):
             ok=result.why != goal_find.WHY_MODEL_FAILED,
             status=502 if result.why == goal_find.WHY_MODEL_FAILED else 200,
         )
+
+    def _found_goal_receipt(
+        self, sid: str, goal: str, sources: list[codex_holds.NativeReference]
+    ) -> str:
+        body = json.dumps(["found", sid, goal, sources], separators=(",", ":"), sort_keys=True)
+        return hmac.new(self.server.correction_copy_key, body.encode(), "sha256").hexdigest()
+
+    def _found_goal_sources(
+        self, harness: str, sid: str, goal: Any, value: Any
+    ) -> list[codex_holds.NativeReference] | None:
+        if harness != "codex" or not isinstance(goal, str):
+            return None
+        raw = records.as_dict(value)
+        receipt, cited = raw.get("receipt"), raw.get("sources")
+        if (
+            not isinstance(receipt, str)
+            or len(receipt) != 64
+            or not receipt.isascii()
+            or not isinstance(cited, list)
+            or not 0 < len(cited) <= goal_find.MAX_PROMPTS
+        ):
+            return None
+        sources = [source for item in cited if (source := codex_holds.native_reference(item))]
+        if len(sources) != len(cited) or not hmac.compare_digest(
+            receipt, self._found_goal_receipt(sid, goal, sources)
+        ):
+            return None
+        return sources
+
+    def _codex_native_facts(self, sid: str) -> list[dict[str, Any]]:
+        application = self.server.application
+        path = runtime_observer.resolve_transcript(
+            application.config, application.state, "codex", sid
+        )
+        if path is None:
+            return []
+        facts = runtime_project_context.transcript_user_facts(
+            application.config, application.state, path, "codex", sid, goal_choices=True
+        )
+        return [fact for fact in facts if fact.get(runtime_reading.WORDS_FIELD)]
+
+    def _guard_found_goal(self, sid: str, found: dict[str, Any]) -> dict[str, Any] | None:
+        sources = [codex_holds.native_reference(cite) for cite in found["cites"]]
+        native = [codex_holds.fact_reference(fact, sid) for fact in self._codex_native_facts(sid)]
+        windows = codex_holds.for_session(self.server.application.config, sid)
+        if any(
+            codex_holds.held(windows, source) or native.count(source) != 1 for source in sources
+        ):
+            return None
+        references = [source for source in sources if source is not None]
+        return {
+            **found,
+            "receipt": self._found_goal_receipt(sid, found["goal"], references),
+            "hold_version": codex_holds.version(windows),
+        }
 
     def _goal_find_prompts(
         self, row: dict[str, Any], harness: str, sid: str
@@ -4794,6 +4877,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # Analyze and Keep (even without analysis) must not resurrect a discarded draft.
             # The explicit board adoption may deliberately replace a discard.
             reject_discarded=not standalone or settle_through is not None,
+            native_source_lookup=(lambda: self._codex_native_facts(sid))
+            if harness == "codex"
+            else None,
             chosen=(
                 self._chosen_prompt(rows[0], payload.get("prompt_fact"))
                 if source == runtime_reading.PROMPT_CHOSEN
@@ -4911,6 +4997,13 @@ class _RequestHandler(BaseHTTPRequestHandler):
             fact.get("type") != "user_message"
             or fact.get("source_session") != {"harness": harness, "sid": sid}
             or fact.get(runtime_reading.COPIED_FLAG) is True
+            or (
+                harness == "codex"
+                and codex_holds.held(
+                    codex_holds.for_session(application.config, sid),
+                    codex_holds.fact_reference(fact, sid),
+                )
+            )
             or fact.get("at") != lookup.at
         ):
             return None
@@ -4953,6 +5046,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             expected_prompt_at=payload.get("expected_prompt_at"),
             window_start=self._typed_window_start(harness, sid, now),
             diagnostic_sink=application.diagnostic_sink,
+            native_source_lookup=(lambda: self._codex_native_facts(sid))
+            if harness == "codex"
+            else None,
             source_facts=_request_sources(application, row, self._session_facts(row)),
         )
 
@@ -5147,15 +5243,25 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     )
                 ),
             )
+            self._attach_copy_receipt(answer, str(harness), str(sid))
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
+
+    def _attach_copy_receipt(self, answer: dict[str, Any], harness: str, sid: str) -> None:
+        if harness == "codex" and answer.get("ok") is True:
+            answer["copy_receipt"] = self._codex_copy_receipt(sid)
+
+    def _codex_copy_receipt(self, sid: str) -> str:
+        return hmac.new(
+            self.server.correction_copy_key, f"copy:{sid}".encode(), "sha256"
+        ).hexdigest()
 
     def _correction_copied(self) -> None:
         """Register Copy message for a published session.
 
         Claude Code includes the clipboard text. Codex registers the press
         before writing to the clipboard and only needs the session identity.
-        The resource guard keeps an external page from classifying the reader's
-        next message. Unknown sessions get the same reply as a successful copy.
+        The resource guard protects the reader's next message. A Codex receipt
+        authorizes reporting registration for that composed correction.
         """
         # The copy is the press, so it is timed on arrival: a board collection and
         # a lock wait come after, and a paste inside them would be dated before it.
@@ -5192,7 +5298,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
         ):
             self._reject(400)
             return
-        outcome = self._copy_outcome(str(harness), str(sid), text, now)
+        if harness == "codex":
+            self._register_codex_copy(str(sid), payload.get("receipt"), now)
+            return
+        outcome = (
+            self._register_copy(str(harness), str(sid), str(text), now)
+            if harness in copied_corrections.HARNESSES
+            else copied_corrections.OUTCOME_REFUSED
+        )
         unwritable = outcome == copied_corrections.OUTCOME_UNWRITABLE
         self._send(
             json.dumps({"ok": not unwritable}, separators=(",", ":")).encode(),
@@ -5200,16 +5313,29 @@ class _RequestHandler(BaseHTTPRequestHandler):
             503 if unwritable else 200,
         )
 
-    def _copy_outcome(self, harness: str, sid: str, text: Any, now: float) -> str:
-        if harness in copied_corrections.HARNESSES:
-            return self._register_copy(harness, sid, text, now)
-        if harness != "codex" or self._session_row(harness, sid) is None:
-            return copied_corrections.OUTCOME_REFUSED
+    def _register_codex_copy(self, sid: str, receipt: Any, now: float) -> None:
+        if (
+            not isinstance(receipt, str)
+            or len(receipt) != 64
+            or not receipt.isascii()
+            or not sid.isascii()
+            or not hmac.compare_digest(receipt, self._codex_copy_receipt(sid))
+        ):
+            self._send(b'{"ok":false}', "application/json")
+            return
         application = self.server.application
+        path = runtime_observer.resolve_transcript(
+            application.config, application.state, "codex", sid
+        )
+        if self._session_row("codex", sid) is None or not path or not os.path.isfile(path):
+            self._send(b'{"ok":false}', "application/json")
+            return
         outcome = copied_corrections.register_codex(application.config, sid, now=now)
         if outcome == copied_corrections.OUTCOME_STORED:
             application.state.snapshot.clear()
-        return outcome
+            self._send(b'{"ok":true,"registered":true}', "application/json")
+        else:
+            self._send(b'{"ok":false}', "application/json", 503)
 
     def _register_copy(self, harness: str, sid: str, text: str, now: float) -> str:
         """Register a copy for a session the board publishes; returns the store's outcome."""
@@ -5510,7 +5636,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 read_ci.append(_read_ci(application, row, entry, transcript, facts, hooks))
                 return read_ci[-1]
 
-            outcome = runtime_reading.produce(
+            outcome = codex_reading.produce(
                 application.config,
                 row,
                 entry["revisions"],

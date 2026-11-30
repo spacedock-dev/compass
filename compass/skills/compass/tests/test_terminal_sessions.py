@@ -244,6 +244,7 @@ class ListProjectionTest(unittest.TestCase):
             "session_goal",
             "copied_prompts",
             "codex_held_prompt_fields",
+            "codex_prompt_sources",
             "annotation_goal",
             "annotation_goal_unreadable",
             "annotation_line_1",

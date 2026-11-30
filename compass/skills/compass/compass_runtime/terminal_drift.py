@@ -547,9 +547,19 @@ def prompt_candidate(row: Mapping[str, Any], source: str) -> Draft | None:
             text, at = _text(asked.get("text")), _number(asked.get("at"))
     elif row.get("prompt_states_work") is True and "title" not in held_fields:
         text, at = _text(row.get("title")), _number(row.get("prompt_at"))
-    if not text:
+    if row.get("harness") == "codex" and "codex_prompt_sources" in row:
+        at = _native_prompt_at(row, source)
+        if at is None:
+            text = ""
+    return Draft(text, at if at is not None and at > 0 else None, source) if text else None
+
+
+def _native_prompt_at(row: Mapping[str, Any], source: str) -> float | None:
+    native = row.get("codex_prompt_sources")
+    if not _rec(native):
         return None
-    return Draft(text, at if at is not None and at > 0 else None, source)
+    ref = native.get("first_prompt" if source == "first-prompt" else "title")
+    return _number(ref.get("at")) if _rec(ref) and ref.get("fact_id") else None
 
 
 def session_goal_candidate(row: Mapping[str, Any]) -> Draft | None:

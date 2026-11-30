@@ -122,7 +122,12 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         subject: String(fact['subject'] || ''),
         checkId: String(fact['check_id'] || ''),
         copied: fact['copied'] === true,
-        ...(fact['codex_held'] === true ? { codexHeld: true } : {}),
+        ...(fact['codex_held'] === true ||
+        (session['harness'] === 'codex' &&
+          session['codex_held_prompt_fields'] === null &&
+          fact['type'] === 'user_message')
+          ? { codexHeld: true }
+          : {}),
         work: workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),

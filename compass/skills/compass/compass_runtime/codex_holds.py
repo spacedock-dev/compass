@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import hashlib
 import json
 import os
 import threading
-from typing import TYPE_CHECKING, Any, Final
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, TypedDict
 
 from . import io as runtime_io
 from . import records
@@ -19,15 +22,24 @@ if TYPE_CHECKING:
 WINDOWS_PER_SESSION: Final = 32
 HELD_FLAG: Final = "codex_held"
 PROMPT_FIELDS: Final = "codex_held_prompt_fields"
+NATIVE_FIELDS: Final = "codex_prompt_sources"
 SOURCE_FIELDS: Final = {"first-prompt": "first_prompt", "latest-prompt": "title"}
 
 # Refuse further writes at this limit. Evicting a session would release its held messages.
 _READ_CAP_BYTES = 2 << 20
 _LOCK_WAIT_SECONDS = 10.0
+# Replacing null with any finite JSON float grows the file by fewer than 32 bytes.
+_CLOSURE_RESERVE_BYTES = 32
 _WRITE_LOCK = threading.Lock()
 _Window = tuple[float, float | None]
 _Windows = tuple[_Window, ...]
-_Store = dict[str, _Windows]
+Completion = tuple[str, float]
+
+
+@dataclass
+class _Store:
+    sessions: dict[str, _Windows]
+    opened_after: dict[str, str]
 
 
 def store_path(config: RuntimeConfig) -> str:
@@ -50,7 +62,7 @@ def _windows(raw: Any) -> _Windows:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("invalid hold window")
         start, closed = _time(pair[0]), None if pair[1] is None else _time(pair[1])
-        if end is None or start <= end or (closed is not None and closed <= start):
+        if not start or end is None or (closed is not None and (start <= end or closed < start)):
             raise ValueError("invalid hold time")
         windows.append((start, closed))
         end = closed
@@ -68,7 +80,7 @@ def _read(config: RuntimeConfig) -> _Store | None:
         data = json.loads(raw)
         if (
             not isinstance(data, dict)
-            or data.keys() != {"v", "sessions"}
+            or data.keys() not in ({"v", "sessions"}, {"v", "sessions", "opened_after"})
             or type(data["v"]) is not int
             or data["v"] != 1
         ):
@@ -76,11 +88,27 @@ def _read(config: RuntimeConfig) -> _Store | None:
         sessions = data["sessions"]
         if not isinstance(sessions, dict):
             return None
-        return {sid: _windows(windows) for sid, windows in sessions.items()}
+        windows = {sid: _windows(pairs) for sid, pairs in sessions.items()}
+        return _with_pending(windows, data.get("opened_after", {}))
     except FileNotFoundError:
-        return {}
+        return _Store({}, {})
     except (OSError, ValueError, RecursionError):
         return None
+
+
+def _with_pending(windows: dict[str, _Windows], pending: Any) -> _Store | None:
+    if not isinstance(pending, dict) or any(
+        sid not in windows
+        or windows[sid][-1][1] is not None
+        or not isinstance(generation, str)
+        or (
+            generation
+            and (len(generation) != 32 or any(c not in "0123456789abcdef" for c in generation))
+        )
+        for sid, generation in pending.items()
+    ):
+        return None
+    return _Store(windows, pending)
 
 
 @contextlib.contextmanager
@@ -90,13 +118,26 @@ def _lock(config: RuntimeConfig, wait: float) -> Iterator[bool]:
         return
     try:
         with runtime_io.held_file_lock(store_path(config) + ".lock", wait=wait) as held:
-            yield held in (runtime_io.LOCK_HELD, runtime_io.LOCK_UNSUPPORTED)
+            yield held == runtime_io.LOCK_HELD
     finally:
         _WRITE_LOCK.release()
 
 
+def _replace_durable(source: str, target: str, **dirs: Any) -> None:
+    if os.name == "nt":
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        replace = kernel.MoveFileExW
+        replace.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32)
+        # MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH
+        if not replace(source, target, 0x1 | 0x8):
+            raise OSError("could not durably replace the hold store")
+        return
+    os.replace(source, target, **dirs)
+    os.fsync(dirs["dst_dir_fd"])
+
+
 def _update(
-    config: RuntimeConfig, change: Callable[[_Store], _Store], *, wait: float
+    config: RuntimeConfig, change: Callable[[_Store], _Store], *, wait: float, opening: bool = False
 ) -> _Store | None:
     with _lock(config, wait) as locked:
         if not locked:
@@ -105,81 +146,67 @@ def _update(
         if stored is None:
             return None
         updated = change(stored)
-        if updated == stored:
+        if updated == stored and not opening:
             return stored
-        payload = json.dumps({"v": 1, "sessions": updated}, separators=(",", ":"))
-        if len(payload) > _READ_CAP_BYTES:
+        data: dict[str, Any] = {"v": 1, "sessions": updated.sessions}
+        if updated.opened_after:
+            data["opened_after"] = updated.opened_after
+        payload = json.dumps(data, separators=(",", ":"))
+        pending = sum(windows[-1][1] is None for windows in updated.sessions.values())
+        reserve = pending * _CLOSURE_RESERVE_BYTES if opening else 0
+        if len(payload) + reserve > _READ_CAP_BYTES:
             return None
         try:
             runtime_io.atomic_write_owner_only(
-                store_path(config), payload, root=str(config.state_home)
+                store_path(config),
+                payload,
+                root=str(config.state_home),
+                sync=True,
+                replace=_replace_durable,
             )
         except (OSError, ValueError):
             return None
         return updated
 
 
-def held(windows: _Windows | None, at: Any) -> bool:
-    """The same inclusive time test for every source. Unreadable is fail-closed."""
-    stamp = _time(at)
-    return windows is None or any(
-        not stamp or (opened <= stamp and (closed is None or stamp <= closed))
-        for opened, closed in windows
-    )
+class NativeReference(TypedDict):
+    fact_id: str
+    at: float
 
 
-def _close(windows: _Windows, at: Any) -> _Windows:
-    stamp = _time(at)
-    if windows and windows[-1][1] is None and windows[-1][0] < stamp:
-        return (*windows[:-1], (windows[-1][0], stamp))
-    return windows
+def native_reference(raw: Any) -> NativeReference | None:
+    ref = records.as_dict(raw)
+    fact_id, at = ref.get("fact_id"), _time(ref.get("at"))
+    if isinstance(fact_id, str) and fact_id and at:
+        return {"fact_id": fact_id, "at": at}
+    return None
 
 
-def _close_sessions(stored: _Store, completed: Mapping[str, Any]) -> _Store:
-    return {sid: _close(windows, completed.get(sid)) for sid, windows in stored.items()}
-
-
-def _completed(config: RuntimeConfig, sids: set[str]) -> dict[str, float]:
-    from . import annotations  # noqa: PLC0415 - annotation saves also consult holds
-
-    entries = annotations.load(config)
-    return {
-        entry["sid"]: entry["reading_completed_at"]
-        for entry in entries
-        if entry["harness"] == "codex" and entry["sid"] in sids and "reading_completed_at" in entry
-    }
-
-
-def _latest(config: RuntimeConfig, sids: set[str]) -> _Store | None:
-    stored = _read(config)
-    if stored is None:
+def fact_reference(fact: Any, sid: str) -> NativeReference | None:
+    if _fact_sid(fact) != sid or not sid:
         return None
-    pending = {sid for sid in sids if stored.get(sid) and stored[sid][-1][1] is None}
-    if not pending:
-        return stored
-    completed = _completed(config, pending)
-    if _close_sessions(stored, completed) == stored:
-        return stored
-    # Keep an open window if closure could not be persisted. An unreadable
-    # current file still withholds all Codex adoptions.
-    return _update(config, lambda current: _close_sessions(current, completed), wait=0.0) or _read(
-        config
+    return native_reference(fact)
+
+
+def prompt_reference(row: Mapping[str, Any], source: str) -> NativeReference | None:
+    return native_reference(
+        records.as_dict(row.get(NATIVE_FIELDS)).get(SOURCE_FIELDS.get(source, ""))
     )
 
 
-def close(config: RuntimeConfig, sid: str, completed_at: Any) -> None:
-    """Called at successful reading publication, while that reading is still the latest."""
-    stored = _read(config)
-    windows = stored.get(sid, ()) if stored is not None else ()
-    if _close(windows, completed_at) != windows:
-        _update(config, lambda current: _close_sessions(current, {sid: completed_at}), wait=0.0)
+def held(windows: _Windows | None, reference: NativeReference | None) -> bool:
+    """Only a classified native message supplies the identity and time."""
+    if windows is None or reference is None:
+        return True
+    stamp = reference["at"]
+    return any(
+        opened <= stamp and (closed is None or stamp <= closed) for opened, closed in windows
+    )
 
 
 def _coalesce(windows: _Windows) -> _Windows:
     merged: list[_Window] = []
     for start, end in windows:
-        if merged and merged[-1][1] is None:
-            break
         if merged and (previous_end := merged[-1][1]) is not None and start <= previous_end:
             merged[-1] = (merged[-1][0], None if end is None else max(previous_end, end))
         else:
@@ -187,50 +214,109 @@ def _coalesce(windows: _Windows) -> _Windows:
     return tuple(merged)
 
 
+def _close_sessions(stored: _Store, completed: Mapping[str, Completion]) -> _Store:
+    sessions = stored.sessions.copy()
+    opened_after = stored.opened_after.copy()
+    for sid, (generation, stamp) in completed.items():
+        windows = sessions.get(sid, ())
+        if not windows or windows[-1][1] is not None:
+            continue
+        opened = windows[-1][0]
+        if not generation or generation == opened_after.get(sid) or stamp < opened:
+            continue
+        closed = (*windows[:-1], (opened, stamp))
+        sessions[sid] = _coalesce(tuple(sorted(closed, key=lambda pair: pair[0])))
+        opened_after.pop(sid, None)
+    return _Store(sessions, opened_after)
+
+
+def _latest(config: RuntimeConfig, sids: set[str]) -> _Store | None:
+    from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
+
+    stored = _read(config)
+    if stored is None:
+        return None
+    pending = {
+        sid for sid in sids if stored.sessions.get(sid) and stored.sessions[sid][-1][1] is None
+    }
+    if not pending:
+        return stored
+    # The lock order is annotation publication, then the hold file. A poll that
+    # cannot take the writer lock leaves the pending window in force.
+    with annotations.hold_completions(config, pending, wait=0.0, make_home=False) as completed:
+        if completed is None:
+            return _read(config)
+        return close_locked(config, completed)
+
+
+def close_locked(config: RuntimeConfig, completed: Mapping[str, Completion]) -> _Store | None:
+    stored = _read(config)
+    if stored is None or _close_sessions(stored, completed) == stored:
+        return stored
+    return _update(config, lambda current: _close_sessions(current, completed), wait=0.0) or _read(
+        config
+    )
+
+
 def register(config: RuntimeConfig, sid: str, at: float) -> bool:
-    """Open a window for this press, preserving any hold that already covers it."""
+    """Open a window ordered against committed readings, including tied wall times."""
+    from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
+
     stamp = _time(at)
     if not stamp:
         return False
-    # Annotation publication can close a window under its own writer lock.
-    # Read the completion before taking the hold lock, so that order stays one-way.
-    completed = _completed(config, {sid}).get(sid)
+    with annotations.hold_completions(
+        config, {sid}, wait=_LOCK_WAIT_SECONDS, make_home=True
+    ) as completed:
+        if completed is None:
+            return False
+        generation = completed.get(sid, ("", 0.0))[0]
 
-    def change(stored: _Store) -> _Store:
-        windows = _close(stored.get(sid, ()), completed)
-        if not held(windows, stamp) or any(closed == stamp for _, closed in windows):
-            # Concurrent presses can reach the writer out of timestamp order.
-            # If one opens inside an earlier gap, extending it only holds more.
-            new = _close(((stamp, None),), completed)[0]
-            windows = _coalesce(tuple(sorted((*windows, new), key=lambda pair: pair[0])))
-            if len(windows) > WINDOWS_PER_SESSION:
-                windows = ((windows[0][0], windows[1][1]), *windows[2:])
-        return {**stored, sid: windows}
+        def change(stored: _Store) -> _Store:
+            stored = _close_sessions(stored, completed)
+            windows = stored.sessions.get(sid, ())
+            if windows and windows[-1][1] is None:
+                # Moving the opening back can make an earlier check's wall time
+                # cross the new boundary. Anchor the repeated press too.
+                stamp_at_open = min(stamp, windows[-1][0])
+                windows = windows[:-1]
+            else:
+                stamp_at_open = stamp
+                if len(windows) == WINDOWS_PER_SESSION:
+                    windows = ((windows[0][0], windows[1][1]), *windows[2:])
+            return _Store(
+                {**stored.sessions, sid: (*windows, (stamp_at_open, None))},
+                {**stored.opened_after, sid: generation},
+            )
 
-    try:
-        runtime_io.ensure_owner_dir(str(config.state_home), root=str(config.state_home))
-    except OSError:
-        return False
-    return _update(config, change, wait=_LOCK_WAIT_SECONDS) is not None
+        return _update(config, change, wait=_LOCK_WAIT_SECONDS, opening=True) is not None
 
 
 def for_session(config: RuntimeConfig, sid: str) -> _Windows | None:
     stored = _latest(config, {sid})
-    return None if stored is None else stored.get(sid, ())
+    return None if stored is None else stored.sessions.get(sid, ())
 
 
-def before_save(config: RuntimeConfig, sid: str, completed_at: Any) -> _Windows | None:
+def before_save(config: RuntimeConfig, sid: str, completed: Completion) -> _Windows | None:
     """Recheck under the annotation writer, using the completion it already holds."""
-    close(config, sid, completed_at)
-    stored = _read(config)
-    return None if stored is None else stored.get(sid, ())
+    stored = close_locked(config, {sid: completed})
+    return None if stored is None else stored.sessions.get(sid, ())
 
 
-def published(row: Mapping[str, Any], windows: _Windows | None) -> dict[str, list[str] | None]:
-    if windows is None:
-        return {PROMPT_FIELDS: None}
-    fields = {"first_prompt": row.get("first_prompt_at"), "title": row.get("prompt_at")}
-    return {PROMPT_FIELDS: [field for field, at in fields.items() if held(windows, at)]}
+def version(windows: _Windows | None) -> str | None:
+    return hashlib.sha256(repr(windows).encode()).hexdigest() if windows is not None else None
+
+
+def published(row: Mapping[str, Any], windows: _Windows | None) -> dict[str, Any]:
+    native = {field: prompt_reference(row, source) for source, field in SOURCE_FIELDS.items()}
+    withheld = [
+        field for field, reference in native.items() if row.get(field) and held(windows, reference)
+    ]
+    return {
+        PROMPT_FIELDS: None if windows is None else withheld,
+        NATIVE_FIELDS: native,
+        "codex_hold_version": version(windows),
+    }
 
 
 def attach(config: RuntimeConfig, rows: Iterable[dict[str, Any]]) -> None:
@@ -239,7 +325,9 @@ def attach(config: RuntimeConfig, rows: Iterable[dict[str, Any]]) -> None:
         return
     stored = _latest(config, {str(row["sid"]) for row in codex})
     for row in codex:
-        row.update(published(row, None if stored is None else stored.get(str(row["sid"]), ())))
+        row.update(
+            published(row, None if stored is None else stored.sessions.get(str(row["sid"]), ()))
+        )
 
 
 def prompt_held(row: Mapping[str, Any], source: str) -> bool:
@@ -255,6 +343,24 @@ def _fact_sid(fact: Any) -> str:
     return str(source.get("sid") or "") if source.get("harness") == "codex" else ""
 
 
+def eligible_facts(facts: Iterable[Any]) -> list[Any]:
+    return [fact for fact in facts if not marked_held(fact)]
+
+
+def marked_held(fact: Any) -> bool:
+    return isinstance(fact, dict) and fact.get(HELD_FLAG) is True
+
+
+def held_ids(facts: Iterable[Any], harness: str, sid: str) -> frozenset[str]:
+    if harness != "codex":
+        return frozenset()
+    return frozenset(
+        ref["fact_id"]
+        for fact in facts
+        if marked_held(fact) and (ref := fact_reference(fact, sid)) is not None
+    )
+
+
 def mark_facts(config: RuntimeConfig, facts: list[Any]) -> list[Any]:
     # Only native user facts reach this pass. Their producer admits them on the
     # original content blocks, including the shared Codex command exclusion.
@@ -264,7 +370,10 @@ def mark_facts(config: RuntimeConfig, facts: list[Any]) -> list[Any]:
     stored = _latest(config, set(sids) - {""})
     return [
         {**fact, HELD_FLAG: True}
-        if sid and held(None if stored is None else stored.get(sid, ()), fact.get("at"))
+        if sid
+        and held(
+            None if stored is None else stored.sessions.get(sid, ()), fact_reference(fact, sid)
+        )
         else fact
         for fact, sid in zip(facts, sids, strict=True)
     ]

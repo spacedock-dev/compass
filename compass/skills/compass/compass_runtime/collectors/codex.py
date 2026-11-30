@@ -491,6 +491,25 @@ def session_spacedock(
     }
 
 
+def _published_prompts(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    path: str,
+    sid: str,
+    asked: dict[str, Any],
+    *,
+    read_opening: bool,
+) -> dict[str, Any]:
+    first = transcripts.first_prompt(config, state, path, "codex", sid=sid) if read_opening else {}
+    return {
+        **{field: value for field, value in first.items() if field != "native_first_prompt"},
+        "codex_prompt_sources": {
+            "first_prompt": first.get("native_first_prompt"),
+            "title": asked.get("native_prompt"),
+        },
+    }
+
+
 def collect(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -614,7 +633,7 @@ def collect(
         # the analysis: a stale `?all=1` row pays for no read and reports no
         # title, which is "not read" rather than "no prompt".
         asked = (
-            transcripts.codex_instruction(config, state, fp)
+            transcripts.codex_instruction(config, state, fp, sid=sid)
             if active
             else {"title": None, "last_prompt": "", "instruction": None}
         )
@@ -725,7 +744,7 @@ def collect(
                 or (transcripts.prompt_title(config, goal["text"]) if goal else None),
                 "prompt_states_work": asked.get("prompt_states_work", False),
                 "prompt_at": asked.get("prompt_at"),
-                **(transcripts.first_prompt(config, state, fp, "codex") if info else {}),
+                **_published_prompts(config, state, fp, sid, asked, read_opening=bool(info)),
                 "session_goal": goal,
                 "session_goal_cleared": (
                     claude_data.session_goal_cleared(state, fp) if info else None

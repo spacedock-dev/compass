@@ -242,6 +242,33 @@ export const CodexHeldMessageStaysInActivity: Story = {
   },
 };
 
+export const CodexCopyUnconfirmed: Story = {
+  ...scenario({
+    ...codexDeparture(false),
+    correction: { ok: true, parts: [CODEX_CORRECTION], copy_receipt: 'composition' },
+    copyRegistration: { ok: false },
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await openBox(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Copy message' }));
+    await expect(await canvas.findByRole('button', { name: 'Copy unavailable' })).toBeVisible();
+  },
+};
+
+export const CodexDepartureLosesItsHeldWitness: Story = {
+  ...scenario({
+    ...codexDeparture(false),
+    session: session({ goal: departs(['u2'], GOAL_WHY, 'Ship the queue') }),
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.queryByRole('button', { name: 'Steer back' })).toBeNull();
+    const activity = await openSessionTechnicalTab('Activity log', canvasElement);
+    await expect(await activity.findByText(CODEX_PASTE.summary, { exact: true })).toBeVisible();
+  },
+};
+
 export const CodexWithoutADeparture: Story = {
   ...scenario({
     harness: 'codex',

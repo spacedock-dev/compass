@@ -178,6 +178,8 @@ DECLARED_SESSION_FIELDS = frozenset(
         "annotation_not_accurate",
         "annotation_prior_departures",
         "codex_held_prompt_fields",
+        "codex_hold_version",
+        "codex_prompt_sources",
         "copied_prompts",
         "delivery_outcome",
         "delivery_why",
