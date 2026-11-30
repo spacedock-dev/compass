@@ -195,6 +195,19 @@ a publication failure leaves the charge recorded. Before each charge `replay.jso
 with the job id the ledger records the charge under, and `charged` once the charge has committed.
 A re-run never reads a `charged` case again, since that call may have been paid for and its reading
 lost, and reads a `pending` one again only when the ledger says that job was never charged.
+The same start, with the reading ledger it was charged on, and the call's returned outcome,
+written before the packet saves it, are also witnessed under Git's common directory by inputs
+digest and job id. Deleting `replay.json` and `replayed-readings.json` therefore cannot make a
+stopped call look unread. A call that started, has no outcome and may have been charged on its
+own ledger is not read again, whichever reading home the re-run uses. A call that returned a
+reading is never paid for again, for its case or for a sibling with the same inputs, even when
+the packet lost that reading. Only cases sharing a chosen case's inputs are consulted for that,
+so a damaged content receipt for other inputs does not stop the chosen case; a damaged
+call-completion receipt still refuses the run. A reading `--attach-readings` took is not reused
+for a sibling: the sibling gets no reading and no call. A call that returned a refusal is read again once, as it would be with
+the files in place, even if the run stopped before saving it. One replay of a set of committed
+marks runs at a time: a second refuses before it reads the packet files. A lock the filesystem
+cannot take at all refuses with its own error rather than as another replay.
 
 `--read` writes `replayed-readings.json` in exactly the shape `--attach-readings` takes, and
 `--attach-readings` and `--score` check readings against the witnesses under Git's common
@@ -292,6 +305,10 @@ qualification PASS. A Codex result with a missing reading or an uncovered matrix
 case, change its mark or score only a live source. Attach readings by exact inputs, prompt,
 producer and request/charge receipts, not timestamps alone. A prior reading may be reused only
 if those bindings match and the blind level marks predate its output.
+
+This version accepts only levels replay receipts as those charges. A charge from the producer
+qualification is not one, so its reading is not reused here, and an ordinary replay, attachment
+or score never reads the qualification ledger.
 
 Deterministic level scoring calls no model. Any needed readings have a separate, fixed total
 replay allowance of zero to twelve readings approved before replay, outside the thirty producer

@@ -620,7 +620,7 @@ What the software now admits, and nothing more:
   `kind_review` and `handoff_review`, and every batch review carries `review`, each
   `{"model", "effort"}`: `gemini-3.8-flash-medium` with `medium`, or `gemini-3.8-flash-high`
   with `high` (AGENTS.md, "Models for qualification review and marking"). Anything else is
-  refused.
+  refused, including an unlisted model or a missing effort.
 - **A committed packet can vouch its own stop.** `mark_abstention.py --freeze --prior-packet
   <cases file>` re-freezes a case whose stop both history stores have rolled past, at the
   same recorded stop. The prior packet must be the one a sealed grant names by its case
@@ -1356,7 +1356,11 @@ approval. Three approvals cover the thirty registered readings. Resume with
 `--score --producer codex --resume`. A matching checkpoint resumes the unconsumed slots of
 the existing approval. A leftover `codex-qualification-output.txt` blocks before the scorer
 reserves a slot or the retry. Review and clear that alias after establishing that its earlier
-process has stopped.
+process has stopped. The scorer creates the alias before it reserves the slot, so an alias
+that appears between that check and the launch refuses with nothing charged. If the alias
+cannot be removed after Codex has returned its reply, the attempt keeps the grade that reply
+earned, the scorer prints the removal error, and the leftover alias stops the next
+reservation.
 
 For an interrupted charge, run `python3 scripts/score_abstention.py reconcile-codex usable`
 to retain a matching usable attempt or a witnessed failure that cannot retry. Choose
@@ -1367,16 +1371,35 @@ charged, is ineligible for a retry, and prevents the repetition from passing. Ot
 witnessed grades keep their classification. Only a witnessed `unusable` grade can qualify
 for the availability retry. A legacy digest-only receipt needs its original attempt.
 Resume can continue the remaining approved slots.
-Failure before the launch fence stops the run before another reservation. Choose
-`refunded` for a reservation that never crossed the durable fence.
+Failure after the reservation and before the launch fence stops the run before another
+reservation. Choose `refunded` for a reservation that never crossed the durable fence.
 The command asks for the exact charge ID. In a non-interactive
 invocation pass `--confirm-charge ID`. Reconciliation records the attempt and advances the
 checkpoint without a producer call. A refund retains its audit record and restores the
 same approved slot.
 
 The local results use `abstention-codex-results.json` in the packet home. The committable
-half uses `docs/abstention/codex-results.json`. If summary publication fails at a batch
-boundary, resume verifies the local checkpoint and republishes the summary before returning.
+half uses `docs/abstention/codex-results.json`. Every resume verifies the local checkpoint
+and republishes the summary from it before it offers an approval or reserves a slot, so a
+summary write that failed at a boundary cannot fall behind a new batch. If that publication
+fails again, resume stops there. The local checkpoint holds the ledger's calls up to its last
+attempt, so a reservation another approved client records between a settlement and that
+checkpoint stays out of it: resume then stops for `reconcile-codex`, which can settle or refund
+it. The republished summary takes its charge count from those same verified calls, refunds
+excluded. Each attempt record carries the time it was scored, inside the digest the ledger
+witnessed, and the summary's dates are the latest of those, so a resume that scores nothing
+changes no date and an edited checkpoint cannot move one. When no verified attempt carries
+that time, nothing witnessed when they were scored: the summary's dates are then `null`, meaning
+unavailable, and no private field or resume time stands in for them.
+
+A checkpoint written by an earlier version of the scorer cannot resume into a new batch under
+this one. That is by design: the sealed grant pins the scorer and protocol digests, and this
+version changes both. Resume refuses on the grant before it verifies the checkpoint, so it
+launches nothing, charges nothing and rewrites neither the checkpoint nor its summary. What
+this version supports for such a checkpoint is read only: the summary the earlier version
+published stays as it was. If that summary is missing at the unreviewed first-batch boundary,
+the scorer version that wrote the checkpoint regenerates it exactly, with no launch; this
+version does not. Scoring more of that study under this version is not supported.
 
 Commit `docs/abstention/codex-reviews.json` as an object keyed by the canonical ledger
 digest of each receipt. Each receipt contains `v` (the integer 1), `grant` (the stable grant digest),

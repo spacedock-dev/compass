@@ -228,6 +228,32 @@ class CodexAuthority(unittest.TestCase):
         with self.assertRaisesRegex(authority.LedgerError, "review does not attest"):
             self.study().checkpoint()
 
+    def test_a_review_by_an_unknown_model_or_with_no_effort_is_refused(self) -> None:
+        # AGENTS.md "Models for qualification review and marking" names the only reviewers.
+        for name, review in (
+            ("unknown-null", {"model": "an-unlisted-reviewer", "effort": None}),
+            ("unknown", {"model": "an-unlisted-reviewer", "effort": "high"}),
+            ("null-effort", {"model": "gemini-3.8-flash-high", "effort": None}),
+            ("model-not-text", {"model": None, "effort": None}),
+        ):
+            with self.subTest(case=name):
+                self.assertFalse(campaign.review_receipt_valid(review))
+                self.doCleanups()
+                self.setUp()
+                study = self.study()
+                anchor = study.initialize()
+                receipt = source_support.review_receipt(study, 0, authority.progress(anchor, []))
+                receipt["review"] = review
+                proof = authority.digest(receipt)
+                self.reviews[proof] = receipt
+                self.grant.update(phase="sealed", activation_anchor=anchor, genesis_review=proof)
+                self.write_grant()
+                with self.assertRaisesRegex(authority.LedgerError, "review does not attest"):
+                    self.study().checkpoint()
+        for model, effort in campaign.REVIEW_MODELS.items():
+            with self.subTest(approved=model):
+                self.assertTrue(campaign.review_receipt_valid({"model": model, "effort": effort}))
+
     def test_a_person_cannot_launch_a_changed_request_inside_an_approved_batch(self) -> None:
         study = self.activate()
         approval = self.batch(study)

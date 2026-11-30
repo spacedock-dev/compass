@@ -40,10 +40,12 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import hashlib
 import json
 import os
 import pathlib
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1311,6 +1313,9 @@ class _ClaudeWitness:
         else:
             return True
 
+    def witnessed(self, key: str) -> bool:
+        return self._read(key) is not abstention_ledger._MISSING  # noqa: SLF001
+
     def preflight_replay(self, held: Mapping[str, Any], chosen: Sequence[str]) -> None:
         for key, reading in held.items():
             self._check(key, reading)
@@ -1351,6 +1356,152 @@ class _ClaudeWitness:
                 abstention_ledger.write_receipt(
                     self._path(key), {"reading": reading_digest(reading)}
                 )
+
+    # A call's start and finish, witnessed here as well as in the private `replay.json`, so
+    # deleting the packet's replay and result files cannot hide a call that was charged and
+    # stopped before its outcome. Only its inputs digest, ledger job id, the reading ledger it
+    # was reserved on and its outcome are kept.
+    def _calls_root(self) -> str:
+        # Beside the reading witnesses rather than inside them, so their inventory is unchanged.
+        parent = os.path.join(os.path.dirname(self.folder), "compass-level-replay-calls")
+        path = os.path.join(parent, digest(self.commit))
+        if os.path.islink(parent) or os.path.islink(path):
+            raise abstention_ledger.LedgerError(
+                "the Claude replay call witness directory is symlinked"
+            )
+        return path
+
+    @contextlib.contextmanager
+    def exclusive(self) -> Iterator[bool]:
+        """Hold the replay of these committed marks, or yield False while another run holds it.
+
+        It never waits: a second run in the same process would wait on itself.
+        """
+        root = self._calls_root()
+        os.makedirs(os.path.dirname(root), mode=0o700, exist_ok=True)
+        target = root + ".replay.lock"
+        if os.path.islink(target):
+            raise abstention_ledger.LedgerError("the Claude replay lock is a symlink")
+        descriptor = os.open(
+            target,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+            0o600,
+        )
+        with os.fdopen(descriptor, "r+b") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                raise abstention_ledger.LedgerError("the Claude replay lock is not a regular file")
+            if not _try_lock(handle):
+                yield False
+                return
+            try:
+                yield True
+            finally:
+                abstention_ledger._unlock_file(handle)  # noqa: SLF001
+
+    def _call_receipt(self, inputs: str, job: str, stage: str, body: Mapping[str, Any]) -> None:
+        with abstention_ledger.locked(self.folder):
+            root = self._calls_root()
+            os.makedirs(os.path.dirname(root), mode=0o700, exist_ok=True)
+            os.makedirs(root, mode=0o700, exist_ok=True)
+            abstention_ledger.write_receipt(
+                os.path.join(root, f"{digest([inputs, job])}.{stage}.json"), body
+            )
+
+    def start_call(self, inputs: str, job: str, started_at: float, ledger: str) -> None:
+        """Witness a call before its reservation on `ledger`; never after it."""
+        self._call_receipt(
+            inputs,
+            job,
+            "start",
+            {"inputs": inputs, "job": job, "started_at": started_at, "ledger": ledger},
+        )
+
+    def finish_call(self, inputs: str, job: str, outcome: str) -> None:
+        """Witness the call's returned outcome before the packet saves it."""
+        self._call_receipt(inputs, job, "done", {"inputs": inputs, "job": job, "outcome": outcome})
+
+    def calls(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Every witnessed call that started and has no outcome, and every returned outcome."""
+        try:
+            entries = os.scandir(self._calls_root())
+        except FileNotFoundError:
+            return [], []
+        names: set[str] = set()
+        with entries:
+            for entry in entries:
+                if not entry.is_file(follow_symlinks=False):
+                    raise abstention_ledger.LedgerError(
+                        "a Claude replay call witness is not a regular file"
+                    )
+                names.add(entry.name)
+        started: dict[str, dict[str, Any]] = {}
+        finished: dict[str, dict[str, Any]] = {}
+        for name in sorted(names):
+            stem, _, stage = name.partition(".")
+            body = self._read_receipt(os.path.join(self._calls_root(), name))
+            if stage not in _CALL_STAGES or not isinstance(body, dict):
+                raise abstention_ledger.LedgerError("an unknown Claude replay call witness")
+            if (
+                set(body) != _CALL_STAGES[stage]
+                or not isinstance(body["inputs"], str)
+                or not isinstance(body["job"], str)
+                or digest([body["inputs"], body["job"]]) != stem
+                or (stage == "start.json" and not _call_start_valid(body))
+                or (stage == "done.json" and body["outcome"] not in _CALL_OUTCOMES)
+            ):
+                raise abstention_ledger.LedgerError("a Claude replay call witness changed")
+            (started if stage == "start.json" else finished)[stem] = body
+        if set(finished) - set(started):
+            raise abstention_ledger.LedgerError(
+                "a Claude replay call finished without a witnessed start"
+            )
+        opened = [body for stem, body in started.items() if stem not in finished]
+        return opened, list(finished.values())
+
+
+_CALL_STAGES = {
+    "start.json": frozenset({"inputs", "job", "started_at", "ledger"}),
+    "done.json": frozenset({"inputs", "job", "outcome"}),
+}
+
+
+def _call_start_valid(body: Mapping[str, Any]) -> bool:
+    return _number(body["started_at"]) is not None and isinstance(body["ledger"], str)
+
+
+def _try_lock(handle: Any) -> bool:
+    """Take the lock, or False only when another holder has it.
+
+    Held elsewhere, `msvcrt.locking` raises PermissionError and `flock` BlockingIOError, as
+    `compass_runtime.io` relies on. Any other failure (a filesystem without locks, say) is
+    raised as itself, because waiting for another reader would never resolve it.
+    """
+    busy: type[OSError] = PermissionError if sys.platform == "win32" else BlockingIOError
+    try:
+        if sys.platform == "win32":
+            import msvcrt  # noqa: PLC0415 - Windows only
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl  # noqa: PLC0415 - POSIX only
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except busy:
+        return False
+    except OSError as error:
+        raise abstention_ledger.LedgerError(
+            f"the Claude replay lock cannot be taken: {error.strerror or error}"
+        ) from error
+    return True
+
+
+def _origin_config(config: Any, ledger: str) -> Any:
+    """The reading config of the ledger a call was reserved on: only it can say the charge
+    never landed. Reads only, as `reading_policy.charged` does."""
+    if ledger == os.path.abspath(config.state_dir):
+        return config
+    return dataclasses.replace(config, state_dir=pathlib.Path(ledger), state_home=ledger)
 
 
 def _binding_problem(
@@ -1742,6 +1893,8 @@ READ_PROVIDER = "codex"
 REPLAY_INTENT_AT = 1.0
 STATUS_READ = "read"
 STATUS_REFUSED = "refused"
+# The outcomes a Claude replay call witness records once the call has returned.
+_CALL_OUTCOMES = frozenset({STATUS_READ, STATUS_REFUSED})
 
 
 def reading_config(reading_home: str) -> Any:
@@ -2119,76 +2272,116 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
         say(f"Refused: the reading call would reach {where or 'an unnamed host'}, not OpenAI.")
         return 1
     paths = _paths(home, cohort)
-    held = dict(_load(paths["replayed"]).get("readings") or {})
     claude_witness = None
     if not codex:
         try:
             claude_witness = _ClaudeWitness(repo_root, committed)
-            claude_witness.preflight_replay(held, chosen)
         except (OSError, abstention_ledger.LedgerError) as error:
             say(f"Refused: {error}. Nothing was read and nothing was charged.")
             return 1
-    bindings: dict[str, Any] | None = (
-        dict(_load(paths["replayed"]).get("bindings") or {}) if codex else None
-    )
-    record = dict(_load(paths["replay"]).get("cases") or {})
-    spent = ledger.charged_inputs() if codex and not dry_run else set()
-    plan = _plan(chosen, every, held, record, reading_config, clock, say, spent)
-    # Covered only by an Allow given for where these calls go (owner, 2026-10-02).
-    answer = reading_policy.status(
-        reading_config, now=clock(), provider=READ_PROVIDER, destinations={READ_PROVIDER: where}
-    )
-    press = _Press(
-        where, reading_policy.tool_output_allowed(answer, READ_PROVIDER, where), reading_config
-    )
-    say(
-        f"{len(plan.groups)} call{'s' if len(plan.groups) != 1 else ''} for "
-        f"{sum(map(len, plan.groups.values()))} cases; "
-        f"ledger {answer.get('used')} of {answer.get('limit')}; "
-        f"tool output to {where} {'granted' if press.granted else 'not granted'}."
-    )
-    refusal = _budget_refusal(answer, len(plan.groups), granted=press.granted)
-    if not refusal and codex and not dry_run and len(plan.groups) > ledger.remaining():
-        refusal = (
-            f"the replay allowance holds {ledger.remaining()} calls, and this needs "
-            f"{len(plan.groups)}"
-        )
-    if refusal:
-        say(f"Refused: {refusal}. Nothing was read and nothing was charged.")
-        return 1
-    if dry_run:
-        return _dry_run(press, cases, marks, plan.groups, clock, say)
-    files = _Files(paths, held, record, bindings, claude_witness)
-    gate = _Gate(ledger, approve) if codex else None
-    for key, sibling in plan.reused.items():
-        held[key] = held[sibling]
-        if bindings is not None and sibling in bindings:
-            bindings[key] = bindings[sibling]
-        record[key] = {
-            "status": STATUS_READ,
-            "withheld": "",
-            "spent": False,
-            "charged": False,
-            "call": sibling,
-            "at": clock(),
-        }
-    try:
-        if plan.reused:
-            files.save()
-        for keys in plan.groups.values():
-            if not _read_group(press, cases, keys, model, clock, files, say, gate):
+    with contextlib.ExitStack() as hold:
+        if claude_witness is not None and not dry_run:
+            # Two replays of these marks would each plan before the other charged. The second
+            # refuses before it reloads the packet files, plans or reserves.
+            try:
+                running = not hold.enter_context(claude_witness.exclusive())
+            except (OSError, abstention_ledger.LedgerError) as error:
+                say(f"Refused: {error}. Nothing was read and nothing was charged.")
                 return 1
-        files.save()
-    except (OSError, abstention_ledger.LedgerError) as error:
-        if codex:
-            raise
-        say(f"Refused: {error}. No further readings were requested.")
-        return 1
-    if gate is not None:
-        say(f"Codex replay checkpoint: {json.dumps(ledger.checkpoint(), sort_keys=True)}")
-    if held:
-        say(f"Readings for --attach-readings: {paths['replayed']}")
-    return 0
+            if running:
+                say(
+                    "Refused: another replay of these committed marks is running. "
+                    "Nothing was read and nothing was charged."
+                )
+                return 1
+        held = dict(_load(paths["replayed"]).get("readings") or {})
+        if claude_witness is not None:
+            try:
+                claude_witness.preflight_replay(held, chosen)
+            except (OSError, abstention_ledger.LedgerError) as error:
+                say(f"Refused: {error}. Nothing was read and nothing was charged.")
+                return 1
+        bindings: dict[str, Any] | None = (
+            dict(_load(paths["replayed"]).get("bindings") or {}) if codex else None
+        )
+        record = dict(_load(paths["replay"]).get("cases") or {})
+        spent = ledger.charged_inputs() if codex and not dry_run else set()
+        witnessed = _Witnessed()
+        if claude_witness is not None:
+            wanted = {_inputs(every[key]) for key in chosen}
+            try:
+                witnessed = _witnessed_calls(
+                    claude_witness, held, every, reading_config, clock, wanted
+                )
+            except (OSError, abstention_ledger.LedgerError) as error:
+                say(f"Refused: {error}. Nothing was read and nothing was charged.")
+                return 1
+        plan = _plan(
+            chosen,
+            every,
+            held,
+            record,
+            reading_config,
+            clock,
+            say,
+            spent=spent,
+            witnessed=witnessed,
+        )
+        # Covered only by an Allow given for where these calls go (owner, 2026-10-02).
+        answer = reading_policy.status(
+            reading_config, now=clock(), provider=READ_PROVIDER, destinations={READ_PROVIDER: where}
+        )
+        press = _Press(
+            where, reading_policy.tool_output_allowed(answer, READ_PROVIDER, where), reading_config
+        )
+        say(
+            f"{len(plan.groups)} call{'s' if len(plan.groups) != 1 else ''} for "
+            f"{sum(map(len, plan.groups.values()))} cases; "
+            f"ledger {answer.get('used')} of {answer.get('limit')}; "
+            f"tool output to {where} {'granted' if press.granted else 'not granted'}."
+        )
+        refusal = _budget_refusal(answer, len(plan.groups), granted=press.granted)
+        if not refusal and codex and not dry_run and len(plan.groups) > ledger.remaining():
+            refusal = (
+                f"the replay allowance holds {ledger.remaining()} calls, and this needs "
+                f"{len(plan.groups)}"
+            )
+        if refusal:
+            say(f"Refused: {refusal}. Nothing was read and nothing was charged.")
+            return 1
+        if dry_run:
+            return _dry_run(press, cases, marks, plan.groups, clock, say)
+        files = _Files(paths, held, record, bindings, claude_witness)
+        gate = _Gate(ledger, approve) if codex else None
+        for key, sibling in plan.reused.items():
+            held[key] = held[sibling]
+            if bindings is not None and sibling in bindings:
+                bindings[key] = bindings[sibling]
+            record[key] = {
+                "status": STATUS_READ,
+                "withheld": "",
+                "spent": False,
+                "charged": False,
+                "call": sibling,
+                "at": clock(),
+            }
+        try:
+            if plan.reused:
+                files.save()
+            for keys in plan.groups.values():
+                if not _read_group(press, cases, keys, model, clock, files, say, gate):
+                    return 1
+            files.save()
+        except (OSError, abstention_ledger.LedgerError) as error:
+            if codex:
+                raise
+            say(f"Refused: {error}. No further readings were requested.")
+            return 1
+        if gate is not None:
+            say(f"Codex replay checkpoint: {json.dumps(ledger.checkpoint(), sort_keys=True)}")
+        if held:
+            say(f"Readings for --attach-readings: {paths['replayed']}")
+        return 0
 
 
 # A call's marker in `replay.json` before its outcome: `pending` is written just
@@ -2198,6 +2391,48 @@ def read_cases(  # noqa: C901, PLR0911, PLR0912, PLR0913, PLR0915 - explicit rep
 # `pending` one again only when the ledger says its job was never charged.
 STATUS_PENDING = "pending"
 STATUS_CHARGED = "charged"
+
+
+class _Witnessed:
+    """What the Claude call witness says about calls the packet files may no longer show."""
+
+    def __init__(self) -> None:
+        # Inputs of calls that started, returned nothing and may have been charged.
+        self.stopped: set[str] = set()
+        # Inputs a call returned a reading for, whether or not this packet still holds it.
+        self.read: set[str] = set()
+        # Jobs that returned a refusal, which a fresh press retries even if `replay.json`
+        # still marks them as charged.
+        self.retryable: set[str] = set()
+
+
+def _witnessed_calls(
+    witness: _ClaudeWitness,
+    held: Mapping[str, Any],
+    cases: Mapping[str, Mapping[str, Any]],
+    config: Any,
+    clock: Any,
+    wanted: set[str],
+) -> _Witnessed:
+    opened, finished = witness.calls()
+    witnessed = _Witnessed()
+    for call in opened:
+        entry = {"status": STATUS_PENDING, "job": call["job"], "started_at": call["started_at"]}
+        if _in_flight(entry, _origin_config(config, call["ledger"]), clock):
+            witnessed.stopped.add(call["inputs"])
+    for call in finished:
+        if call["outcome"] == STATUS_READ:
+            witnessed.read.add(call["inputs"])
+        else:
+            witnessed.retryable.add(call["job"])
+    # A reading witnessed before calls were, for a case this packet no longer holds. Only cases
+    # sharing a chosen case's inputs are read: another case's witness cannot change this plan.
+    witnessed.read |= {
+        _inputs(case)
+        for key, case in cases.items()
+        if key not in held and _inputs(case) in wanted and witness.witnessed(key)
+    }
+    return witnessed
 
 
 class _Plan:
@@ -2224,7 +2459,7 @@ def _in_flight(entry: Any, config: Any, clock: Any) -> bool:
     return landed is not False
 
 
-def _plan(
+def _plan(  # noqa: PLR0913 - the Codex ledger and the Claude witness each name charged inputs
     chosen: list[str],
     cases: Mapping[str, Mapping[str, Any]],
     held: Mapping[str, Any],
@@ -2232,7 +2467,9 @@ def _plan(
     config: Any,
     clock: Any,
     say: Any,
+    *,
     spent: set[str] | None = None,
+    witnessed: _Witnessed | None = None,
 ) -> _Plan:
     """The calls to make: one per distinct producer input that holds no reading yet.
 
@@ -2243,13 +2480,19 @@ def _plan(
     holds a reading takes that reading, so splitting siblings across two runs
     never pays twice. A case a stopped run charged and left without an outcome
     is not read again. A call that finished and failed is read again, charged
-    again, as a fresh press is the retry on the board.
+    again, as a fresh press is the retry on the board. `witnessed` is the Claude call witness,
+    which holds the same facts when the local record is gone.
     """
     plan = _Plan()
+    witnessed = witnessed or _Witnessed()
     by_inputs = {_inputs(cases[key]): key for key in held if key in cases}
     charged = {
-        _inputs(cases[k]) for k in record if k in cases and _in_flight(record[k], config, clock)
-    }
+        _inputs(cases[k])
+        for k in record
+        if k in cases
+        and _in_flight(record[k], config, clock)
+        and record[k].get("job") not in witnessed.retryable
+    } | witnessed.stopped
     for key in chosen:
         inputs = _inputs(cases[key])
         if key in held:
@@ -2259,6 +2502,11 @@ def _plan(
             say(f"  {key}: takes {by_inputs[inputs]}'s reading, which read the same inputs")
         elif inputs in charged:
             say(f"  {key}: charged by a run that stopped before its reading; not read again")
+        elif inputs in witnessed.read:
+            say(
+                f"  {key}: a call for the same inputs returned a reading this packet lost; "
+                "not read again"
+            )
         elif inputs in (spent or ()):
             say(f"  {key}: its call was charged already, and a charged call is never charged again")
         else:
@@ -2282,6 +2530,16 @@ class _Files:
         self.held = held
         self.record = record
         self.bindings = bindings
+        self.started: set[str] = set()
+
+    def start_call(self, inputs: str, job: str, started_at: float, ledger: str) -> None:
+        if self.claude_witness is not None:
+            self.claude_witness.start_call(inputs, job, started_at, ledger)
+            self.started.add(job)
+
+    def finish_call(self, inputs: str, job: str, outcome: str) -> None:
+        if self.claude_witness is not None and job in self.started:
+            self.claude_witness.finish_call(inputs, job, outcome)
 
     def save(self) -> None:
         record = {"v": 1, "cases": self.record}
@@ -2417,7 +2675,10 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
                     case=keys[0], inputs=inputs, request=request, approval=approval, now=clock()
                 )
             )
-        mark(STATUS_PENDING, job=job, started_at=clock())
+        started_at = clock()
+        # Absolute, so a resume from another working directory still names this ledger.
+        files.start_call(inputs, job, started_at, os.path.abspath(press.config.state_dir))
+        mark(STATUS_PENDING, job=job, started_at=started_at)
         return job
 
     def on_reserved() -> None:
@@ -2469,6 +2730,9 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
             "at": clock(),
         }
         say(f"  {key}: {files.record[key]['status']}{f' ({why})' if why else ''}")
+    # Witnessed before the packet saves it, so a stop on either side of that save leaves a
+    # refused call retryable once and a returned reading never paid for again.
+    files.finish_call(inputs, job, STATUS_READ if assessment is not None else STATUS_REFUSED)
     files.save()
     return True
 

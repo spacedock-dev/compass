@@ -2178,7 +2178,10 @@ def review_receipt_valid(value: Any) -> bool:
         isinstance(value, dict)
         and set(value) == {"model", "effort"}
         and isinstance(value["model"], str)
-        and REVIEW_MODELS.get(value["model"]) == value["effort"]
+        and isinstance(value["effort"], str)
+        # Membership first: `.get` returns None for an unlisted model, which equals a null effort.
+        and value["model"] in REVIEW_MODELS
+        and REVIEW_MODELS[value["model"]] == value["effort"]
     )
 
 

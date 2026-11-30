@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import abstention_ledger as authority
 import analyze_campaign as campaign
 import codex_case_sources as sources
+import levels_cases
 import mark_abstention as marker
 import score_abstention as scorer
 
@@ -800,7 +801,31 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(self.launches))
         self.assertEqual(1, sum(row["charge"] == charge for row in self.launches))
 
-    def test_pre_fence_setup_failure_requires_refund_before_resume(self) -> None:
+    def test_a_late_alias_collision_refuses_before_the_charge(self) -> None:
+        link = os.link
+        output = Path(scorer._codex_output(self.transport))
+        planted: list[str] = []
+
+        def collide(source: str, target: str, **kwargs: Any) -> None:
+            # Another writer takes the alias after the stale-alias check has passed.
+            if target == str(output) and not planted:
+                output.write_text("another writer")
+                planted.append(target)
+            link(source, target, **kwargs)
+
+        with mock.patch.object(os, "link", side_effect=collide):
+            self.assertEqual(2, self.run_one())
+        self.assertEqual([str(output)], planted)
+        self.assertEqual([], self.launches)
+        self.assertEqual([], self.study()._state()[2])
+        self.assertEqual(0, self.study().used())
+        self.assertEqual("another writer", output.read_text())
+        output.unlink()
+        self.assertEqual(2, self.run_one(resume=False))
+        self.assertEqual(10, len(self.launches))
+        self.assertFalse(any(call["retry"] for call in self.study()._state()[2]))
+
+    def test_pre_fence_setup_failure_charges_nothing(self) -> None:
         link = os.link
         output = scorer._codex_output(self.transport)
 
@@ -811,14 +836,9 @@ class CodexQualificationTest(_CodexInstallationFixture):
 
         with mock.patch.object(os, "link", side_effect=refuse_alias):
             self.assertEqual(2, self.run_one())
-        self.assertIn("launch fence", self.output.getvalue())
         self.assertEqual([], self.launches)
-        (pending,) = self.study()._state()[2]
-        self.assertEqual("charged", pending["status"])
-        self.assertFalse(pending["launch_armed"])
-        self.assertNotIn("result_digest", pending)
-        self.assertEqual(0, self.reconcile(pending["id"], "refunded"))
-        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual([], self.study()._state()[2])
+        self.assertEqual(2, self.run_one())
         self.assertEqual(10, len(self.launches))
         self.assertFalse(any(call["retry"] for call in self.study()._state()[2]))
 
@@ -1193,6 +1213,227 @@ class CodexQualificationTest(_CodexInstallationFixture):
                     self.assertEqual(boundary, len(self.launches))
                     if batch < 3:
                         self.review_batch(batch)
+
+    def _fail_summary_from(self, attempts: int) -> Any:
+        write = marker._write
+
+        def fail(path: str, body: dict[str, Any]) -> None:
+            if path == self.summary and body["counts"]["attempts"] >= attempts:
+                raise OSError("injected summary write failure")
+            write(path, body)
+
+        return mock.patch.object(marker, "_write", side_effect=fail)
+
+    def test_a_reviewed_boundary_republishes_before_offering_the_next_batch(self) -> None:
+        with self._fail_summary_from(10):
+            self.assertEqual(2, self.run_one())
+        self.assertEqual(9, json.loads(Path(self.summary).read_bytes())["spend"]["charged"])
+        self.review_batch(1)
+        offered: list[int] = []
+
+        def offer(report: Any, _approve: Any) -> bool:
+            offered.append(report["repetition"])
+            return False
+
+        with (
+            self._fail_summary_from(10),
+            mock.patch.object(scorer, "_codex_owner_approval", side_effect=offer),
+        ):
+            self.assertEqual(2, self.run_one(resume=True))
+        self.assertIn("injected summary write failure", self.output.getvalue())
+        self.assertEqual([], offered)
+        self.assertEqual(10, len(self.launches))
+        self.assertEqual(10, self.study().used())
+        with mock.patch.object(scorer, "_codex_owner_approval", side_effect=offer):
+            self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual([2], offered)
+        summary = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(10, summary["spend"]["charged"])
+        self.assertEqual(10, summary["counts"]["attempts"])
+
+    def test_boundary_republication_counts_spend_from_the_verified_calls(self) -> None:
+        self.assertEqual(2, self.run_one())
+        read_state = authority.CodexLedger._state
+        interleaved: list[str] = []
+
+        def second_client(study: Any) -> Any:
+            saved = read_state(study)
+            if not interleaved and sys._getframe(1).f_code.co_name == "_score_codex":
+                # Another ledger client records a review and a reservation in between.
+                interleaved.append("reserved")
+                self.review_batch(1)
+                other = self.study()
+                first = self.requests[10]
+                approval = other.approve_slot(first["slot"], first["request_digest"])
+                other.reserve(first["slot"], first["request_digest"], approval=approval)
+            return saved
+
+        with mock.patch.object(authority.CodexLedger, "_state", new=second_client):
+            self.run_one(resume=True, approve=False)
+        self.assertEqual(["reserved"], interleaved)
+        self.assertEqual(11, self.study().used())
+        summary = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(10, summary["counts"]["attempts"])
+        self.assertEqual(10, summary["spend"]["charged"])
+
+    def test_a_reservation_between_settlement_and_checkpoint_stays_reconcilable(self) -> None:
+        save = scorer._codex_save_attempt
+        other: list[str] = []
+
+        def second_client(ledger: Any, record: Any, **kwargs: Any) -> None:
+            save(ledger, record, **kwargs)
+            if len(self.launches) == 10 and not other:
+                # Another approved client reserves slot eleven before this checkpoint is written.
+                self.review_batch(1)
+                study = self.study()
+                group = {
+                    r["slot"]: r["request_digest"] for r in self.requests if r["repetition"] == 2
+                }
+                approval = study.approve_batch(2, group, retry=False)
+                first = self.requests[10]
+                other.append(
+                    study.reserve(
+                        first["slot"], first["request_digest"], approval=approval, guarded=True
+                    )
+                )
+
+        with mock.patch.object(scorer, "_codex_save_attempt", new=second_client):
+            self.assertEqual(2, self.run_one())
+        self.assertEqual(1, len(other))
+        private = json.loads(Path(self.results).read_bytes())
+        attempts = private["records"]["attempts"]
+        self.assertEqual(10, len(attempts))
+        self.assertEqual([a["charge_id"] for a in attempts], [c["id"] for c in private["calls"]])
+        public = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(10, public["counts"]["attempts"])
+        self.assertEqual(10, public["spend"]["charged"])
+        self.assertEqual(11, self.study().used())
+        # The separate reservation needs the owner's reconciliation, and then it gets it.
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(10, len(self.launches))
+        self.assertEqual(0, self.reconcile(other[0], "refunded"))
+        public = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(10, public["spend"]["charged"])
+        self.assertEqual(1, public["counts"]["refunded_attempts"])
+        self.assertEqual(10, self.study().used())
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(20, len(self.launches))
+
+    def test_a_resume_that_scores_nothing_keeps_the_recorded_scoring_time(self) -> None:
+        self.assertEqual(2, self.run_one())
+        private = Path(self.results).read_bytes()
+        first = json.loads(Path(self.summary).read_bytes())
+        with mock.patch.object(sys.modules[__name__], "AT", AT + 86400):
+            self.assertEqual(2, self.run_one(resume=True, approve=False))
+        then = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(private, Path(self.results).read_bytes())
+        self.assertEqual(10, len(self.launches))
+        self.assertEqual(first["scored_at"], then["scored_at"])
+        self.assertEqual(
+            [r["summary"]["scored_at"] for r in first["repetitions"]],
+            [r["summary"]["scored_at"] for r in then["repetitions"]],
+        )
+
+    def _public_dates(self) -> tuple[float, list[float]]:
+        public = json.loads(Path(self.summary).read_bytes())
+        return public["scored_at"], [r["summary"]["scored_at"] for r in public["repetitions"]]
+
+    def test_an_edited_checkpoint_date_moves_no_public_date(self) -> None:
+        self.assertEqual(2, self.run_one())
+        first = self._public_dates()
+        private = json.loads(Path(self.results).read_bytes())
+        Path(self.results).write_text(json.dumps(dict(private, scored_at=1, legacy_scored_at=1)))
+        with mock.patch.object(sys.modules[__name__], "AT", AT + 86400):
+            self.assertEqual(2, self.run_one(resume=True, approve=False))
+        self.assertEqual(first, self._public_dates())
+        self.assertEqual(10, len(self.launches))
+
+    def test_a_legacy_checkpoint_publishes_its_scoring_time_as_unavailable(self) -> None:
+        save = scorer._codex_save_attempt
+
+        def legacy(ledger: Any, record: dict[str, Any], **kwargs: Any) -> None:
+            # Attempts scored before they carried their own scoring time.
+            record.pop("scored_at", None)
+            save(ledger, record, **kwargs)
+
+        with mock.patch.object(scorer, "_codex_save_attempt", new=legacy):
+            self.assertEqual(2, self.run_one())
+        # As the code before this one wrote it: no scoring time in the checkpoint either.
+        private = json.loads(Path(self.results).read_bytes())
+        private.pop("scored_at", None)
+        private.pop("legacy_scored_at", None)
+        backup = json.dumps(private).encode()
+        # The same backup migrated twice, once carrying a private migration time: no private
+        # field and no resume time can stand in for a scoring time nothing witnessed.
+        dates = []
+        for day, body in ((1, backup), (3, json.dumps(dict(private, legacy_scored_at=1)).encode())):
+            Path(self.results).write_bytes(body)
+            with mock.patch.object(sys.modules[__name__], "AT", AT + 86400 * day):
+                self.assertEqual(2, self.run_one(resume=True, approve=False))
+            self.assertEqual(body, Path(self.results).read_bytes())
+            dates.append(self._public_dates())
+        self.assertEqual([(None, [None] * 3)] * 2, dates)
+        self.assertEqual(10, len(self.launches))
+
+    def test_a_cleanup_failure_after_a_reply_keeps_its_grade_and_stops_the_next_launch(
+        self,
+    ) -> None:
+        output = Path(scorer._codex_output(self.transport))
+        unlink = os.unlink
+        runner = self.fake_runner
+
+        def deny_alias_cleanup(path: str, **kwargs: Any) -> None:
+            if Path(path) == output:
+                raise PermissionError(errno.EACCES, "injected cleanup denial")
+            unlink(path, **kwargs)
+
+        def first_semantic(argv: list[str], **kwargs: Any) -> Any:
+            self.semantic = not self.launches
+            return runner(argv, **kwargs)
+
+        with (
+            mock.patch.object(self, "fake_runner", side_effect=first_semantic),
+            mock.patch.object(os, "unlink", side_effect=deny_alias_cleanup),
+        ):
+            self.assertEqual(2, self.run_one())
+        self.assertIn("injected cleanup denial", self.output.getvalue())
+        self.assertIn("output alias already exists", self.output.getvalue())
+        self.assertEqual(1, len(self.launches))
+        (call,) = self.study()._state()[2]
+        self.assertEqual("semantic-failed", call["status"])
+        output.unlink()
+        self.assertEqual(1, self.run_one(resume=True))
+        calls = self.study()._state()[2]
+        self.assertEqual(10, len(self.launches))
+        self.assertFalse(any(c["retry"] for c in calls))
+        summary = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual("failed", summary["repetitions"][0]["summary"]["verdict"])
+
+    def test_a_qualification_charge_is_not_a_levels_replay_charge(self) -> None:
+        # Cross-ledger reuse is not part of this version: a levels binding that names a
+        # qualification charge refuses at attachment, and nothing is launched for it.
+        self.assertEqual(2, self.run_one())
+        calls = self.study()._state()[2]
+        charges = levels_cases._charges_by_id(str(self.home / "no-replay-allowance.json"))
+        self.assertFalse({call["id"] for call in calls} & set(charges))
+        case = {
+            "harness": "codex",
+            "parser": "parser",
+            "production_reading": {"prompt_digest": calls[0]["request_digest"]},
+        }
+        reading: dict[str, Any] = {"criteria": {}}
+        binding = {
+            "producer": levels_cases._producer(case),
+            "request": calls[0]["request_digest"],
+            "inputs": levels_cases._inputs(case),
+            "charge": calls[0]["id"],
+            "reading": levels_cases.reading_digest(reading),
+        }
+        self.assertEqual(
+            "its charge was never approved",
+            levels_cases._binding_problem(case, binding, charges, 0.0, reading),
+        )
+        self.assertEqual(10, len(self.launches))
 
     def _interrupt_final_settlement(self) -> None:
         settle = authority.CodexLedger.settle
