@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -15,9 +16,44 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_case_candidates as candidates
 
 if TYPE_CHECKING:
-    from tests.codex_source_support import ROOT, rollout
+    from tests.codex_source_support import CHILD, ROOT, SID, forked_rollouts, rollout, write
 else:
-    from codex_source_support import ROOT, rollout
+    from codex_source_support import CHILD, ROOT, SID, forked_rollouts, rollout, write
+
+
+class CandidateForkTest(unittest.TestCase):
+    def test_subagent_fork_keeps_its_child_classification_after_copied_spawner_meta(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            spawner, child, user_fork, resumed = forked_rollouts(root)
+            rows = candidates.inventory(root)
+
+        self.assertCountEqual(
+            [
+                (hashlib.sha256(path.name.encode()).hexdigest(), is_child, source, turns)
+                for path, is_child, source, turns in (
+                    (spawner, False, "exec", 1),
+                    (child, True, "subagent", 1),
+                    (user_fork, False, "exec", 1),
+                    (resumed, False, "exec", 2),
+                )
+            ],
+            [(row["alias"], row["child"], row["source"], row["turns"]) for row in rows],
+        )
+
+    def test_older_subagent_without_copied_metadata_is_a_child(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = rollout(root, sid=CHILD, parent=SID)
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            rows[0]["payload"].update(
+                cli_version="0.146.0", thread_source="subagent", parent_thread_id=SID
+            )
+            write(path, rows)
+            (row,) = candidates.inventory(root)
+
+        self.assertIs(row["child"], True)
+        self.assertEqual(row["source"], "subagent")
 
 
 class CandidatePrivacyTest(unittest.TestCase):

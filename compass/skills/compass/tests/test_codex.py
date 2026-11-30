@@ -19,6 +19,7 @@ from compass_runtime import transcripts as runtime_transcripts
 from compass_runtime import turns as runtime_turns
 from compass_runtime.collectors import codex as codex_collector
 
+from .codex_fork_support import exec_meta, subagent_fork_meta, user_fork_meta
 from .support import (
     RuntimeTestCase,
     config_patch,
@@ -27,6 +28,101 @@ from .support import (
     runtime,
     store_patch,
 )
+
+
+class CodexForkCollectorTest(RuntimeTestCase):
+    SPAWNER = "00000000-0000-4000-8000-000000000001"
+    CHILD = "00000000-0000-4000-8000-000000000002"
+    PARENT = "00000000-0000-4000-8000-000000000003"
+    USER_FORK = "00000000-0000-4000-8000-000000000004"
+
+    def setUp(self) -> None:
+        super().setUp()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.store = Path(temp.name)
+        self.folder = self.store / "2026/11/30"
+        self.folder.mkdir(parents=True)
+        self.now = time.time()
+
+        cwd = str(self.store / "project")
+        spawner = exec_meta(self.SPAWNER, cwd, _stamp(self.now - 30))
+        parent = exec_meta(self.PARENT, cwd, _stamp(self.now - 30))
+        self.write(self.SPAWNER, spawner, _task_started(self.now - 29))
+        self.write(
+            self.CHILD,
+            subagent_fork_meta(spawner, self.CHILD, _stamp(self.now - 20)),
+            spawner,
+            _task_started(self.now - 19),
+        )
+        self.parent_file = self.write(
+            self.PARENT,
+            parent,
+            _task_started(self.now - 29),
+            _turn_context(self.now - 28, "original-model"),
+            {
+                "timestamp": _stamp(self.now - 25),
+                "type": "event_msg",
+                "payload": {"type": "task_complete"},
+            },
+        )
+        self.write(
+            self.USER_FORK,
+            user_fork_meta(
+                parent,
+                self.USER_FORK,
+                _stamp(self.now - 10),
+                end_ordinal=4,
+                end_byte=self.parent_file.stat().st_size,
+            ),
+            _task_started(self.now - 9),
+        )
+
+    def write(self, sid: str, *rows: dict[str, Any]) -> Path:
+        path = self.folder / f"rollout-2026-11-30T00-00-00-{sid}.jsonl"
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        os.utime(path, (self.now, self.now))
+        return path
+
+    def collect(self) -> list[dict[str, Any]]:
+        with store_patch(CODEX_SESSIONS_DIR=str(self.store)):
+            config, state = runtime()
+            return codex_collector.collect(config, state, self.now, 24, False)
+
+    def test_subagent_fork_is_a_child_of_its_spawner(self) -> None:
+        rows = {row["sid"]: row for row in self.collect()}
+
+        self.assertNotIn(self.CHILD, rows)
+        (worker,) = rows[self.SPAWNER]["subagent_hierarchy"]
+        self.assertEqual(
+            (self.CHILD, "Volta", 1), (worker["observer_sid"], worker["name"], worker["depth"])
+        )
+        self.assertEqual([], rows[self.PARENT]["subagent_hierarchy"])
+
+    def test_user_fork_is_an_independent_root(self) -> None:
+        rows = {row["sid"]: row for row in self.collect()}
+
+        self.assertEqual(self.USER_FORK, rows[self.USER_FORK]["resume_id"])
+        self.assertEqual([], rows[self.USER_FORK]["subagent_hierarchy"])
+
+    def test_resume_updates_one_parent_row(self) -> None:
+        before = self.collect()
+        self.now += 10
+        with self.parent_file.open("a", encoding="utf-8") as handle:
+            for row in (
+                _task_started(self.now - 2),
+                _turn_context(self.now - 1, "resumed-model"),
+            ):
+                handle.write(json.dumps(row) + "\n")
+        os.utime(self.parent_file, (self.now, self.now))
+
+        after = self.collect()
+
+        roots = [self.SPAWNER, self.PARENT, self.USER_FORK]
+        self.assertCountEqual(roots, [row["sid"] for row in before])
+        self.assertCountEqual(roots, [row["sid"] for row in after])
+        (parent,) = [row for row in after if row["sid"] == self.PARENT]
+        self.assertEqual("resumed-model", parent["model"])
 
 
 class CodexCollectorTest(RuntimeTestCase):

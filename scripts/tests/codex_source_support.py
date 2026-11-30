@@ -17,8 +17,19 @@ marker._reading()
 
 from compass_runtime import config as runtime_config  # noqa: E402
 
+# Appended, not prepended: `tests` here may already resolve to scripts/tests, and the dashboard's
+# test folder must not shadow anything the scripts suite imports.
+sys.path.append(str(ROOT / "compass/skills/compass/tests"))
+from codex_fork_support import (  # type: ignore[import-not-found]  # noqa: E402 (path set above)
+    exec_meta,
+    subagent_fork_meta,
+    user_fork_meta,
+)
+
 SID = "00000000-0000-4000-8000-000000000001"
 CHILD = "00000000-0000-4000-8000-000000000002"
+USER_FORK = "00000000-0000-4000-8000-000000000003"
+RESUMED = "00000000-0000-4000-8000-000000000004"
 AT = 1794000000.0
 
 
@@ -146,6 +157,54 @@ def rollout(
 
 def write(path: Path, rows: list[dict[str, Any]]) -> None:
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def forked_rollouts(root: Path) -> tuple[Path, Path, Path, Path]:
+    folder = root / "2026/11/07"
+    spawner = rollout(folder)
+    spawner_rows = [json.loads(line) for line in spawner.read_text().splitlines()]
+    cwd = spawner_rows[0]["payload"]["cwd"]
+    spawner_head = exec_meta(SID, cwd, stamp(0))
+    spawner_rows[0] = spawner_head
+    write(spawner, spawner_rows)
+
+    child = folder / f"rollout-2026-11-07T00-00-02-{CHILD}.jsonl"
+    child_check = command(3, 1, "python3 -m pytest tests/test_child.py")
+    child_check["payload"]["thread_id"] = CHILD
+    write(
+        child,
+        [
+            subagent_fork_meta(spawner_head, CHILD, stamp(2)),
+            spawner_head,
+            event("task_started", 2.5),
+            child_check,
+            event("task_complete", 4),
+        ],
+    )
+
+    resumed = folder / f"rollout-2026-11-07T00-00-00-{RESUMED}.jsonl"
+    resumed_head = exec_meta(RESUMED, cwd, stamp(0))
+    write(resumed, [resumed_head, event("task_started", 0.5), message(), event("task_complete", 2)])
+    user_fork = folder / f"rollout-2026-11-07T00-00-03-{USER_FORK}.jsonl"
+    write(
+        user_fork,
+        [
+            user_fork_meta(
+                resumed_head, USER_FORK, stamp(3), end_ordinal=4, end_byte=resumed.stat().st_size
+            ),
+            event("task_started", 3.5),
+            message("Review the sample instead.", delta=4),
+            event("task_complete", 5),
+        ],
+    )
+    with resumed.open("a") as handle:
+        for row in (
+            event("task_started", 7, turn_id="turn-b"),
+            message("Resume the sample repair.", delta=8),
+            event("task_complete", 9, turn_id="turn-b"),
+        ):
+            handle.write(json.dumps(row) + "\n")
+    return spawner, child, user_fork, resumed
 
 
 def entry(root: Path, path: Path) -> dict[str, Any]:

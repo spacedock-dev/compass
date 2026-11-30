@@ -23,6 +23,7 @@ if TYPE_CHECKING:
         config,
         entry,
         event,
+        forked_rollouts,
         message,
         rollout,
         stamp,
@@ -37,6 +38,7 @@ else:
         config,
         entry,
         event,
+        forked_rollouts,
         message,
         rollout,
         stamp,
@@ -179,6 +181,20 @@ class CodexQualificationSourceTest(unittest.TestCase):
         self.assertEqual(
             marker.production_prompt_digest(production), case["production_reading"]["prompt_digest"]
         )
+
+    def test_freeze_seals_the_spawner_and_subagent_fork_in_a_mixed_home(self) -> None:
+        root = self.home / "codex/sessions"
+        spawner, child, _, _ = forked_rollouts(root)
+        spec = {**entry(root, spawner), "children": [str(child)]}
+
+        case = sources.freeze_case(self.config, spec)
+
+        self.assertEqual((str(spawner), SID), (case["sources"]["parent"]["path"], case["sid"]))
+        self.assertEqual(
+            [(str(child), CHILD, SID)],
+            [(seal["path"], seal["sid"], seal["parent"]) for seal in case["sources"]["children"]],
+        )
+        self.assertEqual([], sources.content_refusal(self.config, case, str(spawner)))
 
     def test_a_person_freezes_the_focused_timeline_when_checks_fill_it(self) -> None:
         root = self.home / "codex/sessions"
