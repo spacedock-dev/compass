@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
 
     from .config import RuntimeConfig
-    from .record_pages import SourceStamp
     from .state import RuntimeState
 
 WINDOWS_PER_SESSION: Final = 32
@@ -45,14 +44,6 @@ Completion = tuple[str, float]
 class _Store:
     sessions: dict[str, _Windows]
     opened_after: dict[str, tuple[str, float | None]]
-
-
-@dataclass(frozen=True)
-class HoldScanCheckpoint:
-    opening: tuple[float, str]
-    source_stamp: SourceStamp
-    end: int
-    greatest: float
 
 
 def store_path(config: RuntimeConfig) -> str:
@@ -356,8 +347,8 @@ def _scan_completion(
     path: str,
     sid: str,
     opening: tuple[float, str],
-    checkpoint: HoldScanCheckpoint | None,
-) -> HoldScanCheckpoint | None:
+    checkpoint: runtime_state.CodexHoldScanCheckpoint | None,
+) -> runtime_state.CodexHoldScanCheckpoint | None:
     from . import project_context, record_pages  # noqa: PLC0415 - the parser reads holds
 
     greatest = checkpoint.greatest if checkpoint is not None else 0.0
@@ -370,7 +361,7 @@ def _scan_completion(
 
     deadline = time.monotonic() + config.direction_scan_max_seconds
 
-    def read(prior: HoldScanCheckpoint | None) -> record_pages.SourceScan:
+    def read(prior: runtime_state.CodexHoldScanCheckpoint | None) -> record_pages.SourceScan:
         return record_pages.scan_source(
             config,
             path,
@@ -388,7 +379,7 @@ def _scan_completion(
         scan = read(None)
     if scan.state != "ok" or scan.skipped or scan.source_stamp is None:
         return None
-    return HoldScanCheckpoint(opening, scan.source_stamp, scan.start, greatest)
+    return runtime_state.CodexHoldScanCheckpoint(opening, scan.source_stamp, scan.start, greatest)
 
 
 def first_prompt_facts(config: RuntimeConfig, path: str, sid: str) -> list[dict[str, Any]]:
