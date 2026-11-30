@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest import mock
@@ -20,14 +21,18 @@ from compass_runtime import (
     aggregate,
     departures,
     diagnostics,
+    notifications,
     reading,
     reading_policy,
     sessions,
     supervise,
     unasked,
 )
+from compass_runtime import annotations as annotation_store
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
+
+from . import support
 
 if TYPE_CHECKING:
     from compass_runtime.annotations import Annotation
@@ -653,6 +658,137 @@ class OnlyDeparturesAreRaisedTest(unittest.TestCase):
         rows = deliveries.load(harness.config)
         self.assertEqual(1, len(rows))
         self.assertEqual("departure", rows[0]["lane"])
+
+
+class PendingDeparturePopupTest(unittest.TestCase):
+    def setUp(self) -> None:
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        self.config = _config(Path(home))
+        self.harness = _Harness(self.config, _assessment(reading.RESULT_DEPARTURE))
+
+    def test_clear_after_the_decision_withdraws_the_pending_popup(self) -> None:
+        app = aggregate.Application(
+            self.config,
+            self.harness.state,
+            (),
+            native_notifier=lambda _: "",
+            popup_notifier=lambda *_: "",
+            diagnostic_sink=lambda _: None,
+        )
+        handler = support.notify_handler({}, application=app)
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            annotation_store.annotate(
+                self.config, app.state, "claude", "s-1", goal="Ship the cockpit"
+            ),
+        )
+        entries = annotation_store.load(self.config)
+        lane = self.harness.lane
+        dispatch = lane._raise
+        before_clear: list[int] = []
+        clear: list[tuple[str, bool, str]] = []
+
+        def clear_before_dispatch(*args: Any) -> None:
+            before_clear.append(
+                len(departures.published(departures.load(self.config), "claude", "s-1"))
+            )
+            clear.append(handler._annotation_outcome("claude", "s-1", {"clear": True}))
+            dispatch(*args)
+
+        with (
+            mock.patch.object(shutil, "which", return_value="/bin/claude"),
+            mock.patch.object(lane, "_raise", side_effect=clear_before_dispatch),
+        ):
+            lane.consider(app.state, [_row()], entries, now=5_000.0)
+            lane.consider(app.state, [_row(state="idle")], entries, now=5_000.0)
+
+        self.assertEqual([1], before_clear)
+        self.assertEqual([(annotation_store.OUTCOME_STORED, True, "absent")], clear)
+        stored = departures.load(self.config)
+        self.assertEqual([], departures.published(stored, "claude", "s-1"))
+        self.assertEqual((1, 1), departures.counts(stored, "claude", "s-1", since=0))
+        self.assertEqual([], self.harness.popups)
+
+    def test_crash_after_delivery_cannot_repeat_the_check_on_restart(self) -> None:
+        class ProcessExit(BaseException):
+            pass
+
+        self.harness.consider([_row()])
+        with (
+            mock.patch.object(notifications, "record_outcome", side_effect=ProcessExit),
+            self.assertRaises(ProcessExit),
+        ):
+            self.harness.consider([_row(state="idle")])
+        self.assertEqual(1, len(self.harness.popups))
+        self.assertEqual(["s-1"], self.harness.readings)
+
+        restarted = _Harness(self.config, self.harness.assessment)
+        restarted.consider([_row(state="idle")], now=6_000.0)
+        restarted.consider([_row()], now=7_000.0)
+
+        self.assertEqual(([], []), (restarted.readings, restarted.popups))
+        stored = departures.load(self.config)
+        self.assertEqual((1, 1), departures.counts(stored, "claude", "s-1", since=0))
+
+    def test_restart_allows_a_second_popup_for_new_evidence(self) -> None:
+        self.harness.consider([_row()])
+        self.harness.consider([_row(state="idle")])
+        self.assertEqual(1, len(self.harness.popups))
+
+        restarted = _Harness(self.config, self.harness.assessment)
+        restarted.work_epoch = 1
+        restarted.consider([_row(state="idle")], now=6_000.0)
+        restarted.consider([_row()], now=7_000.0)
+
+        self.assertEqual(["s-1"], restarted.readings)
+        self.assertEqual(1, len(restarted.popups))
+        self.assertEqual(2, len(departures.load(self.config)))
+
+    def test_unrelated_annotation_save_finishes_before_the_notifier_returns(self) -> None:
+        entered, release = threading.Event(), threading.Event()
+        notify = self.harness.lane.popup_notifier
+
+        def slow_popup(title: str, detail: str) -> str | None:
+            entered.set()
+            release.wait(10)
+            return notify(title, detail)
+
+        self.harness.lane.popup_notifier = slow_popup
+        self.harness.consider([_row()])
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            check = workers.submit(self.harness.consider, [_row(state="idle")])
+            try:
+                self.assertTrue(entered.wait(5))
+                save = workers.submit(
+                    annotation_store.annotate,
+                    self.config,
+                    self.harness.state,
+                    "claude",
+                    "other-session",
+                    goal="Count parcels",
+                )
+                self.assertEqual(annotation_store.OUTCOME_STORED, save.result(timeout=5))
+                self.assertFalse(check.done())
+            finally:
+                release.set()
+            check.result(timeout=5)
+        self.assertEqual(1, len(self.harness.popups))
+
+    def test_unwritable_dispatch_history_keeps_every_spend_charged(self) -> None:
+        path = Path(unasked._dispatch_path(self.config))
+        path.mkdir(parents=True)
+        for n in range(self.config.unasked_session_cap + 1):
+            self.harness.work_epoch = n
+            now = 5_000.0 + n * (self.config.unasked_session_floor_sec + 1)
+            self.harness.consider([_row()], now=now)
+            self.harness.consider([_row(state="idle")], now=now)
+
+        cap = self.config.unasked_session_cap
+        self.assertEqual(cap, len(self.harness.readings))
+        self.assertEqual([], self.harness.popups)
+        stored = departures.load(self.config)
+        self.assertEqual((cap, cap), departures.counts(stored, "claude", "s-1", since=0))
+        self.assertEqual(cap, len(departures.published(stored, "claude", "s-1")))
 
 
 class TheRaiseCarriesItsOwnBaselineTest(unittest.TestCase):

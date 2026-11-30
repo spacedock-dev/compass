@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -82,6 +83,22 @@ DAY_SEC = departures.DAY_SEC
 # was spent, so nothing counts against the caps, and the board already says
 # the session was not checked.
 UNCOVERED = "was not sent"
+
+
+def _dispatch_path(config: RuntimeConfig) -> str:
+    return os.path.join(config.state_home, "compass-unasked-dispatches")
+
+
+def _dispatch_digests(config: RuntimeConfig, path: str) -> list[bytes]:
+    limit = config.departure_max_entries * 65  # one SHA-256 hex digest and newline
+    try:
+        with os.fdopen(runtime_io.open_regular(path, root=config.state_home), "rb") as handle:
+            raw = handle.read(limit + 1)
+    except OSError:
+        return []
+    if len(raw) > limit:
+        return []
+    return [line for line in raw.splitlines() if len(line) == 64]
 
 
 class _Bound(reading_policy.GuardedModel):
@@ -432,6 +449,15 @@ class Lane:
         # Losing old rows to a partial read is absence, not new work.
         if checked is not None and all(checked.get(k) == v for k, v in fingerprints.items()):
             return
+        digest = (
+            hashlib.sha256(
+                json.dumps((key, fingerprints), sort_keys=True, ensure_ascii=True).encode()
+            )
+            .hexdigest()
+            .encode("ascii")
+        )
+        if digest in _dispatch_digests(self.config, _dispatch_path(self.config)):
+            return
         model_type = (
             runtime_reading.ClaudeReadingModel
             if provider == reading_route.CLAUDE
@@ -512,7 +538,7 @@ class Lane:
             # reader unasked that nothing departed: an unasked reassurance is
             # the output the evidence-floor ruling called most damaging. The
             # board says it on return, where they came looking.
-            self._announce(row, raised, landed=landed, now=now)
+            self._announce(row, raised, digest, landed=landed, now=now)
 
     def _failed_results(
         self, state: RuntimeState, row: Mapping[str, Any], route: reading_route.Route
@@ -553,7 +579,13 @@ class Lane:
         )
 
     def _announce(
-        self, row: Mapping[str, Any], raised: list[departures.Check], *, landed: bool, now: float
+        self,
+        row: Mapping[str, Any],
+        raised: list[departures.Check],
+        digest: bytes,
+        *,
+        landed: bool,
+        now: float,
     ) -> None:
         """Raise a recorded departure unless it did not land or the reader has since said stop."""
         if not landed:
@@ -567,14 +599,30 @@ class Lane:
                 self.diagnostic_sink,
             )
             return
-        with self._call_lock:
-            cancelled = self._cancelled
-        if cancelled:
-            # Revoked after the write: the finding stays on the board, which is
-            # where the reader reviews it, but nothing interrupts them after
-            # they said stop.
-            return
-        self._raise(row, raised, now)
+        self._raise(row, raised, now, digest)
+
+    def _remember_dispatch(self, digest: bytes) -> bool:
+        config = self.config
+        path = _dispatch_path(config)
+        try:
+            with runtime_io.held_file_lock(path + ".lock", wait=0, root=config.state_home) as held:
+                if held == runtime_io.LOCK_HELD and config.departure_max_entries > 0:
+                    saved = _dispatch_digests(config, path)
+                    if digest in saved:
+                        return False
+                    newest = [*saved, digest][-config.departure_max_entries :]
+                    runtime_io.atomic_write_owner_only(
+                        path, b"\n".join(newest) + b"\n", root=config.state_home, sync=True
+                    )
+                    return True
+        except OSError:
+            pass
+        runtime_io.diag(
+            "Compass: a departure was recorded, but its notification could not be saved "
+            "for restart protection and will not be raised",
+            self.diagnostic_sink,
+        )
+        return False
 
     def _record_withdrawn(
         self,
@@ -676,7 +724,11 @@ class Lane:
         return out
 
     def _raise(
-        self, row: Mapping[str, Any], raised: Sequence[departures.Check], now: float
+        self,
+        row: Mapping[str, Any],
+        raised: Sequence[departures.Check],
+        now: float,
+        digest: bytes,
     ) -> None:
         """One banner per reading, not one per departure.
 
@@ -697,7 +749,26 @@ class Lane:
             if len(raised) == 1
             else f"{len(raised)} constraints departed, including {first['constraint']}"
         )
-        outcome = self.popup_notifier(notifications.departure_title(label), detail)
+        title = notifications.departure_title(label)
+        # A process can exit after the handoff and before it records an outcome.
+        # Save before handoff so a restart cannot spend again on these inputs.
+        if not self._remember_dispatch(digest):
+            return
+        with self._call_lock:
+            if self._cancelled:
+                return
+        # Clear blanks the constraint while keeping the spend. Consult the exact
+        # finding at handoff, after preparing the notification and outside the writer.
+        if not any(
+            not check["withdrawn"]
+            and all(
+                check[key] == first[key]
+                for key in ("harness", "sid", "at", "revision", "constraint")
+            )
+            for check in departures.load(self.config)
+        ):
+            return
+        outcome = self.popup_notifier(title, detail)
         notifications.record_outcome(
             self.config, first["harness"], first["sid"], LANE, outcome, now
         )

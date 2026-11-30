@@ -2324,8 +2324,11 @@ class QuietHoursTest(RuntimeTestCase):
                 "withdrawn": False,
             }
         ]
-        lane._raise(row, raised, now=t_quiet)
+        self.assertTrue(departures.record(config, raised))
+        lane._raise(row, raised, now=t_quiet, digest=b"0" * 64)
         self.assertEqual([], fired)
+        lane._raise(row, raised, now=t_quiet + 12 * 3600, digest=b"0" * 64)
+        self.assertEqual([("Claude may be going off track", "Goal: drifted")], fired)
 
     def test_aggregate_collect_suppresses_reach_during_quiet_hours(self) -> None:
         base_config, state = runtime()

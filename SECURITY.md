@@ -5031,8 +5031,9 @@ them, named in invariant 2 above and turned off by `--no-annotations`;
 [launcher parent claims](#launcher-parent-declarations-and-group-labels), removed by `--forget`
 while the lock remains;
 `compass-deliveries.json`, what became of each notification this board raised, described in
-Delivery records below; `compass-departures.json`, what an unasked reading raised, described in
-Unasked readings below and written only with that feature switched on; `compass-ends.json`, the
+Delivery records below; `compass-departures.json` and `compass-unasked-dispatches` with its lock,
+the checks and notification digests described in Unasked readings below and written only with
+that feature switched on; `compass-ends.json`, the
 session ends this board observed, described in Session ends below; `ci-read-off`, the marker the
 Read pull request status switch in Settings leaves when it is off, described in Pull request CI reads
 above, which holds one line and is removed when the switch goes back on; and
@@ -5288,6 +5289,14 @@ model's sentence, the evidence ids and the producer's account of what it read ar
 and the row is marked withdrawn, so nothing quoting the words you took back survives on disk or on
 `GET /api/annotations`. The row itself stays, holding only that a check ran and when, because the
 row is what the two caps above count and deleting it would refund the subprocess it spent.
+
+Before handing a popup to the notifier, the worker saves a SHA-256 digest of the session identity,
+saved annotation revision and evidence fingerprints in `compass-unasked-dispatches`. The file
+and its writer lock are owner-only (`0600` on POSIX). The file holds at most the newest 512 digests
+(32.5 KiB) and contains no session IDs, annotation text or evidence excerpts in readable form.
+The board never publishes the digests. Clear and `--forget` leave them in place to prevent
+another check on those same inputs. If the file cannot be written, the check stays on the board
+and counts toward both caps. The popup is withheld.
 
 Discarding here means the `clear` field of a `POST /api/annotate` body, which deletes every
 revision and, after a clear that took at least one revision, the session's stored summary. The

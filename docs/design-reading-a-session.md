@@ -2113,8 +2113,19 @@ the original call id does not exempt a substitute command. The agent's repeated 
 the original evidence flags, so reopening eligibility does not turn Compass's answer into evidence.
 Losing entries or receiving a coverage warning from a partial read is not new work. The producer
 still receives that warning when a check runs. A skipped
-transition moves neither the charged count nor the check-spacing clock. These bounded fingerprints
-live only in memory; a server restart does not retain this evidence history.
+transition moves neither the charged count nor the check-spacing clock.
+
+The per-entry comparison lives in memory. For a departure that reaches notification dispatch,
+Compass also saves one digest of the session, revision and complete set of evidence fingerprints.
+The worker commits the check first, so the spend is charged even if the digest cannot be saved.
+It saves the digest before calling the notifier, so a crash after handoff and before the outcome
+write cannot spend again or send a second popup for identical evidence. A crash just before
+handoff can leave a departure on the board without a popup. There is no replay.
+
+The worker checks that the saved departure still stands immediately before handing the popup
+to the notifier. A completed Clear withdraws the row and cancels a pending handoff. The notifier
+owns delivery once called. Neither the check at handoff nor the notifier holds the annotation
+writer, so another session's save can complete during delivery.
 
 ### Amended 2026-10-20: unasked checks remain reachable
 
