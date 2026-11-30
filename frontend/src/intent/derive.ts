@@ -4,6 +4,7 @@ import { compatSessKey } from '../api/identity';
 import { clock as clockText, isRecord, type Row } from '../observed';
 import { datedClock } from '../observed/values';
 import {
+  canVerifyLatestPrompt,
   openedWithControl,
   promptCandidate,
   PROMPT_CHOSEN,
@@ -32,6 +33,7 @@ import {
   ADOPT_CHANGED,
   ADOPT_REFUSED,
   DIRECTION_CLIPPED,
+  DIRECTION_UNOPENED,
   EXCERPT_READ_WHOLE,
   INTENT_EDITED,
   INTENT_EDITED_ADD,
@@ -132,6 +134,17 @@ function heldDirectionIds(contexts: readonly ContextEntry[], session?: Row): Set
   return ids;
 }
 
+export function directionSourceUnavailable(
+  input: Pick<DraftInput, 'contexts' | 'session'>,
+  source: { readonly factId: string; readonly holdVersion?: string | undefined },
+): boolean {
+  const { contexts, session } = input;
+  return (
+    holdsUnclassifiable(session, source.holdVersion) ||
+    heldDirectionIds(contextsFor(contexts, session), session).has(source.factId)
+  );
+}
+
 export interface Draft extends PromptCandidate {
   readonly factId?: string;
   readonly cut?: boolean;
@@ -151,8 +164,7 @@ export function chosenCandidate(held: Held, contexts: Contexts, session: Row): D
     return stated && stated.text === choice.text && stated.at === choice.at ? stated : null;
   }
   const found = choice.direction
-    ? holdsUnclassifiable(session, choice.holdVersion) ||
-      heldDirectionIds(contextsFor(contexts, session), session).has(choice.factId)
+    ? directionSourceUnavailable({ contexts, session }, choice)
       ? null
       : choice
     : promptChoices(held, contexts, session).find(
@@ -178,6 +190,12 @@ export interface DraftInput {
   readonly payload: Row;
   readonly session: Row;
   readonly annotation: Annotation | null;
+}
+
+export function draftPrompt(input: DraftInput, source: 'first-prompt' | 'latest-prompt') {
+  const menu = input.held.prompts.get(compatSessKey(input.session));
+  const latest = holdsUnclassifiable(input.session, menu?.holdVersion) ? null : menu?.latest;
+  return promptCandidate(input.session, source, latest);
 }
 
 function savedGoal(input: DraftInput): unknown {
@@ -244,10 +262,12 @@ export function chosenIsStale(input: DraftInput): boolean {
   // The legacy read dropped it only past the same gate the draft has: with the store off or unreadable it
   // left the choice alone.
   if (!annotateOn(payload) || storeUnreadable(payload)) return false;
-  if (!held.chosen.has(goalKey(session))) return false;
+  const choice = held.chosen.get(goalKey(session));
+  if (!choice) return false;
+  if (choice.direction && directionSourceUnavailable(input, choice)) return true;
   if (chosenStands(input)) return false;
   // A /goal choice is checked against the row itself, so it needs no settled menu to be known gone.
-  if (held.chosen.get(goalKey(session))?.source === SESSION_GOAL) return true;
+  if (choice.source === SESSION_GOAL) return true;
   return Boolean(chosenCandidate(held, contexts, session)) || choicesSettled(contexts, session);
 }
 
@@ -308,7 +328,7 @@ export function intentDraft(input: DraftInput): Draft | null {
      record, which the first-prompt read never drafts from. */
   if (openedWithControl(session)) return null;
   for (const source of ['first-prompt', 'latest-prompt'] as const) {
-    const candidate = promptCandidate(session, source);
+    const candidate = draftPrompt(input, source);
     if (candidate && candidate.at !== null) return candidate;
   }
   return null;
@@ -328,7 +348,15 @@ export function goalDraftValue(input: DraftInput): string {
   if (session['harness'] === 'codex' && found && !found.edited && !foundGoal(input)) {
     return goalBaseline(input);
   }
-  return held.goals.get(goalKey(session)) ?? goalBaseline(input);
+  return held.goals.get(goalKey(session)) ?? directionExcerpt(input)?.text ?? goalBaseline(input);
+}
+
+export function directionExcerpt(input: DraftInput) {
+  const key = goalKey(input.session);
+  const choice = input.held.chosen.get(key);
+  return choice?.excerpt && !input.held.goals.has(key) && chosenStands(input)
+    ? { text: choice.excerpt, factId: choice.factId, at: choice.at }
+    : null;
 }
 
 /* Whether the stored reading refused the saved goal as too vague to analyze against. Read from the stored
@@ -591,10 +619,24 @@ export function directionSelected(
    would write the added line over words that are not on screen, and then drop the edit. Said here, beside
    the line the reader pressed save on, not in the Drift control. */
 export function directionWhy(
-  line: { readonly text?: string | undefined; readonly replace?: number | null | undefined },
+  line: {
+    readonly text?: string | undefined;
+    readonly replace?: number | null | undefined;
+    readonly factId?: string;
+    readonly holdVersion?: string | undefined;
+  },
   input: DraftInput | null,
   cap: number,
 ): string {
+  if (
+    input &&
+    line.factId &&
+    directionSourceUnavailable(input, {
+      factId: line.factId,
+      holdVersion: line.holdVersion,
+    })
+  )
+    return DIRECTION_UNOPENED;
   if (characterCount(String(line.text || '')) > cap) return directionTooLong(cap);
   const annotation = input?.annotation ?? null;
   if (annotationLines(annotation).length >= OUTCOME_LINES_MAX && (line.replace ?? null) === null) {
@@ -655,8 +697,7 @@ export function promptMenu(input: DraftInput): PromptMenu {
   if (!annotateOn(payload) || storeUnreadable(payload)) return hidden;
   if (!supportsPromptChoices(session)) return hidden;
   const choices = promptChoices(held, contexts, session);
-  const candidate =
-    promptCandidate(session, 'first-prompt') || promptCandidate(session, 'latest-prompt');
+  const candidate = draftPrompt(input, 'first-prompt') || draftPrompt(input, 'latest-prompt');
   const listed =
     session['codex_held_prompt_fields'] !== null &&
     contextsFor(contexts, session).some((entry) => {
@@ -672,7 +713,13 @@ export function promptMenu(input: DraftInput): PromptMenu {
       });
     });
   const stated = sessionGoalCandidate(session);
-  if (!choices.length && !((candidate?.at ?? 0) > 0) && !listed && !stated) {
+  if (
+    !choices.length &&
+    !((candidate?.at ?? 0) > 0) &&
+    !listed &&
+    !stated &&
+    !canVerifyLatestPrompt(session)
+  ) {
     /* A popup the reader already opened outlives the offer that showed its trigger, so what the last read
        said (still loading, or failed) must not be lost with the visibility. */
     const read = held.prompts.get(compatSessKey(session));
@@ -822,6 +869,7 @@ export function goalSourceLine(input: DraftInput): string {
   const cut = goalCut(goalCap(input.payload));
   const found = foundGoal(input);
   if (found) return `Found in your prompts at ${clockText(found.foundAt)} · not saved`;
+  if (directionExcerpt(input)) return 'Drafted from the prompt you chose · not saved';
   if (drafted && text === drafted.text) {
     const at = nextNumber(drafted.at);
     if (drafted.source === SESSION_GOAL) {

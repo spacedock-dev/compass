@@ -2782,12 +2782,14 @@ of the reader's own prompts from the session's observed record, offered by "Use 
   resolves only first and latest, and refuses this source. The page says so beside the pending
   line, as it does over an unsaved edit, and sends nothing.
 
-When two Codex messages share a recorded identity, **Use your prompt** says
-**Compass could not tell some of your prompts apart** beside the choices it could verify.
+When a shared recorded identity removes a Codex prompt that could otherwise be offered,
+**Use your prompt** says **Compass could not tell some of your prompts apart** beside the
+choices it could verify. Messages held after Copy and copied corrections are ineligible.
 The focused response carries that notice separately from the search's byte or time limit.
 The annotation writer also checks identity before it saves a first, latest, chosen or
-Find goal source. A skipped oversized message can leave its own instant ambiguous while
-prompts at other instants remain available.
+Find goal source. An oversized native user message can leave its own instant ambiguous.
+Prompts at other instants remain available, as do prompts that share an instant with an
+oversized agent record.
 
 ### Amended 2026-10-01: "Use your prompt" fills the goal box
 
@@ -2904,12 +2906,18 @@ What is sent does not change in kind: the reader's own messages already go whole
 characters ([the 2026-10-01 amendment](#amended-2026-10-01-a-reading-sees-the-readers-whole-message)),
 and the adopted prompt is one of them.
 
-On a Codex latest-prompt save, a completed-item mirror must resolve to one native message in
-the same prompt sequence. The writer compares the reader's words after removing image and
-paste wrappers. Turn boundaries and conflicting turn or message identities end that sequence.
-The revision keeps the native time, fact identity and record digest. The reading recovers
-words against that proof, or uses the saved excerpt if the source cannot be verified.
+On a Codex latest-prompt save, a completed-item mirror must resolve to one unused native message
+in a compatible turn. The writer compares the reader's words after removing image and paste
+wrappers. A competing message, conflicting identity or unresolved gap prevents that adoption.
+Opening **Use your prompt** or reading **--goal** can verify the latest prompt when the opening
+prompt is unavailable. Save checks again under the annotation lock. The revision keeps the native
+time, fact identity and record digest. Readings recover eligible words against that proof and
+otherwise use the saved excerpt. Correction links also require the source to remain eligible.
 Revisions saved before this binding keep their original time-based recovery.
+
+**Make it the goal** keeps its generated excerpt tied to the direction until the reader edits it.
+Compass withdraws it when it loses its source's eligibility. Save checks the native reference
+under the annotation lock, as it does for an outcome line added from a direction.
 
 ### Amended 2026-10-27 (owner): the goal holds 1,000 characters
 

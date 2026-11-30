@@ -1830,10 +1830,13 @@ class LoopbackBoard:
     def data(self) -> Any:
         return self._read("/api/data")
 
-    def session(self, harness: str, sid: str) -> Any:
+    def session(self, harness: str, sid: str, *, latest_prompt: bool = False) -> Any:
         from urllib.parse import urlencode  # noqa: PLC0415
 
-        return self._read("/api/session?" + urlencode({"harness": harness, "sid": sid}))
+        query = {"harness": harness, "sid": sid}
+        if latest_prompt:
+            query["latest_prompt"] = "1"
+        return self._read("/api/session?" + urlencode(query))
 
     def summary(self, harness: str, sid: str) -> Any:
         from urllib.parse import urlencode  # noqa: PLC0415

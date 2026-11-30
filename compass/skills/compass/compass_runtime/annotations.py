@@ -3078,6 +3078,7 @@ def annotate(  # noqa: PLR0913
     receipt: MutableMapping[str, int] | None = None,
     reason: MutableMapping[str, str | int] | None = None,
     found_sources: Sequence[codex_holds.NativeReference] | None = None,
+    direction_source: codex_holds.NativeReference | None = None,
     native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> str:
@@ -3116,14 +3117,15 @@ def annotate(  # noqa: PLR0913
     legacy = lines is None and isinstance(output, str)
     if legacy:
         lines = [output]
-    if (expected_revision is not None or found_sources is not None) and (
+    guarded_sources = found_sources if direction_source is None else [direction_source]
+    if (expected_revision is not None or guarded_sources is not None) and (
         isinstance(expected_revision, bool) or not isinstance(expected_revision, int)
     ):
         return OUTCOME_REFUSED
     aligned = _aligned_origins(origins, lines, config.annotation_line_cap_chars)
     if aligned is False or (
-        found_sources is not None
-        and (harness != "codex" or not found_sources or native_source_lookup is None)
+        guarded_sources is not None
+        and (harness != "codex" or not guarded_sources or native_source_lookup is None)
     ):
         return OUTCOME_REFUSED
     options: dict[str, Any] = {
@@ -3131,11 +3133,11 @@ def annotate(  # noqa: PLR0913
         "origins": aligned,
         "read_from_now": read_from_now,
     }
-    if found_sources is not None:
+    if guarded_sources is not None:
         options.update(
-            native_sources=found_sources,
+            native_sources=guarded_sources,
             native_source_lookup=native_source_lookup,
-            empty_goal_only=True,
+            empty_goal_only=found_sources is not None,
         )
     if expected_revision is not None:
         options["expected_revision"] = expected_revision
@@ -3472,6 +3474,8 @@ def _checked_adoption(
     ):
         return None
     options["native_sources"] = [reference]
+    if (displayed := reading.valid_prompt_time(options["displayed_prompt_at"])) is not None:
+        options["displayed_prompt_source"] = {**reference, "at": displayed}
     if "direction_at" not in options:
         options.pop("native_source_lookup", None)
     return _revision_provenance(
@@ -4244,6 +4248,9 @@ def _held_save_source(
     if not sources:
         return False
     windows = codex_holds.before_save(config, sid, _hold_completion(existing))
+    displayed = options.get("displayed_prompt_source")
+    if displayed is not None and codex_holds.held(windows, displayed):
+        return True
     references = [codex_holds.native_reference(source) for source in sources]
     if any(codex_holds.held(windows, ref) for ref in references):
         return True

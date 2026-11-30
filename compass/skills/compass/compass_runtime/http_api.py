@@ -1446,7 +1446,8 @@ def _prompt_facts(
         and fact.get(runtime_reading.COPIED_FLAG) is True
         and fact.get("source_session") == wanted
     }
-    marked = copied_corrections.mark({"semantic": {"facts": source}}, [row])
+    ambiguous = coverage.pop("ambiguous_facts", []) if coverage is not None else []
+    marked = copied_corrections.mark({"semantic": {"facts": [*source, *ambiguous]}}, [row])
     sources, versions = codex_holds.classify_facts(
         application.config,
         marked["semantic"]["facts"],
@@ -1454,14 +1455,24 @@ def _prompt_facts(
     )
     if coverage is not None and sid in versions:
         coverage["hold_version"] = versions[sid]
-    return [
-        fact
-        for fact in sources
-        if fact.get("source_session") == wanted
-        and fact.get("fact_id") not in copied_ids
-        and fact.get(codex_holds.HELD_FLAG) is not True
-        and runtime_reading.author_of(fact) == runtime_reading.AUTHOR_PERSON
-    ]
+
+    def eligible(items: list[Any]) -> list[dict[str, Any]]:
+        return [
+            fact
+            for fact in items
+            if fact.get("source_session") == wanted
+            and fact.get("fact_id") not in copied_ids
+            and fact.get(codex_holds.HELD_FLAG) is not True
+            and runtime_reading.author_of(fact) == runtime_reading.AUTHOR_PERSON
+        ]
+
+    if coverage is not None and annotation_store.prompt_choices(
+        row,
+        eligible(sources[len(source) :]),
+        application.config.annotation_goal_cap_chars,
+    ):
+        coverage["ambiguous"] = True
+    return eligible(sources[: len(source)])
 
 
 def _with_prompt_choices(
@@ -1497,6 +1508,11 @@ def _with_prompt_choices(
         if application.config.annotations_enabled and len(matching) == 1
         else []
     )
+    latest = (
+        _latest_prompt_offer(application, matching[0])
+        if application.config.annotations_enabled and len(matching) == 1
+        else None
+    )
     return {
         **context,
         "prompt_choices": sorted(choices, key=lambda choice: -choice["at"]),
@@ -1506,6 +1522,7 @@ def _with_prompt_choices(
             **({"ambiguous": True} if coverage.get("ambiguous") else {}),
         },
         **({"prompt_hold_version": coverage["hold_version"]} if "hold_version" in coverage else {}),
+        **({"latest_prompt": latest} if latest is not None else {}),
     }
 
 
@@ -1524,6 +1541,35 @@ def _latest_codex_source(application: Any, row: dict[str, Any]) -> dict[str, Any
         if runtime_reading.author_of(source) == runtime_reading.AUTHOR_PERSON
         else None
     )
+
+
+def _latest_prompt_offer(application: Any, row: dict[str, Any]) -> dict[str, Any] | None:
+    """Verify the focused fallback when the passive row cannot name its native source."""
+    if (
+        row.get("harness") != "codex"
+        or row.get("prompt_states_work") is not True
+        or row.get("first_prompt_control") is True
+        or annotation_store.prompt_candidate(row, "first-prompt")[1] is not None
+        or annotation_store.prompt_candidate(row, "latest-prompt")[1] is not None
+    ):
+        return None
+    displayed = runtime_reading.valid_prompt_time(row.get("prompt_at"))
+    if displayed is None or not isinstance(row.get("title"), str) or not row["title"].strip():
+        return None
+    sid = str(row["sid"])
+    source = codex_holds.fact_reference(_latest_codex_source(application, row), sid)
+    if source is None:
+        return None
+    windows = codex_holds.for_session(application.config, sid)
+    displayed_ref: codex_holds.NativeReference = {**source, "at": displayed}
+    if codex_holds.held(windows, source) or codex_holds.held(windows, displayed_ref):
+        return None
+    return {
+        "text": row["title"],
+        "at": source["at"],
+        "displayed_at": displayed,
+        "hold_version": codex_holds.version(windows),
+    }
 
 
 def _adopted_goal_sources(
@@ -2637,6 +2683,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.send_error(400, "harness and sid are required")
             return
         # Keep board history on the server; a terminal needs only its session's row.
+        answer: dict[str, Any]
         for show_all in (False, True):
             _, body = self.server.application.collect_json(show_all=show_all)
             collection = board_explanations.expand(json.loads(body))
@@ -2645,29 +2692,32 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 for row in collection["sessions"]
                 if row.get("harness") == harness and terminal_sessions.names(row, sid)
             ]
-            if rows:
-                status, answer = (
-                    (
-                        200,
-                        {
-                            "session": rows[0],
-                            **{
-                                key: collection[key]
-                                for key in (
-                                    "generated",
-                                    "annotate",
-                                    "annotate_unreadable",
-                                    "annotate_cap",
-                                    "annotate_goal_cap",
-                                )
-                                if key in collection
-                            },
-                        },
-                    )
-                    if len(rows) == 1
-                    else (409, {"reason": "ambiguous"})
-                )
+            if not rows:
+                continue
+            if len(rows) != 1:
+                status, answer = 409, {"reason": "ambiguous"}
                 break
+            row = rows[0]
+            status = 200
+            answer = {
+                "session": row,
+                **{
+                    key: collection[key]
+                    for key in (
+                        "generated",
+                        "annotate",
+                        "annotate_unreadable",
+                        "annotate_cap",
+                        "annotate_goal_cap",
+                    )
+                    if key in collection
+                },
+            }
+            if answer.get("annotate") is True and query.get("latest_prompt") == ["1"]:
+                latest = _latest_prompt_offer(self.server.application, row)
+                if latest is not None:
+                    answer["latest_prompt"] = latest
+            break
         else:
             status, answer = 404, {"reason": "not-found"}
         self._send(
@@ -3594,11 +3644,22 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # the very save it is stored beside.
         now = application.clock()
         native_sources = None
+        direction_source = None
         if "found_goal" in payload:
             native_sources = self._found_goal_sources(
                 harness, sid, goal, payload["found_goal"], reason
             )
             if native_sources is None:
+                return annotation_store.OUTCOME_REFUSED
+        if "direction_source" in payload:
+            direction_source = codex_holds.native_reference(payload["direction_source"])
+            if (
+                harness != "codex"
+                or native_sources is not None
+                or direction_source is None
+                or not isinstance(goal, str)
+                or not goal.strip()
+            ):
                 return annotation_store.OUTCOME_REFUSED
         return annotation_store.annotate(
             config,
@@ -3618,8 +3679,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             read_from_now=payload.get("read_from_now") is True,
             receipt=receipt,
             found_sources=native_sources,
+            direction_source=direction_source,
             native_source_lookup=(lambda: self._codex_native_facts(sid))
-            if native_sources is not None
+            if native_sources is not None or direction_source is not None
             else None,
             reason=reason,
             diagnostic_sink=application.diagnostic_sink,
@@ -5673,9 +5735,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if revision.get("n") != row.get("annotation_revision"):
             return ""
         sid = str(row["sid"])
-        facts = codex_holds.mark_facts(
-            self.server.application.config, self._codex_native_facts(sid)
+        marked = copied_corrections.mark(
+            {"semantic": {"facts": self._codex_native_facts(sid)}}, [row]
         )
+        facts = codex_holds.mark_facts(self.server.application.config, marked["semantic"]["facts"])
         selected = reading_goal_proof.adopted_prompt(
             revision, facts, "codex", sid, observed=observed
         )

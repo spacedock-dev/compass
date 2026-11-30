@@ -95,11 +95,39 @@ export interface PromptCandidate {
   readonly source: string;
 }
 
+export function canVerifyLatestPrompt(session: Row): boolean {
+  return (
+    session['harness'] === 'codex' &&
+    session['prompt_states_work'] === true &&
+    !openedWithControl(session) &&
+    typeof session['codex_hold_version'] === 'string' &&
+    session['codex_held_prompt_fields'] !== null &&
+    typeof session['title'] === 'string' &&
+    Boolean(session['title'].trim()) &&
+    (nextNumber(session['prompt_at']) ?? 0) > 0
+  );
+}
+
+function verifiedLatestPrompt(session: Row, proof: unknown): PromptCandidate | null {
+  if (!canVerifyLatestPrompt(session) || !isRecord(proof)) return null;
+  const at = nextNumber(proof['at']);
+  const text = proof['text'];
+  return typeof text === 'string' &&
+    text === session['title'] &&
+    proof['displayed_at'] === session['prompt_at'] &&
+    proof['hold_version'] === session['codex_hold_version'] &&
+    at !== null &&
+    at > 0
+    ? { text, at, source: 'latest-prompt' }
+    : null;
+}
+
 /* The prompt a source offers: the first prompt as published, or the latest one the harness states as
    work. Null where the harness publishes none or the words were a correction the reader copied. */
 export function promptCandidate(
   session: Row | null | undefined,
   source: 'first-prompt' | 'latest-prompt',
+  latestProof?: unknown,
 ): PromptCandidate | null {
   if (!session || !['claude', 'codex'].includes(String(session['harness']))) return null;
   let text = '';
@@ -118,6 +146,7 @@ export function promptCandidate(
     text = String(session['title'] || '');
     at = nextNumber(session['prompt_at']);
   }
+  if (source === 'latest-prompt' && !text) return verifiedLatestPrompt(session, latestProof);
   if (session['harness'] === 'codex' && 'codex_prompt_sources' in session) {
     const native = session['codex_prompt_sources'];
     const ref = isRecord(native)

@@ -23,6 +23,8 @@ interface CardSetup {
   readonly facts?: readonly Record<string, unknown>[];
   readonly prompts?: readonly Record<string, unknown>[];
   readonly promptScan?: Record<string, unknown>;
+  readonly latestPrompt?: Record<string, unknown>;
+  readonly direction?: Record<string, unknown>;
   /** Board fields beside the session's, such as the reading route that makes "What is sent" appear. */
   readonly payload?: Record<string, unknown>;
   readonly onAnnotate?: (body: Record<string, unknown>) => Response | Promise<Response>;
@@ -146,11 +148,14 @@ function IntentCardHarness({ setup }: { readonly setup?: CardSetup }) {
           return json({
             semantic: { facts },
             prompt_choices: prompts,
+            codex_hold_versions: { s1: currentSession['codex_hold_version'] },
             prompt_hold_version: currentSession['codex_hold_version'],
             prompt_scan: setup?.promptScan,
+            latest_prompt: url.includes('prompts=1') ? setup?.latestPrompt : undefined,
             sources: { work: { unavailable: [] } },
           });
         }
+        if (url === '/api/direction' && setup?.direction) return json(setup.direction);
         if (url.startsWith('/api/session-record')) {
           return json({ state: 'ok', entries: [], next: null, reached_start: true });
         }
@@ -767,6 +772,101 @@ export const AmbiguousPromptsLeaveAnIndependentChoice: Story = {
     await expect(within(card).getByRole('textbox', { name: 'Goal' })).toHaveValue(
       'Keep the parser small and pure',
     );
+  },
+};
+
+export const LatestPromptDraftUsesTheVerifiedSource: Story = {
+  args: {
+    setup: {
+      session: {
+        harness: 'codex',
+        title: 'Keep the delivery tests passing.',
+        prompt_at: LATEST_MESSAGE + 0.002,
+        prompt_states_work: true,
+        codex_held_prompt_fields: ['first_prompt', 'title'],
+        codex_hold_version: 'before',
+        codex_prompt_sources: {},
+      },
+      prompts: [
+        {
+          fact_id: 'latest',
+          at: LATEST_MESSAGE,
+          text: 'Keep the delivery tests passing.',
+          cut: false,
+        },
+      ],
+      latestPrompt: {
+        at: LATEST_MESSAGE,
+        displayed_at: LATEST_MESSAGE + 0.002,
+        text: 'Keep the delivery tests passing.',
+        hold_version: 'before',
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = within(await within(canvasElement).findByRole('region', { name: 'Goal' }));
+    await userEvent.click(card.getByRole('button', { name: 'Use your prompt' }));
+    await expect(
+      await card.findByText('Drafted from your latest prompt · not saved', { exact: true }),
+    ).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(card.getByRole('button', { name: 'Save goal' }));
+    await expect(
+      await card.findByText('From your latest prompt · saved', { exact: false }),
+    ).toBeVisible();
+  },
+};
+
+export const HeldDirectionWithdrawsTheGeneratedGoal: Story = {
+  args: {
+    setup: {
+      session: {
+        harness: 'codex',
+        codex_held_prompt_fields: [],
+        codex_hold_version: 'before',
+        annotation_goal: 'Ship the worker.',
+        annotation_goal_saved_at: FIRST_START,
+        annotation_revision: 1,
+      },
+      facts: [
+        {
+          type: 'user_message',
+          fact_id: 'direction',
+          at: LATEST_MESSAGE,
+          summary: 'Keep the flag off by default.',
+          source_session: { harness: 'codex', sid: 's1' },
+        },
+      ],
+      direction: {
+        ok: true,
+        hold_version: 'before',
+        goal_choice: {
+          fact_id: 'direction',
+          at: LATEST_MESSAGE,
+          text: 'Keep the flag off by default. Run the targeted tests.',
+          cut: false,
+        },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = within(await canvas.findByRole('region', { name: 'Goal' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Make it the goal' }));
+    await expect(card.getByRole('textbox', { name: 'Goal' })).toHaveValue(
+      'Keep the flag off by default.',
+    );
+    await expect(
+      card.getByText('Drafted from the prompt you chose · not saved', { exact: true }),
+    ).toBeVisible();
+    const update = (
+      window as unknown as {
+        __updateIntentSession: (patch: Record<string, unknown>) => Promise<void>;
+      }
+    ).__updateIntentSession;
+    await update({ codex_hold_version: 'after', codex_held_prompt_fields: ['title'] });
+    await expect(await card.findByText('Ship the worker.', { exact: true })).toBeVisible();
+    await expect(card.queryByRole('button', { name: 'Save goal' })).toBeNull();
   },
 };
 

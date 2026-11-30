@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 class Board(Protocol):
     port: int
 
-    def session(self, harness: str, sid: str) -> Any: ...
+    def session(self, harness: str, sid: str, *, latest_prompt: bool = False) -> Any: ...
     def post(self, path: str, body: Mapping[str, Any]) -> tuple[int, Any]: ...
 
 
@@ -51,7 +51,7 @@ def render(payload: Mapping[str, Any], *, port: int) -> list[str]:
 
 
 def _snapshot(board: Board, named: Session) -> dict[str, Any] | None:
-    payload = board.session(named.harness, named.sid)
+    payload = board.session(named.harness, named.sid, latest_prompt=named.harness == "codex")
     if not isinstance(payload, dict):
         return None
     row = payload.get("session")

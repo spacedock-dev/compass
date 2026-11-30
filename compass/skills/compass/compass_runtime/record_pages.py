@@ -17,7 +17,7 @@ from . import io as runtime_io
 from . import project_context
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable, Iterator
     from typing import BinaryIO
 
     from .config import RuntimeConfig
@@ -146,8 +146,8 @@ class _Scan:
     # Asked after each visited line, with whether a region has been skipped so far. A press that
     # knows when it has read enough ends the scan; one that cannot trust a gap learns of it here.
     stop: Callable[[bool], bool] | None = None
-    visit_skipped: Callable[[bytes], None] | None = None
-    oversized: bool = False
+    visit_skipped: Callable[[int, int], None] | None = None
+    oversized_end: int | None = None
     append_proof: list[tuple[int, int, bytes]] | None = None
     check_end: bool = False
     source_stamp: tuple[int, ...] | None = None
@@ -171,11 +171,27 @@ def _remember_codex_progress(scan: _Scan, initial_end: int, chunks: int) -> None
         _PageCheckpoint(scan.scanned, chunks, scan.resume, scan.discard, scan.entries.copy())
     )
 
-    def discarded(self, prefix: bytes) -> None:
+    def discarded(self, start: int) -> None:
         self.discard = False
-        if self.oversized and self.visit_skipped is not None:
-            self.visit_skipped(prefix[:4096])
-        self.oversized = False
+        if self.oversized_end is not None and self.visit_skipped is not None:
+            self.visit_skipped(start, self.oversized_end)
+        self.oversized_end = None
+
+
+def _skipped_chunks(
+    source: BinaryIO, start: int, end: int, chunk_bytes: int, deadline: float
+) -> Iterator[bytes]:
+    # The reverse walk has already bounded this span. Read it in order without retaining its
+    # attachment or assuming the envelope fields precede that attachment.
+    source.seek(start)
+    while start < end:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("skipped record exceeded the scan clock")
+        chunk = source.read(min(end - start, chunk_bytes))
+        if not chunk:
+            raise OSError("source changed during skipped record scan")
+        start += len(chunk)
+        yield chunk
 
 
 def _take_lines(
@@ -199,7 +215,7 @@ def _take_lines(
         raw, pending = pending[boundary + 1 :], pending[: max(boundary, 0)]
         scan.resume = start
         if scan.discard:
-            scan.discarded(raw)
+            scan.discarded(start)
         elif visit is not None:
             if raw:
                 visit(raw)
@@ -248,9 +264,10 @@ def _skip_oversized(
     """
     if visit is None or held.size + len(pending) < 16 * 1024 * 1024:
         return pending
+    if not scan.discard:
+        scan.oversized_end = scan.resume
     scan.discard = True
     scan.skipped = True
-    scan.oversized = True
     held.clear()
     return b""
 
@@ -390,14 +407,14 @@ def scan_source(  # noqa: PLR0913 - optional bounds and visitors for distinct pr
     end: int | None = None,
     expected_stamp: tuple[int, int, int, int] | None = None,
     stop: Callable[[bool], bool] | None = None,
-    visit_skipped: Callable[[bytes], None] | None = None,
+    visit_skipped: Callable[[Iterable[bytes]], None] | None = None,
     complete_lines: bool = False,
 ) -> SourceScan:
     """Share page boundaries and chunk reads, but require an unchanged file.
 
     `stop` is asked after each visited line, with whether a region has been skipped so far, and
     ends the scan early; the caller owns why, since the scan reports only its own bounds.
-    `visit_skipped` receives the available prefix of an oversized line in scan order.
+    `visit_skipped` can consume an oversized line in forward chunks during the callback.
     `complete_lines` checks the captured end byte before admitting the newest line.
 
     Directions inspect the whole allowance after a match, so another copy of
@@ -425,7 +442,15 @@ def scan_source(  # noqa: PLR0913 - optional bounds and visitors for distinct pr
                 discard,
                 scanned=boundary_bytes,
                 stop=stop,
-                visit_skipped=visit_skipped,
+                visit_skipped=(
+                    lambda start, end: visit_skipped(
+                        _skipped_chunks(
+                            source, start, end, config.record_page_chunk_bytes, deadline
+                        )
+                    )
+                )
+                if visit_skipped is not None
+                else None,
                 check_end=complete_lines and position == size,
             )
             bounded = replace(config, record_page_max_bytes=max_bytes)

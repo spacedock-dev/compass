@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 from . import codex_holds, project_context, record_pages, records, transcripts
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
     from .config import RuntimeConfig
     from .state import RuntimeState
@@ -22,6 +22,88 @@ SourceKey = tuple[str, float]
 _TURN_BOUNDARIES = frozenset(
     {"task_started", "task_complete", "turn_aborted", "compacted", "context_compacted"}
 )
+_JSON_STRUCTURE = re.compile(rb'["{}\[\]:,]|[^\s"{}\[\]:,]+')
+_JSON_STRING_EDGE = re.compile(rb'["\\]')
+_ENVELOPE_STRING_BYTES = 256
+
+
+def _json_tokens(chunks: Iterable[bytes]) -> Iterator[bytes]:
+    """Read punctuation and short strings, skipping long values without decoding them."""
+    string: bytes | None = None
+    quoted = escaped = False
+    for chunk in chunks:
+        cursor = 0
+        while cursor < len(chunk):
+            if not quoted:
+                match = _JSON_STRUCTURE.search(chunk, cursor)
+                if match is None:
+                    break
+                cursor = match.end()
+                token = match[0]
+                if token == b'"':
+                    quoted, string = True, token
+                else:
+                    yield token
+                continue
+            edge = None if escaped else _JSON_STRING_EDGE.search(chunk, cursor)
+            end = cursor + 1 if escaped else edge.end() if edge is not None else len(chunk)
+            if string is not None:
+                string = (
+                    string + chunk[cursor:end]
+                    if len(string) + end - cursor <= _ENVELOPE_STRING_BYTES
+                    else None
+                )
+            cursor = end
+            escaped = edge is not None and edge[0] == b"\\"
+            if edge is not None and not escaped:
+                quoted = False
+                yield string or b'""'
+
+
+def _short_string(token: bytes) -> str:
+    try:
+        return str(json.loads(token)) if token.startswith(b'"') else ""
+    except ValueError:
+        return ""
+
+
+def _skipped_envelope(chunks: Iterable[bytes]) -> tuple[dict[str, str], dict[str, str]]:
+    """Project the outer record and payload fields without trusting keys inside attachments."""
+    depth = 0
+    payload = False
+    previous = b""
+    key = ""
+    outer: dict[str, str] = {}
+    inner: dict[str, str] = {}
+    for token in _json_tokens(chunks):
+        if previous == b":":
+            if depth == 1 and key == "payload":
+                inner.clear()
+                payload = token == b"{"
+            fields = outer if depth == 1 else inner if depth == 2 and payload else None
+            if fields is not None and key in {"timestamp", "type", "role"}:
+                fields[key] = _short_string(token)
+        if token == b":" and (depth == 1 or (depth == 2 and payload)):
+            key = _short_string(previous)
+        if token in {b"{", b"["}:
+            depth += 1
+        elif token in {b"}", b"]"}:
+            depth -= 1
+            if depth == 1:
+                payload = False
+        previous = token
+    return outer, inner
+
+
+def _skipped_native_time(chunks: Iterable[bytes]) -> float | None:
+    outer, inner = _skipped_envelope(chunks)
+    if (
+        outer.get("type") == "response_item"
+        and inner.get("type") == "message"
+        and inner.get("role") == "user"
+    ):
+        return records.parse_ts(outer.get("timestamp", ""))
+    return None
 
 
 def _key(ref: codex_holds.NativeReference) -> SourceKey:
@@ -79,9 +161,15 @@ class _Latest:
     mirror_at: float | None = None
     mirror_ids: set[str] = field(default_factory=set)
     words: tuple[str, bytes] | None = None
+    claimed_turn: set[str] = field(default_factory=set)
     turn_ids: set[str] = field(default_factory=set)
+    pending_native: dict[str, Any] | None = None
     done: bool = False
     source: dict[str, Any] | None = None
+
+    def gap(self) -> None:
+        if self.mirror_at is not None and not self.done:
+            self.done, self.source = True, None
 
     def begin(
         self,
@@ -101,7 +189,8 @@ class _Latest:
         else:
             self.mirror_at, self.words = at, _words(record)
             self.mirror_ids = _identities(record, "id", "item_id", "message_id")
-            self.turn_ids = _identities(record, "turn_id")
+            self.claimed_turn = _identities(record, "turn_id")
+            self.turn_ids = self.claimed_turn.copy()
             self.done = self.words is None or len(self.turn_ids) > 1 or len(self.mirror_ids) > 1
 
     def visit(
@@ -111,35 +200,57 @@ class _Latest:
         fact: dict[str, Any] | None,
         at: float,
     ) -> None:
-        payload = records.as_dict(record.get("payload"))
-        kind, text, _ = transcripts._codex_scan_record(record)  # noqa: SLF001 - same displayed prompt
-        prompt = (
-            kind == "prompt" and bool(text.strip()) and not records.injected_prompt(text, "codex")
-        )
         if self.mirror_at is None:
-            if prompt:
+            kind, text, _ = transcripts._codex_scan_record(record)  # noqa: SLF001 - same displayed prompt
+            if kind == "prompt" and text.strip() and not records.injected_prompt(text, "codex"):
                 self.begin(config, record, fact, text, at)
             return
-        self.turn_ids.update(_identities(record, "turn_id"))
+        self.pair(record, fact, at)
+
+    def pair(self, record: dict[str, Any], fact: dict[str, Any] | None, at: float) -> None:
+        outer = record.get("type")
+        payload = records.as_dict(record.get("payload"))
+        kind = payload.get("type")
+        item = records.as_dict(payload.get("item")).get("type")
+        turns = _identities(record, "turn_id")
+        self.turn_ids.update(turns)
+        if len(self.turn_ids) > 1:
+            self.gap()
+            return
         if (
-            kind in {"floor", "compaction"}
-            or record.get("type") == "compacted"
-            or payload.get("type") in _TURN_BOUNDARIES
-            or len(self.turn_ids) > 1
+            self.pending_native is not None
+            and (outer == "turn_context" or kind == "task_started")
+            and turns
+            and turns == self.claimed_turn
         ):
+            self.source = self.pending_native
+        if kind in _TURN_BOUNDARIES or outer == "compacted" or item == "ContextCompaction":
             self.done = True
-        elif prompt or records.as_dict(payload.get("item")).get("type") == "UserMessage":
-            if not (
-                0 < at <= self.mirror_at
-                and len(self.mirror_ids | _identities(record, "id", "item_id", "message_id")) <= 1
-                and (not prompt or _words(record) == self.words)
-            ):
-                self.done = True
-            elif fact is not None:
-                if self.source is None:
-                    self.source = fact
-                else:
-                    self.done, self.source = True, None
+            return
+        user_record = (
+            outer == "response_item" and kind == "message" and payload.get("role") == "user"
+        ) or (outer == "event_msg" and (kind == "user_message" or item == "UserMessage"))
+        if not user_record:
+            return
+        same = _words(record) == self.words
+        if self.pending_native is not None:
+            if same:
+                self.gap()
+            return
+        ids = _identities(record, "id", "item_id", "message_id")
+        if (
+            fact is None
+            or not same
+            or self.mirror_at is None
+            or not 0 < at <= self.mirror_at
+            or len(ids) > 1
+            or not self.mirror_ids.issubset(ids)
+        ):
+            self.gap()
+            return
+        self.pending_native = fact
+        if self.claimed_turn.issubset(turns):
+            self.source = fact
 
 
 @dataclass
@@ -151,6 +262,8 @@ class _Audit:
     counts: Counter[SourceKey] = field(default_factory=Counter)
     skipped: set[float] = field(default_factory=set)
     digests: dict[SourceKey, str] = field(default_factory=dict)
+    needs_words: set[SourceKey] = field(default_factory=set)
+    words: dict[SourceKey, str] = field(default_factory=dict)
 
     def visit(self, raw: bytes) -> None:
         latest = self.latest
@@ -159,8 +272,8 @@ class _Audit:
         try:
             record = records.as_dict(json.loads(raw))
         except (ValueError, RecursionError):
-            if latest is not None and latest.mirror_at is not None:
-                latest.done = True
+            if latest is not None:
+                latest.gap()
             return
         payload = records.as_dict(record.get("payload"))
         at = records.parse_ts(record.get("timestamp") or "") or 0
@@ -180,23 +293,23 @@ class _Audit:
                 fact["request_source_digest"] = digest
                 self.counts[key] += 1
                 self.digests[key] = digest
+                if key in self.needs_words and not self.words.get(key):
+                    excerpt = project_context._direction_words(  # noqa: SLF001 - same picker admission
+                        self.config, record, "codex"
+                    )
+                    self.words[key] = records.safe_text(
+                        " ".join(records.mask_prose(excerpt.text).split()),
+                        self.config.annotation_goal_cap_chars,
+                    )
         if latest is not None and not latest.done:
             latest.visit(self.config, record, fact, at)
             if latest.source is not None:
                 self.times.add(latest.source["at"])
 
-    def skip(self, prefix: bytes) -> None:
+    def skip(self, chunks: Iterable[bytes]) -> None:
         if self.latest is not None and self.latest.mirror_at is not None:
-            # The line may hide a turn boundary even when its timestamp is unavailable.
-            self.latest.done = True
-        stamp = re.search(rb'"timestamp"\s*:\s*"([^"\\]{1,80})"', prefix)
-        role = re.search(rb'"role"\s*:\s*"([a-z]+)"', prefix)
-        if (
-            stamp is not None
-            and re.search(rb'"type"\s*:\s*"response_item"', prefix)
-            and (role is None or role[1] == b"user")
-            and (at := records.parse_ts(stamp[1].decode("ascii", "ignore"))) is not None
-        ):
+            self.latest.gap()
+        if (at := _skipped_native_time(chunks)) is not None:
             self.skipped.add(at)
 
     def ambiguous(self, key: SourceKey) -> bool:
@@ -256,24 +369,30 @@ def prompt_facts(
         measured.update(state="unavailable", bound=None)
         return []
     verified, ambiguous = checked
-    if ambiguous:
-        measured["ambiguous"] = True
+    if coverage is not None and ambiguous:
+        measured["ambiguous_facts"] = ambiguous
     return verified
 
 
 def _checked(
     config: RuntimeConfig, path: str, sid: str, facts: Sequence[dict[str, Any]]
-) -> tuple[list[dict[str, Any]], bool] | None:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     """Keep independently verified choices, even when another identity collided."""
     if not facts:
-        return [], False
+        return [], []
     stamp = project_context.transcript_stamp(path)
     if stamp is None or any(fact.get("request_source_stamp") != stamp for fact in facts):
         return None
     audit = _Audit(config, sid, {fact["at"] for fact in facts}, None)
+    audit.needs_words = {
+        _key(ref)
+        for fact in facts
+        if not fact.get(project_context.READER_WORDS_FIELD)
+        and (ref := codex_holds.fact_reference(fact, sid)) is not None
+    }
     if not _scan(path, audit, stamp):
         return None
-    ambiguous = False
+    ambiguous = []
     verified = []
     for fact in facts:
         ref = codex_holds.fact_reference(fact, sid)
@@ -281,7 +400,9 @@ def _checked(
             continue
         key = _key(ref)
         if audit.ambiguous(key):
-            ambiguous = True
+            words = fact.get(project_context.READER_WORDS_FIELD) or audit.words.get(key)
+            if words:
+                ambiguous.append({**fact, project_context.READER_WORDS_FIELD: words})
         elif audit.counts[key] == 1 and fact.get(project_context.READER_WORDS_FIELD):
             digest = audit.digests[key]
             if fact.get("request_source_digest") in {"", digest}:

@@ -25,12 +25,15 @@ def adopted_prompt(
     digest = revision.get("goal_source_digest")
     identity = revision.get("goal_source_fact_id")
     if "goal_source_digest" not in revision:
-        return reading.adopted_prompt(revision, observed or facts, harness, sid)
+        return reading.adopted_prompt(
+            revision, codex_holds.eligible_facts(observed or facts), harness, sid
+        )
     if (
         not digest
         or not identity
         or any(
-            fact.get("fact_id") == identity and fact.get(reading.COPIED_FLAG) is True
+            fact.get("fact_id") == identity
+            and (fact.get(codex_holds.HELD_FLAG) is True or fact.get(reading.COPIED_FLAG) is True)
             for fact in observed
         )
     ):
@@ -39,7 +42,11 @@ def adopted_prompt(
     candidates = [
         fact for fact in facts if fact.get("fact_id") == identity and fact.get("at") == at
     ]
-    if len(candidates) != 1 or candidates[0].get("request_source_digest") != digest:
+    if (
+        len(candidates) != 1
+        or candidates[0].get("request_source_digest") != digest
+        or candidates[0].get(codex_holds.HELD_FLAG) is True
+    ):
         return None
     return reading.adopted_prompt(revision, candidates, harness, sid)
 
@@ -160,13 +167,18 @@ def restore(
             if _whole(goal) and not goal.endswith("…")
             else None
         )
+    observed = facts
     facts = codex_holds.eligible_facts(facts)
     joined = _joined(facts, words, harness, sid)
     candidates = reading._goal_source_candidates(  # noqa: SLF001 - existing ambiguity/copied policy
         row, facts, [fact for _, fact in joined]
     )
     selected = adopted_prompt(
-        revision, [fact for _, fact in joined], harness, sid, observed=candidates
+        revision,
+        [fact for _, fact in joined],
+        harness,
+        sid,
+        observed=[*candidates, *observed] if revision.get("goal_source_digest") else candidates,
     )
     matches = [word for word, _ in joined if (word.fact_id, word.words) == selected]
     if selected is None or len(matches) != 1:

@@ -596,6 +596,23 @@ def draft(row: Mapping[str, Any], payload: Mapping[str, Any]) -> Draft | None:
         candidate = prompt_candidate(row, source)
         if candidate is not None and candidate.at is not None:
             return candidate
+    return _focused_latest_prompt(row, payload.get("latest_prompt"))
+
+
+def _focused_latest_prompt(row: Mapping[str, Any], latest: Any) -> Draft | None:
+    if (
+        row.get("harness") == "codex"
+        and row.get("prompt_states_work") is True
+        and _rec(latest)
+        and isinstance(version := row.get("codex_hold_version"), str)
+        and latest.get("hold_version") == version
+        and latest.get("displayed_at") == row.get("prompt_at")
+        and (text := _text(latest.get("text"))) == row.get("title")
+        and text
+        and (at := _number(latest.get("at"))) is not None
+        and at > 0
+    ):
+        return Draft(text, at, "latest-prompt")
     return None
 
 
