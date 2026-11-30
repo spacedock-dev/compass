@@ -250,6 +250,7 @@
           "cached_deterministic_goal": null,
           "changed": null,
           "checkout_key": null,
+          "codex_held_prompt_fields": [],
           "command_reports": null,
           "consumption": null,
           "copied_prompts": [],
@@ -412,6 +413,7 @@
           "cached_deterministic_goal": null,
           "changed": null,
           "checkout_key": null,
+          "codex_held_prompt_fields": [],
           "command_reports": null,
           "consumption": null,
           "copied_prompts": [],
@@ -574,6 +576,7 @@
           "cached_deterministic_goal": null,
           "changed": null,
           "checkout_key": null,
+          "codex_held_prompt_fields": [],
           "command_reports": null,
           "consumption": null,
           "copied_prompts": [],
@@ -766,7 +769,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "32355",
+      "Content-Length": "32451",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.2"

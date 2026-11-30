@@ -213,7 +213,25 @@ export async function copyCorrection(ctx: DriftCtx, identity: SessionIdentity): 
   try {
     const clipboard = shell.controls.clipboard();
     if (!text || !clipboard) throw new Error('clipboard unavailable');
-    await clipboard.writeText(text);
+    if (identity.harness === 'codex') {
+      const request = bounded(ctx);
+      const confirmed = shell.runtime.client
+        .postCorrectionCopied(identity, request.signal)
+        .then((result) => {
+          if (result.kind !== 'ok' || result.body['ok'] !== true) {
+            throw new Error('copy registration unavailable');
+          }
+          return text;
+        })
+        .finally(request.done);
+      if (clipboard.writeTextAfter) {
+        await Promise.all([confirmed, clipboard.writeTextAfter(confirmed)]);
+      } else {
+        await clipboard.writeText(await confirmed);
+      }
+    } else {
+      await clipboard.writeText(text);
+    }
     copied = true;
   } catch {
     copied = false;
@@ -223,7 +241,7 @@ export async function copyCorrection(ctx: DriftCtx, identity: SessionIdentity): 
   held.cue = copied ? 'copied' : 'failed';
   drift.notify();
   requestFocus(ctx, `correction-copy:${key}`);
-  if (!copied) return;
+  if (!copied || identity.harness === 'codex') return;
   const request = bounded(ctx);
   try {
     await shell.runtime.client.postCorrectionCopied({ ...identity, text }, request.signal);

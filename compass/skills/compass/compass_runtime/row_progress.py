@@ -40,6 +40,7 @@ _SESSION_FIELDS = frozenset(
         "state",
         "ended_at",
         "copied_prompts",
+        "codex_held_prompt_fields",
         "instruction",
         "first_prompt",
         "first_prompt_at",

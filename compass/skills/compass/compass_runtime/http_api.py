@@ -27,6 +27,7 @@ from compass_runtime import (
     analyze_capacity,
     board_explanations,
     ci_read,
+    codex_holds,
     compass_turns,
     copied_corrections,
     correction,
@@ -658,7 +659,8 @@ def _session_context(
         message_reach=reach,
     )
     marked = compass_turns.mark(application.config, application.state, context, [row])
-    return copied_corrections.mark(marked, [row])
+    marked = copied_corrections.mark(marked, [row])
+    return codex_holds.mark(application.config, marked)
 
 
 # An Allow with no `words_destination` at all comes from a page older than the
@@ -1245,6 +1247,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         update_history=with_lease,
     )
     result = copied_corrections.mark(result, rows)
+    result = codex_holds.mark(application.config, result)
     if focus is not None:
         result = compass_turns.mark(
             application.config,
@@ -1436,11 +1439,13 @@ def _prompt_facts(
         and fact.get("source_session") == wanted
     }
     marked = copied_corrections.mark({"semantic": {"facts": source}}, [row])
+    sources = codex_holds.mark_facts(application.config, marked["semantic"]["facts"])
     return [
         fact
-        for fact in marked["semantic"]["facts"]
+        for fact in sources
         if fact.get("source_session") == wanted
         and fact.get("fact_id") not in copied_ids
+        and fact.get(codex_holds.HELD_FLAG) is not True
         and runtime_reading.author_of(fact) == runtime_reading.AUTHOR_PERSON
     ]
 
@@ -5145,15 +5150,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
 
     def _correction_copied(self) -> None:
-        """Record that the reader copied this correction for this session (DRC-4678).
+        """Register Copy message for a published session.
 
-        Guarded as `POST /api/direction` and the reading route are: 503 under
-        `--no-annotations`, whose flag turns the store off, and refused to a
-        document navigation and to a same-site or cross-site fetch, because a
-        forged copy would let a page mark the reader's next message as
-        Compass's. Every accepted registration answers one body, whether the
-        session exists, whether its messages are read and whether the text was
-        copied before, so the reply tells a caller nothing it did not send.
+        Claude Code includes the clipboard text. Codex registers the press
+        before writing to the clipboard and only needs the session identity.
+        The resource guard keeps an external page from classifying the reader's
+        next message. Unknown sessions get the same reply as a successful copy.
         """
         # The copy is the press, so it is timed on arrival: a board collection and
         # a lock wait come after, and a paste inside them would be dated before it.
@@ -5180,23 +5182,34 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not isinstance(payload, dict):
             payload = {}
         harness, sid, text = payload.get("harness"), payload.get("sid"), payload.get("text")
-        if (
-            not all(isinstance(part, str) and part for part in (harness, sid))
-            or not isinstance(text, str)
-            or len(text) > copied_corrections.CORRECTION_CAP_CHARS
-            or not copied_corrections.normalise(text)
+        if not all(isinstance(part, str) and part for part in (harness, sid)) or (
+            harness != "codex"
+            and (
+                not isinstance(text, str)
+                or len(text) > copied_corrections.CORRECTION_CAP_CHARS
+                or not copied_corrections.normalise(text)
+            )
         ):
             self._reject(400)
             return
-        outcome = copied_corrections.OUTCOME_REFUSED
-        if harness in copied_corrections.HARNESSES:
-            outcome = self._register_copy(str(harness), str(sid), text, now)
+        outcome = self._copy_outcome(str(harness), str(sid), text, now)
         unwritable = outcome == copied_corrections.OUTCOME_UNWRITABLE
         self._send(
             json.dumps({"ok": not unwritable}, separators=(",", ":")).encode(),
             "application/json",
             503 if unwritable else 200,
         )
+
+    def _copy_outcome(self, harness: str, sid: str, text: Any, now: float) -> str:
+        if harness in copied_corrections.HARNESSES:
+            return self._register_copy(harness, sid, text, now)
+        if harness != "codex" or self._session_row(harness, sid) is None:
+            return copied_corrections.OUTCOME_REFUSED
+        application = self.server.application
+        outcome = copied_corrections.register_codex(application.config, sid, now=now)
+        if outcome == copied_corrections.OUTCOME_STORED:
+            application.state.snapshot.clear()
+        return outcome
 
     def _register_copy(self, harness: str, sid: str, text: str, now: float) -> str:
         """Register a copy for a session the board publishes; returns the store's outcome."""
@@ -5529,13 +5542,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 command_counts_lookup=lambda: _command_counts_of(
                     context, str(row.get("harness")), str(row.get("sid"))
                 ),
-                goal_source_lookup=lambda: runtime_project_context.transcript_user_facts(
+                goal_source_lookup=lambda: codex_holds.mark_facts(
                     application.config,
-                    application.state,
-                    transcript,
-                    str(row.get("harness")),
-                    str(row.get("sid")),
-                    goal_choices=True,
+                    runtime_project_context.transcript_user_facts(
+                        application.config,
+                        application.state,
+                        transcript,
+                        str(row.get("harness")),
+                        str(row.get("sid")),
+                        goal_choices=True,
+                    ),
                 ),
                 person_source_lookup=(
                     (

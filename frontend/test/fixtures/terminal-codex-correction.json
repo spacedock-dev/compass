@@ -1,0 +1,4 @@
+{
+  "drift": "A correction is ready to copy on the session page. This output from `$compass drift` shows only that it is ready.",
+  "drift again": "A correction is ready to copy on the session page. This output from `$compass drift again` shows only that it is ready."
+}

@@ -507,6 +507,7 @@ def _write_outcome(
                 job.harness,
                 job.sid,
                 assessment=assessment,
+                completed_at=application.clock() if job.harness == "codex" else None,
                 diagnostic_sink=application.diagnostic_sink,
                 job_id=job.id,
                 on_a_check=on_a_check,

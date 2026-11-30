@@ -3,9 +3,11 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { CORRECTION_CAP, CORRECTION_HINT, CORRECTION_WHY_LABEL } from '../src/drift/sentences';
 import { clock } from '../src/observed';
 import {
+  analysisRow,
   DEPARTURE_READING,
   DriftScenario,
   failedCheck,
+  healthyRoute,
   fact,
   passedCheck,
   written,
@@ -99,6 +101,176 @@ async function noOpeningLine(box: HTMLTextAreaElement) {
     await expect(/^[/!#<>`@]/.test(line)).toBe(false);
   }
 }
+
+const INTERACTIVE_HINT =
+  'Paste it into the Codex session and press Enter. If Codex is working, Enter gives it to the current turn.';
+const EXEC_ID = '019c3333-3333-7333-8333-333333333333';
+const EXEC_COMMAND = `codex exec resume ${EXEC_ID} -`;
+const EXEC_HINT = `After the run ends, resume it with the correction on standard input using ${EXEC_COMMAND}. Outside a trusted folder, add --skip-git-repo-check.`;
+const CODEX_CORRECTION =
+  'Back to my goal: Ship the queue\nThe session departed from my goal at 00:08.\nPlease continue from here.';
+const CODEX_MESSAGE = fact(
+  'm1',
+  500,
+  { type: 'agent_message', summary: 'I stopped running the tests to take on another task.' },
+  'codex',
+);
+const CODEX_PASTE = fact(
+  'u2',
+  995,
+  {
+    type: 'user_message',
+    by: 'person:me',
+    summary: 'Back to my goal: Ship the queue',
+    codex_held: true,
+  },
+  'codex',
+);
+const CODEX_ROUTE = { ...healthyRoute('codex'), destination: 'codex' };
+const codexDeparture = (headless: boolean): Scenario => ({
+  harness: 'codex',
+  route: CODEX_ROUTE,
+  session: session(
+    { goal: departs(['m1'], GOAL_WHY, 'Ship the queue') },
+    { headless, ...(headless ? { resume_id: EXEC_ID } : {}) },
+  ),
+  facts: [CODEX_MESSAGE, CODEX_PASTE],
+  work: { analysis_levels: [{ ...analysisRow('codex'), cites: ['m1'] }] },
+  correction: { ok: true, parts: [CODEX_CORRECTION] },
+});
+
+function codexDelivery(headless: boolean, hint: string, otherHint: string): Story {
+  return {
+    ...scenario(codexDeparture(headless)),
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      await expect(
+        await canvas.findByRole('heading', { name: 'Where it went off course' }),
+      ).toBeVisible();
+      const box = await openBox(canvasElement);
+      await expect(box).toHaveValue(CODEX_CORRECTION);
+      const delivery = canvasElement.querySelector('#next-cockpit-correction-delivery');
+      await expect(delivery).toBeVisible();
+      await expect(delivery?.textContent).toBe(hint);
+      await expect(delivery?.querySelector('code')?.textContent).toBe(
+        headless ? EXEC_COMMAND : undefined,
+      );
+      await expect(canvasElement).not.toHaveTextContent(otherHint);
+      await expect(canvas.getByText(/Compass never sends this for you/)).toBeVisible();
+      await expect(canvasElement.querySelector('[data-next-drift-pill]')).toBeNull();
+      await expect(canvasElement.querySelector('[data-next-session-progress]')).toBeNull();
+      await expect(canvas.getByRole('button', { name: 'Update my goal instead' })).toBeVisible();
+      await expect(canvas.getByRole('button', { name: 'Copy message' })).toBeVisible();
+      await expect(
+        canvas.getByText(new RegExp(`^${[...CODEX_CORRECTION].length}/${CORRECTION_CAP}$`)),
+      ).toBeVisible();
+      const activity = await openSessionTechnicalTab('Activity log', canvasElement);
+      await expect(await activity.findByText(CODEX_PASTE.summary, { exact: true })).toBeVisible();
+      await expect(activity.queryByText('Copied from Compass', { exact: true })).toBeNull();
+    },
+  };
+}
+
+export const InteractiveCodexCorrection = codexDelivery(false, INTERACTIVE_HINT, EXEC_HINT);
+export const CodexExecCorrection = codexDelivery(true, EXEC_HINT, INTERACTIVE_HINT);
+
+export const CodexExecWithoutASessionId: Story = {
+  ...scenario({
+    ...codexDeparture(true),
+    session: { ...codexDeparture(true).session, resume_id: '' },
+  }),
+  play: async ({ canvasElement }) => {
+    await openBox(canvasElement);
+    const hint = canvasElement.querySelector('#next-cockpit-correction-delivery');
+    await expect(hint?.textContent).toBe(
+      'After the run ends, resume it with the correction on standard input. The session ID is unavailable.',
+    );
+    await expect(hint?.querySelector('code')).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent(INTERACTIVE_HINT);
+    await expect(canvasElement).not.toHaveTextContent(EXEC_COMMAND);
+  },
+};
+
+export const CodexWithoutAReportedSessionKind: Story = {
+  ...scenario({
+    ...codexDeparture(false),
+    session: { ...codexDeparture(false).session, headless: null },
+  }),
+  play: async ({ canvasElement }) => {
+    await openBox(canvasElement);
+    await expect(within(canvasElement).getByText(CORRECTION_HINT)).toBeVisible();
+    await expect(canvasElement.querySelector('#next-cockpit-correction-delivery')).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent(INTERACTIVE_HINT);
+    await expect(canvasElement).not.toHaveTextContent(EXEC_HINT);
+  },
+};
+
+const pastedBack: Scenario = {
+  harness: 'codex',
+  unsaved: true,
+  nav: {},
+  route: CODEX_ROUTE,
+  session: {
+    title: CODEX_PASTE.summary,
+    prompt_at: 995.05,
+    prompt_states_work: true,
+    first_prompt: '',
+    first_prompt_at: null,
+    codex_held_prompt_fields: ['title'],
+  },
+  facts: [CODEX_PASTE],
+};
+
+export const CodexHeldMessageStaysInActivity: Story = {
+  ...scenario(pastedBack),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const goal = await canvas.findByRole('region', { name: 'Goal' });
+    await expect(goal).not.toHaveTextContent(CODEX_PASTE.summary);
+    await expect(canvas.queryByRole('button', { name: 'Steer back' })).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent(INTERACTIVE_HINT);
+    await expect(canvasElement).not.toHaveTextContent(EXEC_HINT);
+    const activity = await openSessionTechnicalTab('Activity log', canvasElement);
+    await expect(await activity.findByText(CODEX_PASTE.summary, { exact: true })).toBeVisible();
+    await expect(activity.queryByText('Copied from Compass', { exact: true })).toBeNull();
+    await expect(within(goal).queryByRole('button', { name: 'Use your prompt' })).toBeNull();
+    pastedBack.nav?.go?.('#n=sessions');
+    await waitFor(async () => {
+      const cell = canvasElement.querySelector('[data-next-session="s1"] [data-next-goal-absent]');
+      await expect(cell).toHaveTextContent('No goal yet');
+    });
+  },
+};
+
+export const CodexWithoutADeparture: Story = {
+  ...scenario({
+    harness: 'codex',
+    route: CODEX_ROUTE,
+    session: session(
+      {
+        goal: {
+          result: 'consistent with the evidence read',
+          cites: ['c2'],
+          clause: 'Ship the queue',
+        },
+      },
+      { annotation_line_1: '', annotation_line_2: '' },
+    ),
+    facts: [passedCheck('c2', 600, 'codex')],
+  }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
+    const citation = await evidence.findByRole('link', { name: /Entry #/ });
+    await expect(citation.closest('[data-next-result-row="goal"]')).toHaveTextContent(
+      /^Consistent with #/,
+    );
+    await expect(canvas.queryByRole('button', { name: 'Steer back' })).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent(INTERACTIVE_HINT);
+    await expect(canvasElement).not.toHaveTextContent(EXEC_HINT);
+    await expect(canvasElement).not.toHaveTextContent('Copied from Compass');
+  },
+};
 
 export const ADepartingDoneLineSuppliesTheStarter: Story = {
   ...scenario({

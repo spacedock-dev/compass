@@ -4782,6 +4782,27 @@ local yield sessions could use.
 
 ## DEC-24: your intent is a drafted goal and a checklist, and a correction is yours to copy
 
+### Amended 2026-11-30: Codex Steer back holds messages
+
+Owner ruling (DRC-5634):
+
+> Ship Steer back for Codex as built, but drop paste recognition. After a Codex Copy, every message until the
+> next progress check is held: shown as the reader's words, never offered or saved as a goal or outcome line,
+> and it neither demotes nor clears a departure. One simple rule for every consumer.
+
+The offer and delivery hints apply to Codex departures. Levels stay withheld on the board and
+in terminal output. The copy records a time for the full session ID. Every native user message
+in the window is held through the first stored check's completion time, inclusive. A failed or
+withheld check leaves the window open. If closure is missed, the next consumer uses the latest
+stored completion it can read. An open window covers a second Copy message press. At 33 windows
+the oldest two merge, including any gap between them, so earlier holds survive retention.
+
+The next check still reads the session. A Codex `$compass` action is excluded at native message
+admission, before text is flattened. Rollout replacement and partial lines cannot move the
+window. The store keeps only timestamps and session IDs. The
+[security contract](../SECURITY.md#analyze-drift-cancel-and-copied-corrections) covers errors and
+retention.
+
 Amended 2026-10-22: item 3's Expected outcome is folded into an accordion under the Goal, closed by default and labelled "Expected outcome (optional) · up to 6 lines". It opens by itself over saved lines, a drafted or pending line, and a departure citing a line, on each rise of that condition rather than whenever it holds, so a reader's close stands. `+ Add a line` moved inside it. The six-line and 240-character limits are unchanged.
 
 Amended 2026-10-11 by [DEC-27](#dec-27-the-first-view-of-a-session-is-the-goal-analyze-drift-and-the-result): item 3's Expected outcome is one optional empty line by default, and the Direction question's summary shrinks to one line while Keep keeps its two presses.

@@ -14,6 +14,7 @@ from . import annotations as annotation_store
 from . import (
     board_explanations,
     ci_read,
+    codex_holds,
     copied_corrections,
     declared_sessions,
     deliveries,
@@ -1287,6 +1288,7 @@ class Application:
         `_delivery_fields` is, `collect`'s statement cap.
         """
         copied_corrections.attach(self.config, self.state, rows)
+        codex_holds.attach(self.config, rows)
         return {}
 
     def _unasked_fields(

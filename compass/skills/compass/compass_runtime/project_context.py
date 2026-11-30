@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
 from . import (
     ci_read,
     claude_data,
+    codex_holds,
     declared_sessions,
     entry_numbers,
     events,
@@ -11318,6 +11319,13 @@ def direction_lookups(
             stable, moved = False, True
         if not moved:
             break
+    if harness == "codex" and matches:
+        windows = codex_holds.for_session(config, sid)
+        matches = {
+            key: match
+            for key, match in matches.items()
+            if not codex_holds.held(windows, match[2].get("at"))
+        }
     return [
         _direction_result(
             matches.get(fact_id),

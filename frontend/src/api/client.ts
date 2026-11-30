@@ -290,7 +290,7 @@ export function createApiClient(deps: {
       signal?: AbortSignal,
     ) => post<CorrectionReceipt>('/api/correction', body, signal),
     postCorrectionCopied: (
-      body: SessionIdentity & { readonly text: string },
+      body: SessionIdentity & { readonly text?: string },
       signal?: AbortSignal,
     ) => post<Record<string, unknown>>('/api/correction/copied', body, signal),
     postTripwire: (body: TripwireRequest, signal?: AbortSignal) =>

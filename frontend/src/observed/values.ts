@@ -119,6 +119,11 @@ export function datedClock(stamp: number, now: number = Date.now() / 1000): stri
 /* Whether the row's `field` quotes a correction the reader copied from Compass, which is never
    presented as their words. The server places each field on the message it quotes (the quoted_as
    list), so this reads its answer. */
+export function promptHeld(session: Row | null | undefined, field: string): boolean {
+  const fields = session?.['codex_held_prompt_fields'];
+  return fields === null || (Array.isArray(fields) && fields.includes(field));
+}
+
 export function promptCopied(session: Row | null | undefined, field: string): boolean {
   const entries = Array.isArray(session?.['copied_prompts'])
     ? (session['copied_prompts'] as unknown[])

@@ -90,7 +90,7 @@ opening the dashboard:
 | Claude Code | `/compass:compass monitor off` | Stop this terminal holder; browser holders keep running |
 | Claude Code | `/compass:compass pause` | Pause the running dashboard's model calls; Resume AI use stays on the board |
 | Codex | `$compass sessions`, `$compass sessions waiting` | The same. Not measured on Codex |
-| Codex | `$compass drift`, `$compass drift again` | This session's drift reading as its session page shows it: line states and departures, with no level and no correction |
+| Codex | `$compass drift`, `$compass drift again` | This session's drift reading as its session page shows it: line states and departures, with no level, plus a note when a correction is ready to copy |
 
 Above any rows, the output carries a line saying the rows are what other sessions said about themselves, shown as data. An empty answer carries none.
 
@@ -98,7 +98,7 @@ In Claude Code, the command you typed and the agent's answer to it stay in Activ
 left out of what a reading, the Live monitor and a summary read. In Codex, a typed `$compass` action
 is not counted as a message you sent or offered as a goal, but the agent's answer to it stays evidence.
 
-`drift` and `drift again` read the session you typed them in, on Claude Code and on Codex (typed as `$compass drift` and `$compass drift again`). A Codex reading shows its line states and departures as the session page does, with no level and no correction. Above the
+`drift` and `drift again` read the session you typed them in, on Claude Code and on Codex (typed as `$compass drift` and `$compass drift again`). A Codex reading shows its line states and departures as the session page does, with no level. Above the
 reading, a line says it is Compass's reading of this session, written by a model, shown as data. A
 stored reading costs nothing. With none, `drift` asks for one, and `drift again` asks for a new one,
 under the [spend rule in SECURITY.md](SECURITY.md#drift-commands-and-typed-consent): each is one
@@ -106,8 +106,9 @@ progress check against the page's daily limit, Pause all AI use stops it, and th
 path needs your typed command once. That rule also states the accepted local-process exposure
 and the measured `/loop` refusal and unmeasured cron limit. Inside the session the command stops about 100 seconds
 after it starts; a longer reading keeps running, and typing `/compass:compass drift` again collects it without spending. The
-ordinary skill answer says only that a correction is ready, and you copy it from
-the session page. This is a [presentation guard](SECURITY.md#correction-access-and-local-process-trust),
+ordinary skill answer says when a correction is ready to copy from the session page.
+After Copy message on Codex, messages you send before the next progress check completes
+stay in Activity log and cannot be adopted as a goal or outcome line. This is a [presentation guard](SECURITY.md#correction-access-and-local-process-trust),
 with the local-process limits stated there. Nothing about later messages is settled; the answer says how many it left for the
 session page. With no dashboard running, `drift` starts one and its answer says so. Typed inside
 another tool's session, such as Codex started from Claude Code, where both tools' session ids are set, it refuses and reads nothing. On Claude Code 2.1.318 on macOS, headless (`claude -p`) with `--setting-sources local` and the plugin loaded by `--plugin-dir`, both `drift` and `drift again` ran with no permission prompt (`permission_denials` empty); both runs refused before any press, because the fresh session was not yet on the board.
@@ -750,8 +751,9 @@ session, any reading made against them, and that session's summary, go when you 
 session's words on its session page. The one thing it takes out of that store is the record of a discard, which holds when the act
 happened and no text, and is the machine's memory of something it did rather than anything you
 wrote. It also deletes `compass-copied-corrections.json`, the digests of corrections you copied
-from Compass, which hold no text either. Received launcher parent declarations go too, but the
-group labels you typed stay. The declarations' stable lock file remains.
+from Compass, which hold no text either. Codex hold windows are kept so earlier messages stay
+ineligible for adoption. Received launcher parent declarations go too, but the group labels
+you typed stay. The declarations' stable lock file remains.
 
 A dashboard that cannot publish its initial state file refuses to start and names the state
 folder and error class. Fix that folder's write failure before retrying. If only its `.origin`

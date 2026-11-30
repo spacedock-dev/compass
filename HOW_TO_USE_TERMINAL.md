@@ -225,8 +225,8 @@ spacedock-compass --drift again --session codex:ID    # a new reading, or wait o
 Plain `--drift` costs nothing when a reading is stored. If the reading is stale, it says Out of date
 and prints no level, as the session page draws none. It also prints no level where the page shows
 none: after a newer check that produced no reading, or once what the check read has changed since.
-Run `--drift again` for a fresh one. A Claude Code reading looks like this. A Codex reading has no
-`Level:` and no correction:
+Run `--drift again` for a fresh one. A Claude Code reading looks like this. Codex readings omit the
+`Level:` line:
 
 ```text
 Progress check · claude:abc · Fix the parser
@@ -249,9 +249,10 @@ Session page: http://127.0.0.1:4553/#n=session:compass:claude:abc
   the turn can say Too early to tell if the outcome has yet to be reached. When `so far` follows
   a level, the session was still working, so the level can change.
 - Numbers such as `#41` are entries in the session page's Activity log.
-- Paste the correction with Copy correction on the session page, so Compass recognizes it. Text
-  pasted from the terminal counts as a new message from you. The next reading then marks every
-  departure that message could change as `Can't tell`.
+- Use Copy message on the session page before pasting. On Codex, that press holds the messages
+  you send through the next completed progress check. They stay in Activity log as your words
+  and cannot be adopted as a goal or outcome line. A paste from terminal output is an ordinary
+  message unless the session already has an open hold.
 - Before a new check starts, the command prints an estimate of how much session text may be sent.
 - Without `--session`, or through a pipe, it prints no correction and stops waiting after about 100
   seconds. Run plain `--drift` later to collect the reading for free.

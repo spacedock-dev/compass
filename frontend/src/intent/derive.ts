@@ -82,15 +82,19 @@ export function choicesSettled(contexts: Contexts, session: Row): boolean {
    id, a time or words is not offered, because the server would refuse its adoption. Empty until that
    context has loaded. */
 export function promptChoices(held: Held, contexts: Contexts, session: Row): PromptChoice[] {
+  if (session['codex_held_prompt_fields'] === null) return [];
+  const scoped = contextsFor(contexts, session);
+  const heldIds = heldDirectionIds(scoped);
   const menu = held.prompts.get(compatSessKey(session));
   const usable = (choice: PromptChoice): boolean =>
     typeof choice.factId === 'string' &&
     Boolean(choice.factId) &&
+    !heldIds.has(choice.factId) &&
     typeof choice.text === 'string' &&
     Boolean(choice.text.trim()) &&
     (nextNumber(choice.at) || 0) > 0;
   if (menu && Array.isArray(menu.choices)) return menu.choices.filter(usable);
-  for (const entry of contextsFor(contexts, session)) {
+  for (const entry of scoped) {
     const choices = (entry.data as unknown as Row | null)?.['prompt_choices'];
     if (!Array.isArray(choices)) continue;
     return choices
@@ -106,6 +110,19 @@ export function promptChoices(held: Held, contexts: Contexts, session: Row): Pro
       .filter(usable);
   }
   return [];
+}
+
+function heldDirectionIds(contexts: readonly ContextEntry[]): Set<unknown> {
+  const ids = new Set<unknown>();
+  for (const entry of contexts) {
+    const semantic = (entry.data as unknown as Row | null)?.['semantic'];
+    const facts = isRecord(semantic) ? semantic['facts'] : null;
+    if (!Array.isArray(facts)) continue;
+    for (const fact of facts) {
+      if (isRecord(fact) && fact['codex_held'] === true) ids.add(fact['fact_id']);
+    }
+  }
+  return ids;
 }
 
 export interface Draft extends PromptCandidate {
@@ -127,7 +144,10 @@ export function chosenCandidate(held: Held, contexts: Contexts, session: Row): D
     return stated && stated.text === choice.text && stated.at === choice.at ? stated : null;
   }
   const found = choice.direction
-    ? choice
+    ? session['codex_held_prompt_fields'] === null ||
+      heldDirectionIds(contextsFor(contexts, session)).has(choice.factId)
+      ? null
+      : choice
     : promptChoices(held, contexts, session).find(
         (offered) =>
           offered.factId === choice.factId &&
@@ -614,17 +634,20 @@ export function promptMenu(input: DraftInput): PromptMenu {
   const choices = promptChoices(held, contexts, session);
   const candidate =
     promptCandidate(session, 'first-prompt') || promptCandidate(session, 'latest-prompt');
-  const listed = contextsFor(contexts, session).some((entry) => {
-    const semantic = (entry.data as unknown as Row | null)?.['semantic'];
-    const facts = isRecord(semantic) && Array.isArray(semantic['facts']) ? semantic['facts'] : [];
-    return facts.some((fact) => {
-      if (!isRecord(fact) || fact['type'] !== 'user_message') return false;
-      const from = fact['source_session'];
-      return (
-        isRecord(from) && from['harness'] === session['harness'] && from['sid'] === session['sid']
-      );
+  const listed =
+    session['codex_held_prompt_fields'] !== null &&
+    contextsFor(contexts, session).some((entry) => {
+      const semantic = (entry.data as unknown as Row | null)?.['semantic'];
+      const facts = isRecord(semantic) && Array.isArray(semantic['facts']) ? semantic['facts'] : [];
+      return facts.some((fact) => {
+        if (!isRecord(fact) || fact['type'] !== 'user_message' || fact['codex_held'] === true)
+          return false;
+        const from = fact['source_session'];
+        return (
+          isRecord(from) && from['harness'] === session['harness'] && from['sid'] === session['sid']
+        );
+      });
     });
-  });
   const stated = sessionGoalCandidate(session);
   if (!choices.length && !((candidate?.at ?? 0) > 0) && !listed && !stated) {
     /* A popup the reader already opened outlives the offer that showed its trigger, so what the last read

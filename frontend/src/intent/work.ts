@@ -40,6 +40,7 @@ export interface WorkEntry {
   /** A check's own identity, directory included; empty where the server published none. */
   readonly checkId: string;
   readonly copied: boolean;
+  readonly codexHeld?: boolean;
   readonly work: boolean;
   readonly result: string;
   readonly resultSource: string;
@@ -121,6 +122,7 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         subject: String(fact['subject'] || ''),
         checkId: String(fact['check_id'] || ''),
         copied: fact['copied'] === true,
+        ...(fact['codex_held'] === true ? { codexHeld: true } : {}),
         work: workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),
@@ -437,7 +439,7 @@ export function laterDirections(
   if (typedAt === null) return [];
   return (entries || []).filter((entry) => {
     const at = nextNumber(entry.at);
-    return at !== null && at > typedAt && personAuthored(entry);
+    return at !== null && at > typedAt && !entry.codexHeld && personAuthored(entry);
   });
 }
 

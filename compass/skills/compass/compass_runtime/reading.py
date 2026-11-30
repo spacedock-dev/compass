@@ -58,6 +58,7 @@ from . import (
     analyze_diagnostics,
     ci_read,
     claude_settings,
+    codex_holds,
     declared_sessions,
     observer,
     reading_long_progress,
@@ -2023,6 +2024,7 @@ def unsettled_direction(
     stopped = _number(until)
     return (
         author_of(fact) == AUTHOR_PERSON
+        and fact.get(codex_holds.HELD_FLAG) is not True
         and start is not None
         and at is not None
         and at > start
@@ -2158,6 +2160,7 @@ def line_request_binding(
         or fact.get("source_session") != wanted
         or author_of(fact) != AUTHOR_PERSON
         or fact.get(COPIED_FLAG) is True
+        or fact.get(codex_holds.HELD_FLAG) is True
         or at is None
         or stamp is None
         or at >= stamp
@@ -2222,6 +2225,8 @@ def listed_request_sources(
             and valid_prompt_time(listed.get("at")) == valid_prompt_time(source.get("at"))
             and author_of(listed) == AUTHOR_PERSON
             and listed.get(COPIED_FLAG) is not True
+            and listed.get(codex_holds.HELD_FLAG) is not True
+            and source.get(codex_holds.HELD_FLAG) is not True
             and _request_identity(source) is not None
             and times.get(_request_identity(source)) == 1
         ):
@@ -4457,7 +4462,9 @@ def settled_reader_words(
         kept = (
             floor is not None and through is not None and at is not None and floor < at <= through
         )
-        if fact_id and (fact.get(COPIED_FLAG) is True or kept):
+        if fact_id and (
+            fact.get(COPIED_FLAG) is True or fact.get(codex_holds.HELD_FLAG) is True or kept
+        ):
             found.add(fact_id)
     return frozenset(found)
 
@@ -8413,7 +8420,7 @@ def adopted_prompt(
     for fact in facts:
         if not isinstance(fact, dict) or fact.get("type") != "user_message":
             continue
-        if author_of(fact) != AUTHOR_PERSON:
+        if author_of(fact) != AUTHOR_PERSON or fact.get(codex_holds.HELD_FLAG) is True:
             continue
         session = fact.get("source_session")
         if not isinstance(session, dict) or (session.get("harness"), session.get("sid")) != (
@@ -8465,7 +8472,7 @@ def typed_window_start(
     for fact in facts:
         if not isinstance(fact, dict) or fact.get("type") != "user_message":
             continue
-        if fact.get(COPIED_FLAG) is True:
+        if fact.get(COPIED_FLAG) is True or fact.get(codex_holds.HELD_FLAG) is True:
             continue
         session = fact.get("source_session")
         if not isinstance(session, dict):

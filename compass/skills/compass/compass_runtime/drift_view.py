@@ -38,7 +38,7 @@ from typing import Any, TypeGuard
 
 from compass_runtime import declared_sessions
 
-from . import ci_read, levels, reading, records
+from . import ci_read, codex_holds, levels, reading, records
 
 # The fields a row publishes under `annotation_`, in the order the page reads them
 # (`ANNOTATION_FIELDS` in `frontend/src/intent/annotation.ts`). A field missing here is one the page
@@ -206,6 +206,7 @@ class Entry:
     source: str
     ci_counts: bool = False
     compass_turn: bool = False
+    codex_held: bool = False
 
 
 def _position(value: Json) -> int | None:
@@ -301,6 +302,7 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             result_at=fact.get("result_at"),
             subject=_text(fact.get("subject")),
             copied=fact.get("copied") is True,
+            codex_held=fact.get(codex_holds.HELD_FLAG) is True,
             work=_work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
@@ -390,7 +392,7 @@ def _session_instruction(session: Json, label: str) -> dict[str, Json] | None:
 
 def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] | None:
     harness = _text(session.get("harness"))
-    if harness not in ("claude", "codex"):
+    if harness not in ("claude", "codex") or codex_holds.prompt_held(session, source):
         return None
     text = ""
     at: float | None = None
@@ -459,7 +461,13 @@ def intent_draft(  # noqa: PLR0911 - one early return per way a goal-less sessio
 
 
 def _direction_fact(entry: Entry) -> dict[str, Json]:
-    return {"type": entry.type, "by": entry.by, "copied": entry.copied, "at": entry.at}
+    return {
+        "type": entry.type,
+        "by": entry.by,
+        "copied": entry.copied,
+        "at": entry.at,
+        codex_holds.HELD_FLAG: entry.codex_held,
+    }
 
 
 def person_authored(entry: Entry) -> bool:
