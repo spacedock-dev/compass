@@ -1324,19 +1324,20 @@ class ReadTest(CaseToolTestCase):
         self.assertEqual(1, len(self.model.prompts))
         self.assertEqual(1, self.used())
 
-    def test_a_sibling_of_an_attached_reading_takes_it_without_a_call(self) -> None:
+    def test_a_sibling_of_an_attached_reading_is_not_read_from_the_attachment(self) -> None:
+        # Reusing an attachment for a sibling wrote a replay file holding only the sibling, and
+        # re-attaching it replaced the scored readings (review of 2026-11-30). The sibling
+        # takes nothing from the attachment and nothing is charged.
         self.build(self.case(), self.case(kind="other"))
         self.mark(Answers("h", "h", "h", "h"))
         self.commit_digest()
         first, second = self.cases()
         self.assertEqual(levels_cases._inputs(first), levels_cases._inputs(second))
-        reading = a_reading(time.time() + 60)
-        self.assertEqual(0, self.attach({first["id"]: reading}), self.out)
+        self.assertEqual(0, self.attach({first["id"]: a_reading(time.time() + 60)}), self.out)
         self.assertEqual(0, self.read(second["id"]), self.out)
         self.assertEqual([], self.model.prompts)
         self.assertEqual(0, self.used())
-        self.assertEqual(reading, self.replayed()["readings"][second["id"]])
-        self.assertEqual(first["id"], self.record()["cases"][second["id"]]["call"])
+        self.assertNotIn(second["id"], self.record()["cases"])
 
     def test_an_edited_attached_reading_is_not_taken_by_its_sibling(self) -> None:
         self.build(self.case(), self.case(kind="other"))

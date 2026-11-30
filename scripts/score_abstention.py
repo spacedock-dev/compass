@@ -1961,7 +1961,14 @@ def render(summary: Mapping[str, Any]) -> list[str]:
             f"Verdict: {summary['verdict']}; original failed studies remain unchanged.",
         ]
     counts = summary["counts"]
-    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(summary["scored_at"]))
+    scored_at = summary["scored_at"]
+    # A checkpoint from an earlier scorer carries no witnessed scoring time; say so rather than
+    # print the current minute.
+    stamp = (
+        "at an unavailable time"
+        if scored_at is None
+        else time.strftime("%Y-%m-%d %H:%M", time.localtime(scored_at))
+    )
     lines = [
         f"Abstention check (DEC-17), scored {stamp}, marks digest {summary['marks_digest'][:16]}",
         (

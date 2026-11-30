@@ -202,9 +202,9 @@ stopped call look unread. A call that started, has no outcome and may have been 
 own ledger is not read again, whichever reading home the re-run uses. A call that returned a
 reading is never paid for again, for its case or for a sibling with the same inputs, even when
 the packet lost that reading. Only cases sharing a chosen case's inputs are consulted for that,
-so a damaged witness for other inputs does not stop the chosen case. A sibling of a reading
-`--attach-readings` took under the same committed marks, still matching its witness, takes that
-reading with no call. A call that returned a refusal is read again once, as it would be with
+so a damaged content receipt for other inputs does not stop the chosen case; a damaged
+call-completion receipt still refuses the run. A reading `--attach-readings` took is not reused
+for a sibling: the sibling gets no reading and no call. A call that returned a refusal is read again once, as it would be with
 the files in place, even if the run stopped before saving it. One replay of a set of committed
 marks runs at a time: a second refuses before it reads the packet files. A lock the filesystem
 cannot take at all refuses with its own error rather than as another replay.

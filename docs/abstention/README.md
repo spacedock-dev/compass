@@ -1397,7 +1397,9 @@ this one. That is by design: the sealed grant pins the scorer and protocol diges
 version changes both. Resume refuses on the grant before it verifies the checkpoint, so it
 launches nothing, charges nothing and rewrites neither the checkpoint nor its summary. What
 this version supports for such a checkpoint is read only: the summary the earlier version
-published stays as it was. Scoring more of that study under this version is not supported.
+published stays as it was. If that summary is missing at the unreviewed first-batch boundary,
+the scorer version that wrote the checkpoint regenerates it exactly, with no launch; this
+version does not. Scoring more of that study under this version is not supported.
 
 Commit `docs/abstention/codex-reviews.json` as an object keyed by the canonical ledger
 digest of each receipt. Each receipt contains `v` (the integer 1), `grant` (the stable grant digest),
