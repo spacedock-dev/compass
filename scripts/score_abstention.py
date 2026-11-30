@@ -116,6 +116,7 @@ from typing import TYPE_CHECKING, Any, BinaryIO, Self
 
 import abstention_ledger
 import codex_case_sources
+import levels_cases
 import mark_abstention
 
 if TYPE_CHECKING:
@@ -390,6 +391,7 @@ class _Charged:
         self.refusal = ""
         self.armed = False
         self.transport_status = ""
+        self.output_at: float | None = None
         self.diagnostics_path = diagnostics_path
         self.diagnostic: dict[str, Any] | None = None
         self.repeat = repeat
@@ -420,6 +422,9 @@ class _Charged:
         self.ledger.arm_launch(self.charge_id)
         self.armed = True
 
+    def _note_codex_output(self, at: float) -> None:
+        self.output_at = at
+
     def _codex_call(self, prompt: str, output_cap_bytes: int) -> tuple[str, str]:
         from analyze_campaign import request_digest  # noqa: PLC0415
 
@@ -439,6 +444,7 @@ class _Charged:
                 output_cap_bytes=output_cap_bytes,
                 reserve=functools.partial(self._reserve_codex, request),
                 arm=self._arm_codex,
+                on_output=self._note_codex_output,
             )
         except abstention_ledger.LaunchFenceError:
             raise
@@ -1362,7 +1368,7 @@ class _SourcePinnedModel:
         return self.inner(prompt, **kwargs)  # type: ignore[no-any-return]
 
 
-def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
+def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
     config: Any,
     case: Mapping[str, Any],
     row: Mapping[str, Any] | None,
@@ -1377,6 +1383,7 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
     withhold: str = "",
     read_agent_words: bool = False,
     reviewed_exports: mark_abstention.ReviewedExports | None = None,
+    on_assessment: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """One producer call, classified. The only place the model is reached.
 
@@ -1485,6 +1492,10 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
         }
         for name, criterion in (assessment["criteria"] if assessment else {}).items()
     }
+    # Reuse keeps the production assessment intact. An explanation that needed
+    # the additional study prose screen cannot be exported under that digest.
+    if on_assessment is not None and assessment is not None and stored == assessment["criteria"]:
+        on_assessment(assessment)
     # Legacy packets retain their old questions. Prospective source freezes
     # bind the actual claims question before output and replay the same source.
     if reading.CONSTRAINT_CLAIMS in stored and reading.CONSTRAINT_CLAIMS not in names:
@@ -4004,7 +4015,7 @@ def _reserve_with_alias(reserve: Callable[[], None] | None) -> None:
         ) from error
 
 
-def codex_model(
+def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundaries together
     config: Any, verified: VerifiedCodex, transport: Mapping[str, Any], *, runner: Any = None
 ) -> Any:
     """The actual route/model/exec, with a pinned launch and transient output alias.
@@ -4030,6 +4041,7 @@ def codex_model(
         *,
         reserve: Callable[[], None] | None = None,
         arm: Callable[[], None] | None = None,
+        on_output: Callable[[float], None] | None = None,
         **kwargs: Any,
     ) -> Any:
         if _codex_argv(command, output) != approved:
@@ -4069,6 +4081,8 @@ def codex_model(
                 reply = stream.read(observer.OUTPUT_FILE_LIMIT_BYTES + 1)
             if len(reply) > observer.OUTPUT_FILE_LIMIT_BYTES:
                 raise supervise.OversizedError
+            if on_output is not None:
+                on_output(time.time())
             descriptor = os.open(original, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(descriptor, "wb") as stream:
                 _metadata(os.fstat(stream.fileno()))
@@ -4083,10 +4097,11 @@ def codex_model(
         output_cap_bytes: int,
         reserve: Callable[[], None],
         arm: Callable[[], None],
+        on_output: Callable[[float], None],
     ) -> tuple[str, str]:
         bound = reading.CodexReadingModel(
             config,
-            runner=functools.partial(launch, reserve=reserve, arm=arm),
+            runner=functools.partial(launch, reserve=reserve, arm=arm, on_output=on_output),
             binary_resolver=pin,
         )
         return bound(prompt, output_cap_bytes=output_cap_bytes)
@@ -4449,25 +4464,11 @@ def _codex_check_settled_prefix(
 
 
 def _codex_attempt_path(ledger: Any, charge_id: str) -> str:
-    return os.path.join(ledger.path + ".results", charge_id + ".json")
+    return abstention_ledger.codex_attempt_path(ledger.path, charge_id)
 
 
 def _codex_read_attempt(ledger: Any, call: Mapping[str, Any]) -> dict[str, Any]:
-    record = abstention_ledger._review_json(  # noqa: SLF001 - bounded immutable attempt reader
-        _codex_attempt_path(ledger, call["id"]), "Codex immutable attempt", cap=2_000_000
-    )
-    if (
-        not isinstance(record, dict)
-        or abstention_ledger.digest(record) != call.get("result_digest")
-        or record.get("charge_id") != call["id"]
-        or record.get("request_digest") != call["request_digest"]
-        or record.get("retry") is not call["retry"]
-        or record.get("classification") not in abstention_ledger.CODEX_STATUSES
-        or record["classification"] != call.get("result_classification", record["classification"])
-        or (call["status"] != "charged" and record["classification"] != call["status"])
-    ):
-        raise abstention_ledger.LedgerError("the Codex immutable attempt does not match its charge")
-    return record
+    return abstention_ledger.read_codex_attempt(ledger.path, call)
 
 
 def _codex_save_attempt(
@@ -4603,6 +4604,8 @@ def _codex_score_attempt(
     *,
     withhold: str = "",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    assessments: list[dict[str, Any]] = []
+    inputs = levels_cases._inputs(case)  # noqa: SLF001 - same frozen input identity as levels
     record = score_case(
         config,
         case,
@@ -4614,7 +4617,18 @@ def _codex_score_attempt(
         revision=mark_abstention.case_revision(dict(case)),
         tool_output=_tool_output(case, "OpenAI", reading_label("codex"), corpus.cases),
         withhold=withhold,
+        on_assessment=assessments.append if isinstance(model, _Charged) else None,
     )
+    if assessments and isinstance(model, _Charged) and model.output_at is not None:
+        (assessment,) = assessments
+        record["reuse"] = {
+            "inputs": inputs,
+            "producer": levels_cases._producer(case),  # noqa: SLF001 - same producer as levels
+            "prompt": case["production_reading"]["prompt_digest"],
+            "reading": levels_cases.reading_digest(assessment),
+            "output_at": model.output_at,
+            "assessment": assessment,
+        }
     judged = rubric_case(
         _rubric_entries(corpus.rubric)[case["id"]], record, case["id"], case_origin=case["origin"]
     )
@@ -4947,6 +4961,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             classification = _repeat_classification(record, judged, charged.charge_id)
             if charged.transport_status in ("unstopped", "oversized"):
                 classification = "protection-failed"
+            if classification not in abstention_ledger.CODEX_REUSABLE_STATUSES:
+                record.pop("reuse", None)
             if not charged.charge_id:
                 raise abstention_ledger.LedgerError(  # noqa: TRY301 - report one closed admission refusal
                     f"{charged.refusal or 'Codex refused before launch'}; "

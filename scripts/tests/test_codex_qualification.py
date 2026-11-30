@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -1813,8 +1814,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual("failed", summary["repetitions"][0]["summary"]["verdict"])
 
     def test_a_qualification_charge_is_not_a_levels_replay_charge(self) -> None:
-        # Cross-ledger reuse is not part of this version: a levels binding that names a
-        # qualification charge refuses at attachment, and nothing is launched for it.
+        # Replay allowance accounting remains independent from qualification.
         self.assertEqual(2, self.run_one())
         calls = self.study()._state()[2]
         replay = levels_cases.ReplayLedger(str(self.home / "replay-allowance.json"))
@@ -1841,6 +1841,321 @@ class CodexQualificationTest(_CodexInstallationFixture):
             levels_cases._binding_problem(case, binding, charges, 0.0, reading),
         )
         self.assertEqual(10, len(self.launches))
+
+    def levels_packet(
+        self, revision: int, *, marked_at: int = int(AT) + 60
+    ) -> tuple[Path, dict[str, Any]]:
+        root = self.home / f"levels-revision-{revision}"
+        repo = root / "repo"
+        (repo / "docs/drift-levels").mkdir(parents=True)
+        case = self.corpus.cases["cases"][0]
+        parent = Path(case["sources"]["parent"]["path"])
+        spec = entry(Path(case["sources"]["root"]), parent)
+        spec.update(
+            sid=case["sid"],
+            intent={**spec["intent"], "n": revision},
+            kind="admissible-support",
+            unsettled_directions=0,
+        )
+        spec_path = root / "spec.json"
+        spec_path.write_text(
+            json.dumps({"v": 1, "cohort": "codex", "matrix": [spec["kind"]], "cases": [spec]})
+        )
+        options = self.levels_options(root)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                0, self.levels_command(root, "--build", str(spec_path)), out.getvalue()
+            )
+            self.assertEqual(0, levels_cases.mark(**options, ask=lambda _: "n"), out.getvalue())
+        self.levels_git(repo, "init", "-q")
+        self.levels_git(repo, "add", str(options["digest_path"]))
+        self.levels_git(repo, "commit", "-qm", "blind marks", at=marked_at)
+        case_path = levels_cases._paths(options["home"], "codex")["cases"]
+        frozen = json.loads(Path(case_path).read_bytes())["cases"][0]
+        return root, frozen
+
+    def levels_git(self, repo: Path, *args: str, at: int = int(AT) + 60) -> str:
+        date = f"{at} +0000"
+        return subprocess.run(
+            [  # noqa: S607 - use the test runner's Git
+                "git",
+                "-C",
+                str(repo),
+                "-c",
+                "user.name=fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                *args,
+            ],
+            env={**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def levels_options(self, root: Path) -> dict[str, Any]:
+        repo = root / "repo"
+        return {
+            "home": str(root / "packet"),
+            "repo_root": str(repo),
+            "digest_path": str(repo / "docs/drift-levels/codex-marks-digest.json"),
+            "results_path": str(repo / "docs/drift-levels/codex-results.json"),
+            "cohort": "codex",
+        }
+
+    def levels_command(self, root: Path, *args: str) -> int:
+        options = self.levels_options(root)
+        repo = Path(options["repo_root"])
+        with (
+            mock.patch.multiple(
+                levels_cases,
+                HOME=options["home"],
+                _ROOT=str(repo),
+                CODEX_DIGEST_PATH=options["digest_path"],
+                CODEX_RESULTS_PATH=options["results_path"],
+            ),
+            mock.patch.object(authority, "__file__", str(repo / "scripts/abstention_ledger.py")),
+            mock.patch.object(
+                levels_cases, "_produce", side_effect=AssertionError("replay launched")
+            ),
+        ):
+            return levels_cases.main(["--cohort", "codex", *args])
+
+    def levels_allow_zero(self, root: Path) -> Path:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                0, self.levels_command(root, "--approve-replay-allowance", "0"), out.getvalue()
+            )
+        witness = Path(authority.checkpoint_root(), "codex-replay.json")
+        repo = root / "repo"
+        checkpoint = repo / levels_cases.CODEX_REPLAY_CHECKPOINT
+        checkpoint.write_bytes(witness.read_bytes())
+        self.levels_git(repo, "add", str(checkpoint))
+        self.levels_git(repo, "commit", "-qm", "approve zero replay calls")
+        return Path(cast("str", levels_cases.default_allowance_path()))
+
+    def levels_selection(self, root: Path, case_id: str, charge: str) -> Path:
+        selection = root / "selection.json"
+        selection.write_text(json.dumps({"v": 1, "qualification": {case_id: charge}}))
+        return selection
+
+    def levels_attached(self, root: Path) -> Path:
+        return Path(levels_cases._paths(self.levels_options(root)["home"], "codex")["readings"])
+
+    def first_qualification_charge(self) -> str:
+        self.assertEqual(2, self.run_one(), self.output.getvalue())
+        self.assertEqual(10, len(self.launches))
+        return str(self.launches[0]["charge"])
+
+    def test_levels_reuses_qualification_obtained_after_blind_marks(self) -> None:
+        root, case = self.levels_packet(3)
+        allowance = self.levels_allow_zero(root)
+        charge = self.first_qualification_charge()
+        selection = self.levels_selection(root, case["id"], charge)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                0, self.levels_command(root, "--attach-readings", str(selection)), out.getvalue()
+            )
+            self.assertEqual(0, self.levels_command(root, "--score"), out.getvalue())
+        reading = json.loads(self.levels_attached(root).read_bytes())["readings"][case["id"]]
+        attempt = json.loads(Path(scorer._codex_attempt_path(self.study(), charge)).read_bytes())
+        self.assertEqual(case["captured_at"], reading["read_at"])
+        self.assertEqual(3, reading["revision_read"])
+        self.assertEqual(attempt["reuse"]["assessment"], reading)
+        self.assertEqual(attempt["reuse"]["reading"], levels_cases.reading_digest(reading))
+        self.assertGreater(attempt["reuse"]["output_at"], AT + 60)
+        self.assertNotIn("Synthetic reply", Path(self.summary).read_text())
+        self.assertEqual([], json.loads(allowance.read_bytes())["events"])
+        self.assertFalse(
+            Path(
+                levels_cases._paths(self.levels_options(root)["home"], "codex")["replayed"]
+            ).exists()
+        )
+        self.assertEqual(10, len(self.launches))
+
+    def test_levels_refuses_same_prompt_from_another_frozen_revision(self) -> None:
+        root, case = self.levels_packet(4)
+        self.levels_allow_zero(root)
+        qualified = self.corpus.cases["cases"][0]
+        self.assertEqual(3, qualified["intent"]["n"])
+        self.assertEqual(4, case["intent"]["n"])
+        self.assertEqual(
+            qualified["production_reading"]["prompt_digest"],
+            case["production_reading"]["prompt_digest"],
+        )
+        selection = self.levels_selection(root, case["id"], self.first_qualification_charge())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(1, self.levels_command(root, "--attach-readings", str(selection)))
+        self.assertIn("its inputs differ from the case's", out.getvalue())
+        self.assertFalse(self.levels_attached(root).exists())
+
+    def test_levels_refuses_qualification_obtained_before_blind_marks(self) -> None:
+        root, case = self.levels_packet(3)
+        self.levels_allow_zero(root)
+        charge = self.first_qualification_charge()
+        selection = self.levels_selection(root, case["id"], charge)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                0, self.levels_command(root, "--attach-readings", str(selection)), out.getvalue()
+            )
+        attached = self.levels_attached(root)
+        original = attached.read_bytes()
+        # Retain the same marks but move their commitment past the qualification output.
+        # Even with a matching attachment pointer, score must enforce the witnessed time.
+        options = self.levels_options(root)
+        repo = Path(options["repo_root"])
+        digest = Path(options["digest_path"])
+        digest.write_text(json.dumps({**json.loads(digest.read_bytes()), "reviewed": True}))
+        self.levels_git(repo, "add", str(digest))
+        self.levels_git(repo, "commit", "-qm", "later marks commitment", at=int(time.time()) + 60)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(1, self.levels_command(root, "--attach-readings", str(selection)))
+        self.assertIn("predates the committed marks digest", out.getvalue())
+        self.assertEqual(original, attached.read_bytes())
+        altered = {
+            **json.loads(original),
+            "digest_commit": self.levels_git(repo, "rev-parse", "HEAD").strip(),
+        }
+        attached.write_text(json.dumps(altered))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(1, self.levels_command(root, "--score"))
+        result = json.loads(Path(options["results_path"]).read_bytes())
+        self.assertEqual("refused:unbound", result["cases"][case["id"]]["analysis"]["outcome"])
+
+    def test_levels_checks_allowance_before_qualification_lookup_or_attachment(self) -> None:
+        root, case = self.levels_packet(3)
+        allowance = self.levels_allow_zero(root)
+        good = allowance.read_bytes()
+        selection = self.levels_selection(root, case["id"], self.first_qualification_charge())
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                0, self.levels_command(root, "--attach-readings", str(selection)), out.getvalue()
+            )
+        attached = self.levels_attached(root)
+        before = attached.read_bytes()
+        changed = json.dumps({**json.loads(good), "genesis": "f" * 64}).encode()
+        for broken, reason in ((None, "missing"), (b"{", "cannot be read"), (changed, "genesis")):
+            with self.subTest(reason=reason):
+                if broken is None:
+                    allowance.unlink()
+                else:
+                    allowance.write_bytes(broken)
+                with (
+                    mock.patch.object(
+                        authority, "codex_grant", side_effect=AssertionError("read qualification")
+                    ),
+                    contextlib.redirect_stdout(io.StringIO()) as out,
+                ):
+                    self.assertEqual(
+                        1, self.levels_command(root, "--attach-readings", str(selection))
+                    )
+                    self.assertEqual(1, self.levels_command(root, "--score"))
+                self.assertEqual(2, out.getvalue().count(reason))
+                self.assertEqual(before, attached.read_bytes())
+                self.assertFalse(Path(self.levels_options(root)["results_path"]).exists())
+        allowance.write_bytes(good)
+
+    def test_levels_verifies_qualification_without_repairing_or_quarantining(self) -> None:
+        root, case = self.levels_packet(3)
+        self.levels_allow_zero(root)
+        charge = self.first_qualification_charge()
+        selection = self.levels_selection(root, case["id"], charge)
+        study = self.study()
+        index, witness = Path(study.path), Path(study.progress_path)
+        complete = json.loads(index.read_bytes())
+        prefix = {**complete, "events": complete["events"][:-1]}
+        index_before = json.dumps(prefix).encode()
+        for witnessed in (True, False):
+            with self.subTest(witnessed=witnessed):
+                index.write_bytes(index_before)
+                if not witnessed:
+                    witness.write_text(
+                        json.dumps(
+                            authority.progress(study.grant["activation_anchor"], prefix["events"])
+                        )
+                    )
+                receipts_before = {path: path.read_bytes() for path in study.receipts.iterdir()}
+                witness_before = witness.read_bytes()
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(
+                        0,
+                        self.levels_command(root, "--attach-readings", str(selection)),
+                        out.getvalue(),
+                    )
+                    self.assertEqual(0, self.levels_command(root, "--score"), out.getvalue())
+                self.assertEqual(index_before, index.read_bytes())
+                self.assertEqual(witness_before, witness.read_bytes())
+                self.assertEqual(
+                    receipts_before, {path: path.read_bytes() for path in study.receipts.iterdir()}
+                )
+
+    def test_levels_rechecks_qualification_attempt_when_scoring(self) -> None:
+        root, case = self.levels_packet(3)
+        self.levels_allow_zero(root)
+        charge = self.first_qualification_charge()
+        selection = self.levels_selection(root, case["id"], charge)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                0, self.levels_command(root, "--attach-readings", str(selection)), out.getvalue()
+            )
+        path = Path(scorer._codex_attempt_path(self.study(), charge))
+        record = json.loads(path.read_bytes())
+        record["reuse"]["output_at"] += 10
+        path.write_text(json.dumps(record))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(1, self.levels_command(root, "--score"))
+        result = json.loads(Path(self.levels_options(root)["results_path"]).read_bytes())
+        self.assertEqual("refused:unbound", result["cases"][case["id"]]["analysis"]["outcome"])
+
+    def test_levels_refuses_legacy_attempt_or_malformed_witnessed_reading_digest(self) -> None:
+        root, case = self.levels_packet(3)
+        self.levels_allow_zero(root)
+        save = scorer._codex_save_attempt
+
+        def retain_old_or_invalid(ledger: Any, attempt: dict[str, Any]) -> None:
+            if len(self.launches) == 1:
+                attempt.pop("reuse", None)
+            elif len(self.launches) == 2 and "reuse" in attempt:
+                attempt["reuse"]["reading"] = "invalid"
+            save(ledger, attempt)
+
+        with mock.patch.object(scorer, "_codex_save_attempt", side_effect=retain_old_or_invalid):
+            self.first_qualification_charge()
+        for launch in self.launches[:2]:
+            with (
+                self.subTest(charge=launch["charge"]),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                selection = self.levels_selection(root, case["id"], launch["charge"])
+                self.assertEqual(1, self.levels_command(root, "--attach-readings", str(selection)))
+                self.assertIn("no verified qualification reading", out.getvalue())
+        self.assertFalse(self.levels_attached(root).exists())
+
+    def test_levels_refuses_a_qualification_launch_without_a_durable_result(self) -> None:
+        root, case = self.levels_packet(3)
+        self.levels_allow_zero(root)
+        self.interrupt = True
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_one()
+        (launch,) = self.launches
+        charge = launch["charge"]
+        selection = self.levels_selection(root, case["id"], charge)
+        with contextlib.redirect_stdout(io.StringIO()) as pending:
+            self.assertEqual(1, self.levels_command(root, "--attach-readings", str(selection)))
+        self.assertIn("no verified qualification reading", pending.getvalue())
+        self.assertEqual(0, self.reconcile(charge, "unusable"))
+        with contextlib.redirect_stdout(io.StringIO()) as settled:
+            self.assertEqual(1, self.levels_command(root, "--attach-readings", str(selection)))
+        self.assertIn("no verified qualification reading", settled.getvalue())
+        (call,) = self.study()._state()[2]
+        self.assertEqual("outcome-unknown", call["status"])
+        self.assertFalse(authority.codex_retry_eligible(call))
+        self.assertFalse(self.levels_attached(root).exists())
+        self.assertEqual(1, len(self.launches))
 
     def _interrupt_final_settlement(self) -> None:
         settle = authority.CodexLedger.settle

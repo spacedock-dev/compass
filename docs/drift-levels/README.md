@@ -308,10 +308,6 @@ case, change its mark or score only a live source. Attach readings by exact inpu
 producer and request/charge receipts, not timestamps alone. A prior reading may be reused only
 if those bindings match and the blind level marks predate its output.
 
-This version accepts only levels replay receipts as those charges. A charge from the producer
-qualification is not one, so its reading is not reused here, and an ordinary replay, attachment
-or score never reads the qualification ledger.
-
 Deterministic level scoring calls no model. Any needed readings have a separate, fixed total
 replay allowance of zero to twelve readings approved before replay, outside the thirty producer
 exposures and their one availability retry. `--approve-replay-allowance N` fixes it once; a second
@@ -337,5 +333,30 @@ those bindings again, including for readings attached by an earlier version. Tho
 their charges. If the scorer cannot verify the replay ledger, it names the ledger and writes no
 score. The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
 owns the accounting and refusal rules.
+
+### Reuse a Codex qualification reading
+
+Commit the blind levels marks before qualification obtains the reading. Fix the replay
+allowance and commit its genesis checkpoint. An approved allowance of zero works when all
+required readings already exist. Both attachment and scoring verify the replay genesis.
+
+Find the settled charge ID in the private Codex qualification checkpoint. In a local JSON file,
+map the levels case ID to that charge ID under `qualification`.
+
+```json
+{"v": 1, "qualification": {"<levels case ID>": "<qualification charge ID>"}}
+```
+
+Run `levels_cases.py --cohort codex --attach-readings` with the path to that file, then
+`levels_cases.py --cohort codex --score`. To attach a mix, include the replay file's
+`readings` and `bindings` in the same JSON, with each case supplied once.
+
+The selected charge must have a witnessed assessment from a settled usable or semantic-failed
+attempt. The frozen inputs, including the Intent revision, must match along with the producer,
+prompt and reading digests. The assessment keeps its capture time. Attachment and scoring
+compare the verified time the output was obtained with the marks commit. Older attempts
+without this proof are ineligible. Reuse spends zero replay calls. Ordinary replay, attachment
+and scoring with replay receipts alone leave qualification accounting unread.
+
 Passing the scorer then requires a separate owner decision before Codex analysis levels may be
 enabled or results published.

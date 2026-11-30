@@ -51,7 +51,7 @@ from typing import IO, TYPE_CHECKING, Any
 import store_paths
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Collection, Iterator, Mapping
 
     from analyze_campaign import Campaign
 
@@ -968,18 +968,21 @@ def _unlock_file(handle: IO[bytes]) -> None:
 
 
 @contextlib.contextmanager
-def locked(path: str) -> Iterator[None]:
+def locked(path: str, *, read_only: bool = False) -> Iterator[None]:
     """An exclusive lock on a sidecar file, held across processes."""
-    os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
+    if not read_only:
+        os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
     target = f"{path}.lock"
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    flags = (os.O_RDONLY if read_only else os.O_RDWR | os.O_CREAT) | (
+        getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    )
     try:
         if os.path.islink(target):
             raise LedgerError("the spend lock is a symlink")
         descriptor = os.open(target, flags, 0o600)
     except OSError as error:
         raise LedgerError("the spend lock cannot be opened") from error
-    with os.fdopen(descriptor, "r+b") as handle:
+    with os.fdopen(descriptor, "rb" if read_only else "r+b") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
             raise LedgerError("the spend lock is not a regular file")
         _lock_file(handle)
@@ -1516,10 +1519,11 @@ def _codex_progress_path() -> str:
 
 
 @contextlib.contextmanager
-def codex_account_lock(path: str) -> Iterator[str]:
+def codex_account_lock(path: str, *, read_only: bool = False) -> Iterator[str]:
     # Replacing a study-home lock cannot create a second writer to the shared witness.
     progress_path = _codex_progress_path()
-    with locked(progress_path), locked(path):
+    options = {"read_only": True} if read_only else {}
+    with locked(progress_path, **options), locked(path, **options):
         yield progress_path
 
 
@@ -1756,8 +1760,6 @@ class CodexLedger:
     """
 
     def __init__(self, *, bindings: Mapping[str, str], transport: Mapping[str, Any]) -> None:
-        from pathlib import Path  # noqa: PLC0415 - Codex-only receipt handling
-
         from analyze_campaign import (  # noqa: PLC0415 - structural validation; no execution
             validate_codex_transport_binding,
         )
@@ -1765,16 +1767,30 @@ class CodexLedger:
         validate_codex_transport_binding(transport)
         self.inputs = bindings
         self.transport = transport
+        self.invocation = uuid.uuid4().hex
+        self._init_account()
+        self._authority()
+
+    def _init_account(self) -> None:
+        from pathlib import Path  # noqa: PLC0415 - Codex-only receipt handling
+
         self.grant = codex_grant()
         self.binding = _codex_key(self.grant)
         self.path = study_path(CODEX_LEDGER_NAME) or ""
         self.receipts = Path(self.path + ".receipts")
         self.progress_path = _codex_progress_path()
-        self.invocation = uuid.uuid4().hex
         self.process_id = os.getpid()
-        self._authority()
 
     def _authority(self) -> None:
+        self._account_authority()
+        if (
+            self.inputs != self.grant["bindings"]
+            or digest(self.transport) != self.grant["transport"]
+            or self.transport.get("runtime_digest") != self.inputs.get("runtime")
+        ):
+            raise LedgerError("the Codex grant, inputs or transport changed")
+
+    def _account_authority(self) -> None:
         # Recheck on every operation, including on an instance made before HOME moved.
         if os.getpid() != self.process_id:
             raise LedgerError("a Codex approval cannot cross a process boundary")
@@ -1792,12 +1808,7 @@ class CodexLedger:
         ):
             if os.path.islink(path):
                 raise LedgerError("Codex accounting cannot follow symlinks")
-        if (
-            codex_grant() != self.grant
-            or self.inputs != self.grant["bindings"]
-            or digest(self.transport) != self.grant["transport"]
-            or self.transport.get("runtime_digest") != self.inputs.get("runtime")
-        ):
+        if codex_grant() != self.grant:
             raise LedgerError("the Codex grant, inputs or transport changed")
 
     @contextlib.contextmanager
@@ -2092,7 +2103,7 @@ class CodexLedger:
     def _load_index(self) -> tuple[dict[str, Any], str]:
         return _read_codex_index(self.path, self.binding, self.grant["activation_anchor"])
 
-    def _load_state(self) -> _CodexState:
+    def _load_state(self, *, repair: bool = True) -> _CodexState:
         self._authority()
         if self.grant["phase"] != "sealed":
             raise LedgerError("the Codex genesis has not been reviewed and sealed")
@@ -2119,7 +2130,7 @@ class CodexLedger:
             if witnessed:
                 state = extended_state
         _require_codex_committed_prefixes(self.binding, anchor, state[0]["events"], review_receipts)
-        if tail is not None:
+        if repair and tail is not None:
             if witnessed:
                 self._persist(state[0])
             else:
@@ -2181,3 +2192,85 @@ class CodexLedger:
     def settle(self, charge_id: str, status: str) -> None:
         """Classify once, retaining every charge. No invocation, retry or producer is launched."""
         self._charge_event(charge_id, "settlement", status=status)
+
+
+def codex_attempt_path(ledger_path: str, charge_id: str) -> str:
+    return os.path.join(ledger_path + ".results", charge_id + ".json")
+
+
+def read_codex_attempt(ledger_path: str, call: Mapping[str, Any]) -> dict[str, Any]:
+    path = codex_attempt_path(ledger_path, call["id"])
+    record = _review_json(path, "Codex immutable attempt", cap=2_000_000)
+    if (
+        not isinstance(record, dict)
+        or digest(record) != call.get("result_digest")
+        or record.get("charge_id") != call["id"]
+        or record.get("request_digest") != call["request_digest"]
+        or record.get("retry") is not call["retry"]
+        or record.get("classification") not in CODEX_STATUSES
+        or record["classification"] != call.get("result_classification", record["classification"])
+        or (call["status"] != "charged" and record["classification"] != call["status"])
+    ):
+        raise LedgerError("the Codex immutable attempt does not match its charge")
+    return record
+
+
+CODEX_REUSABLE_STATUSES = ("usable", "semantic-failed")
+
+
+class _CodexReadings(CodexLedger):
+    """Verify settled accounting without resolving or launching the producer's transport."""
+
+    def __init__(self) -> None:
+        self._init_account()
+        self._authority()
+
+    def _authority(self) -> None:
+        self._account_authority()
+
+    def readings(self, charge_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+        with codex_account_lock(self.path, read_only=True):
+            _, _, calls, _ = self._load_state(repair=False)
+            if os.path.islink(self.path + ".results"):
+                raise LedgerError("Codex immutable attempts cannot follow a symlinked directory")
+            readings = {}
+            for call in calls:
+                if call["id"] in charge_ids and (proof := self._reading(call)) is not None:
+                    readings[call["id"]] = proof
+            return readings
+
+    def _reading(self, call: Mapping[str, Any]) -> dict[str, Any] | None:
+        if (
+            call["status"] not in CODEX_REUSABLE_STATUSES
+            or call.get("launch_armed") is not True
+            or call.get("result_classification") != call["status"]
+        ):
+            return None
+        try:
+            record = read_codex_attempt(self.path, call)
+        except LedgerError:
+            return None
+        proof = record.get("reuse")
+        if not isinstance(proof, dict):
+            return None
+        at = proof.get("output_at")
+        assessment = proof.get("assessment")
+        if (
+            set(proof) != {"inputs", "producer", "prompt", "reading", "output_at", "assessment"}
+            or not all(
+                codex_digest_valid(proof[key])
+                for key in ("inputs", "producer", "prompt", "reading")
+            )
+            or not isinstance(at, (int, float))
+            or isinstance(at, bool)
+            or not 0 < at < math.inf
+            or not isinstance(assessment, dict)
+            or digest(assessment) != proof["reading"]
+        ):
+            return None
+        return proof
+
+
+def codex_reusable_readings(charge_ids: Collection[str]) -> dict[str, dict[str, Any]]:
+    """Read the explicitly selected attempts using the witness and committed reviews."""
+    return _CodexReadings().readings(charge_ids) if charge_ids else {}

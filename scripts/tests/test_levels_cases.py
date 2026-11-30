@@ -2880,18 +2880,26 @@ class CodexScoreTest(CodexReplayTestCase):
         self.assertEqual([], sorted(set(self.root.rglob("*")) - files))
 
     def test_an_ordinary_codex_replay_never_reads_the_qualification_ledger(self) -> None:
-        # This version reuses levels replay receipts only, so replay, attachment and scoring
-        # never consult the producer qualification's grant (or repair its state).
         ids = self.two_cases()
         self.allow()
         self.model = FakeModel(reply=self.reply())
-        with unittest.mock.patch.object(
-            abstention_ledger, "codex_grant", wraps=abstention_ledger.codex_grant
-        ) as grant:
+        with (
+            unittest.mock.patch.object(
+                abstention_ledger,
+                "codex_grant",
+                side_effect=AssertionError("read qualification grant"),
+            ) as grant,
+            unittest.mock.patch.object(
+                abstention_ledger,
+                "_read_codex_index",
+                side_effect=AssertionError("read qualification index"),
+            ) as index,
+        ):
             self.assertEqual(self.read(*ids), 0, self.out)
             self.assertEqual(self.attach_replayed(), 0, self.out)
             self.assertEqual(self.score(), 0, self.out)
-        self.assertEqual(0, grant.call_count)
+        grant.assert_not_called()
+        index.assert_not_called()
         self.assertEqual(self.results()["verdict"], levels_cases.VERDICT_PASSED)
 
     def test_a_missing_reading_cannot_accompany_a_codex_pass(self) -> None:
