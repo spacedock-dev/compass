@@ -22,7 +22,7 @@ from compass_runtime.state import build_runtime_state
 from .support import make_server, poll_fast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 
 class RecordPagesTest(unittest.TestCase):
@@ -408,7 +408,8 @@ class RecordPagesTest(unittest.TestCase):
         with mock.patch.object(module, "_scan", side_effect=append_after_scan):
             page = self.page(harness="codex")
         self.assertEqual(("ok", "bytes"), (page["state"], page["bound"]))
-        self.assertEqual(1024, page["scanned_bytes"])
+        # The half-cap scan leaves enough room to try the short proof again.
+        self.assertEqual(512 + self.config.record_page_chunk_bytes, page["scanned_bytes"])
         self.assertEqual(["Build synthetic step 1."], [e["summary"] for e in page["entries"]])
         self.assertIsNotNone(page["next"])
 
@@ -512,6 +513,143 @@ class RecordPagesTest(unittest.TestCase):
             page = self.page(harness="codex")
         self.assertEqual(("ok", "bytes"), (page["state"], page["bound"]))
         self.assertEqual(budget, page["scanned_bytes"])
+        self.assertEqual(["Build synthetic step 2."], [e["summary"] for e in page["entries"]])
+        self.assertIsNotNone(page["next"])
+        rest = self.page(harness="codex", before=page["next"])
+        self.assertEqual(["Build synthetic step 1."], [e["summary"] for e in rest["entries"]])
+
+    @contextmanager
+    def growing_codex_verification(self, grow: Callable[[int], bool]) -> Iterator[None]:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan = module._scan
+        verify = module._verify_append
+
+        def append() -> None:
+            with self.path.open("ab") as handle:
+                handle.write(b'{"type":"event_msg","payload":{"type":"token_count"}}\n')
+
+        def scan_with_append(*args: Any, **kwargs: Any) -> None:
+            scan(*args, **kwargs)
+            append()
+
+        def verify_with_append(source: Any, state: Any, proof: Any, deadline: float) -> None:
+            verify(source, state, proof, deadline)
+            if grow(sum(count for _, count, _ in proof)):
+                append()
+
+        with (
+            mock.patch.object(module, "_scan", side_effect=scan_with_append),
+            mock.patch.object(module, "_verify_append", side_effect=verify_with_append),
+        ):
+            yield
+
+    def write_codex_gap(self, size: int, *, newest: bool) -> None:
+        reason = json.dumps(
+            {
+                "type": "response_item",
+                "payload": {"type": "reasoning", "encrypted_content": "a" * 8192},
+            }
+        )
+        with self.path.open("w") as stream:
+            stream.write(json.dumps(self.record(1, harness="codex")) + "\n")
+            stream.write((reason + "\n") * (size // len(reason)))
+            if newest:
+                stream.write(json.dumps(self.record(2, harness="codex")) + "\n")
+
+    def test_codex_activity_reserves_a_verified_page_on_large_growing_rollouts(self) -> None:
+        self.write_codex_gap(34 * 1024 * 1024, newest=True)
+        attempts = 0
+
+        def append_once(_: int) -> bool:
+            nonlocal attempts
+            attempts += 1
+            return attempts == 1
+
+        with self.growing_codex_verification(append_once):
+            page = self.page(harness="codex")
+        self.assertGreaterEqual(attempts, 2)
+        self.assertEqual(("ok", "bytes"), (page["state"], page["bound"]))
+        self.assertEqual(["Build synthetic step 2."], [e["summary"] for e in page["entries"]])
+        self.assertIsNotNone(page["next"])
+        self.assertLessEqual(page["scanned_bytes"], self.config.record_page_max_bytes)
+
+    def test_codex_activity_can_page_across_message_free_growth(self) -> None:
+        for opening in (True, False):
+            with self.subTest(opening=opening):
+                self.write_codex_gap(3 * 1024 * 1024, newest=not opening)
+                cursor = None if opening else self.page(harness="codex", limit=1)["next"]
+                seen_growth = 0
+                quiet_window = (1024 if opening else 512) * 1024
+
+                def append_during_long_proof(size: int, quiet_window: int = quiet_window) -> bool:
+                    nonlocal seen_growth
+                    if size <= quiet_window:
+                        return False
+                    seen_growth += 1
+                    return True
+
+                with self.growing_codex_verification(append_during_long_proof):
+                    for _ in range(8):
+                        page = self.page(harness="codex", before=cursor)
+                        self.assertEqual("ok", page["state"])
+                        if page["reached_start"]:
+                            self.assertEqual(
+                                ["Build synthetic step 1."], [e["summary"] for e in page["entries"]]
+                            )
+                            break
+                        self.assertEqual(("bytes", []), (page["bound"], page["entries"]))
+                        self.assertIsNotNone(page["next"])
+                        self.assertNotEqual(cursor, page["next"])
+                        cursor = page["next"]
+                    else:
+                        self.fail("the verified cursor must cross the message-free stretch")
+                self.assertGreater(seen_growth, 0)
+
+    def test_codex_activity_saves_verification_time_for_the_deadline_checkpoint(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        read_chunk = module._read_chunk
+        self.write_codex_gap(512 * 1024, newest=True)
+        now = 0.0
+        chunks = 0
+
+        def stop_scan(*args: Any, **kwargs: Any) -> bytes:
+            nonlocal chunks, now
+            pending = read_chunk(*args, **kwargs)
+            chunks += 1
+            if chunks == 4:
+                now = 4.5
+            return bytes(pending)
+
+        def append_during_long_proof(size: int) -> bool:
+            nonlocal now
+            if size <= self.config.record_page_chunk_bytes:
+                return False
+            now += 0.25
+            return True
+
+        with (
+            self.growing_codex_verification(append_during_long_proof),
+            mock.patch.object(module, "_read_chunk", side_effect=stop_scan),
+            mock.patch.object(module.time, "monotonic", side_effect=lambda: now),
+        ):
+            page = self.page(harness="codex")
+        self.assertGreater(now, 4.5)
+        self.assertEqual(("ok", "time"), (page["state"], page["bound"]))
+        self.assertEqual(["Build synthetic step 2."], [e["summary"] for e in page["entries"]])
+        self.assertIsNotNone(page["next"])
+
+    def test_codex_activity_keeps_a_complete_line_between_half_and_full_byte_caps(self) -> None:
+        self.config = dataclasses.replace(
+            self.config, record_page_max_bytes=1024, record_page_chunk_bytes=128
+        )
+        newest = self.record(2, harness="codex")
+        newest["payload"]["content"] = [
+            {"type": "input_text", "text": "Build synthetic step 2."},
+            {"type": "input_image", "image_url": "data:image/png;base64," + "a" * 580},
+        ]
+        self.write([self.record(1, harness="codex"), newest])
+        self.assertLess(self.path.stat().st_size, self.config.record_page_max_bytes)
+        page = self.page(harness="codex", limit=1)
         self.assertEqual(["Build synthetic step 2."], [e["summary"] for e in page["entries"]])
         self.assertIsNotNone(page["next"])
         rest = self.page(harness="codex", before=page["next"])

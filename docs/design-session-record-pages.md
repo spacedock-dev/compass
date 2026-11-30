@@ -77,15 +77,24 @@ admitted source has the same stamp before and after the entire reread. Further
 growth during verification requires another pass within the remaining byte and
 time allowances. A digest mismatch or a failed source check returns `stale`.
 
-The Codex scan reserves half the byte allowance (32 MiB) and the last tenth of
-the clock (half a second) for verification. `scanned_bytes` includes every
-verification attempt. A scan that reaches its earlier deadline can return its
-verified entries with `bound: time` and a continuation. If repeated appends leave
-too few bytes for another full verification, the reader can verify a shorter page
-containing the first group of complete entries it found. That page has its own
-cursor and `bound: bytes`. If no proof fits the remaining allowances, the page is
-`stale`. Claude pages use the full allowance for the scan and require an unchanged
-path stamp during it.
+The Codex scan normally reserves half the byte allowance (32 MiB) and the last
+tenth of the clock (half a second) for verification. When a full reread could
+consume the bytes needed for a shorter proof, the reader starts with the shorter
+proof. It also sets aside part of the remaining clock for shorter proofs. A scan
+that reaches its decoding deadline can return verified entries with `bound: time`
+and a continuation. If growth interrupts its full reread, it tries a checkpoint
+next. `scanned_bytes` includes every attempt.
+
+A checkpoint can return the first group of complete entries or advance the
+cursor through complete lines that held no entries. For an empty stretch, the
+reader remembers the first line boundary that advanced the scan and keeps
+checkpoints at doubling byte counts up to the first MiB. A smaller reread can
+fit between appends when a longer one keeps getting interrupted. An empty
+checkpoint carries `bound: bytes`. Each
+retry verifies its entire chosen prefix against a fresh before-and-after source
+stamp. If no proof fits the remaining allowances, the page is `stale`. Claude
+pages use the full allowance for the scan and require an unchanged path stamp
+during it.
 
 Chunk-boundary fragments are joined before decoding. A chunk with no line boundary in it is held and
 joined once with the others when a boundary or the start arrives; joining each one as it was read
@@ -99,9 +108,11 @@ if it already parses as JSON. At a byte-bound stop,
 the unconsumed boundary line is reread with the next request's fresh allowance.
 A single line larger than a whole allowance is skipped through its delimiter,
 across as many requests as necessary, so a large image cannot trap Show more.
-This also limits an oversized message record: a message encoded in a line larger
-than the scan allowance (64 MiB for Claude, 32 MiB for Codex) is skipped. A press
-keeps its own 16 MiB line limit. Pagination
+When a complete Codex line at the page boundary straddles the 32 MiB mark and
+the source is still unchanged, the scan can use the full 64 MiB allowance to
+finish it. A file that grows during that read can return `stale` if verification
+would require rereading more bytes than the allowance permits. A press keeps its
+own 16 MiB line limit. Pagination
 follows file order and sorts each returned page by time; it does not sort an
 unread portion of a transcript whose timestamps disagree with file order.
 
