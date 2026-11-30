@@ -201,9 +201,11 @@ digest and job id. Deleting `replay.json` and `replayed-readings.json` therefore
 stopped call look unread. A call that started, has no outcome and may have been charged on its
 own ledger is not read again, whichever reading home the re-run uses. A call that returned a
 reading is never paid for again, for its case or for a sibling with the same inputs, even when
-the packet lost that reading. Only cases sharing a chosen case's inputs are consulted for that,
-so a damaged content receipt for other inputs does not stop the chosen case; a damaged
-call-completion receipt still refuses the run. A reading `--attach-readings` took is not reused
+the packet lost that reading. A pending marker that matches the witnessed start uses the
+originating ledger's answer about whether its job was charged. Only cases sharing a chosen
+case's inputs are consulted for lost readings, so a damaged content receipt for other inputs
+does not stop the chosen case. A damaged call-completion receipt refuses the run.
+A reading `--attach-readings` took is not reused
 for a sibling: the sibling gets no reading and no call. A call that returned a refusal is read again once, as it would be with
 the files in place, even if the run stopped before saving it. One replay of a set of committed
 marks runs at a time: a second refuses before it reads the packet files. A lock the filesystem
@@ -315,9 +317,11 @@ replay allowance of zero to twelve readings approved before replay, outside the 
 exposures and their one availability retry. `--approve-replay-allowance N` fixes it once; a second
 call raises or renews nothing. Each replay needs the owner's one-call approval, shown the case
 alias, the digest of the exact request and the allowance left, as well as the ordinary reading
-consent, tool-output consent and rolling reading budget. The call is prepared locally first, which
-sends nothing, and the request approved is the only one sent. Failed or interrupted calls remain
-charged, and no input is ever charged twice, so rerunning cannot silently retry or renew the total
+consent, tool-output consent and rolling reading budget. The call is prepared locally first.
+Before asking for approval or charging, replay checks that the prepared prompt's digest matches
+the frozen case's prompt digest. The approved request is the only one sent. Failed or
+interrupted calls remain charged, and no input is ever charged twice, so rerunning cannot
+silently retry or renew the total
 allowance. The allowance command prints the genesis checkpoint to commit as
 `docs/drift-levels/codex-replay-checkpoint.json` before the first replay. After each run, the
 owner can commit the printed progress checkpoint to retain the latest reviewed prefix.
@@ -329,7 +333,8 @@ the index and retains the charge. A restored index and receipt folder still fail
 conflict with the witness or the committed checkpoint.
 Windows or a moved `HOME` refuses the account ledger. A reading attaches only with its
 producer, request digest, exact inputs, approved charge and content digest. The scorer checks
-those bindings again. The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
+those bindings again. If it cannot verify the replay ledger, it names the ledger and writes no
+score. The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
 owns the accounting and refusal rules.
 Passing the scorer then requires a separate owner decision before Codex analysis levels may be
 enabled or results published.

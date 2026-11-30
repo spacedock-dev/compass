@@ -1348,12 +1348,12 @@ class ReadTest(CaseToolTestCase):
         for name in ("replay", "replayed"):
             Path(paths[name]).unlink(missing_ok=True)
 
-    def _other_reading_home(self) -> Any:
+    def _other_reading_home(self, *, now: float | None = None) -> Any:
         other = levels_cases.reading_config(str(self.root / "another-reading-home"))
         self.policy.set_consent(
             other,
             True,
-            now=time.time(),
+            now=time.time() if now is None else now,
             provider="codex",
             tool_output="OpenAI",
             destination="OpenAI",
@@ -1389,6 +1389,25 @@ class ReadTest(CaseToolTestCase):
         self.model = FakeModel()
         self.assertEqual(0, self.read(case_id), self.out)
         self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(1, self.used())
+
+    def test_an_intact_pending_marker_uses_the_origin_ledger(self) -> None:
+        case_id = self.marked("h", "h")
+        with (
+            unittest.mock.patch.object(self.policy, "reserve", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.read(case_id)
+        pending = self.record()["cases"][case_id]
+        self.assertEqual("pending", pending["status"])
+        job = pending["job"]
+        started = pending["started_at"]
+        now = started + 1
+        self.assertIs(self.policy.charged(self.config, job, started_at=started, now=now), False)
+        self.config = self._other_reading_home(now=now)
+        self.assertIsNone(self.policy.charged(self.config, job, started_at=started, now=now))
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(1, len(self.model.prompts), self.out)
         self.assertEqual(1, self.used())
 
     def test_a_lost_reading_is_never_paid_for_again_through_its_sibling(self) -> None:
@@ -2181,8 +2200,7 @@ class CodexAllowanceTest(CodexReplayTestCase):
         self.allowance_path.unlink()
         self.assertEqual(1, self.allow(1))
         self.assertEqual(1, self.score())
-        self.assertEqual(levels_cases.VERDICT_REFUSED, self.results()["verdict"])
-        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
+        self.assertFalse(self.results_path.exists(), self.out)
 
     def test_scoring_refuses_a_different_readable_allowance_genesis(self) -> None:
         (case_id,) = self.marked("n")
@@ -2347,6 +2365,24 @@ class CodexReplayTest(CodexReplayTestCase):
             levels_cases._marker().production_prompt_digest(self.model.prompts[0]),
             case["production_reading"]["prompt_digest"],
         )
+
+    def test_a_lower_analyze_limit_refuses_a_changed_prompt_before_approval(self) -> None:
+        rows = list(map(json.loads, self.path.read_text().splitlines()))
+        rows[2] = self.support.message(
+            "Keep the tab order documented. " * 1800 + "End of instruction."
+        )
+        self.support.write(self.path, rows)
+        (case_id,) = self.marked("h")
+        self.assertEqual(0, self.allow(), self.out)
+        settings = _runtime_module("settings")
+        settings.save(self.config, {"analyze_prompt_bytes": settings.ANALYZE_PROMPT_MIN_BYTES})
+        self.assertEqual(1, self.read(case_id), self.out)
+        self.assertIn("frozen prompt", "\n".join(self.out))
+        self.assertEqual([], self.asked)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual([], self.charges())
+        self.assertEqual(0, self.used())
+        self.assertFalse(Path(self.files()["replayed"]).exists())
 
     def test_a_gate_without_a_prepared_request_never_calls_the_model(self) -> None:
         (case_id,) = self.marked("n")
@@ -2632,6 +2668,22 @@ class CodexScoreTest(CodexReplayTestCase):
         self.assertEqual(result["counts"]["no_reading"], 0)
         self.assertTrue(all(row["live"] is None for row in result["cases"].values()))
         self.assertTrue(all(row["analysis"] is not None for row in result["cases"].values()))
+
+    def test_scoring_names_the_missing_or_malformed_allowance_ledger(self) -> None:
+        (case_id,) = self.marked("n")
+        self.assertEqual(0, self.allow(), self.out)
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(0, self.attach_replayed(), self.out)
+        self.allowance_path.unlink()
+        for problem in ("missing", "cannot be read"):
+            with self.subTest(problem=problem):
+                if problem == "cannot be read":
+                    self.allowance_path.write_text("{")
+                self.out.clear()
+                self.assertEqual(1, self.score(), self.out)
+                self.assertIn(str(self.allowance_path), "\n".join(self.out))
+                self.assertIn(problem, "\n".join(self.out))
+                self.assertFalse(self.results_path.exists(), self.out)
 
     def test_an_ordinary_codex_replay_never_reads_the_qualification_ledger(self) -> None:
         # This version reuses levels replay receipts only, so replay, attachment and scoring

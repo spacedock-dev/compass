@@ -4721,7 +4721,8 @@ committed checkpoint can advance to later printed prefixes. A lagging index can 
 under the single-event rule above. A restored ledger and receipt directory that conflict
 with the witness or a committed prefix still stop replay. Symlinked lock or receipt files
 also refuse. Each charge lands before launch and remains charged even after a failure. A replay
-with no uniquely prepared request stops before approval or charge. Windows or a moved `HOME`
+with no uniquely prepared request or a prepared prompt digest that differs from the frozen
+case stops before approval or charge. Windows or a moved `HOME`
 refuses the account ledger.
 
 Codex replay settlements bind each reading's contents to its charge. The Claude cohort writes
@@ -4734,8 +4735,10 @@ packet saves it, there. Each holds the inputs digest, the ledger job id, the loc
 reading ledger the call was reserved on and the outcome, nothing more. A call that started, has
 no outcome and may have been charged on that ledger is not read again, and neither are the
 inputs of a call that returned a reading the packet no longer holds, even if the packet's replay
-and result files were deleted. A second replay of the same committed marks refuses while one
-runs. Scoring checks the attached readings against those digests. The study records only the allowance genesis in the
+and result files were deleted. A pending marker matching a witnessed start uses the originating
+ledger to determine whether its job was charged. A second replay of the same committed marks
+refuses while one runs. Scoring checks the attached readings against those digests and refuses
+if it cannot verify the replay ledger. The study records only the allowance genesis in the
 committable score.
 
 Both levels replay cohorts recover masked shell values in memory. Codex uses sealed source

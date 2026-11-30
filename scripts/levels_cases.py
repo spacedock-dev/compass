@@ -1625,34 +1625,26 @@ def _binding_problem(
     return next((why for holds, why in problems if not holds), "")
 
 
-def _charges_by_id(allowance_path: str | None) -> dict[str, dict[str, Any]]:
-    """Every approved charge by id, each with the digest its settlement recorded.
-
-    None, rather than a guess, when the file cannot be read.
-    """
+def _allowance_charges(allowance_path: str | None) -> tuple[str, dict[str, dict[str, Any]]]:
+    """The genesis and approved charges with their settled reading digests, from one snapshot."""
+    path = allowance_path or default_allowance_path()
     try:
-        events = ReplayLedger(allowance_path or default_allowance_path()).load()["events"]
-        settled = {
-            str(e["charge"]): e.get("reading") for e in events if e.get("kind") == "settlement"
-        }
-        return {
-            str(e["id"]): {**e, "reading": settled.get(str(e["id"]))}
-            for e in events
-            if e.get("kind") == "charge"
-        }
-    except (ReplayLedgerError, KeyError):
-        return {}
+        body = ReplayLedger(path).load()
+    except ReplayLedgerError as error:
+        location = f" at {path}" if path else ""
+        raise ReplayLedgerError(
+            f"the replay allowance ledger{location} could not be verified ({error})"
+        ) from error
+    events = body["events"]
+    settled = {str(e["charge"]): e.get("reading") for e in events if e["kind"] == "settlement"}
+    return str(body["genesis"]), {
+        str(e["id"]): {**e, "reading": settled.get(str(e["id"]))}
+        for e in events
+        if e["kind"] == "charge"
+    }
 
 
-def _genesis(allowance_path: str | None) -> str:
-    """The anchor of the allowance in force, or empty when it cannot be read."""
-    try:
-        return ReplayLedger(allowance_path or default_allowance_path()).genesis()
-    except (ReplayLedgerError, KeyError):
-        return ""
-
-
-def attach_readings(  # noqa: C901 - one refusal per binding
+def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
     spec_path: str | os.PathLike[str],
     *,
     home: str,
@@ -1685,18 +1677,21 @@ def attach_readings(  # noqa: C901 - one refusal per binding
     given = raw.get("bindings")
     bindings: dict[str, Any] = given if isinstance(given, dict) else {}
     by_id = {str(c.get("id")): c for c in _load(paths["cases"]).get("cases") or []}
-    charges = _charges_by_id(allowance_path) if codex else {}
     if not isinstance(readings, dict) or not readings:
         say(f"No readings in {spec_path}: it wants {{'v': 1, 'readings': {{case id: reading}}}}.")
+        return 1
+    try:
+        anchor, charges = _allowance_charges(allowance_path) if codex else ("", {})
+    except ReplayLedgerError as error:
+        say(f"Refused: {error}. Nothing was attached.")
         return 1
     config = _config()
     problems = []
     for key, value in readings.items():
-        admitted = _admit(config, value) if key in cases else None
         read_at = _number(value.get("read_at")) if isinstance(value, dict) else None
         if key not in cases:
             problems.append(f"{key}: not a case in the committed marks")
-        elif admitted is None:
+        elif _admit(config, value) is None:
             problems.append(f"{key}: the annotation store would refuse this reading")
         elif read_at is None or read_at <= committed.committed_at:
             problems.append(f"{key}: made before the marks digest was committed")
@@ -1728,7 +1723,7 @@ def attach_readings(  # noqa: C901 - one refusal per binding
                 {
                     "cohort": COHORT_CODEX,
                     "bindings": bindings,
-                    "allowance": _genesis(allowance_path),
+                    "allowance": anchor,
                 }
                 if codex
                 else {}
@@ -1873,19 +1868,14 @@ def score(  # noqa: C901, PLR0911, PLR0915 - validate inputs before scoring eith
         return 1
     attached = _load(paths["readings"])
     config = _config()
-    # A readings file attached under one allowance is not scored against another: a ledger moved
-    # aside and fixed again has a new anchor, so every Codex reading reads as unbound.
-    anchor = _genesis(allowance_path) if codex else ""
-    charges = (
-        (_charges_by_id(allowance_path) if anchor and attached.get("allowance") == anchor else {})
-        if codex
-        else None
-    )
     try:
+        anchor, approved = _allowance_charges(allowance_path) if codex else ("", {})
         witness = None if codex else _ClaudeWitness(repo_root, committed)
-    except abstention_ledger.LedgerError as error:
+    except (ReplayLedgerError, abstention_ledger.LedgerError) as error:
         say(f"Not scored: {error}. Nothing was written.")
         return 1
+    # A readings file attached under a different allowance still scores as unbound.
+    charges = (approved if attached.get("allowance") == anchor else {}) if codex else None
     rows = {
         str(case["id"]): _score_case(
             levels,
@@ -2471,11 +2461,23 @@ class _Witnessed:
     def __init__(self) -> None:
         # Inputs of calls that started, returned nothing and may have been charged.
         self.stopped: set[str] = set()
+        # Origin ledgers can rule out a charge for a particular witnessed start.
+        self.unreserved: dict[tuple[str, str], float] = {}
         # Inputs a call returned a reading for, whether or not this packet still holds it.
         self.read: set[str] = set()
         # Jobs that returned a refusal, which a fresh press retries even if `replay.json`
         # still marks them as charged.
         self.retryable: set[str] = set()
+
+    def never_reserved(self, inputs: str, entry: Any) -> bool:
+        if (
+            not isinstance(entry, dict)
+            or entry.get("status") != STATUS_PENDING
+            or not isinstance(job := entry.get("job"), str)
+        ):
+            return False
+        started = self.unreserved.get((inputs, job))
+        return started is not None and started == _number(entry.get("started_at"))
 
 
 def _witnessed_calls(
@@ -2492,6 +2494,8 @@ def _witnessed_calls(
         entry = {"status": STATUS_PENDING, "job": call["job"], "started_at": call["started_at"]}
         if _in_flight(entry, _origin_config(config, call["ledger"]), clock):
             witnessed.stopped.add(call["inputs"])
+        else:
+            witnessed.unreserved[call["inputs"], call["job"]] = call["started_at"]
     for call in finished:
         if call["outcome"] == STATUS_READ:
             witnessed.read.add(call["inputs"])
@@ -2559,11 +2563,12 @@ def _plan(  # noqa: PLR0913 - the Codex ledger and the Claude witness each name 
     witnessed = witnessed or _Witnessed()
     by_inputs = {_inputs(cases[key]): key for key in held if key in cases}
     charged = {
-        _inputs(cases[k])
-        for k in record
+        inputs
+        for k, entry in record.items()
         if k in cases
-        and _in_flight(record[k], config, clock)
-        and record[k].get("job") not in witnessed.retryable
+        and not witnessed.never_reserved(inputs := _inputs(cases[k]), entry)
+        and _in_flight(entry, config, clock)
+        and entry.get("job") not in witnessed.retryable
     } | witnessed.stopped
     for key in chosen:
         inputs = _inputs(cases[key])
@@ -2862,6 +2867,13 @@ def _read_group(  # noqa: C901 - the gate adds one stage to each group
             say(f"  {keys[0]}: no unique request prepared; nothing was sent or charged")
             return False
         request = _marker().production_prompt_digest(spy.prompts[0])
+        frozen = case.get("production_reading")
+        if not isinstance(frozen, dict) or request != frozen.get("prompt_digest"):
+            say(
+                f"  {keys[0]}: prepared request differs from the frozen prompt. "
+                "Nothing was sent or charged."
+            )
+            return False
         approval = uuid.uuid4().hex
         asked = {
             "case": keys[0],
