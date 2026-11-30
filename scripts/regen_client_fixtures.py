@@ -2094,6 +2094,32 @@ def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
         rig.close()
 
 
+def stale_found_goal_scenario(recorder: Recorder, scratch: Scratch) -> None:
+    row = healthy_rows()["codex"][0]
+    rig = Rig(scratch, "codex-stale-find", rows={"codex": [row], "claude": []})
+    try:
+        recorder.capture(
+            rig,
+            "annotate-stale-found-goal",
+            post(
+                "/api/annotate",
+                {
+                    "harness": "codex",
+                    "sid": row["sid"],
+                    "goal": "Document the endpoint",
+                    "expected_revision": 0,
+                    "found_goal": {
+                        "receipt": "0" * 64,
+                        "sources": [{"fact_id": "fact:expired", "at": NOW - 30}],
+                    },
+                },
+            ),
+            "A well-formed Find receipt a server cannot verify is refused with a reason.",
+        )
+    finally:
+        rig.close()
+
+
 def drift_view_scenario(recorder: Recorder, scratch: Scratch) -> None:
     _drift_view_recording(recorder, scratch, medium=False)
     _drift_view_recording(recorder, scratch, medium=True)
@@ -2447,6 +2473,7 @@ SCENARIO_SECTIONS: tuple[Callable[[Recorder, Scratch], None], ...] = (
     copy_and_direction_scenarios,
     reading_scenarios,
     adoption_scenarios,
+    stale_found_goal_scenario,
     drift_view_scenario,
     tripwire_scenarios,
     focus_scenarios,

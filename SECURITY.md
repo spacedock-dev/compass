@@ -3580,7 +3580,9 @@ route issues a receipt without taking a hold slot. Both routes answer 503 under
 An untouched Codex Find goal result carries a dashboard-issued receipt and its cited native
 message references. The dashboard checks the citations before offering the result and checks
 them again before an annotation write. The goal is only persisted when those sources still
-qualify or after the reader edits the proposed goal and saves their own words.
+qualify or after the reader edits the proposed goal and saves their own words. The receipt belongs
+to the running dashboard. If a restart expires it, Save clears the matching untouched
+detection and offers Find goal again. Edits, checklist drafts and newer detections stay in the tab.
 
 Steer back's correction. `POST /api/correction` names a session and nothing
 else, and answers a correction the server composes without a model from that session's published

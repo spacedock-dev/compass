@@ -3,6 +3,7 @@ import type { ApiClient } from '../api/client';
 import { compatSessKey, contextKey } from '../api/identity';
 import type { ApiFailure, SessionIdentity } from '../api/types';
 import type { BoardStore, DataFailure } from '../store/board';
+import { holdVersions } from '../store/codexHolds';
 import { selectObserverOff } from '../store/selectors';
 import type { TransportStorage } from './ports';
 
@@ -60,6 +61,7 @@ export function createContextLoader(deps: ContextLoaderDeps) {
       const revision = nextFiniteNumber(data.generated);
       const settled = store.getSnapshot().contexts.get(key);
       if (passive.has(key) || (settled && settled.revision >= revision)) return;
+      const versions = holdVersions(data);
       const token = {};
       passive.set(key, token);
       const owned = controller();
@@ -74,11 +76,17 @@ export function createContextLoader(deps: ContextLoaderDeps) {
           if (disposed || passive.get(key) !== token) return;
           passive.delete(key);
           if (result.kind === 'ok') {
-            store.setContext(key, { data: result.body, revision, error: null });
+            store.setContext(key, {
+              data: result.body,
+              revision,
+              error: null,
+              ...(versions.size ? { holdVersions: versions } : {}),
+            });
             return;
           }
           const error = failureOf(result);
-          if (error) store.setContext(key, { data: settled?.data ?? null, revision, error });
+          if (error)
+            store.setContext(key, { ...settled, data: settled?.data ?? null, revision, error });
         });
     },
 
@@ -104,6 +112,7 @@ export function createContextLoader(deps: ContextLoaderDeps) {
       // A passive read started before this explicit refresh must not replace its result.
       passive.delete(key);
       const owned = controller();
+      const versions = holdVersions(store.getSnapshot().data);
       try {
         const result = await client.getProjectContext({
           project: scope.projectKey,
@@ -118,6 +127,7 @@ export function createContextLoader(deps: ContextLoaderDeps) {
             data: result.body,
             revision: nextFiniteNumber(store.getSnapshot().data?.generated),
             error: null,
+            ...(versions.size ? { holdVersions: versions } : {}),
           });
           store.setObserverNotice(key, result.body.observer_model?.notice ?? null);
           store.setObserverState(key, 'ready');

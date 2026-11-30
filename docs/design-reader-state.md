@@ -291,6 +291,13 @@ return to the invitation without opening anything. The popup now opens on the fi
 shows a disabled "Loading your prompts" item, and replaces that item with choices in the same
 popup. An empty read says none of the reader's prompts are in the recent part of the session that is read, and a failed read says so separately; neither is a silent closed menu.
 
+When the Codex hold version changes or becomes unreadable, the tab withdraws cached prompt
+choices and departures that depend on those classifications. Activity log keeps the reader's
+words. If a focused option disappears, focus moves to the open list. Fresh context and record
+pages can restore eligible citations, and opening the prompt list again reads fresh choices.
+Each change starts a new generation in the tab, even when the server returns to an earlier
+version.
+
 React owns the open state and the existing per-session or per-workflow owner keeps the choice.
 The popup is portalled, scrolls within the available height and drops below the trigger. The
 background paint hold now protects its position rather than compensating for an unrestoreable

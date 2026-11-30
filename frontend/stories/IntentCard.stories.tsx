@@ -732,6 +732,49 @@ export const PromptMenuPick: Story = {
   },
 };
 
+export const AnOpenPromptListKeepsFocusWhenItsChoicesExpire: Story = {
+  args: {
+    setup: {
+      session: {
+        harness: 'codex',
+        codex_held_prompt_fields: [],
+        codex_hold_version: 'before',
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const trigger = within(card).getByRole('button', { name: 'Use your prompt' });
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(trigger);
+    const list = await page.findByRole('listbox', { name: 'Your prompts in this session' });
+    const prompt = /Add streaming tokenizer benchmarks before touching the AST/;
+    const option = await within(list).findByRole('option', { name: prompt });
+    await waitFor(() => expect(option).toBeVisible());
+    option.focus();
+    await expect(option).toHaveFocus();
+
+    const update = (
+      window as unknown as {
+        __updateIntentSession: (patch: Record<string, unknown>) => Promise<void>;
+      }
+    ).__updateIntentSession;
+    await update({ codex_hold_version: 'after' });
+    const absence = await within(list).findByRole('option', {
+      name: 'Compass could not read your prompts from this session.',
+    });
+    await waitFor(() => expect(absence).toBeVisible());
+    await expect(within(list).queryByRole('option', { name: prompt })).toBeNull();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(list).toHaveFocus();
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(trigger);
+    const fresh = await page.findByRole('option', { name: prompt });
+    await waitFor(() => expect(fresh).toBeVisible());
+  },
+};
+
 /* At phone width the Find goal and Use your prompt buttons must wrap below the "Goal" label, never squeeze it
    until the word breaks mid-way. */
 export const GoalLabelStaysOneWordAtPhoneWidth: Story = {

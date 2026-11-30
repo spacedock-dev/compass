@@ -1,3 +1,4 @@
+import { holdProof } from '../store/codexHolds';
 import { nextNumber, payloadSessions } from '../api/bootstrap';
 import { compatSessKey, contextKey, stableProjectKey } from '../api/identity';
 import type { SessionIdentity } from '../api/types';
@@ -405,6 +406,7 @@ export async function adoptDirectionAsGoal(
       at: nextNumber(record['at']),
       cut: record['cut'] === true,
       direction: true,
+      holdVersion: holdProof(first.session),
       linesAnswer: savedLines(first.annotation).length ? null : 'keep',
     });
     ctx.held.cleared.delete(key);

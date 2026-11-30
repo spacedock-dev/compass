@@ -387,7 +387,91 @@ class CodexHoldTest(unittest.TestCase):
             },
         )
         self.assertEqual("refused", response["outcome"])
+        self.assertIsNone(response["reason"])
         self.assertIsNone(self.row()["annotation_revision"])
+
+    def test_an_ordinary_codex_chosen_prompt_saves(self) -> None:
+        port = self.start_server()
+        self.message(OTHER, START + 6)
+        (choice,) = [
+            choice
+            for choice in self.context(port, prompts=True)["prompt_choices"]
+            if choice["at"] == START + 6
+        ]
+        code, chosen = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "chosen-prompt",
+                "prompt_fact": choice["fact_id"],
+                "expected_prompt": OTHER,
+                "expected_prompt_at": START + 6,
+                "expected_revision": 0,
+            },
+        )
+        self.assertEqual((200, "stored"), (code, chosen["outcome"]))
+        self.assertEqual(OTHER, self.row()["annotation_goal"])
+
+    def test_an_ordinary_codex_find_saves(self) -> None:
+        port = self.start_server()
+        self.message(OTHER, START + 6)
+        handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
+        handler.server = self.httpd
+        sources = [{"fact_id": self.fact_at(START + 6), "at": START + 6}]
+        goal = "Deliver the queue with named workers."
+        found = handler._guard_found_goal(SID, {"goal": goal, "cites": sources})
+        assert found is not None
+        code, detected = self.request(
+            port,
+            "/api/annotate",
+            {
+                "goal": goal,
+                "expected_revision": 0,
+                "found_goal": {"receipt": found["receipt"], "sources": sources},
+            },
+        )
+        self.assertEqual((200, "stored"), (code, detected["outcome"]))
+        self.assertEqual(goal, self.row()["annotation_goal"])
+
+    def test_a_restarted_server_reports_a_stale_find_receipt(self) -> None:
+        port = self.start_server()
+        self.message(OTHER, START + 6)
+        source: codex_holds.NativeReference = {"fact_id": self.fact_at(START + 6), "at": START + 6}
+
+        def payload(httpd: Any) -> dict[str, Any]:
+            handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
+            handler.server = httpd
+            receipt = handler._found_goal_receipt(SID, OTHER, [source])
+            return {
+                "goal": OTHER,
+                "expected_revision": 0,
+                "found_goal": {"receipt": receipt, "sources": [source]},
+            }
+
+        old = payload(self.httpd)
+        for malformed in (
+            {"receipt": "invalid", "sources": [source]},
+            {"receipt": "g" * 64, "sources": [source]},
+            {"receipt": old["found_goal"]["receipt"], "sources": [{"at": source["at"]}]},
+        ):
+            with self.subTest(malformed=malformed):
+                _, invalid = self.request(port, "/api/annotate", {**old, "found_goal": malformed})
+                self.assertEqual("refused", invalid["outcome"])
+                self.assertIsNone(invalid["reason"])
+        with make_server(application=self.app) as restarted:
+            thread = serve_until_closed(restarted)
+            try:
+                new_port = int(restarted.server_port)
+                _, refused = self.request(new_port, "/api/annotate", old)
+                self.assertEqual("refused", refused["outcome"])
+                self.assertEqual({"code": "stale_found_goal"}, refused["reason"])
+                self.assertEqual(
+                    "stored",
+                    self.request(new_port, "/api/annotate", payload(restarted))[1]["outcome"],
+                )
+            finally:
+                restarted.shutdown()
+                thread.join(5)
 
     def test_the_next_check_reads_held_words_as_a_persons_message(self) -> None:
         port = self.start_server()

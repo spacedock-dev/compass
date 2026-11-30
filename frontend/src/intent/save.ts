@@ -353,9 +353,9 @@ async function saveWork(
     return null;
   }
   const body: Record<string, unknown> = { harness: identity.harness, sid: identity.sid };
+  const found = changes.goal ? foundGoal(input) : null;
   if (changes.goal) {
     body['goal'] = changes.typed;
-    const found = foundGoal(input);
     if (found?.receipt) {
       body['found_goal'] = {
         receipt: found.receipt,
@@ -406,6 +406,18 @@ async function saveWork(
      the only remaining copy of what someone typed. */
   ctx.held.mark(key, kind, saved.reason);
   if (kind !== 'saved' && kind !== 'unchanged') {
+    const sessionKey = compatSessKey(row);
+    const goal = goalKey(row);
+    if (
+      saved.reason?.code === 'stale_found_goal' &&
+      found?.receipt &&
+      ctx.held.found.get(sessionKey) === found &&
+      ctx.held.goals.get(goal) === found.text
+    ) {
+      ctx.held.found.delete(sessionKey);
+      ctx.held.goals.delete(goal);
+      ctx.held.notify();
+    }
     // Nothing landed, so the store's answer is the whole outcome and no refresh has words to draw.
     void refresh(ctx);
     return kind;

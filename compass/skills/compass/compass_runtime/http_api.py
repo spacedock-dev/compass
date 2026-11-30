@@ -3545,7 +3545,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         now = application.clock()
         native_sources = None
         if "found_goal" in payload:
-            native_sources = self._found_goal_sources(harness, sid, goal, payload["found_goal"])
+            native_sources = self._found_goal_sources(
+                harness, sid, goal, payload["found_goal"], reason
+            )
             if native_sources is None:
                 return annotation_store.OUTCOME_REFUSED
         return annotation_store.annotate(
@@ -4514,7 +4516,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
         return hmac.new(self.server.correction_copy_key, body.encode(), "sha256").hexdigest()
 
     def _found_goal_sources(
-        self, harness: str, sid: str, goal: Any, value: Any
+        self,
+        harness: str,
+        sid: str,
+        goal: Any,
+        value: Any,
+        reason: dict[str, str | int] | None,
     ) -> list[codex_holds.NativeReference] | None:
         if harness != "codex" or not isinstance(goal, str):
             return None
@@ -4522,16 +4529,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
         receipt, cited = raw.get("receipt"), raw.get("sources")
         if (
             not isinstance(receipt, str)
-            or len(receipt) != 64
-            or not receipt.isascii()
+            or re.fullmatch(r"[0-9a-f]{64}", receipt) is None
             or not isinstance(cited, list)
             or not 0 < len(cited) <= goal_find.MAX_PROMPTS
         ):
             return None
         sources = [source for item in cited if (source := codex_holds.native_reference(item))]
-        if len(sources) != len(cited) or not hmac.compare_digest(
-            receipt, self._found_goal_receipt(sid, goal, sources)
-        ):
+        if len(sources) != len(cited):
+            return None
+        if not hmac.compare_digest(receipt, self._found_goal_receipt(sid, goal, sources)):
+            if reason is not None:
+                reason["code"] = "stale_found_goal"
             return None
         return sources
 

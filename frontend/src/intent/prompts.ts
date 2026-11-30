@@ -1,3 +1,4 @@
+import { holdProof } from '../store/codexHolds';
 import { compatSessKey } from '../api/identity';
 import type { Row } from '../observed';
 import { isRecord } from '../observed';
@@ -18,10 +19,12 @@ export async function loadPromptChoices(
   const key = compatSessKey(input.session);
   const known = ctx.held.prompts.get(key);
   if (known?.pending || known?.open) return;
+  const version = holdProof(input.session);
   ctx.held.prompts.set(key, {
     pending: true,
     open: true,
     choices: promptChoices(ctx.held, input.contexts, input.session),
+    holdVersion: version,
   });
   ctx.held.notify();
   let choices: PromptChoice[] = [];
@@ -68,6 +71,7 @@ export async function loadPromptChoices(
     choices,
     failed,
     bounded,
+    holdVersion: version,
   });
   ctx.held.notify();
 }

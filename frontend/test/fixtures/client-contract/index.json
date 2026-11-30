@@ -76,6 +76,13 @@
     },
     {
       "method": "POST",
+      "name": "annotate-stale-found-goal",
+      "route": "/api/annotate",
+      "sha256": "ee1a29a72b536c2c7635dcb6ea52e246b058b0fdb3adcb97f97283502a1187ce",
+      "status": 200
+    },
+    {
+      "method": "POST",
       "name": "annotate-stale-lines",
       "route": "/api/annotate",
       "sha256": "ac600d6186ce8c0ab694afa8d0991a397fe4f880d2428d189c6a80c93c92f5ab",

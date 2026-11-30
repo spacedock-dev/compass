@@ -1,3 +1,4 @@
+import { holdsUnclassifiable } from '../store/codexHolds';
 import { nextNumber } from '../api/bootstrap';
 import { compatSessKey, contextKey } from '../api/identity';
 import { isRecord, type Row } from '../observed';
@@ -124,8 +125,8 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         copied: fact['copied'] === true,
         ...(fact['codex_held'] === true ||
         (session['harness'] === 'codex' &&
-          session['codex_held_prompt_fields'] === null &&
-          fact['type'] === 'user_message')
+          fact['type'] === 'user_message' &&
+          holdsUnclassifiable(session, fact['boardHoldVersion']))
           ? { codexHeld: true }
           : {}),
         work: workOn(session['harness'], fact['type']),
@@ -187,20 +188,35 @@ export function workSource(
   if (!record && !entry?.data) return { entries: [], state: entry?.error ? 'error' : 'unread' };
   const data = (entry?.data ?? {}) as unknown as Row;
   const semantic = isRecord(data['semantic']) ? data['semantic'] : {};
-  const facts = Array.isArray(semantic['facts']) ? semantic['facts'].filter(isRecord) : [];
+  const version = entry?.holdVersions?.get(key);
+  const facts = Array.isArray(semantic['facts'])
+    ? semantic['facts']
+        .filter(isRecord)
+        .map((fact) =>
+          version !== undefined && fact['type'] === 'user_message'
+            ? { ...fact, boardHoldVersion: version }
+            : fact,
+        )
+    : [];
   const merged = new Map(facts.map((fact) => [String(fact['fact_id'] || ''), fact]));
   for (const fact of record?.entries ?? []) {
     /* The record wins a conflict, but a page read while the server's message index was still building
        carries no number, and the context's fixed one is not replaced by none. */
     const held = merged.get(fact.fact_id);
     const kept = held?.['ordinal'];
+    const newClassification = held?.['boardHoldVersion'];
     merged.set(fact.fact_id, {
       ...fact,
+      ...(newClassification !== undefined &&
+      holdsUnclassifiable(session, fact['boardHoldVersion']) &&
+      !holdsUnclassifiable(session, newClassification)
+        ? { boardHoldVersion: newClassification, codex_held: held?.['codex_held'] }
+        : {}),
       ...(fact.ordinal == null && typeof kept === 'number' ? { ordinal: kept } : {}),
       ...(held?.['codex_held'] === true ? { codex_held: true } : {}),
     });
   }
-  const all = workEntries(session, record ? { facts: [...merged.values()] } : data['semantic']);
+  const all = workEntries(session, record ? { facts: [...merged.values()] } : { facts });
   const entries = all;
   const others = all.filter((row) => row.type !== 'tool_report');
   const otherTotal = all.filter((row) => row.type !== 'tool_report').length;
