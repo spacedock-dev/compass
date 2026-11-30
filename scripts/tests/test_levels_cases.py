@@ -8,6 +8,7 @@ marks' digest and the scored expectations reach the repository.
 from __future__ import annotations
 
 import datetime as dt
+import errno
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import abstention_ledger
 import levels_cases
 
 START = dt.datetime(2026, 9, 24, 3, 0, tzinfo=dt.UTC)
@@ -798,6 +800,110 @@ class ReadTest(CaseToolTestCase):
         self.assertEqual(row["analysis"]["level"], "high")
         self.assertEqual(row["analysis"]["outcome"], levels_cases.MATCH)
 
+    def test_an_edited_claude_replayed_reading_refuses_at_scoring(self) -> None:
+        case_id = self.marked("h", "h")
+        self.assertEqual(0, self.read(case_id))
+        self.assertEqual(0, self.attach_replayed())
+        path = Path(levels_cases._paths(str(self.home))["readings"])
+        body = json.loads(path.read_text())
+        body["readings"][case_id]["read_at"] += 1
+        path.write_text(json.dumps(body))
+        self.assertEqual(1, self.score())
+        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
+
+    def test_refused_attach_creates_no_new_witness(self) -> None:
+        first, second, *_ = self.four_cases()
+        self.assertEqual(0, self.read(first))
+        reading = self.replayed()["readings"][first]
+        witnesses = self.repo / ".git/compass-level-readings"
+        before = {p.name: p.read_bytes() for p in witnesses.iterdir()}
+        edited = dict(reading, read_at=reading["read_at"] + 1)
+        self.assertEqual(1, self.attach({second: reading, first: edited}))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in witnesses.iterdir()})
+
+    def test_an_interrupted_attachment_leaves_the_witness_inventory_and_dry_run_intact(
+        self,
+    ) -> None:
+        first, second, third, _ = self.four_cases()
+        self.assertEqual(0, self.read(first))
+        reading = self.replayed()["readings"][first]
+        witnesses = self.repo / ".git/compass-level-readings"
+        before = {p.name: p.read_bytes() for p in witnesses.iterdir()}
+        write = abstention_ledger.write_receipt
+        attempted = []
+
+        def no_space(path: str, body: Any) -> None:
+            attempted.append(path)
+            if len(attempted) == 2:
+                raise OSError(errno.ENOSPC, "injected second witness allocation failure")
+            write(path, body)
+
+        with unittest.mock.patch.object(abstention_ledger, "write_receipt", side_effect=no_space):
+            self.assertEqual(1, self.attach({second: reading, third: reading}), self.out)
+        self.assertEqual(2, len(attempted))
+        self.assertIn("injected second witness allocation failure", "\n".join(self.out))
+        self.assertEqual(before, {p.name: p.read_bytes() for p in witnesses.iterdir()})
+        self.assertEqual(0, self.read(second, third, dry_run=True), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(1, self.used())
+        self.assertEqual(0, self.attach({second: reading, third: reading}), self.out)
+        for case_id in (second, third):
+            with self.subTest(case_id=case_id):
+                self.assertEqual(1, self.read(case_id, dry_run=True), self.out)
+                self.assertIn("the witnessed Claude reading is missing", self.out[-1])
+
+    def test_orphan_witness_refuses_repeated_reads_without_charges(self) -> None:
+        first, second, *_ = self.four_cases()
+        self.assertEqual(0, self.read(first))
+        reading = self.replayed()["readings"][first]
+        self.assertEqual(0, self.attach({second: reading}))
+        paths = levels_cases._paths(str(self.home))
+        for _ in range(2):
+            with self.subTest():
+                self.assertEqual(1, self.read(second))
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(1, self.used())
+        self.assertNotIn(second, self.record()["cases"])
+        self.assertNotIn(second, json.loads(Path(paths["replayed"]).read_text())["readings"])
+
+    def test_witness_preflight_refuses_symlink_or_edited_held_reading(self) -> None:
+        first, second, *_ = self.four_cases()
+        self.assertEqual(0, self.read(first))
+        paths = levels_cases._paths(str(self.home))
+        replay = Path(paths["replay"])
+        replayed = Path(paths["replayed"])
+        original = replayed.read_bytes()
+        record = replay.read_bytes()
+        for symptom in ("edited", "symlink"):
+            with self.subTest(symptom=symptom):
+                witnesses = self.repo / ".git/compass-level-readings"
+                backup = witnesses.with_name("saved-witnesses")
+                if symptom == "edited":
+                    body = json.loads(original)
+                    body["readings"][first]["read_at"] += 1
+                    replayed.write_text(json.dumps(body))
+                else:
+                    witnesses.rename(backup)
+                    witnesses.symlink_to(backup, target_is_directory=True)
+                held = replayed.read_bytes()
+                try:
+                    with unittest.mock.patch.object(
+                        levels_cases, "_plan", side_effect=AssertionError("replay reached planning")
+                    ) as plan:
+                        for dry_run in (False, True):
+                            with self.subTest(dry_run=dry_run):
+                                self.assertEqual(1, self.read(second, dry_run=dry_run), self.out)
+                        plan.assert_not_called()
+                    self.assertEqual(record, replay.read_bytes())
+                    self.assertEqual(held, replayed.read_bytes())
+                    self.assertEqual(1, len(self.model.prompts))
+                    self.assertEqual(1, self.used())
+                finally:
+                    replayed.write_bytes(original)
+                    if backup.exists():
+                        witnesses.unlink()
+                        backup.rename(witnesses)
+
     def test_the_frozen_record_and_intent_are_what_is_sent(self) -> None:
         case_id = self.marked("h", "h")
         self.read(case_id)
@@ -1356,7 +1462,21 @@ class CodexReplayTestCase(CodexCohortTestCase):
     ALLOWANCE = 2
 
     def setUp(self) -> None:
+        from unittest import mock  # noqa: PLC0415
+
         super().setUp()
+        checkpoint = mock.patch(
+            "abstention_ledger.checkpoint_root",
+            return_value=str(self.root / "witness"),
+        )
+        checkpoint.start()
+        self.addCleanup(checkpoint.stop)
+        self.committed_checkpoint: dict[str, Any] = {}
+        committed = mock.patch(
+            "abstention_ledger.committed_study_json", return_value=self.committed_checkpoint
+        )
+        committed.start()
+        self.addCleanup(committed.stop)
         self.reading_home = self.root / "reading-home"
         self.config = levels_cases.reading_config(str(self.reading_home))
         self.policy = _runtime_module("reading_policy")
@@ -1377,9 +1497,14 @@ class CodexReplayTestCase(CodexCohortTestCase):
         return self.answer
 
     def allow(self, total: int | None = None) -> int:
-        return levels_cases.approve_replay_allowance(
+        status = levels_cases.approve_replay_allowance(
             self.allowance_path, self.ALLOWANCE if total is None else total, now=1.0, say=self.say
         )
+        if status == 0:
+            self.committed_checkpoint.update(
+                json.loads((self.root / "witness/codex-replay.json").read_text())
+            )
+        return status
 
     def used(self) -> int:
         return int(self.policy.status(self.config, now=time.time(), provider="codex")["used"])
@@ -1442,6 +1567,96 @@ class CodexReplayTestCase(CodexCohortTestCase):
 
 
 class CodexAllowanceTest(CodexReplayTestCase):
+    def test_interrupted_replay_index_retains_exactly_one_charge(self) -> None:
+        def charge(ledger: levels_cases.ReplayLedger) -> str:
+            return ledger.charge(case="a", inputs="i1", request="r", approval="p1", now=2.0)
+
+        for cut in (
+            "before-witness",
+            "after-witness",
+            "missing",
+            "ambiguous",
+            "digest",
+            "invalid",
+            "prefix",
+        ):
+            with self.subTest(cut=cut):
+                self.doCleanups()
+                self.setUp()
+                self.assertEqual(0, self.allow(2))
+                ledger = levels_cases.ReplayLedger(str(self.allowance_path))
+                prior = self.allowance_path.read_bytes()
+                before_witness = cut == "before-witness"
+                interrupted_write = (
+                    unittest.mock.patch.object(
+                        abstention_ledger, "write_progress", side_effect=OSError("cut")
+                    )
+                    if before_witness
+                    else unittest.mock.patch.object(ledger, "_persist", side_effect=OSError("cut"))
+                )
+                with interrupted_write, self.assertRaises(levels_cases.ReplayLedgerError):
+                    charge(ledger)
+                (candidate,) = set(Path(ledger.receipts).glob("*.json")) - {
+                    Path(ledger.receipts, "genesis.json")
+                }
+                reopened = levels_cases.ReplayLedger(str(self.allowance_path))
+
+                if cut in ("missing", "ambiguous", "digest", "invalid", "prefix"):
+                    self._damage_replay_recovery(candidate, cut)
+                    with self.assertRaises(levels_cases.ReplayLedgerError):
+                        reopened.remaining()
+                    self.assertEqual(prior, self.allowance_path.read_bytes())
+                    continue
+
+                repair = (
+                    unittest.mock.patch.object(os, "replace", side_effect=OSError("second cut"))
+                    if before_witness
+                    else unittest.mock.patch.object(
+                        reopened, "_persist", side_effect=OSError("second cut")
+                    )
+                )
+                with repair, self.assertRaisesRegex(levels_cases.ReplayLedgerError, "second cut"):
+                    reopened.remaining()
+                self.assertTrue(candidate.is_file())
+                self.assertEqual(prior, self.allowance_path.read_bytes())
+                if before_witness:
+                    self.assertEqual(2, reopened.remaining())
+                    self.assertEqual(set(), reopened.charged_inputs())
+                    self.assertFalse(candidate.exists())
+                    self.assertEqual(prior, self.allowance_path.read_bytes())
+                    charge(reopened)
+                else:
+                    self.assertTrue(candidate.is_file())
+                    self.assertEqual(1, reopened.remaining())
+                    with self.assertRaisesRegex(levels_cases.ReplayLedgerError, "charged already"):
+                        charge(reopened)
+                with unittest.mock.patch.object(reopened, "_persist", side_effect=AssertionError):
+                    self.assertEqual(1, reopened.remaining())
+                    self.assertEqual({"i1"}, reopened.charged_inputs())
+                    self.assertEqual(1, len(reopened.charges()))
+
+    def _damage_replay_recovery(self, candidate: Path, cut: str) -> None:
+        if cut == "missing":
+            candidate.unlink()
+        elif cut == "ambiguous":
+            candidate.with_name("f" * 32 + ".json").write_bytes(candidate.read_bytes())
+        elif cut == "digest":
+            event = json.loads(candidate.read_bytes())
+            event["inputs"] = "changed"
+            candidate.write_text(json.dumps(event))
+        elif cut == "invalid":
+            event = json.loads(candidate.read_bytes())
+            del event["inputs"]
+            candidate.write_text(json.dumps(event))
+            index = self.ledger()
+            abstention_ledger.write_progress(
+                str(self.root / "witness/codex-replay.json"),
+                abstention_ledger.progress(index["genesis"], [*index["events"], event]),
+            )
+        else:
+            checkpoint = json.loads((self.root / "witness/codex-replay.json").read_bytes())
+            self.committed_checkpoint.update(checkpoint, events_digest="f" * 64)
+
     def test_a_person_fixes_the_total_replay_allowance_once(self) -> None:
         self.assertEqual(self.allow(2), 0, self.out)
         self.assertEqual(self.ledger()["allowance"], 2)
@@ -1505,22 +1720,89 @@ class CodexAllowanceTest(CodexReplayTestCase):
         self.assertEqual(self.read(case_id), 1)
         self.assertEqual(self.model.prompts, [])
 
-    def test_a_ledger_replaced_by_a_fresh_one_does_not_match_the_attached_readings(self) -> None:
+    def test_a_committed_checkpoint_refuses_even_a_restored_local_witness(self) -> None:
+        first, second = self.two_cases()
+        self.allow(2)
+        witness = self.root / "witness/codex-replay.json"
+        receipts = Path(str(self.allowance_path) + ".receipts")
+        saved_witness = witness.read_bytes()
+        saved_ledger = self.allowance_path.read_bytes()
+        saved_receipts = set(receipts.iterdir())
+        self.assertEqual(0, self.read(first))
+        self.committed_checkpoint.update(json.loads(witness.read_bytes()))
+        witness.write_bytes(saved_witness)
+        self.allowance_path.write_bytes(saved_ledger)
+        for receipt in set(receipts.iterdir()) - saved_receipts:
+            receipt.unlink()
+        self.assertEqual(1, self.read(second))
+        self.assertEqual(1, len(self.model.prompts))
+
+    def test_an_emptied_event_index_cannot_renew_the_replay_allowance(self) -> None:
+        first, second = self.two_cases()
+        self.allow(1)
+        self.assertEqual(0, self.read(first))
+        body = self.ledger()
+        body["events"] = []
+        self.allowance_path.write_text(json.dumps(body))
+        self.assertEqual(1, self.read(second))
+        self.assertEqual(1, len(self.model.prompts))
+
+    def test_a_symlinked_replay_lock_refuses_before_approval(self) -> None:
+        (case_id,) = self.marked("n")
+        self.allow()
+        lock = Path(str(self.allowance_path) + ".lock")
+        target = lock.with_name("other-lock")
+        lock.rename(target)
+        lock.symlink_to(target)
+        self.assertEqual(1, self.read(case_id))
+        self.assertEqual([], self.asked)
+
+    def test_a_symlinked_replay_receipt_refuses_before_approval(self) -> None:
+        (case_id,) = self.marked("n")
+        self.allow()
+        receipt = Path(str(self.allowance_path) + ".receipts", "genesis.json")
+        target = self.root / "other-genesis"
+        receipt.rename(target)
+        receipt.symlink_to(target)
+        self.assertEqual(1, self.read(case_id))
+        self.assertEqual([], self.asked)
+
+    def test_deleting_the_ledger_and_all_receipts_cannot_renew_the_allowance(self) -> None:
         (case_id,) = self.marked("n")
         self.allow(1)
-        self.assertEqual(self.read(case_id), 0, self.out)
-        self.assertEqual(self.attach_replayed(), 0, self.out)
-        old_events = self.ledger()["events"]
+        self.assertEqual(0, self.read(case_id))
+        self.assertEqual(0, self.attach_replayed())
         shutil.rmtree(str(self.allowance_path) + ".receipts")
         self.allowance_path.unlink()
-        self.assertEqual(self.allow(1), 0, self.out)
-        fresh = self.ledger()
-        fresh["events"] = old_events
-        self.allowance_path.write_text(json.dumps(fresh), encoding="utf-8")
-        self.assertEqual(self.score(), 1)
-        self.assertEqual(self.results()["verdict"], levels_cases.VERDICT_REFUSED)
-        row = self.results()["cases"][case_id]["analysis"]
-        self.assertEqual(row["outcome"], "refused:unbound")
+        self.assertEqual(1, self.allow(1))
+        self.assertEqual(1, self.score())
+        self.assertEqual(levels_cases.VERDICT_REFUSED, self.results()["verdict"])
+        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
+
+    def test_scoring_refuses_a_different_readable_allowance_genesis(self) -> None:
+        (case_id,) = self.marked("n")
+        self.assertEqual(0, self.allow(1))
+        self.assertEqual(0, self.read(case_id))
+        self.assertEqual(0, self.attach_replayed())
+        active = levels_cases.ReplayLedger(str(self.allowance_path))
+        other = levels_cases.ReplayLedger(str(self.root / "other-allowance.json"))
+        with (
+            unittest.mock.patch.object(
+                other, "_progress_path", return_value=str(self.root / "other-witness.json")
+            ),
+            unittest.mock.patch("abstention_ledger.committed_study_json", return_value=None),
+        ):
+            other_genesis = other.initialize(1, 1.0)
+        self.assertNotEqual(other_genesis, active.genesis())
+        self.assertEqual(1, len(active.charges()))
+
+        path = Path(self.files()["readings"])
+        attached = json.loads(path.read_text())
+        attached["allowance"] = other_genesis
+        path.write_text(json.dumps(attached))
+        self.assertEqual(1, self.score())
+        self.assertEqual(levels_cases.VERDICT_REFUSED, self.results()["verdict"])
+        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
 
     def test_a_replay_on_windows_reads_nothing_and_charges_nothing(self) -> None:
         (case_id,) = self.marked("n")
@@ -1593,6 +1875,24 @@ class CodexReplayTest(CodexReplayTestCase):
             levels_cases._marker().production_prompt_digest(self.model.prompts[0]),
             case["production_reading"]["prompt_digest"],
         )
+
+    def test_a_gate_without_a_prepared_request_never_calls_the_model(self) -> None:
+        (case_id,) = self.marked("n")
+        self.allow()
+        produce = levels_cases._produce
+
+        def no_preparation(config: Any, case: Any, model: Any, *args: Any) -> Any:
+            if isinstance(model, levels_cases._Spy):
+                return None, "test-withheld", False
+            return produce(config, case, model, *args)
+
+        from unittest import mock  # noqa: PLC0415
+
+        with mock.patch.object(levels_cases, "_produce", side_effect=no_preparation):
+            self.assertEqual(1, self.read(case_id))
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual([], self.asked)
+        self.assertEqual([], self.charges())
 
     def test_a_replay_with_no_way_to_approve_a_call_refuses_before_any_call(self) -> None:
         (case_id,) = self.marked("n")

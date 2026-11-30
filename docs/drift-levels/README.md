@@ -190,15 +190,19 @@ call, whichever run read the sibling.
 
 A re-run can still charge again. A call that finished and was refused after its charge,
 `model-failed` for one, is read again on the next run and charged again, as a fresh press is the
-retry on the board. Both files are written after every call, so a run that is
-stopped keeps every reading it made. Before each charge `replay.json` marks the call `pending`,
+retry on the board. Replay writes the reading before clearing the call's in-flight marker, so
+a publication failure leaves the charge recorded. Before each charge `replay.json` marks the call `pending`,
 with the job id the ledger records the charge under, and `charged` once the charge has committed.
 A re-run never reads a `charged` case again, since that call may have been paid for and its reading
-lost, and reads a `pending` one again only when the ledger says that job was never charged. To read
-a stopped case anyway, delete its entry from `replay.json`, knowing it will be charged again.
+lost, and reads a `pending` one again only when the ledger says that job was never charged.
 
 `--read` writes `replayed-readings.json` in exactly the shape `--attach-readings` takes, and
-`--attach-readings` and `--score` run on it unchanged. `replay.json` holds, per case id, the status,
+`--attach-readings` and `--score` check readings against the witnesses under Git's common
+directory. An attachment checks for conflicts, stages its new witnesses, then publishes the batch
+in one directory rename. If a staging write fails, the original witness inventory remains available.
+Replay checks retained readings before planning any calls, including on a dry run. An unbound or
+changed reading refuses, as does a selected case whose witness survives its retained reading.
+`replay.json` holds, per case id, the status,
 the withheld token, whether the call spent, whether it was charged, and when, and for a call in
 flight its marker and ledger job id, made of a case id and a time. It holds no session id,
 intent text or model prose. `--dry-run` runs the producer up to the model with a stub that sends
@@ -297,13 +301,18 @@ alias, the digest of the exact request and the allowance left, as well as the or
 consent, tool-output consent and rolling reading budget. The call is prepared locally first, which
 sends nothing, and the request approved is the only one sent. Failed or interrupted calls remain
 charged, and no input is ever charged twice, so rerunning cannot silently retry or renew the total
-allowance. While its receipts folder survives, a moved or deleted allowance file is not created again;
-deleting both resets it undetected, as restoring a backup does. Windows or a moved `HOME`
-refuses it. The replay sends the prompt the production reader built when the case was frozen, and
-a reading attaches only with its producer, request digest, exact inputs, approved charge and a
-digest of its own contents, each checked again at scoring, so an edited or swapped reading is
-refused. The result records the allowance the readings were attached under. Restoring a backup
-of the account's study folder taken after some charges resets the allowance undetected. The accounting and refusal rules are in
-[SECURITY.md](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09).
+allowance. The allowance command prints the genesis checkpoint to commit as
+`docs/drift-levels/codex-replay-checkpoint.json` before the first replay. After each run, the
+owner can commit the printed progress checkpoint to retain the latest reviewed prefix.
+Replay receipts are synced in private staging before publication, so a write interrupted
+during staging leaves the receipt inventory intact. If publication stopped before the witness
+advanced, reopening quarantines the sole valid extra receipt and keeps the prior allowance
+state. If the witness advanced and the sole extra receipt reproduces it, reopening repairs
+the index and retains the charge. A restored index and receipt folder still fail if they
+conflict with the witness or the committed checkpoint.
+Windows or a moved `HOME` refuses the account ledger. A reading attaches only with its
+producer, request digest, exact inputs, approved charge and content digest. The scorer checks
+those bindings again. The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
+owns the accounting and refusal rules.
 Passing the scorer then requires a separate owner decision before Codex analysis levels may be
 enabled or results published.

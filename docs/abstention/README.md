@@ -1210,15 +1210,20 @@ kinds only, and the paid run still waits on per-batch approvals.
 `CodexLedger` and `CodexCampaign` require a separately prepared grant, its reviewed zero-charge
 genesis and freshly recomputed input and transport bindings. Source intake establishes provenance;
 the scorer separately verifies the resolved npm installation, package version and actual native
-executable, records their hashes and rechecks their identity immediately before launch. Unknown
-installation layouts refuse. This is a structural installation check with owner-reviewed hashes,
-not a publisher signature; a version string alone is insufficient.
+executable. It checks the native version directly and through npm's `bin/codex.js` with its
+pinned Node. Both responses must match the package manifest. Before launch it checks the
+files again and verifies that Node still resolves the same platform
+package or the same bundled fallback. The owner reviews the installation hashes.
 The grant holds only the transport digest; absolute CLI paths and actual argv stay local.
 A batch approval lists the exact ten registered slot/request digests of one repetition and
 whether it includes the single availability retry. Reservation consumes one listed slot at a
 time under the account lock before returning a charge. A changed or already consumed slot
-refuses. Missing receipts or an interrupted write block further reservations. Each ten-case repetition needs a recorded batch review before
-the next begins; recording that review does not claim the repetition passed.
+refuses. The ledger checks its receipts against the progress witness outside the study home
+and every committed checkpoint. If an append stopped after publishing one receipt, reopening
+quarantines it when the old state still matches the witness. If the receipt extends the index
+to match the witness, reopening repairs only the index. Missing receipts or conflicting
+evidence block further reservations. Each ten-case repetition needs a committed batch review
+before the next begins. Review and passing the repetition are separate decisions.
 
 The proposed claim is limited to Codex analysis levels. Live estimate and Live monitor stay
 Claude-only. The [owner ruling](../design-reading-a-session.md#owner-ruling-2026-11-09-prospective-codex-analysis-qualification)
@@ -1346,14 +1351,43 @@ asking for approval it lists the ten slots (case alias and repetition), every re
 model/effort, CLI binding digests, evidence categories, whether the retry is included and the
 remaining allowance. Type `approve` to record one batch receipt. The scorer then runs that
 batch sequentially, checkpointing each charge before launch and each result after settlement.
-It stops at the batch boundary, names the records to review and lists the next batch's proposed
-approval. Three approvals cover the thirty registered readings. There is no unattended approval
-flag. Resume with `--score --producer codex --resume`; a valid checkpoint resumes the unconsumed
-slots of the existing batch approval without asking again. An interrupted launch remains charged
-and blocks for reconciliation; it is never relaunched. The local results use
-`abstention-codex-results.json` in the packet home; the committable half uses
-`docs/abstention/codex-results.json`. Neither exists until execution. A pending charge,
-missing immutable attempt record or changed checkpoint blocks resume for owner reconciliation.
+It stops at the batch boundary, prints the review checkpoint, and lists the next proposed
+approval. Three approvals cover the thirty registered readings. Resume with
+`--score --producer codex --resume`. A matching checkpoint resumes the unconsumed slots of
+the existing approval. A leftover `codex-qualification-output.txt` blocks before the scorer
+reserves a slot or the retry. Review and clear that alias after establishing that its earlier
+process has stopped.
+
+For an interrupted charge, run `python3 scripts/score_abstention.py reconcile-codex usable`
+to retain a matching usable attempt or a witnessed failure that cannot retry. Choose
+`unusable` for a witnessed unusable attempt or when a fenced charge has no attempt file.
+A witnessed `usable` grade without its attempt,
+or a fenced charge without a result receipt, becomes `outcome-unknown`. That slot stays
+charged, is ineligible for a retry, and prevents the repetition from passing. Other
+witnessed grades keep their classification. Only a witnessed `unusable` grade can qualify
+for the availability retry. A legacy digest-only receipt needs its original attempt.
+Resume can continue the remaining approved slots.
+Failure before the launch fence stops the run before another reservation. Choose
+`refunded` for a reservation that never crossed the durable fence.
+The command asks for the exact charge ID. In a non-interactive
+invocation pass `--confirm-charge ID`. Reconciliation records the attempt and advances the
+checkpoint without a producer call. A refund retains its audit record and restores the
+same approved slot.
+
+The local results use `abstention-codex-results.json` in the packet home. The committable
+half uses `docs/abstention/codex-results.json`. If summary publication fails at a batch
+boundary, resume verifies the local checkpoint and republishes the summary before returning.
+
+Commit `docs/abstention/codex-reviews.json` as an object keyed by the canonical ledger
+digest of each receipt. Each receipt contains `v` (the integer 1), `grant` (the stable grant digest),
+`batch` (0 for genesis, 1 to 3 for repetition reviews), `checkpoint`, and `review`
+(the review model and effort). For genesis, get the grant digest and empty checkpoint from
+`CodexLedger.binding` and `abstention_ledger.progress(anchor, [])`, where `anchor` is returned by
+`initialize()`. Set `genesis_review` in the sealed grant to the committed genesis receipt digest.
+For each finished batch, use the printed checkpoint and pass the committed receipt's digest
+to `CodexCampaign.review_batch`. A receipt for another grant or event prefix cannot advance
+the study. Reviewers and publication still need the owner approvals below.
+
 The scorer returns status 2 while qualification is incomplete, 1 for a measured failure and 0
 only for three complete passing repetitions. PASS still requires the owner's separate acceptance.
 

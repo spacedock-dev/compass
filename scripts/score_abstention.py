@@ -94,6 +94,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import http.server
 import json
@@ -118,7 +119,7 @@ import codex_case_sources
 import mark_abstention
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
     from typing import TypeGuard
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -411,15 +412,32 @@ class _Charged:
                 output_cap_bytes,
                 codex_transport=dict(self.codex_transport),
             )
+            _require_empty_codex_output(self.codex_transport)
             self.charge_id = self.ledger.reserve(
                 f"{self.case_id}:r{self.repeat}",
                 request,
                 approval=self.codex_approval,
                 retry=self.retry,
+                guarded=True,
             )
             if self.on_charge is not None:
                 self.on_charge(self.charge_id)
-            raw, self.transport_status = self.model(prompt, output_cap_bytes=output_cap_bytes)
+            charge = self.charge_id
+            armed = False
+
+            def arm() -> None:
+                nonlocal armed
+                self.ledger.arm_launch(charge)
+                armed = True
+
+            launch = self.model.qualification_charged_call  # type: ignore[attr-defined]
+            raw, self.transport_status = launch(
+                prompt,
+                output_cap_bytes=output_cap_bytes,
+                arm=arm,
+            )
+            if not armed:
+                raise abstention_ledger.LaunchFenceError("Codex stopped before the launch fence")
             return raw, self.transport_status
         available = getattr(self.model, "available", None)
         if available is not None and not available():
@@ -776,25 +794,81 @@ class VerifiedCodex:
     identity: Identity
     installation: tuple[tuple[str, Identity], ...]
     installation_digest: str
+    native: str
+    native_target: str
+    node: str
+    node_target: str
+    platform_package: str
+    platform_manifest: str | None
 
 
 class PinnedCodex:
-    """Resolve only the verified native CLI; rehash the installation before every use."""
+    """Resolve the production launcher only while its installation and interpreter still match."""
 
     def __init__(self, verified: VerifiedCodex) -> None:
         self.verified = verified
 
     def __call__(self, name: str) -> str:
         try:
-            if name != "codex" or any(
-                file_identity(path) != identity for path, identity in self.verified.installation
+            if (
+                name != "codex"
+                or os.path.realpath(self.verified.node) != self.verified.node_target
+                or os.path.realpath(self.verified.native) != self.verified.native_target
+                or any(
+                    file_identity(path) != identity for path, identity in self.verified.installation
+                )
             ):
                 raise BinaryError("the verified Codex installation changed")
-            if file_identity(self.verified.path) != self.verified.identity:
+            if file_identity(self.verified.native) != self.verified.identity:
                 raise BinaryError("the verified native Codex executable changed")
-        except OSError as error:
+            if (
+                _codex_optional_manifest(
+                    self.verified.node_target, self.verified.path, self.verified.platform_package
+                )
+                != self.verified.platform_manifest
+            ):
+                raise BinaryError("the Codex launcher's optional package resolution changed")
+        except (OSError, subprocess.SubprocessError) as error:
             raise BinaryError("the verified Codex executable is unavailable") from error
         return self.verified.path
+
+
+def _codex_probe_environment() -> dict[str, str]:
+    # HOME participates in Node's package lookup. Filter the producer credentials and Node
+    # overrides before resolving the package.
+    return {key: os.environ[key] for key in ("HOME", "PATH") if key in os.environ}
+
+
+def _codex_optional_manifest(node: str, launcher: str, package: str) -> str | None:
+    # The published npm launcher resolves from its own real path. Node's search includes
+    # nested and ancestor packages beyond the sibling used by a normal npm install.
+    script = """
+const [launcher, packageName] = process.argv.slice(1);
+if (packageName !== "@openai/codex-" + process.platform + "-" + process.arch) {
+  process.exit(2);
+}
+const resolve = require("node:module").createRequire(launcher).resolve;
+let manifest = null;
+try { manifest = resolve(packageName + "/package.json"); } catch {}
+process.stdout.write(JSON.stringify(manifest));
+"""
+    result = subprocess.run(  # noqa: S603 - pinned absolute Node and fixed local lookup
+        [node, "-e", script, "--", launcher, package],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+        env=_codex_probe_environment(),
+    )
+    if result.returncode == 2:
+        raise BinaryError("the Node platform does not match the verified Codex target")
+    try:
+        resolved = json.loads(result.stdout) if result.returncode == 0 else False
+    except ValueError as error:
+        raise BinaryError("Node returned an invalid Codex package resolution") from error
+    if resolved is not None and (not isinstance(resolved, str) or not os.path.isabs(resolved)):
+        raise BinaryError("Node returned an invalid Codex package resolution")
+    return resolved
 
 
 def _codex_manifest(path: pathlib.Path) -> dict[str, Any]:
@@ -808,9 +882,37 @@ def _codex_manifest(path: pathlib.Path) -> dict[str, Any]:
     return value
 
 
-def verify_codex_binary(  # noqa: C901, PLR0915 - explicit installation and native identity guards
+def _codex_native_candidates(root: pathlib.Path, target: str) -> list[pathlib.Path]:
+    return [root / "vendor" / target / directory / "codex" for directory in ("bin", "codex")]
+
+
+def _verify_codex_versions(verified: VerifiedCodex, runner: Callable[..., Any]) -> None:
+    pin = PinnedCodex(verified)
+    pin("codex")
+    for label, command in (
+        ("native executable", [verified.native, "--version"]),
+        ("launcher", [verified.node_target, verified.path, "--version"]),
+    ):
+        # Codex can load ~/.codex/.env even for --version.
+        with tempfile.TemporaryDirectory(prefix="codex-version-") as scratch:
+            home = os.path.join(scratch, "home")
+            codex_home = os.path.join(scratch, "codex")
+            os.mkdir(home, mode=0o700)
+            os.mkdir(codex_home, mode=0o700)
+            env = _codex_probe_environment()
+            env.update(HOME=home, CODEX_HOME=codex_home)
+            result = runner(
+                command, capture_output=True, text=True, check=False, timeout=10, cwd=home, env=env
+            )
+        if result.returncode != 0 or result.stdout.strip() != verified.version:
+            raise BinaryError(f"the Codex {label} did not report the verified npm version")
+        pin("codex")
+
+
+def verify_codex_binary(  # noqa: C901, PLR0912, PLR0915 - independent installation guards
     *,
     binary_resolver: Callable[[str], Any] = shutil.which,
+    node_resolver: Callable[[str], Any] = shutil.which,
     runner: Callable[..., Any] = subprocess.run,
     platform: str = sys.platform,
     machine: str | None = None,
@@ -839,6 +941,15 @@ def verify_codex_binary(  # noqa: C901, PLR0915 - explicit installation and nati
         package = launcher.parent.parent
         if launcher != package / "bin" / "codex.js" or package.name != "codex":
             raise BinaryError("the resolved Codex is not a recognized npm installation")
+        node = node_resolver("node")
+        if not node or not os.path.isabs(node) or os.path.basename(node) != "node":
+            raise BinaryError("Codex needs an absolute Node executable for its launcher")
+        node_target = os.path.realpath(node)
+        with _open_cli(str(launcher)) as stream:
+            if stream.readline(128) != b"#!/usr/bin/env node\n":
+                raise BinaryError("the Codex npm launcher does not use the verified Node route")
+        if not os.access(launcher, os.X_OK) or not os.access(node_target, os.X_OK):
+            raise BinaryError("the Codex launcher or Node is not executable")
         manifest_path = package / "package.json"
         manifest = _codex_manifest(manifest_path)
         version = manifest.get("version")
@@ -850,19 +961,34 @@ def verify_codex_binary(  # noqa: C901, PLR0915 - explicit installation and nati
             or manifest["bin"].get("codex") != "bin/codex.js"
         ):
             raise BinaryError("the resolved Codex package identity is not recognized")
-        platform_package = package.parent / f"codex-{package_suffix}"
-        metadata = [launcher, manifest_path]
+        platform_package = f"@openai/codex-{package_suffix}"
+        # Decline a missing installation without executing PATH-selected Node. Its
+        # own resolver still has to confirm which package the launcher would use.
+        roots = [
+            package,
+            *(parent / "node_modules" / platform_package for parent in launcher.parents),
+        ]
+        if not any(
+            path.is_file() for root in roots for path in _codex_native_candidates(root, target)
+        ):
+            raise BinaryError("the native Codex installation is missing or ambiguous")
+        node_identity = file_identity(node_target)
+        if os.path.realpath(node) != node_target:
+            raise BinaryError("the verified Node executable changed")
+        resolved_manifest = _codex_optional_manifest(node_target, str(launcher), platform_package)
+        if resolved_manifest is None and (package.parent / f"codex-{package_suffix}").exists():
+            raise BinaryError("the Codex launcher cannot resolve its installed platform package")
+        metadata = [launcher, manifest_path, pathlib.Path(node_target)]
         native_root = package
-        if platform_package.exists():
-            platform_manifest_path = platform_package / "package.json"
+        if resolved_manifest is not None:
+            platform_manifest_path = pathlib.Path(resolved_manifest)
             platform_manifest = _codex_manifest(platform_manifest_path)
             dependencies = manifest.get("optionalDependencies")
             native_version = f"{version}-{package_suffix}"
             target_os, target_cpu = package_suffix.rsplit("-", 1)
             if (
                 not isinstance(dependencies, dict)
-                or dependencies.get(f"@openai/codex-{package_suffix}")
-                != f"npm:@openai/codex@{native_version}"
+                or dependencies.get(platform_package) != f"npm:@openai/codex@{native_version}"
                 or platform_manifest.get("name") != "@openai/codex"
                 or platform_manifest.get("version") != native_version
                 or platform_manifest.get("os") != [target_os]
@@ -870,12 +996,10 @@ def verify_codex_binary(  # noqa: C901, PLR0915 - explicit installation and nati
             ):
                 raise BinaryError("the native Codex package does not match its installation")
             metadata.append(platform_manifest_path)
-            native_root = platform_package
+            native_root = platform_manifest_path.parent
         # The upstream launcher moved the executable from codex/codex to bin/codex.
         # Exactly one known candidate must exist; no guessed executable or shell wrapper.
-        candidates = [
-            native_root / "vendor" / target / directory / "codex" for directory in ("bin", "codex")
-        ]
+        candidates = _codex_native_candidates(native_root, target)
         present = [candidate for candidate in candidates if candidate.is_file()]
         if len(present) != 1:
             raise BinaryError("the native Codex installation is missing or ambiguous")
@@ -897,20 +1021,29 @@ def verify_codex_binary(  # noqa: C901, PLR0915 - explicit installation and nati
         if magic not in permitted:
             raise BinaryError("Codex must resolve to a native executable, not a script")
         native_identity = file_identity(str(native))
-        installation = tuple((str(path), file_identity(str(path))) for path in metadata)
-        result = runner(
-            [str(native), "--version"], capture_output=True, text=True, check=False, timeout=10
+        native_target = os.path.realpath(native)
+        installation = tuple(
+            (str(path), node_identity if str(path) == node_target else file_identity(str(path)))
+            for path in metadata
         )
-        if result.returncode != 0 or result.stdout.strip() != f"codex-cli {version}":
-            raise BinaryError("the native Codex version differs from its npm installation")
         verified = VerifiedCodex(
-            str(native),
-            result.stdout.strip(),
+            str(launcher),
+            f"codex-cli {version}",
             native_identity,
             installation,
-            abstention_ledger.digest([(path, identity[-1]) for path, identity in installation]),
+            abstention_ledger.digest(
+                [(str(native), native_target, native_identity[-1]), (node, node_target)]
+                + [(platform_package, resolved_manifest)]
+                + [(path, identity[-1]) for path, identity in installation]
+            ),
+            str(native),
+            native_target,
+            node,
+            node_target,
+            platform_package,
+            resolved_manifest,
         )
-        PinnedCodex(verified)("codex")
+        _verify_codex_versions(verified, runner)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         raise BinaryError("the Codex installation could not be independently verified") from error
     else:
@@ -1308,6 +1441,9 @@ def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
                 ),
                 **source_kwargs,
             )
+        except abstention_ledger.LaunchFenceError:
+            # A pending reservation needs reconciliation before scoring can classify it.
+            raise
         except abstention_ledger.SpendCapError:
             assessment, why, spent = None, WITHHELD_SPEND_CAP, False
         except abstention_ledger.LedgerError:
@@ -2824,7 +2960,9 @@ def _repetition_summaries(
             binding=binding,
             **stops,
         )
-        if (
+        if any(a["classification"] == "semantic-failed" for a in latest.values()):
+            native["verdict"] = VERDICT_FAILED
+        elif (
             len(latest) != 10 or any(a["classification"] != "usable" for a in latest.values())
         ) and native["verdict"] != VERDICT_FAILED:
             native["verdict"] = VERDICT_BLOCKED
@@ -3696,6 +3834,18 @@ def _codex_argv(command: Sequence[str], output: str) -> list[str]:
     return argv
 
 
+def _codex_output(transport: Mapping[str, Any]) -> str:
+    argv = transport["argv"]
+    return str(argv[argv.index("--output-last-message") + 1])
+
+
+def _require_empty_codex_output(transport: Mapping[str, Any]) -> None:
+    if os.path.lexists(_codex_output(transport)):
+        raise abstention_ledger.LedgerError(
+            "the Codex qualification output alias already exists; review it before continuing"
+        )
+
+
 def _codex_route(config: Any, verified: VerifiedCodex) -> Mapping[str, Any]:
     _runtime()
     from compass_runtime import observer, reading_route  # noqa: PLC0415
@@ -3770,6 +3920,22 @@ def codex_result_binding(transport: Mapping[str, Any], verified: VerifiedCodex) 
     }
 
 
+@contextlib.contextmanager
+def _codex_output_alias(original: str, output: str) -> Iterator[None]:
+    # Exclusive link creation refuses an existing file, directory or symlink.
+    os.link(original, output)
+    try:
+        yield
+    except BaseException:
+        # Cleanup must not replace a supervisor failure with a transport error.
+        with contextlib.suppress(OSError):
+            os.unlink(output)
+        raise
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(output)
+
+
 def codex_model(
     config: Any, verified: VerifiedCodex, transport: Mapping[str, Any], *, runner: Any = None
 ) -> Any:
@@ -3788,20 +3954,41 @@ def codex_model(
     pin = PinnedCodex(verified)
     actual_runner = runner or supervise.run
     approved = list(transport["argv"])
-    output = approved[approved.index("--output-last-message") + 1]
+    output = _codex_output(transport)
 
-    def launch(command: Sequence[str], **kwargs: Any) -> Any:
+    def launch(
+        command: Sequence[str], *, arm: Callable[[], None] | None = None, **kwargs: Any
+    ) -> Any:
         if _codex_argv(command, output) != approved:
             raise BinaryError("the actual Codex argv differs from its approval")
         original = command[list(command).index("--output-last-message") + 1]
-        # Exclusive link creation refuses an existing file, directory or symlink.
-        os.link(original, output)
-        try:
-            pin("codex")  # Recheck immediately before the real runner, after approval.
+        with _codex_output_alias(original, output):
+            # The npm shebang resolves Node through PATH. Keep the production runner's other
+            # entries for the native CLI, with the verified interpreter ahead of every entry.
+            env = dict(kwargs["env"])
+            path = os.path.dirname(verified.node)
+            env["PATH"] = path + os.pathsep + env["PATH"] if env.get("PATH") else path
+            kwargs["env"] = env
+
+            def prepare_spawn() -> None:
+                pin("codex")
+                if arm is not None:
+                    arm()
+                    # A replacement during the durable write still prevents spawn. The
+                    # fence has already landed, so that reservation cannot be refunded.
+                    pin("codex")
+
             if actual_runner is supervise.run:
                 kwargs["output_limit"] = (output, observer.OUTPUT_FILE_LIMIT_BYTES)
-                kwargs["before_spawn"] = lambda: pin("codex")
-            result = actual_runner(approved, **kwargs)
+                # The offline scorer holds its cross-process lock. Its durable fence and
+                # package checks can block, so they run outside the supervisor's spawn lock.
+                kwargs["prepare_spawn"] = prepare_spawn
+            else:
+                prepare_spawn()
+            try:
+                result = actual_runner(approved, **kwargs)
+            except supervise.ClosedError as error:
+                raise BinaryError("the Codex launch was refused during shutdown") from error
             # Native writers may replace the output atomically, breaking the alias.
             # Preserve the production reader's bounded file even in that case.
             with _open_cli(output) as stream:
@@ -3813,10 +4000,18 @@ def codex_model(
                 _metadata(os.fstat(stream.fileno()))
                 stream.write(reply)
             return result
-        finally:
-            os.unlink(output)
 
     model: Any = reading.CodexReadingModel(config, runner=launch, binary_resolver=pin)
+
+    def charged_call(
+        prompt: str, *, output_cap_bytes: int, arm: Callable[[], None]
+    ) -> tuple[str, str]:
+        bound = reading.CodexReadingModel(
+            config, runner=functools.partial(launch, arm=arm), binary_resolver=pin
+        )
+        return bound(prompt, output_cap_bytes=output_cap_bytes)
+
+    model.qualification_charged_call = charged_call
     model.qualification_transport = dict(transport)
     model.qualification_verified = verified
     return model
@@ -4016,7 +4211,10 @@ def _codex_checkpoint(
         "pending": pending,
         "records_digest": _run_digest(records, binding),
     }
-    mark_abstention._write(results_path, local)  # noqa: SLF001
+    folder = os.path.dirname(results_path) or "."
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    abstention_ledger._write(results_path, local)  # noqa: SLF001 - durable before the launch fence
+    abstention_ledger._codex_sync_dir(folder)  # noqa: SLF001
     return local
 
 
@@ -4024,13 +4222,24 @@ def _codex_resume(
     ledger: Any, resume: Mapping[str, Any] | None, corpus: Corpus, binding: Mapping[str, str]
 ) -> list[dict[str, Any]]:
     calls = ledger._state()[2]  # noqa: SLF001
+    return _codex_check_attempts(ledger, resume, corpus, binding, calls)
+
+
+def _codex_check_attempts(
+    ledger: Any,
+    resume: Mapping[str, Any] | None,
+    corpus: Corpus,
+    binding: Mapping[str, str],
+    calls: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     if resume is None:
         if calls:
             raise abstention_ledger.LedgerError(
                 "Codex charges already exist; resume their immutable results"
             )
         return []
-    attempts = resume.get("records", {}).get("attempts")
+    records = resume.get("records")
+    attempts = records.get("attempts") if isinstance(records, dict) else None
     if (
         resume.get("v") != 2
         or resume.get("protocol") != "codex-three-repeats"
@@ -4047,15 +4256,48 @@ def _codex_resume(
             "Codex resume changed or an interrupted charge needs owner reconciliation"
         )
     for attempt, call in zip(attempts, calls, strict=True):
-        path = pathlib.Path(ledger.path + ".results") / (call["id"] + ".json")
-        if (
-            path.is_symlink()
-            or attempt != json.loads(path.read_bytes())
-            or attempt.get("charge_id") != call["id"]
-            or attempt.get("classification") != call["status"]
-        ):
+        if call["status"] == "charged" or attempt != _codex_read_attempt(ledger, call):
             raise abstention_ledger.LedgerError("an earlier Codex result was removed or rewritten")
     return list(attempts)
+
+
+def _codex_attempt_path(ledger: Any, charge_id: str) -> str:
+    return os.path.join(ledger.path + ".results", charge_id + ".json")
+
+
+def _codex_read_attempt(ledger: Any, call: Mapping[str, Any]) -> dict[str, Any]:
+    record = abstention_ledger._review_json(  # noqa: SLF001 - bounded immutable attempt reader
+        _codex_attempt_path(ledger, call["id"]), "Codex immutable attempt", cap=2_000_000
+    )
+    if (
+        not isinstance(record, dict)
+        or abstention_ledger.digest(record) != call.get("result_digest")
+        or record.get("charge_id") != call["id"]
+        or record.get("request_digest") != call["request_digest"]
+        or record.get("retry") is not call["retry"]
+        or record.get("classification") not in abstention_ledger.CODEX_STATUSES
+        or record["classification"] != call.get("result_classification", record["classification"])
+        or (call["status"] != "charged" and record["classification"] != call["status"])
+    ):
+        raise abstention_ledger.LedgerError("the Codex immutable attempt does not match its charge")
+    return record
+
+
+def _codex_save_attempt(
+    ledger: Any, record: Mapping[str, Any], *, missing_result: str | None = None
+) -> None:
+    charge_id = record["charge_id"]
+    path = _codex_attempt_path(ledger, charge_id)
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    abstention_ledger._codex_sync_dir(os.path.dirname(folder))  # noqa: SLF001
+    record_digest = abstention_ledger.digest(record)
+    if record_digest != missing_result:
+        ledger.witness_result(
+            charge_id, record_digest, record["classification"], missing_result=missing_result
+        )
+    abstention_ledger.write_receipt(path, record)
+    ledger.settle(charge_id, record["classification"])
 
 
 def _codex_summary(
@@ -4066,6 +4308,8 @@ def _codex_summary(
     binding: Mapping[str, str],
     now: float,
 ) -> dict[str, Any]:
+    refunds = sum(a["classification"] == "refunded" for a in attempts)
+    attempts = [a for a in attempts if a["classification"] != "refunded"]
     repetitions, verdict = _repetition_summaries(corpus, attempts, now, binding, cases)
     # Only digests of local CLI/argv bindings may leave the machine.
     public_binding = {key: value for key, value in binding.items() if key != "binary"}
@@ -4082,6 +4326,7 @@ def _codex_summary(
         "repetitions": repetitions,
         "counts": {
             "attempts": len(attempts),
+            "refunded_attempts": refunds,
             "registered_exposures": len({(a["id"], a["repeat"]) for a in attempts}),
             "unique_cases": len({a["id"] for a in attempts}),
             "unusable_attempts": sum(a["classification"] == "unusable" for a in attempts),
@@ -4140,7 +4385,12 @@ def _codex_batch_pause(
     requests: list[dict[str, Any]],
     binding: Mapping[str, str],
     calls: list[dict[str, Any]],
+    ledger: Any,
 ) -> None:
+    print(
+        "Codex review checkpoint:",
+        json.dumps({"grant": ledger.binding, "checkpoint": ledger.checkpoint()}, sort_keys=True),
+    )
     print(
         f"Review batch {repetition}: immutable attempts, grades, coverage and charges; "
         "record review_batch with the review artifact digest before the next batch."
@@ -4154,6 +4404,155 @@ def _codex_batch_pause(
                 sort_keys=True,
             )
         )
+
+
+def _codex_score_attempt(
+    corpus: Corpus,
+    config: Any,
+    case: Mapping[str, Any],
+    model: Callable[..., tuple[str, str]],
+    *,
+    withhold: str = "",
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    record = score_case(
+        config,
+        case,
+        case["row_snapshot"],
+        case["producer_facts"],
+        mark_abstention._marks(dict(corpus.marks))[case["id"]],  # noqa: SLF001
+        model=model,
+        now=case["captured_at"],
+        revision=mark_abstention.case_revision(dict(case)),
+        tool_output=_tool_output(case, "OpenAI", reading_label("codex"), corpus.cases),
+        withhold=withhold,
+    )
+    judged = rubric_case(
+        _rubric_entries(corpus.rubric)[case["id"]], record, case["id"], case_origin=case["origin"]
+    )
+    # The source-bound review supplies the measured kind even if the rubric uses a
+    # different label for its expectation.
+    judged["kind"] = corpus.cases["codex_kind_reviews"][case["id"]]["kind"]
+    if case["origin"] == ORIGIN_SYNTHESISED:
+        judged["source"] = "authored"
+    return record, judged
+
+
+def _reconcile_prior(
+    ledger: Any,
+    results_path: str,
+    corpus: Corpus,
+    binding: Mapping[str, str],
+    calls: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    resume = abstention_ledger._review_json(  # noqa: SLF001
+        results_path, "Codex result checkpoint", cap=20_000_000, optional=True
+    )
+    if resume is abstention_ledger._MISSING:  # noqa: SLF001
+        return _codex_check_attempts(ledger, None, corpus, binding, calls[:-1])
+    if not isinstance(resume, dict):
+        raise abstention_ledger.LedgerError("the Codex result checkpoint is invalid")
+    if resume.get("pending") == calls[-1]["id"]:
+        charge = dict(calls[-1], status="charged", launch_armed=False)
+        charge.pop("result_digest", None)
+        charge.pop("result_classification", None)
+        if resume.get("calls") != [*calls[:-1], charge]:
+            raise abstention_ledger.LedgerError("the pending Codex checkpoint changed")
+        resume = dict(resume, pending="", calls=calls[:-1])
+    return _codex_check_attempts(ledger, resume, corpus, binding, calls[:-1])
+
+
+def _confirm_reconciliation(charge: str, choice: str, confirm_charge: str | None) -> bool:
+    print(f"Reconcile Codex charge {charge} as {choice}.")
+    if confirm_charge is not None:
+        return confirm_charge == charge
+    return sys.stdin.isatty() and input("Type the charge ID to confirm: ").strip() == charge
+
+
+def _missing_codex_classification(call: Mapping[str, Any]) -> str:
+    classification = abstention_ledger.missing_codex_result(call)
+    if classification is None:
+        raise abstention_ledger.LedgerError("the missing Codex result has no witnessed outcome")
+    return classification
+
+
+def _reconcile_codex(
+    corpus: Corpus,
+    config: Any,
+    transport: Mapping[str, Any],
+    binding: Mapping[str, str],
+    results_path: str,
+    summary_path: str,
+    *,
+    choice: str,
+    confirm_charge: str | None,
+) -> int:
+    ledger = _scoring_ledger(None, corpus, binding, 31, codex_transport=transport)
+    with abstention_ledger.locked(ledger.progress_path + ".scorer"):
+        _codex_output_guard(ledger, results_path, summary_path)
+        calls = ledger._state()[2]  # noqa: SLF001
+        if not calls or "launch_armed" not in calls[-1]:
+            raise abstention_ledger.LedgerError("no interrupted scorer charge can be reconciled")
+        call = calls[-1]
+        charge = call["id"]
+        prior = _reconcile_prior(ledger, results_path, corpus, binding, calls)
+        if not _confirm_reconciliation(charge, choice, confirm_charge):
+            raise abstention_ledger.LedgerError("reconciliation requires the exact charge ID")
+        if choice == "refunded" and call["launch_armed"]:
+            raise abstention_ledger.LedgerError("the Codex charge may have reached the producer")
+        if choice != "refunded" and not call["launch_armed"]:
+            raise abstention_ledger.LedgerError(
+                "an unarmed Codex charge is eligible only for refund"
+            )
+        if os.path.lexists(_codex_attempt_path(ledger, charge)):
+            record = _codex_read_attempt(ledger, call)
+            classification = record["classification"]
+            permitted = (
+                classification == choice
+                or (
+                    choice == "usable"
+                    and classification in abstention_ledger.CODEX_NONRETRYABLE_OUTCOMES
+                )
+                or (
+                    choice == "unusable"
+                    and record.get("withheld") == "interrupted-charge"
+                    and classification in abstention_ledger.CODEX_NONRETRYABLE_OUTCOMES
+                )
+            )
+            if not permitted:
+                raise abstention_ledger.LedgerError(
+                    "the choice conflicts with the existing attempt"
+                )
+            if call["status"] == "charged":
+                ledger.settle(charge, classification)
+        else:
+            if choice == "usable" or call["status"] != "charged":
+                raise abstention_ledger.LedgerError("reconciliation needs the existing attempt")
+            classification = _missing_codex_classification(call)
+            entry = next(item for item in ledger.grant["exposures"] if item["slot"] == call["slot"])
+            case = next(case for case in corpus.cases["cases"] if case["id"] == entry["case"])
+            record, judged = _codex_score_attempt(
+                corpus,
+                config,
+                case,
+                lambda *_a, **_k: ("", "failed"),
+                withhold="interrupted-charge",
+            )
+            record.update(
+                repeat=entry["repetition"],
+                retry=call["retry"],
+                charge_id=charge,
+                classification=classification,
+                rubric=judged,
+                request_digest=call["request_digest"],
+            )
+            _codex_save_attempt(ledger, record, missing_result=call.get("result_digest"))
+        attempts = [*prior, record]
+        _codex_checkpoint(ledger, attempts, binding, corpus, results_path)
+        cases = {case["id"]: case for case in corpus.cases["cases"]}
+        summary = _codex_summary(corpus, cases, attempts, ledger, binding, time.time())
+        mark_abstention._write(summary_path, summary)  # noqa: SLF001
+        print(f"Reconciled Codex charge {charge} ({classification}).")
+        return 0
 
 
 def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and per-exposure checkpoints
@@ -4170,6 +4569,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
     resume: Mapping[str, Any] | None,
 ) -> int:
     """Consume one batch approval, checkpoint each exposure, then stop for owner review."""
+    locks = contextlib.ExitStack()
     try:
         reading = _runtime()[1]
         if (
@@ -4192,6 +4592,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
         requests = prepare_codex_requests(corpus, config, transport)
         cases = {case["id"]: case for case in corpus.cases["cases"]}
         ledger = _scoring_ledger(None, corpus, binding, 31, codex_transport=transport)
+        locks.enter_context(abstention_ledger.locked(ledger.progress_path + ".scorer"))
         _codex_output_guard(ledger, results_path, summary_path)
         attempts = _codex_resume(ledger, resume, corpus, binding)
         registered = [
@@ -4206,7 +4607,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             raise abstention_ledger.LedgerError(  # noqa: TRY301 - report one closed admission refusal
                 "a fresh Codex run never overwrites earlier results"
             )
-        _, approvals, calls, reviews = ledger._state()  # noqa: SLF001
+        _, approvals, audit_calls, reviews = ledger._state()  # noqa: SLF001
+        calls = abstention_ledger.charged_calls(audit_calls)
         requested = next((r for r in requests if r["slot"] not in {c["slot"] for c in calls}), None)
         # A settled last-slot interruption still owes its already approved retry.
         retry_receipt = next(
@@ -4217,7 +4619,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                 and "requests" in a
                 and calls
                 and calls[-1]["slot"] in a["requests"]
-                and calls[-1]["status"] == "unusable"
+                and abstention_ledger.codex_retry_eligible(calls[-1])
                 and a["repetition"] not in reviews
                 and not any(c["retry"] for c in calls)
             ),
@@ -4227,7 +4629,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             requested = next(r for r in requests if r["slot"] == calls[-1]["slot"])
         if requested is None:
             summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
-            _codex_batch_pause(3, requests, binding, calls)
+            mark_abstention._write(summary_path, summary)  # noqa: SLF001
+            _codex_batch_pause(3, requests, binding, calls, ledger)
             return (
                 0
                 if summary["verdict"] == VERDICT_PASSED
@@ -4237,14 +4640,18 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             )
         repetition = requested["repetition"]
         if repetition > 1 and repetition - 1 not in reviews:
-            _codex_batch_pause(repetition - 1, requests, binding, calls)
+            summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
+            mark_abstention._write(summary_path, summary)  # noqa: SLF001
+            _codex_batch_pause(repetition - 1, requests, binding, calls, ledger)
             return 2
         group = [r for r in requests if r["repetition"] == repetition]
         listed = {r["slot"]: r["request_digest"] for r in group}
         receipt = next((a for a in approvals.values() if a.get("repetition") == repetition), None)
+        _require_empty_codex_output(transport)
         if receipt is None:
             ledger._batch_eligible(approvals, calls, reviews, repetition, listed, False)  # noqa: SLF001
             report = _codex_batch_report(requests, repetition, binding, calls)
+            report["checkpoint"] = ledger.checkpoint()
             print(json.dumps(report, indent=2, sort_keys=True))
             if not _codex_owner_approval(report, approve):
                 print("No approval consumed; nothing launched.")
@@ -4258,6 +4665,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                 raise abstention_ledger.LedgerError(  # noqa: TRY301 - report closed admission
                     "Codex inputs changed during approval"
                 )
+            _require_empty_codex_output(transport)
             approval = ledger.approve_batch(repetition, listed, retry=report["retry"])
             receipt = ledger._state()[1][approval]  # noqa: SLF001
         else:
@@ -4267,11 +4675,12 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                     "the approved Codex batch changed"
                 )
         while True:
-            _, _, calls, reviews = ledger._state()  # noqa: SLF001
+            _, _, audit_calls, reviews = ledger._state()  # noqa: SLF001
+            calls = abstention_ledger.charged_calls(audit_calls)
             retry = bool(
                 receipt["retry"]
                 and calls
-                and calls[-1]["status"] == "unusable"
+                and abstention_ledger.codex_retry_eligible(calls[-1])
                 and calls[-1]["slot"] in listed
                 and not any(c["retry"] for c in calls)
             )
@@ -4304,29 +4713,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                     ledger, attempts, binding, corpus, results_path, pending=charge
                 ),
             )
-            case = cases[requested["case"]]
-            record = score_case(
-                config,
-                case,
-                case["row_snapshot"],
-                case["producer_facts"],
-                mark_abstention._marks(dict(corpus.marks))[case["id"]],  # noqa: SLF001
-                model=charged,
-                now=case["captured_at"],
-                revision=mark_abstention.case_revision(case),
-                tool_output=_tool_output(case, "OpenAI", reading_label("codex"), corpus.cases),
-            )
-            judged = rubric_case(
-                _rubric_entries(corpus.rubric)[case["id"]],
-                record,
-                case["id"],
-                case_origin=case["origin"],
-            )
-            # The source-bound review supplies the measured kind even if the rubric uses a
-            # different label for its expectation.
-            judged["kind"] = corpus.cases["codex_kind_reviews"][case["id"]]["kind"]
-            if case["origin"] == ORIGIN_SYNTHESISED:
-                judged["source"] = "authored"
+            record, judged = _codex_score_attempt(corpus, config, cases[requested["case"]], charged)
             classification = _repeat_classification(record, judged, charged.charge_id)
             if charged.transport_status in ("unstopped", "oversized"):
                 classification = "protection-failed"
@@ -4342,27 +4729,23 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                 rubric=judged,
                 request_digest=requested["request_digest"],
             )
-            folder = pathlib.Path(ledger.path + ".results")
-            folder.mkdir(mode=0o700, exist_ok=True)
-            descriptor = os.open(
-                folder / (charged.charge_id + ".json"),
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0),
-                0o600,
-            )
-            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-                json.dump(record, stream, sort_keys=True)
-                stream.flush()
-                os.fsync(stream.fileno())
-            ledger.settle(charged.charge_id, classification)
+            _codex_save_attempt(ledger, record)
             attempts.append(record)
             _codex_checkpoint(ledger, attempts, binding, corpus, results_path)
             summary = _codex_summary(corpus, cases, attempts, ledger, binding, now)
             mark_abstention._write(summary_path, summary)  # noqa: SLF001
         print(
-            f"Codex qualification: {len(attempts)} charged attempts; {summary['verdict']}. "
+            f"Codex qualification: {summary['spend']['charged']} charged attempts. "
+            f"Verdict {summary['verdict']}. "
             "Stopped at the batch review boundary."
         )
-        _codex_batch_pause(repetition, requests, binding, ledger._state()[2])  # noqa: SLF001
+        _codex_batch_pause(
+            repetition,
+            requests,
+            binding,
+            abstention_ledger.charged_calls(ledger._state()[2]),  # noqa: SLF001
+            ledger,
+        )
         return (
             0
             if summary["verdict"] == VERDICT_PASSED
@@ -4381,6 +4764,8 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
     ) as error:
         print(f"Refused: {error}. No further Codex launch.")
         return 2
+    finally:
+        locks.close()
 
 
 def _claude_model_arg(value: str) -> str:
@@ -4424,7 +4809,21 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912,
     parser.add_argument(
         "--reviewed-exports-sha256", metavar="SHA256", help="independently pinned manifest digest"
     )
+    commands = parser.add_subparsers(dest="command")
+    reconcile = commands.add_parser(
+        "reconcile-codex", help="settle an interrupted Codex charge locally"
+    )
+    reconcile.add_argument("choice", choices=("usable", "unusable", "refunded"))
+    reconcile.add_argument("--confirm-charge", metavar="ID", help="confirm this specific charge ID")
+    reconcile.add_argument("--rubric", default=argparse.SUPPRESS)
+    reconcile.add_argument("--out", default=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.command == "reconcile-codex":
+        if args.producer == "claude" or any(
+            (args.score, args.report, args.prepare_codex, args.resume, args.probe_argv)
+        ):
+            parser.error("reconcile-codex runs on its own")
+        args.producer = "codex"
     if args.producer == "codex" and (args.reviewed_exports or args.reviewed_exports_sha256):
         print("Refused: reviewed Claude exports do not authorize Codex sources.")
         return 2
@@ -4471,6 +4870,17 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912,
             codex_verified = verify_codex_binary()
             transport = codex_transport(config, codex_verified)
             requests = prepare_codex_requests(corpus, config, transport)
+            if args.command == "reconcile-codex":
+                return _reconcile_codex(
+                    corpus,
+                    config,
+                    transport,
+                    codex_result_binding(transport, codex_verified),
+                    results_path_for("codex"),
+                    out,
+                    choice=args.choice,
+                    confirm_charge=args.confirm_charge,
+                )
             if not args.score:
                 print(
                     json.dumps(
@@ -4492,8 +4902,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912,
                 print("Prepared locally; no approval recorded and no producer launched.")
                 return 0
             results_path = results_path_for("codex")
-            resume = mark_abstention._load(results_path) if args.resume else None  # noqa: SLF001
-            if args.resume and not resume:
+            resume = (
+                abstention_ledger._review_json(  # noqa: SLF001 - refuse symlinks before reading a checkpoint
+                    results_path, "Codex result checkpoint", cap=20_000_000
+                )
+                if args.resume
+                else None
+            )
+            if args.resume and not isinstance(resume, dict):
                 print("Refused: no earlier Codex checkpoint to resume.")
                 return 2
             return score(
@@ -4509,7 +4925,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912,
                 codex_transport=transport,
                 resume=resume,
             )
-        except (BinaryError, mark_abstention.FreezeError, abstention_ledger.LedgerError) as error:
+        except (
+            BinaryError,
+            mark_abstention.FreezeError,
+            abstention_ledger.LedgerError,
+            OSError,
+            ValueError,
+            EOFError,
+        ) as error:
             print(f"Refused: {error}.")
             return 2
     if not args.score:

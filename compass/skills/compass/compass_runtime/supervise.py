@@ -534,6 +534,12 @@ def _feed(stream: IO[Any], data: str | bytes) -> None:
         stream.close()
 
 
+def _prepare_spawn(prepare: Callable[[], None]) -> None:
+    if closed():
+        raise ClosedError("Compass is shutting down")
+    prepare()
+
+
 def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
     command: Sequence[str],
     *,
@@ -548,6 +554,7 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
     deadline: float | None = None,
     check: bool = False,
     on_spawn: Callable[[Group], None] | None = None,
+    prepare_spawn: Callable[[], None] | None = None,
     before_spawn: Callable[[], None] | None = None,
     output_limit: tuple[str, int] | None = None,
     output_limits: tuple[tuple[str, int], ...] = (),
@@ -560,13 +567,17 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
     would not exit, and `OversizedError` when the file `output_limit` names
     passed its size in bytes. Additional files in `output_limits` are watched
     independently, including stderr; they never replace `output_limit`.
-    `before_spawn` runs after blocking launch admission, immediately before spawn.
+    `prepare_spawn` can do blocking I/O. Shutdown can proceed during preparation,
+    and the locked shutdown check still decides whether a child may spawn.
     An absolute monotonic deadline refuses a late spawn and caps the wait after spawn.
+    `before_spawn` runs after blocking launch admission, immediately before spawn.
     The callback must be cheap and nonblocking: it holds the global spawn lock and must
     not acquire other locks or read external state. Raising prevents launch.
     """
     if subprocess.PIPE in (stdout, stderr):
         raise ValueError("supervise.run writes output to a file or nowhere, never a pipe")
+    if prepare_spawn is not None:
+        _prepare_spawn(prepare_spawn)
     with _LOCK:
         if _SHUTDOWN.is_set():
             raise ClosedError("Compass is shutting down")
