@@ -1200,13 +1200,13 @@ exactly that.
 ## Prospective Codex qualification, 2026-11-09
 
 The offline authority helpers in `scripts/abstention_ledger.py` and
-`scripts/analyze_campaign.py` implement reviewed genesis, one-call approvals and reservations.
-The offline source inventory, freeze and scorer are implemented. The scorer prepares requests
-through a local prompt sink; execution consumes one owner approval, checkpoints one exposure and
-returns. No admitted packet, grant, marks or real producer run exists for this protocol yet. The owner has directed preparation of
-the recommended qualification; that direction authorizes neither private source inspection nor
-provider calls. Historical acceptance, Claude grants, charges and results above remain unchanged
-and confer no authority on this study.
+`scripts/analyze_campaign.py` implement reviewed genesis, approvals and reservations.
+The inventory and freeze run offline. The scorer prepares requests through a local prompt sink.
+An approved qualification batch runs ten registered readings in sequence, checkpoints each attempt
+and stops for review. No admitted packet, grant, marks or real producer run exists for this
+protocol yet. The owner has directed preparation. Private source inspection and provider calls
+still need their own approvals. Historical acceptance, Claude grants, charges and results above
+confer no authority on this study.
 
 The owner [paused this study](../design-reading-a-session.md#owner-ruling-2026-11-09-pause-the-study)
 on 2026-11-09, so no packet admission or run is pending. The
@@ -1276,7 +1276,10 @@ aliases, dates, sizes, first-line byte counts (`head_bytes`, including the line 
 that line parses as `session_meta` (`head_is_session_meta`), parent/child shape, lifecycle counts
 and check-result counts. Empty rollouts report zero head bytes and false. A bounded scan reports
 only the head bytes it read; `bounded: false` means that measurement may be incomplete. It prints
-only aggregate counts. No prompt, title, command, output or project path enters that inventory.
+only aggregate counts. It classifies a rollout from its first metadata line, so a subagent fork
+stays a child even when the next line repeats its spawner's metadata. A user fork can still be a
+root. The [fork capture](../captures/codex/forks-0.172.0-macos.jsonl) records both shapes.
+No prompt, title, command, output or project path enters that inventory.
 This command still needs the local-read approval in gate (b).
 
 `mark_abstention.py --freeze-codex SPEC` prepares a new format 6 packet without a dashboard

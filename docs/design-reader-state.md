@@ -184,7 +184,11 @@ its limits sentence keeps the file plan and withdraws tracker measurements. On a
 fetch, the browser measures each source's freshness from when the request started. At each expiry,
 it applies the server's changes for the sources still fresh. When the last result expires, it
 restores the file-only goals and lanes. Tracker asks have their own expiry and can stay visible
-if an unrelated source expires. A single list item the page cannot read (an ask, a goal,
+if an unrelated source expires. The page asks again 12 seconds before the earliest tracker result
+or ask expiry. With 12 seconds or less left on the returned result, it schedules the next fetch
+two seconds later if that falls before expiry. This gives the page time to collect the
+replacement before it withdraws the old result.
+A single list item the page cannot read (an ask, a goal,
 a lane, a design note, a tracker row, a diagram or a source) is dropped and the rest is shown; an
 ask whose words the settings keep off the board reads "An open ask with no text". The board shows Sessions for a Plan bookmark only once the read says there is
 no plan; before the first answer the Plan destination draws nothing, and a first read that failed
