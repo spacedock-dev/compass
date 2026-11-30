@@ -1144,7 +1144,11 @@ class CodexPacketSourceTest(unittest.TestCase):
 
         with mock.patch.object(reading, "produce", side_effect=capture):
             case = self.freeze()
-        self.assertEqual(len(prompts), 1)
+        self.assertEqual(len(prompts), 2)
+        self.assertEqual(
+            mark_abstention.normalized_production_prompt(prompts[0]),
+            mark_abstention.normalized_production_prompt(prompts[1]),
+        )
         self.assertEqual(
             case["production_reading"]["prompt_digest"],
             mark_abstention.production_prompt_digest(prompts[0]),

@@ -96,6 +96,15 @@ class CodexQualificationSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(marker.FreezeError, "^codex-screened-intent-empty$"):
             sources.freeze_case(self.config, spec)
 
+    def test_freeze_refuses_each_recorded_outcome_emptied_by_screening(self) -> None:
+        root = self.home / "codex/sessions"
+        spec = entry(root, rollout(root / "2026/11/07"))
+        for lines in (["\u00ad"], ["Keep focus", "\u00ad"]):
+            with self.subTest(lines=lines):
+                spec["intent"]["lines"] = lines
+                with self.assertRaisesRegex(marker.FreezeError, "^codex-screened-intent-empty$"):
+                    sources.freeze_case(self.config, spec)
+
     def test_a_person_must_supply_nonblank_string_source_paths(self) -> None:
         spec = self.authored_spec()
         with contextlib.chdir(spec["sessions_root"]):
@@ -732,6 +741,111 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 )
                 self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
 
+    def test_recorded_typography_only_optional_goal_matches_analyze(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        for goal in ("\u00ad", "\u2060"):
+            with self.subTest(goal=goal):
+                spec = entry(root, path)
+                saved = annotation_store._revision(
+                    {
+                        **spec["intent"],
+                        "goal": goal,
+                        "lines": [
+                            {"text": line, "source": "typed"} for line in spec["intent"]["lines"]
+                        ],
+                    },
+                    self.config.annotation_line_cap_chars,
+                    self.config.annotation_goal_cap_chars,
+                )
+                assert saved is not None
+                spec["intent"] = {**saved, "lines": list(saved["lines"])}
+                analyze = self.analyze_prompt(spec)
+                self.assertIn(goal, analyze)
+                case = sources.freeze_case(self.config, spec)
+                self.assertEqual(goal, case["intent"]["goal"])
+                self.assertEqual(
+                    marker.production_prompt_digest(analyze),
+                    case["production_reading"]["prompt_digest"],
+                )
+                self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
+
+    def test_a_wholly_withheld_screen_collects_no_judgments(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        spec = entry(root, path)
+        spec["intent"]["goal"] = "Document the HTML <em> element."
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        checks = [
+            command(
+                2 + index / 100,
+                index + 10,
+                f"pytest tests/test_part_{index:03d}_" + "x" * 180 + ".py",
+            )
+            for index in range(90)
+        ]
+        write(path, [*rows[:3], *checks, *rows[3:]])
+        cases_path, marks_path = self.home / "cases.json", self.home / "marks.json"
+        self.freeze_at_cli(spec, cases_path)
+        body = marker._load(str(cases_path))
+        (case,) = body["cases"]
+        with contextlib.redirect_stdout(io.StringIO()) as withheld:
+            self.assertFalse(marker._show_mark_case(body, case, "1/1"))
+        self.assertEqual("…REDACTED\n", withheld.getvalue())
+        result, printed, prompts = self.mark_at_cli(cases_path, marks_path)
+        self.assertEqual(0, result)
+        self.assertEqual(0, prompts)
+        self.assertIn("Marking skipped", printed)
+        self.assertFalse(marker._load(str(marks_path)).get("marks"))
+
+        imported = {case["id"]: dict.fromkeys(case["production_reading"]["constraints"], "judge")}
+        key = marker._bound_marks(body, imported)
+        marks_path.write_text(json.dumps(key))
+        result, printed, prompts = self.mark_at_cli(cases_path, marks_path)
+        self.assertEqual(1, result, printed)
+        self.assertEqual(0, prompts)
+        self.assertIn("screening withheld", printed)
+        self.assertNotIn("All 1 cases are marked", printed)
+        self.assertEqual(key, marker._load(str(marks_path)))
+
+    def test_an_existing_mark_on_a_withheld_screen_blocks_resuming_and_scoring(self) -> None:
+        root = self.home / "codex/sessions"
+        first = rollout(root / "2026/11/07")
+        ordinary = sources.freeze_case(self.config, entry(root, first))
+        second = rollout(root / "2026/11/07", sid="00000000-0000-4000-8000-000000000004")
+        second_spec = {**entry(root, second), "sid": "00000000-0000-4000-8000-000000000004"}
+        withheld = sources.freeze_case(self.config, second_spec)
+        withheld["intent"]["goal"] = "Document the HTML <em> element."
+        fact = withheld["producer_facts"][0]
+        withheld["producer_facts"] = [
+            {**fact, "fact_id": f"fact-{i}", "summary": "x" * 180} for i in range(100)
+        ]
+        body: dict[str, Any] = {"v": marker.FORMAT_CODEX, "cases": [ordinary, withheld]}
+        with contextlib.redirect_stdout(io.StringIO()) as rendered:
+            self.assertFalse(marker._show_mark_case(body, withheld, "2/2"))
+        self.assertEqual("…REDACTED\n", rendered.getvalue())
+        cases_path, marks_path = self.home / "cases.json", self.home / "marks.json"
+        cases_path.write_text(json.dumps(body))
+        entries = {
+            case["id"]: dict.fromkeys(case["production_reading"]["constraints"], "abstain")
+            for case in body["cases"]
+        }
+        resumed = marker._bound_marks(body, {withheld["id"]: entries[withheld["id"]]})
+        marks_path.write_text(json.dumps(resumed))
+        with self.subTest(route="resume"):
+            result, printed, prompts = self.mark_at_cli(cases_path, marks_path)
+            self.assertEqual(1, result, printed)
+            self.assertEqual(0, prompts)
+            self.assertEqual(resumed, marker._load(str(marks_path)))
+
+        complete = marker._bound_marks(body, entries)
+        corpus = scorer.Corpus(body, complete, json.dumps(complete).encode(), {})
+        with (
+            self.subTest(route="score"),
+            self.assertRaisesRegex(marker.FreezeError, "codex-blind-marks-incomplete"),
+        ):
+            scorer._codex_cases(corpus, self.config)
+
     def analyze_and_freeze(self, spec: dict[str, Any]) -> tuple[dict[str, Any], str, str]:
         frozen_prompts: list[str] = []
         build_prompt = marker._reading().build_prompt
@@ -743,8 +857,9 @@ class CodexQualificationSourceTest(unittest.TestCase):
 
         with mock.patch.object(marker._reading(), "build_prompt", capture_frozen_prompt):
             case = sources.freeze_case(self.config, spec)
-        self.assertEqual(1, len(frozen_prompts))
-        return case, self.analyze_prompt(spec), frozen_prompts[0]
+        self.assertEqual(2, len(frozen_prompts))
+        self.assert_prompt_equal(*frozen_prompts)
+        return case, self.analyze_prompt(spec), frozen_prompts[-1]
 
     @staticmethod
     def analyze_row(spec: dict[str, Any]) -> dict[str, Any]:

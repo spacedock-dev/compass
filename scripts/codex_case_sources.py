@@ -58,6 +58,11 @@ def _provenance(entry: dict[str, Any]) -> dict[str, str]:
         or author.strip() == verifier.strip()
     ):
         raise marker.FreezeError("codex-authored-identities-required")
+    if (
+        marker.screen_field(author.strip()) != author.strip()
+        or marker.screen_field(verifier.strip()) != verifier.strip()
+    ):
+        raise marker.FreezeError("unsafe-authored-identity")
     return {"origin": origin, "kind": kind, "authored_by": author, "verified_by": verifier}
 
 
@@ -345,12 +350,18 @@ def _focused_facts(
 def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
     from compass_runtime import records
 
-    def redact(value: Any, limit: int) -> str:
+    marker.require_safe_metadata_keys(intent)
+
+    def redact(value: Any, limit: int, *, optional_goal: bool = False) -> str:
         text = str(value or "")
         # A cut can turn a documented example into a credential-shaped tail.
         # Check the bounded text again before it becomes the packet's revision.
         for _ in range(3):
-            screened = records.safe_text(marker._screen_text(text), limit)
+            screened = marker.screen_field(text)
+            # Analyze retains typography even when the prose view renders it empty.
+            if optional_goal and marker.typography_only_goal(text, screened, limit):
+                return text
+            screened = records.safe_text(screened, limit)
             if screened == text:
                 return screened
             text = screened
@@ -358,28 +369,25 @@ def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
 
     def redact_line(line: Any) -> Any:
         if isinstance(line, dict) and isinstance(line.get("text"), str):
-            return {**line, "text": redact(line["text"], config.annotation_line_cap_chars)}
+            return {
+                **{
+                    key: marker.screen_values(value) for key, value in line.items() if key != "text"
+                },
+                "text": redact(line["text"], config.annotation_line_cap_chars),
+            }
         if isinstance(line, str):
             return redact(line, config.annotation_line_cap_chars)
-        return line
+        return marker.screen_values(line)
 
     return {
-        **intent,
-        "goal": redact(intent.get("goal"), config.annotation_goal_cap_chars),
+        **{
+            key: marker.screen_values(value)
+            for key, value in intent.items()
+            if key not in ("goal", "lines")
+        },
+        "goal": redact(intent.get("goal"), config.annotation_goal_cap_chars, optional_goal=True),
         "lines": [redact_line(line) for line in intent["lines"]],
     }
-
-
-def _capture_screened_production(
-    config: Any, case: dict[str, Any], saved_intent: dict[str, Any], transcript: str
-) -> dict[str, Any]:
-    production = marker._production_capture(config, case, transcript)
-    if case["origin"] == "recorded" and saved_intent != case["intent"]:
-        # The screened revision cannot serve as its own Analyze oracle.
-        saved = marker._production_capture(config, {**case, "intent": saved_intent}, transcript)
-        if saved["prompt_digest"] != production["prompt_digest"]:
-            raise marker.FreezeError("codex-screened-production-prompt-differs")
-    return production
 
 
 def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
@@ -408,7 +416,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
     ):
         raise marker.FreezeError("codex-saved-intent-required")
     intent = _redact_intent(config, saved_intent)
-    if not marker.case_lines({"intent": intent}):
+    if marker.outcome_emptied(saved_intent, intent) or not marker.case_lines({"intent": intent}):
         raise marker.FreezeError("codex-screened-intent-empty")
     sources: dict[str, Any] = {
         "v": 1,
@@ -503,7 +511,12 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
             "read_incomplete": sorted(map(list, press.read_incomplete)),
         },
     }
-    case["production_reading"] = _capture_screened_production(config, case, saved_intent, str(path))
+    original = {**case, "intent": saved_intent} if case["origin"] == "recorded" else None
+    case["tool_output"] = marker.screen_frozen_checks(case["tool_output"])
+    case["producer_facts"] = marker.screen_facts(case["producer_facts"])
+    case["production_reading"] = marker._production_capture(
+        config, case, str(path), original=original
+    )
     return case
 
 
