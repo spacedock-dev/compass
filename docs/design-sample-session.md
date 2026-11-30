@@ -473,6 +473,10 @@ takes the next reading before the old one runs out, packages at 2,535,139 bytes 
 and pnpm 12.19.0 in CI's production bundle check, up 284 bytes for the ask-ahead timer. The page
 bound follows that measurement.
 
+Steer back for Codex packages at 2,536,255 bytes on Node 26.10.0 and pnpm 12.19.0.
+The delivery hints and copied-prompt handling add 1,116 bytes. The page bound follows
+that measurement.
+
 ## View only
 
 Two layers hold it, and either alone is enough.

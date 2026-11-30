@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2535139,
+    "bytes": 2536255,
     "file": "react.html",
-    "sha256": "d3e313bb5d6bc35bb9f6ebd5f88c0053dbfa96cf82445b9633889f5ee3222470"
+    "sha256": "4d452925d8a7141688ada6c171ecbf82d8a814d2b4f3169a84661e056c7c2810"
   },
   "format": 1,
   "frontend": "react",
@@ -435,7 +435,7 @@
       },
       {
         "file": "frontend/src/controls/resumeCommand.ts",
-        "sha256": "9df736ff215a4514aaeea80a94a489c816b014b9f04b9f1e6b20250161b9ee7c"
+        "sha256": "ecab476b45bcf29980ee903f4f214da9a80c0ecf5417d05b628b9e8b9f02d4e7"
       },
       {
         "file": "frontend/src/controls/testControls.ts",
@@ -623,7 +623,7 @@
       },
       {
         "file": "frontend/src/drift/SteerBack.tsx",
-        "sha256": "920016accdfee958d3531399564c5f18be1a1ec60713cc1c3a42575ebf4c3897"
+        "sha256": "d686bb9f4895693ad2415a17a07eca8698eb70df4b259e6da305e6c8d82a993f"
       },
       {
         "file": "frontend/src/drift/UnaskedPermission.tsx",
@@ -659,7 +659,7 @@
       },
       {
         "file": "frontend/src/drift/correction.ts",
-        "sha256": "6e6974e3a9b148ffcaa7551b7d3dbc323ea9c694345ca3fac4b1f3a682f28588"
+        "sha256": "75736a9e5560bdc51c0b5f169b4905194411512a1941cab84ca3f908b4b73445"
       },
       {
         "file": "frontend/src/drift/drift.css",
@@ -735,7 +735,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "678192061c5637b93ba0499259b1caabf99fa177cfe358de6ea1a4e51df82bbc"
+        "sha256": "4f6324286b9ff1bdfa8184fde1bbb135ab9ab2223361b3c303ed96666d8ce9d9"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -1211,7 +1211,7 @@
       },
       {
         "file": "frontend/src/sessions/DetailParts.tsx",
-        "sha256": "15c17fc75d38d332c59a722aa9d54991c7dcf3ec51572c9ed385ecb882901bd7"
+        "sha256": "4ac0d880781d1f0481f8006c6a51e72f01a5c8b2934b3f375c5c310c836fc8e9"
       },
       {
         "file": "frontend/src/sessions/DriftSlot.tsx",
@@ -1295,7 +1295,7 @@
       },
       {
         "file": "frontend/src/sessions/intent.ts",
-        "sha256": "ffcbc9b66524404b09135c0bd198ffcf3b54578f9ea67b361b320c1b986ea122"
+        "sha256": "3c9f643991df57983c3d55b327abe441a78038645d2e2fff94d8860320160371"
       },
       {
         "file": "frontend/src/sessions/notes.ts",
@@ -1307,7 +1307,7 @@
       },
       {
         "file": "frontend/src/sessions/rows.ts",
-        "sha256": "066c76b75d6590c7948b0a8b81419a0c1898fc29b657c3cd09ec21f7bee2021f"
+        "sha256": "ded9e0987074471470028fcf1540563cff3388ad1a141fea83b2a3912991dc8a"
       },
       {
         "file": "frontend/src/sessions/sessions.css",
