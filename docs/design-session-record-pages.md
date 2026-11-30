@@ -37,8 +37,8 @@ An `ok` page has a non-null `next` until it consumes the record down to byte zer
 than defaulted from an empty result. `bound` is `bytes` or `time` only when the
 scan stops short of both the requested count and the start. An image-filled
 page with no entries can still have a continuation. `scanned_bytes` counts the
-actual file bytes read by the page reader, including reread boundary fragments;
-it does not include the ordinary collection used to match session identity.
+file bytes read by the page reader, including verification reads when a Codex
+rollout grows. It excludes the ordinary collection used to match session identity.
 
 `state` is `ok`, `stale`, `unsupported`, or `unavailable`. Other harnesses are
 unsupported. Unknown or ambiguous project/session matches and missing sources
@@ -65,17 +65,25 @@ canonical encoding, integer range and offset range are checked before seeking.
 The key carries no session information and no page cache; restarting the server
 invalidates old cursors. Cursors do not contain a filesystem path or message text.
 Another file, a replacement, a shorter file, or a same-size modified file answers
-stale, including shrinkage after an earlier append. Append-only growth preserves the original snapshot end, so new records do
-not appear among older pages. A same-inode rewrite followed by growth cannot be
-distinguished from an append by these stamps; the harness's append-only contract
-is required. A source changed during the request is checked again before reply.
+stale, including shrinkage after an earlier append. Append-only growth preserves
+the original snapshot end and keeps new records out of older pages. Between
+requests, cursor stamps rely on the harness's append-only contract.
+
+After scanning a Codex page, Compass reopens the named source under the same
+admission rules. This catches a replacement behind an unchanged symbolic link.
+If the file grew during the read, Compass rereads the scanned chunks without
+buffering and compares their digests. A rewrite in the scanned range returns
+`stale` even when the file grew. Verification reads at most one extra scan's
+worth of bytes within the page's clock allowance, then checks the admitted source
+again. Claude pages still require an unchanged path stamp during the scan.
 
 Chunk-boundary fragments are joined before decoding. A chunk with no line boundary in it is held and
 joined once with the others when a boundary or the start arrives; joining each one as it was read
 re-copied the growing partial line every time, so a single 20 MiB line cost 1.8 seconds and a 65 MiB
 line spent the whole 5-second clock at 33 MiB, which would have left Show more retrying the same line
-without ever discarding it. Invalid partial final lines
-are ignored, as they are by the existing context builders. At a byte-bound stop,
+without ever discarding it. The first chunk of a fresh Codex page includes the last
+byte of its captured range. If that byte is anything other than a newline, the page skips
+the last line even if it already parses as JSON. At a byte-bound stop,
 the unconsumed boundary line is reread with the next request's fresh allowance.
 A single line larger than a whole allowance is skipped through its delimiter,
 across as many requests as necessary, so a large image cannot trap Show more.
@@ -169,8 +177,8 @@ the index and the pages cannot disagree about what a message is. It reads in tit
 fact id hashes the 112-character title and never the full text, and masking a 256 KiB single-word
 message took minutes in the first build, which hung the collection that calls the index. A transcript only gains records at
 its end, so the index is extended from the bytes appended since and the pass is paid once. A shrunk
-or replaced file resets it, a last record still missing its newline is numbered as a page reads it and
-read again whole on the next pass, and a line over 16 MiB is skipped to its delimiter. A page parses a line up to its 64 MiB budget,
+or replaced file resets it. The index can number a parseable last record before its newline and
+reads it again whole on the next pass. It skips a line over 16 MiB to its delimiter. A page parses a line up to its 64 MiB budget,
 but masking a message that size takes minutes and this pass runs on every collection of the
 focused session, so a message on a line between the two is listed by a page without a number and
 no other number depends on it. The pass has its own allowance

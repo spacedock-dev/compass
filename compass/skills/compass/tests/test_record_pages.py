@@ -6,6 +6,7 @@ import dataclasses
 import http.client
 import importlib
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -56,16 +57,14 @@ class RecordPagesTest(unittest.TestCase):
     def write(self, rows: list[dict[str, Any]]) -> None:
         self.path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
-    def page(self, **kwargs: Any) -> dict[str, Any]:
+    def page(self, *, harness: str = "claude", **kwargs: Any) -> dict[str, Any]:
         self.assertIsNotNone(
             importlib.util.find_spec("compass_runtime.record_pages"),
             "the reader needs a bounded backward record reader",
         )
         module = importlib.import_module("compass_runtime.record_pages")
         return dict(
-            module.read(
-                self.config, str(self.path), "claude", "root", cursor_key=self.key, **kwargs
-            )
+            module.read(self.config, str(self.path), harness, "root", cursor_key=self.key, **kwargs)
         )
 
     def test_a_reader_with_a_week_long_session_sees_the_newest_fifty_entries_first(self) -> None:
@@ -294,6 +293,98 @@ class RecordPagesTest(unittest.TestCase):
         page = module.read(self.config, str(self.path), "codex", "root", cursor_key=self.key)
         self.assertEqual(["user_message"], [row["type"] for row in page["entries"]])
         self.assertEqual(["user_message", "agent_message"], page["kinds"])
+
+    def test_codex_activity_keeps_complete_entries_during_an_in_flight_append(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        read_chunk = module._read_chunk
+        token_count = b'{"type":"event_msg","payload":{"type":"token_count"}}\n'
+        self.path.write_bytes(token_count * 320_000)
+        with self.path.open("a") as handle:
+            for n in (1, 2):
+                handle.write(json.dumps(self.record(n, harness="codex")) + "\n")
+
+        def append_after_chunk(*args: Any, **kwargs: Any) -> bytes:
+            pending = read_chunk(*args, **kwargs)
+            with self.path.open("ab") as handle:
+                handle.write(token_count)
+            return bytes(pending)
+
+        with mock.patch.object(module, "_read_chunk", side_effect=append_after_chunk):
+            for _ in range(3):
+                page = self.page(harness="codex", limit=1)
+                self.assertEqual("ok", page["state"])
+                self.assertEqual(
+                    ["Build synthetic step 2."], [e["summary"] for e in page["entries"]]
+                )
+                self.assertEqual(2 * self.config.record_page_chunk_bytes, page["scanned_bytes"])
+                self.assertIsNotNone(page["next"])
+                older = self.page(harness="codex", limit=1, before=page["next"])
+                self.assertEqual("ok", older["state"])
+                self.assertEqual(
+                    ["Build synthetic step 1."], [e["summary"] for e in older["entries"]]
+                )
+
+    def test_codex_activity_waits_for_the_newline_of_a_parseable_last_record(self) -> None:
+        self.write([self.record(1, harness="codex")])
+        with self.path.open("a") as handle:
+            handle.write(json.dumps(self.record(2, harness="codex")))
+        self.config = dataclasses.replace(self.config, record_page_chunk_bytes=32)
+
+        page = self.page(harness="codex")
+        self.assertEqual("ok", page["state"])
+        self.assertEqual(["Build synthetic step 1."], [e["summary"] for e in page["entries"]])
+
+        with self.path.open("ab") as handle:
+            handle.write(b"\n")
+        page = self.page(harness="codex")
+        self.assertEqual(
+            ["Build synthetic step 2.", "Build synthetic step 1."],
+            [e["summary"] for e in page["entries"]],
+        )
+
+    def test_codex_activity_rejects_a_rewrite_with_growth_after_scanning(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan = module._scan
+        self.write([self.record(n, harness="codex") for n in (1, 2)])
+        self.config = dataclasses.replace(self.config, record_page_chunk_bytes=32)
+        first_message = self.path.read_bytes().index(b"Build")
+
+        def rewrite_after_scan(*args: Any, **kwargs: Any) -> None:
+            scan(*args, **kwargs)
+            with self.path.open("r+b") as handle:
+                handle.seek(first_message)
+                handle.write(b"Check")
+                handle.seek(0, os.SEEK_END)
+                handle.write(b'{"type":"event_msg","payload":{"type":"token_count"}}\n')
+
+        with mock.patch.object(module, "_scan", side_effect=rewrite_after_scan):
+            page = self.page(harness="codex")
+        self.assertEqual("stale", page["state"])
+        self.assertEqual([], page["entries"])
+
+    @unittest.skipIf(os.name == "nt", "Windows can deny replacement of an open file")
+    def test_codex_activity_rejects_a_rollout_replaced_after_scanning(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan = module._scan
+        replacement = self.path.with_suffix(".new")
+        target = self.path
+
+        def replace_after_scan(*args: Any, **kwargs: Any) -> None:
+            scan(*args, **kwargs)
+            replacement.replace(target)
+
+        for linked in (False, True):
+            with self.subTest(linked=linked):
+                self.write([self.record(1, harness="codex")])
+                replacement.write_bytes(self.path.read_bytes() + b"\n")
+                if linked:
+                    target = self.path.with_suffix(".target")
+                    self.path.rename(target)
+                    self.path.symlink_to(target.name)
+                with mock.patch.object(module, "_scan", side_effect=replace_after_scan):
+                    page = self.page(harness="codex")
+                self.assertEqual("stale", page["state"])
+                self.assertEqual([], page["entries"])
 
     def test_a_reader_does_not_treat_a_partial_last_line_as_a_complete_entry(self) -> None:
         self.write([self.record(1)])
