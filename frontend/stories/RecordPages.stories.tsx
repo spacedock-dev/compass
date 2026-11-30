@@ -538,3 +538,167 @@ export const OpenPageKeepsWhatItShowed: Story = {
     await expect(shown['m12']).toBe('13');
   },
 };
+
+const codex = { harness: 'codex', sid: 's1' };
+const now = 1900000000;
+const recoveredPrompt = { ...orderedMessage(1), source_session: codex };
+const finalWords = 'The final queue check passed.';
+
+function holdRecoveryWorld() {
+  let version = 'before';
+  let revision = 0;
+  let activity = now;
+  let intercept: (() => Promise<Response>) | undefined;
+  const pages: number[] = [];
+  const clock = createFakeClock();
+  const history = fakeRouterEnvironment('#n=session:demo:codex:s1');
+  const shell = createShell({
+    env: createFakeEnvironment({ clock }),
+    router: createRouter(history.env),
+    provider: () => fakeBackend(),
+    events: { addEventListener: () => undefined, removeEventListener: () => undefined },
+    search: '',
+    doc: null,
+    reducedMotion: () => true,
+    fetch: async (url) => {
+      if (url.startsWith('/api/data')) {
+        return Response.json({
+          generated: now + revision,
+          annotate: true,
+          sessions: [
+            {
+              ...codex,
+              project: 'demo',
+              project_key: '/demo',
+              title: 'Synthetic queue',
+              state: 'idle',
+              started_at: now - 3600,
+              last_activity: activity,
+              codex_hold_version: version,
+              codex_held_prompt_fields: [],
+              annotation_goal: 'Ship the queue',
+              annotation_revision: 1,
+              annotation_at: now - 200,
+              annotation_goal_saved_at: now - 200,
+              annotation_window_start: now - 200,
+              annotation_settled_through: recoveredPrompt.at,
+              annotation_assessment: {
+                ...ASSESSMENT,
+                criteria: {
+                  goal: {
+                    result: 'departure',
+                    cites: [recoveredPrompt.fact_id],
+                    detail: 'The queue discards jobs.',
+                    clause: 'Ship the queue',
+                  },
+                },
+              },
+            },
+          ],
+        });
+      }
+      if (!url.startsWith('/api/session-record')) return Response.json({});
+      const index = Number(new URL(url, 'https://fixture.invalid').searchParams.get('before') ?? 0);
+      pages.push(index);
+      if (intercept) {
+        const answer = intercept;
+        intercept = undefined;
+        return answer();
+      }
+      return record(index);
+    },
+  });
+  function record(index: number) {
+    const oldest = index === 20;
+    const entry = { ...growingMessage(21 - index), source_session: codex, at: now - 20 - index };
+    const final = {
+      ...growingMessage(22),
+      source_session: codex,
+      at: now + 2,
+      summary: finalWords,
+    };
+    return Response.json({
+      session: codex,
+      state: 'ok',
+      hold_version: version,
+      entries: oldest
+        ? [recoveredPrompt]
+        : index === 0 && activity === now + 2
+          ? [final, entry]
+          : [entry],
+      next: oldest ? null : String(index + 1),
+      reached_start: oldest,
+    });
+  }
+  return {
+    shell,
+    pages,
+    record,
+    nextRead: (answer: () => Promise<Response>) => {
+      intercept = answer;
+    },
+    async refresh(manual = false, nextVersion = version, nextActivity = activity) {
+      version = nextVersion;
+      activity = nextActivity;
+      revision += 1;
+      const updated = shell.runtime.refresh({ manual });
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      clock.advance(500);
+      await updated;
+    },
+  };
+}
+
+let recovery: ReturnType<typeof holdRecoveryWorld>;
+function HoldRecoveryExample() {
+  const [world] = useState(holdRecoveryWorld);
+  useEffect(() => {
+    recovery = world;
+    return () => {
+      world.shell.runtime.dispose();
+      world.shell.display.dispose();
+    };
+  }, [world]);
+  return <App shell={world.shell} />;
+}
+
+export const RefreshRecoversLoadedCodexEvidence: Story = {
+  render: () => <HoldRecoveryExample />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const log = await openSessionTechnicalTab('Activity log', canvasElement);
+    for (let index = 1; index <= 20; index += 1) {
+      await userEvent.click(await log.findByRole('button', { name: 'Show 50 older entries' }));
+      await waitFor(() =>
+        expect(canvasElement.querySelectorAll('[data-next-entry-id]')).toHaveLength(index + 1),
+      );
+    }
+    const verdict = () => canvasElement.querySelector('[data-next-drift-body]');
+    await waitFor(() => expect(verdict()).toHaveTextContent('Compass found 1 departure'));
+    await recovery.refresh(false, 'after');
+    await expect(await canvas.findByText("Can't tell")).toBeVisible();
+    await recovery.refresh(true);
+    await expect(canvas.getByText("Can't tell")).toBeVisible();
+    await recovery.refresh(true);
+    await waitFor(() => expect(verdict()).toHaveTextContent('Compass found 1 departure'));
+    await expect(recovery.pages.slice(21)).toEqual(Array.from({ length: 21 }, (_, index) => index));
+
+    let release: (response: Response) => void = () => undefined;
+    const inFlight = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const stale = recovery.record(0);
+    recovery.nextRead(() => inFlight);
+    await recovery.refresh(false, 'after', now + 1);
+    await waitFor(() => expect(recovery.pages).toHaveLength(43));
+    recovery.nextRead(async () => Response.json({}, { status: 503 }));
+    const manual = recovery.refresh(true, 'last', now + 2);
+    await waitFor(() => expect(canvas.getByText("Can't tell")).toBeVisible());
+    release(stale);
+    await manual;
+    await expect(log.queryByText(finalWords)).toBeNull();
+    await recovery.refresh();
+    await expect(await log.findByText(finalWords)).toBeVisible();
+    await expect(recovery.pages.slice(42)).toEqual([0, 0, 0]);
+  },
+};

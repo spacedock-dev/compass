@@ -419,8 +419,8 @@ describe('a reader leaving a session page open while it writes', () => {
     expect(before['m12']).toBe('13');
   });
 
-  it('bridges a burst of more than a page through the list and leaves Show more where it was', async () => {
-    // A record of 60 messages, then 120 more arrive between two polls. Pages are cut from the newest end, and a
+  it('bridges a burst of more than a page on Refresh and leaves Show more where it was', async () => {
+    // A record of 60 messages, then 120 more arrive before Refresh. Pages are cut from the newest end, and a
     // cursor names how many entries lie before its page, so an append never moves an older page.
     const all = Array.from({ length: 60 }, (_, n) => message(n));
     const served = (r: { url: string }) => {
@@ -448,11 +448,17 @@ describe('a reader leaving a session page open while it writes', () => {
     expect(rows()).toHaveLength(50);
     for (let n = 60; n < 180; n += 1) all.push(message(n));
     const data = page.state.data as { sessions: Record<string, unknown>[] };
-    await page.poll({
+    page.state.data = {
       ...data,
       generated: 1101,
       sessions: [{ ...data.sessions[0], last_activity: 1001 }],
+    };
+    let refreshed = Promise.resolve();
+    await act(async () => {
+      refreshed = page.shell.runtime.refresh({ manual: true });
     });
+    await page.advance(500);
+    await refreshed;
     await page.settle();
     await openActivity();
     expect(rows()).toHaveLength(170);
@@ -697,6 +703,123 @@ const quietCodex = {
   },
 };
 const verdict = () => textOf('[data-next-drift-body]');
+
+it('shows the final message after a failed Refresh overlaps an activity read', async () => {
+  const words = 'The final queue check passed.';
+  const last = fact('last', 852, { source_session: codex, summary: words });
+  const row = (version: string, stamp: number) => ({
+    ...quietCodex,
+    codex_hold_version: version,
+    own_activity: stamp,
+    last_activity: stamp,
+    work_activity: stamp,
+  });
+  const board = (version: string, stamp: number, generated: number) => ({
+    ...driftBoard({ session: row(version, stamp) }),
+    generated,
+  });
+  const reply = (version: string, includeLast = false) =>
+    json(
+      pageBody({
+        session: codex,
+        hold_version: version,
+        entries: includeLast ? [last, witness] : [witness],
+        next: null,
+        reached_start: true,
+      }),
+    );
+  let reads = 0;
+  const page = mountDrift({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    session: row('before', 850),
+    routes: {
+      [path]: () => {
+        reads += 1;
+        if (reads === 1) return reply('before');
+        if (reads === 2) return 'hold';
+        if (reads === 3) return json({}, 503);
+        return reply('after', true);
+      },
+    },
+  });
+  await page.settle();
+  await openActivity();
+  expect(page.gets(path)).toBe(1);
+  await page.poll(board('before', 851, 1801));
+  expect(page.gets(path)).toBe(2);
+  page.state.data = board('after', 852, 1802);
+  await act(async () => {
+    void page.shell.runtime.refresh({ manual: true });
+  });
+  await page.settle();
+  await page.release(path, reply('before'));
+  expect(page.gets(path)).toBe(3);
+
+  await page.poll(board('after', 852, 1803));
+  const log = screen.getByRole('tabpanel', { name: 'Activity log' });
+  expect(within(log).getByText(words)).toBeVisible();
+  expect(page.gets(path)).toBe(4);
+});
+
+it('restores a quiet session’s citation on loaded page 21 after two Refresh presses', async () => {
+  let version = 'before';
+  const asked: number[] = [];
+  const page = mountDrift({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    session: quietCodex,
+    store: { lines: [] },
+    routes: {
+      [path]: ({ url }) => {
+        const index = Number(new URLSearchParams(url.split('?')[1]).get('before') ?? 0);
+        asked.push(index);
+        const oldest = index === 20;
+        return json(
+          pageBody({
+            session: codex,
+            hold_version: version,
+            entries: oldest
+              ? [witness]
+              : [
+                  fact(`agent-${index}`, 820 - index * 29, {
+                    type: 'agent_message',
+                    source_session: codex,
+                  }),
+                ],
+            next: oldest ? null : String(index + 1),
+            reached_start: oldest,
+          }),
+        );
+      },
+    },
+  });
+  await page.settle();
+  await openActivity();
+  for (let index = 0; index < 20; index += 1) await press(more());
+  expect(asked).toHaveLength(21);
+  expect(verdict()).toContain('Compass found 1 departure');
+  expect(screen.queryByRole('button', { name: 'Show 50 older entries' })).toBeNull();
+
+  version = 'after';
+  await page.poll({
+    ...driftBoard({
+      session: { ...quietCodex, codex_hold_version: version },
+      store: { lines: [] },
+    }),
+    generated: 1802,
+  });
+  expect(verdict()).toContain("Can't tell");
+  asked.length = 0;
+  const refresh = () =>
+    act(async () => {
+      await page.shell.runtime.refresh({ manual: true });
+    });
+  await refresh();
+  expect(asked).toHaveLength(20);
+  expect(verdict()).toContain("Can't tell");
+  await refresh();
+  expect(verdict()).toContain('Compass found 1 departure');
+  expect(asked).toEqual(Array.from({ length: 21 }, (_, index) => index));
+});
 
 it('restores a quiet session’s older citation only after Refresh confirms the loaded page', async () => {
   let version = 'before';

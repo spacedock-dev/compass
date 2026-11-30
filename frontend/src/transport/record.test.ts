@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { contextKey } from '../api/identity';
 import { createBoardStore } from '../store/board';
-import { createRecordLoader, RESOLVE_MAX_PAGES } from './record';
+import { createRecordLoader, REFRESH_MAX_PAGES, RESOLVE_MAX_PAGES } from './record';
 
 it('a reader leaving a session aborts its request even when the network ignores cancellation', async () => {
   let signal: AbortSignal | null | undefined;
@@ -329,6 +329,97 @@ it("a refresh that went unanswered is read again for the same stamp, so a sessio
   const reads = asked.length;
   await loader.refresh(scope, 2);
   expect(asked).toHaveLength(reads);
+  loader.dispose();
+});
+
+function classifiedRecord(total: number) {
+  const focus = { harness: 'codex', sid: 'same' };
+  const scope = { projectKey: '/one', focus };
+  const store = createBoardStore({ now: () => 0 });
+  const classify = (version: string, generated: number) => {
+    const session = { ...focus, codex_hold_version: version, codex_held_prompt_fields: [] };
+    store.acceptData({ generated, sessions: [session] }, '');
+  };
+  const reply = (version: string, page: number, ids = [`message-${page}`]) =>
+    new Response(
+      JSON.stringify({
+        session: focus,
+        entries: ids.map((fact_id, index) => ({
+          fact_id,
+          type: 'user_message',
+          at: total - page - index,
+        })),
+        next: page + 1 < total ? String(page + 1) : null,
+        reached_start: page + 1 === total,
+        state: 'ok',
+        hold_version: version,
+      }),
+    );
+  classify('before', 1);
+  const record = () => store.getSnapshot().records.get(contextKey(scope.projectKey, focus));
+  return { scope, store, classify, reply, record };
+}
+
+it('retries the final activity stamp after an overlapping hold reread gets a 503', async () => {
+  const { scope, store, classify, reply, record } = classifiedRecord(1);
+  let release: (response: Response) => void = () => undefined;
+  const inFlight = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  const fetch = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(reply('before', 0))
+    .mockReturnValueOnce(inFlight)
+    .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    .mockResolvedValueOnce(reply('after', 0, ['last-message', 'message-0']));
+  const loader = createRecordLoader({ client: createApiClient({ fetch }), store });
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  const updating = loader.refresh(scope, 2);
+  classify('after', 2);
+  const rereading = loader.reclassify();
+  const lastWrite = loader.refresh(scope, 3);
+  release(reply('before', 0));
+  await Promise.all([updating, rereading, lastWrite]);
+  expect(fetch).toHaveBeenCalledTimes(3);
+
+  await loader.refresh(scope, 3);
+  expect(record()?.entries.map((fact) => fact.fact_id)).toContain('last-message');
+  await loader.refresh(scope, 3);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  loader.dispose();
+});
+
+it('continues a hold reread at the first unread page on the next Refresh', async () => {
+  const { scope, store, classify, reply, record } = classifiedRecord(REFRESH_MAX_PAGES + 1);
+  const asked: number[] = [];
+  let version = 'before';
+  const client = createApiClient({
+    fetch: (url) => {
+      const page = Number(new URLSearchParams(url.split('?')[1]).get('before') ?? 0);
+      asked.push(page);
+      return Promise.resolve(reply(version, page));
+    },
+  });
+  const loader = createRecordLoader({ client, store });
+  loader.open(scope);
+  await loader.resolve(scope, () => false);
+  expect(record()?.reachedStart).toBe(true);
+  asked.length = 0;
+  version = 'after';
+  classify(version, 2);
+
+  await loader.reclassify();
+  expect(asked).toEqual(Array.from({ length: REFRESH_MAX_PAGES }, (_, index) => index));
+  asked.length = 0;
+  await loader.reclassify();
+  expect(asked).toEqual([REFRESH_MAX_PAGES]);
+  expect(record()?.entries.at(-1)?.['boardHoldVersion']).toBe(
+    record()?.entries[0]?.['boardHoldVersion'],
+  );
+  await loader.reclassify();
+  expect(asked).toEqual([REFRESH_MAX_PAGES]);
   loader.dispose();
 });
 
