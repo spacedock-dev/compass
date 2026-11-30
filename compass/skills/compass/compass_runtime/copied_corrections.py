@@ -374,6 +374,23 @@ def codex_version(config: RuntimeConfig, state: RuntimeState, sid: str) -> Sourc
     return None
 
 
+def _visit_codex_records(chunk: bytes, partial: bytearray, visit: Callable[[bytes], None]) -> None:
+    first = chunk.find(b"\n")
+    if first < 0:
+        partial.extend(chunk)
+        return
+    partial.extend(chunk[:first])
+    visit(bytes(partial))
+    partial.clear()
+    last = chunk.rfind(b"\n")
+    # Encrypted reasoning can occupy most of a rollout. Skip whole ranges with
+    # neither a role key nor an escape that could spell one, leaving the hash intact.
+    if chunk.find(b'"role"', first + 1, last) >= 0 or chunk.find(b"\\", first + 1, last) >= 0:
+        for line in chunk[first + 1 : last].split(b"\n"):
+            visit(line)
+    partial.extend(chunk[last + 1 :])
+
+
 def _prefixes(
     handle: BinaryIO,
     ends: Iterable[int],
@@ -384,7 +401,7 @@ def _prefixes(
     """Hash requested prefixes in one pass, retaining the state at each boundary."""
     result: dict[int, HASH] = {}
     proof = hashlib.sha256()
-    partial = b""
+    partial = bytearray()
     handle.seek(0)
     boundaries = set(ends)
     if visit is not None:
@@ -393,16 +410,12 @@ def _prefixes(
         if end > extent:
             break
         while (left := end - handle.tell()) > 0:
-            chunk = handle.read(min(left, 1 << 20)) if visit is None else handle.readline(left)
+            chunk = handle.read(min(left, 1 << 20))
             if not chunk:
                 return result
             proof.update(chunk)
             if visit is not None:
-                if chunk.endswith(b"\n"):
-                    visit(partial + chunk if partial else chunk)
-                    partial = b""
-                else:
-                    partial += chunk
+                _visit_codex_records(chunk, partial, visit)
         result[end] = proof.copy()
     return result
 
@@ -1002,6 +1015,8 @@ def _codex_occurrences(
     ambiguous: set[str] = set()
 
     def visit(raw: bytes) -> None:
+        if b'"role"' not in raw and b"\\u" not in raw:
+            return
         record = _native_user(raw, "codex")
         if record is None:
             return

@@ -1481,6 +1481,32 @@ class CodexCopyTest(_App):
             fact = next(item for item in page["entries"] if item["fact_id"] == match["fact_id"])
             self.assertEqual(runtime_reading.AUTHOR_PERSON, runtime_reading.author_of(fact))
 
+    def test_active_codex_copy_checks_a_large_prefix_in_chunks(self) -> None:
+        for second in range(10, 16):
+            self.append(
+                "response_item",
+                {"type": "reasoning", "encrypted_content": "x" * 200_000},
+                second,
+            )
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            before = self.marks()
+            self.assertEqual(1, len(before))
+            self.append("event_msg", {"type": "task_started"}, 30)
+            prefixes = copies._prefixes
+            reads: list[int] = []
+
+            def count_lines(handle: Any, *args: Any, **kwargs: Any) -> Any:
+                counted = mock.Mock(wraps=handle)
+                result = prefixes(counted, *args, **kwargs)
+                reads.append(counted.readline.call_count)
+                return result
+
+            with mock.patch.object(copies, "_prefixes", side_effect=count_lines):
+                self.assertEqual(before, self.marks())
+            self.assertEqual([0], reads)
+
     def test_reflowed_next_message_spends_the_copy_without_marking_a_later_exact_paste(
         self,
     ) -> None:
