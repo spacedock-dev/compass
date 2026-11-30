@@ -10,8 +10,9 @@ import os
 import tempfile
 import threading
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, Literal
 from unittest import mock
 
 from compass_runtime import copied_corrections, project_context, reading
@@ -19,6 +20,9 @@ from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
 from .support import make_server, poll_fast
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 class RecordPagesTest(unittest.TestCase):
@@ -342,6 +346,177 @@ class RecordPagesTest(unittest.TestCase):
             [e["summary"] for e in page["entries"]],
         )
 
+    def test_codex_activity_rechecks_the_tail_after_a_zero_byte_clock_stop(self) -> None:
+        self.write([self.record(1, harness="codex"), self.record(2, harness="codex")])
+        self.path.write_bytes(self.path.read_bytes().removesuffix(b"\n"))
+
+        with mock.patch("compass_runtime.record_pages.time.monotonic", side_effect=[0.0, 6.0]):
+            first = self.page(harness="codex")
+        self.assertEqual(
+            ("ok", "time", 0), (first["state"], first["bound"], first["scanned_bytes"])
+        )
+        self.assertIsNotNone(first["next"])
+
+        with self.path.open("ab") as handle:
+            handle.write(b"\n")
+        rest = self.page(harness="codex", before=first["next"])
+        self.assertEqual("ok", rest["state"])
+        self.assertEqual(["Build synthetic step 1."], [e["summary"] for e in rest["entries"]])
+
+    def test_codex_activity_keeps_verified_messages_at_the_scan_deadline(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        fact = module._fact
+        now = 0.0
+        self.write([self.record(1, harness="codex"), self.record(2, harness="codex")])
+
+        def append_after_newest(*args: Any, **kwargs: Any) -> Any:
+            nonlocal now
+            message = fact(*args, **kwargs)
+            if message and now == 0.0:
+                with self.path.open("ab") as handle:
+                    handle.write(b'{"type":"event_msg","payload":{"type":"token_count"}}\n')
+                now = 4.75
+            return message
+
+        with (
+            mock.patch.object(module, "_fact", side_effect=append_after_newest),
+            mock.patch.object(module.time, "monotonic", side_effect=lambda: now),
+        ):
+            page = self.page(harness="codex")
+        self.assertEqual(("ok", "time"), (page["state"], page["bound"]))
+        self.assertEqual(["Build synthetic step 2."], [e["summary"] for e in page["entries"]])
+        self.assertIsNotNone(page["next"])
+        rest = self.page(harness="codex", before=page["next"])
+        self.assertEqual(["Build synthetic step 1."], [e["summary"] for e in rest["entries"]])
+
+    def test_codex_activity_counts_the_scan_and_reread_in_one_byte_budget(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan = module._scan
+        self.config = dataclasses.replace(
+            self.config, record_page_max_bytes=1025, record_page_chunk_bytes=200
+        )
+        token = b'{"type":"event_msg","payload":{"type":"token_count"}}\n'
+        self.path.write_bytes(token * 100)
+        with self.path.open("a") as handle:
+            handle.write(json.dumps(self.record(1, harness="codex")) + "\n")
+
+        def append_after_scan(*args: Any, **kwargs: Any) -> None:
+            scan(*args, **kwargs)
+            with self.path.open("ab") as handle:
+                handle.write(token)
+
+        with mock.patch.object(module, "_scan", side_effect=append_after_scan):
+            page = self.page(harness="codex")
+        self.assertEqual(("ok", "bytes"), (page["state"], page["bound"]))
+        self.assertEqual(1024, page["scanned_bytes"])
+        self.assertEqual(["Build synthetic step 1."], [e["summary"] for e in page["entries"]])
+        self.assertIsNotNone(page["next"])
+
+    def test_codex_activity_retries_when_the_source_grows_during_verification(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan = module._scan
+        fdopen = os.fdopen
+        token = b'{"type":"event_msg","payload":{"type":"token_count"}}\n'
+
+        def append_after_scan(*args: Any, **kwargs: Any) -> None:
+            scan(*args, **kwargs)
+            with self.path.open("ab") as handle:
+                handle.write(token)
+
+        self.write([self.record(n, harness="codex") for n in (1, 2)])
+        original = self.path.read_bytes()
+        size = len(original)
+        newest = original.index(b"\n") + 1
+        title = original.rindex(b"Build")
+
+        def page_during_change(rewrite: bool, budget: int) -> dict[str, Any]:
+            self.path.write_bytes(original)
+            self.config = dataclasses.replace(
+                self.config, record_page_chunk_bytes=size - newest, record_page_max_bytes=budget
+            )
+
+            @contextmanager
+            def change_during_reread(
+                fd: int, mode: Literal["rb"], *, buffering: int = -1
+            ) -> Iterator[Any]:
+                with fdopen(fd, mode, buffering=buffering) as source:
+                    observed = mock.Mock(wraps=source)
+
+                    def read(count: int) -> bytes:
+                        start = source.tell()
+                        data = source.read(count)
+                        if start == newest and self.path.stat().st_size == size + len(token):
+                            with self.path.open("r+b") as handle:
+                                if rewrite:
+                                    handle.seek(title)
+                                    handle.write(b"Check")
+                                handle.seek(0, os.SEEK_END)
+                                handle.write(token)
+                        return data
+
+                    observed.read.side_effect = read
+                    yield observed
+
+            with (
+                mock.patch.object(module, "_scan", side_effect=append_after_scan),
+                mock.patch.object(os, "fdopen", side_effect=change_during_reread),
+            ):
+                return self.page(harness="codex")
+
+        with self.subTest("append"):
+            page = page_during_change(rewrite=False, budget=3 * size)
+            self.assertEqual("ok", page["state"])
+            self.assertEqual(3 * size, page["scanned_bytes"])
+            self.assertEqual(
+                ["Build synthetic step 2.", "Build synthetic step 1."],
+                [e["summary"] for e in page["entries"]],
+            )
+        with self.subTest("rewrite"):
+            page = page_during_change(rewrite=True, budget=3 * size)
+            self.assertEqual("stale", page["state"])
+            self.assertEqual([], page["entries"])
+        with self.subTest("retry exceeds the remaining byte budget"):
+            page = page_during_change(rewrite=False, budget=2 * size)
+            self.assertEqual("stale", page["state"])
+            self.assertEqual(2 * size, page["scanned_bytes"])
+
+    def test_codex_activity_can_verify_a_shorter_page_during_continuous_appends(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan = module._scan
+        verify = module._verify_append
+        self.write([self.record(n, harness="codex") for n in (1, 2)])
+        data = self.path.read_bytes()
+        chunk = len(data) - data.index(b"\n")
+        budget = 3 * len(data) + chunk
+        self.config = dataclasses.replace(
+            self.config, record_page_chunk_bytes=chunk, record_page_max_bytes=budget
+        )
+
+        def append() -> None:
+            with self.path.open("ab") as handle:
+                handle.write(b'{"type":"event_msg","payload":{"type":"token_count"}}\n')
+
+        def scan_during_growth(*args: Any, **kwargs: Any) -> None:
+            scan(*args, **kwargs)
+            append()
+
+        def verify_during_growth(source: Any, state: Any, proof: Any, deadline: float) -> None:
+            verify(source, state, proof, deadline)
+            if len(proof) > 1:
+                append()
+
+        with (
+            mock.patch.object(module, "_scan", side_effect=scan_during_growth),
+            mock.patch.object(module, "_verify_append", side_effect=verify_during_growth),
+        ):
+            page = self.page(harness="codex")
+        self.assertEqual(("ok", "bytes"), (page["state"], page["bound"]))
+        self.assertEqual(budget, page["scanned_bytes"])
+        self.assertEqual(["Build synthetic step 2."], [e["summary"] for e in page["entries"]])
+        self.assertIsNotNone(page["next"])
+        rest = self.page(harness="codex", before=page["next"])
+        self.assertEqual(["Build synthetic step 1."], [e["summary"] for e in rest["entries"]])
+
     def test_codex_activity_rejects_a_rewrite_with_growth_after_scanning(self) -> None:
         module = importlib.import_module("compass_runtime.record_pages")
         scan = module._scan
@@ -353,6 +528,26 @@ class RecordPagesTest(unittest.TestCase):
             scan(*args, **kwargs)
             with self.path.open("r+b") as handle:
                 handle.seek(first_message)
+                handle.write(b"Check")
+                handle.seek(0, os.SEEK_END)
+                handle.write(b'{"type":"event_msg","payload":{"type":"token_count"}}\n')
+
+        with mock.patch.object(module, "_scan", side_effect=rewrite_after_scan):
+            page = self.page(harness="codex")
+        self.assertEqual("stale", page["state"])
+        self.assertEqual([], page["entries"])
+
+    def test_codex_activity_rereads_the_newest_title_after_a_rewrite_with_growth(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan = module._scan
+        self.write([self.record(n, harness="codex") for n in (1, 2)])
+        self.config = dataclasses.replace(self.config, record_page_chunk_bytes=64)
+        newest_title = self.path.read_bytes().rindex(b"Build")
+
+        def rewrite_after_scan(*args: Any, **kwargs: Any) -> None:
+            scan(*args, **kwargs)
+            with self.path.open("r+b") as handle:
+                handle.seek(newest_title)
                 handle.write(b"Check")
                 handle.seek(0, os.SEEK_END)
                 handle.write(b'{"type":"event_msg","payload":{"type":"token_count"}}\n')

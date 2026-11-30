@@ -28,6 +28,7 @@ CURSOR_MAX_CHARS = 1024
 # The page loads this many entries on opening a session (`RECORD_PAGE_SIZE` in
 # frontend/src/transport/record.ts); the drift view merges the same first page, so the two are one.
 PAGE_SIZE = 50
+_CODEX_VERIFICATION_TIME_FRACTION = 0.1
 _CURSOR = re.compile(r"[A-Za-z0-9_-]+")
 
 
@@ -123,6 +124,15 @@ def _fact(
     return project_context._semantic_fact_from_event(event, kind, fact_type, "")  # noqa: SLF001
 
 
+@dataclass(frozen=True)
+class _PageCheckpoint:
+    scanned: int
+    chunks: int
+    resume: int
+    discard: bool
+    entries: dict[str, dict[str, Any]]
+
+
 @dataclass
 class _Scan:
     position: int
@@ -137,6 +147,7 @@ class _Scan:
     stop: Callable[[bool], bool] | None = None
     append_proof: list[tuple[int, int, bytes]] | None = None
     check_end: bool = False
+    checkpoint: _PageCheckpoint | None = None
 
 
 def _take_lines(
@@ -272,6 +283,14 @@ def _scan(
             pending, stopped = _take_lines(
                 config, scan, pending, harness, sid, limit, deadline, visit
             )
+            if scan.append_proof is not None and scan.checkpoint is None and scan.entries:
+                scan.checkpoint = _PageCheckpoint(
+                    scan.scanned,
+                    len(scan.append_proof),
+                    scan.resume,
+                    scan.discard,
+                    scan.entries.copy(),
+                )
             if stopped:
                 return
         pending = _skip_oversized(scan, visit, held, pending)
@@ -411,13 +430,50 @@ def _verify_append(
     source: BinaryIO, scan: _Scan, proof: list[tuple[int, int, bytes]], deadline: float
 ) -> None:
     for offset, count, digest in proof:
-        if time.monotonic() >= deadline:
+        if time.monotonic() > deadline:
             raise OSError("record source verification exceeded the page clock")
         source.seek(offset)
         chunk = source.read(count)
         scan.scanned += len(chunk)
         if hashlib.sha256(chunk).digest() != digest:
             raise OSError("record source changed in the scanned range")
+
+
+def _codex_page_source_info(
+    config: RuntimeConfig,
+    path: str,
+    name_before: tuple[int, ...],
+    info: os.stat_result,
+    source: BinaryIO,
+    scan: _Scan,
+    proof: list[tuple[int, int, bytes]],
+    deadline: float,
+) -> os.stat_result:
+    before = _page_source_info(path, name_before, info)
+    if not proof or before.st_size == info.st_size:
+        return before
+    proof_bytes = scan.scanned
+    checkpoint = scan.checkpoint
+    while True:
+        available = config.record_page_max_bytes - scan.scanned
+        if proof_bytes > available:
+            if checkpoint is None or checkpoint.scanned > available:
+                raise OSError("record source verification exceeded the page byte allowance")
+            # Frequent appends can prevent a long verification from finding a
+            # quiet window. Return the newest group only after its own proof.
+            proof = proof[: checkpoint.chunks]
+            proof_bytes = checkpoint.scanned
+            scan.resume, scan.discard = checkpoint.resume, checkpoint.discard
+            scan.entries = checkpoint.entries
+            scan.bound = "bytes"
+            checkpoint = None
+        _verify_append(source, scan, proof, deadline)
+        after = _page_source_info(path, name_before, before)
+        # A writer may change a chunk after its digest matches. All matches must
+        # come from one stable source state, even if the file grew again.
+        if _stat_stamp(before) == _stat_stamp(after):
+            return after
+        before = after
 
 
 def read(
@@ -457,10 +513,28 @@ def read(
                 end,
                 discard,
                 append_proof=proof,
-                check_end=proof is not None and cursor is None,
+                # An earlier time stop may have issued a cursor before checking
+                # this boundary. Keep any discard decision already in the cursor.
+                check_end=proof is not None and not discard,
             )
             deadline = time.monotonic() + config.record_page_max_seconds
-            _scan(config, source, scan, harness, sid, max(1, min(limit, 50)), deadline=deadline)
+            scan_config, scan_deadline = config, deadline
+            if proof is not None:
+                # Every scanned byte may need to be read twice. End decoding
+                # early enough to verify a time-bound page within the same clock.
+                scan_config = replace(
+                    config, record_page_max_bytes=config.record_page_max_bytes // 2
+                )
+                scan_deadline -= config.record_page_max_seconds * _CODEX_VERIFICATION_TIME_FRACTION
+            _scan(
+                scan_config,
+                source,
+                scan,
+                harness,
+                sid,
+                max(1, min(limit, 50)),
+                deadline=scan_deadline,
+            )
             if proof is None:
                 if _path_stamp(path) != name_before:
                     raise OSError("record source path changed")  # noqa: TRY301 - use the existing stale response
@@ -468,10 +542,9 @@ def read(
                 if not _same_file(after, device, inode, size, mtime):
                     return {**result, "state": "stale", "scanned_bytes": scan.scanned}
             else:
-                after = _page_source_info(path, name_before, info)
-                if after.st_size > size:
-                    _verify_append(source, scan, proof, deadline)
-                    after = _page_source_info(path, name_before, after)
+                after = _codex_page_source_info(
+                    config, path, name_before, info, source, scan, proof, deadline
+                )
     except ValueError:
         return {**result, "state": "stale"}
     except OSError:
