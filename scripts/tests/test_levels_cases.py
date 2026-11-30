@@ -1174,6 +1174,135 @@ class ReadTest(CaseToolTestCase):
         self.assertEqual(1, len(self.model.prompts))
         self.assertEqual(2, self.used())
 
+    def _drop_packet_files(self) -> None:
+        paths = levels_cases._paths(str(self.home))
+        for name in ("replay", "replayed"):
+            Path(paths[name]).unlink(missing_ok=True)
+
+    def _other_reading_home(self) -> Any:
+        other = levels_cases.reading_config(str(self.root / "another-reading-home"))
+        self.policy.set_consent(
+            other,
+            True,
+            now=time.time(),
+            provider="codex",
+            tool_output="OpenAI",
+            destination="OpenAI",
+        )
+        return other
+
+    def test_a_stopped_call_resumed_under_another_reading_home_is_not_read_again(self) -> None:
+        # Only the ledger the call was reserved on can say its charge never landed.
+        case_id = self.marked("h", "h")
+        self.model = FakeModel(interrupt_at=1)
+        with self.assertRaises(KeyboardInterrupt):
+            self.read(case_id)
+        self.assertEqual(1, self.used())
+        self._drop_packet_files()
+        first, self.config = self.config, self._other_reading_home()
+        self.model = FakeModel()
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual(0, self.used())
+        self.config = first
+        self.assertEqual(1, self.used())
+
+    def test_a_call_that_never_reserved_is_read_under_another_reading_home(self) -> None:
+        case_id = self.marked("h", "h")
+        with (
+            unittest.mock.patch.object(self.policy, "reserve", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.read(case_id)
+        self.assertEqual(0, self.used())
+        self._drop_packet_files()
+        self.config = self._other_reading_home()
+        self.model = FakeModel()
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(1, self.used())
+
+    def test_a_lost_reading_is_never_paid_for_again_through_its_sibling(self) -> None:
+        # Either witness is enough: the call's returned outcome, or for a reading taken before
+        # calls were witnessed, its content witness.
+        for calls_witnessed in (True, False):
+            with self.subTest(calls_witnessed=calls_witnessed):
+                self.doCleanups()
+                self.setUp()
+                self.build(self.case(), self.case(kind="other"))
+                self.mark(Answers("h", "h", "h", "h"))
+                self.commit_digest()
+                first, second = self.cases()
+                self.assertEqual(levels_cases._inputs(first), levels_cases._inputs(second))
+                self.assertEqual(0, self.read(first["id"]), self.out)
+                self._drop_packet_files()
+                if not calls_witnessed:
+                    shutil.rmtree(self.repo / ".git/compass-level-replay-calls")
+                self.model = FakeModel()
+                self.assertEqual(0, self.read(second["id"]), self.out)
+                self.assertEqual([], self.model.prompts)
+                self.assertEqual(1, self.used())
+
+    def test_two_overlapping_reads_of_one_packet_charge_once(self) -> None:
+        case_id = self.marked("h", "h")
+        plan = levels_cases._plan
+        inner: list[int] = []
+
+        def overlap(*args: Any, **kwargs: Any) -> Any:
+            result = plan(*args, **kwargs)
+            if not inner:
+                inner.append(-1)
+                inner[0] = self.read(case_id)
+            return result
+
+        with unittest.mock.patch.object(levels_cases, "_plan", side_effect=overlap):
+            outer = self.read(case_id)
+        self.assertEqual(1, inner[0], self.out)
+        self.assertEqual(0, outer, self.out)
+        self.assertEqual(1, len(self.model.prompts))
+        self.assertEqual(1, self.used())
+        self.assertTrue(any("another replay" in line for line in self.out), self.out)
+
+    def test_a_refused_call_stopped_around_its_saved_outcome_is_retried_once(self) -> None:
+        save = levels_cases._Files.save
+        for side in ("after", "before"):
+            with self.subTest(side=side):
+                self.doCleanups()
+                self.setUp()
+                case_id = self.marked("h", "h")
+
+                def stop(files: Any, side: str = side, case_id: str = case_id) -> None:
+                    refused = files.record.get(case_id, {}).get("status") == "refused"
+                    if refused and side == "before":
+                        raise KeyboardInterrupt
+                    save(files)
+                    if refused:
+                        raise KeyboardInterrupt
+
+                self.model = FakeModel(status="failed")
+                with (
+                    unittest.mock.patch.object(levels_cases._Files, "save", new=stop),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    self.read(case_id)
+                self.assertEqual(1, self.used())
+                self.model = FakeModel()
+                self.assertEqual(0, self.read(case_id), self.out)
+                self.assertEqual(1, len(self.model.prompts))
+                self.assertEqual(0, self.read(case_id), self.out)
+                self.assertEqual(1, len(self.model.prompts))
+                self.assertEqual(2, self.used())
+
+    def test_a_call_with_an_unknown_outcome_stays_stopped(self) -> None:
+        case_id = self.marked("h", "h")
+        self.model = FakeModel(interrupt_at=1)
+        with self.assertRaises(KeyboardInterrupt):
+            self.read(case_id)
+        self.model = FakeModel()
+        self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual([], self.model.prompts)
+        self.assertEqual(1, self.used())
+
     def test_a_marker_whose_charge_never_landed_is_read(self) -> None:
         case_id = self.marked("h", "h")
         path = levels_cases._paths(str(self.home))["replay"]
@@ -2189,6 +2318,21 @@ class CodexScoreTest(CodexReplayTestCase):
         self.assertEqual(result["counts"]["no_reading"], 0)
         self.assertTrue(all(row["live"] is None for row in result["cases"].values()))
         self.assertTrue(all(row["analysis"] is not None for row in result["cases"].values()))
+
+    def test_an_ordinary_codex_replay_never_reads_the_qualification_ledger(self) -> None:
+        # This version reuses levels replay receipts only, so replay, attachment and scoring
+        # never consult the producer qualification's grant (or repair its state).
+        ids = self.two_cases()
+        self.allow()
+        self.model = FakeModel(reply=self.reply())
+        with unittest.mock.patch.object(
+            abstention_ledger, "codex_grant", wraps=abstention_ledger.codex_grant
+        ) as grant:
+            self.assertEqual(self.read(*ids), 0, self.out)
+            self.assertEqual(self.attach_replayed(), 0, self.out)
+            self.assertEqual(self.score(), 0, self.out)
+        self.assertEqual(0, grant.call_count)
+        self.assertEqual(self.results()["verdict"], levels_cases.VERDICT_PASSED)
 
     def test_a_missing_reading_cannot_accompany_a_codex_pass(self) -> None:
         ids = self.two_cases()

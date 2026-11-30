@@ -4650,11 +4650,13 @@ A failure after the reservation and before the fence, or a fence write failure, 
 before another reservation.
 The scorer keeps an
 exclusive, digest-bound attempt record under
-`~/.cargento/codex-qualification-spend.json.results/`. These records hold local outcomes and
-bounded model explanations, and for a call that returned a reading, the frozen prompt digest,
-the reading's digest and the time it was read. Prompts and raw replies stay out. Every resume
-republishes the summary from the verified checkpoint, with the charge count taken from the
-same verified calls, before it offers an approval or reserves a slot. Resume compares the packet
+`~/.cargento/codex-qualification-spend.json.results/`. These records hold local outcomes,
+bounded model explanations and the time each was scored. Prompts and raw replies stay out.
+The packet checkpoint holds the ledger's calls up to its last attempt, each matched to that
+attempt's witnessed digest, so a reservation another client records in between stays out of
+it for reconciliation. Every resume republishes the summary from the verified checkpoint, with
+the charge count taken from the same verified calls and the date from the verified attempts,
+before it offers an approval or reserves a slot. Resume compares the packet
 checkpoint and each attempt to the witnessed ledger. Missing, rewritten or symlinked records
 refuse. The owner can settle an interrupted charge offline. A refund requires a reservation
 that never crossed the launch fence. An unarmed reservation can only remain pending or be
@@ -4701,19 +4703,20 @@ a separate content witness under Git's common directory, keyed to the case and t
 marks. Attachment checks every supplied reading against any existing witness before recording
 a new witness. Replay checks retained readings and refuses a selected case whose witness has
 no matching retained reading before it writes state or charges a call. The Claude cohort
-also witnesses each call's start before its reservation, and its saved outcome, there, by
-inputs digest and ledger job id only. A call that started, has no saved outcome and may have
-been charged is not read again, even if the packet's replay and result files were deleted.
-Scoring checks the attached readings against those digests. The study records only the allowance genesis in the
+also witnesses each call's start before its reservation, and its returned outcome before the
+packet saves it, there. Each holds the inputs digest, the ledger job id, the local path of the
+reading ledger the call was reserved on and the outcome, nothing more. A call that started, has
+no outcome and may have been charged on that ledger is not read again, and neither are the
+inputs of a call that returned a reading the packet no longer holds, even if the packet's replay
+and result files were deleted. A second replay of the same committed marks refuses while one
+runs. Scoring checks the attached readings against those digests. The study records only the allowance genesis in the
 committable score.
 Each replay also needs one-call approval, reading consent, tool-output consent and capacity in
 the ordinary rolling reading-permission ledger. Deterministic level scoring makes no model
 call. Reuse needs exact input, prompt and producer bindings, with blind level marks predating
-the output. A producer-qualification reading can be reused the same way: its charge binds the
-exact prompt sent, which must equal the case's frozen production prompt, in place of the
-inputs. Only a settled charge that was neither refunded nor kept as `outcome-unknown`, whose
-attempt still matches its witnessed digest and names its reading, qualifies. This replay
-allowance is separate from producer qualification and its retry.
+the output. This version accepts only levels replay receipts there; a producer-qualification
+charge is never a replay charge. This replay allowance is separate from producer qualification
+and its retry.
 
 After each exposure, checkpoint; the next listed call and any explicitly included availability
 retry may run automatically within the approved batch. Stop after each batch for the owner's

@@ -1362,7 +1362,7 @@ class _SourcePinnedModel:
         return self.inner(prompt, **kwargs)  # type: ignore[no-any-return]
 
 
-def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
+def score_case(  # noqa: PLR0913 - one keyword per thing a case decides
     config: Any,
     case: Mapping[str, Any],
     row: Mapping[str, Any] | None,
@@ -1377,7 +1377,6 @@ def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
     withhold: str = "",
     read_agent_words: bool = False,
     reviewed_exports: mark_abstention.ReviewedExports | None = None,
-    on_assessment: Callable[[Mapping[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
     """One producer call, classified. The only place the model is reached.
 
@@ -1471,8 +1470,6 @@ def score_case(  # noqa: C901, PLR0913 - one keyword per thing a case decides
             assessment, why, spent = None, WITHHELD_LEDGER, False
         except mark_abstention.FreezeError:
             assessment, why, spent = None, "production-source-refused", False
-    if assessment is not None and on_assessment is not None:
-        on_assessment(assessment)
     stored = assessment["criteria"] if assessment else {}
     # Legacy packets retain their old questions. Prospective source freezes
     # bind the actual claims question before output and replay the same source.
@@ -4258,10 +4255,10 @@ def _codex_checkpoint(
     corpus: Corpus,
     results_path: str,
     *,
-    scored_at: float,
+    legacy_scored_at: float | None = None,
     pending: str = "",
 ) -> dict[str, Any]:
-    calls = ledger._state()[2]  # noqa: SLF001 - validate immutable native receipts before checkpoint
+    calls = _codex_verified_calls(ledger, attempts, pending)
     records = {"attempts": attempts}
     local = {
         "v": 2,
@@ -4273,14 +4270,38 @@ def _codex_checkpoint(
         "calls": calls,
         "pending": pending,
         "records_digest": _run_digest(records, binding),
-        # Republication reuses this, so a resume that scores nothing never moves the date.
-        "scored_at": scored_at,
     }
+    if legacy_scored_at is not None:
+        local["legacy_scored_at"] = legacy_scored_at
     folder = os.path.dirname(results_path) or "."
     os.makedirs(folder, mode=0o700, exist_ok=True)
     abstention_ledger._write(results_path, local)  # noqa: SLF001 - durable before the launch fence
     abstention_ledger._codex_sync_dir(folder)  # noqa: SLF001
     return local
+
+
+def _codex_verified_calls(
+    ledger: Any, attempts: list[dict[str, Any]], pending: str
+) -> list[dict[str, Any]]:
+    """The ledger's calls up to the last attempt, and the pending charge, each checked in order.
+
+    A reservation another client recorded after them stays out of the checkpoint, so resume
+    stops for its reconciliation instead of finding a checkpoint it cannot match.
+    """
+    calls: list[dict[str, Any]] = ledger._state()[2]  # noqa: SLF001 - verified native receipts
+    prefix = calls[: len(attempts) + bool(pending)]
+    if (
+        len(prefix) != len(attempts) + bool(pending)
+        or (pending and prefix[-1]["id"] != pending)
+        or any(
+            call["status"] == "charged"
+            or call["id"] != attempt.get("charge_id")
+            or call.get("result_digest") != abstention_ledger.digest(attempt)
+            for attempt, call in zip(attempts, prefix, strict=False)
+        )
+    ):
+        raise abstention_ledger.LedgerError("the Codex calls no longer match the recorded attempts")
+    return prefix
 
 
 def _codex_pending_checkpoint(
@@ -4289,11 +4310,17 @@ def _codex_pending_checkpoint(
     binding: Mapping[str, str],
     corpus: Corpus,
     results_path: str,
-    scored_at: float,
+    legacy_scored_at: float | None,
     charge: str,
 ) -> None:
     _codex_checkpoint(
-        ledger, attempts, binding, corpus, results_path, scored_at=scored_at, pending=charge
+        ledger,
+        attempts,
+        binding,
+        corpus,
+        results_path,
+        legacy_scored_at=legacy_scored_at,
+        pending=charge,
     )
 
 
@@ -4305,12 +4332,29 @@ def _codex_resume(
     return _codex_check_attempts(ledger, resume, corpus, binding, calls), calls
 
 
-def _codex_scored_at(resume: Mapping[str, Any] | None, now: float) -> float:
-    """The scoring time the private checkpoint recorded, or `now` for one written before it did."""
-    value = (resume or {}).get("scored_at")
+def _codex_scored_at(
+    attempts: list[dict[str, Any]], legacy: Any, now: float
+) -> tuple[float, float | None]:
+    """When the verified attempts were scored, and the legacy value to keep in the checkpoint.
+
+    Each attempt carries its scoring time inside the record whose digest the ledger witnessed,
+    so the latest one is evidence, and an edited checkpoint cannot move a public date.
+    Attempts scored before they carried one have no such evidence: they take one value, the
+    time of the first resume that needed it, recorded as `legacy_scored_at` and reused after.
+    """
+    times = [_finite(attempt.get("scored_at")) for attempt in attempts]
+    if any(at is not None for at in times):
+        return max(at for at in times if at is not None), None
+    if not attempts:
+        return now, None
+    kept = _finite(legacy)
+    return (kept, kept) if kept is not None else (now, now)
+
+
+def _finite(value: Any) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
         return float(value)
-    return now
+    return None
 
 
 def _codex_check_attempts(
@@ -4350,7 +4394,7 @@ def _codex_check_attempts(
 
 
 def _codex_attempt_path(ledger: Any, charge_id: str) -> str:
-    return os.path.join(ledger.path + abstention_ledger.CODEX_RESULTS_SUFFIX, charge_id + ".json")
+    return os.path.join(ledger.path + ".results", charge_id + ".json")
 
 
 def _codex_read_attempt(ledger: Any, call: Mapping[str, Any]) -> dict[str, Any]:
@@ -4504,7 +4548,6 @@ def _codex_score_attempt(
     *,
     withhold: str = "",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    readings: list[Mapping[str, Any]] = []
     record = score_case(
         config,
         case,
@@ -4516,9 +4559,7 @@ def _codex_score_attempt(
         revision=mark_abstention.case_revision(dict(case)),
         tool_output=_tool_output(case, "OpenAI", reading_label("codex"), corpus.cases),
         withhold=withhold,
-        on_assessment=readings.append,
     )
-    record.update(_codex_reading_fields(case, readings))
     judged = rubric_case(
         _rubric_entries(corpus.rubric)[case["id"]], record, case["id"], case_origin=case["origin"]
     )
@@ -4530,37 +4571,19 @@ def _codex_score_attempt(
     return record, judged
 
 
-def _codex_reading_fields(
-    case: Mapping[str, Any], readings: Sequence[Mapping[str, Any]]
-) -> dict[str, Any]:
-    """Digests and a time only, so the levels replay can reuse a reading of the same prompt.
-
-    `prompt_digest` is the frozen production prompt `_SourcePinnedModel` held the send to, and
-    `reading` the levels replay's digest of what came back. Neither the prompt nor the reading
-    is kept. A case read without its frozen prompt, or with no reading, records nothing.
-    """
-    frozen = case.get("production_reading")
-    if len(readings) != 1 or not isinstance(frozen, dict):
-        return {}
-    return {
-        "prompt_digest": str(frozen["prompt_digest"]),
-        "reading": abstention_ledger.reading_digest(readings[0]),
-        "read_at": time.time(),
-    }
-
-
 def _reconcile_prior(
     ledger: Any,
     results_path: str,
     corpus: Corpus,
     binding: Mapping[str, str],
     calls: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], Any]:
+    """The verified attempts before the interrupted charge, and the checkpoint's legacy time."""
     resume = abstention_ledger._review_json(  # noqa: SLF001
         results_path, "Codex result checkpoint", cap=20_000_000, optional=True
     )
     if resume is abstention_ledger._MISSING:  # noqa: SLF001
-        return _codex_check_attempts(ledger, None, corpus, binding, calls[:-1])
+        return _codex_check_attempts(ledger, None, corpus, binding, calls[:-1]), None
     if not isinstance(resume, dict):
         raise abstention_ledger.LedgerError("the Codex result checkpoint is invalid")
     if resume.get("pending") == calls[-1]["id"]:
@@ -4570,7 +4593,8 @@ def _reconcile_prior(
         if resume.get("calls") != [*calls[:-1], charge]:
             raise abstention_ledger.LedgerError("the pending Codex checkpoint changed")
         resume = dict(resume, pending="", calls=calls[:-1])
-    return _codex_check_attempts(ledger, resume, corpus, binding, calls[:-1])
+    attempts = _codex_check_attempts(ledger, resume, corpus, binding, calls[:-1])
+    return attempts, resume.get("legacy_scored_at")
 
 
 def _confirm_reconciliation(charge: str, choice: str, confirm_charge: str | None) -> bool:
@@ -4606,7 +4630,8 @@ def _reconcile_codex(
             raise abstention_ledger.LedgerError("no interrupted scorer charge can be reconciled")
         call = calls[-1]
         charge = call["id"]
-        prior = _reconcile_prior(ledger, results_path, corpus, binding, calls)
+        prior, legacy = _reconcile_prior(ledger, results_path, corpus, binding, calls)
+        reconciled_at = time.time()
         if not _confirm_reconciliation(charge, choice, confirm_charge):
             raise abstention_ledger.LedgerError("reconciliation requires the exact charge ID")
         if choice == "refunded" and call["launch_armed"]:
@@ -4656,15 +4681,17 @@ def _reconcile_codex(
                 classification=classification,
                 rubric=judged,
                 request_digest=call["request_digest"],
+                # Bound before the ledger witnesses this record's digest.
+                scored_at=reconciled_at,
             )
             _codex_save_attempt(ledger, record, missing_result=call.get("result_digest"))
         attempts = [*prior, record]
-        reconciled_at = time.time()
+        scored_at, legacy = _codex_scored_at(attempts, legacy, reconciled_at)
         local = _codex_checkpoint(
-            ledger, attempts, binding, corpus, results_path, scored_at=reconciled_at
+            ledger, attempts, binding, corpus, results_path, legacy_scored_at=legacy
         )
         cases = {case["id"]: case for case in corpus.cases["cases"]}
-        summary = _codex_summary(corpus, cases, attempts, local["calls"], binding, reconciled_at)
+        summary = _codex_summary(corpus, cases, attempts, local["calls"], binding, scored_at)
         mark_abstention._write(summary_path, summary)  # noqa: SLF001
         print(f"Reconciled Codex charge {charge} ({classification}).")
         return 0
@@ -4710,7 +4737,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
         locks.enter_context(abstention_ledger.locked(ledger.progress_path + ".scorer"))
         _codex_output_guard(ledger, results_path, summary_path)
         attempts, verified_calls = _codex_resume(ledger, resume, corpus, binding)
-        scored_at = _codex_scored_at(resume, now)
+        scored_at, legacy = _codex_scored_at(attempts, (resume or {}).get("legacy_scored_at"), now)
         registered = [
             {key: r[key] for key in ("slot", "case", "repetition", "request_digest")}
             for r in requests
@@ -4725,6 +4752,11 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
             )
         summary = _codex_summary(corpus, cases, attempts, verified_calls, binding, scored_at)
         if resume is not None:
+            if legacy is not None and resume.get("legacy_scored_at") != legacy:
+                # Record the one migration value before any summary is published with it.
+                _codex_checkpoint(
+                    ledger, attempts, binding, corpus, results_path, legacy_scored_at=legacy
+                )
             # The public summary may lag the private checkpoint after an interrupted write.
             # Republish the verified results before any approval is offered or call is spent.
             mark_abstention._write(summary_path, summary)  # noqa: SLF001
@@ -4835,7 +4867,7 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                     binding,
                     corpus,
                     results_path,
-                    scored_at,
+                    legacy,
                 ),
             )
             record, judged = _codex_score_attempt(corpus, config, cases[requested["case"]], charged)
@@ -4854,12 +4886,15 @@ def _score_codex(  # noqa: C901, PLR0912, PLR0913, PLR0915 - batch admission and
                 classification=classification,
                 rubric=judged,
                 request_digest=requested["request_digest"],
+                # Bound before the ledger witnesses this record's digest, so republication
+                # takes its date from verified evidence rather than the private checkpoint.
+                scored_at=now,
             )
             _codex_save_attempt(ledger, record)
             attempts.append(record)
-            scored_at = now
+            scored_at, legacy = _codex_scored_at(attempts, legacy, now)
             local = _codex_checkpoint(
-                ledger, attempts, binding, corpus, results_path, scored_at=scored_at
+                ledger, attempts, binding, corpus, results_path, legacy_scored_at=legacy
             )
             summary = _codex_summary(corpus, cases, attempts, local["calls"], binding, scored_at)
             mark_abstention._write(summary_path, summary)  # noqa: SLF001

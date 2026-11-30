@@ -1276,6 +1276,49 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, summary["counts"]["attempts"])
         self.assertEqual(10, summary["spend"]["charged"])
 
+    def test_a_reservation_between_settlement_and_checkpoint_stays_reconcilable(self) -> None:
+        save = scorer._codex_save_attempt
+        other: list[str] = []
+
+        def second_client(ledger: Any, record: Any, **kwargs: Any) -> None:
+            save(ledger, record, **kwargs)
+            if len(self.launches) == 10 and not other:
+                # Another approved client reserves slot eleven before this checkpoint is written.
+                self.review_batch(1)
+                study = self.study()
+                group = {
+                    r["slot"]: r["request_digest"] for r in self.requests if r["repetition"] == 2
+                }
+                approval = study.approve_batch(2, group, retry=False)
+                first = self.requests[10]
+                other.append(
+                    study.reserve(
+                        first["slot"], first["request_digest"], approval=approval, guarded=True
+                    )
+                )
+
+        with mock.patch.object(scorer, "_codex_save_attempt", new=second_client):
+            self.assertEqual(2, self.run_one())
+        self.assertEqual(1, len(other))
+        private = json.loads(Path(self.results).read_bytes())
+        attempts = private["records"]["attempts"]
+        self.assertEqual(10, len(attempts))
+        self.assertEqual([a["charge_id"] for a in attempts], [c["id"] for c in private["calls"]])
+        public = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(10, public["counts"]["attempts"])
+        self.assertEqual(10, public["spend"]["charged"])
+        self.assertEqual(11, self.study().used())
+        # The separate reservation needs the owner's reconciliation, and then it gets it.
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(10, len(self.launches))
+        self.assertEqual(0, self.reconcile(other[0], "refunded"))
+        public = json.loads(Path(self.summary).read_bytes())
+        self.assertEqual(10, public["spend"]["charged"])
+        self.assertEqual(1, public["counts"]["refunded_attempts"])
+        self.assertEqual(10, self.study().used())
+        self.assertEqual(2, self.run_one(resume=True))
+        self.assertEqual(20, len(self.launches))
+
     def test_a_resume_that_scores_nothing_keeps_the_recorded_scoring_time(self) -> None:
         self.assertEqual(2, self.run_one())
         private = Path(self.results).read_bytes()
@@ -1290,6 +1333,47 @@ class CodexQualificationTest(_CodexInstallationFixture):
             [r["summary"]["scored_at"] for r in first["repetitions"]],
             [r["summary"]["scored_at"] for r in then["repetitions"]],
         )
+
+    def _public_dates(self) -> tuple[float, list[float]]:
+        public = json.loads(Path(self.summary).read_bytes())
+        return public["scored_at"], [r["summary"]["scored_at"] for r in public["repetitions"]]
+
+    def test_an_edited_checkpoint_date_moves_no_public_date(self) -> None:
+        self.assertEqual(2, self.run_one())
+        first = self._public_dates()
+        private = json.loads(Path(self.results).read_bytes())
+        Path(self.results).write_text(json.dumps(dict(private, scored_at=1, legacy_scored_at=1)))
+        with mock.patch.object(sys.modules[__name__], "AT", AT + 86400):
+            self.assertEqual(2, self.run_one(resume=True, approve=False))
+        self.assertEqual(first, self._public_dates())
+        self.assertEqual(10, len(self.launches))
+
+    def test_a_legacy_checkpoint_keeps_one_scoring_time_across_resumes(self) -> None:
+        save = scorer._codex_save_attempt
+
+        def legacy(ledger: Any, record: dict[str, Any], **kwargs: Any) -> None:
+            # Attempts scored before they carried their own scoring time.
+            record.pop("scored_at", None)
+            save(ledger, record, **kwargs)
+
+        with mock.patch.object(scorer, "_codex_save_attempt", new=legacy):
+            self.assertEqual(2, self.run_one())
+        # As the code before this one wrote it: no scoring time in the checkpoint either.
+        private = json.loads(Path(self.results).read_bytes())
+        private.pop("scored_at", None)
+        private.pop("legacy_scored_at", None)
+        Path(self.results).write_text(json.dumps(private))
+        dates = []
+        for day in (1, 2):
+            with mock.patch.object(sys.modules[__name__], "AT", AT + 86400 * day):
+                self.assertEqual(2, self.run_one(resume=True, approve=False))
+            dates.append(self._public_dates())
+        self.assertEqual(dates[0], dates[1])
+        self.assertEqual((AT + 30 + 86400, [AT + 30 + 86400] * 3), dates[0])
+        self.assertEqual(
+            AT + 30 + 86400, json.loads(Path(self.results).read_bytes())["legacy_scored_at"]
+        )
+        self.assertEqual(10, len(self.launches))
 
     def test_a_cleanup_failure_after_a_reply_keeps_its_grade_and_stops_the_next_launch(
         self,
@@ -1325,86 +1409,31 @@ class CodexQualificationTest(_CodexInstallationFixture):
         summary = json.loads(Path(self.summary).read_bytes())
         self.assertEqual("failed", summary["repetitions"][0]["summary"]["verdict"])
 
-    def _replay_charges(self) -> dict[str, dict[str, Any]]:
-        # No replay allowance exists here, so every charge listed is a qualification charge.
-        return levels_cases._charges_by_id(str(self.home / "no-replay-allowance.json"))
-
-    def test_a_levels_replay_reuses_a_qualification_reading_of_the_same_prompt(self) -> None:
-        produced: list[Any] = []
-        real = authority.reading_digest
-
-        def keep(reading: Any) -> str:
-            produced.append(reading)
-            return real(reading)
-
-        with mock.patch.object(authority, "reading_digest", side_effect=keep):
-            self.assertEqual(2, self.run_one())
+    def test_a_qualification_charge_is_not_a_levels_replay_charge(self) -> None:
+        # Cross-ledger reuse is not part of this version: a levels binding that names a
+        # qualification charge refuses at attachment, and nothing is launched for it.
+        self.assertEqual(2, self.run_one())
         calls = self.study()._state()[2]
-        self.assertEqual(10, len(produced))
-        charges = self._replay_charges()
-        self.assertEqual({call["id"] for call in calls}, set(charges))
-        first = calls[0]
-        attempt_path = Path(self.study().path + ".results", first["id"] + ".json")
-        attempt = json.loads(attempt_path.read_bytes())
-        self.assertNotIn("criteria", json.dumps(charges[first["id"]]))
-        reading = produced[0]
+        charges = levels_cases._charges_by_id(str(self.home / "no-replay-allowance.json"))
+        self.assertFalse({call["id"] for call in calls} & set(charges))
         case = {
             "harness": "codex",
             "parser": "parser",
-            "production_reading": {"prompt_digest": attempt["prompt_digest"]},
+            "production_reading": {"prompt_digest": calls[0]["request_digest"]},
         }
-
-        def bound(case: dict[str, Any], **changes: Any) -> dict[str, Any]:
-            return {
-                "producer": levels_cases._producer(case),
-                "request": attempt["prompt_digest"],
-                "inputs": levels_cases._inputs(case),
-                "charge": first["id"],
-                "reading": real(reading),
-                **changes,
-            }
-
+        reading: dict[str, Any] = {"criteria": {}}
+        binding = {
+            "producer": levels_cases._producer(case),
+            "request": calls[0]["request_digest"],
+            "inputs": levels_cases._inputs(case),
+            "charge": calls[0]["id"],
+            "reading": levels_cases.reading_digest(reading),
+        }
         self.assertEqual(
-            "", levels_cases._binding_problem(case, bound(case), charges, 0.0, reading)
+            "its charge was never approved",
+            levels_cases._binding_problem(case, binding, charges, 0.0, reading),
         )
-        other = dict(case, production_reading={"prompt_digest": "f" * 64})
-        self.assertEqual(
-            "its charge was approved for another request",
-            levels_cases._binding_problem(other, bound(other), charges, 0.0, reading),
-        )
-        edited = dict(reading, cutoff="edited")
-        self.assertEqual(
-            "its contents differ from the reading the call returned",
-            levels_cases._binding_problem(case, bound(case), charges, 0.0, edited),
-        )
-        self.assertEqual(
-            "its charge predates the committed marks digest",
-            levels_cases._binding_problem(
-                case, bound(case), charges, attempt["read_at"] + 1, reading
-            ),
-        )
-        attempt_path.chmod(0o600)
-        attempt_path.write_text(json.dumps(dict(attempt, read_at=attempt["read_at"] + 1)))
-        charges = self._replay_charges()
-        self.assertNotIn(first["id"], charges)
-        self.assertEqual(9, len(charges))
-
-    def test_a_qualification_charge_without_a_witnessed_reading_is_never_reused(self) -> None:
-        with mock.patch.object(scorer, "_codex_reading_fields", return_value={}):
-            self.assertEqual(2, self.run_one())
-        self.assertEqual({}, self._replay_charges())
-        self.doCleanups()
-        self.setUp()
-        self.interrupt = True
-        with self.assertRaises(KeyboardInterrupt):
-            self.run_one()
-        self.interrupt = False
-        charge = self.launches[0]["charge"]
-        self.assertEqual(0, self.reconcile(charge, "unusable"))
-        self.assertEqual(2, self.run_one(resume=True))
-        charges = self._replay_charges()
-        self.assertNotIn(charge, charges)
-        self.assertEqual(9, len(charges))
+        self.assertEqual(10, len(self.launches))
 
     def _interrupt_final_settlement(self) -> None:
         settle = authority.CodexLedger.settle

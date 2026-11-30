@@ -1382,12 +1382,15 @@ The local results use `abstention-codex-results.json` in the packet home. The co
 half uses `docs/abstention/codex-results.json`. Every resume verifies the local checkpoint
 and republishes the summary from it before it offers an approval or reserves a slot, so a
 summary write that failed at a boundary cannot fall behind a new batch. If that publication
-fails again, resume stops there. The republished summary takes its charge count from the
-same verified calls as its attempts, and keeps the scoring time the checkpoint recorded,
-so a resume that scores nothing changes no date. Each attempt record also holds the frozen
-prompt digest, the digest of the reading the call returned and the time it was read, which
-the [levels replay can reuse](../drift-levels/README.md#prospective-codex-analysis-level-cohort-2026-11-09).
-It holds neither the prompt nor the reading.
+fails again, resume stops there. The local checkpoint holds the ledger's calls up to its last
+attempt, so a reservation another approved client records between a settlement and that
+checkpoint stays out of it: resume then stops for `reconcile-codex`, which can settle or refund
+it. The republished summary takes its charge count from those same verified calls, refunds
+excluded. Each attempt record carries the time it was scored, inside the digest the ledger
+witnessed, and the summary's dates are the latest of those, so a resume that scores nothing
+changes no date and an edited checkpoint cannot move one. A checkpoint written before attempts
+carried that time takes the time of its first resume instead, records it once as
+`legacy_scored_at`, and keeps it after.
 
 Commit `docs/abstention/codex-reviews.json` as an object keyed by the canonical ledger
 digest of each receipt. Each receipt contains `v` (the integer 1), `grant` (the stable grant digest),
