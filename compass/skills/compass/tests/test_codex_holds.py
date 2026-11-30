@@ -24,6 +24,8 @@ from compass_runtime import (
     project_context,
     reading,
     reading_final_call,
+    reading_goal_proof,
+    reading_source_words,
     terminal_drift,
     unasked,
 )
@@ -35,6 +37,7 @@ from compass_runtime.state import build_runtime_state
 
 from .support import make_server, serve_until_closed
 from .test_codex import _stamp
+from .test_codex_compass_action import captured_image_messages
 from .test_codex_turn_stop import SID
 from .test_drift_view import BY_NAME, view
 
@@ -724,6 +727,272 @@ class CodexHoldTest(unittest.TestCase):
                 "adopt": "latest-prompt",
                 "expected_prompt": OTHER,
                 "expected_prompt_at": START + 6,
+                "expected_revision": 0,
+            },
+        )
+        self.assertEqual("stored", reply["outcome"])
+
+    def mirror(self, text: str, at: float, **item: Any) -> None:
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(at),
+                "payload": {
+                    "type": "item_completed",
+                    "item": {
+                        "type": "UserMessage",
+                        "content": [{"type": "text", "text": text}],
+                        **item,
+                    },
+                },
+            }
+        )
+        self.write_rollout()
+
+    def test_latest_prompt_adopts_native_time_and_identity_from_later_mirror(self) -> None:
+        port = self.start_server()
+        at = START + 6.001
+        words = OTHER + "\nKeep the delivery tests passing."
+        self.message(words, at)
+        self.mirror(words, START + 6.003)
+        row = self.row()
+        self.assertEqual(START + 6.003, row["prompt_at"])
+        _, reply = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "latest-prompt",
+                "expected_prompt": OTHER,
+                "expected_prompt_at": row["prompt_at"],
+                "expected_revision": 0,
+            },
+        )
+        self.assertEqual("stored", reply["outcome"])
+        (saved,) = annotation_store.load(self.config)
+        revision = saved["revisions"][-1]
+        fact_id = self.fact_at(at)
+        self.assertEqual(
+            (at, fact_id), (revision["goal_source_at"], revision["goal_source_fact_id"])
+        )
+        self.assertEqual(
+            (fact_id, OTHER + " Keep the delivery tests passing."),
+            reading_goal_proof.adopted_prompt(revision, self.native(), "codex", SID),
+        )
+        (fact,) = [item for item in self.native() if item["fact_id"] == fact_id]
+        complete = OTHER + " Keep the delivery tests passing."
+        word = reading_source_words.MessageWords(
+            fact_id,
+            at,
+            "user_message",
+            "codex",
+            SID,
+            fact["evidence"]["source"],
+            state="whole",
+            reason="",
+            binding="parent_file",
+            words=complete,
+            total=len(complete),
+            digest=fact["request_source_digest"],
+        )
+        self.assertIsNotNone(reading_goal_proof.restore(self.row(), revision, [fact], [word]))
+        # A later same-identity record with different words may not become the saved source.
+        original = self.native()
+        self.message(OTHER + "\nDelete the delivery tests.", at)
+        self.assertIsNone(
+            reading_goal_proof.adopted_prompt(
+                revision, self.native(), "codex", SID, observed=original
+            )
+        )
+
+    def test_later_mirrors_keep_image_and_long_prompts_adoptable(self) -> None:
+        port = self.start_server()
+        at = START + 6.001
+        words = OTHER + "\n" + "Keep the parser clean. " * 110
+        for index, pair in enumerate((captured_image_messages(OTHER), None)):
+            with self.subTest(image=pair is not None):
+                if pair is None:
+                    self.message(words, at)
+                    self.mirror(words, at + 0.002)
+                else:
+                    for record, stamp in zip(pair, (at, at + 0.002), strict=True):
+                        record["timestamp"] = _stamp(stamp)
+                    self.records.extend(pair)
+                    self.write_rollout()
+                    self.now = at + 1
+                row = self.row()
+                _, reply = self.request(
+                    port,
+                    "/api/annotate",
+                    {
+                        "adopt": "latest-prompt",
+                        "expected_prompt": row["title"],
+                        "expected_prompt_at": row["prompt_at"],
+                        "expected_revision": index,
+                    },
+                )
+                self.assertEqual("stored", reply["outcome"])
+                self.assertEqual(at, self.row()["annotation_goal_source_at"])
+                at += 4
+
+    def test_latest_mirror_does_not_cross_turn_or_message_boundaries(self) -> None:
+        port = self.start_server()
+        original = self.records.copy()
+        at = START + 6.001
+        for boundary in (
+            "task_started",
+            "task_complete",
+            "turn_aborted",
+            "compacted",
+            "turn",
+            "id",
+            "same-time",
+        ):
+            with self.subTest(boundary=boundary):
+                self.records = original.copy()
+                self.message(OTHER, at)
+                payload = self.records[-1]["payload"]
+                mirror: dict[str, Any] = {}
+                if boundary == "turn":
+                    payload["internal_chat_message_metadata_passthrough"] = {"turn_id": "one"}
+                    mirror = {"turn_id": "two"}
+                elif boundary == "id":
+                    payload["id"] = "first"
+                    mirror = {"id": "second"}
+                else:
+                    self.records.append(
+                        {
+                            "type": "event_msg",
+                            "timestamp": _stamp(at if boundary == "same-time" else at + 0.001),
+                            "payload": {
+                                "type": "task_started" if boundary == "same-time" else boundary,
+                            },
+                        }
+                    )
+                self.mirror(OTHER, at if boundary == "same-time" else at + 0.002, **mirror)
+                row = self.row()
+                _, reply = self.request(
+                    port,
+                    "/api/annotate",
+                    {
+                        "adopt": "latest-prompt",
+                        "expected_prompt": row["title"],
+                        "expected_prompt_at": row["prompt_at"],
+                        "expected_revision": 0,
+                    },
+                )
+                self.assertEqual("refused", reply["outcome"])
+
+    def test_picker_discloses_ambiguous_codex_prompts_and_keeps_independent_choices(self) -> None:
+        port = self.start_server()
+        at = START + 6
+        self.message(OTHER + "\nKeep the parser.", at)
+        self.message(OTHER + "\nDelete the parser.", at)
+        ids = {fact["fact_id"] for fact in self.native() if fact["at"] == at}
+        self.assertEqual(1, len(ids))
+        context = self.context(port, prompts=True)
+        self.assertEqual([FIRST], [choice["text"] for choice in context["prompt_choices"]])
+        self.assertTrue(context["prompt_scan"].get("ambiguous"), context["prompt_scan"])
+        latest = terminal_drift.prompt_candidate(self.row(), "latest-prompt")
+        self.assertIsNotNone(latest)
+        assert latest is not None
+        for source in ("latest-prompt", "chosen-prompt"):
+            with self.subTest(source=source):
+                self.assertEqual(
+                    "refused",
+                    self.request(
+                        port,
+                        "/api/annotate",
+                        {
+                            "adopt": source,
+                            "prompt_fact": next(iter(ids)),
+                            "expected_prompt": latest.text,
+                            "expected_prompt_at": latest.at,
+                            "expected_revision": 0,
+                        },
+                    )[1]["outcome"],
+                )
+
+    def test_colliding_codex_native_ids_refuse_every_source_save(self) -> None:
+        port = self.start_server()
+        at = START + 1
+        self.records[-1]["payload"]["id"] = "first"
+        self.write_rollout()
+        ref = {"fact_id": self.fact_at(at), "at": at}
+        handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
+        handler.server = self.httpd
+        goal = "Deliver the queue with named workers."
+        found = handler._guard_found_goal(SID, {"goal": goal, "cites": [ref]})
+        assert found is not None
+        self.message(FIRST, at)
+        self.records[-1]["payload"]["id"] = "second"
+        self.write_rollout()
+        for source in ("latest-prompt", "first-prompt", "chosen-prompt", "find"):
+            with self.subTest(source=source):
+                payload = (
+                    {"goal": goal, "found_goal": {"receipt": found["receipt"], "sources": [ref]}}
+                    if source == "find"
+                    else {
+                        "adopt": source,
+                        "prompt_fact": ref["fact_id"],
+                        "expected_prompt": FIRST,
+                        "expected_prompt_at": at,
+                    }
+                )
+                self.assertEqual(
+                    "refused",
+                    self.request(
+                        port,
+                        "/api/annotate",
+                        {**payload, "expected_revision": self.row()["annotation_revision"] or 0},
+                    )[1]["outcome"],
+                )
+        self.assertFalse(annotation_store.load(self.config))
+
+    def test_skipped_oversized_prompt_affects_only_its_possible_collision(self) -> None:
+        port = self.start_server()
+        at = START + 6
+        self.message(OTHER + "\nKeep the parser.", at)
+        self.records[-1]["payload"]["content"].append(
+            {"type": "input_image", "image_url": "A" * (17 * 1024 * 1024)}
+        )
+        self.message(OTHER + "\nDelete the parser.", at)
+        self.message(NEW, at + 2)
+        context = self.context(port, prompts=True)
+        self.assertTrue(context["prompt_scan"]["ambiguous"])
+        self.assertEqual([NEW, FIRST], [choice["text"] for choice in context["prompt_choices"]])
+        self.assertEqual(
+            "stored",
+            self.request(
+                port,
+                "/api/annotate",
+                {
+                    "adopt": "latest-prompt",
+                    "expected_prompt": NEW,
+                    "expected_prompt_at": at + 2,
+                    "expected_revision": 0,
+                },
+            )[1]["outcome"],
+        )
+
+    def test_latest_native_prompt_survives_a_newer_oversized_agent_event(self) -> None:
+        port = self.start_server()
+        at = START + 6
+        self.message(OTHER, at)
+        self.records.append(
+            {
+                "timestamp": _stamp(at + 1),
+                "type": "event_msg",
+                "payload": {"type": "token_count", "padding": "x" * (17 * 1024 * 1024)},
+            }
+        )
+        self.write_rollout()
+        _, reply = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "latest-prompt",
+                "expected_prompt": OTHER,
+                "expected_prompt_at": at,
                 "expected_revision": 0,
             },
         )

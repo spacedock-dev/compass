@@ -52,6 +52,7 @@ export function PromptSelect({
   const read = ctx.held.prompts.get(compatSessKey(session));
   const unclassifiable = holdsUnclassifiable(session, read?.holdVersion);
   const bounded = !unclassifiable && read?.bounded;
+  const ambiguous = !unclassifiable && read?.ambiguous;
   /* One label whatever the box holds: the face used to change to "Replace with your prompt", which made the
      control read as two. */
   const face = GLOSSARY.useYourPrompt.plain;
@@ -133,6 +134,9 @@ export function PromptSelect({
                   'The prompt search reached its limit. Older prompts may be outside this read.',
                 )
               : null}
+            {!menu.pending && ambiguous
+              ? absent('__ambiguous', GLOSSARY.ambiguousPrompts.plain)
+              : null}
             {menu.pending
               ? absent('__loading', 'Loading your prompts')
               : menu.options.length
@@ -188,10 +192,12 @@ export function PromptSelect({
                       </button>
                     );
                   })
-                : absent(
-                    '__empty',
-                    menu.failed || !supported || unclassifiable ? EMPTY_FAILED : EMPTY_NONE,
-                  )}
+                : !ambiguous
+                  ? absent(
+                      '__empty',
+                      menu.failed || !supported || unclassifiable ? EMPTY_FAILED : EMPTY_NONE,
+                    )
+                  : null}
           </div>
         </PopoverContent>
       </Popover>

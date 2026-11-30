@@ -473,6 +473,11 @@ class Provenance(TypedDict, total=False):
     goal_source_at: float
 
 
+class RevisionProvenance(Provenance, total=False):
+    goal_source_fact_id: str
+    goal_source_digest: str
+
+
 class Window(TypedDict, total=False):
     window_start: float
 
@@ -507,6 +512,8 @@ class Revision(TypedDict):
 
     goal_source: NotRequired[str]
     goal_source_at: NotRequired[float]
+    goal_source_fact_id: NotRequired[str]
+    goal_source_digest: NotRequired[str]
     # Where this revision's evidence window opens, beside the save (item 13 of
     # the ruling `reading.TURN_STOP_HARNESSES` cites). Absent on a revision an
     # older build saved, which then opens at `reading.baseline_at`.
@@ -957,7 +964,7 @@ def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | N
     if isinstance(number, bool) or not isinstance(number, int) or number < 1:
         return None
     raw_goal = value.get("goal")
-    provenance = _provenance(value)
+    provenance = _revision_provenance(value)
     lines = _lines(value, cap)
     window = _window(value)
     saved = _goal_saved(value)
@@ -1451,7 +1458,7 @@ def _entry(
     if not isinstance(raw, list) or any(
         isinstance(item, dict)
         and (
-            _provenance(item) is None
+            _revision_provenance(item) is None
             or _lines(item, text_cap) is None
             or _window(item) is None
             or _goal_saved(item) is None
@@ -3322,9 +3329,9 @@ def _repeats_latest(
         if new_texts is None
         else _sourced(new_texts, last["lines"], options.get("origins"))
     )
-    fields = (_provenance(last) or {}) if new_goal is None else source_fields
+    fields = (_revision_provenance(last) or {}) if new_goal is None else source_fields
     return (last["goal"], last["lines"]) == (text_goal, text_lines) and (
-        _provenance(last) or {}
+        _revision_provenance(last) or {}
     ) == fields
 
 
@@ -3450,6 +3457,34 @@ def _set_adoption_receipt(receipt: MutableMapping[str, int] | None, revision: in
             receipt["saved_revision"] = revision
 
 
+def _checked_adoption(
+    options: dict[str, Any], provenance: RevisionProvenance, sid: str, stamp: float
+) -> RevisionProvenance | None:
+    lookup = options.get("latest_source_lookup")
+    if lookup is None:
+        return provenance
+    fact = lookup()
+    reference = codex_holds.fact_reference(fact, sid)
+    if (
+        reference is None
+        or fact is None
+        or provenance.get("goal_source_at") not in (reference["at"], options["displayed_prompt_at"])
+    ):
+        return None
+    options["native_sources"] = [reference]
+    if "direction_at" not in options:
+        options.pop("native_source_lookup", None)
+    return _revision_provenance(
+        {
+            **provenance,
+            "goal_source_at": reference["at"],
+            "goal_source_fact_id": reference["fact_id"],
+            "goal_source_digest": fact.get("request_source_digest"),
+            "at": stamp,
+        }
+    )
+
+
 def _annotate(  # noqa: PLR0913
     config: RuntimeConfig,
     state: RuntimeState,
@@ -3495,8 +3530,8 @@ def _annotate(  # noqa: PLR0913
     )
     new_texts = None if lines is None else _typed_lines(lines, cap, reason=reason)
     stamp = time.time() if now is None else now
-    options = adoption or {}
-    source_fields = _provenance({**options, "at": stamp})
+    options = dict(adoption or {})
+    source_fields = _revision_provenance({**options, "at": stamp})
     entry_line: OutcomeLine | None = options.get("entry_line")
     # A list the store will not take refuses the whole save, goal included:
     # saving half of what the reader pressed save on is not what they asked.
@@ -3517,6 +3552,7 @@ def _annotate(  # noqa: PLR0913
             return refused
         current = store.entries
         existing = find(current, *key)
+        source_fields = _checked_adoption(options, source_fields, key[1], stamp)
         base_lines = (
             existing["revisions"][-1]["lines"]
             if existing is not None and existing["revisions"] and not is_discarded(existing)
@@ -3528,7 +3564,8 @@ def _annotate(  # noqa: PLR0913
         # or a second tab is told they are stored, never "Not saved". Nothing
         # is written, so the guard (DRC-4732) loses nothing it protects.
         if (
-            added is None
+            source_fields is None
+            or added is None
             or (key[0] == "codex" and _held_save_source(config, key[1], existing, options))
             or (
                 not _repeats_latest(existing, new_goal, new_texts, source_fields, options)
@@ -3540,7 +3577,7 @@ def _annotate(  # noqa: PLR0913
         if existing is not None and existing["revisions"] and not is_discarded(existing):
             last = existing["revisions"][-1]
             if new_goal is None:
-                source_fields = _provenance(last) or {}
+                source_fields = _revision_provenance(last) or {}
             text_goal = last["goal"] if new_goal is None else new_goal
             text_lines = (
                 added
@@ -3554,7 +3591,7 @@ def _annotate(  # noqa: PLR0913
             # revision still mint one: the window is what the reader changed.
             unchanged = (
                 (last["goal"], last["lines"]) == (text_goal, text_lines)
-                and (_provenance(last) or {}) == source_fields
+                and (_revision_provenance(last) or {}) == source_fields
                 and not restart
             )
             if (
@@ -3960,6 +3997,26 @@ def _provenance(value: Mapping[str, Any]) -> Provenance | None:
     return {"goal_source": source, "goal_source_at": at}
 
 
+def _revision_provenance(value: Mapping[str, Any]) -> RevisionProvenance | None:
+    base = _provenance(value)
+    if base is None:
+        return None
+    provenance = cast("RevisionProvenance", base)
+    if "goal_source_digest" in value:
+        identity, digest = value.get("goal_source_fact_id"), value.get("goal_source_digest")
+        if (
+            base.get("goal_source") != "latest-prompt"
+            or not isinstance(identity, str)
+            or re.fullmatch(r"fact:[0-9a-f]{16}", identity) is None
+            or not isinstance(digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+        ):
+            return None
+        provenance["goal_source_fact_id"] = identity
+        provenance["goal_source_digest"] = digest
+    return provenance
+
+
 def _window(value: Mapping[str, Any]) -> Window | None:
     """A stored window start, `{}` when there is none, or None when it must be refused.
 
@@ -4211,6 +4268,7 @@ def adopt(  # noqa: PLR0913
     settle_through: Any = None,
     chosen: PromptChoice | None = None,
     native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
+    latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
     receipt: MutableMapping[str, int] | None = None,
     read_from_now: bool = False,
     empty_intent_only: bool = False,
@@ -4234,7 +4292,15 @@ def adopt(  # noqa: PLR0913
     intent" must not replace the reader's own.
     """
     _set_adoption_receipt(receipt, None)
-    options = _adoption(row, source, expected_text, expected_at, now, chosen=chosen)
+    options = _adoption(
+        row,
+        source,
+        expected_text,
+        expected_at,
+        now,
+        chosen=chosen,
+        latest_source_lookup=latest_source_lookup,
+    )
     keep = settle_through is not None
     if (
         options is None
@@ -4273,9 +4339,16 @@ def _adoption(
     now: float,
     *,
     chosen: PromptChoice | None = None,
+    latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
 ) -> dict[str, Any] | None:
     """The source this adoption resolves to from the server's own row, or None to refuse."""
-    if source == reading.PROMPT_CHOSEN:
+    verify_latest = (
+        source == "latest-prompt" and row.get("harness") == "codex" and latest_source_lookup
+    )
+    if verify_latest:
+        text = row.get("title") if row.get("prompt_states_work") is True else ""
+        at = reading.valid_prompt_time(expected_at)
+    elif source == reading.PROMPT_CHOSEN:
         text, at = (chosen["text"], chosen["at"]) if chosen else ("", None)
     else:
         text, at = prompt_candidate(dict(row), source)
@@ -4288,6 +4361,12 @@ def _adoption(
     ):
         return None
     options: dict[str, Any] = {"goal": text, "goal_source": source, "goal_source_at": at}
+    if verify_latest:
+        return {
+            **options,
+            "latest_source_lookup": verify_latest,
+            "displayed_prompt_at": row.get("prompt_at"),
+        }
     if row.get("harness") == "codex" and source in {
         *codex_holds.SOURCE_FIELDS,
         reading.PROMPT_CHOSEN,
@@ -4335,6 +4414,7 @@ def add_direction(  # noqa: PLR0913
     window_start: Any = None,
     diagnostic_sink: Callable[[str], None] = print,
     native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
+    latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
     source_facts: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     """Add a later direction as an outcome line. Returns an `OUTCOMES` token.
@@ -4367,7 +4447,14 @@ def add_direction(  # noqa: PLR0913
     options: dict[str, Any] = {}
     goal: str | None = None
     if adopt is not None:
-        adopted = _adoption(row, str(adopt), expected_prompt, expected_prompt_at, now)
+        adopted = _adoption(
+            row,
+            str(adopt),
+            expected_prompt,
+            expected_prompt_at,
+            now,
+            latest_source_lookup=latest_source_lookup,
+        )
         if adopted is None:
             return OUTCOME_REFUSED
         goal = adopted.pop("goal")

@@ -1942,6 +1942,57 @@ def _transcript_entry(kind: str, text: str, at: float, index: int) -> dict[str, 
     }
 
 
+def codex_prompt_scenarios(recorder: Recorder, scratch: Scratch) -> None:
+    row = healthy_rows()["codex"][0]
+    sid = row["sid"]
+    rig = Rig(scratch, "codex-prompts", rows={"codex": [row], "claude": []})
+    try:
+        folder = rig.dir / ".codex" / "sessions" / "2026" / "11" / "29"
+        folder.mkdir(parents=True)
+
+        def stamp(at: float) -> str:
+            return dt.datetime.fromtimestamp(at, dt.UTC).isoformat()
+
+        records = [
+            {
+                "type": "session_meta",
+                "timestamp": stamp(NOW - 120),
+                "payload": {"id": sid, "cwd": "/work/beta-api", "source": "cli"},
+            }
+        ]
+        for at, text in (
+            (NOW - 119, "Document the endpoint."),
+            (NOW - 30, "Follow up on the delivery queue.\nShip the parser."),
+            (NOW - 30, "Follow up on the delivery queue.\nShip the tokenizer."),
+        ):
+            records.append(
+                {
+                    "type": "response_item",
+                    "timestamp": stamp(at),
+                    "payload": {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": text}],
+                    },
+                }
+            )
+        (folder / f"rollout-{sid}.jsonl").write_text(
+            "".join(json.dumps(record) + "\n" for record in records), encoding="utf-8"
+        )
+        response = recorder.capture(
+            rig,
+            "context-codex-ambiguous-prompts",
+            get("/api/project-context", f"project=beta-api&session=codex:{sid}&prompts=1"),
+            "Two Codex prompts sharing a fact ID are withheld beside a usable choice.",
+        )
+        body = response["body"]
+        if not body["prompt_scan"].get("ambiguous") or len(body["prompt_choices"]) != 1:
+            msg = "Codex prompt fixture did not reproduce the collision and independent choice"
+            raise AssertionError(msg)
+    finally:
+        rig.close()
+
+
 def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
     first_at, later_at = NOW - 3600, NOW - 1800
     row = synthetic_row(
@@ -2521,6 +2572,7 @@ SCENARIO_SECTIONS: tuple[Callable[[Recorder, Scratch], None], ...] = (
     reading_scenarios,
     adoption_scenarios,
     codex_hold_read_scenarios,
+    codex_prompt_scenarios,
     stale_found_goal_scenario,
     drift_view_scenario,
     tripwire_scenarios,

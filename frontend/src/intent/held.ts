@@ -75,6 +75,7 @@ export interface PromptList {
   /** The read itself failed, as distinct from a read that found none of the reader's prompts. */
   readonly failed?: boolean;
   readonly bounded?: boolean;
+  readonly ambiguous?: boolean;
   readonly holdVersion?: string | undefined;
 }
 

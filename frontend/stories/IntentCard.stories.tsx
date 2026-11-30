@@ -22,6 +22,7 @@ interface CardSetup {
   readonly session?: Record<string, unknown>;
   readonly facts?: readonly Record<string, unknown>[];
   readonly prompts?: readonly Record<string, unknown>[];
+  readonly promptScan?: Record<string, unknown>;
   /** Board fields beside the session's, such as the reading route that makes "What is sent" appear. */
   readonly payload?: Record<string, unknown>;
   readonly onAnnotate?: (body: Record<string, unknown>) => Response | Promise<Response>;
@@ -146,6 +147,7 @@ function IntentCardHarness({ setup }: { readonly setup?: CardSetup }) {
             semantic: { facts },
             prompt_choices: prompts,
             prompt_hold_version: currentSession['codex_hold_version'],
+            prompt_scan: setup?.promptScan,
             sources: { work: { unavailable: [] } },
           });
         }
@@ -730,6 +732,41 @@ export const PromptMenuPick: Story = {
         'Drafted from the prompt you chose · not saved · Shown as an excerpt. A progress check can read up to the first 1,000 characters of the original prompt',
       ),
     ).toBeVisible();
+  },
+};
+
+export const AmbiguousPromptsLeaveAnIndependentChoice: Story = {
+  args: {
+    setup: {
+      session: { harness: 'codex' },
+      prompts: [
+        {
+          fact_id: 'independent',
+          at: 1_760_000_100,
+          text: 'Keep the parser small and pure',
+          cut: false,
+        },
+      ],
+      promptScan: { state: 'ok', bound: null, ambiguous: true },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Use your prompt' }));
+    const list = await within(canvasElement.ownerDocument.body).findByRole('listbox');
+    const notice = await within(list).findByText(
+      'Compass could not tell some of your prompts apart',
+      {
+        exact: true,
+      },
+    );
+    await waitFor(async () => expect(notice).toBeVisible());
+    const choice = within(list).getByRole('option', { name: /Keep the parser small and pure/ });
+    await expect(choice).toBeVisible();
+    await userEvent.click(choice);
+    await expect(within(card).getByRole('textbox', { name: 'Goal' })).toHaveValue(
+      'Keep the parser small and pure',
+    );
   },
 };
 

@@ -2782,6 +2782,13 @@ of the reader's own prompts from the session's observed record, offered by "Use 
   resolves only first and latest, and refuses this source. The page says so beside the pending
   line, as it does over an unsaved edit, and sends nothing.
 
+When two Codex messages share a recorded identity, **Use your prompt** says
+**Compass could not tell some of your prompts apart** beside the choices it could verify.
+The focused response carries that notice separately from the search's byte or time limit.
+The annotation writer also checks identity before it saves a first, latest, chosen or
+Find goal source. A skipped oversized message can leave its own instant ambiguous while
+prompts at other instants remain available.
+
 ### Amended 2026-10-01: "Use your prompt" fills the goal box
 
 Owner, 2026-10-01 (Q7, DRC-4758 slice D2), amending item 2's last sentence ("Choosing the first
@@ -2896,6 +2903,13 @@ in one session cut off the instruction that mattered and in another kept only pl
 What is sent does not change in kind: the reader's own messages already go whole up to 1,000
 characters ([the 2026-10-01 amendment](#amended-2026-10-01-a-reading-sees-the-readers-whole-message)),
 and the adopted prompt is one of them.
+
+On a Codex latest-prompt save, a completed-item mirror must resolve to one native message in
+the same prompt sequence. The writer compares the reader's words after removing image and
+paste wrappers. Turn boundaries and conflicting turn or message identities end that sequence.
+The revision keeps the native time, fact identity and record digest. The reading recovers
+words against that proof, or uses the saved excerpt if the source cannot be verified.
+Revisions saved before this binding keep their original time-based recovery.
 
 ### Amended 2026-10-27 (owner): the goal holds 1,000 characters
 

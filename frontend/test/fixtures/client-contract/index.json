@@ -188,6 +188,13 @@
     },
     {
       "method": "GET",
+      "name": "context-codex-ambiguous-prompts",
+      "route": "/api/project-context",
+      "sha256": "ca8931228f97ed71eda7060e094e903c03905ba633f52b4b6be46c839b88061f",
+      "status": 200
+    },
+    {
+      "method": "GET",
       "name": "context-codex-hold-reads",
       "route": "/api/project-context",
       "sha256": "0d034ef95cee60751f0622e02483d36a30d9d05f0846f06b6298b7075667a343",

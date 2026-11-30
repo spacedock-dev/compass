@@ -31,6 +31,7 @@ export async function loadPromptChoices(
   let failed = false;
   let bounded = false;
   let confirmed: string | undefined;
+  let ambiguous = false;
   try {
     const result = await ctx.shell.runtime.client.getProjectContext({
       project: projectKey,
@@ -55,6 +56,7 @@ export async function loadPromptChoices(
     const scan = isRecord(body?.['prompt_scan']) ? body['prompt_scan'] : null;
     failed = failed || scan?.['state'] === 'unavailable';
     bounded = scan?.['bound'] === 'bytes' || scan?.['bound'] === 'time';
+    ambiguous = scan?.['ambiguous'] === true;
     choices = Array.isArray(offered)
       ? offered.filter(isRecord).map((choice) => ({
           factId: String(choice['fact_id'] ?? ''),
@@ -73,6 +75,7 @@ export async function loadPromptChoices(
     choices,
     failed,
     bounded,
+    ambiguous,
     holdVersion: confirmed,
   });
   ctx.held.notify();

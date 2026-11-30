@@ -146,6 +146,8 @@ class _Scan:
     # Asked after each visited line, with whether a region has been skipped so far. A press that
     # knows when it has read enough ends the scan; one that cannot trust a gap learns of it here.
     stop: Callable[[bool], bool] | None = None
+    visit_skipped: Callable[[bytes], None] | None = None
+    oversized: bool = False
     append_proof: list[tuple[int, int, bytes]] | None = None
     check_end: bool = False
     source_stamp: tuple[int, ...] | None = None
@@ -169,6 +171,12 @@ def _remember_codex_progress(scan: _Scan, initial_end: int, chunks: int) -> None
         _PageCheckpoint(scan.scanned, chunks, scan.resume, scan.discard, scan.entries.copy())
     )
 
+    def discarded(self, prefix: bytes) -> None:
+        self.discard = False
+        if self.oversized and self.visit_skipped is not None:
+            self.visit_skipped(prefix[:4096])
+        self.oversized = False
+
 
 def _take_lines(
     config: RuntimeConfig,
@@ -191,7 +199,7 @@ def _take_lines(
         raw, pending = pending[boundary + 1 :], pending[: max(boundary, 0)]
         scan.resume = start
         if scan.discard:
-            scan.discard = False
+            scan.discarded(raw)
         elif visit is not None:
             if raw:
                 visit(raw)
@@ -242,6 +250,7 @@ def _skip_oversized(
         return pending
     scan.discard = True
     scan.skipped = True
+    scan.oversized = True
     held.clear()
     return b""
 
@@ -371,7 +380,7 @@ def _stat_stamp(info: os.stat_result) -> tuple[int, ...]:
     )
 
 
-def scan_source(
+def scan_source(  # noqa: PLR0913 - optional bounds and visitors for distinct press readers
     config: RuntimeConfig,
     path: str,
     visit: Callable[[bytes], None],
@@ -381,11 +390,15 @@ def scan_source(
     end: int | None = None,
     expected_stamp: tuple[int, int, int, int] | None = None,
     stop: Callable[[bool], bool] | None = None,
+    visit_skipped: Callable[[bytes], None] | None = None,
+    complete_lines: bool = False,
 ) -> SourceScan:
     """Share page boundaries and chunk reads, but require an unchanged file.
 
     `stop` is asked after each visited line, with whether a region has been skipped so far, and
     ends the scan early; the caller owns why, since the scan reports only its own bounds.
+    `visit_skipped` receives the available prefix of an oversized line in scan order.
+    `complete_lines` checks the captured end byte before admitting the newest line.
 
     Directions inspect the whole allowance after a match, so another copy of
     the identity in that coverage can still refuse it. No cursor or cache.
@@ -406,7 +419,15 @@ def scan_source(
                 source.seek(position - 1)
                 discard = source.read(1) != b"\n"
                 boundary_bytes = 1
-            scan = _Scan(position, position, discard, scanned=boundary_bytes, stop=stop)
+            scan = _Scan(
+                position,
+                position,
+                discard,
+                scanned=boundary_bytes,
+                stop=stop,
+                visit_skipped=visit_skipped,
+                check_end=complete_lines and position == size,
+            )
             bounded = replace(config, record_page_max_bytes=max_bytes)
             _scan(bounded, source, scan, "", "", 0, visit, deadline)
             if _path_stamp(path) != name_before:
