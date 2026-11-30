@@ -29,6 +29,7 @@ CURSOR_MAX_CHARS = 1024
 # frontend/src/transport/record.ts); the drift view merges the same first page, so the two are one.
 PAGE_SIZE = 50
 _CODEX_VERIFICATION_TIME_FRACTION = 0.1
+_CODEX_PROGRESS_BYTES = 1024 * 1024
 _CURSOR = re.compile(r"[A-Za-z0-9_-]+")
 
 
@@ -147,7 +148,26 @@ class _Scan:
     stop: Callable[[bool], bool] | None = None
     append_proof: list[tuple[int, int, bytes]] | None = None
     check_end: bool = False
-    checkpoint: _PageCheckpoint | None = None
+    source_stamp: tuple[int, ...] | None = None
+    discard_from_cursor: bool = False
+    checkpoints: list[_PageCheckpoint] = field(default_factory=list)
+
+
+def _remember_codex_progress(scan: _Scan, initial_end: int, chunks: int) -> None:
+    if scan.resume >= initial_end:
+        return
+    checkpoints = scan.checkpoints
+    if checkpoints:
+        last = checkpoints[-1]
+        if last.entries or scan.resume >= last.resume:
+            return
+        # A busy writer may leave time for only part of the first MiB. Double
+        # the empty prefix sizes to cover those windows with few rereads.
+        if not scan.entries and not 2 * last.scanned <= scan.scanned <= _CODEX_PROGRESS_BYTES:
+            return
+    checkpoints.append(
+        _PageCheckpoint(scan.scanned, chunks, scan.resume, scan.discard, scan.entries.copy())
+    )
 
 
 def _take_lines(
@@ -241,9 +261,36 @@ def _read_chunk(source: BinaryIO, scan: _Scan, count: int, held: _Held, pending:
     if scan.append_proof is not None:
         scan.append_proof.append((scan.position, count, hashlib.sha256(chunk).digest()))
     if scan.position and b"\n" not in chunk:
-        held.add(chunk)
+        if scan.discard_from_cursor and scan.discard:
+            # The signed cursor already skips this line. Its interior can
+            # advance the cursor while the next delimiter is still unread.
+            scan.resume = scan.position
+        else:
+            held.add(chunk)
         return pending
     return held.join(chunk, pending)
+
+
+def _finish_byte_window(
+    config: RuntimeConfig, source: BinaryIO, scan: _Scan, initial_end: int, allowance: int
+) -> int:
+    if (
+        allowance < config.record_page_max_bytes
+        and scan.resume == initial_end
+        and not scan.discard
+        and scan.source_stamp == _stat_stamp(os.fstat(source.fileno()))
+    ):
+        # A quiet file can use the rest of the allowance for one long line
+        # without paying for a second read of those bytes.
+        return config.record_page_max_bytes
+    scan.bound = "bytes"
+    # Retry a boundary-straddling record with a fresh allowance. A line
+    # larger than a whole allowance must instead be discarded through
+    # its next delimiter, or an image would trap Show more forever.
+    if scan.resume == initial_end:
+        scan.resume = scan.position
+        scan.discard = True
+    return allowance
 
 
 def _scan(
@@ -262,20 +309,18 @@ def _scan(
     pending = b""
     held = _Held()
     initial_end = scan.position
+    max_bytes = config.record_page_max_bytes
+    allowance = max_bytes if scan.append_proof is None else max_bytes // 2
     while scan.position or pending:
         if time.monotonic() >= deadline:
             scan.bound = "time"
             return
-        available = config.record_page_max_bytes - scan.scanned
+        available = allowance - scan.scanned
         if not available and scan.position:
-            scan.bound = "bytes"
-            # Retry a boundary-straddling record with a fresh allowance. A line
-            # larger than a whole allowance must instead be discarded through
-            # its next delimiter, or an image would trap Show more forever.
-            if scan.resume == initial_end:
-                scan.resume = scan.position
-                scan.discard = True
-            return
+            allowance = _finish_byte_window(config, source, scan, initial_end, allowance)
+            available = allowance - scan.scanned
+            if not available:
+                return
         count = min(scan.position, config.record_page_chunk_bytes, available)
         if count:
             pending = _read_chunk(source, scan, count, held, pending)
@@ -283,14 +328,8 @@ def _scan(
             pending, stopped = _take_lines(
                 config, scan, pending, harness, sid, limit, deadline, visit
             )
-            if scan.append_proof is not None and scan.checkpoint is None and scan.entries:
-                scan.checkpoint = _PageCheckpoint(
-                    scan.scanned,
-                    len(scan.append_proof),
-                    scan.resume,
-                    scan.discard,
-                    scan.entries.copy(),
-                )
+            if scan.append_proof is not None:
+                _remember_codex_progress(scan, initial_end, len(scan.append_proof))
             if stopped:
                 return
         pending = _skip_oversized(scan, visit, held, pending)
@@ -426,17 +465,69 @@ def _page_source_info(
     return after
 
 
+class _VerificationDeadlineError(OSError):
+    pass
+
+
 def _verify_append(
     source: BinaryIO, scan: _Scan, proof: list[tuple[int, int, bytes]], deadline: float
 ) -> None:
     for offset, count, digest in proof:
         if time.monotonic() > deadline:
-            raise OSError("record source verification exceeded the page clock")
+            raise _VerificationDeadlineError("record source verification exceeded the page clock")
         source.seek(offset)
         chunk = source.read(count)
         scan.scanned += len(chunk)
         if hashlib.sha256(chunk).digest() != digest:
             raise OSError("record source changed in the scanned range")
+
+
+def _codex_proof_segments(
+    proof: list[tuple[int, int, bytes]], shared: _PageCheckpoint | None, available: int
+) -> tuple[list[tuple[int, int, bytes]], ...]:
+    if shared is None:
+        return (proof,)
+    first = shared.chunks
+    # Check the stamp before spending bytes that could still retry the empty
+    # prefix. If the writer is quiet, the final segment can use those bytes.
+    available -= 2 * shared.scanned
+    split = first
+    for _, count, _ in proof[first:]:
+        if count > available:
+            break
+        available -= count
+        split += 1
+    if first < split < len(proof):
+        return proof[:first], proof[first:split], proof[split:]
+    return proof[:first], proof[first:]
+
+
+def _verify_codex_proof(
+    source: BinaryIO,
+    scan: _Scan,
+    proof: list[tuple[int, int, bytes]],
+    deadline: float,
+    shared: _PageCheckpoint | None,
+    available: int,
+    before: os.stat_result,
+    refresh: Callable[[os.stat_result], os.stat_result],
+) -> tuple[os.stat_result, int]:
+    verified = 0
+    after = before
+    try:
+        for segment in _codex_proof_segments(proof, shared, available):
+            _verify_append(source, scan, segment, deadline)
+            after = refresh(before)
+            # Growth after a digest match invalidates every chunk read in this attempt.
+            if _stat_stamp(before) != _stat_stamp(after):
+                return after, 0
+            verified += len(segment)
+    except _VerificationDeadlineError:
+        if shared is None or not verified:
+            raise
+        after = refresh(before)
+        return after, shared.chunks if _stat_stamp(before) == _stat_stamp(after) else 0
+    return after, verified
 
 
 def _codex_page_source_info(
@@ -449,31 +540,87 @@ def _codex_page_source_info(
     proof: list[tuple[int, int, bytes]],
     deadline: float,
 ) -> os.stat_result:
-    before = _page_source_info(path, name_before, info)
+    def refresh(earlier: os.stat_result) -> os.stat_result:
+        return _page_source_info(path, name_before, earlier)
+
+    before = refresh(info)
     if not proof or before.st_size == info.st_size:
         return before
-    proof_bytes = scan.scanned
-    checkpoint = scan.checkpoint
-    while True:
-        available = config.record_page_max_bytes - scan.scanned
-        if proof_bytes > available:
-            if checkpoint is None or checkpoint.scanned > available:
-                raise OSError("record source verification exceeded the page byte allowance")
-            # Frequent appends can prevent a long verification from finding a
-            # quiet window. Return the newest group only after its own proof.
-            proof = proof[: checkpoint.chunks]
-            proof_bytes = checkpoint.scanned
-            scan.resume, scan.discard = checkpoint.resume, checkpoint.discard
-            scan.entries = checkpoint.entries
-            scan.bound = "bytes"
-            checkpoint = None
-        _verify_append(source, scan, proof, deadline)
-        after = _page_source_info(path, name_before, before)
-        # A writer may change a chunk after its digest matches. All matches must
-        # come from one stable source state, even if the file grew again.
-        if _stat_stamp(before) == _stat_stamp(after):
-            return after
-        before = after
+    full_bytes = scan.scanned
+    shorter = [point for point in scan.checkpoints if point.chunks < len(proof)]
+    longest = shorter[-1] if shorter else None
+    # Once scanning runs out of time, a checkpoint almost as expensive as the
+    # full proof may need the whole remaining clock to recover its titles.
+    checkpoint_first = (
+        scan.bound == "time"
+        and longest is not None
+        and bool(longest.entries)
+        and 2 * longest.scanned >= full_bytes
+    )
+    candidates = tuple(reversed(shorter))
+    for checkpoint in candidates if checkpoint_first else (None, *candidates):
+        prefix = proof if checkpoint is None else proof[: checkpoint.chunks]
+        proof_bytes = full_bytes if checkpoint is None else checkpoint.scanned
+        # If a separate fallback would hide the only proof with titles, check
+        # an empty prefix and extend it under the same stamp, charging it once.
+        fallback = shorter[0] if shorter and checkpoint is not shorter[0] else None
+        reserve = fallback.scanned if fallback is not None else 0
+        carries_first_title = (
+            bool(checkpoint.entries)
+            if checkpoint is not None
+            else bool(scan.entries) and longest is not None and not longest.entries
+        )
+        share_prefix = (
+            fallback is not None
+            and not fallback.entries
+            and carries_first_title
+            and (
+                scan.scanned + proof_bytes + reserve > config.record_page_max_bytes
+                or (checkpoint_first and checkpoint is longest)
+            )
+        )
+        shared = fallback if share_prefix else None
+        reserve = 0 if shared is not None else reserve
+        # A longer attempt can fail on its last chunk. Leave time and bytes
+        # to reread a checkpoint from a fresh source stamp if it does.
+        attempt_deadline = (time.monotonic() + deadline) / 2 if reserve else deadline
+        attempts = (
+            2
+            if (
+                (checkpoint is None and scan.bound != "time")
+                or (checkpoint is not None and checkpoint.entries)
+            )
+            else 1
+        )
+        while scan.scanned + proof_bytes + reserve <= config.record_page_max_bytes:
+            try:
+                after, verified = _verify_codex_proof(
+                    source,
+                    scan,
+                    prefix,
+                    attempt_deadline,
+                    shared,
+                    config.record_page_max_bytes - scan.scanned,
+                    before,
+                    refresh,
+                )
+            except _VerificationDeadlineError:
+                if not reserve:
+                    raise
+                before = refresh(before)
+                break
+            if verified:
+                proved = checkpoint if verified == len(prefix) else fallback
+                if proved is not None:
+                    scan.resume, scan.discard = proved.resume, proved.discard
+                    scan.entries = proved.entries
+                    scan.bound = "time" if scan.bound == "time" and scan.entries else "bytes"
+                return after
+            before = after
+            attempts -= 1
+            if reserve and not attempts:
+                break
+    raise OSError("record source verification exceeded the page byte allowance")
 
 
 def read(
@@ -516,18 +663,15 @@ def read(
                 # An earlier time stop may have issued a cursor before checking
                 # this boundary. Keep any discard decision already in the cursor.
                 check_end=proof is not None and not discard,
+                source_stamp=_stat_stamp(info) if proof is not None else None,
+                discard_from_cursor=proof is not None and discard,
             )
             deadline = time.monotonic() + config.record_page_max_seconds
-            scan_config, scan_deadline = config, deadline
+            scan_deadline = deadline
             if proof is not None:
-                # Every scanned byte may need to be read twice. End decoding
-                # early enough to verify a time-bound page within the same clock.
-                scan_config = replace(
-                    config, record_page_max_bytes=config.record_page_max_bytes // 2
-                )
                 scan_deadline -= config.record_page_max_seconds * _CODEX_VERIFICATION_TIME_FRACTION
             _scan(
-                scan_config,
+                config,
                 source,
                 scan,
                 harness,

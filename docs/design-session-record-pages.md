@@ -77,15 +77,26 @@ admitted source has the same stamp before and after the entire reread. Further
 growth during verification requires another pass within the remaining byte and
 time allowances. A digest mismatch or a failed source check returns `stale`.
 
-The Codex scan reserves half the byte allowance (32 MiB) and the last tenth of
-the clock (half a second) for verification. `scanned_bytes` includes every
-verification attempt. A scan that reaches its earlier deadline can return its
-verified entries with `bound: time` and a continuation. If repeated appends leave
-too few bytes for another full verification, the reader can verify a shorter page
-containing the first group of complete entries it found. That page has its own
-cursor and `bound: bytes`. If no proof fits the remaining allowances, the page is
-`stale`. Claude pages use the full allowance for the scan and require an unchanged
-path stamp during it.
+The Codex scan normally reserves half the byte allowance (32 MiB) and the last
+tenth of the clock (half a second) for verification. A long reread leaves bytes
+and time for a shorter proof. When a scan reaches its decoding deadline and the
+checkpoint with the newest titles covers at least half the scanned bytes,
+verification starts with that checkpoint. It can return the titles with
+`bound: time` and a continuation.
+
+A checkpoint can return the first group of complete entries or advance the
+cursor through a stretch with no titles. The reader remembers the first
+boundary that advances the scan and keeps empty checkpoints at doubling byte
+counts up to the first MiB. If an append interrupts a checkpoint with titles,
+it can retry within the remaining allowances before returning an empty page.
+When separate rereads would put the only proof with titles over budget, the
+reader verifies the empty prefix and extends that reread while the source stamp
+holds. It checks the stamp again before spending the bytes for a fresh empty
+read and charges each chunk read once. Every retry starts with a fresh source
+stamp, including after an attempt runs out of time. An empty checkpoint carries
+`bound: bytes`. If no proof fits the remaining allowances, the page is `stale`.
+Claude pages use the full allowance for the scan and require an unchanged path
+stamp during it.
 
 Chunk-boundary fragments are joined before decoding. A chunk with no line boundary in it is held and
 joined once with the others when a boundary or the start arrives; joining each one as it was read
@@ -99,9 +110,13 @@ if it already parses as JSON. At a byte-bound stop,
 the unconsumed boundary line is reread with the next request's fresh allowance.
 A single line larger than a whole allowance is skipped through its delimiter,
 across as many requests as necessary, so a large image cannot trap Show more.
-This also limits an oversized message record: a message encoded in a line larger
-than the scan allowance (64 MiB for Claude, 32 MiB for Codex) is skipped. A press
-keeps its own 16 MiB line limit. Pagination
+When a Codex cursor already carries a discard, verified chunks inside that line
+can advance the cursor with the discard still set.
+When a complete Codex line at the page boundary straddles the 32 MiB mark and
+the source is still unchanged, the scan can use the full 64 MiB allowance to
+finish it. A file that grows during that read can return `stale` if verification
+would require rereading more bytes than the allowance permits. A press keeps its
+own 16 MiB line limit. Pagination
 follows file order and sorts each returned page by time; it does not sort an
 unread portion of a transcript whose timestamps disagree with file order.
 
@@ -170,10 +185,10 @@ from 96 to 105 messages.
 The page now asks for the newest page again when the session's published activity changes. The route
 and its cursors are unchanged and the server retains no records: the byte cursor already binds a snapshot
 end, so an append never shifts an older page, and a request without `before` is the newest page. The
-page merges what comes back by `fact_id`, leaves the older cursor and paging state alone, and never
-drops an entry it holds. When more than one page arrived since the last read it follows older pages
-until the newest page meets an entry it already holds, up to 20 pages, and past that starts again from
-the newest entries and says so. [Reader state](design-reader-state.md#the-inventory) owns the rule.
+page merges what comes back by `fact_id` and retains the entries it holds. When the reader has
+loaded titles and more than one page arrives, refresh follows older pages until it meets an entry
+it already holds, up to 20 pages. Past that it starts again from the newest entries and says so.
+[Reader state](design-reader-state.md#the-inventory) owns continuation selection.
 
 ## Fixed positions
 
