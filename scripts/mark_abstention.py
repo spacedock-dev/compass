@@ -2944,14 +2944,14 @@ def _save_codex_marks(
         return False
     try:
         # Grant publication and genesis use this lock. Input may take an evening.
-        with abstention_ledger.locked(path):
+        with abstention_ledger.codex_account_lock(path):
             if _codex_marking_refusal():
                 return False
             if _codex_marks_snapshot() != previous:
                 print("The Codex answer key changed during marking. Nothing was written.")
                 return False
             _write(MARKS_PATH, _bound_marks(body, entries), exclusive=previous is None)
-    except (OSError, ValueError):
+    except (OSError, ValueError, abstention_ledger.LedgerError):
         print("The Codex answer key could not be safely written.")
         return False
     return True

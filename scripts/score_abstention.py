@@ -4097,26 +4097,33 @@ def _codex_expectations(case: Mapping[str, Any], entry: Mapping[str, Any]) -> bo
     )
 
 
+def _review_identity(name: object) -> str:
+    return name.strip() if isinstance(name, str) else ""
+
+
 def _validate_authored_codex_review(
     case: dict[str, Any], review: dict[str, Any], rubric: dict[str, Any], markers: list[str]
 ) -> None:
-    author, verifier = case["authored_by"], case["verified_by"]
-    if review["reviewed_by"].strip() == author.strip() or {m.strip() for m in markers} & {
-        author.strip(),
-        verifier.strip(),
+    author = _review_identity(case["authored_by"])
+    verifier = _review_identity(case["verified_by"])
+    if _review_identity(review["reviewed_by"]) == author or {
+        _review_identity(m) for m in markers
+    } & {
+        author,
+        verifier,
     }:
         raise mark_abstention.FreezeError("codex-independent-source-kind-unconfirmed")
     if (
         rubric.get("origin") != ORIGIN_SYNTHESISED
-        or rubric.get("generated_by") != author
-        or rubric.get("verified_by") != verifier
+        or _review_identity(rubric.get("generated_by")) != author
+        or _review_identity(rubric.get("verified_by")) != verifier
     ):
         raise mark_abstention.FreezeError("codex-authored-rubric-differs")
 
 
 def _independent_identities(*names: object) -> bool:
-    normalized = {name.strip() for name in names if isinstance(name, str) and name.strip()}
-    return len(normalized) == len(names)
+    identities = {_review_identity(name) for name in names}
+    return "" not in identities and len(identities) == len(names)
 
 
 def _codex_cases(corpus: Corpus, config: Any) -> dict[str, Any]:  # noqa: C901 - source, mark and independent review guards precede every send
@@ -4148,8 +4155,12 @@ def _codex_cases(corpus: Corpus, config: Any) -> dict[str, Any]:  # noqa: C901 -
         review = reviews[cid]
         if not isinstance(review, dict):
             raise mark_abstention.FreezeError("codex-kind-review-required")
-        if case["origin"] == ORIGIN_SYNTHESISED and any(
-            review.get(field) != case[field] for field in ("kind", "authored_by", "verified_by")
+        if case["origin"] == ORIGIN_SYNTHESISED and (
+            review.get("kind") != case["kind"]
+            or any(
+                _review_identity(review.get(field)) != _review_identity(case[field])
+                for field in ("authored_by", "verified_by")
+            )
         ):
             raise mark_abstention.FreezeError("codex-authored-kind-review-differs")
         kind = review.get("kind")

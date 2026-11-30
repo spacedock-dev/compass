@@ -212,12 +212,19 @@ def _seal(config: Any, path: Path, captured: float) -> dict[str, Any]:
     }
 
 
-def _refusals(config: Any, path: str, sid: str, now: float) -> list[dict[str, Any]]:
+def _refusals(
+    config: Any,
+    path: str,
+    sid: str,
+    since: float,
+    timeline_people: set[tuple[object, ...]],
+    *,
+    expanded_scan: bool,
+) -> list[dict[str, Any]]:
     from compass_runtime import observer, records
     from compass_runtime import project_context as context
 
     result: list[dict[str, Any]] = []
-    since = now - context.SEMANTIC_HISTORY_HORIZON_SEC
     with open(path, "rb") as handle:
         floor = Path(path).stat().st_size - context.SEMANTIC_BACKFILL_MAX_BYTES
         offset = 0
@@ -227,14 +234,14 @@ def _refusals(config: Any, path: str, sid: str, now: float) -> list[dict[str, An
             offset += len(raw)
             record = json.loads(raw)
             payload = records.as_dict(record.get("payload"))
-            if not (
+            native_user = (
                 record.get("type") == "response_item"
                 and payload.get("type") == "message"
                 and payload.get("role") == "user"
-            ):
-                continue
-            if not context.codex_person_record(record) or (
-                observer.parse_reader_record(record, cap=len(raw)) is None
+            )
+            if native_user and (
+                not context.codex_person_record(record)
+                or observer.parse_reader_record(record, cap=len(raw)) is None
             ):
                 result.append(
                     {
@@ -242,11 +249,16 @@ def _refusals(config: Any, path: str, sid: str, now: float) -> list[dict[str, An
                         "reason": "person-authorship-unconfirmed",
                     }
                 )
-            elif outside_history:
+            if expanded_scan or (native_user and outside_history):
                 event = context._instruction_event(config, record, "codex", sid)
-                # An earlier refresh can retain a direction a cold board would miss.
-                # Backfilling it here would change the cold board's prompt.
-                if event is not None and event["at"] >= since:
+                # A warm board can retain directions outside the backfill or evict
+                # directions within it. A newly admitted bundle must be independent
+                # of that history: the focused timeline must supply its own directions.
+                if (
+                    event is not None
+                    and event["at"] >= since
+                    and context._message_key(event) not in timeline_people
+                ):
                     raise marker.FreezeError("codex-person-history-unconfirmed")
     return result
 
@@ -313,7 +325,7 @@ def _check_tally(config: Any, cut: str, child_cuts: tuple[str, ...]) -> Any:
 
 def _focused_facts(
     config: Any, cut: str, child_cuts: tuple[str, ...], sid: str, now: float
-) -> tuple[list[dict[str, Any]], Any]:
+) -> tuple[list[dict[str, Any]], Any, set[tuple[object, ...]]]:
     from compass_runtime import io as runtime_io
     from compass_runtime import project_context as context
 
@@ -333,7 +345,10 @@ def _focused_facts(
         _person_history(config, cut, sid, now),
         now=now,
     )
-    return semantic["facts"], context._press(tally)
+    timeline_people = {
+        context._message_key(event) for event in timeline if event["kind"] == "steer"
+    }
+    return semantic["facts"], context._press(tally), timeline_people
 
 
 def _redact_intent(config: Any, intent: dict[str, Any]) -> dict[str, Any]:
@@ -457,8 +472,21 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
                 or child_info.get("last_event_ts", 0) > stop
             ):
                 raise marker.FreezeError("codex-child-active")
-        refusals = _refusals(scan_config, cut, sid, captured)
-        facts, press = _focused_facts(scan_config, cut, child_cuts, sid, captured)
+        facts, press, timeline_people = _focused_facts(scan_config, cut, child_cuts, sid, captured)
+        window_start = marker._reading().window_start(
+            marker.case_revision({"harness": "codex", "intent": saved_intent})
+        )
+        bundle_bytes = sources["parent"]["bytes"] + sum(
+            child["bytes"] for child in sources["children"]
+        )
+        refusals = _refusals(
+            scan_config,
+            cut,
+            sid,
+            max(window_start, captured - context.SEMANTIC_HISTORY_HORIZON_SEC),
+            timeline_people,
+            expanded_scan=bundle_bytes > config.turn_scan_max_bytes,
+        )
     case: dict[str, Any] = {
         "codex_format": marker.FORMAT_CODEX,
         "id": marker._case_id("codex", sid),

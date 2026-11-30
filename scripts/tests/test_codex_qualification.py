@@ -551,11 +551,14 @@ class CodexQualificationTest(_CodexInstallationFixture):
         marks = self.home / "answer-key.json"
         marks.write_bytes(self.corpus.marks_bytes)
         lock = authority.locked
+        study = self.study()
+        locks: list[str] = []
 
         @contextlib.contextmanager
         def change_key_before_lock_is_acquired(path: str) -> Any:
-            self.assertEqual(self.study().path, path)
-            marks.write_bytes(self.corpus.marks_bytes + b"\n")
+            locks.append(path)
+            if path == study.path:
+                marks.write_bytes(self.corpus.marks_bytes + b"\n")
             with lock(path):
                 yield
 
@@ -564,9 +567,64 @@ class CodexQualificationTest(_CodexInstallationFixture):
             self.assertRaisesRegex(authority.LedgerError, "answer key changed"),
         ):
             authority.publish_codex_grant(self.grant, str(marks))
+        self.assertEqual([study.progress_path, study.path], locks)
         self.assertEqual(previous, self.grant_path.read_bytes())
 
         marks.write_bytes(self.corpus.marks_bytes)
+        authority.publish_codex_grant(self.grant, str(marks))
+        self.assertEqual(self.grant, authority.codex_grant())
+
+    def test_sealed_grant_requires_the_reviewed_zero_charge_genesis(self) -> None:
+        prepared = {
+            **self.grant,
+            "phase": "prepared",
+            "activation_anchor": "",
+            "genesis_review": "",
+        }
+        self.grant_path.write_text(json.dumps(prepared))
+        previous = self.grant_path.read_bytes()
+        marks = self.home / "answer-key.json"
+        marks.write_bytes(self.corpus.marks_bytes)
+        study = self.study()
+        ledger = Path(study.path)
+        receipt_path = Path(study.receipts) / "genesis.json"
+        witness = Path(study.progress_path)
+        original = {path: path.read_bytes() for path in (ledger, receipt_path, witness)}
+        genesis = json.loads(original[ledger])
+        other_genesis = {**genesis, "genesis_nonce": "aa" * 16}
+        other_anchor = authority.digest(other_genesis)
+        other_review = review_receipt(study, 0, authority.progress(other_anchor, []))
+        other_proof = authority.digest(other_review)
+        self.reviews[other_proof] = other_review
+        for draft, path, contents in (
+            (
+                {**self.grant, "activation_anchor": other_anchor, "genesis_review": other_proof},
+                None,
+                None,
+            ),
+            (self.grant, ledger, None),
+            (self.grant, receipt_path, None),
+            (self.grant, receipt_path, json.dumps(other_genesis)),
+            (self.grant, ledger, json.dumps({**genesis, "events": [{"kind": "charge"}]})),
+            (self.grant, witness, None),
+            ({**self.grant, "genesis_review": other_proof}, None, None),
+        ):
+            with self.subTest(path=path.name if path else "sealed-draft", contents=contents):
+                self.grant_path.write_bytes(previous)
+                if path is not None:
+                    if contents is None:
+                        path.unlink()
+                    else:
+                        path.write_text(contents)
+                try:
+                    with self.assertRaises(authority.LedgerError):
+                        authority.publish_codex_grant(draft, str(marks))
+                    self.assertEqual(previous, self.grant_path.read_bytes())
+                finally:
+                    if path is not None:
+                        path.write_bytes(original[path])
+
+        self.grant_path.write_bytes(previous)
         authority.publish_codex_grant(self.grant, str(marks))
         self.assertEqual(self.grant, authority.codex_grant())
 
@@ -1805,6 +1863,24 @@ class CodexQualificationTest(_CodexInstallationFixture):
                     marker.FreezeError, "codex-independent-source-kind-unconfirmed"
                 ):
                     scorer.prepare_codex_requests(corpus, self.config, self.transport)
+        self.assertEqual([], self.launches)
+
+    def test_authored_review_and_rubric_match_trimmed_identities(self) -> None:
+        body = copy.deepcopy(dict(self.corpus.cases))
+        rubric = copy.deepcopy(self.corpus.rubric)
+        case = next(c for c in body["cases"] if c["origin"] == "synthesised")
+        review = body["codex_kind_reviews"][case["id"]]
+        review.update(
+            authored_by=f" {case['authored_by']} ", verified_by=f" {case['verified_by']}\t"
+        )
+        rubric["cases"][case["id"]].update(
+            generated_by=f"\t{case['authored_by']}", verified_by=f"{case['verified_by']} "
+        )
+        marks = {**self.corpus.marks, "cases_digest": marker.cases_digest(body)}
+        corpus = scorer.Corpus(body, marks, json.dumps(marks).encode(), rubric)
+        self.assertEqual(
+            30, len(scorer.prepare_codex_requests(corpus, self.config, self.transport))
+        )
         self.assertEqual([], self.launches)
 
     def test_a_person_cannot_prepare_an_authored_case_with_different_rubric_provenance(

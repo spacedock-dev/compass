@@ -1304,12 +1304,13 @@ person messages, lifecycle, parser, selected source identities and actual produc
 Freeze screens and bounds the intent before sealing it. Recorded cases are refused when screening
 changes the request Analyze builds from the saved revision.
 Freeze uses the configured Analyze scan limit for the sealed rollout bundle and check reads.
-It applies the Analyze limits to the check listing and focused timeline, then uses Analyze's
-bounded semantic history merge to recover eligible person instructions
-from the sealed parent when checks fill the timeline. This history is built in memory for the
-freeze. If an instruction within the history window falls outside that backfill, freeze refuses
-with `codex-person-history-unconfirmed`. An earlier board refresh could have retained it and
-changed the prompt. Checks and writes stay subject to the focused timeline cap.
+It applies the Analyze limits to the check listing and focused timeline. If checks fill the
+timeline, freeze can recover eligible directions from the sealed parent through a bounded
+history merge in memory. Beyond the ordinary turn scan limit, every eligible direction
+in the saved Intent's evidence window must survive the focused timeline without that merge.
+An earlier board refresh could have retained or evicted a direction and changed the prompt.
+An in-window direction that depends on such history, or falls outside the bounded backfill
+and the timeline, makes freeze refuse with `codex-person-history-unconfirmed`.
 Freeze and replay use the configured Analyze prompt byte limit and recover the selected
 person message text from the sealed prefix.
 The Codex Analyze prompt carries no assistant messages or final reply.
@@ -1347,8 +1348,9 @@ Finish marking before preparing the grant or initializing its spend ledger. In t
 as marking and genesis, install each owner-approved grant draft with
 `abstention_ledger.publish_codex_grant(grant, marks_path)` from `scripts/`. Pass the parsed grant
 object and the private answer key path. Publication checks the grant's marks digest under the
-same account lock used to save marks and initialize genesis. The reviewed sealed grant can
-replace its matching prepared grant after genesis review.
+same account locks used to save marks and initialize genesis. Before replacing a prepared
+grant, it checks the sealed draft against the zero-charge ledger, immutable genesis receipt,
+progress witness and committed genesis review.
 
 `score_abstention.py --prepare-codex --producer codex` derives the thirty requests locally and
 prints transport, input and registration bindings. Only a local sink receives the prompts; the
@@ -1356,7 +1358,7 @@ preparation records no approval and launches no producer. The private packet's
 `codex_kind_reviews` binds each case's digest to its independently reviewed kind, two distinct
 blind markers, a separate kind reviewer and review receipt digest. Supported departure requires
 an explicit spontaneous ruling. Each adversary and authored core case also names a distinct
-author and verifier. Independence checks ignore surrounding whitespace in identities.
+author and verifier. Identity comparisons ignore surrounding whitespace.
 For an authored case, the kind reviewer must be independent of the author.
 Both blind markers must be independent of the author and verifier. A format 6 rubric refers to
 each frozen case by id and supplies its expectations. An authored rubric entry uses

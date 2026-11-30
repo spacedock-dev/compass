@@ -270,7 +270,15 @@ class CodexQualificationSourceTest(unittest.TestCase):
             mock.patch.object(os, "link", side_effect=interleave(os.link)),
         ):
             result, printed, asked = self.mark_at_cli(cases_path, marks_path)
-        lock.assert_called_once_with(str(self.home / ".cargento/codex-qualification-spend.json"))
+        self.assertEqual(
+            [
+                mock.call(
+                    str(self.home / ".compass-qualification-checkpoints/codex-producer.json")
+                ),
+                mock.call(str(self.home / ".cargento/codex-qualification-spend.json")),
+            ],
+            lock.call_args_list,
+        )
         self.assertGreater(asked, 0)
         self.assertTrue(grant.exists())
         self.assertEqual(1, result, printed)
@@ -494,6 +502,84 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 self.assertNotIn(instruction, self.analyze_prompt(spec))
             with self.assertRaisesRegex(marker.FreezeError, "codex-person-history-unconfirmed"):
                 sources.freeze_case(self.config, spec)
+
+    def test_large_rollout_refuses_when_warm_history_can_change_analyze(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        peer = rollout(path.parent, sid=CHILD)
+        peer_head = json.loads(peer.read_text().splitlines()[0])
+        # The warm project has enough newer peer directions to evict the target direction.
+        write(
+            peer,
+            [
+                peer_head,
+                *[
+                    message(f"Review synthetic peer item {n}.", delta=7 + n / 100)
+                    for n in range(512)
+                ],
+            ],
+        )
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        instruction = "Please preserve the evidence index."
+        rows[2] = message(instruction)
+        spec = entry(root, path)
+        spec["intent"].update(at=AT + 2.5, window_start=AT + 1)
+        for before, after in ((0, 9_200_000), (3_000_000, 31_000_000)):
+            with self.subTest(rollout_bytes=before + after):
+
+                def padding(size: int, delta: float) -> list[dict[str, Any]]:
+                    return [
+                        event("thread_settings_applied", delta, pad="x" * 100_000)
+                        for _ in range(size // 100_000)
+                    ]
+
+                write(
+                    path,
+                    [*rows[:2], *padding(before, 0.75), rows[2], *padding(after, 2), *rows[3:]],
+                )
+                self.assertGreater(path.stat().st_size, self.config.turn_scan_max_bytes)
+                warm_config = replace(self.config, state_home=str(self.home / f"warm-{after}"))
+                cold_config = replace(self.config, state_home=str(self.home / f"cold-{after}"))
+                warm = state.RuntimeState(warm_config, AT)
+                with mock.patch.object(self, "config", warm_config):
+                    context.collect(
+                        warm_config,
+                        warm,
+                        [{**self.analyze_row(spec), "sid": CHILD}],
+                        "synthetic",
+                        now=AT + 15,
+                        focus=("codex", CHILD),
+                    )
+                    self.assertNotIn(instruction, self.analyze_prompt(spec, warm))
+                with mock.patch.object(self, "config", cold_config):
+                    self.assertIn(instruction, self.analyze_prompt(spec))
+
+                with self.assertRaisesRegex(marker.FreezeError, "codex-person-history-unconfirmed"):
+                    sources.freeze_case(self.config, spec)
+
+    def test_freeze_accepts_history_before_the_saved_evidence_window(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        earlier = "Please keep the old summary."
+        current = "Please keep the new index."
+        rows[2] = message(earlier)
+        write(
+            path,
+            [
+                *rows[:3],
+                event("thread_settings_applied", 1.5, pad="x" * 14_000),
+                message(current, delta=2.5),
+                *rows[3:],
+            ],
+        )
+        spec = entry(root, path)
+        spec["intent"].update(at=AT + 4.5, window_start=AT + 2)
+        with mock.patch.object(context, "SEMANTIC_BACKFILL_MAX_BYTES", 4_096):
+            _, production, frozen = self.analyze_and_freeze(spec)
+        self.assertNotIn(earlier, production)
+        self.assertIn(current, production)
+        self.assert_prompt_equal(production, frozen)
 
     def test_a_person_freezes_with_a_stop_beyond_the_collector_tail(self) -> None:
         spec = self.authored_spec()
