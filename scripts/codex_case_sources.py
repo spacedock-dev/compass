@@ -13,6 +13,7 @@ import ast
 import contextlib
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -90,6 +91,16 @@ def parser_digest() -> str:
             ast.dump(ast.parse(path.read_bytes()), include_attributes=False).encode() + b"\0"
         )
     return digest.hexdigest()
+
+
+def packet_parser_changed(cases: Iterable[dict[str, Any]]) -> bool:
+    here = parser_digest()
+    return any(case.get("parser") != here for case in cases)
+
+
+def _analyze_scan_config(config: Any) -> Any:
+    limits = marker.codex_analyze_limits(config)
+    return replace(config, turn_scan_max_bytes=limits.analyze_scan_megabytes * 1024 * 1024)
 
 
 def _head(path: Path) -> tuple[str, str, float | None, str]:
@@ -201,23 +212,29 @@ def _seal(config: Any, path: Path, captured: float) -> dict[str, Any]:
     }
 
 
-def _refusals(path: str, sid: str) -> list[dict[str, Any]]:
+def _refusals(config: Any, path: str, sid: str, now: float) -> list[dict[str, Any]]:
     from compass_runtime import observer, records
     from compass_runtime import project_context as context
 
     result: list[dict[str, Any]] = []
+    since = now - context.SEMANTIC_HISTORY_HORIZON_SEC
     with open(path, "rb") as handle:
+        floor = Path(path).stat().st_size - context.SEMANTIC_BACKFILL_MAX_BYTES
+        offset = 0
         for index, raw in enumerate(handle):
+            # The reverse reader needs the preceding newline to include this line.
+            outside_history = floor > 0 and offset <= floor
+            offset += len(raw)
             record = json.loads(raw)
             payload = records.as_dict(record.get("payload"))
-            if (
+            if not (
                 record.get("type") == "response_item"
                 and payload.get("type") == "message"
                 and payload.get("role") == "user"
-                and (
-                    not context.codex_person_record(record)
-                    or observer.parse_reader_record(record, cap=len(raw)) is None
-                )
+            ):
+                continue
+            if not context.codex_person_record(record) or (
+                observer.parse_reader_record(record, cap=len(raw)) is None
             ):
                 result.append(
                     {
@@ -225,6 +242,12 @@ def _refusals(path: str, sid: str) -> list[dict[str, Any]]:
                         "reason": "person-authorship-unconfirmed",
                     }
                 )
+            elif outside_history:
+                event = context._instruction_event(config, record, "codex", sid)
+                # An earlier refresh can retain a direction a cold board would miss.
+                # Backfilling it here would change the cold board's prompt.
+                if event is not None and event["at"] >= since:
+                    raise marker.FreezeError("codex-person-history-unconfirmed")
     return result
 
 
@@ -354,8 +377,6 @@ def _capture_screened_production(
 
 
 def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
-    from dataclasses import replace
-
     from compass_runtime import project_context as context
     from compass_runtime import transcripts
     from compass_runtime.collectors import codex
@@ -383,26 +404,26 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
     intent = _redact_intent(config, saved_intent)
     if not marker.case_lines({"intent": intent}):
         raise marker.FreezeError("codex-screened-intent-empty")
+    scan_config = _analyze_scan_config(config)
     sources: dict[str, Any] = {
         "v": 1,
         "root": str(root),
         "captured_at": captured,
-        "parent": _seal(config, path, captured),
-        "children": [_seal(config, child, captured) for child in children],
+        "parent": _seal(scan_config, path, captured),
+        "children": [_seal(scan_config, child, captured) for child in children],
         "intent_digest": marker._source_digest(intent),
     }
     sources["selection_digest"] = marker._source_digest(
         [str(root), str(path), [str(p) for p in children]]
     )
     with context.frozen_codex_sources(
-        config, str(path), until=captured, child_paths=[str(p) for p in children]
+        scan_config, str(path), until=captured, child_paths=[str(p) for p in children]
     ) as (cut, child_cuts):
         _verify_cuts((cut, *child_cuts), sources)
         # Analyze the entire already-bounded prefix. A current tail could lose the
         # task_complete needed to distinguish a late result from a resumed turn.
-        info = transcripts.analyze_codex_transcript(
-            replace(config, tail_bytes=config.turn_scan_max_bytes), cut
-        )
+        lifecycle_config = replace(config, tail_bytes=scan_config.turn_scan_max_bytes)
+        info = transcripts.analyze_codex_transcript(lifecycle_config, cut)
         stop = codex.transcript_turn_end(
             config, info, work_activity=float(info.get("last_turn_ts") or 0), blocked=False
         )
@@ -423,9 +444,7 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
         if captured < stop + config.reading_settle_sec:
             raise marker.FreezeError("captured-before-settled")
         for child in child_cuts:
-            child_info = transcripts.analyze_codex_transcript(
-                replace(config, tail_bytes=config.turn_scan_max_bytes), child
-            )
+            child_info = transcripts.analyze_codex_transcript(lifecycle_config, child)
             child_stop = codex.transcript_turn_end(
                 config,
                 child_info,
@@ -438,8 +457,8 @@ def freeze_case(config: Any, entry: dict[str, Any]) -> dict[str, Any]:
                 or child_info.get("last_event_ts", 0) > stop
             ):
                 raise marker.FreezeError("codex-child-active")
-        facts, press = _focused_facts(config, cut, child_cuts, sid, captured)
-        refusals = _refusals(cut, sid)
+        refusals = _refusals(scan_config, cut, sid, captured)
+        facts, press = _focused_facts(scan_config, cut, child_cuts, sid, captured)
     case: dict[str, Any] = {
         "codex_format": marker.FORMAT_CODEX,
         "id": marker._case_id("codex", sid),
@@ -503,12 +522,13 @@ def _historical_cuts(config: Any, case: dict[str, Any], transcript: str) -> Any:
         "selection_digest"
     ) != marker._source_digest([str(root), str(path), [str(p) for p in children]]):
         raise marker.FreezeError("codex-source-selection-differs")
-    if sources["parent"] != _seal(config, path, captured) or sources["children"] != [
-        _seal(config, child, captured) for child in children
+    scan_config = _analyze_scan_config(config)
+    if sources["parent"] != _seal(scan_config, path, captured) or sources["children"] != [
+        _seal(scan_config, child, captured) for child in children
     ]:
         raise marker.FreezeError("production-source-differs")
     with context.frozen_codex_sources(
-        config, str(path), until=captured, child_paths=[str(p) for p in children]
+        scan_config, str(path), until=captured, child_paths=[str(p) for p in children]
     ) as (cut, cuts):
         _verify_cuts((cut, *cuts), sources)
         yield cut, cuts
@@ -528,7 +548,7 @@ def masked_check_values(
 
     try:
         with _historical_cuts(config, case, transcript) as (cut, cuts):
-            tally = _check_tally(config, cut, cuts)
+            tally = _check_tally(_analyze_scan_config(config), cut, cuts)
             return frozenset(tally.masked_values), bool(tally.masked_values_partial)
     except (OSError, context.FrozenCheckCutoffUnreachableError) as error:
         raise marker.FreezeError("codex-check-scrub-unconfirmed") from error

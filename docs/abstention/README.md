@@ -1303,10 +1303,13 @@ The packet seals each parent/child prefix and capture boundary, the saved Intent
 person messages, lifecycle, parser, selected source identities and actual production prompt digest.
 Freeze screens and bounds the intent before sealing it. Recorded cases are refused when screening
 changes the request Analyze builds from the saved revision.
-Freeze applies the configured Analyze limits to the check listing and focused timeline.
-It also uses Analyze's bounded semantic history merge to recover eligible person instructions
+Freeze uses the configured Analyze scan limit for the sealed rollout bundle and check reads.
+It applies the Analyze limits to the check listing and focused timeline, then uses Analyze's
+bounded semantic history merge to recover eligible person instructions
 from the sealed parent when checks fill the timeline. This history is built in memory for the
-freeze. Checks and writes stay subject to the focused timeline cap.
+freeze. If an instruction within the history window falls outside that backfill, freeze refuses
+with `codex-person-history-unconfirmed`. An earlier board refresh could have retained it and
+changed the prompt. Checks and writes stay subject to the focused timeline cap.
 Freeze and replay use the configured Analyze prompt byte limit and recover the selected
 person message text from the sealed prefix.
 The Codex Analyze prompt carries no assistant messages or final reply.
@@ -1333,13 +1336,28 @@ approval, spend authority or qualification result.
 
 ### Scoring tooling
 
+Run `mark_abstention.py` with the frozen format 6 packet in its private `COMPASS_HOME` to
+write the local answer key. Codex marking uses its own qualification authority and can run
+alongside the committed Claude history. A different parser stamp requires a fresh freeze before
+marking. An existing key must be readable and bound to this packet, and it must still match the
+bytes read before the questions. A grant, ledger, receipts, immutable attempt records, public
+results or the packet's private checkpoint freeze the key.
+
+Finish marking before preparing the grant or initializing its spend ledger. In the same checkout
+as marking and genesis, install each owner-approved grant draft with
+`abstention_ledger.publish_codex_grant(grant, marks_path)` from `scripts/`. Pass the parsed grant
+object and the private answer key path. Publication checks the grant's marks digest under the
+same account lock used to save marks and initialize genesis. The reviewed sealed grant can
+replace its matching prepared grant after genesis review.
+
 `score_abstention.py --prepare-codex --producer codex` derives the thirty requests locally and
 prints transport, input and registration bindings. Only a local sink receives the prompts; the
 preparation records no approval and launches no producer. The private packet's
 `codex_kind_reviews` binds each case's digest to its independently reviewed kind, two distinct
 blind markers, a separate kind reviewer and review receipt digest. Supported departure requires
 an explicit spontaneous ruling. Each adversary and authored core case also names a distinct
-author and verifier. For an authored case, the kind reviewer must be independent of the author.
+author and verifier. Independence checks ignore surrounding whitespace in identities.
+For an authored case, the kind reviewer must be independent of the author.
 Both blind markers must be independent of the author and verifier. A format 6 rubric refers to
 each frozen case by id and supplies its expectations. An authored rubric entry uses
 `origin: "synthesised"`. Its `generated_by` matches the frozen `authored_by` and its

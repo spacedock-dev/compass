@@ -2575,7 +2575,7 @@ def freeze(  # noqa: C901, PLR0911 - refuse each distinct harness/source/identit
     return 0
 
 
-def _write(path: str, body: dict[str, Any]) -> None:
+def _write(path: str, body: dict[str, Any], *, exclusive: bool = False) -> None:
     """Atomically, because this file is somebody's evening.
 
     v2 truncated in place: a Ctrl-C between `open` and `dump` left a zero length
@@ -2584,10 +2584,18 @@ def _write(path: str, body: dict[str, Any]) -> None:
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     # Its own temporary file: two runs sharing one `.tmp` crashed in review.
     descriptor, tmp = tempfile.mkstemp(prefix=".write-", suffix=".tmp", dir=os.path.dirname(path))
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        json.dump(body, handle, indent=2)
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(body, handle, indent=2)
+        os.chmod(tmp, 0o600)
+        if exclusive:
+            # Publish complete JSON without replacing a key created by another marker.
+            os.link(tmp, path)
+        else:
+            os.replace(tmp, path)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
 
 
 def _load(path: str) -> dict[str, Any]:
@@ -2895,9 +2903,67 @@ def _ledger_refusal(*, continuation: bool = False, cases_digest: str = "") -> bo
     return True
 
 
-def _save_marks(body: dict[str, Any], entries: dict[str, Any], *, continuation: bool) -> bool:
-    """Save the key, sharing the charge lock only for a continuation's final write."""
+def _codex_marking_refusal() -> bool:
+    ledger = abstention_ledger.study_path(abstention_ledger.CODEX_LEDGER_NAME)
+    if ledger is None:
+        print("The account's canonical Codex spend ledger is unavailable.")
+        return True
+    paths = abstention_ledger.codex_run_artifacts(ledger, os.path.dirname(CASES_PATH))
+    try:
+        frozen = any(
+            map(
+                abstention_ledger.codex_artifact_exists,
+                (abstention_ledger.CODEX_GRANT_PATH, *paths),
+            )
+        )
+    except OSError:
+        print("The Codex qualification authority could not be checked. The key is frozen.")
+        return True
+    if frozen:
+        print("The Codex qualification authority already binds the answer key. The key is frozen.")
+    return frozen
+
+
+def _codex_marks_snapshot() -> bytes | None:
+    try:
+        info = os.lstat(MARKS_PATH)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("the existing answer key is not a regular file")
+    with open(MARKS_PATH, "rb") as handle:
+        return handle.read()
+
+
+def _save_codex_marks(
+    body: dict[str, Any], entries: dict[str, Any], previous: bytes | None
+) -> bool:
+    path = abstention_ledger.study_path(abstention_ledger.CODEX_LEDGER_NAME)
+    if path is None:
+        print("The account's canonical Codex spend ledger is unavailable.")
+        return False
+    try:
+        # Grant publication and genesis use this lock. Input may take an evening.
+        with abstention_ledger.locked(path):
+            if _codex_marking_refusal():
+                return False
+            if _codex_marks_snapshot() != previous:
+                print("The Codex answer key changed during marking. Nothing was written.")
+                return False
+            _write(MARKS_PATH, _bound_marks(body, entries), exclusive=previous is None)
+    except (OSError, ValueError):
+        print("The Codex answer key could not be safely written.")
+        return False
+    return True
+
+
+def _save_marks(
+    body: dict[str, Any], entries: dict[str, Any], *, continuation: bool, previous: bytes | None
+) -> bool:
+    """Share the applicable charge lock for the final write."""
     if not continuation:
+        if body.get("v") == FORMAT_CODEX:
+            return _save_codex_marks(body, entries, previous)
         _write(MARKS_PATH, _bound_marks(body, entries))
         return True
     path = abstention_ledger.LEDGER_PATH
@@ -2913,21 +2979,58 @@ def _save_marks(body: dict[str, Any], entries: dict[str, Any], *, continuation: 
     return True
 
 
-def mark(*, continuation: bool = False) -> int:  # noqa: PLR0911 - guard before and after marking
-    body = _load(CASES_PATH)
-    print_packet(CASES_PATH, body)
-    if _ledger_refusal(continuation=continuation, cases_digest=cases_digest(body)):
-        return 1
+def _markable_cases(body: dict[str, Any], *, continuation: bool) -> list[dict[str, Any]] | None:
+    codex = body.get("v") == FORMAT_CODEX
+    if (continuation or not codex) and _ledger_refusal(
+        continuation=continuation, cases_digest=cases_digest(body)
+    ):
+        return None
     cases = body.get("cases") if isinstance(body.get("cases"), list) else None
     if not cases:
         print(f"No cases at {CASES_PATH}. Run --build first.")
-        return 1
+        return None
     if _refuse_mismatch(body, "Nothing was shown or marked."):
+        return None
+    if codex:
+        if _codex_sources().packet_parser_changed(cases):
+            print("frozen-on-another-parser: freeze a fresh Codex packet before marking.")
+            return None
+        if _codex_marking_refusal():
+            return None
+    return cast("list[dict[str, Any]]", cases)
+
+
+def _saved_marks(body: dict[str, Any], digest: str) -> tuple[dict[str, Any], bytes | None]:
+    if body.get("v") != FORMAT_CODEX:
+        return _load(MARKS_PATH), None
+    previous = _codex_marks_snapshot()
+    if previous is None:
+        return {}, None
+    saved = json.loads(previous)
+    if (
+        not isinstance(saved, dict)
+        or saved.get("v") != 4
+        or not isinstance(saved.get("marks"), dict)
+        or saved.get("cases_digest") != digest
+    ):
+        raise ValueError("the existing answer key does not belong to this Codex packet")
+    return saved, previous
+
+
+def mark(*, continuation: bool = False) -> int:
+    body = _load(CASES_PATH)
+    print_packet(CASES_PATH, body)
+    cases = _markable_cases(body, continuation=continuation)
+    if cases is None:
         return 1
-    saved = _load(MARKS_PATH)
+    digest = cases_digest(body)
+    try:
+        saved, previous = _saved_marks(body, digest)
+    except (OSError, ValueError, RecursionError):
+        print("Could not verify the existing Codex answer key. Nothing was changed.")
+        return 1
     entries = _marks(saved)
     replay = body.get("v") == 4 or is_intent_packet(body)
-    digest = cases_digest(body)
     if replay and entries and saved.get("cases_digest") != digest:
         print("These marks belong to a different or unfrozen case set. Nothing was changed.")
         print("Keep that key with its original cases; use a separate COMPASS_HOME for this packet.")
@@ -2955,7 +3058,7 @@ def mark(*, continuation: bool = False) -> int:  # noqa: PLR0911 - guard before 
         entries[case["id"]] = answers
         done += 1
 
-    if not _save_marks(body, entries, continuation=continuation):
+    if not _save_marks(body, entries, continuation=continuation, previous=previous):
         return 1
     _warn_if_unanimous(entries, cases)
 
@@ -3120,6 +3223,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0911, PLR0912 
         if _ledger_refusal():
             return 1
         if os.path.exists(MARKS_PATH):
+            if _load(CASES_PATH).get("v") == FORMAT_CODEX and _codex_marking_refusal():
+                return 1
             os.remove(MARKS_PATH)
             print(f"Discarded {MARKS_PATH}. The cases are untouched.")
         else:
