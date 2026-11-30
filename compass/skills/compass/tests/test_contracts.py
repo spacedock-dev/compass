@@ -1088,6 +1088,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # collectors and whichever one is added next. `records` is a leaf, so
         # this stays inward.
         "compass_runtime.aggregate": {
+            "compass_runtime.codex_holds",
             # Board polls revalidate the progress words from the focused view.
             "compass_runtime.row_progress",
             "compass_runtime.declared_sessions",
@@ -1145,6 +1146,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # The page's derivation of a reading's shape, ported for the terminal: the closed vocabularies
         # and the stored reading's validators are spelt where the reading and the CI read own them.
         "compass_runtime.drift_view": {
+            "compass_runtime.codex_holds",
             "compass_runtime.declared_sessions",
             "compass_runtime.ci_read",
             # The level names, spelt where the producer owns them.
@@ -1154,6 +1156,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # Record paging, message ordinals and stored-reading evidence extracted from http_api.
         "compass_runtime.focused_reading": {
+            "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
             "compass_runtime.semantic_history",
             "compass_runtime.annotations",
@@ -1179,7 +1182,16 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.state",
         },
+        "compass_runtime.codex_holds": {
+            # A missed close reads the latest assessment from its store.
+            # This edge is function-local because annotation writes consult holds.
+            "compass_runtime.annotations",
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.records",
+        },
         "compass_runtime.copied_corrections": {
+            "compass_runtime.codex_holds",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.observer",
@@ -1533,6 +1545,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # shape belongs with the producer, and it stays a DAG: `reading`
         # imports neither this module nor `state`.
         "compass_runtime.annotations": {
+            "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.reading_long_diagnostics",
@@ -1723,6 +1736,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         "compass_runtime.reading_native": {
+            "compass_runtime.codex_holds",
             "compass_runtime.ci_read",
             "compass_runtime.reading_ci_acquire",
             "compass_runtime.config",
@@ -1918,6 +1932,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
         },
         "compass_runtime.reading": {
+            "compass_runtime.codex_holds",
             # Analyze refuses managed MCP before reserving a model call.
             "compass_runtime.claude_settings",
             "compass_runtime.declared_sessions",
@@ -2070,6 +2085,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # question and option text it stores. The register route builds the
         # `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
+            "compass_runtime.codex_holds",
             "compass_runtime.plan.publish",
             "compass_runtime.reading_evidence",
             # One derivation keeps the page and the Sessions progress memo in agreement.
@@ -2198,6 +2214,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Read-only project composition sits above the bounded observer,
         # Spacedock, and record readers. The HTTP route is its only caller.
         "compass_runtime.project_context": {
+            "compass_runtime.codex_holds",
             "compass_runtime.declared_sessions",
             # A recorded CI poll is bound to the folder's remote and the session's own pull request.
             "compass_runtime.ci_read",

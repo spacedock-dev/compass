@@ -189,10 +189,11 @@ export function workSource(
        carries no number, and the context's fixed one is not replaced by none. */
     const held = merged.get(fact.fact_id);
     const kept = held?.['ordinal'];
-    merged.set(
-      fact.fact_id,
-      fact.ordinal == null && typeof kept === 'number' ? { ...fact, ordinal: kept } : fact,
-    );
+    merged.set(fact.fact_id, {
+      ...fact,
+      ...(fact.ordinal == null && typeof kept === 'number' ? { ordinal: kept } : {}),
+      ...(held?.['codex_held'] === true ? { codex_held: true } : {}),
+    });
   }
   const all = workEntries(session, record ? { facts: [...merged.values()] } : data['semantic']);
   const entries = all;
@@ -439,7 +440,11 @@ export function laterDirections(
   if (typedAt === null) return [];
   return (entries || []).filter((entry) => {
     const at = nextNumber(entry.at);
-    return at !== null && at > typedAt && !entry.codexHeld && personAuthored(entry);
+    const unreadableHold =
+      entry.type === 'user_message' && session?.['codex_held_prompt_fields'] === null;
+    return (
+      at !== null && at > typedAt && !entry.codexHeld && !unreadableHold && personAuthored(entry)
+    );
   });
 }
 

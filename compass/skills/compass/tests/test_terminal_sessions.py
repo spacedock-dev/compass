@@ -134,6 +134,24 @@ class ListProjectionTest(unittest.TestCase):
         self.assertNotIn(["claude", "f6a7b8c9"], keys(terminal_sessions.board(projected).active))
         self.assert_same_lists(payload)
 
+    def test_a_held_codex_title_is_reader_text_and_cannot_draft_the_row_goal(self) -> None:
+        source = {
+            "harness": "codex",
+            "title": "Rename the queue workers.",
+            "prompt_states_work": True,
+            "prompt_at": 100,
+            "codex_held_prompt_fields": ["title"],
+        }
+        self.assertEqual(
+            ("Goal", ""), terminal_sessions._goal(source, annotate=True, unreadable=False)
+        )
+        self.assertEqual(
+            ("Goal · your latest prompt", source["title"]),
+            terminal_sessions._goal(
+                {**source, "codex_held_prompt_fields": []}, annotate=True, unreadable=False
+            ),
+        )
+
     def test_a_person_downloads_only_list_fields_without_changing_the_page_payload(self) -> None:
         payload = copy.deepcopy(PAYLOAD)
         row = payload["sessions"][0]
@@ -225,6 +243,7 @@ class ListProjectionTest(unittest.TestCase):
             "prompt_at",
             "session_goal",
             "copied_prompts",
+            "codex_held_prompt_fields",
             "annotation_goal",
             "annotation_goal_unreadable",
             "annotation_line_1",

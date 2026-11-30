@@ -276,13 +276,20 @@ def merged_facts(semantic: Json, record: list[dict[str, Json]] | None) -> Json:
     for fact in record:
         held = merged.get(_text(fact.get("fact_id")))
         kept = held.get("ordinal") if held is not None else None
-        merged[_text(fact.get("fact_id"))] = (
-            {**fact, "ordinal": kept}
-            if fact.get("ordinal") is None
+        numbered = (
+            fact.get("ordinal") is None
             and isinstance(kept, (int, float))
             and not isinstance(kept, bool)
-            else fact
         )
+        merged[_text(fact.get("fact_id"))] = {
+            **fact,
+            **({"ordinal": kept} if numbered else {}),
+            **(
+                {codex_holds.HELD_FLAG: True}
+                if held is not None and held.get(codex_holds.HELD_FLAG) is True
+                else {}
+            ),
+        }
     return {"facts": list(merged.values())}
 
 
@@ -302,7 +309,11 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             result_at=fact.get("result_at"),
             subject=_text(fact.get("subject")),
             copied=fact.get("copied") is True,
-            codex_held=fact.get(codex_holds.HELD_FLAG) is True,
+            codex_held=fact.get(codex_holds.HELD_FLAG) is True
+            or (
+                fact.get("type") == "user_message"
+                and session.get(codex_holds.PROMPT_FIELDS, []) is None
+            ),
             work=_work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,

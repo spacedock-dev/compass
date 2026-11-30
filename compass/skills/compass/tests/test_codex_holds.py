@@ -549,17 +549,43 @@ class HoldRulesTest(unittest.TestCase):
                 [fact], "codex", SID, floor=START + 2, settled_through=None
             ),
         )
-        self.assertIsNone(
-            reading.line_request_binding(
-                [fact],
-                source_id="held",
-                text=OTHER,
-                harness="codex",
-                sid=SID,
-                now=START + 8,
-            )
-        )
         self.assertEqual(START + 8, reading.typed_window_start([fact], "codex", SID, START + 8))
+
+    def test_a_held_message_cannot_bind_an_outcome_request(self) -> None:
+        fact = {
+            "type": "user_message",
+            "fact_id": "source",
+            "at": START + 6,
+            "source_session": IDENTITY,
+            "summary": OTHER,
+            "request_source_digest": "a" * 64,
+            "request_words_digest": reading._request_digest(OTHER),
+        }
+
+        def binding(source: dict[str, Any]) -> reading.LineRequest | None:
+            return reading.line_request_binding(
+                [source], source_id="source", text=OTHER, harness="codex", sid=SID, now=START + 8
+            )
+
+        self.assertIsNotNone(binding(fact))
+        self.assertEqual([fact], reading.listed_request_sources([fact], [fact]))
+        held = {**fact, "codex_held": True}
+        self.assertIsNone(binding(held))
+        self.assertEqual([], reading.listed_request_sources([fact], [held]))
+
+    def test_a_saved_goal_cannot_reread_a_held_prompt_as_its_source(self) -> None:
+        fact = {
+            "type": "user_message",
+            "fact_id": "source",
+            "at": START + 6,
+            "source_session": IDENTITY,
+            reading.WORDS_FIELD: OTHER,
+        }
+        revision = {"goal_source": "chosen-prompt", "goal_source_at": START + 6, "goal": OTHER}
+        self.assertEqual(("source", OTHER), reading.adopted_prompt(revision, [fact], "codex", SID))
+        self.assertIsNone(
+            reading.adopted_prompt(revision, [{**fact, "codex_held": True}], "codex", SID)
+        )
 
     def test_a_held_later_direction_leaves_a_codex_departure_standing_without_a_level(self) -> None:
         case = deepcopy(BY_NAME["a-codex-departure-reads-as-a-departure"])
@@ -574,6 +600,9 @@ class HoldRulesTest(unittest.TestCase):
         case["context"]["semantic"]["facts"].append(fact)
         self.assertEqual([], view(case)["departures"])
         fact["codex_held"] = True
+        # A record fetched before the context got its mark can replace the
+        # message summary, while the newer hold must still govern directions.
+        case["record"] = {"entries": [{**fact, "codex_held": False}]}
         answer = view(case)
         self.assertEqual(["goal"], answer["departures"])
         self.assertEqual(0, answer["unsettled_count"])
