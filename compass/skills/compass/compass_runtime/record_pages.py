@@ -487,21 +487,19 @@ def _codex_proof_segments(
 ) -> tuple[list[tuple[int, int, bytes]], ...]:
     if shared is None:
         return (proof,)
-    segments = [proof[: shared.chunks]]
-    start = split = shared.chunks
-    available -= shared.scanned
-    # Check for growth before entering the reserve and again before spending
-    # the last bytes that could still reread the empty prefix.
-    for reserve in (2 * shared.scanned, shared.scanned):
-        while split < len(proof) and proof[split][1] <= available - reserve:
-            available -= proof[split][1]
-            split += 1
-        if start < split:
-            segments.append(proof[start:split])
-            start = split
-    if start < len(proof):
-        segments.append(proof[start:])
-    return tuple(segments)
+    first = shared.chunks
+    # Check the stamp before spending bytes that could still retry the empty
+    # prefix. If the writer is quiet, the final segment can use those bytes.
+    available -= 2 * shared.scanned
+    split = first
+    for _, count, _ in proof[first:]:
+        if count > available:
+            break
+        available -= count
+        split += 1
+    if first < split < len(proof):
+        return proof[:first], proof[first:split], proof[split:]
+    return proof[:first], proof[first:]
 
 
 def _verify_codex_proof(
@@ -516,16 +514,12 @@ def _verify_codex_proof(
 ) -> tuple[os.stat_result, int]:
     verified = 0
     after = before
-    cap = scan.scanned + available
     try:
         for segment in _codex_proof_segments(proof, shared, available):
             _verify_append(source, scan, segment, deadline)
             after = refresh(before)
+            # Growth after a digest match invalidates every chunk read in this attempt.
             if _stat_stamp(before) != _stat_stamp(after):
-                # The extension needs a stable stamp. If there is no room to
-                # reread the empty prefix, keep its earlier verified snapshot.
-                if shared is not None and verified and cap - scan.scanned < shared.scanned:
-                    return before, shared.chunks
                 return after, 0
             verified += len(segment)
     except _VerificationDeadlineError:
