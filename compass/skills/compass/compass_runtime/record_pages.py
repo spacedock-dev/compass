@@ -302,7 +302,7 @@ def _path_stamp(path: str) -> tuple[int, ...]:
     )
 
 
-def scan_source(
+def scan_source(  # noqa: PLR0913 - callers choose the source and both independent scan bounds
     config: RuntimeConfig,
     path: str,
     visit: Callable[[bytes], None],
@@ -312,8 +312,9 @@ def scan_source(
     end: int | None = None,
     expected_stamp: tuple[int, int, int, int] | None = None,
     stop: Callable[[bool], bool] | None = None,
+    append_safe: bool = False,
 ) -> SourceScan:
-    """Share page boundaries and chunk reads, but require an unchanged file.
+    """Share page boundaries and chunk reads, normally requiring an unchanged file.
 
     `stop` is asked after each visited line, with whether a region has been skipped so far, and
     ends the scan early; the caller owns why, since the scan reports only its own bounds.
@@ -331,19 +332,37 @@ def scan_source(
             if expected_stamp is not None and expected_stamp != stamp:
                 return SourceScan("stale")
             position = min(size, end) if end is not None else size
+            # The only append-safe reader verifies an immutable bounded prefix.
+            # Growth alone cannot distinguish new records from an edit plus an append.
+            if append_safe and position >= max_bytes:
+                return SourceScan("stale")
+            prefix = source.read(position) if append_safe else b""
             discard = False
             boundary_bytes = 0
-            if position and position < size:
+            if position and (position < size or append_safe):
                 source.seek(position - 1)
                 discard = source.read(1) != b"\n"
                 boundary_bytes = 1
             scan = _Scan(position, position, discard, scanned=boundary_bytes, stop=stop)
             bounded = replace(config, record_page_max_bytes=max_bytes)
             _scan(bounded, source, scan, "", "", 0, visit, deadline)
-            if _path_stamp(path) != name_before:
-                raise OSError("record source path changed")  # noqa: TRY301 - stale paths must use the existing refusal handler
+            name_after = _path_stamp(path)
             after = os.fstat(source.fileno())
-            if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) != stamp:
+            grew = (
+                append_safe
+                and after.st_size > size
+                and name_after[6] > size
+                and name_after[:6] == name_before[:6]
+                and _same_file(after, device, inode, size, mtime)
+                and name_after[:2] == (device, inode)
+            )
+            if name_after != name_before and not grew:
+                raise OSError("record source path changed")  # noqa: TRY301 - stale paths must use the existing refusal handler
+            if grew:
+                source.seek(0)
+                if source.read(position) != prefix:
+                    return SourceScan("stale", scan.scanned)
+            if not grew and (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) != stamp:
                 return SourceScan("stale", scan.scanned)
     except (OSError, ValueError):
         return SourceScan(

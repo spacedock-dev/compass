@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, TypedDict
 
@@ -18,12 +19,15 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
 
     from .config import RuntimeConfig
+    from .state import RuntimeState
 
 WINDOWS_PER_SESSION: Final = 32
 HELD_FLAG: Final = "codex_held"
 PROMPT_FIELDS: Final = "codex_held_prompt_fields"
 NATIVE_FIELDS: Final = "codex_prompt_sources"
+WINDOW_FIELD: Final = "codex_hold_windows"
 SOURCE_FIELDS: Final = {"first-prompt": "first_prompt", "latest-prompt": "title"}
+_FIRST_PROMPT_BYTES: Final = 2 * 1024 * 1024
 
 # Refuse further writes at this limit. Evicting a session would release its held messages.
 _READ_CAP_BYTES = 2 << 20
@@ -178,7 +182,8 @@ def native_reference(raw: Any) -> NativeReference | None:
     ref = records.as_dict(raw)
     fact_id, at = ref.get("fact_id"), _time(ref.get("at"))
     if isinstance(fact_id, str) and fact_id and at:
-        return {"fact_id": fact_id, "at": at}
+        # JavaScript serializes a whole-second timestamp without a decimal point.
+        return {"fact_id": fact_id, "at": float(at)}
     return None
 
 
@@ -258,6 +263,77 @@ def close_locked(config: RuntimeConfig, completed: Mapping[str, Completion]) -> 
     )
 
 
+@contextlib.contextmanager
+def for_publication(config: RuntimeConfig, sid: str) -> Iterator[_Windows | None]:
+    """Keep the last citation check and the background publication ordered with Copy."""
+    from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
+
+    with annotations.hold_completions(
+        config, {sid}, wait=_LOCK_WAIT_SECONDS, make_home=True
+    ) as completed:
+        stored = None if completed is None else close_locked(config, completed)
+        yield None if stored is None else stored.sessions.get(sid, ())
+
+
+def completion_through(
+    config: RuntimeConfig, state: RuntimeState, sid: str, stamp: float
+) -> float | None:
+    """Capture the closing endpoint at publication so a later retry reads the same boundary."""
+    from . import observer, project_context, record_pages  # noqa: PLC0415 - the parser reads holds
+
+    stored = _read(config)
+    windows = stored.sessions.get(sid, ()) if stored is not None else ()
+    if not windows or windows[-1][1] is not None:
+        return None
+    path = observer.resolve_transcript(config, state, "codex", sid)
+    if path is None:
+        return None
+    through = stamp
+
+    def visit(line: bytes) -> None:
+        nonlocal through
+        for _, fact, _ in project_context._instruction_facts(config, line, "codex", sid):  # noqa: SLF001
+            if (reference := fact_reference(fact, sid)) is not None:
+                through = max(through, reference["at"])
+
+    scan = record_pages.scan_source(
+        config,
+        path,
+        visit,
+        max_bytes=config.direction_scan_max_bytes,
+        deadline=time.monotonic() + config.direction_scan_max_seconds,
+    )
+    # After a backwards clock step, a message already on disk can postdate the check.
+    # A partial or moving source cannot prove that closing at its greatest time is safe.
+    return through if scan.state == "ok" and scan.reached_start and not scan.skipped else None
+
+
+def opening_prompt_facts(config: RuntimeConfig, path: str, sid: str) -> list[dict[str, Any]]:
+    """Recheck the opening records without requiring an active rollout to stop appending."""
+    from . import project_context, record_pages  # noqa: PLC0415 - the parser reads holds
+
+    scans: list[record_pages.SourceScan] = []
+
+    def read(visit: Callable[[bytes], None]) -> None:
+        scans.append(
+            record_pages.scan_source(
+                config,
+                path,
+                visit,
+                max_bytes=_FIRST_PROMPT_BYTES + 1,
+                deadline=time.monotonic() + config.direction_scan_max_seconds,
+                end=_FIRST_PROMPT_BYTES,
+                append_safe=True,
+            )
+        )
+
+    facts = project_context._transcript_user_scan(  # noqa: SLF001 - reuse native admission and ambiguity
+        config, b"", "codex", sid, goal_choices=True, read=read
+    )
+    scan = scans[0]
+    return facts if scan.state == "ok" and scan.reached_start and not scan.skipped else []
+
+
 def register(config: RuntimeConfig, sid: str, at: float) -> bool:
     """Open a window ordered against committed readings, including tied wall times."""
     from . import annotations  # noqa: PLC0415 - annotation publication also writes holds
@@ -315,6 +391,7 @@ def published(row: Mapping[str, Any], windows: _Windows | None) -> dict[str, Any
     return {
         PROMPT_FIELDS: None if windows is None else withheld,
         NATIVE_FIELDS: native,
+        WINDOW_FIELD: windows,
         "codex_hold_version": version(windows),
     }
 

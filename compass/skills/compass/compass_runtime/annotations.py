@@ -606,6 +606,7 @@ class Annotation(TypedDict):
     settled: NotRequired[Settlement]
     assessment: NotRequired[reading.Assessment]
     reading_completed_at: NotRequired[float]
+    reading_hold_through: NotRequired[float]
     reading_generation: NotRequired[str]
     # Latest kept outcome, which can be a refusal beside an older assessment.
     # Absent/None means no measurement, including readings stored by older builds.
@@ -866,7 +867,7 @@ def _locked_store(
 def _hold_completion(entry: Annotation | None) -> codex_holds.Completion:
     if entry is None:
         return "", 0.0
-    return entry.get("reading_generation", ""), entry.get("reading_completed_at", 0.0)
+    return entry.get("reading_generation", ""), entry.get("reading_hold_through", 0.0)
 
 
 @contextlib.contextmanager
@@ -1506,6 +1507,9 @@ def _read_assessment_metadata(entry: Annotation, value: dict[str, Any]) -> None:
         completed = reading.valid_prompt_time(value.get("reading_completed_at"))
         if completed is not None:
             entry["reading_completed_at"] = completed
+            through = reading.valid_prompt_time(value.get("reading_hold_through"))
+            if through is not None and through >= completed:
+                entry["reading_hold_through"] = through
             generation = value.get("reading_generation")
             if isinstance(generation, str) and re.fullmatch(r"[0-9a-f]{32}", generation):
                 entry["reading_generation"] = generation
@@ -2366,6 +2370,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
         "assessment",
         "reading_evidence",
         "reading_completed_at",
+        "reading_hold_through",
         "reading_generation",
         "reading_diagnostic",
         "long_diagnostic",
@@ -2382,6 +2387,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
             "prior_departures",
             "reading_evidence",
             "reading_completed_at",
+            "reading_hold_through",
             "reading_generation",
         }:
             continue
@@ -2960,6 +2966,10 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
         updated["written"] = written
         others = [e for e in current if (e["harness"], e["sid"]) != key]
         completion = updated.get("reading_completed_at")
+        if completion is not None:
+            through = codex_holds.completion_through(config, state, key[1], completion)
+            if through is not None:
+                updated["reading_hold_through"] = through
         outcome = _commit(
             config,
             state,

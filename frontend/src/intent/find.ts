@@ -133,6 +133,12 @@ export async function findGoal(ctx: Ctx, identity: SessionIdentity): Promise<voi
   const label = textOf(route['label']) || 'the model';
   const press = pendingStart(ctx, control, 'Finding…', 'Looking for a goal in your prompts.');
   if (!press) return;
+  const previous = ctx.held.found.get(key);
+  const gk = goalKey(row);
+  if (previous && !previous.edited && ctx.held.goals.get(gk) === previous.text) {
+    ctx.held.found.delete(key);
+    ctx.held.goals.delete(gk);
+  }
   ctx.held.notify();
   let applied = false;
   try {

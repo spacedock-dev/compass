@@ -80,6 +80,93 @@ function composed(goalWhy: string, lineWhy: string): Part[] {
 
 const scenario = (value: Scenario): Pick<Story, 'args'> => ({ args: { scenario: value } });
 
+export const CopyHoldsAnOlderMessageInAnOpenTab: Story = {
+  ...scenario({
+    harness: 'codex',
+    board: {},
+    session: {
+      annotation_line_1: '',
+      annotation_settled_through: 150,
+      annotation_at: 100,
+      annotation_goal_saved_at: 100,
+      last_activity: 850,
+      own_activity: 850,
+      codex_held_prompt_fields: [],
+      codex_hold_version: 'before',
+      codex_hold_windows: Array.from({ length: 32 }, (_, i) => [140 + i * 20, 145 + i * 20]),
+      annotation_assessment: {
+        ...DEPARTURE_READING,
+        revision_read_at: 100,
+        criteria: {
+          goal: departs(['older'], 'The queue discards jobs before delivery.', 'Ship the queue'),
+        },
+      },
+    },
+    promptChoices: [
+      { fact_id: 'older', at: 150, text: 'Keep every queued job until delivery.', cut: false },
+    ],
+    record: {
+      newest: [
+        fact('recent', 840, { type: 'agent_message', summary: 'The tests finished.' }, 'codex'),
+      ],
+      older: [
+        fact(
+          'older',
+          150,
+          {
+            type: 'user_message',
+            by: 'person:me',
+            summary: 'Keep every queued job until delivery.',
+          },
+          'codex',
+        ),
+      ],
+    },
+  }),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const words = 'Keep every queued job until delivery.';
+    const finding = `Compass found 1 departure, at your message at ${clock(150)}.`;
+    const noChoices = 'No usable prompts were found in the parts of this session Compass read.';
+    const activity = await openSessionTechnicalTab('Activity log', canvasElement);
+    await userEvent.click(await activity.findByRole('button', { name: 'Show 50 older entries' }));
+    await expect(await activity.findByText(words)).toBeVisible();
+    const progress = within(canvas.getByRole('region', { name: 'Is it on track?' }));
+    await expect(progress.getByText('Where it went off course')).toBeVisible();
+    await expect(progress.getByText(finding)).toBeVisible();
+    await expect(progress.queryByText("Can't tell", { exact: true })).not.toBeInTheDocument();
+    const menu = await canvas.findByRole('button', { name: 'Use your prompt' });
+    await userEvent.click(menu);
+    const popup = within(await within(document.body).findByRole('listbox'));
+    await waitFor(() =>
+      expect(popup.getByRole('option', { name: new RegExp(words) })).toBeVisible(),
+    );
+    await expect(popup.queryByRole('option', { name: noChoices })).not.toBeInTheDocument();
+
+    const { board, session } = args.scenario;
+    if (!board?.refresh || !session) throw new Error('Missing board refresh');
+    const before = session['codex_hold_windows'];
+    if (!Array.isArray(before)) throw new Error('Missing hold windows');
+    session['codex_hold_version'] = 'after';
+    session['codex_hold_windows'] = [[140, 165], ...before.slice(2), [900, null]];
+    try {
+      await board.refresh();
+      await expect(await progress.findByText("Can't tell", { exact: true })).toBeVisible();
+      await expect(progress.queryByText('Where it went off course')).not.toBeInTheDocument();
+      await expect(progress.queryByText(finding)).not.toBeInTheDocument();
+      await expect(menu).toHaveAttribute('aria-expanded', 'true');
+      await waitFor(() => expect(popup.getByRole('option', { name: noChoices })).toBeVisible());
+      await expect(
+        popup.queryByRole('option', { name: new RegExp(words) }),
+      ).not.toBeInTheDocument();
+      await expect(activity.getByText(words)).toBeVisible();
+    } finally {
+      session['codex_hold_version'] = 'before';
+      session['codex_hold_windows'] = before;
+    }
+  },
+};
+
 async function openBox(canvasElement: HTMLElement): Promise<HTMLTextAreaElement> {
   const canvas = within(canvasElement);
   await userEvent.click(await canvas.findByRole('button', { name: 'Steer back' }));

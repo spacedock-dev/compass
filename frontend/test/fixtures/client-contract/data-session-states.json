@@ -308,6 +308,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -473,6 +474,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -638,6 +640,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -803,6 +806,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -971,6 +975,7 @@
             "title"
           ],
           "codex_hold_version": "2e38e77b22c314a449e91fafed92a43826ac6aa403ae6a8acb6cf58239fbaf5d",
+          "codex_hold_windows": [],
           "codex_prompt_sources": {
             "first_prompt": null,
             "title": null
@@ -1139,6 +1144,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -1304,6 +1310,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -1472,6 +1479,7 @@
             "title"
           ],
           "codex_hold_version": "2e38e77b22c314a449e91fafed92a43826ac6aa403ae6a8acb6cf58239fbaf5d",
+          "codex_hold_windows": [],
           "codex_prompt_sources": {
             "first_prompt": null,
             "title": null
@@ -1640,6 +1648,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -1805,6 +1814,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -1970,6 +1980,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -2135,6 +2146,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -2314,6 +2326,7 @@
           "checkout_key": null,
           "codex_held_prompt_fields": [],
           "codex_hold_version": null,
+          "codex_hold_windows": null,
           "codex_prompt_sources": null,
           "command_reports": null,
           "consumption": null,
@@ -2462,7 +2475,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "70766",
+      "Content-Length": "71126",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

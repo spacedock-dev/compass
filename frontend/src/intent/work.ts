@@ -1,6 +1,7 @@
 import { nextNumber } from '../api/bootstrap';
 import { compatSessKey, contextKey } from '../api/identity';
 import { isRecord, type Row } from '../observed';
+import { codexSourceHeld } from '../observed/values';
 import type { ContextEntry, RecordEntry } from '../store/board';
 import { PROMPT_SOURCES, type PromptCandidate } from '../sessions/intent';
 import { stripPasteWrapper, type Annotation } from './annotation';
@@ -123,9 +124,7 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         checkId: String(fact['check_id'] || ''),
         copied: fact['copied'] === true,
         ...(fact['codex_held'] === true ||
-        (session['harness'] === 'codex' &&
-          session['codex_held_prompt_fields'] === null &&
-          fact['type'] === 'user_message')
+        (fact['type'] === 'user_message' && codexSourceHeld(session, fact['fact_id'], fact['at']))
           ? { codexHeld: true }
           : {}),
         work: workOn(session['harness'], fact['type']),
@@ -445,10 +444,12 @@ export function laterDirections(
   if (typedAt === null) return [];
   return (entries || []).filter((entry) => {
     const at = nextNumber(entry.at);
-    const unreadableHold =
-      entry.type === 'user_message' && session?.['codex_held_prompt_fields'] === null;
     return (
-      at !== null && at > typedAt && !entry.codexHeld && !unreadableHold && personAuthored(entry)
+      at !== null &&
+      at > typedAt &&
+      !entry.codexHeld &&
+      !(session && entry.type === 'user_message' && codexSourceHeld(session, entry.id, entry.at)) &&
+      personAuthored(entry)
     );
   });
 }

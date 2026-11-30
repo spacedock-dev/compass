@@ -37,6 +37,7 @@ owns the four sentences so this module cannot word them a fifth way.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import threading
@@ -484,7 +485,31 @@ class Lane:
             # subprocess. Recording a check here would count a spend that did
             # not happen against the reader's cap.
             return
-        raised = self._departures(assessment, row, now)
+        harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
+        hold_guard = (
+            codex_holds.for_publication(self.config, sid)
+            if harness == "codex"
+            else contextlib.nullcontext(())
+        )
+        with hold_guard as windows:
+            held_ids = {
+                reference["fact_id"]
+                for fact in facts
+                if harness == "codex"
+                and (reference := codex_holds.fact_reference(fact, sid)) is not None
+                and codex_holds.held(windows, reference)
+            }
+            self._publish(assessment, row, entry, now, held_ids)
+
+    def _publish(
+        self,
+        assessment: runtime_reading.Assessment,
+        row: Mapping[str, Any],
+        entry: annotation_store.Annotation,
+        now: float,
+        held_ids: set[str],
+    ) -> None:
+        raised = self._departures(assessment, row, now, held_ids)
         # The check is recorded whether or not it found anything, because it
         # spent a subprocess either way and that is what the caps bound. A check
         # that raised nothing is one row with an empty constraint, which is also
@@ -640,6 +665,7 @@ class Lane:
         assessment: runtime_reading.Assessment,
         row: Mapping[str, Any],
         now: float,
+        held_ids: set[str],
     ) -> list[departures.Check]:
         """Only the criteria that departed, with the baseline each rested on.
 
@@ -651,6 +677,9 @@ class Lane:
         for name, criterion in assessment["criteria"].items():
             if criterion.get("result") != runtime_reading.RESULT_DEPARTURE:
                 continue
+            cites = [cite for cite in (criterion.get("cites") or ()) if cite not in held_ids]
+            if not cites:
+                continue
             out.append(
                 {
                     "harness": str(row.get("harness") or ""),
@@ -659,7 +688,7 @@ class Lane:
                     "constraint": name,
                     "clause": str(criterion.get("clause") or ""),
                     "reading": str(criterion.get("detail") or ""),
-                    "evidence": ", ".join(criterion.get("cites") or ()),
+                    "evidence": ", ".join(cites),
                     "revision": assessment["revision_read"],
                     # The moment the reading ran, which is when the record it
                     # read WAS the record. `Assessment.cutoff` is prose for the

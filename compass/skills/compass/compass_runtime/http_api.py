@@ -6,6 +6,7 @@ import base64
 import contextlib
 import copy
 import errno
+import functools
 import hashlib
 import hmac
 import io
@@ -89,7 +90,7 @@ _GOAL_FINDING: set[tuple[str, str, str]] = set()
 _GOAL_FINDING_LOCK = threading.Lock()
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from _typeshed import WriteableBuffer
 
@@ -3544,10 +3545,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # the very save it is stored beside.
         now = application.clock()
         native_sources = None
+        native_lookup = None
         if "found_goal" in payload:
-            native_sources = self._found_goal_sources(harness, sid, goal, payload["found_goal"])
-            if native_sources is None:
+            proof = self._found_goal_sources(harness, payload["found_goal"])
+            if proof is None or not isinstance(goal, str):
                 return annotation_store.OUTCOME_REFUSED
+            found_receipt, native_sources = proof
+            native_lookup = functools.partial(
+                self._verified_found_goal_facts, sid, goal, found_receipt, native_sources
+            )
         return annotation_store.annotate(
             config,
             state,
@@ -3566,9 +3572,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             read_from_now=payload.get("read_from_now") is True,
             receipt=receipt,
             found_sources=native_sources,
-            native_source_lookup=(lambda: self._codex_native_facts(sid))
-            if native_sources is not None
-            else None,
+            native_source_lookup=native_lookup,
             reason=reason,
             diagnostic_sink=application.diagnostic_sink,
         )
@@ -4507,16 +4511,21 @@ class _RequestHandler(BaseHTTPRequestHandler):
             status=502 if result.why == goal_find.WHY_MODEL_FAILED else 200,
         )
 
-    def _found_goal_receipt(
-        self, sid: str, goal: str, sources: list[codex_holds.NativeReference]
-    ) -> str:
+    def _found_goal_receipt(self, sid: str, goal: str, facts: list[dict[str, Any]]) -> str:
+        sources = [
+            (
+                codex_holds.fact_reference(fact, sid),
+                hashlib.sha256(fact[runtime_reading.WORDS_FIELD].encode()).hexdigest(),
+            )
+            for fact in facts
+        ]
         body = json.dumps(["found", sid, goal, sources], separators=(",", ":"), sort_keys=True)
         return hmac.new(self.server.correction_copy_key, body.encode(), "sha256").hexdigest()
 
     def _found_goal_sources(
-        self, harness: str, sid: str, goal: Any, value: Any
-    ) -> list[codex_holds.NativeReference] | None:
-        if harness != "codex" or not isinstance(goal, str):
+        self, harness: str, value: Any
+    ) -> tuple[str, list[codex_holds.NativeReference]] | None:
+        if harness != "codex":
             return None
         raw = records.as_dict(value)
         receipt, cited = raw.get("receipt"), raw.get("sources")
@@ -4529,36 +4538,62 @@ class _RequestHandler(BaseHTTPRequestHandler):
         ):
             return None
         sources = [source for item in cited if (source := codex_holds.native_reference(item))]
-        if len(sources) != len(cited) or not hmac.compare_digest(
-            receipt, self._found_goal_receipt(sid, goal, sources)
-        ):
+        if len(sources) != len(cited):
             return None
-        return sources
+        return receipt, sources
 
-    def _codex_native_facts(self, sid: str) -> list[dict[str, Any]]:
+    def _codex_native_facts(self, sid: str, *, opening: bool = False) -> list[dict[str, Any]]:
         application = self.server.application
         path = runtime_observer.resolve_transcript(
             application.config, application.state, "codex", sid
         )
         if path is None:
             return []
+        if opening and (first := codex_holds.opening_prompt_facts(application.config, path, sid)):
+            return [fact for fact in first if fact.get(runtime_reading.WORDS_FIELD)]
         facts = runtime_project_context.transcript_user_facts(
             application.config, application.state, path, "codex", sid, goal_choices=True
         )
         return [fact for fact in facts if fact.get(runtime_reading.WORDS_FIELD)]
 
+    def _cited_codex_facts(
+        self, sid: str, sources: Sequence[codex_holds.NativeReference | None]
+    ) -> list[dict[str, Any]]:
+        native = self._codex_native_facts(sid)
+        cited: list[dict[str, Any]] = []
+        for source in sources:
+            matches = [fact for fact in native if codex_holds.fact_reference(fact, sid) == source]
+            if source is None or len(matches) != 1:
+                return []
+            cited.extend(matches)
+        return cited
+
+    def _verified_found_goal_facts(
+        self, sid: str, goal: str, receipt: str, sources: list[codex_holds.NativeReference]
+    ) -> list[dict[str, Any]]:
+        # The annotation writer calls this under its lock, after checking the hold window.
+        facts = self._cited_codex_facts(sid, sources)
+        return (
+            facts
+            if facts and hmac.compare_digest(receipt, self._found_goal_receipt(sid, goal, facts))
+            else []
+        )
+
     def _guard_found_goal(self, sid: str, found: dict[str, Any]) -> dict[str, Any] | None:
-        sources = [codex_holds.native_reference(cite) for cite in found["cites"]]
-        native = [codex_holds.fact_reference(fact, sid) for fact in self._codex_native_facts(sid)]
+        cites = found["cites"]
+        sources = [codex_holds.native_reference(cite) for cite in cites]
+        facts = self._cited_codex_facts(sid, sources)
         windows = codex_holds.for_session(self.server.application.config, sid)
+        if not facts or any(codex_holds.held(windows, source) for source in sources):
+            return None
         if any(
-            codex_holds.held(windows, source) or native.count(source) != 1 for source in sources
+            not goal_find.quotes_match(cite.get("quotes"), fact[runtime_reading.WORDS_FIELD])
+            for cite, fact in zip(cites, facts, strict=True)
         ):
             return None
-        references = [source for source in sources if source is not None]
         return {
             **found,
-            "receipt": self._found_goal_receipt(sid, found["goal"], references),
+            "receipt": self._found_goal_receipt(sid, found["goal"], facts),
             "hold_version": codex_holds.version(windows),
         }
 
@@ -4877,7 +4912,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # Analyze and Keep (even without analysis) must not resurrect a discarded draft.
             # The explicit board adoption may deliberately replace a discard.
             reject_discarded=not standalone or settle_through is not None,
-            native_source_lookup=(lambda: self._codex_native_facts(sid))
+            native_source_lookup=(
+                lambda: self._codex_native_facts(sid, opening=source == "first-prompt")
+            )
             if harness == "codex"
             else None,
             chosen=(

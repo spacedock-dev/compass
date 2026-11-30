@@ -3565,11 +3565,14 @@ confirms registration, and says Copied after the clipboard write succeeds.
 
 The owner-only `compass-codex-holds.json` keeps session IDs, opening and closing times, and the
 identifier of the latest recorded check at each pending opening. The annotation store keeps the
-corresponding completion identifier and time. A subsequent stored progress check closes the
-window, including when its time ties the opening. A second press during an open window uses the
-same window. At 32 windows per session, another press merges the oldest two and covers the time
-between them. That retention survives `--forget`. A missing store starts empty. If the store is
-unreadable, Compass withholds Codex messages from adoption and Activity log still shows them.
+completion identifier and time and, for a check that can close a window, the closing time it
+verified against the native record. After a backward clock step, this can extend to an already
+held message's timestamp. An unreadable, changing or incomplete record leaves the window open.
+A second press during an open window uses the same window. At 32 windows per session, another
+press merges the oldest two and covers the time between them. That retention survives `--forget`.
+The dashboard receives the windows so it can recheck messages it already loaded. A missing store
+starts empty. If the store is unreadable, Compass withholds Codex messages from adoption and
+Activity log still shows them.
 
 A process with a valid receipt can open a window on its published Codex session. A registration
 that cannot persist answers 503, including when cross-process locking is unavailable or the
@@ -3578,8 +3581,10 @@ route issues a receipt without taking a hold slot. Both routes answer 503 under
 `--no-annotations`.
 
 An untouched Codex Find goal result carries a dashboard-issued receipt and its cited native
-message references. The dashboard checks the citations before offering the result and checks
-them again before an annotation write. The goal is only persisted when those sources still
+message references. Before offering the result, the dashboard verifies that the native messages
+are eligible and still contain the cited words. The receipt binds each reference to a digest of
+its source words, which the annotation writer checks against the current record. The receipt and
+digests stay out of persistent storage. The goal is only persisted when those sources still
 qualify or after the reader edits the proposed goal and saves their own words.
 
 Steer back's correction. `POST /api/correction` names a session and nothing

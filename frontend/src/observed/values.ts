@@ -124,6 +124,23 @@ export function promptHeld(session: Row | null | undefined, field: string): bool
   return fields === null || (Array.isArray(fields) && fields.includes(field));
 }
 
+/* Read the server's hold ranges against a native reference retained by the tab. */
+export function codexSourceHeld(session: Row, factId: unknown, at: unknown): boolean {
+  if (session['harness'] !== 'codex') return false;
+  if (session['codex_held_prompt_fields'] === null) return true;
+  const windows = session['codex_hold_windows'];
+  if (!Array.isArray(windows)) return false;
+  const stamp = nextNumber(at);
+  if (typeof factId !== 'string' || !factId || stamp === null || stamp <= 0) return true;
+  return windows.some(
+    (pair) =>
+      Array.isArray(pair) &&
+      typeof pair[0] === 'number' &&
+      pair[0] <= stamp &&
+      (pair[1] === null || (typeof pair[1] === 'number' && stamp <= pair[1])),
+  );
+}
+
 export function promptCopied(session: Row | null | undefined, field: string): boolean {
   const entries = Array.isArray(session?.['copied_prompts'])
     ? (session['copied_prompts'] as unknown[])

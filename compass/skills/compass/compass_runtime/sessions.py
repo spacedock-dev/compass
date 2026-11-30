@@ -831,6 +831,7 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         "copied_prompts": [],
         "codex_held_prompt_fields": [],
         "codex_hold_version": None,
+        "codex_hold_windows": None,
         "codex_prompt_sources": None,
         # What became of the notifications raised about this session, and
         # whether a dashboard tab has reported a notification lane of its own.

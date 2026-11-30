@@ -71,6 +71,7 @@
         "checkout_key": null,
         "codex_held_prompt_fields": [],
         "codex_hold_version": null,
+        "codex_hold_windows": null,
         "codex_prompt_sources": null,
         "command_reports": null,
         "consumption": null,
@@ -184,7 +185,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "5532",
+      "Content-Length": "5558",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

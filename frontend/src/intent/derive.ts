@@ -1,7 +1,7 @@
 import { nextNumber } from '../api/bootstrap';
 import { compatSessKey } from '../api/identity';
 import { clock as clockText, isRecord, type Row } from '../observed';
-import { datedClock } from '../observed/values';
+import { codexSourceHeld, datedClock } from '../observed/values';
 import {
   openedWithControl,
   promptCandidate,
@@ -90,6 +90,7 @@ export function promptChoices(held: Held, contexts: Contexts, session: Row): Pro
     typeof choice.factId === 'string' &&
     Boolean(choice.factId) &&
     !heldIds.has(choice.factId) &&
+    !codexSourceHeld(session, choice.factId, choice.at) &&
     typeof choice.text === 'string' &&
     Boolean(choice.text.trim()) &&
     (nextNumber(choice.at) || 0) > 0;
@@ -144,7 +145,7 @@ export function chosenCandidate(held: Held, contexts: Contexts, session: Row): D
     return stated && stated.text === choice.text && stated.at === choice.at ? stated : null;
   }
   const found = choice.direction
-    ? session['codex_held_prompt_fields'] === null ||
+    ? codexSourceHeld(session, choice.factId, choice.at) ||
       heldDirectionIds(contextsFor(contexts, session)).has(choice.factId)
       ? null
       : choice
@@ -256,9 +257,19 @@ export function foundGoal(input: DraftInput): FoundGoal | null {
   if (!found || found.edited) return null;
   if (session['harness'] === 'codex') {
     if (!found.receipt || session['codex_held_prompt_fields'] === null) return null;
-    if (found.holdVersion && session['codex_hold_version'] !== found.holdVersion) return null;
+    if (
+      !Array.isArray(session['codex_hold_windows']) &&
+      found.holdVersion &&
+      session['codex_hold_version'] !== found.holdVersion
+    )
+      return null;
     const heldIds = heldDirectionIds(contextsFor(input.contexts, session));
-    if (found.cites.some((cite) => heldIds.has(cite.factId))) return null;
+    if (
+      found.cites.some(
+        (cite) => heldIds.has(cite.factId) || codexSourceHeld(session, cite.factId, cite.at),
+      )
+    )
+      return null;
   }
   if (String(savedGoal(input) || '').trim()) return null;
   if (sessionGoalCandidate(session)) return null;
@@ -656,7 +667,12 @@ export function promptMenu(input: DraftInput): PromptMenu {
       const semantic = (entry.data as unknown as Row | null)?.['semantic'];
       const facts = isRecord(semantic) && Array.isArray(semantic['facts']) ? semantic['facts'] : [];
       return facts.some((fact) => {
-        if (!isRecord(fact) || fact['type'] !== 'user_message' || fact['codex_held'] === true)
+        if (
+          !isRecord(fact) ||
+          fact['type'] !== 'user_message' ||
+          fact['codex_held'] === true ||
+          codexSourceHeld(session, fact['fact_id'], fact['at'])
+        )
           return false;
         const from = fact['source_session'];
         return (

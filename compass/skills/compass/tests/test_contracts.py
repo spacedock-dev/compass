@@ -1185,12 +1185,16 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         "compass_runtime.codex_holds": {
-            # A missed close reads the latest assessment from its store.
-            # This edge is function-local because annotation writes consult holds.
+            # The annotation and native source imports stay local because their writers/readers
+            # also consult holds.
             "compass_runtime.annotations",
             "compass_runtime.config",
             "compass_runtime.io",
+            "compass_runtime.observer",
+            "compass_runtime.project_context",
+            "compass_runtime.record_pages",
             "compass_runtime.records",
+            "compass_runtime.state",
         },
         "compass_runtime.copied_corrections": {
             "compass_runtime.codex_holds",

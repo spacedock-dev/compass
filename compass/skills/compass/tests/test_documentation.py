@@ -129,6 +129,13 @@ class TrackerPlanGuideTest(unittest.TestCase):
 
 
 class CommandManualOptionsTest(unittest.TestCase):
+    def test_the_hold_store_inventory_names_the_pending_completion_identifier(self) -> None:
+        manual = (SERVER_PATH.parents[3] / "MANUAL.md").read_text(encoding="utf-8")
+        row = next(
+            line for line in manual.splitlines() if line.startswith("| `compass-codex-holds.json`")
+        )
+        self.assertIn("completion identifier", row)
+
     def test_a_person_is_told_the_monitor_can_spend_in_its_own_option_row(self) -> None:
         manual = (SERVER_PATH.parents[3] / "MANUAL.md").read_text(encoding="utf-8")
         row = next(line for line in manual.splitlines() if line.startswith("| `--monitor` |"))

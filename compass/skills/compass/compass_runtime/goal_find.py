@@ -94,6 +94,14 @@ def fold(text: str) -> str:
     return " ".join(text.split())
 
 
+def quotes_match(quotes: object, words: str) -> bool:
+    if not isinstance(quotes, list) or not quotes:
+        return False
+    text, _, _ = annotation_store.direction_review(words, annotation_store.DIRECTION_TEXT_CAP_CHARS)
+    native = fold(text)
+    return all(isinstance(quote, str) and quote and quote in native for quote in quotes)
+
+
 def prompts_from_facts(
     facts: Iterable[Mapping[str, Any]], *, ordinal: Callable[[str], int | None]
 ) -> list[Prompt]:
