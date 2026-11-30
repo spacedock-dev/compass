@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2539575,
+    "bytes": 2540211,
     "file": "react.html",
-    "sha256": "b1ad301d90859cb913659c25d64010c1f2017f982bf69176e28d784f54a1146a"
+    "sha256": "b528381f1180a1a9cc4862341689e8ccfcf34d5839302d718c09346a6471259e"
   },
   "format": 1,
   "frontend": "react",
@@ -851,7 +851,7 @@
       },
       {
         "file": "frontend/src/intent/derive.ts",
-        "sha256": "50f9b5abffe6e51f95552bd11f9c8ff9a97bafd56d873a22a00a14e79f5deddd"
+        "sha256": "3725f7dfbb188db04d483fa1ef87e11e564ce2b145b65299b66891490fd4f310"
       },
       {
         "file": "frontend/src/intent/directions.ts",
@@ -863,7 +863,7 @@
       },
       {
         "file": "frontend/src/intent/find.ts",
-        "sha256": "b4aad392dafcc27d1b8addadec9ea947a82deaddfda3f7ddc673dba68e49a15f"
+        "sha256": "42d2cfde9a42b9ca7649ead9570255e1c2a925e17ff918d4a6b2180d2330b6ec"
       },
       {
         "file": "frontend/src/intent/held.ts",
@@ -919,7 +919,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "e799dcd708253dde6a59c6e466c55adff72ec7522fb16de6501d3ea27737311e"
+        "sha256": "6f339ebf7bd4930a4df479e0a8f2354aeba3686f0715d9860ed87fe403e90e20"
       },
       {
         "file": "frontend/src/language/glossary.ts",
@@ -999,7 +999,7 @@
       },
       {
         "file": "frontend/src/observed/values.ts",
-        "sha256": "c194e47e2f4a8c63d21a76079113f3ef408e5950ad4fa9622c77a36025da3efc"
+        "sha256": "060cbfcc2084382979a6aea7c3220936a9c80130e17bb47c38d1c0e624fea7d8"
       },
       {
         "file": "frontend/src/plan/PlanPage.tsx",

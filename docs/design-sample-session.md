@@ -474,8 +474,10 @@ and pnpm 12.19.0 in CI's production bundle check, up 284 bytes for the ask-ahead
 bound follows that measurement.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
-bytes on Node 26.10.0 and pnpm 12.19.0. That is the current ceiling in
-`frontend/build/page-size.test.mjs`.
+bytes on Node 26.10.0 and pnpm 12.19.0.
+
+Rechecking cached Codex citations and prompt choices against the current hold windows packages
+at 2,540,211 bytes on the same toolchain, up 636 bytes. The page bound follows that measurement.
 
 ## View only
 
