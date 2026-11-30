@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "name": "annotate-stale-found-goal",
+  "notes": "A well-formed Find receipt a server cannot verify is refused with a reason.",
+  "request": {
+    "body": {
+      "expected_revision": 0,
+      "found_goal": {
+        "receipt": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sources": [
+          {
+            "at": 1899999881.0,
+            "fact_id": "fact:74b343943f3b521a"
+          }
+        ]
+      },
+      "goal": "Document the endpoint",
+      "harness": "codex",
+      "sid": "019c0000-1111-7222-8333-444455556666"
+    },
+    "headers": {
+      "Origin": "{origin}"
+    },
+    "method": "POST",
+    "path": "/api/annotate",
+    "query": ""
+  },
+  "response": {
+    "body": {
+      "discarded": null,
+      "ok": true,
+      "outcome": "refused",
+      "persisted": false,
+      "reason": {
+        "code": "stale_found_goal"
+      },
+      "removed": null,
+      "revision": null,
+      "revision_count": 0,
+      "saved_revision": null,
+      "summary": "untouched",
+      "withdrew": true
+    },
+    "headers": {
+      "Cache-Control": "no-store",
+      "Content-Length": "213",
+      "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  }
+}

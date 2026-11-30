@@ -41,7 +41,15 @@ import unicodedata
 import zoneinfo
 from typing import TYPE_CHECKING, Any
 
-from . import ci_read, codex_holds, codex_reading, copied_corrections, reading, records
+from . import (
+    ci_read,
+    codex_holds,
+    codex_reading,
+    copied_corrections,
+    reading,
+    reading_goal_proof,
+    records,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -845,6 +853,7 @@ def compose(
     clock: Callable[[float], str] = clock_text,
     person_at: float | None = None,
     line_requests: Mapping[str, float] | None = None,
+    goal_source_fact_id: str | None = None,
 ) -> dict[str, Any]:
     """The correction for one session, or why there is none.
 
@@ -899,10 +908,11 @@ def compose(
         return {"ok": False, "reason": REASON_NOTHING}
     head: list[list[Part]] = [[f"Back to my goal: {goal}"]] if goal.strip() else []
     if head and row.get("annotation_goal_source") in reading.PROMPT_SOURCES:
-        adopted = reading.adopted_prompt(
+        adopted = reading_goal_proof.adopted_prompt(
             {
                 "goal_source": row["annotation_goal_source"],
                 "goal_source_at": row.get("annotation_goal_source_at"),
+                "goal_source_fact_id": goal_source_fact_id,
                 "goal": goal,
             },
             codex_holds.eligible_facts(own),

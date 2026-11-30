@@ -2782,6 +2782,17 @@ of the reader's own prompts from the session's observed record, offered by "Use 
   resolves only first and latest, and refuses this source. The page says so beside the pending
   line, as it does over an unsaved edit, and sends nothing.
 
+If two Codex messages share a fact ID and the prompt scan cannot tell them apart, both are
+withheld. The prompt list says "Compass could not tell some of your prompts apart" and still
+offers independent prompts. Only the focused prompt scan reports this ambiguity.
+
+An adopted latest Codex prompt keeps the ID and time of the native message on the goal revision.
+When the displayed prompt comes from a completed-item mirror, the live board can recover the
+source from an adjacent matching native record. In a local sample of 20 recent rollouts, all 21
+adjacent pairs were within 2 milliseconds. The fallback uses that limit and requires complete,
+unchanged source coverage. A progress check uses the saved ID and time to recover whole words.
+Earlier revisions continue to use their recorded source time.
+
 ### Amended 2026-10-01: "Use your prompt" fills the goal box
 
 Owner, 2026-10-01 (Q7, DRC-4758 slice D2), amending item 2's last sentence ("Choosing the first

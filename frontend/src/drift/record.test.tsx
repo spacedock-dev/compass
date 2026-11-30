@@ -1,6 +1,8 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
+import { userEvent } from 'storybook/test';
+
 import { describe, expect, it } from 'vitest';
-import { fact, json, mountDrift, press, openActivity } from './testing';
+import { driftBoard, fact, json, mountDrift, press, openActivity, textOf } from './testing';
 
 const path = '/api/session-record';
 const session = { annotation_window_start: 1, annotation_goal_saved_at: 1 };
@@ -483,4 +485,118 @@ describe('a reader leaving a session page open while it writes', () => {
     expect(page.gets(path)).toBe(2);
     expect(rows()[0]?.dataset['nextEntryId']).toBe('m10');
   });
+});
+
+it('keeps the record and menu open while a downgraded board cannot classify Codex holds', async () => {
+  const identity = { harness: 'codex', sid: 's1' };
+  const words = 'Keep every queued job until delivery.';
+  const departure = 'The queue discards jobs before delivery.';
+  const older = fact('witness', 150, { source_session: identity, summary: words });
+  const session = {
+    ...identity,
+    own_activity: 850,
+    last_activity: 850,
+    annotation_at: 100,
+    annotation_goal_saved_at: 100,
+    annotation_settled_through: 150,
+    annotation_window_start: 100,
+    codex_held_prompt_fields: [],
+    codex_hold_version: 'before',
+    annotation_assessment: {
+      revision_read: 3,
+      revision_read_at: 100,
+      window_start: 100,
+      read_at: 850,
+      stamp: 'model · today',
+      cutoff: 'Evidence read up to its end.',
+      scope: 'last-turn',
+      scope_text: 'Read to its last turn.',
+      evidence_through: 840,
+      criteria: {
+        goal: {
+          result: 'departure',
+          cites: [older.fact_id],
+          detail: departure,
+          clause: 'Ship the queue',
+        },
+      },
+    },
+  };
+  const page = mountDrift({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    session,
+    store: { lines: [] },
+    routes: {
+      [path]: (request) =>
+        json(
+          pageBody({
+            session: identity,
+            ...(request.url.includes('before=')
+              ? { entries: [older], next: null, reached_start: true }
+              : { entries: [] }),
+          }),
+        ),
+      '/api/project-context': (request) =>
+        json({
+          semantic: { facts: [] },
+          ...(request.url.includes('prompts=1')
+            ? { prompt_choices: [{ fact_id: older.fact_id, at: older.at, text: words }] }
+            : {}),
+        }),
+    },
+  });
+  await page.settle();
+  await openActivity();
+  await press(more());
+  const activityPanel = screen.getByRole('heading', { name: /^Activity log/ }).closest('section');
+  if (!activityPanel) throw new Error('Missing Activity log');
+  const activity = within(activityPanel);
+  expect(activity.getByText(words)).toBeTruthy();
+  const verdict = () => textOf('[data-next-drift-body]');
+  expect(verdict()).toContain('Compass found 1 departure, at your message at');
+  expect(verdict()).not.toContain("Can't tell");
+  const menu = screen.getByRole('button', { name: 'Use your prompt' });
+  await userEvent.setup().click(menu);
+  const option = await screen.findByRole('option', { name: new RegExp(words) });
+  expect(option).toBeTruthy();
+  option.focus();
+
+  await page.poll({
+    ...driftBoard({
+      session: { ...session, codex_hold_version: undefined, codex_held_prompt_fields: undefined },
+      store: { lines: [] },
+    }),
+    generated: 1802,
+  });
+  await page.settle();
+  expect(verdict()).toContain("Can't tell");
+  expect(verdict()).not.toContain('Compass found 1 departure, at your message at');
+  expect(activity.getByText(words)).toBeTruthy();
+  expect(menu.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.queryByRole('option', { name: new RegExp(words) })).toBeNull();
+  expect(screen.getByRole('listbox').contains(document.activeElement)).toBe(true);
+  expect(
+    screen.getByRole('option', {
+      name: 'Compass could not read your prompts from this session.',
+    }),
+  ).toBeTruthy();
+  await page.poll({ ...driftBoard({ session, store: { lines: [] } }), generated: 1803 });
+  await page.settle();
+  expect(verdict()).toContain("Can't tell");
+  expect(screen.queryByRole('option', { name: new RegExp(words) })).toBeNull();
+
+  page.state.routes['/api/project-context'] = (request) =>
+    json({
+      semantic: { facts: request.url.includes('session=') ? [older] : [] },
+      ...(request.url.includes('prompts=1')
+        ? { prompt_choices: [{ fact_id: older.fact_id, at: older.at, text: words }] }
+        : {}),
+    });
+  await page.poll({ ...driftBoard({ session, store: { lines: [] } }), generated: 1804 });
+  await page.settle();
+  expect(verdict()).toContain('Compass found 1 departure, at your message at');
+  const user = userEvent.setup();
+  await user.keyboard('{Escape}');
+  await user.click(menu);
+  expect(await screen.findByRole('option', { name: new RegExp(words) })).toBeTruthy();
 });

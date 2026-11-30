@@ -1,3 +1,4 @@
+import { holdProof } from '../store/codexHolds';
 import { compatSessKey } from '../api/identity';
 import type { Row } from '../observed';
 import { isRecord } from '../observed';
@@ -27,6 +28,8 @@ export async function loadPromptChoices(
   let choices: PromptChoice[] = [];
   let failed = false;
   let bounded = false;
+  let ambiguous = false;
+  const version = holdProof(input.session);
   try {
     const result = await ctx.shell.runtime.client.getProjectContext({
       project: projectKey,
@@ -49,6 +52,7 @@ export async function loadPromptChoices(
     const offered = body?.['prompt_choices'];
     const scan = isRecord(body?.['prompt_scan']) ? body['prompt_scan'] : null;
     failed = failed || scan?.['state'] === 'unavailable';
+    ambiguous = scan?.['ambiguous'] === true;
     bounded = scan?.['bound'] === 'bytes' || scan?.['bound'] === 'time';
     choices = Array.isArray(offered)
       ? offered.filter(isRecord).map((choice) => ({
@@ -68,6 +72,8 @@ export async function loadPromptChoices(
     choices,
     failed,
     bounded,
+    ambiguous,
+    holdVersion: version,
   });
   ctx.held.notify();
 }

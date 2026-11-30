@@ -1477,19 +1477,32 @@ def _with_prompt_choices(
         in {str(r.get("project_key") or r.get("project") or ""), str(r.get("project") or "")}
     ]
     coverage: dict[str, Any] = {"state": "unavailable", "bound": None}
-    choices = (
-        annotation_store.prompt_choices(
-            matching[0],
-            _prompt_facts(application, matching[0], _facts_of(context), coverage),
-            application.config.annotation_goal_cap_chars,
-        )
+    facts = (
+        _prompt_facts(application, matching[0], _facts_of(context), coverage)
         if application.config.annotations_enabled and len(matching) == 1
         else []
+    )
+    choices = (
+        annotation_store.prompt_choices(
+            matching[0], facts, application.config.annotation_goal_cap_chars
+        )
+        if facts
+        else []
+    )
+    # The source scan blanks the otherwise complete words of colliding fact IDs.
+    # Neither the collision nor the withheld words have to leave this request.
+    ambiguous = harness == "codex" and any(
+        fact.get(runtime_reading.WORDS_FIELD) == "" and fact.get("request_words_digest")
+        for fact in facts
     )
     return {
         **context,
         "prompt_choices": sorted(choices, key=lambda choice: -choice["at"]),
-        "prompt_scan": {"state": coverage["state"], "bound": coverage["bound"]},
+        "prompt_scan": {
+            "state": coverage["state"],
+            "bound": coverage["bound"],
+            **({"ambiguous": True} if ambiguous else {}),
+        },
     }
 
 
@@ -3545,7 +3558,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         now = application.clock()
         native_sources = None
         if "found_goal" in payload:
-            native_sources = self._found_goal_sources(harness, sid, goal, payload["found_goal"])
+            native_sources = self._found_goal_sources(
+                harness, sid, goal, payload["found_goal"], reason
+            )
             if native_sources is None:
                 return annotation_store.OUTCOME_REFUSED
         return annotation_store.annotate(
@@ -4514,7 +4529,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
         return hmac.new(self.server.correction_copy_key, body.encode(), "sha256").hexdigest()
 
     def _found_goal_sources(
-        self, harness: str, sid: str, goal: Any, value: Any
+        self,
+        harness: str,
+        sid: str,
+        goal: Any,
+        value: Any,
+        reason: dict[str, str | int] | None,
     ) -> list[codex_holds.NativeReference] | None:
         if harness != "codex" or not isinstance(goal, str):
             return None
@@ -4522,16 +4542,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
         receipt, cited = raw.get("receipt"), raw.get("sources")
         if (
             not isinstance(receipt, str)
-            or len(receipt) != 64
-            or not receipt.isascii()
+            or re.fullmatch(r"[0-9a-f]{64}", receipt) is None
             or not isinstance(cited, list)
             or not 0 < len(cited) <= goal_find.MAX_PROMPTS
         ):
             return None
         sources = [source for item in cited if (source := codex_holds.native_reference(item))]
-        if len(sources) != len(cited) or not hmac.compare_digest(
-            receipt, self._found_goal_receipt(sid, goal, sources)
-        ):
+        if len(sources) != len(cited):
+            return None
+        if not hmac.compare_digest(receipt, self._found_goal_receipt(sid, goal, sources)):
+            if reason is not None:
+                reason["code"] = "stale_found_goal"
             return None
         return sources
 
@@ -5228,6 +5249,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 clock=clock,
                 person_at=_scan_of(context, str(harness), str(sid)).get("last_user_at"),
                 floor=annotation_store.direction_floor(entry, row),
+                goal_source_fact_id=latest.get("goal_source_fact_id")
+                if latest and latest["n"] == row.get("annotation_revision")
+                else None,
                 line_requests=runtime_reading.line_request_floors(
                     latest, request_sources, str(harness), str(sid)
                 )
@@ -5316,8 +5340,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def _register_codex_copy(self, sid: str, receipt: Any, now: float) -> None:
         if (
             not isinstance(receipt, str)
-            or len(receipt) != 64
-            or not receipt.isascii()
+            or re.fullmatch(r"[0-9a-f]{64}", receipt) is None
             or not sid.isascii()
             or not hmac.compare_digest(receipt, self._codex_copy_receipt(sid))
         ):

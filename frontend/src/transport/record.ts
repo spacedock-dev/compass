@@ -8,6 +8,8 @@ import {
   type RecordEntry,
 } from '../store/board';
 
+import { holdVersions } from '../store/codexHolds';
+
 export const RECORD_PAGE_SIZE = 50;
 /* The most pages one finished press may read to find what its reading cites: 1,000 entries at fifty a page.
    Past it the reader's own Show more continues, so a reading that cites an id the record never held cannot
@@ -32,6 +34,15 @@ const mergeable = (record: RecordEntry | undefined): record is RecordEntry =>
 
 const newestFirst = (a: SemanticFact, b: SemanticFact): number =>
   b.at - a.at || (a.fact_id < b.fact_id ? -1 : a.fact_id > b.fact_id ? 1 : 0);
+
+/* Each page can have a different classification, since the record retains older pages. */
+function recordFacts(body: SessionRecord, version: string | undefined): readonly SemanticFact[] {
+  return body.session.harness === 'codex'
+    ? body.entries.map((fact) =>
+        fact.type === 'user_message' ? { ...fact, boardHoldVersion: version } : fact,
+      )
+    : body.entries;
+}
 
 // docs/design-reader-state.md#the-inventory owns this short lifetime. No subscription loads pages: the
 // reader's Show more does, and so does `resolve`, once, for the reading their own press just finished.
@@ -70,6 +81,7 @@ export function createRecordLoader({
     const owned = new AbortController();
     opening.request = owned;
     store.setRecord(key, { ...previous, status: 'loading', error: null });
+    const version = holdVersions(store.getSnapshot().data).get(compatSessKey(scope.focus));
     const current = () => !disposed && !owned.signal.aborted && openings.get(key) === opening;
     opening.pending = (async () => {
       let before = previous.next;
@@ -123,7 +135,7 @@ export function createRecordLoader({
           return;
         }
         const merged = new Map(held.entries.map((fact) => [fact.fact_id, fact]));
-        for (const fact of body.entries) merged.set(fact.fact_id, fact);
+        for (const fact of recordFacts(body, version)) merged.set(fact.fact_id, fact);
         store.setRecord(key, {
           entries: [...merged.values()].sort(newestFirst),
           next: body.next,
@@ -170,6 +182,7 @@ export function createRecordLoader({
     let last: SessionRecord | null = null;
     let met = false;
     let before: string | null = null;
+    const version = holdVersions(store.getSnapshot().data).get(compatSessKey(scope.focus));
     for (let page = 0; page < REFRESH_MAX_PAGES; page += 1) {
       const result = await client.getSessionRecord({
         project: scope.projectKey,
@@ -189,7 +202,7 @@ export function createRecordLoader({
         body.session.sid !== scope.focus.sid
       )
         return false;
-      for (const fact of body.entries) fresh.set(fact.fact_id, fact);
+      for (const fact of recordFacts(body, version)) fresh.set(fact.fact_id, fact);
       last = body;
       const held = store.getSnapshot().records.get(key);
       if (!mergeable(held)) return true;

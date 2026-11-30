@@ -461,6 +461,16 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Editing the goal directly',
       'Stays visible in read mode',
     ]),
+    ambiguousPrompts: ruled(
+      [
+        'Compass could not tell some of your prompts apart',
+        'No standalone control',
+        'Prompts sharing an identity Compass could not resolve',
+        'An unreadable prompt search',
+        'Shown beside any available prompt choices',
+      ],
+      null,
+    ),
     editGoal: ruled(
       [
         'Edit goal',

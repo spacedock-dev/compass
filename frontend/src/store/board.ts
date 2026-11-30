@@ -1,3 +1,5 @@
+import { compatSessKey } from '../api/identity';
+import { holdVersion } from './codexHolds';
 import type { PlanReading } from '../api/plan';
 import type {
   ModelNoticeRecord,
@@ -19,6 +21,7 @@ export type DataFailure =
 export interface ContextEntry {
   readonly data: ProjectContext | null;
   readonly revision: number;
+  readonly holdVersions?: ReadonlyMap<string, string>;
   readonly error: DataFailure | null;
 }
 
@@ -47,7 +50,7 @@ export const EMPTY_RECORD: RecordEntry = {
 };
 
 export interface BoardSnapshot {
-  /** The last accepted body, exactly as the server sent it. */
+  /** The last accepted body, with unreadable Codex hold classifications withheld. */
   readonly data: PayloadData | null;
   /** The `X-Compass-Revision` of that body, or '' when it carried none. */
   readonly revision: string;
@@ -110,6 +113,8 @@ export function createBoardStore(deps: {
   readonly reportError?: (error: unknown) => void;
 }) {
   let snapshot: BoardSnapshot = INITIAL;
+  let sawCodexHolds = false;
+  const downgradedCodex = new Map<string, { epoch: number; unclassified: boolean }>();
   let listenerErrors = 0;
   let windowStart = Number.NEGATIVE_INFINITY;
   let windowReports = 0;
@@ -151,6 +156,30 @@ export function createBoardStore(deps: {
     }
   }
 
+  function protectCodexHolds(body: PayloadData): PayloadData {
+    const sessions = body.sessions;
+    if (!Array.isArray(sessions)) return body;
+    sawCodexHolds ||= sessions.some((row) => Boolean(holdVersion(row)));
+    if (!sawCodexHolds) return body;
+    const guarded = sessions.map((row) => {
+      if (row?.harness !== 'codex') return row;
+      const key = compatSessKey(row);
+      const version = holdVersion(row);
+      const previous = downgradedCodex.get(key);
+      if (!version) {
+        const epoch = previous?.unclassified ? previous.epoch : (previous?.epoch ?? 0) + 1;
+        downgradedCodex.set(key, { epoch, unclassified: true });
+        return { ...row, codex_held_prompt_fields: null, codexHoldEpoch: epoch };
+      }
+      if (!previous) return row;
+      downgradedCodex.set(key, { epoch: previous.epoch, unclassified: false });
+      return { ...row, codexHoldEpoch: previous.epoch };
+    });
+    return guarded.some((row, index) => row !== sessions[index])
+      ? { ...body, sessions: guarded }
+      : body;
+  }
+
   return {
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
@@ -166,7 +195,7 @@ export function createBoardStore(deps: {
       const build = typeof body.build === 'string' ? body.build : '';
       publish({
         ...snapshot,
-        data: body,
+        data: protectCodexHolds(body),
         revision,
         acceptedCount: snapshot.acceptedCount + 1,
         failures: 0,

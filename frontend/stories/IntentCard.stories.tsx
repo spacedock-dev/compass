@@ -22,6 +22,7 @@ interface CardSetup {
   readonly session?: Record<string, unknown>;
   readonly facts?: readonly Record<string, unknown>[];
   readonly prompts?: readonly Record<string, unknown>[];
+  readonly ambiguousPrompts?: boolean;
   /** Board fields beside the session's, such as the reading route that makes "What is sent" appear. */
   readonly payload?: Record<string, unknown>;
   readonly onAnnotate?: (body: Record<string, unknown>) => Response | Promise<Response>;
@@ -145,6 +146,9 @@ function IntentCardHarness({ setup }: { readonly setup?: CardSetup }) {
           return json({
             semantic: { facts },
             prompt_choices: prompts,
+            ...(setup?.ambiguousPrompts
+              ? { prompt_scan: { state: 'ok', bound: null, ambiguous: true } }
+              : {}),
             sources: { work: { unavailable: [] } },
           });
         }
@@ -729,6 +733,32 @@ export const PromptMenuPick: Story = {
         'Drafted from the prompt you chose · not saved · Shown as an excerpt. A progress check can read up to the first 1,000 characters of the original prompt',
       ),
     ).toBeVisible();
+  },
+};
+
+export const AmbiguousPromptsLeaveAnIndependentChoice: Story = {
+  args: {
+    setup: {
+      session: { harness: 'codex', codex_hold_version: 'classified', codex_held_prompt_fields: [] },
+      ambiguousPrompts: true,
+      prompts: [{ fact_id: 'p1', text: 'Keep the parser small and pure', at: 1_760_000_100 }],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Use your prompt' }));
+    const list = await within(canvasElement.ownerDocument.body).findByRole('listbox');
+    const options = within(list);
+    const notice = await options.findByRole('option', {
+      name: 'Compass could not tell some of your prompts apart',
+    });
+    await waitFor(() => expect(notice).toBeVisible());
+    await expect(notice).toHaveAttribute('aria-disabled', 'true');
+    await expect(options.getAllByRole('option')).toHaveLength(2);
+    await userEvent.click(options.getByRole('option', { name: /Keep the parser small and pure/ }));
+    await expect(within(card).getByRole('textbox', { name: 'Goal' })).toHaveValue(
+      'Keep the parser small and pure',
+    );
   },
 };
 

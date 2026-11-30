@@ -24,6 +24,7 @@ from compass_runtime import (
     project_context,
     reading,
     reading_final_call,
+    reading_goal_proof,
     terminal_drift,
     unasked,
 )
@@ -584,6 +585,124 @@ class CodexHoldTest(unittest.TestCase):
             },
         )
         self.assertEqual("refused", answer["outcome"])
+
+    def test_latest_prompt_adopts_native_time_and_identity_from_a_later_mirror(self) -> None:
+        port = self.start_server()
+        native_at, mirror_at = START + 6.001, START + 6.003
+        words = OTHER + "\nKeep the delivery tests passing."
+        self.message(words, native_at)
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(mirror_at),
+                "payload": {
+                    "type": "item_completed",
+                    "item": {"type": "UserMessage", "content": [{"type": "text", "text": words}]},
+                },
+            }
+        )
+        self.write_rollout()
+        fact_id = self.fact_at(native_at)
+        row = self.row()
+        self.assertEqual(mirror_at, row["prompt_at"])
+        self.assertEqual(
+            {"fact_id": fact_id, "at": native_at}, row["codex_prompt_sources"]["title"]
+        )
+        payload = {
+            "adopt": "latest-prompt",
+            "expected_prompt": row["title"],
+            "expected_prompt_at": native_at,
+            "expected_revision": 0,
+        }
+        self.assertEqual(
+            "refused",
+            self.request(port, "/api/annotate", {**payload, "expected_prompt_at": mirror_at})[1][
+                "outcome"
+            ],
+        )
+        self.assertEqual("stored", self.request(port, "/api/annotate", payload)[1]["outcome"])
+        revision = annotation_store.load(self.config)[0]["revisions"][-1]
+        self.assertEqual(native_at, revision["goal_source_at"])
+        self.assertEqual(fact_id, revision["goal_source_fact_id"])
+        native = self.native()
+        self.assertEqual(
+            (fact_id, " ".join(words.split())),
+            reading_goal_proof.adopted_prompt(revision, native, "codex", SID),
+        )
+        self.assertIsNone(
+            reading_goal_proof.adopted_prompt(
+                revision, [{**fact, "fact_id": "other"} for fact in native], "codex", SID
+            )
+        )
+
+    def test_a_later_mirror_cannot_borrow_the_identity_of_an_older_prompt(self) -> None:
+        self.message(OTHER, START + 6)
+        self.records.append(
+            {
+                "type": "event_msg",
+                "timestamp": _stamp(START + 7),
+                "payload": {
+                    "type": "item_completed",
+                    "item": {"type": "UserMessage", "content": [{"type": "text", "text": OTHER}]},
+                },
+            }
+        )
+        self.write_rollout()
+        self.assertIsNone(terminal_drift.prompt_candidate(self.row(), "latest-prompt"))
+
+    def test_the_picker_explains_a_prompt_collision_beside_an_independent_choice(self) -> None:
+        port = self.start_server()
+        opening = "Follow up on the delivery queue."
+        for words in ("Ship the parser.", "Ship the tokenizer."):
+            self.message(f"{opening}\n{words}", START + 20)
+        ctx = self.context(port, prompts=True)
+        self.assertEqual([FIRST], [choice["text"] for choice in ctx["prompt_choices"]])
+        self.assertTrue(ctx["prompt_scan"].get("ambiguous"))
+        _, reply = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "chosen-prompt",
+                "prompt_fact": self.fact_at(START + 20),
+                "expected_prompt": opening,
+                "expected_prompt_at": START + 20,
+                "expected_revision": 0,
+            },
+        )
+        self.assertEqual("refused", reply["outcome"])
+
+    def test_a_restarted_server_reports_a_stale_find_receipt(self) -> None:
+        port = self.start_server()
+        self.message(OTHER, START + 6)
+        source: codex_holds.NativeReference = {"fact_id": self.fact_at(START + 6), "at": START + 6}
+
+        def payload(httpd: Any) -> dict[str, Any]:
+            handler = http_api._RequestHandler.__new__(http_api._RequestHandler)
+            handler.server = httpd
+            receipt = handler._found_goal_receipt(SID, OTHER, [source])
+            return {
+                "goal": OTHER,
+                "expected_revision": 0,
+                "found_goal": {"receipt": receipt, "sources": [source]},
+            }
+
+        old = payload(self.httpd)
+        malformed = {**old, "found_goal": {"receipt": "invalid", "sources": [source]}}
+        self.assertIsNone(self.request(port, "/api/annotate", malformed)[1]["reason"])
+        with make_server(application=self.app) as restarted:
+            thread = serve_until_closed(restarted)
+            try:
+                new_port = int(restarted.server_port)
+                _, refused = self.request(new_port, "/api/annotate", old)
+                self.assertEqual("refused", refused["outcome"])
+                self.assertEqual({"code": "stale_found_goal"}, refused["reason"])
+                self.assertEqual(
+                    "stored",
+                    self.request(new_port, "/api/annotate", payload(restarted))[1]["outcome"],
+                )
+            finally:
+                restarted.shutdown()
+                thread.join(5)
 
     def test_a_unique_native_message_can_supply_a_same_time_mirror(self) -> None:
         port = self.start_server()

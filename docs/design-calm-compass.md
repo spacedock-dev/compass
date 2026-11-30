@@ -293,6 +293,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Mark as read | No standalone control | Server dismissal record | Dismiss | Survives Forget |
 | Steer back | Keeps current label | Editable correction and its evidence | Editing the goal | Compass never sends the correction |
 | Use your prompt | Keeps current label | Saved prompts in this session | Editing the goal directly | Stays visible in read mode |
+| Compass could not tell some of your prompts apart | No standalone control | Prompts sharing an identity Compass could not resolve | An unreadable prompt search | Shown beside any available prompt choices |
 | Edit goal | Direct editing in the goal field | Goal draft and revision | Adopting a saved prompt | Beside Use your prompt |
 | Your data | No dedicated Settings section | Data kept and settings reset by Forget | AI use settings | The Forget explanation opens here in Settings |
 | Where it went off course | Departure · Goal | Departure, supporting evidence and citations | A warning signal or a proposed correction | Data token `departure` stays |

@@ -76,6 +76,13 @@
     },
     {
       "method": "POST",
+      "name": "annotate-stale-found-goal",
+      "route": "/api/annotate",
+      "sha256": "71fec4bbc4497d4fd1d64f98dc1ed2eba374f99248ecc314b944654c8c72c7d4",
+      "status": 200
+    },
+    {
+      "method": "POST",
       "name": "annotate-stale-lines",
       "route": "/api/annotate",
       "sha256": "ac600d6186ce8c0ab694afa8d0991a397fe4f880d2428d189c6a80c93c92f5ab",
@@ -177,6 +184,13 @@
       "name": "cleared-after-dismiss",
       "route": "/api/cleared",
       "sha256": "1ae0b9c947f5420cf80ac9c5c6853de8f2a7a28e41fd984a1055a67c59154ab6",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "name": "context-codex-ambiguous-prompts",
+      "route": "/api/project-context",
+      "sha256": "38e3fee4141b7bd5c1e71a0135afe9c3d6c6d1f6e39cc303fd2674b1a9808798",
       "status": 200
     },
     {

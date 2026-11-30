@@ -1,0 +1,239 @@
+{
+  "format": 1,
+  "name": "context-codex-ambiguous-prompts",
+  "notes": "Two Codex prompts sharing a fact ID are withheld beside a usable choice.",
+  "request": {
+    "body": null,
+    "headers": {},
+    "method": "GET",
+    "path": "/api/project-context",
+    "query": "project=beta-api&session=codex:019c0000-1111-7222-8333-444455556666&prompts=1"
+  },
+  "response": {
+    "body": {
+      "child_assignments": [],
+      "events": [],
+      "focus": {
+        "harness": "codex",
+        "observed": false,
+        "sid": "019c0000-1111-7222-8333-444455556666"
+      },
+      "observer_model": {
+        "disclosure": "A focused refresh sends redacted transcript excerpts and workflow stage through Codex to OpenAI for a goal summary. Each prompt is capped at 16 KB, with a 60-second timeout and one call in flight per session. A focused refresh can include up to three active child sessions. Pause all AI use or --no-observer-model stops these calls.",
+        "enabled": false,
+        "max_prompt_bytes": 16384
+      },
+      "observers": [],
+      "project": "beta-api",
+      "prompt_choices": [
+        {
+          "at": 1899999881.0,
+          "cut": false,
+          "fact_id": "fact:74b343943f3b521a",
+          "text": "Document the endpoint"
+        }
+      ],
+      "prompt_scan": {
+        "ambiguous": true,
+        "bound": null,
+        "state": "ok"
+      },
+      "semantic": {
+        "contributors": [],
+        "facts": [],
+        "history": {
+          "cursors": {},
+          "event_count": 0,
+          "events": [],
+          "mark": {
+            "generation": 1,
+            "key": "key-1599303ac7f5f993",
+            "lineage": "55555555555555555555555555555555"
+          },
+          "persisted": true,
+          "window_sec": 86400
+        },
+        "projections": {
+          "activity": {
+            "historical_unresolved": 0,
+            "nodes": [],
+            "steering": []
+          },
+          "assignments": [],
+          "candidate_goal_shifts": [],
+          "command_attention": [],
+          "command_attention_coverage": {
+            "omitted": 0,
+            "scanned": 0,
+            "source": "bounded active-session final-output scan",
+            "state": "complete",
+            "total": 0
+          },
+          "operator_intents": [],
+          "steering_episodes": [],
+          "trail_heads": []
+        },
+        "relations": [],
+        "work_items": []
+      },
+      "sources": {
+        "gate": {
+          "live": 0,
+          "status_history": "unavailable",
+          "untimestamped_prepare": 0
+        },
+        "observer": {
+          "live": 0,
+          "omitted": [],
+          "unavailable": []
+        },
+        "outline": {
+          "basis": "grouping",
+          "blocks": [
+            {
+              "checks": [],
+              "counts": {
+                "agent_messages": 0,
+                "checks": 0,
+                "checks_failed": 0,
+                "checks_fixed": 0,
+                "checks_unknown": 0,
+                "files": 0,
+                "subagent_entries": 0
+              },
+              "failures": [],
+              "folders": [],
+              "opening": true,
+              "partial": false,
+              "prompt": {
+                "at": 1899999881.0,
+                "fact_id": "fact:74b343943f3b521a",
+                "title": "Document the endpoint"
+              },
+              "span": {
+                "entries": 1,
+                "first": "fact:74b343943f3b521a",
+                "from_at": 1899999881.0,
+                "last": "fact:74b343943f3b521a",
+                "to_at": 1899999881.0
+              }
+            },
+            {
+              "checks": [],
+              "counts": {
+                "agent_messages": 0,
+                "checks": 0,
+                "checks_failed": 0,
+                "checks_fixed": 0,
+                "checks_unknown": 0,
+                "files": 0,
+                "subagent_entries": 0
+              },
+              "failures": [],
+              "folders": [],
+              "opening": false,
+              "partial": false,
+              "prompt": {
+                "at": 1899999970.0,
+                "fact_id": "fact:8276591b1e8ad231",
+                "title": "Follow up on the delivery queue."
+              },
+              "span": {
+                "entries": 1,
+                "first": "fact:8276591b1e8ad231",
+                "from_at": 1899999970.0,
+                "last": "fact:8276591b1e8ad231",
+                "to_at": 1899999970.0
+              }
+            }
+          ],
+          "coverage": {
+            "agent_replies": "not_read",
+            "checks_and_files": "not_admitted",
+            "complete": true,
+            "end_offset": 767,
+            "notes": [
+              "codex_agent_words_not_admitted",
+              "codex_checks_and_files_not_admitted"
+            ],
+            "start_offset": 0,
+            "starts_at": null,
+            "unread": []
+          },
+          "harness": "codex",
+          "made_by": "compass",
+          "more_blocks": 0,
+          "reason": null,
+          "state": "ok"
+        },
+        "scope": "focused session",
+        "steer": {
+          "live": 0,
+          "omitted": [],
+          "unavailable": []
+        },
+        "summary": {
+          "exists": false,
+          "job": null,
+          "plan": null,
+          "state": "absent"
+        },
+        "surrounding_active": 0,
+        "work": {
+          "drift_views": [
+            {
+              "analysis": null,
+              "annotate": true,
+              "cited": [],
+              "departures": [],
+              "drafted": false,
+              "entry_count": 2,
+              "estimate": null,
+              "harness": "codex",
+              "latest_check_withheld": false,
+              "limited": true,
+              "lines": [],
+              "live_on": false,
+              "malformed": "",
+              "pill": null,
+              "priors": [],
+              "reading": false,
+              "revision": null,
+              "sid": "019c0000-1111-7222-8333-444455556666",
+              "so_far": false,
+              "stale": null,
+              "unsettled": false,
+              "unsettled_count": 0,
+              "window_count": null
+            }
+          ],
+          "live": 0,
+          "omitted": [],
+          "support": {
+            "collapsed_contributors": 0,
+            "dispatch_builds": 0,
+            "pending_subagents": 0,
+            "subagent_calls": 0,
+            "suppressed_tool_calls": 0,
+            "tool_calls": 0
+          },
+          "tool_reports": [],
+          "unavailable": []
+        }
+      },
+      "workflow_discovery": {
+        "reason": "project root unavailable from observed sessions",
+        "source": "spacedock status --discover",
+        "state": "unavailable",
+        "workflows": []
+      }
+    },
+    "headers": {
+      "Cache-Control": "no-store",
+      "Content-Length": "3647",
+      "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "Content-Type": "application/json"
+    },
+    "status": 200
+  }
+}

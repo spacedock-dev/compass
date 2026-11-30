@@ -24,6 +24,7 @@ export interface ChosenPrompt {
   readonly at: number | null;
   readonly cut?: boolean;
   readonly direction?: boolean;
+  readonly holdVersion?: string | null | undefined;
   /** `session-goal` for the goal the session set with /goal, which has no fact id and is checked against the
       row's own `session_goal` instead of the menu. Absent for a prompt. */
   readonly source?: string;
@@ -74,6 +75,8 @@ export interface PromptList {
   /** The read itself failed, as distinct from a read that found none of the reader's prompts. */
   readonly failed?: boolean;
   readonly bounded?: boolean;
+  readonly ambiguous?: boolean;
+  readonly holdVersion?: string | null | undefined;
 }
 
 /* A later direction opened for review as one pending outcome line. Its box carries no `maxlength`, so

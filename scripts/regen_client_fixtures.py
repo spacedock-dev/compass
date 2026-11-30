@@ -2094,6 +2094,78 @@ def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
         rig.close()
 
 
+def codex_prompt_scenarios(recorder: Recorder, scratch: Scratch) -> None:
+    row = healthy_rows()["codex"][0]
+    sid = row["sid"]
+    rig = Rig(scratch, "codex-prompts", rows={"codex": [row], "claude": []})
+    try:
+        folder = rig.dir / ".codex" / "sessions" / "2026" / "11" / "29"
+        folder.mkdir(parents=True)
+        opened = NOW - 120
+        latest = NOW - 30
+
+        def stamp(at: float) -> str:
+            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+
+        records = [
+            {
+                "type": "session_meta",
+                "timestamp": stamp(opened),
+                "payload": {"id": sid, "cwd": "/work/beta-api", "source": "cli"},
+            }
+        ]
+        for at, text in (
+            (opened + 1, "Document the endpoint"),
+            (latest, "Follow up on the delivery queue.\nShip the parser."),
+            (latest, "Follow up on the delivery queue.\nShip the tokenizer."),
+        ):
+            records.append(
+                {
+                    "type": "response_item",
+                    "timestamp": stamp(at),
+                    "payload": {
+                        "type": "message",
+                        "role": "user",
+                        "content": [{"type": "input_text", "text": text}],
+                    },
+                }
+            )
+        (folder / f"rollout-{sid}.jsonl").write_text(
+            "".join(json.dumps(record) + "\n" for record in records), encoding="utf-8"
+        )
+        focus = f"project=beta-api&session=codex:{sid}"
+        response = recorder.capture(
+            rig,
+            "context-codex-ambiguous-prompts",
+            get("/api/project-context", focus + "&prompts=1"),
+            "Two Codex prompts sharing a fact ID are withheld beside a usable choice.",
+        )
+        (choice,) = response["body"]["prompt_choices"]
+        if not response["body"]["prompt_scan"].get("ambiguous"):
+            msg = "Codex prompt fixture did not reproduce a collision"
+            raise AssertionError(msg)
+        recorder.capture(
+            rig,
+            "annotate-stale-found-goal",
+            post(
+                "/api/annotate",
+                {
+                    "harness": "codex",
+                    "sid": sid,
+                    "goal": "Document the endpoint",
+                    "expected_revision": 0,
+                    "found_goal": {
+                        "receipt": "0" * 64,
+                        "sources": [{"fact_id": choice["fact_id"], "at": choice["at"]}],
+                    },
+                },
+            ),
+            "A well-formed Find receipt a server cannot verify is refused with a reason.",
+        )
+    finally:
+        rig.close()
+
+
 def drift_view_scenario(recorder: Recorder, scratch: Scratch) -> None:
     _drift_view_recording(recorder, scratch, medium=False)
     _drift_view_recording(recorder, scratch, medium=True)
@@ -2447,6 +2519,7 @@ SCENARIO_SECTIONS: tuple[Callable[[Recorder, Scratch], None], ...] = (
     copy_and_direction_scenarios,
     reading_scenarios,
     adoption_scenarios,
+    codex_prompt_scenarios,
     drift_view_scenario,
     tripwire_scenarios,
     focus_scenarios,

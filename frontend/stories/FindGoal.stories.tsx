@@ -103,6 +103,7 @@ interface Setup {
   readonly policy?: Record<string, unknown>;
   readonly route?: Record<string, unknown>;
   readonly find?: () => Response | Promise<Response>;
+  readonly staleFirstSave?: boolean;
 }
 
 declare global {
@@ -117,9 +118,12 @@ const json = (body: unknown, status = 200) =>
 function Harness({ setup }: { readonly setup?: Setup }) {
   const [shell] = useState(() => {
     const clock = createFakeClock();
-    const history = fakeRouterEnvironment(SESSION_ROUTE);
+    const harness = String(setup?.session?.['harness'] ?? 'claude');
+    const history = fakeRouterEnvironment(SESSION_ROUTE.replace('claude:s1', `${harness}:s1`));
     window.__findRequests = [];
     let saved = false;
+    let findCount = 0;
+    let saveCount = 0;
     return createShell({
       env: createFakeEnvironment({ clock }),
       router: createRouter(history.env),
@@ -144,13 +148,13 @@ function Harness({ setup }: { readonly setup?: Setup }) {
             reading_check: 'passed',
             intent_revision: 'r1',
             reading: { ...POLICY, ...(setup?.policy ?? {}) },
-            reading_routes: { claude: { ...ROUTE, ...(setup?.route ?? {}) } },
+            reading_routes: { [harness]: { ...ROUTE, harness, ...(setup?.route ?? {}) } },
             projects: [
-              { project: 'alpha/app', project_key: '/repo/alpha', sessions: ['claude:s1'] },
+              { project: 'alpha/app', project_key: '/repo/alpha', sessions: [`${harness}:s1`] },
             ],
             sessions: [
               {
-                harness: 'claude',
+                harness,
                 sid: 's1',
                 project: 'alpha/app',
                 project_key: '/repo/alpha',
@@ -188,10 +192,29 @@ function Harness({ setup }: { readonly setup?: Setup }) {
         if (url.startsWith('/api/session-record')) {
           return json({ state: 'ok', entries: [], next: null, reached_start: true });
         }
-        if (url === '/api/annotate') saved = true;
-        if (url === '/api/annotate') return json({ ok: true, persisted: true, outcome: 'saved' });
+        if (url === '/api/annotate') {
+          if (setup?.staleFirstSave && ++saveCount === 1) {
+            return json({
+              ok: true,
+              persisted: false,
+              outcome: 'refused',
+              reason: { code: 'stale_found_goal' },
+            });
+          }
+          saved = true;
+          return json({ ok: true, persisted: true, outcome: 'stored' });
+        }
         if (url === '/api/reading') return json({ ok: true, produced: false });
-        if (url === '/api/goal/find') return (setup?.find ?? (() => json(FOUND)))();
+        if (url === '/api/goal/find') {
+          if (setup?.staleFirstSave) {
+            return json({
+              ...FOUND,
+              route: { ...FOUND.route, harness },
+              found: { ...FOUND.found, receipt: `find-${++findCount}`, hold_version: 'classified' },
+            });
+          }
+          return (setup?.find ?? (() => json(FOUND)))();
+        }
         if (url.startsWith('/api/annotations')) {
           return json({ annotations: [], intent_revision: 'r1' });
         }
@@ -351,6 +374,33 @@ export const AFoundGoalIsAnalyzedWithoutASaveFirst: Story = {
     await expect(paths).toEqual(['/api/annotate', '/api/reading']);
     await expect(sent.find((r) => r.path === '/api/annotate')?.body).toMatchObject({ goal: GOAL });
     await expect(sent.find((r) => r.path === '/api/reading')?.body).not.toHaveProperty('adopt');
+  },
+};
+
+export const AStaleFindCanBeRepeatedAndSaved: Story = {
+  args: {
+    setup: {
+      session: { harness: 'codex', codex_hold_version: 'classified', codex_held_prompt_fields: [] },
+      staleFirstSave: true,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await intentCard(canvasElement);
+    const view = within(card);
+    await userEvent.click(await view.findByRole('button', { name: 'Find goal' }));
+    await expect(await view.findByText('Goal detected')).toBeVisible();
+    await userEvent.click(await view.findByRole('button', { name: /^Save/ }));
+    const find = await view.findByRole('button', { name: 'Find goal' });
+    await expect(view.queryByText('Goal detected')).toBeNull();
+    await userEvent.click(find);
+    await expect(await view.findByText('Goal detected')).toBeVisible();
+    await userEvent.click(await view.findByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(view.queryByText('Goal detected')).toBeNull());
+    const saves = (window.__findRequests ?? []).filter(({ path }) => path === '/api/annotate');
+    await expect(saves.map(({ body }) => body)).toMatchObject([
+      { goal: GOAL, found_goal: { receipt: 'find-1' } },
+      { goal: GOAL, found_goal: { receipt: 'find-2' } },
+    ]);
   },
 };
 

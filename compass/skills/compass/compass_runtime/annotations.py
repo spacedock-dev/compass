@@ -473,6 +473,10 @@ class Provenance(TypedDict, total=False):
     goal_source_at: float
 
 
+class RevisionProvenance(Provenance, total=False):
+    goal_source_fact_id: str
+
+
 class Window(TypedDict, total=False):
     window_start: float
 
@@ -507,6 +511,7 @@ class Revision(TypedDict):
 
     goal_source: NotRequired[str]
     goal_source_at: NotRequired[float]
+    goal_source_fact_id: NotRequired[str]
     # Where this revision's evidence window opens, beside the save (item 13 of
     # the ruling `reading.TURN_STOP_HARNESSES` cites). Absent on a revision an
     # older build saved, which then opens at `reading.baseline_at`.
@@ -957,7 +962,7 @@ def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | N
     if isinstance(number, bool) or not isinstance(number, int) or number < 1:
         return None
     raw_goal = value.get("goal")
-    provenance = _provenance(value)
+    provenance = _revision_provenance(value)
     lines = _lines(value, cap)
     window = _window(value)
     saved = _goal_saved(value)
@@ -1451,7 +1456,7 @@ def _entry(
     if not isinstance(raw, list) or any(
         isinstance(item, dict)
         and (
-            _provenance(item) is None
+            _revision_provenance(item) is None
             or _lines(item, text_cap) is None
             or _window(item) is None
             or _goal_saved(item) is None
@@ -3322,9 +3327,9 @@ def _repeats_latest(
         if new_texts is None
         else _sourced(new_texts, last["lines"], options.get("origins"))
     )
-    fields = (_provenance(last) or {}) if new_goal is None else source_fields
+    fields = (_revision_provenance(last) or {}) if new_goal is None else source_fields
     return (last["goal"], last["lines"]) == (text_goal, text_lines) and (
-        _provenance(last) or {}
+        _revision_provenance(last) or {}
     ) == fields
 
 
@@ -3496,7 +3501,7 @@ def _annotate(  # noqa: PLR0913
     new_texts = None if lines is None else _typed_lines(lines, cap, reason=reason)
     stamp = time.time() if now is None else now
     options = adoption or {}
-    source_fields = _provenance({**options, "at": stamp})
+    source_fields = _revision_provenance({**options, "at": stamp})
     entry_line: OutcomeLine | None = options.get("entry_line")
     # A list the store will not take refuses the whole save, goal included:
     # saving half of what the reader pressed save on is not what they asked.
@@ -3540,7 +3545,7 @@ def _annotate(  # noqa: PLR0913
         if existing is not None and existing["revisions"] and not is_discarded(existing):
             last = existing["revisions"][-1]
             if new_goal is None:
-                source_fields = _provenance(last) or {}
+                source_fields = _revision_provenance(last) or {}
             text_goal = last["goal"] if new_goal is None else new_goal
             text_lines = (
                 added
@@ -3554,7 +3559,7 @@ def _annotate(  # noqa: PLR0913
             # revision still mint one: the window is what the reader changed.
             unchanged = (
                 (last["goal"], last["lines"]) == (text_goal, text_lines)
-                and (_provenance(last) or {}) == source_fields
+                and (_revision_provenance(last) or {}) == source_fields
                 and not restart
             )
             if (
@@ -3960,6 +3965,25 @@ def _provenance(value: Mapping[str, Any]) -> Provenance | None:
     return {"goal_source": source, "goal_source_at": at}
 
 
+def _revision_provenance(value: Mapping[str, Any]) -> RevisionProvenance | None:
+    provenance = _provenance(value)
+    if provenance is None:
+        return None
+    if not provenance:
+        return {}
+    result = RevisionProvenance(
+        goal_source=provenance["goal_source"], goal_source_at=provenance["goal_source_at"]
+    )
+    if result["goal_source"] == "latest-prompt" and "goal_source_fact_id" in value:
+        reference = codex_holds.native_reference(
+            {"at": result["goal_source_at"], "fact_id": value["goal_source_fact_id"]}
+        )
+        if reference is None:
+            return None
+        result["goal_source_fact_id"] = reference["fact_id"]
+    return result
+
+
 def _window(value: Mapping[str, Any]) -> Window | None:
     """A stored window start, `{}` when there is none, or None when it must be refused.
 
@@ -3997,7 +4021,7 @@ def _goal_saved_at(
     """The typed-goal save time a new revision stores: carried while the words stand."""
     if provenance or not goal.strip():
         return {}
-    if last is not None and not _provenance(last) and last["goal"] == goal:
+    if last is not None and not _revision_provenance(last) and last["goal"] == goal:
         # Clamped: `time.time()` can step back between two saves, and a save
         # time after its own revision is refused on read (`_goal_saved`),
         # which would make the whole entry unreadable.
@@ -4298,6 +4322,8 @@ def _adoption(
             else codex_holds.prompt_reference(row, source)
         )
         options["native_sources"] = [reference]
+        if source == "latest-prompt" and reference is not None:
+            options["goal_source_fact_id"] = reference["fact_id"]
     return options
 
 
