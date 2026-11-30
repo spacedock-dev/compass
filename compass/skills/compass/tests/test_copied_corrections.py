@@ -15,6 +15,7 @@ Every text here is placeholder prose.
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import http.client
 import json
@@ -24,22 +25,25 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import aggregate, http_api, observer, project_context
+from compass_runtime import aggregate, http_api, observer, project_context, transcripts
 from compass_runtime import annotations as annotation_store
 from compass_runtime import copied_corrections as copies
 from compass_runtime import io as runtime_io
 from compass_runtime import reading as runtime_reading
 from compass_runtime import sessions as runtime_sessions
+from compass_runtime.collectors import codex
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
 from .support import make_server, serve_until_closed
 from .test_annotations_shared_home import _HOLD_LOCK
 from .test_claude_checks import SHORT, START, Transcript
+from .test_drift_view import BY_NAME, view
 from .test_history import isolated_environment, no_instance, run_one_shot_cli
 
 FIRST = "Add retry with backoff to the webhook handler."
@@ -59,6 +63,7 @@ STORED = (
     "    Line 1 is not shown yet: the parser tests at #3 failed at 14:02.\n"
     "Keep the lexer as it is, and rerun the parser tests before anything else."
 )
+EMPTY_POSITION = copies.Position(1, {"device": 1, "end": 0, "prefix": copies.digest("")}, None)
 OWN = "Actually, rename the placeholder lexer before the parser tests run again."
 
 
@@ -134,10 +139,10 @@ class _Store(unittest.TestCase):
         self.session.bash("pytest", "5 passed")
         self.session.save(self.path)
 
-    def position(self) -> tuple[int, int]:
-        """Where the transcript ends now: the boundary a copy made now matches after."""
-        info = os.stat(self.path)
-        return (info.st_ino, info.st_size)
+    def position(self) -> copies.Position:
+        position = copies.transcript_position(self.config, self.state, "claude", SHORT)
+        assert position is not None
+        return position
 
     def register(self, text: str = COPIED, *, now: float, sid: str = SHORT) -> str:
         return copies.register(self.config, "claude", sid, text, now=now, position=self.position())
@@ -194,7 +199,7 @@ class CopyStoreTest(_Store):
             ("empty", "   \n\t ", "claude"),
             ("not a string", ["x"], "claude"),
             ("over 2,000 characters", "x" * (copies.CORRECTION_CAP_CHARS + 1), "claude"),
-            ("a harness whose messages are not read", COPIED, "codex"),
+            ("a harness whose messages are not read", COPIED, "gemini"),
         )
         for label, text, harness in cases:
             with self.subTest(case=label):
@@ -222,7 +227,9 @@ class CopyStoreTest(_Store):
     def test_the_store_keeps_the_sessions_copied_from_most_recently(self) -> None:
         self.config = dataclasses.replace(self.config, annotation_max_sessions=2)
         for n, sid in enumerate(("first", "second", "third")):
-            copies.register(self.config, "claude", sid, COPIED, now=100.0 + n, position=(1, 0))
+            copies.register(
+                self.config, "claude", sid, COPIED, now=100.0 + n, position=EMPTY_POSITION
+            )
         self.assertEqual({("claude", "second"), ("claude", "third")}, set(copies.load(self.config)))
 
     def test_a_copy_waits_for_another_dashboards_lock_and_stores_nothing_without_it(self) -> None:
@@ -248,18 +255,27 @@ class CopyStoreTest(_Store):
         sessions = self.config.annotation_max_sessions
         moment = 1790000000.1234567
         held = {
-            ("claude", f"{n:0{copies._KEY_CAP_CHARS}d}"): copies.Held(
+            ("codex", f"{n:0{copies._KEY_CAP_CHARS}d}"): copies.Held(
                 tuple(
                     {
                         "digest": f"{n:032x}{c:032x}",
                         "copied_at": moment + c,
                         "ino": 2**64 - 1,
                         "offset": 2**63 - 1,
+                        "boundary": {"device": 2**64 - 1, "end": 2**63 - 1, "prefix": "b" * 64},
+                        "last_user": (2**63 - 2, "c" * 64),
                     }
                     for c in range(copies.COPIES_PER_SESSION)
                 ),
                 tuple(
-                    {"fact_id": f"fact:{n:08x}{m:08x}", "at": moment + m, "copied_at": moment + m}
+                    {
+                        "fact_id": f"fact:{n:08x}{m:08x}",
+                        "at": moment + m,
+                        "copied_at": moment + m,
+                        "ino": 2**64 - 1,
+                        "boundary": {"device": 2**64 - 1, "end": 2**63 - 1, "prefix": "d" * 64},
+                        "source": "e" * 64,
+                    }
                     for m in range(copies.MATCHES_PER_SESSION)
                 ),
             )
@@ -335,6 +351,13 @@ class MatchingTest(_Store):
         )
         self.assertNotIn(own_at, [entry["at"] for entry in self.matched()])
 
+    def test_claude_keeps_a_later_reflowed_match_after_an_unrelated_message(self) -> None:
+        self.register(now=NOW)
+        _paste(self.session, OWN)
+        at = _paste(self.session, " ".join(STORED.split()))
+        self.session.save(self.path)
+        self.assertEqual([at], [match["at"] for match in self.matched()])
+
     def test_a_paste_before_the_copy_is_the_readers_own(self) -> None:
         _paste(self.session, STORED)
         self.session.save(self.path)
@@ -391,6 +414,16 @@ class MatchingTest(_Store):
 
 class _App(_Store):
     now = NOW
+
+    @contextlib.contextmanager
+    def serving(self) -> Any:
+        httpd = make_server(application=self.app())
+        thread = serve_until_closed(httpd)
+        try:
+            yield httpd.server_port
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
 
     def app(self, **row: Any) -> aggregate.Application:
         def collect(
@@ -521,6 +554,27 @@ class DurableRecognitionTest(_App):
         self.push_out_of_the_tail()
         self.assertEqual([pasted_at], [entry["at"] for entry in self.matched()])
 
+    def test_same_inode_rewrite_does_not_move_an_earlier_reader_message_past_the_copy(self) -> None:
+        own_at = _paste(self.session, STORED)
+        self.session.save(self.path)
+        boundary = self.path.stat()
+        position = copies.transcript_position(self.config, self.state, "claude", SHORT)
+        self.assertEqual(
+            copies.OUTCOME_STORED,
+            copies.register(self.config, "claude", SHORT, COPIED, now=NOW, position=position),
+        )
+        initial = self.path.read_bytes()
+        padding = b" " * boundary.st_size + b"\n"
+        self.path.write_bytes(padding + initial)
+        self.assertEqual(boundary.st_ino, self.path.stat().st_ino)
+        self.assertEqual((), self.matched())
+        self.assertIn(own_at, [fact["at"] for fact in self.user_facts()])
+        self.assertEqual(copies.OUTCOME_STORED, self.register(now=NOW + 1))
+        with self.path.open("ab") as handle:
+            pasted_at = _paste(self.session, STORED)
+            handle.write(json.dumps(self.session.rows[-1]).encode() + b"\n")
+        self.assertEqual([pasted_at], [match["at"] for match in self.matched()])
+
     def test_a_clock_stepped_back_never_marks_a_message_written_before_the_copy(self) -> None:
         typed_at = _paste(self.session, STORED)
         self.session.save(self.path)
@@ -643,16 +697,6 @@ class CopiedRouteTest(_App):
     """`POST /api/correction/copied` over a real socket."""
 
     ROUTE = "/api/correction/copied"
-
-    @contextlib.contextmanager
-    def serving(self) -> Any:
-        httpd = make_server(application=self.app())
-        thread = serve_until_closed(httpd)
-        try:
-            yield httpd.server_port
-        finally:
-            httpd.shutdown()
-            thread.join(timeout=5)
 
     @staticmethod
     def post(
@@ -875,7 +919,7 @@ class CopiedRouteTest(_App):
         real = copies.transcript_position
         pasted: list[float] = []
 
-        def position_then_paste(*args: Any) -> tuple[int, int] | None:
+        def position_then_paste(*args: Any) -> copies.Position | None:
             found = real(*args)
             pasted.append(_paste(self.session, STORED))
             self.session.save(self.path)
@@ -904,6 +948,305 @@ class CopiedRouteTest(_App):
         self.assertNotIn("rerun the parser tests", data)
 
 
+CODEX_ID = "019c3333-3333-7333-8333-333333333333"
+CODEX_QUERY = f"?project=billing&session=codex:{CODEX_ID}"
+
+
+class CodexCopyTest(_App):
+    post = staticmethod(CopiedRouteTest.post)
+
+    def setUp(self) -> None:
+        super().setUp()
+        root = self.root / "codex"
+        self.config = dataclasses.replace(
+            self.config, store_roots={**self.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        self.state = build_runtime_state(self.config, started=NOW)
+        self.path = root / "2026" / "11" / "25" / f"rollout-{CODEX_ID}.jsonl"
+        self.path.parent.mkdir(parents=True)
+        self.append(
+            "session_meta",
+            {
+                "id": CODEX_ID,
+                "cwd": self.session.cwd,
+                "source": "cli",
+                "originator": "codex-tui",
+            },
+            0,
+        )
+        self.message(FIRST, 5)
+        self.now = NOW
+
+    def app(self, **row: Any) -> aggregate.Application:
+        def collect(config: Any, state: Any, *_args: Any) -> list[dict[str, Any]]:
+            path = observer.resolve_transcript(config, state, "codex", CODEX_ID)
+            return [
+                _row(
+                    harness="codex",
+                    sid=CODEX_ID,
+                    **(transcripts.codex_instruction(config, state, path) if path else {}),
+                    **row,
+                )
+            ]
+
+        spec = aggregate.HarnessSpec(
+            key="codex", label="Codex", discover=lambda *_: True, collect=collect
+        )
+        return aggregate.Application(
+            self.config,
+            self.state,
+            (spec,),
+            native_notifier=lambda _p: "",
+            popup_notifier=lambda _t, _b: None,
+            diagnostic_sink=lambda _m: None,
+            clock=lambda: self.now,
+        )
+
+    def append(self, kind: str, payload: dict[str, Any], second: float) -> None:
+        stamp = (START + timedelta(seconds=second)).isoformat()
+        with self.path.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps({"timestamp": stamp, "type": kind, "payload": payload}) + "\n")
+
+    def message(self, text: str, second: float, *, complete_at: float | None = None) -> None:
+        # The four captured deliveries use this same response shape. The completion
+        # is another view of the same message, even with a distinct timestamp.
+        self.append(
+            "response_item",
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]},
+            second,
+        )
+        self.append(
+            "event_msg",
+            {
+                "type": "item_completed",
+                "item": {
+                    "type": "UserMessage",
+                    "content": [{"type": "str", "text": text, "text_elements": []}],
+                },
+            },
+            second if complete_at is None else complete_at,
+        )
+
+    @staticmethod
+    def get(port: int, path: str) -> dict[str, Any]:
+        with contextlib.closing(http.client.HTTPConnection("127.0.0.1", port, timeout=10)) as conn:
+            conn.request("GET", path)
+            response = conn.getresponse()
+            if response.status != 200:
+                raise AssertionError((response.status, response.read()))
+            return dict(json.loads(response.read()))
+
+    def copy(self, port: int, text: str = COPIED) -> None:
+        self.assertEqual(
+            (200, {"ok": True}),
+            self.post(port, {"harness": "codex", "sid": CODEX_ID, "text": text}),
+        )
+
+    def marks(self) -> tuple[dict[str, Any], ...]:
+        return copies.matched(self.config, self.state, "codex", CODEX_ID)
+
+    def context(self, port: int) -> dict[str, Any]:
+        return self.get(port, f"/api/project-context{CODEX_QUERY}&prompts=1")
+
+    def annotation(self, port: int, **payload: Any) -> dict[str, Any]:
+        return self.post(
+            port, {"harness": "codex", "sid": CODEX_ID, **payload}, path="/api/annotate"
+        )[1]
+
+    @staticmethod
+    def copied(facts: list[dict[str, Any]]) -> set[str]:
+        return {fact["fact_id"] for fact in facts if fact.get("copied") is True}
+
+    @staticmethod
+    def native_facts(context: dict[str, Any]) -> list[dict[str, Any]]:
+        return [fact for fact in context["semantic"]["facts"] if fact["type"] == "user_message"]
+
+    def test_captured_stdin_mid_turn_and_long_pastes_have_native_fact_ids(self) -> None:
+        capture = (
+            Path(__file__).parents[4]
+            / "docs/captures/codex/correction-delivery-0.172.0-macos.jsonl"
+        )
+        evidence = [json.loads(line) for line in capture.read_text(encoding="utf-8").splitlines()]
+        texts = {
+            arm: sample["text"]
+            for sample in evidence
+            if sample["event"] == "_correction_text"
+            for arm in sample["arm"]
+        }
+        cases = (
+            ("D", 20, "exec stdin resume"),
+            ("B", 40, "mid-turn Enter"),
+            ("C", 60, "long paste"),
+        )
+        with self.serving() as port:
+            for arm, second, delivery in cases:
+                with self.subTest(delivery=delivery):
+                    text = texts[arm]
+                    self.copy(port, text)
+                    if arm != "B":
+                        self.append("event_msg", {"type": "task_started"}, second - 1)
+                    self.message(text, second, complete_at=second + 0.05)
+                    facts = self.native_facts(self.context(port))
+                    paste = next(f for f in facts if f["at"] == START.timestamp() + second)
+                    self.assertIn(paste["fact_id"], self.copied(facts))
+                    self.assertIn(paste["fact_id"], {match["fact_id"] for match in self.marks()})
+                    (row,) = codex.collect(
+                        self.config, self.state, self.path.stat().st_mtime, 24, True
+                    )
+                    self.assertEqual(CODEX_ID, row["sid"])
+                    self.assertEqual(False, row["headless"])
+                    source_facts = project_context.transcript_user_facts(
+                        self.config, self.state, str(self.path), row["harness"], row["sid"]
+                    )
+                    self.assertIn(paste["fact_id"], {fact["fact_id"] for fact in source_facts})
+                    # The row's latest prompt can come from the completion's clock.
+                    self.state.snapshot.clear()
+                    published = self.get(port, "/api/data")["sessions"][0]
+                    self.assertEqual(START.timestamp() + second + 0.05, published["prompt_at"])
+                    self.assertTrue(runtime_reading.prompt_copied(published, "title"))
+
+    def test_session_record_and_focused_context_share_the_copy_mark(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.context(port)  # Keep the board snapshot from before the paste warm.
+            self.message(STORED, 20)
+            record = self.get(port, f"/api/session-record{CODEX_QUERY}")
+            context = self.context(port)
+        focused = self.copied(context["semantic"]["facts"])
+        self.assertEqual(self.copied(record["entries"]), focused)
+        (fact_id,) = focused
+        from_context = next(f for f in context["semantic"]["facts"] if f["fact_id"] == fact_id)
+        from_record = next(f for f in record["entries"] if f["fact_id"] == fact_id)
+        self.assertEqual(runtime_reading.AUTHOR_DERIVED, runtime_reading.author_of(from_record))
+
+        # The record page wins when both surfaces supply a copy of a fact.
+        case = copy.deepcopy(BY_NAME["codex-later-direction-unsettled"])
+        self.assertEqual("cant-tell", view(case)["lines"][0]["state"])
+        existing = case["context"]["semantic"]["facts"][1]
+        fixture_scope = {"at": existing["at"], "source_session": existing["source_session"]}
+        case["context"]["semantic"]["facts"][1] = {**from_context, **fixture_scope}
+        case["record"] = {"entries": [{**from_record, **fixture_scope}]}
+        self.assertEqual("departs", view(case)["lines"][0]["state"])
+
+    def test_long_copy_never_enters_the_picker_direction_or_annotation(self) -> None:
+        long = (STORED + "\n" + ("Keep these examples separate. " * 400))[
+            : copies.CORRECTION_CAP_CHARS
+        ]
+        with self.serving() as port:
+            self.now = START.timestamp() + 10
+            self.assertEqual("stored", self.annotation(port, goal=FIRST)["outcome"])
+            self.copy(port, long)
+            self.message(long, 20)
+            self.now = NOW
+            menu = self.context(port)
+            paste = next(f for f in self.native_facts(menu) if f["at"] == START.timestamp() + 20)
+            fact_id = paste["fact_id"]
+            _, direction = self.post(
+                port,
+                {"harness": "codex", "sid": CODEX_ID, "fact_id": fact_id},
+                path="/api/direction",
+            )
+            saved = self.annotation(
+                port,
+                add_direction=fact_id,
+                text="Keep these examples separate.",
+                expected_revision=1,
+            )
+        self.assertNotIn(fact_id, {choice["fact_id"] for choice in menu["prompt_choices"]})
+        self.assertFalse(direction["ok"])
+        self.assertEqual("refused", saved["outcome"])
+        self.assertIn(fact_id, self.copied(self.native_facts(menu)))
+
+    def test_refused_or_spent_copy_cannot_relabel_after_an_append(self) -> None:
+        with self.serving() as port:
+            self.now = START.timestamp() + 8
+            self.assertEqual("stored", self.annotation(port, goal=FIRST)["outcome"])
+            refused = copies.register(
+                self.config, "codex", CODEX_ID, COPIED, now=NOW, position=None
+            )
+            self.assertEqual(copies.OUTCOME_REFUSED, refused)
+            self.message(STORED, 10)
+            self.assertEqual((), self.marks())
+            self.copy(port)
+            self.message(OWN, 20)
+            self.message(STORED, 30)
+            self.assertEqual((), self.marks())
+            self.assertFalse(copies.load(self.config).get(("codex", CODEX_ID), ((), ()))[0])
+            self.now = NOW
+            context = self.context(port)
+            before = next(
+                f for f in self.native_facts(context) if f["at"] == START.timestamp() + 10
+            )
+            saved = self.annotation(
+                port,
+                add_direction=before["fact_id"],
+                text="Keep the lexer as it is.",
+                expected_revision=1,
+            )
+            self.assertEqual("stored", saved["outcome"])
+            self.copy(port)
+            self.message(STORED, 40)
+            self.assertEqual([START.timestamp() + 40], [m["at"] for m in self.marks()])
+
+    def test_same_timestamp_keeps_the_genuine_request_in_the_goal_picker(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            self.message(OWN, 20)
+            menu = self.context(port)
+            self.state.snapshot.clear()
+            row = self.get(port, "/api/data")["sessions"][0]
+            self.assertFalse(runtime_reading.prompt_copied(row, "title"))
+            self.assertEqual(
+                (OWN, START.timestamp() + 20),
+                annotation_store.prompt_candidate(row, "latest-prompt"),
+            )
+        at_time = [f for f in self.native_facts(menu) if f["at"] == START.timestamp() + 20]
+        self.assertEqual(2, len(at_time))
+        offered = {choice["fact_id"] for choice in menu["prompt_choices"]}
+        self.assertEqual(
+            {f["fact_id"] for f in at_time if not f.get("copied")},
+            offered & {f["fact_id"] for f in at_time},
+        )
+        self.assertEqual(1, len(self.copied(at_time)))
+
+    def test_switching_rollouts_never_reuses_a_cached_copy_for_reader_words(self) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.message(STORED, 20)
+            self.assertEqual(1, len(self.copied(self.native_facts(self.context(port)))))
+            old = self.path
+            self.path = self.path.with_name(f"rollout-new-{CODEX_ID}.jsonl")
+            self.path.write_bytes(old.read_bytes())
+            os.utime(self.path, (NOW + 20, old.stat().st_mtime + 1))
+            self.assertEqual((), self.marks())
+            self.assertEqual(set(), self.copied(self.native_facts(self.context(port))))
+
+    def test_reflowed_next_message_spends_the_copy_without_marking_a_later_exact_paste(
+        self,
+    ) -> None:
+        with self.serving() as port:
+            self.copy(port)
+            self.assertEqual(1, len(copies.load(self.config).get(("codex", CODEX_ID), ((), ()))[0]))
+            self.message(" ".join(STORED.split()), 20)
+            self.message(STORED, 30)
+            self.assertEqual((), self.marks())
+            self.assertFalse(copies.load(self.config).get(("codex", CODEX_ID), ((), ()))[0])
+
+    def test_rewrite_or_shrink_of_the_copy_prefix_withholds_recognition(self) -> None:
+        initial = self.path.read_bytes()
+        with self.serving() as port:
+            self.copy(port)
+            self.path.write_bytes(initial.replace(FIRST.encode(), b"Please keep all tests."))
+            self.assertEqual((), self.marks())
+            self.message(STORED, 20)
+            self.assertEqual((), self.marks())
+            self.assertFalse(self.copied(self.native_facts(self.context(port))))
+            self.copy(port)
+            self.message(STORED, 40)
+            self.assertEqual([START.timestamp() + 40], [m["at"] for m in self.marks()])
+
+
 class ForgetTest(unittest.TestCase):
     """`--forget` clears the digests: the machine's memory of an act, holding no text."""
 
@@ -926,7 +1269,7 @@ class ForgetTest(unittest.TestCase):
         return code, " ".join(str(call.args[0]) for call in diag.call_args_list)
 
     def test_forget_deletes_the_copied_correction_store_and_says_so(self) -> None:
-        copies.register(self.config, "claude", SHORT, COPIED, now=100.0, position=(1, 0))
+        copies.register(self.config, "claude", SHORT, COPIED, now=100.0, position=EMPTY_POSITION)
         path = copies.store_path(self.config)
         self.assertTrue(os.path.exists(path))
         code, said = self.said(["--forget"])

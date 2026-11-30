@@ -4782,6 +4782,9 @@ local yield sessions could use.
 
 ## DEC-24: your intent is a drafted goal and a checklist, and a correction is yours to copy
 
+The [2026-11-25 amendment](#amended-2026-11-25-owner-steer-back-and-paste-recognition-for-codex) extends Steer back and copy recognition to Codex.
+
+
 Amended 2026-10-22: item 3's Expected outcome is folded into an accordion under the Goal, closed by default and labelled "Expected outcome (optional) · up to 6 lines". It opens by itself over saved lines, a drafted or pending line, and a departure citing a line, on each rise of that condition rather than whenever it holds, so a reader's close stands. `+ Add a line` moved inside it. The six-line and 240-character limits are unchanged.
 
 Amended 2026-10-11 by [DEC-27](#dec-27-the-first-view-of-a-session-is-the-goal-analyze-drift-and-the-result): item 3's Expected outcome is one optional empty line by default, and the Direction question's summary shrinks to one line while Keep keeps its two presses.
@@ -4962,6 +4965,41 @@ the later-direction floor (item 9).
     process states, never answers. All of it is session-page only: never on a row, a total or a
     notification. Elsewhere than Claude Code the panel states the harness limit ("Compass can't
     read work from this harness"). "Stop session" is not offered (DEC-16, SECURITY.md).
+
+### Amended 2026-11-25 (owner): Steer back and paste recognition for Codex
+
+Item 7 extends to Codex. Every Codex surface continues to withhold the progress level.
+The owner accepted this recognition rule for item 9:
+
+> I accept a simple recognition rule.
+
+Compass recognises a Codex correction on an exact, word-for-word paste in the next user
+message after the copy press. Any other next message spends the copy and keeps its reader
+authorship. Both sides use the existing newline, tab and edge-whitespace normalisation.
+The whitespace-folded digest still applies to Claude Code.
+
+The [delivery capture](captures/codex/correction-delivery-0.172.0-macos.jsonl) shows the
+same user `response_item` with `input_text` for interactive and headless delivery. The TUI's
+Enter sent the paste into the current turn while Codex was working. After an exec run ended,
+`codex exec resume <session id> -` read the correction from standard input into the same rollout.
+The box gives the full session ID and says to add `--skip-git-repo-check` outside a trusted folder.
+A completion event can mirror the native user record with a different timestamp. It describes
+the same paste and can supply a row's prompt display, while the response supplies the evidence ID.
+
+Both harnesses bind Copy message to the last complete user record and the transcript prefix
+as of the press. A prefix rewrite, shrink or replacement makes matching fail safely. Keeping
+the prefix digest also catches a rewrite that leaves the last user record in the same place.
+A partially written line at the copy point still belongs before the boundary. Claude Code keeps
+searching later messages within its existing window and still accepts either digest. Older
+waiting entries have no prefix proof. Previously recognised Claude Code messages retain their
+stored fact IDs.
+
+Codex keeps the prefix proof through the matched response so its fact identity cannot be
+reused by a different rollout. The stored answers and pending copies remain bounded. Activity,
+the goal picker, direction and outcome-line saves and the reading all use the recognised native
+fact ID. Row fields are attributed by which record they quote. A real request can share a
+correction's timestamp and still be offered. The frozen parser and qualification inputs stay
+unchanged.
 
 ### Amended 2026-10-05: verified request age belongs to a line
 
@@ -6607,9 +6645,9 @@ saved-line labels. The calls the rulings left open:
   native Undo is preserved during editing,
   and ends when that redraw replaces the editor. Retaining and moving the same textarea did not
   keep Chrome's Undo history, even through a continuously connected atomic move.
-- Claude Code only, as the copy route is, so a paste of the correction can be recognised coming
-  back. An unknown session and another harness answer what a session with nothing to steer from
-  does.
+- Claude Code and Codex support the copy route under the
+  [2026-11-25 amendment](#amended-2026-11-25-owner-steer-back-and-paste-recognition-for-codex). Unknown sessions and unsupported harnesses
+  answer as a session with nothing to steer from.
 - Placement. Steer back takes the control's slot on the first screen rather than the result's rows,
   which ran to 2,567px at 1440x900 with six lines when it was first drawn there. Under a surviving
   departure it is the one primary with Update intent instead beside it, and Analyze drift follows
@@ -7259,8 +7297,8 @@ id Claude Code gives it, and the skill never passes `--session`. The rulings:
   Printed into the session, it would be read by the agent it is addressed to, which is delivery
   without the reader's paste. So the composed correction prints only when the reader named the
   session with `--session` and standard output is a terminal. Anywhere else the command prints one
-  line saying a correction is ready on the session page. Run by the skill, the line names no
-  command, because a plugin install has no `spacedock-compass` on PATH; through a pipe elsewhere
+  line saying a correction is ready on the session page. Inside Codex the line names the
+  invoking skill action, `$compass drift` or `$compass drift again`. Through a pipe elsewhere
   it names the shell command that prints it. The skill tells the agent not to run a command it
   names, and not to print or apply the correction. The skill's other next steps (still reading,
   a stale reading, a dashboard of another release) name `/compass:compass` for the same reason.
@@ -7268,8 +7306,7 @@ id Claude Code gives it, and the skill never passes `--session`. The rulings:
   equivalent: the press settles none, an unsettled later message demotes a departure it could
   change, as it does under the page's own Analyze, and the output says in one line how many were
   left and that the session page can answer them.
-- **Claude Code sessions only, for now.** The page analyzes Codex sessions too, but corrections are
-  Claude Code's alone. A session of another harness gets one line naming its session page, and the
+- **Claude Code at first.** The November 6 release offered terminal corrections for Claude Code. A session of another harness gets one line naming its session page, and the
   line never claims Compass cannot read it. A harness started inside a Claude Code session
   inherits that session's id, which names the outer session. Codex sets its own `CODEX_THREAD_ID`,
   so with no `--session` the action refuses there, saying that it reads Claude Code sessions and
@@ -7279,8 +7316,8 @@ id Claude Code gives it, and the skill never passes `--session`. The rulings:
   *Owner accepted the recommendation, 2026-11-08: Codex readings print without a level; a level
   waits on DRC-5248's qualification.* The terminal now prints a Codex reading from the same
   `drift_views` row the page's card is held to: line states, current departures and earlier
-  departures, and neither a level nor a correction (the correction stays Claude Code's:
-  `copied_corrections.HARNESSES`). It prints no level whatever a published view carries, because
+  departures. The [November 25 amendment](#amended-2026-11-25-owner-steer-back-and-paste-recognition-for-codex) adds the correction.
+  It prints no level whatever a published view carries, because
   the page draws none for Codex and nothing publishes one. `CODEX_THREAD_ID` alone now names the
   caller for `--drift` only; with `CLAUDE_CODE_SESSION_ID` also set the action still refuses,
   because the two cannot be told apart. A fresh or `again` press from a Codex session goes through
@@ -8474,8 +8511,8 @@ Not checked yet, Out of date and Goal too vague to check use the same far-right 
 No goal yet stays in the Goal cell. The [row amendment](#amended-2026-11-24-sessions-progress-follows-the-saved-check)
 sets the evidence boundary for each answer.
 
-Codex sessions show neither a level nor a correction. The
-[installed skill](../compass/skills/compass/SKILL.md) states the limit.
+Codex sessions omit the progress level. The [November 25 amendment](#amended-2026-11-25-owner-steer-back-and-paste-recognition-for-codex)
+adds Steer back on Codex under the same departure rule.
 
 ### Amended 2026-10-14: what the how-to, the live line and a late save say
 

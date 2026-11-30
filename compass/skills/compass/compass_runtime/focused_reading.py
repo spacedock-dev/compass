@@ -43,6 +43,7 @@ def record_page(
     """
     result = record_pages.empty(harness, sid, "unavailable")
     index = None
+    proofs: dict[str, str] | None = {} if harness == "codex" else None
     if len(matching) == 1:
         path = runtime_observer.resolve_transcript(
             application.config, application.state, harness, sid
@@ -55,6 +56,7 @@ def record_page(
             cursor_key=cursor_key,
             limit=limit,
             before=before,
+            source_digests=proofs,
         )
         # After the page is read, so the index reaches at least as far as the page does.
         if path and result["entries"]:
@@ -67,7 +69,9 @@ def record_page(
         {"semantic": {"facts": result["entries"]}},
         matching,
     )
-    marked = copied_corrections.mark(marked, matching)
+    marked = copied_corrections.mark_current(
+        application.config, application.state, marked, matching, source_digests=proofs
+    )
     result["entries"] = marked["semantic"]["facts"]
     if index is not None:
         # Each message's fixed number (DRC-4897), so a page of any age numbers it the same way.

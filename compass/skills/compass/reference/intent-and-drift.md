@@ -335,7 +335,9 @@ the agent ran the same tool again before claiming, with no failure in that run o
 naming nothing after the tool but flags or `.`; the working directory is not recorded. A
 contradicted claim is said on its own row and sets no level by itself. An unshown claim blocks On track without raising Slightly off course.
 Neither is counted as a departure from your intent or held back by an unsettled later direction.
-A withdrawn claim draws no row. Steer back is offered only with a departure from your intent; the server still composes a correction from a claim or a failed check, as an evidence request:
+A withdrawn claim draws no row. On Claude Code and Codex, the page offers Steer back with a
+departure from your intent. The server can also compose a correction from a claim or a failed
+check as an evidence request:
 `Can you show evidence for "<its first sentence>" at 14:02?`, or, contradicted,
 `You said "<its first sentence>" at 14:02; the record shows otherwise at 14:05.`
 Short titles and bare URLs are not quoted in the correction. Times are your local clock, the
@@ -352,8 +354,8 @@ Uses AI appears beside the check, with the remaining daily count once 10 or fewe
 When the budget is spent, the session page names the limit and when the next check can run.
 This reading looks wrong stores a local mark on the check without sending anything or spending a check.
 The mark sets aside its level and Steer back until you press Undo. Evidence keeps the marked findings
-available. A later
-direction alone offers no correction. A correction puts departures and failed checks first, dates
+available. Steer back is available for Claude Code and Codex. In Codex, use Copy message
+and paste the exact correction as your next message. A later direction alone offers no correction. A correction puts departures and failed checks first, dates
 a time from an earlier day, and asks for evidence where an outcome is not shown. Under each
 departure, and a contradicted claim, it carries the analysis's own explanation on an indented
 line starting "Why Compass reads this as drift:", redacted, bounded and cleaned so it cannot paste

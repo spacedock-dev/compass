@@ -7,6 +7,7 @@ import { createTerminalOwner } from '../src/terminal/owner';
 import { FakeSocket } from '../src/terminal/testing';
 import type { XtermLike, XtermOptions } from '../src/terminal/xterm';
 import { createFakeClock } from '../src/transport/testing';
+import codexReady from '../test/fixtures/terminal-codex-correction.json';
 import { contrastOf, rgbOf } from './a11y.audit';
 
 interface SelectableTerminal extends XtermLike {
@@ -37,7 +38,13 @@ function loadRenderer(): new (options: XtermOptions) => SelectableTerminal {
   return browser.Terminal;
 }
 
-function TerminalExample() {
+function TerminalExample({
+  text = output,
+  columns = 80,
+}: {
+  readonly text?: string;
+  readonly columns?: number;
+}) {
   const viewport = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!viewport.current) return;
@@ -68,7 +75,7 @@ function TerminalExample() {
       openSocket: () => {
         const socket = new FakeSocket();
         queueMicrotask(() =>
-          socket.deliver({ state: 'streamed', sequence: 1, cols: 80, rows: 3, data: output }),
+          socket.deliver({ state: 'streamed', sequence: 1, cols: columns, rows: 3, data: text }),
         );
         return socket;
       },
@@ -83,11 +90,16 @@ function TerminalExample() {
       owner.dispose();
       terminals.delete(host);
     };
-  }, []);
+  }, [text, columns]);
   return (
     <>
       <style>{rendererCss}</style>
-      <div data-terminal-contrast ref={viewport} style={{ background: 'var(--sunk)' }} />
+      <div
+        data-terminal-contrast
+        data-layer="technical"
+        ref={viewport}
+        style={{ background: 'var(--sunk)' }}
+      />
     </>
   );
 }
@@ -160,5 +172,26 @@ export const ANSIAndSelection: Story = {
       terminal.clearSelection();
       await waitFor(() => expect(host.querySelector('.xterm-selection div')).toBeNull());
     }
+  },
+};
+
+export const CodexCorrectionReadyInSession: Story = {
+  args: { text: codexReady.drift, columns: 132 },
+  play: async ({ canvasElement }) => {
+    const viewport = canvasElement.querySelector('[data-terminal-contrast]');
+    if (!viewport) throw new Error('Expected a terminal viewport');
+    await waitFor(async () => {
+      const words = [...viewport.querySelectorAll('.xterm-rows > div')]
+        .map((row) => row.textContent.trim())
+        .filter(Boolean)
+        .join(' ');
+      await expect(words).toBe(
+        'A correction is ready to copy on the session page. ' +
+          'This output from `$compass drift` shows only that it is ready.',
+      );
+      await expect(words).not.toContain('$compass drift again');
+      await expect(words).not.toContain('Correction to copy:');
+      await expect(words).not.toContain('Level:');
+    });
   },
 };

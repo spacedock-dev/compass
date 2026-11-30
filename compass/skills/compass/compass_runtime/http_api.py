@@ -658,7 +658,7 @@ def _session_context(
         message_reach=reach,
     )
     marked = compass_turns.mark(application.config, application.state, context, [row])
-    return copied_corrections.mark(marked, [row])
+    return copied_corrections.mark_current(application.config, application.state, marked, [row])
 
 
 # An Allow with no `words_destination` at all comes from a page older than the
@@ -1244,7 +1244,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         model_consent=model_consent,
         update_history=with_lease,
     )
-    result = copied_corrections.mark(result, rows)
+    result = copied_corrections.mark_current(application.config, application.state, result, rows)
     if focus is not None:
         result = compass_turns.mark(
             application.config,
@@ -1432,10 +1432,13 @@ def _prompt_facts(
         fact.get("fact_id")
         for fact in facts
         if isinstance(fact, dict)
+        and harness != "codex"
         and fact.get(runtime_reading.COPIED_FLAG) is True
         and fact.get("source_session") == wanted
     }
-    marked = copied_corrections.mark({"semantic": {"facts": source}}, [row])
+    marked = copied_corrections.mark_current(
+        application.config, application.state, {"semantic": {"facts": source}}, [row]
+    )
     return [
         fact
         for fact in marked["semantic"]["facts"]
@@ -4900,7 +4903,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         fact = lookup.fact
         if not isinstance(fact, dict):
             return None
-        marked = copied_corrections.mark({"semantic": {"facts": [fact]}}, [row])
+        marked = copied_corrections.mark_current(
+            application.config, application.state, {"semantic": {"facts": [fact]}}, [row]
+        )
         fact = marked["semantic"]["facts"][0]
         if (
             fact.get("type") != "user_message"
@@ -5206,8 +5211,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         position = copied_corrections.transcript_position(
             application.config, application.state, harness, sid
         )
-        if not self._session_row(harness, sid):
+        if position is None or not self._session_row(harness, sid):
             return copied_corrections.OUTCOME_REFUSED
+        # An earlier press may have matched or lost its boundary since the last board poll.
+        copied_corrections.matched(application.config, application.state, harness, sid)
         outcome = copied_corrections.register(
             application.config,
             harness,

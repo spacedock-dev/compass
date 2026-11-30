@@ -7,6 +7,7 @@ import {
   endedAt,
   exactAskOwner,
   isRecord,
+  promptCopied,
   payloadAskRows,
   payloadSessionRows,
   sessionKey,
@@ -249,7 +250,9 @@ export function goalCell(
   const asked = source?.['harness'] === 'claude' ? sessionInstruction(source, 'asked') : null;
   const prompt = asked
     ? String(asked['text'] || '').trim()
-    : source?.['harness'] === 'codex' && source['prompt_states_work'] === true
+    : source?.['harness'] === 'codex' &&
+        source['prompt_states_work'] === true &&
+        !promptCopied(source, 'title')
       ? String(source['title'] || '').trim()
       : '';
   /* The words the session page drafts, so the link lands on the words the cell named: the first prompt, or

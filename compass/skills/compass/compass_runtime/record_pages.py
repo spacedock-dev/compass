@@ -131,10 +131,17 @@ class _Scan:
     scanned: int = 0
     bound: str | None = None
     entries: dict[str, dict[str, Any]] = field(default_factory=dict)
+    source_digests: dict[str, str] | None = None
     skipped: bool = False
     # Asked after each visited line, with whether a region has been skipped so far. A press that
     # knows when it has read enough ends the scan; one that cannot trust a gap learns of it here.
     stop: Callable[[bool], bool] | None = None
+
+    def keep(self, fact: dict[str, Any], raw: bytes) -> None:
+        fact_id = str(fact["fact_id"])
+        if self.source_digests is not None and fact["type"] == "user_message":
+            self.source_digests.setdefault(fact_id, hashlib.sha256(raw.rstrip(b"\r")).hexdigest())
+        self.entries.setdefault(fact_id, fact)
 
 
 def _take_lines(
@@ -167,7 +174,7 @@ def _take_lines(
         else:
             fact = _fact(config, raw, harness, sid) if raw else None
             if fact is not None:
-                scan.entries.setdefault(str(fact["fact_id"]), fact)
+                scan.keep(fact, raw)
         if limit and len(scan.entries) == limit:
             return pending, True
     return pending, False
@@ -382,6 +389,7 @@ def read(
     cursor_key: bytes,
     limit: int = 50,
     before: str | None = None,
+    source_digests: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Read only this page; retain no transcript or page across requests.
 
@@ -402,7 +410,7 @@ def read(
             device, inode, size, mtime, end, discard = _cursor_position(
                 os.fstat(source.fileno()), cursor, identity
             )
-            scan = _Scan(end, end, discard)
+            scan = _Scan(end, end, discard, source_digests=source_digests)
             _scan(config, source, scan, harness, sid, max(1, min(limit, 50)))
             if _path_stamp(path) != name_before:
                 raise OSError("record source path changed")  # noqa: TRY301 - stale paths must use the existing refusal handler

@@ -2,17 +2,10 @@
 
 Item 9 of
 [DEC-24](docs/design-reading-a-session.md#dec-24-your-intent-is-a-drafted-goal-and-a-checklist-and-a-correction-is-yours-to-copy)
-(DRC-4678). `POST /api/correction/copied` records the digest of the exact text the reader
-copied and where the session's transcript ended at that moment; a later Claude Code user message,
-written past that point, whose raw text has the same digest is Compass's words, `derived`, for
-adoption, rule 7 and the later-direction floor alike. Only digests, positions and fact ids are
-stored, never the text.
-
-The digest is computed here by re-reading the transcript from where the copy was made, rather
-than inside the collector: the collector's module is frozen with the abstention qualification
-(`scripts/mark_abstention.py`, `_PARSER_FILES`), and this read runs only for a session that holds
-a copy. Once a message is recognised its fact id is written to the store and published from there,
-so what the tail no longer holds stays recognised.
+binds a copy to the transcript prefix at the press. Claude Code can match a later paste,
+including whitespace reflow. Codex checks just the next user message for an exact paste.
+The native fact ID carries that decision to reading, adoption and Activity. Only digests,
+positions and fact IDs are stored.
 """
 
 from __future__ import annotations
@@ -33,7 +26,9 @@ from . import observer, project_context, reading, records, transcripts
 from . import state as runtime_state
 
 if TYPE_CHECKING:
+    from _hashlib import HASH
     from collections.abc import Iterable, Mapping
+    from typing import BinaryIO
 
     from .config import RuntimeConfig
     from .state import RuntimeState
@@ -64,11 +59,8 @@ _MESSAGE_READ_CAP = 4 * CORRECTION_CAP_CHARS + 1
 # The newest bytes of a transcript read for a match: the bound the semantic history store's
 # backfill reads a source to, so a message that store publishes is one this can recognise.
 _OPENING_SCAN_CAP_BYTES = project_context.SEMANTIC_BACKFILL_MAX_BYTES
-# A store past this reads back as nothing, un-marking every recognised paste at once, so it sits
-# well above the full bound. Measured: a copy is about 150 bytes on disk and a match about 93, and
-# at their widest (a 64-character sid, 17-digit times, 64-bit inode and offset) 173 and 97, so 256
-# sessions of eight copies and 32 matches write 1,180,437 bytes, which overran the old 1 MiB.
-_READ_CAP_BYTES = 2 << 20
+# Allow room for the shared prefix proof and each recognised Codex occurrence.
+_READ_CAP_BYTES = 5 << 20
 _KEY_CAP_CHARS = 64
 # The copy route's own body bound, derived so no correction the box composes is refused for its
 # bytes (review, 2026-10-20): the shared 12,288 refused 4,216 CJK characters, the page still said
@@ -78,8 +70,7 @@ _KEY_CAP_CHARS = 64
 # 12 * (9,700 + 2 * 64) + 256 = 118,192 bytes.
 COPY_BODY_CAP_BYTES = 12 * (CORRECTION_CAP_CHARS + 2 * _KEY_CAP_CHARS) + 256
 _LOCK_WAIT_SECONDS = 10.0
-# Only Claude Code's messages are read for a digest, which is what item 9 rules.
-HARNESSES = frozenset({"claude"})
+HARNESSES = frozenset({"claude", "codex"})
 
 OUTCOME_STORED = "stored"
 OUTCOME_UNCHANGED = "unchanged"
@@ -89,6 +80,18 @@ OUTCOME_UNWRITABLE = "unwritable"
 _WRITE_LOCK = threading.Lock()
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _FACT_ID = re.compile(r"fact:[0-9a-f]{16}")
+
+
+class Boundary(TypedDict):
+    device: int
+    end: int
+    prefix: str
+
+
+class Position(NamedTuple):
+    ino: int
+    boundary: Boundary
+    last_user: tuple[int, str] | None
 
 
 class Copy(TypedDict):
@@ -102,6 +105,8 @@ class Copy(TypedDict):
     # was whitespace still comes back as the correction (DRC-4920). Absent on a copy stored before
     # it existed, which keeps matching on `digest` alone.
     folded: NotRequired[str]
+    boundary: NotRequired[Boundary]
+    last_user: NotRequired[tuple[int, str] | None]
 
 
 class Match(TypedDict):
@@ -110,6 +115,9 @@ class Match(TypedDict):
     fact_id: str
     at: float
     copied_at: float
+    ino: NotRequired[int]
+    boundary: NotRequired[Boundary]
+    source: NotRequired[str]
 
 
 class Held(NamedTuple):
@@ -175,6 +183,20 @@ def _count(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+def _source_digest(value: Any) -> str:
+    return value if isinstance(value, str) and _DIGEST.fullmatch(value) else ""
+
+
+def _boundary(value: Any) -> Boundary | None:
+    if not isinstance(value, dict):
+        return None
+    device, end = _count(value.get("device")), _count(value.get("end"))
+    prefix = _source_digest(value.get("prefix"))
+    if device is None or end is None or not prefix:
+        return None
+    return {"device": device, "end": end, "prefix": prefix}
+
+
 def _copy(value: Any) -> Copy | None:
     if not isinstance(value, dict):
         return None
@@ -189,6 +211,17 @@ def _copy(value: Any) -> Copy | None:
     folded = value.get("folded")
     if isinstance(folded, str) and _DIGEST.fullmatch(folded):
         copy["folded"] = folded
+    boundary = _boundary(value.get("boundary"))
+    last = value.get("last_user")
+    if boundary is not None and boundary["end"] == offset and "last_user" in value:
+        if last is None:
+            copy["last_user"] = None
+        elif isinstance(last, list) and len(last) == 2:
+            at, source = _count(last[0]), _source_digest(last[1])
+            if at is not None and at < offset and source:
+                copy["last_user"] = (at, source)
+        if "last_user" in copy:
+            copy["boundary"] = boundary
     return copy
 
 
@@ -202,7 +235,12 @@ def _match(value: Any) -> Match | None:
         return None
     if at is None or copied_at is None:
         return None
-    return {"fact_id": fact_id, "at": at, "copied_at": copied_at}
+    match: Match = {"fact_id": fact_id, "at": at, "copied_at": copied_at}
+    ino, boundary = _count(value.get("ino")), _boundary(value.get("boundary"))
+    source = _source_digest(value.get("source"))
+    if ino is not None and boundary and source:
+        match["ino"], match["boundary"], match["source"] = ino, boundary, source
+    return match
 
 
 def _held(copies: Iterable[Copy], matches: Iterable[Match]) -> Held:
@@ -271,18 +309,97 @@ def _bounded(held: dict[tuple[str, str], Held], limit: int) -> dict[tuple[str, s
     return dict(ordered[-limit:]) if limit > 0 else {}
 
 
+def _stamp(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _still_current(handle: BinaryIO, path: str, before: os.stat_result) -> bool:
+    return _stamp(before) == _stamp(os.fstat(handle.fileno())) == _stamp(os.stat(path))
+
+
+def _prefixes(handle: BinaryIO, ends: Iterable[int], extent: int) -> dict[int, HASH]:
+    """Hash requested prefixes in one pass, retaining the state at each boundary."""
+    result: dict[int, HASH] = {}
+    proof = hashlib.sha256()
+    handle.seek(0)
+    for end in sorted(set(ends)):
+        if end > extent:
+            break
+        while (left := end - handle.tell()) > 0:
+            chunk = handle.read(min(left, 1 << 20))
+            if not chunk:
+                return result
+            proof.update(chunk)
+        result[end] = proof.copy()
+    return result
+
+
+def _native_user(raw: bytes, harness: str) -> dict[str, Any] | None:
+    if not project_context._could_be_instruction(raw, harness):  # noqa: SLF001
+        return None
+    try:
+        record = records.as_dict(json.loads(raw))
+    except (ValueError, RecursionError):
+        return None
+    if harness == "codex":
+        if record.get("type") != "response_item" or observer.message_record_role(record) != "user":
+            return None
+        if records.injected_prompt(_codex_text(record), harness):
+            return None
+    elif not observer.reader_record_candidate(record):
+        return None
+    return record
+
+
+def _codex_text(record: dict[str, Any]) -> str:
+    content = records.as_dict(record.get("payload")).get("content")
+    return records.extract_text(
+        [
+            block
+            for block in records.as_list(content)
+            if isinstance(block, dict) and block.get("type") == "input_text"
+        ],
+        cap=_MESSAGE_READ_CAP,
+    )
+
+
 def transcript_position(
     config: RuntimeConfig, state: RuntimeState, harness: str, sid: str
-) -> tuple[int, int] | None:
-    """Where this session's transcript ends now, as (inode, size), or None with no transcript."""
+) -> Position | None:
     path = observer.resolve_transcript(config, state, harness, sid)
     if not path:
         return None
     try:
-        info = os.stat(path)
+        with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
+            info = os.fstat(handle.fileno())
+            proof = hashlib.sha256()
+            last_user = None
+            while (position := handle.tell()) < info.st_size:
+                raw = handle.readline(info.st_size - position)
+                if not raw:
+                    return None
+                proof.update(raw)
+                if raw.endswith(b"\n") and _native_user(raw, harness) is not None:
+                    last_user = (position, hashlib.sha256(raw).hexdigest())
+            boundary: Boundary = {
+                "device": info.st_dev,
+                "end": info.st_size,
+                "prefix": proof.hexdigest(),
+            }
+            if not _still_current(handle, path, info):
+                after = os.stat(path)
+                prefixes = _prefixes(handle, [info.st_size], after.st_size)
+                if (
+                    (info.st_dev, info.st_ino) != (after.st_dev, after.st_ino)
+                    or after.st_size <= info.st_size
+                    or info.st_size not in prefixes
+                    or prefixes[info.st_size].hexdigest() != boundary["prefix"]
+                    or not _still_current(handle, path, after)
+                ):
+                    return None
+            return Position(info.st_ino, boundary, last_user)
     except OSError:
         return None
-    return (info.st_ino, info.st_size)
 
 
 def _locked_update(config: RuntimeConfig, change: Any, diagnostic_sink: Any) -> str:
@@ -316,7 +433,7 @@ def register(
     text: Any,
     *,
     now: float,
-    position: tuple[int, int] | None,
+    position: Position | None,
     diagnostic_sink: Any = print,
 ) -> str:
     """Record that this text was copied for this session. Returns an outcome token.
@@ -342,37 +459,47 @@ def register(
     copy: Copy = {
         "digest": digest(text),
         "copied_at": moment,
-        "ino": position[0],
-        "offset": position[1],
-        "folded": folded_digest(text),
+        "ino": position.ino,
+        "offset": position.boundary["end"],
+        "boundary": position.boundary,
+        "last_user": position.last_user,
     }
+    if key[0] == "claude":
+        copy["folded"] = folded_digest(text)
 
     def change(stored: dict[tuple[str, str], Held]) -> dict[tuple[str, str], Held] | None:
         prior = stored.get(key, Held((), ()))
-        if any(held["digest"] == copy["digest"] for held in prior.copies):
+        if any(held["digest"] == copy["digest"] and "boundary" in held for held in prior.copies):
             return None
-        stored[key] = _held((*prior.copies, copy), prior.matches)
+        waiting = (
+            held
+            for held in prior.copies
+            if held.get("boundary") or held["digest"] != copy["digest"]
+        )
+        stored[key] = _held((*waiting, copy), prior.matches)
         return stored
 
     return _locked_update(config, change, diagnostic_sink)
 
 
-def _record(config: RuntimeConfig, key: tuple[str, str], found: list[tuple[str, Match]]) -> None:
-    """Move each recognised copy from waiting to recognised, so it is never recomputed away.
-
-    A store another dashboard emptied meanwhile (`--forget`) is left empty. A write that fails
-    leaves the copy waiting, and the next collection recognises it again.
-    """
-
+def _record(
+    config: RuntimeConfig, key: tuple[str, str], spent: list[tuple[Copy, Match | None]]
+) -> None:
     def change(stored: dict[tuple[str, str], Held]) -> dict[tuple[str, str], Held] | None:
         prior = stored.get(key)
         if prior is None:
             return None
-        digests = {found_digest for found_digest, _ in found}
-        stored[key] = _held(
-            (copy for copy in prior.copies if copy["digest"] not in digests),
-            (*prior.matches, *(match for _, match in found)),
+        current = [(copy, match) for copy, match in spent if copy in prior.copies]
+        if not current:
+            return None
+        updated = _held(
+            (copy for copy in prior.copies if all(copy != used for used, _ in current)),
+            (*prior.matches, *(match for _, match in current if match is not None)),
         )
+        if updated.copies or updated.matches:
+            stored[key] = updated
+        else:
+            del stored[key]
         return stored
 
     _locked_update(config, change, lambda _message: None)
@@ -503,7 +630,7 @@ def _opening_messages(
 
 
 def _messages(
-    config: RuntimeConfig, state: RuntimeState, path: str, sid: str, start: int
+    config: RuntimeConfig, state: RuntimeState, path: str, sid: str, start: int, *, pending: bool
 ) -> tuple[list[_Message], int, int]:
     """The user messages from `start` to the end of the transcript, with its inode and size.
 
@@ -516,7 +643,7 @@ def _messages(
     start = max(start, info.st_size - config.direction_scan_max_bytes, 0)
     cache_key = f"copied-corrections:{sid}:{path}"
     with state.cache_lock:
-        cached = state.metadata_cache.get(cache_key)
+        cached = None if pending else state.metadata_cache.get(cache_key)
     if (
         cached is not None
         and cached["ino"] == info.st_ino
@@ -562,32 +689,65 @@ def _same(message: _Message, copy: Copy) -> bool:
     return message.digest == copy["digest"] or (folded is not None and message.folded == folded)
 
 
-def _recognise(
-    config: RuntimeConfig, state: RuntimeState, key: tuple[str, str], held: Held
+def _verified(
+    handle: BinaryIO, info: os.stat_result, entries: Iterable[Copy | Match]
+) -> dict[int, HASH]:
+    return _prefixes(
+        handle,
+        (entry["boundary"]["end"] for entry in entries if _same_file(entry, info)),
+        info.st_size,
+    )
+
+
+def _same_file(entry: Copy | Match, info: os.stat_result) -> bool:
+    boundary = entry.get("boundary")
+    return bool(boundary and entry.get("ino") == info.st_ino and boundary["device"] == info.st_dev)
+
+
+def _bound_proof(
+    entry: Copy | Match, info: os.stat_result, prefixes: dict[int, HASH]
+) -> HASH | None:
+    if not _same_file(entry, info):
+        return None
+    boundary = entry["boundary"]
+    proof = prefixes.get(boundary["end"])
+    return proof if proof is not None and proof.hexdigest() == boundary["prefix"] else None
+
+
+def _copy_proof(
+    handle: BinaryIO, copy: Copy, info: os.stat_result, prefixes: dict[int, HASH]
+) -> HASH | None:
+    proof = _bound_proof(copy, info, prefixes)
+    anchor = copy.get("last_user")
+    if proof is None or anchor is None:
+        return proof
+    position, expected = anchor
+    handle.seek(position)
+    raw = handle.readline(copy["offset"] - position)
+    return proof if raw.endswith(b"\n") and hashlib.sha256(raw).hexdigest() == expected else None
+
+
+def _recognise_claude(
+    config: RuntimeConfig, state: RuntimeState, path: str, key: tuple[str, str], held: Held
 ) -> tuple[tuple[Match, ...], list[_Message]]:
-    """This session's recognised messages, the stored ones and any found now, and the messages
-    read on the way (the tail, at least), for `attach` to place the row's instruction among."""
-    harness, sid = key
-    if harness not in HARNESSES:
-        return (), []
-    path = observer.resolve_transcript(config, state, harness, sid)
-    if not path:
-        return held.matches, []
     try:
-        size = os.stat(path).st_size
-        waiting = [copy["offset"] for copy in held.copies]
-        start = min([max(0, size - config.tail_bytes), *waiting])
-        messages, ino, size = _messages(config, state, path, sid, start)
+        with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
+            info = os.fstat(handle.fileno())
+            prefixes = _verified(handle, info, held.copies)
+            waiting = [
+                copy
+                for copy in held.copies
+                if _copy_proof(handle, copy, info, prefixes) is not None
+            ]
+            start = min([max(0, info.st_size - config.tail_bytes), *(c["offset"] for c in waiting)])
+            messages, _, _ = _messages(config, state, path, key[1], start, pending=bool(waiting))
+            if held.copies and not _still_current(handle, path, info):
+                return held.matches, []
     except OSError:
         return held.matches, []
     taken = {match["fact_id"] for match in held.matches}
-    found: list[tuple[str, Match]] = []
-    for copy in held.copies:
-        # A replaced transcript (a new inode) or one now shorter than where the copy was made is
-        # skipped. One cut short and regrown past that point on the same inode can still match;
-        # Claude Code only appends, and the digest must still be exact.
-        if copy["ino"] != ino or copy["offset"] > size:
-            continue
+    found: list[tuple[Copy, Match]] = []
+    for copy in waiting:
         for message in messages:
             if (
                 message.position >= copy["offset"]
@@ -597,7 +757,7 @@ def _recognise(
                 taken.add(message.fact_id)
                 found.append(
                     (
-                        copy["digest"],
+                        copy,
                         {
                             "fact_id": message.fact_id,
                             "at": message.at,
@@ -606,9 +766,115 @@ def _recognise(
                     )
                 )
                 break
-    if found:
-        _record(config, key, found)
+    invalid = [copy for copy in held.copies if copy not in waiting]
+    if found or invalid:
+        _record(config, key, [*found, *((copy, None) for copy in invalid)])
     return _held((), (*held.matches, *(match for _, match in found))).matches, messages
+
+
+def _next_codex_user(
+    handle: BinaryIO, copy: Copy, extent: int, proof: HASH
+) -> tuple[dict[str, Any], bytes] | None:
+    offset = copy["offset"]
+    handle.seek(max(0, offset - 1))
+    if offset and handle.read(1) != b"\n":
+        # A record already being written when Copy was pressed belongs before it.
+        proof.update(handle.readline(extent - offset))
+    while (left := extent - handle.tell()) > 0:
+        raw = handle.readline(left)
+        if not raw.endswith(b"\n"):
+            break
+        proof.update(raw)
+        record = _native_user(raw, "codex")
+        if record is not None:
+            return record, raw.rstrip(b"\r\n")
+    return None
+
+
+def _codex_match(
+    config: RuntimeConfig,
+    sid: str,
+    copy: Copy,
+    candidate: tuple[dict[str, Any], bytes],
+    info: os.stat_result,
+    end: int,
+    proof: HASH,
+) -> Match | None:
+    record, raw = candidate
+    text = _codex_text(record)
+    if len(text) >= _MESSAGE_READ_CAP or digest(text) != copy["digest"]:
+        return None
+    event = project_context._instruction_event(config, record, "codex", sid)  # noqa: SLF001
+    if event is None:
+        return None
+    fact = project_context._semantic_fact_from_event(event, "steer", "user_message", "")  # noqa: SLF001
+    return {
+        "fact_id": str(fact["fact_id"]),
+        "at": float(event["at"]),
+        "copied_at": copy["copied_at"],
+        "ino": info.st_ino,
+        "boundary": {"device": info.st_dev, "end": end, "prefix": proof.hexdigest()},
+        "source": hashlib.sha256(raw).hexdigest(),
+    }
+
+
+def _recognise_codex(
+    config: RuntimeConfig, state: RuntimeState, path: str, key: tuple[str, str], held: Held
+) -> tuple[Match, ...]:
+    cache_key = f"codex-copies:{key[1]}:{path}"
+    try:
+        with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
+            info = os.fstat(handle.fileno())
+            stamp = _stamp(info)
+            with state.cache_lock:
+                cached = state.metadata_cache.get(cache_key)
+            if cached is not None and cached["stamp"] == stamp and cached["held"] == held:
+                return tuple(cached["matches"]) if _still_current(handle, path, info) else ()
+            prefixes = _verified(handle, info, (*held.copies, *held.matches))
+            matches = [match for match in held.matches if _bound_proof(match, info, prefixes)]
+            spent: list[tuple[Copy, Match | None]] = []
+            for copy in held.copies:
+                boundary_proof = _copy_proof(handle, copy, info, prefixes)
+                if boundary_proof is None:
+                    spent.append((copy, None))
+                    continue
+                proof = boundary_proof.copy()
+                candidate = _next_codex_user(handle, copy, info.st_size, proof)
+                if candidate is not None:
+                    match = _codex_match(
+                        config, key[1], copy, candidate, info, handle.tell(), proof
+                    )
+                    spent.append((copy, match))
+                    if match is not None:
+                        matches.append(match)
+            if not _still_current(handle, path, info):
+                return ()
+    except OSError:
+        return ()
+    result = _held((), matches).matches
+    if spent:
+        _record(config, key, spent)
+    else:
+        with state.cache_lock:
+            runtime_state.bounded_put(
+                state.metadata_cache,
+                cache_key,
+                {"stamp": stamp, "held": held, "matches": result},
+                limit=config.max_cache_entries,
+            )
+    return result
+
+
+def _recognise(
+    config: RuntimeConfig, state: RuntimeState, key: tuple[str, str], held: Held
+) -> tuple[tuple[Match, ...], list[_Message]]:
+    harness, sid = key
+    path = observer.resolve_transcript(config, state, harness, sid)
+    if harness == "codex":
+        return (_recognise_codex(config, state, path, key, held) if path else ()), []
+    if harness == "claude":
+        return _recognise_claude(config, state, path, key, held) if path else (held.matches, [])
+    return (), []
 
 
 def matched(
@@ -620,9 +886,8 @@ def matched(
 ) -> tuple[dict[str, Any], ...]:
     """The messages in this session recognised as a copied correction, oldest first.
 
-    Each copy binds the first message written after it whose digest it holds, so a digest is used
-    once and matches only past its copy, by position in the transcript rather than by clock. A
-    message once recognised stays recognised, up to `MATCHES_PER_SESSION`.
+    A Claude Code copy can match a later message. A Codex copy considers only the next user
+    message. Each result is bound to a position in the transcript, regardless of its clock.
     """
     key = _key(harness, sid)
     entry = held if held is not None else load(config).get(key)
@@ -673,6 +938,107 @@ def _quoted_as(
     return quoted
 
 
+def _codex_prompt_record(raw: bytes) -> tuple[str, float, bool] | None:
+    if b'"user' not in raw and b"UserMessage" not in raw:
+        return None
+    try:
+        record = records.as_dict(json.loads(raw))
+    except (ValueError, RecursionError):
+        return None
+    kind, text, at = transcripts._codex_scan_record(record)  # noqa: SLF001
+    if kind != "prompt" or not text.strip() or records.injected_prompt(text, "codex"):
+        return None
+    native = record.get("type") == "response_item"
+    return text.strip(), at, native
+
+
+def _codex_row_sources(config: RuntimeConfig, path: str, row: Mapping[str, Any]) -> dict[str, str]:
+    sources: dict[str, str] = {}
+    instruction = records.as_dict(row.get("instruction"))
+    earlier = instruction if instruction.get("label") == "earlier" else {}
+    unresolved = {
+        field: at
+        for field, at in (("title", row.get("prompt_at")), ("instruction", earlier.get("at")))
+        if reading.valid_prompt_time(at) is not None
+    }
+    aliases: dict[str, str] = {}
+    for raw in runtime_io.reverse_lines(config, path):
+        if not unresolved and not aliases:
+            break
+        prompt = _codex_prompt_record(raw)
+        if prompt is None:
+            continue
+        text, at, native = prompt
+        if native:
+            # The companion event can have a different clock from the response. It
+            # belongs to the preceding user occurrence, never to an older same-time prompt.
+            sources.update(
+                (field, hashlib.sha256(raw.rstrip(b"\r")).hexdigest())
+                for field, words in aliases.items()
+                if words == text
+            )
+            aliases.clear()
+        for field in [name for name, moment in unresolved.items() if moment == at]:
+            cap = (
+                records.PROMPT_TITLE_CAP_CHARS
+                if field == "title"
+                else records.INSTRUCTION_CAP_CHARS
+            )
+            rendered = transcripts.prompt_title(config, text, cap)
+            published = row.get("title") if field == "title" else earlier.get("text")
+            if not rendered or records.safe_text(rendered, cap + 1).strip() != published:
+                continue
+            del unresolved[field]
+            if native:
+                sources[field] = hashlib.sha256(raw.rstrip(b"\r")).hexdigest()
+            else:
+                aliases[field] = text
+    if row.get("first_prompt"):
+        source = _codex_first_source(path, row.get("first_prompt_at"))
+        if source:
+            sources["first_prompt"] = source
+    return sources
+
+
+def _codex_first_source(path: str, first_at: Any) -> str:
+    # Use the opening prompt reader's byte window and the same admission rule.
+    with os.fdopen(runtime_io.open_harness(path), "rb") as handle:
+        remaining = 2 << 20
+        while remaining > 0:
+            raw = handle.readline(remaining + 1)
+            if not raw or len(raw) > remaining:
+                break
+            remaining -= len(raw)
+            prompt = _codex_prompt_record(raw)
+            if prompt is not None:
+                _, at, native = prompt
+                if native and at == first_at:
+                    return hashlib.sha256(raw.rstrip(b"\r\n")).hexdigest()
+                break
+    return ""
+
+
+def _codex_quotes(
+    config: RuntimeConfig, state: RuntimeState, row: Mapping[str, Any], found: tuple[Match, ...]
+) -> dict[str, list[str]]:
+    path = observer.resolve_transcript(config, state, "codex", str(row.get("sid") or ""))
+    if not path:
+        return {}
+    try:
+        before = _stamp(os.stat(path))
+        sources = _codex_row_sources(config, path, row)
+        if _stamp(os.stat(path)) != before:
+            return {}
+    except OSError:
+        return {}
+    return {
+        match["fact_id"]: [
+            field for field, source in sources.items() if source == match.get("source")
+        ]
+        for match in found
+    }
+
+
 def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, Any]]) -> None:
     """Put each session's recognised messages on its row, as `[]` where there are none.
 
@@ -684,14 +1050,53 @@ def attach(config: RuntimeConfig, state: RuntimeState, rows: Iterable[dict[str, 
         key = _key(row.get("harness"), row.get("sid"))
         entry = held.get(key)
         found, messages = _recognise(config, state, key, entry) if entry else ((), [])
-        quoted = _quoted_as(row, found, messages) if found else {}
+        quoted = (
+            _codex_quotes(config, state, row, found)
+            if key[0] == "codex" and found
+            else _quoted_as(row, found, messages)
+        )
         row[reading.COPIED_PROMPTS] = [
             {**item, reading.QUOTED_AS: quoted.get(item["fact_id"], [])}
             for item in _published(found)
         ]
 
 
-def mark(context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+def mark_current(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    context: Mapping[str, Any],
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    source_digests: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
+    # Focused reads can see a different rollout extent than the memoised board.
+    scoped = list(rows)
+    codex = [row for row in scoped if row.get("harness") == "codex"]
+    if not codex:
+        return mark(context, scoped)
+    stored = load(config)
+    fresh = [row for row in scoped if row.get("harness") != "codex"]
+    for row in codex:
+        key = _key(row.get("harness"), row.get("sid"))
+        entry = stored.get(key)
+        found, _ = _recognise(config, state, key, entry) if entry else ((), [])
+        fresh.append(
+            {
+                **row,
+                reading.COPIED_PROMPTS: [
+                    {"fact_id": match["fact_id"], "source": match.get("source")} for match in found
+                ],
+            }
+        )
+    return mark(context, fresh, source_digests=source_digests)
+
+
+def mark(
+    context: Mapping[str, Any],
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    source_digests: Mapping[str, str] | None = None,
+) -> dict[str, Any]:
     """The project context with each recognised user message marked `copied`.
 
     A copy of each marked fact, never the fact itself, so a cached context another caller holds
@@ -699,7 +1104,7 @@ def mark(context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[
     """
     wanted = {
         _key(row.get("harness"), row.get("sid")): {
-            str(entry.get("fact_id"))
+            str(entry.get("fact_id")): entry.get("source")
             for entry in row.get(reading.COPIED_PROMPTS) or ()
             if isinstance(entry, dict)
         }
@@ -718,7 +1123,15 @@ def mark(context: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[
         session = fact.get("source_session")
         if not isinstance(session, dict):
             return fact
-        ids = wanted.get(_key(session.get("harness"), session.get("sid")), set())
-        return {**fact, reading.COPIED_FLAG: True} if str(fact.get("fact_id")) in ids else fact
+        ids = wanted.get(_key(session.get("harness"), session.get("sid")), {})
+        fact_id = str(fact.get("fact_id"))
+        proof = (
+            source_digests.get(fact_id)
+            if source_digests is not None
+            else fact.get("request_source_digest")
+        )
+        if fact_id in ids and (not proof or not ids[fact_id] or proof == ids[fact_id]):
+            return {**fact, reading.COPIED_FLAG: True}
+        return fact
 
     return {**context, "semantic": {**semantic, "facts": [marked(fact) for fact in facts]}}
