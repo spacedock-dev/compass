@@ -56,6 +56,58 @@ it('withdraws an unedited found goal when its hold store becomes unreadable', as
   expect(page.allPosts().find((p) => p.path === '/api/annotate')).toBeUndefined();
 });
 
+it('requires a fresh Find after hold classification returns at the same version', async () => {
+  const goal = 'Keep each parcel until delivery.';
+  const route = { ...ROUTE, harness: 'codex' };
+  const data = (fields: string[] | null) => ({
+    ...board({
+      harness: 'codex',
+      first_prompt: '',
+      codex_held_prompt_fields: fields,
+      codex_hold_version: fields === null ? null : 'same',
+    }),
+    reading: POLICY,
+    reading_routes: { codex: route },
+  });
+  const page = mountIntent({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    data: data([]),
+    routes: {
+      '/api/goal/find': () =>
+        json({
+          ok: true,
+          produced: true,
+          route,
+          found: {
+            goal,
+            receipt: 'signed-result',
+            hold_version: 'same',
+            cites: [{ fact_id: 'witness', at: 110, ordinal: 2, quotes: [goal] }],
+            found_at: 120,
+          },
+        }),
+      '/api/annotate': () => stored(1),
+    },
+  });
+  await page.settle();
+  const find = async () => {
+    const button = control('goal-find');
+    if (!button) throw new Error('Missing Find goal control');
+    await act(async () => fireEvent.click(button));
+    await page.settle();
+  };
+  await find();
+  expect(goalBox().value).toBe(goal);
+  await page.poll(data(null));
+  expect(goalBox().value).toBe('');
+  await page.poll(data([]));
+  expect(goalBox().value).toBe('');
+  expect(document.querySelector('[data-next-goal-detected]')).toBeNull();
+  expect(page.allPosts().filter(({ path }) => path === '/api/annotate')).toEqual([]);
+  await find();
+  expect(goalBox().value).toBe(goal);
+});
+
 it.each(['untouched', 'edited', 'replaced'])(
   'recovers from a stale Find receipt when the Find result is %s',
   async (change) => {

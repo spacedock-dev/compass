@@ -6,6 +6,7 @@ import base64
 import contextlib
 import copy
 import errno
+import functools
 import hashlib
 import hmac
 import io
@@ -2699,6 +2700,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 break
             row = rows[0]
             status = 200
+            focused_goal = collection.get("annotate") is True and query.get("latest_prompt") == [
+                "1"
+            ]
+            if focused_goal and harness == "codex":
+                row = self._terminal_goal_row(row)
             answer = {
                 "session": row,
                 **{
@@ -2713,7 +2719,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     if key in collection
                 },
             }
-            if answer.get("annotate") is True and query.get("latest_prompt") == ["1"]:
+            if focused_goal:
                 latest = _latest_prompt_offer(self.server.application, row)
                 if latest is not None:
                     answer["latest_prompt"] = latest
@@ -2727,6 +2733,29 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "application/json",
             code=status,
         )
+
+    def _terminal_goal_row(self, row: dict[str, Any]) -> dict[str, Any]:
+        """An opening draft needs the same unique native source as its Save."""
+        if (
+            row.get("annotation_goal")
+            or annotation_store.prompt_candidate(row, runtime_reading.SESSION_GOAL)[1] is not None
+            or annotation_store.prompt_candidate(row, "first-prompt")[1] is None
+        ):
+            return row
+        first = codex_holds.prompt_reference(row, "first-prompt")
+        if first is None:
+            return row
+        sid = str(row["sid"])
+        refs = [codex_holds.fact_reference(fact, sid) for fact in self._codex_native_facts(sid)]
+        if refs.count(first) == 1:
+            return row
+        native = {
+            field: None
+            if codex_holds.prompt_reference(row, source) == first
+            else codex_holds.prompt_reference(row, source)
+            for source, field in codex_holds.SOURCE_FIELDS.items()
+        }
+        return {**row, codex_holds.NATIVE_FIELDS: native}
 
     def _summary_get(self, url: ParseResult) -> None:
         if not self._reader_resource_ok() or self._is_document_navigation():
@@ -3645,6 +3674,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         now = application.clock()
         native_sources = None
         direction_source = None
+        direction_digest = None
         if "found_goal" in payload:
             native_sources = self._found_goal_sources(
                 harness, sid, goal, payload["found_goal"], reason
@@ -3652,15 +3682,25 @@ class _RequestHandler(BaseHTTPRequestHandler):
             if native_sources is None:
                 return annotation_store.OUTCOME_REFUSED
         if "direction_source" in payload:
-            direction_source = codex_holds.native_reference(payload["direction_source"])
+            source = records.as_dict(payload["direction_source"])
+            direction_source = codex_holds.native_reference(source)
+            direction_digest = source.get("review_digest")
             if (
                 harness != "codex"
                 or native_sources is not None
                 or direction_source is None
                 or not isinstance(goal, str)
                 or not goal.strip()
+                or ("review_digest" in source and not self._source_digest(direction_digest))
             ):
                 return annotation_store.OUTCOME_REFUSED
+        native_lookup = None
+        if direction_source is not None and isinstance(goal, str):
+            native_lookup = functools.partial(
+                self._direction_excerpt_facts, sid, direction_source, direction_digest, goal
+            )
+        elif native_sources is not None:
+            native_lookup = functools.partial(self._codex_native_facts, sid)
         return annotation_store.annotate(
             config,
             state,
@@ -3680,9 +3720,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             receipt=receipt,
             found_sources=native_sources,
             direction_source=direction_source,
-            native_source_lookup=(lambda: self._codex_native_facts(sid))
-            if native_sources is not None or direction_source is not None
-            else None,
+            native_source_lookup=native_lookup,
             reason=reason,
             diagnostic_sink=application.diagnostic_sink,
         )
@@ -4656,14 +4694,50 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return None
         return sources
 
-    def _codex_native_facts(self, sid: str) -> list[dict[str, Any]]:
+    def _codex_native_facts(
+        self, sid: str, *, review: codex_holds.NativeReference | None = None
+    ) -> list[dict[str, Any]]:
         application = self.server.application
         path = runtime_observer.resolve_transcript(
             application.config, application.state, "codex", sid
         )
         if path is None:
             return []
-        return codex_goal_sources.prompt_facts(application.config, application.state, path, sid)
+        return codex_goal_sources.prompt_facts(
+            application.config, application.state, path, sid, review=review
+        )
+
+    @staticmethod
+    def _source_digest(value: Any) -> bool:
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+    @staticmethod
+    def _direction_review_digest(text: str) -> str:
+        # The browser already sees these bounded, redacted words. The native
+        # record's digest stays private.
+        return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+
+    def _direction_excerpt_facts(
+        self, sid: str, ref: codex_holds.NativeReference, digest: str | None, goal: str
+    ) -> list[dict[str, Any]]:
+        facts = self._codex_native_facts(sid, review=ref)
+        if len(facts) != 1 or (words := facts[0].pop("direction_review_words", None)) is None:
+            return []
+        config = self.server.application.config
+        if digest is not None:
+            reviewed, _, _ = annotation_store.direction_review(
+                words.text, config.annotation_line_cap_chars, cut=words.cut
+            )
+            return facts if self._direction_review_digest(reviewed) == digest else []
+        # An open tab from before the digest can still save a current excerpt.
+        choice = annotation_store.prompt_choice(
+            ref["fact_id"], ref["at"], words.text, config.annotation_goal_cap_chars
+        )
+        if choice is None:
+            return []
+        text = records.strip_paste_wrapper(choice["text"])
+        text = re.sub(r"^\s*(?:[0-9]+[.)]|[-*•])\s+", "", text).strip()
+        return facts if text.startswith(goal.strip()) else []
 
     def _guard_found_goal(self, sid: str, found: dict[str, Any]) -> dict[str, Any] | None:
         sources = [codex_holds.native_reference(cite) for cite in found["cites"]]
@@ -5284,6 +5358,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
             text, clipped, fits = annotation_store.direction_review(
                 found[1], config.annotation_line_cap_chars, cut=found[2]
             )
+            choice = (
+                annotation_store.prompt_choice(
+                    fact_id, found[0], found[1], config.annotation_goal_cap_chars, cut=found[2]
+                )
+                if harness in annotation_store.ADOPTION_HARNESSES
+                and not records.harness_control(found[1])
+                else None
+            )
             answer = {
                 "ok": True,
                 "fact_id": fact_id,
@@ -5291,12 +5373,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 "clipped": clipped,
                 "fits": fits,
                 **({"hold_version": found[3]} if found[3] is not None else {}),
-                "goal_choice": annotation_store.prompt_choice(
-                    str(fact_id), found[0], found[1], config.annotation_goal_cap_chars, cut=found[2]
-                )
-                if harness in annotation_store.ADOPTION_HARNESSES
-                and not records.harness_control(found[1])
-                else None,
+                "goal_choice": {**choice, "review_digest": self._direction_review_digest(text)}
+                if choice and harness == "codex" and lookup is None
+                else choice,
             }
         return answer
 

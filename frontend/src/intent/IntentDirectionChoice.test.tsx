@@ -222,6 +222,8 @@ const codexDirectionRow = {
   codex_held_prompt_fields: [],
 };
 
+const REVIEW_DIGEST = 'a'.repeat(64);
+
 function codexDirection() {
   return mountSession({
     hash: '#n=session:alpha%2Fapp:codex:s1',
@@ -240,7 +242,13 @@ function codexDirection() {
           ok: true,
           text: WHOLE,
           hold_version: 'before',
-          goal_choice: { fact_id: 'f1', text: WHOLE, at: 600, cut: false },
+          goal_choice: {
+            fact_id: 'f1',
+            text: WHOLE,
+            at: 600,
+            cut: false,
+            review_digest: REVIEW_DIGEST,
+          },
           results: [{ ok: true, text: WHOLE, clipped: false }],
         }),
       '/api/annotate': () => stored(2),
@@ -302,7 +310,7 @@ it.each([false, true])(
   },
 );
 
-it('sends the source with an untouched Codex direction excerpt', async () => {
+it('sends the reviewed source with an untouched Codex direction excerpt', async () => {
   const page = codexDirection();
   await settle(page);
   await press(control('direction-goal'));
@@ -310,7 +318,7 @@ it('sends the source with an untouched Codex direction excerpt', async () => {
   await press(control('held-save'));
   expect(page.allPosts().find(({ path }) => path === '/api/annotate')?.body).toMatchObject({
     goal: RULE,
-    direction_source: { fact_id: 'f1', at: 600 },
+    direction_source: { fact_id: 'f1', at: 600, review_digest: REVIEW_DIGEST },
   });
 });
 

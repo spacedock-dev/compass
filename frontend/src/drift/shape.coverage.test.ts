@@ -1,5 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { readingCoverage } from './shape';
+import { workEntries } from '../intent/work';
+import { CONSISTENT, DEPARTURE, NOT_REACHED, UNVERIFIABLE } from './sentences';
+import { criterion, readingCoverage } from './shape';
+
+it.each([CONSISTENT, DEPARTURE, NOT_REACHED, UNVERIFIABLE])(
+  'withholds unavailable Codex reader citations from %s and keeps Activity',
+  (result) => {
+    const entries = workEntries(
+      { harness: 'codex', sid: 's', codex_held_prompt_fields: null },
+      {
+        facts: [
+          { type: 'user_message', fact_id: 'reader', by: 'person:me', at: 150 },
+          { type: 'agent_message', fact_id: 'agent', by: 'agent:codex', at: 160 },
+        ].map((entry) => ({
+          ...entry,
+          evidence: { source: 'transcript', confidence: 'observed' },
+          source_session: { harness: 'codex', sid: 's' },
+          summary: 'Ship the queue',
+        })),
+      },
+    );
+    const reading = criterion(
+      'goal',
+      'Goal',
+      'Ship the queue',
+      { result, cites: ['reader', 'agent'] },
+      entries,
+      '',
+      false,
+      100,
+      'last-turn',
+    );
+    expect(entries.map(({ id }) => id)).toEqual(['reader', 'agent']);
+    expect(reading.citedIds).toEqual(['agent']);
+  },
+);
 
 const OLD = {
   tail_truncated: false,

@@ -282,8 +282,7 @@ export function foundGoal(input: DraftInput): FoundGoal | null {
   const found = held.found.get(compatSessKey(session));
   if (!found || found.edited) return null;
   if (session['harness'] === 'codex') {
-    if (!found.receipt || session['codex_held_prompt_fields'] === null) return null;
-    if (found.holdVersion && session['codex_hold_version'] !== found.holdVersion) return null;
+    if (!found.receipt || holdsUnclassifiable(session, found.holdVersion)) return null;
     const heldIds = heldDirectionIds(contextsFor(input.contexts, session));
     if (found.cites.some((cite) => heldIds.has(cite.factId))) return null;
   }
@@ -299,6 +298,7 @@ export function findGoalOffered(input: DraftInput): boolean {
   const { payload, session } = input;
   if (!annotateOn(payload) || storeUnreadable(payload)) return false;
   if (!['claude', 'codex'].includes(String(session['harness']))) return false;
+  if (holdVersion(session) === null) return false;
   if (String(savedGoal(input) || '').trim()) return false;
   if (sessionGoalCandidate(session)) return false;
   return foundGoal(input) === null;
@@ -355,7 +355,7 @@ export function directionExcerpt(input: DraftInput) {
   const key = goalKey(input.session);
   const choice = input.held.chosen.get(key);
   return choice?.excerpt && !input.held.goals.has(key) && chosenStands(input)
-    ? { text: choice.excerpt, factId: choice.factId, at: choice.at }
+    ? { text: choice.excerpt, factId: choice.factId, at: choice.at, digest: choice.reviewDigest }
     : null;
 }
 

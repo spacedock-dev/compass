@@ -25,6 +25,7 @@ export interface ChosenPrompt {
   readonly cut?: boolean;
   readonly direction?: boolean;
   readonly excerpt?: string;
+  readonly reviewDigest?: string;
   readonly holdVersion?: string | undefined;
   /** `session-goal` for the goal the session set with /goal, which has no fact id and is checked against the
       row's own `session_goal` instead of the menu. Absent for a prompt. */
@@ -55,7 +56,7 @@ export interface FoundGoal {
   readonly text: string;
   readonly foundAt: number;
   readonly receipt?: string;
-  readonly holdVersion?: string;
+  readonly holdVersion?: string | undefined;
   readonly edited?: boolean;
   readonly label: string;
   readonly cites: readonly FoundCite[];

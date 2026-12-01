@@ -67,7 +67,7 @@ def _short_string(token: bytes) -> str:
         return ""
 
 
-def _skipped_envelope(chunks: Iterable[bytes]) -> tuple[dict[str, str], dict[str, str]]:
+def _skipped_envelope(chunks: Iterable[bytes]) -> tuple[dict[str, str], dict[str, str], bool]:
     """Project the outer record and payload fields without trusting keys inside attachments."""
     depth = 0
     payload = False
@@ -75,7 +75,13 @@ def _skipped_envelope(chunks: Iterable[bytes]) -> tuple[dict[str, str], dict[str
     key = ""
     outer: dict[str, str] = {}
     inner: dict[str, str] = {}
+    may_bound_pair = False
     for token in _json_tokens(chunks):
+        may_bound_pair = (
+            may_bound_pair
+            or (token == b":" and _short_string(previous) == "turn_id")
+            or _short_string(token) == "ContextCompaction"
+        )
         if previous == b":":
             if depth == 1 and key == "payload":
                 inner.clear()
@@ -92,18 +98,7 @@ def _skipped_envelope(chunks: Iterable[bytes]) -> tuple[dict[str, str], dict[str
             if depth == 1:
                 payload = False
         previous = token
-    return outer, inner
-
-
-def _skipped_native_time(chunks: Iterable[bytes]) -> float | None:
-    outer, inner = _skipped_envelope(chunks)
-    if (
-        outer.get("type") == "response_item"
-        and inner.get("type") == "message"
-        and inner.get("role") == "user"
-    ):
-        return records.parse_ts(outer.get("timestamp", ""))
-    return None
+    return outer, inner, may_bound_pair or depth != 0 or previous != b"}"
 
 
 def _key(ref: codex_holds.NativeReference) -> SourceKey:
@@ -264,10 +259,12 @@ class _Audit:
     digests: dict[SourceKey, str] = field(default_factory=dict)
     needs_words: set[SourceKey] = field(default_factory=set)
     words: dict[SourceKey, str] = field(default_factory=dict)
+    review_key: SourceKey | None = None
+    review_words: project_context.DirectionText | None = None
 
     def visit(self, raw: bytes) -> None:
         latest = self.latest
-        if (latest is None or latest.done) and b"response_item" not in raw:
+        if (latest is None or latest.done) and b"response_item" not in raw and b"\\u" not in raw:
             return
         try:
             record = records.as_dict(json.loads(raw))
@@ -293,6 +290,10 @@ class _Audit:
                 fact["request_source_digest"] = digest
                 self.counts[key] += 1
                 self.digests[key] = digest
+                if key == self.review_key:
+                    self.review_words = project_context._direction_words(  # noqa: SLF001
+                        self.config, record, "codex"
+                    )
                 if key in self.needs_words and not self.words.get(key):
                     excerpt = project_context._direction_words(  # noqa: SLF001 - same picker admission
                         self.config, record, "codex"
@@ -307,10 +308,27 @@ class _Audit:
                 self.times.add(latest.source["at"])
 
     def skip(self, chunks: Iterable[bytes]) -> None:
-        if self.latest is not None and self.latest.mirror_at is not None:
-            self.latest.gap()
-        if (at := _skipped_native_time(chunks)) is not None:
+        outer, inner, may_bound_pair = _skipped_envelope(chunks)
+        response = outer.get("type") == "response_item"
+        if (
+            response
+            and inner.get("type") == "message"
+            and inner.get("role") == "user"
+            and (at := records.parse_ts(outer.get("timestamp", ""))) is not None
+        ):
             self.skipped.add(at)
+        latest = self.latest
+        if latest is None or latest.mirror_at is None:
+            return
+        # A tool result behind an intact pair supplies neither a second native message
+        # nor a turn boundary. Unknown skipped records still break the pairing proof.
+        if not (
+            latest.source is not None
+            and response
+            and inner.get("type") == "function_call_output"
+            and not may_bound_pair
+        ):
+            latest.gap()
 
     def ambiguous(self, key: SourceKey) -> bool:
         return self.counts[key] > 1 or key[1] in self.skipped
@@ -357,14 +375,18 @@ def prompt_facts(
     path: str,
     sid: str,
     coverage: dict[str, Any] | None = None,
+    *,
+    review: codex_holds.NativeReference | None = None,
 ) -> list[dict[str, Any]]:
     measured: dict[str, Any] = coverage if coverage is not None else {}
     facts = project_context.transcript_user_facts(
         config, state, path, "codex", sid, goal_choices=True, coverage=measured
     )
-    if measured.get("bound") is None and all(fact.get("request_source_digest") for fact in facts):
+    if review is not None:
+        facts = [fact for fact in facts if codex_holds.fact_reference(fact, sid) == review]
+    elif measured.get("bound") is None and all(fact.get("request_source_digest") for fact in facts):
         return [fact for fact in facts if fact.get(project_context.READER_WORDS_FIELD)]
-    checked = _checked(config, path, sid, facts)
+    checked = _checked(config, path, sid, facts, _key(review) if review is not None else None)
     if checked is None:
         measured.update(state="unavailable", bound=None)
         return []
@@ -375,7 +397,11 @@ def prompt_facts(
 
 
 def _checked(
-    config: RuntimeConfig, path: str, sid: str, facts: Sequence[dict[str, Any]]
+    config: RuntimeConfig,
+    path: str,
+    sid: str,
+    facts: Sequence[dict[str, Any]],
+    review_key: SourceKey | None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
     """Keep independently verified choices, even when another identity collided."""
     if not facts:
@@ -383,7 +409,7 @@ def _checked(
     stamp = project_context.transcript_stamp(path)
     if stamp is None or any(fact.get("request_source_stamp") != stamp for fact in facts):
         return None
-    audit = _Audit(config, sid, {fact["at"] for fact in facts}, None)
+    audit = _Audit(config, sid, {fact["at"] for fact in facts}, None, review_key=review_key)
     audit.needs_words = {
         _key(ref)
         for fact in facts
@@ -406,7 +432,17 @@ def _checked(
         elif audit.counts[key] == 1 and fact.get(project_context.READER_WORDS_FIELD):
             digest = audit.digests[key]
             if fact.get("request_source_digest") in {"", digest}:
-                verified.append({**fact, "request_source_digest": digest})
+                verified.append(
+                    {
+                        **fact,
+                        "request_source_digest": digest,
+                        **(
+                            {"direction_review_words": audit.review_words}
+                            if key == audit.review_key
+                            else {}
+                        ),
+                    }
+                )
     return verified, ambiguous
 
 

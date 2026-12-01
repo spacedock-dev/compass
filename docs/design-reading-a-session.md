@@ -2909,15 +2909,23 @@ and the adopted prompt is one of them.
 On a Codex latest-prompt save, a completed-item mirror must resolve to one unused native message
 in a compatible turn. The writer compares the reader's words after removing image and paste
 wrappers. A competing message, conflicting identity or unresolved gap prevents that adoption.
+An oversized tool result before the pair can be skipped once its envelope rules out a native
+message or turn boundary. A skipped native message at the source's time still prevents adoption.
 Opening **Use your prompt** or reading **--goal** can verify the latest prompt when the opening
-prompt is unavailable. Save checks again under the annotation lock. The revision keeps the native
+prompt is unavailable. The terminal checks the opening prompt for a unique source before it
+offers a draft. Save checks again under the annotation lock. The revision keeps the native
 time, fact identity and record digest. Readings recover eligible words against that proof and
 otherwise use the saved excerpt. Correction links also require the source to remain eligible.
 Revisions saved before this binding keep their original time-based recovery.
 
+The passive row reuses its prompt proof while the file stamp is unchanged. After growth it
+reads again because an append and a rewrite followed by an append can look identical in file
+metadata. Proving the old prefix byte for byte would reread that prefix anyway.
+
 **Make it the goal** keeps its generated excerpt tied to the direction until the reader edits it.
-Compass withdraws it when it loses its source's eligibility. Save checks the native reference
-under the annotation lock, as it does for an outcome line added from a direction.
+Compass withdraws it when it loses its source's eligibility. Save checks the unique native
+reference and the bounded, redacted review under the annotation lock. A tab opened before the
+review digest can still save its excerpt when the current source starts with those words.
 
 ### Amended 2026-10-27 (owner): the goal holds 1,000 characters
 
@@ -4827,6 +4835,11 @@ move the window. The store keeps session IDs, times and the completion identifie
 order a Copy against earlier checks. The
 [security contract](../SECURITY.md#analyze-drift-cancel-and-copied-corrections) covers errors and
 retention.
+
+When the board cannot classify a Codex message, the reader still sees it in Activity. Progress
+checks withhold its citations and keep independently supported agent evidence. When classification
+returns, the reader can press **Find goal** again. A result from before the interruption expires
+even when the same hold ranges return.
 
 Amended 2026-10-22: item 3's Expected outcome is folded into an accordion under the Goal, closed by default and labelled "Expected outcome (optional) · up to 6 lines". It opens by itself over saved lines, a drafted or pending line, and a departure citing a line, on each rise of that condition rather than whenever it holds, so a reader's close stands. `+ Add a line` moved inside it. The six-line and 240-character limits are unchanged.
 

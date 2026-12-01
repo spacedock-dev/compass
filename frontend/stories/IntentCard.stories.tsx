@@ -25,6 +25,7 @@ interface CardSetup {
   readonly promptScan?: Record<string, unknown>;
   readonly latestPrompt?: Record<string, unknown>;
   readonly direction?: Record<string, unknown>;
+  readonly found?: Record<string, unknown>;
   /** Board fields beside the session's, such as the reading route that makes "What is sent" appear. */
   readonly payload?: Record<string, unknown>;
   readonly onAnnotate?: (body: Record<string, unknown>) => Response | Promise<Response>;
@@ -156,6 +157,9 @@ function IntentCardHarness({ setup }: { readonly setup?: CardSetup }) {
           });
         }
         if (url === '/api/direction' && setup?.direction) return json(setup.direction);
+        if (url === '/api/goal/find' && setup?.found) {
+          return json({ ok: true, produced: true, found: setup.found });
+        }
         if (url.startsWith('/api/session-record')) {
           return json({ state: 'ok', entries: [], next: null, reached_start: true });
         }
@@ -1341,6 +1345,56 @@ export const StateGoalDetectedCodex: Story = {
       'Goal detected',
     );
     await expect(goalSource(card)).toBe(`From your /goal at ${clock(1_760_000_300)} · not saved`);
+  },
+};
+
+export const FindGoalNeedsAFreshSearchAfterClassificationReturns: Story = {
+  args: {
+    setup: {
+      session: {
+        harness: 'codex',
+        first_prompt: '',
+        codex_hold_version: 'same',
+        codex_held_prompt_fields: [],
+      },
+      payload: {
+        reading_routes: {
+          codex: {
+            provider: 'codex',
+            harness: 'codex',
+            destination: 'api',
+            label: 'Codex',
+          },
+        },
+      },
+      found: {
+        goal: DETECTED_GOAL,
+        found_at: LATEST_MESSAGE,
+        receipt: 'signed-result',
+        hold_version: 'same',
+        cites: [{ fact_id: 'p1', ordinal: 1, at: FIRST_START, quotes: [DETECTED_GOAL] }],
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const view = within(card);
+    const find = () => view.findByRole('button', { name: 'Find goal' });
+    const detected = () => view.findByText('Goal detected', { exact: true });
+    await userEvent.click(await find());
+    await expect(await detected()).toBeVisible();
+    await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(DETECTED_GOAL);
+    const update = (
+      window as unknown as {
+        __updateIntentSession: (patch: Record<string, unknown>) => Promise<void>;
+      }
+    ).__updateIntentSession;
+    await update({ codex_hold_version: null, codex_held_prompt_fields: null });
+    await waitFor(() => expect(view.queryByText('Goal detected', { exact: true })).toBeNull());
+    await expect(view.queryByRole('button', { name: 'Find goal' })).toBeNull();
+    await update({ codex_hold_version: 'same', codex_held_prompt_fields: [] });
+    await expect(await find()).toBeVisible();
+    await expect(view.queryByText('Goal detected', { exact: true })).toBeNull();
   },
 };
 
