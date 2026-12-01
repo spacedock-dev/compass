@@ -207,7 +207,6 @@ describe('the plan read', () => {
   });
 
   it.each([
-    ['not configured', answer({ state: 'not-configured' })],
     ['switched off', answer(null, 404)],
     ['loopback only', answer({ reason: 'loopback-only' }, 403)],
   ] as const)('clears the plan only when the server says it is %s', async (_name, absent) => {
@@ -217,6 +216,30 @@ describe('the plan read', () => {
     state.plan = absent;
     await read();
     expect(plan()).toEqual({ state: 'none' });
+    runtime.dispose();
+  });
+
+  it('reads a missing settings file as unconfigured, which keeps Plan listed for its setup', async () => {
+    const { state, runtime, read, plan } = planRuntime(ready);
+    runtime.start();
+    await flush();
+    state.plan = answer({ state: 'not-configured' });
+    await read();
+    expect(plan()).toEqual({ state: 'unconfigured' });
+    state.plan = answer(null, 404);
+    await read();
+    expect(plan()).toEqual({ state: 'none' });
+    runtime.dispose();
+  });
+
+  it('keeps the setup listed when a later read fails, so a server error never hides Plan', async () => {
+    const { state, runtime, read, plan } = planRuntime(answer({ state: 'not-configured' }));
+    runtime.start();
+    await flush();
+    expect(plan()).toEqual({ state: 'unconfigured' });
+    state.plan = answer({}, 500);
+    await read();
+    expect(plan()).toEqual({ state: 'unconfigured' });
     runtime.dispose();
   });
 
@@ -248,7 +271,7 @@ describe('the plan read', () => {
     const { state, paint, runtime, read, plan } = planRuntime(answer({ state: 'not-configured' }));
     runtime.start();
     await flush();
-    expect(plan()).toEqual({ state: 'none' });
+    expect(plan()).toEqual({ state: 'unconfigured' });
     expect(paint).toHaveBeenLastCalledWith({ manual: false, accepted: true, followUp: true });
     state.plan = ready;
     await read();

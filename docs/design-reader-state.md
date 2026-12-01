@@ -176,10 +176,10 @@ A terminal monitor can save the page's drafted goal before its first tick. It ch
 ## Plan page and session links
 
 The fragment holds the requested destination. The runtime reads Plan after the board at boot, on
-safety polls, and after manual refresh. The store holds one of four answers in memory: not read yet,
-a first read that failed, no plan, or the latest configured reply. Only the server's own answer
-clears a configured reply: not configured, a 404 for `--no-plan`, or a 403 for a reader off the
-Compass computer. A server error, a timeout, a dropped connection or a reply without its lists or
+safety polls, and after manual refresh. The store holds one of five answers in memory: not read yet,
+a first read that failed, no settings file yet, no plan, or the latest configured reply. Only the
+server's own answer clears a configured reply: not configured (which shows setup), a 404 for
+`--no-plan`, or a 403 for a reader off the Compass computer, the last two hiding Plan. A server error, a timeout, a dropped connection or a reply without its lists or
 its limits sentence keeps the file plan and withdraws tracker measurements. On a successful
 fetch, the browser measures each source's freshness from when the request started. At each expiry,
 it applies the server's changes for the sources still fresh. When the last result expires, it
@@ -190,15 +190,16 @@ two seconds later if that falls before expiry. This gives the page time to colle
 replacement before it withdraws the old result.
 A single list item the page cannot read (an ask, a goal,
 a lane, a design note, a tracker row, a diagram or a source) is dropped and the rest is shown; an
-ask whose words the settings keep off the board reads "An open ask with no text". The board shows Sessions for a Plan bookmark only once the read says there is
-no plan; before the first answer the Plan destination draws nothing, and a first read that failed
+ask whose words the settings keep off the board reads "An open ask with no text". The board shows Sessions for a Plan bookmark only once the read says Plan is
+hidden (`--no-plan` or a reader off the Compass computer); a missing settings file lists Plan and shows
+its setup, whose Copy result is held with the other copy cues, so a repaint keeps it. Before the first answer the Plan destination draws nothing, and a first read that failed
 says so there, with Plan still current in the page links. A changed reply reaches the screen
 through the same paint as a poll, so it waits behind [an open option list](#an-open-option-list)
 and a reader's own toggle like the board does. While an open list still holds the poll's own
 paint, the plan rides that paint rather than spending a second deferral.
 The Plan view joins session keys to the displayed board. A session opened from Plan carries
-`from=plan` in its fragment, so its tab, crumb and Escape return to Plan while a plan is shown, and
-to Sessions when there is none. Stable goal, lane, ask and session keys preserve surviving links and their focus
+`from=plan` in its fragment, so its tab, crumb and Escape return to Plan while Plan is listed, and
+to Sessions when it is hidden. Stable goal, lane, ask and session keys preserve surviving links and their focus
 through a refresh. Document scroll follows the same rules as the other destinations.
 
 ## Disclosure write precedence

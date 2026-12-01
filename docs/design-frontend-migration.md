@@ -17,7 +17,9 @@ keeps all twenty names out of `web/`. The recorded answers the React page is hel
 ## Conditional Plan destination
 
 `#n=plan` opens the signed-off Plan layout when the local plan route reports ready or refused
-settings. An unavailable plan uses the Sessions view with no Plan destination. This route
+settings, and the setup screen when there is no settings file. A plan switched off with `--no-plan`
+or read from a browser off the Compass computer uses the Sessions view with no Plan destination.
+This route
 arrived after the retired page. The [Plan route stories](../frontend/stories/PlanRoute.stories.tsx)
 and [shell test](../frontend/src/plan/PlanRoute.test.tsx) cover its states and refresh.
 [Reader state](design-reader-state.md#plan-page-and-session-links) records who holds the current reply.

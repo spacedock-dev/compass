@@ -1245,6 +1245,10 @@ def read_plan_source(path: str, policy: PlanPathPolicy, max_bytes: int) -> bytes
 
 
 def read_plan_settings(path: str, max_bytes: int) -> bytes:
+    # Before the lstat: a missing file reads as "not configured", which the page answers with
+    # setup, and setup on native Windows would send the reader to write a file Compass refuses.
+    if os.name == "nt":
+        raise PlanReadError(PlanRefusal.UNSUPPORTED)
     try:
         os.lstat(path)
     except OSError as exc:

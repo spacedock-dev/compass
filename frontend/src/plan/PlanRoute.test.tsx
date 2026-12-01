@@ -18,6 +18,7 @@ import {
   unconfiguredPlan,
 } from '../../test/plan-fixtures';
 import { mountShell } from '../shell/testing';
+import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from './setupPrompt';
 import { FALLBACK_POLL_MS } from '../transport/live';
 
 const shelfHref = '#n=session:Library%20pickup:codex:shelf%3Areview';
@@ -34,18 +35,41 @@ function primary() {
 }
 
 describe('the Plan destination follows the published plan', () => {
-  it.each([unconfiguredPlan, new Response('Disabled', { status: 404 })])(
-    'returns an unavailable Plan bookmark to the Sessions view (%#)',
-    async (response) => {
-      const page = mountPlan(response);
-      await page.settle();
-      expect(page.gets('/api/plan')).toBe(1);
-      expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
-      expect(screen.queryByRole('heading', { name: 'Plan' })).toBeNull();
-      expect(screen.getByRole('heading', { name: 'All sessions', level: 2 })).toBeVisible();
-      expect(document.title).toBe('Compass — Sessions');
-    },
-  );
+  it.each([
+    ['switched off', new Response('Disabled', { status: 404 })],
+    ['off the Compass computer', new Response('Loopback only', { status: 403 })],
+  ])('returns an unavailable Plan bookmark to the Sessions view (%s)', async (_name, response) => {
+    const page = mountPlan(response);
+    await page.settle();
+    expect(page.gets('/api/plan')).toBe(1);
+    expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Plan' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'All sessions', level: 2 })).toBeVisible();
+    expect(document.title).toBe('Compass — Sessions');
+  });
+
+  it('lists Plan and opens its setup when there is no settings file yet', async () => {
+    const page = mountPlan(unconfiguredPlan);
+    await page.settle();
+    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'All sessions' })).toBeNull();
+    expect(screen.getByText(/^Please set up the Compass plan board for me\./)).toBeVisible();
+    expect(screen.getByText(/^Please set up/).textContent).toBe(PLAN_SETUP_PROMPT);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
+    const guide = screen.getByRole('link', { name: 'Read the full guide' });
+    expect(guide).toHaveAttribute('href', PLAN_GUIDE_URL);
+    expect(guide).toHaveAttribute('target', '_blank');
+    expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
+    // Setup is not a report on an empty plan: nothing here counts goals or lanes.
+    expect(screen.queryByText(/\b0\b|empty|no goals/i)).toBeNull();
+  });
+
+  it('opens Plan from the page links when there is no settings file yet', async () => {
+    const page = mountPlan(unconfiguredPlan, '#n=sessions');
+    await page.settle();
+    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('href', '#n=plan');
+  });
 
   it('shows neither Sessions nor Plan on a plan bookmark until the plan read answers', async () => {
     let answer: (response: Response) => void = () => undefined;
@@ -92,6 +116,17 @@ describe('the Plan destination follows the published plan', () => {
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
     expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'All sessions', level: 2 })).toBeVisible();
+  });
+
+  it('turns a drawn plan into its setup when the settings file is removed, without leaving Plan', async () => {
+    const page = mountPlan();
+    await page.settle();
+    expect(screen.getByText('Should the pickup shelf stay open on Sundays?')).toBeVisible();
+    page.getResponses['/api/plan'] = { state: 'not-configured' };
+    await act(async () => page.clock.advance(FALLBACK_POLL_MS));
+    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'Set up the plan board' })).toBeVisible();
+    expect(screen.queryByText('Should the pickup shelf stay open on Sundays?')).toBeNull();
   });
 
   it('offers Plan when the settings are refused and gives a reason without drawing the plan', async () => {
@@ -238,8 +273,8 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
   });
 
-  it('sends a session opened from Plan back to Sessions when there is no plan', async () => {
-    const page = mountPlan(unconfiguredPlan, `${shelfHref}&from=plan`);
+  it('sends a session opened from Plan back to Sessions when Plan is switched off', async () => {
+    const page = mountPlan(new Response('Disabled', { status: 404 }), `${shelfHref}&from=plan`);
     await page.settle();
     const crumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(crumb.getByRole('link', { name: 'Sessions' })).toHaveAttribute('href', '#n=sessions');
@@ -513,7 +548,7 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.getByText('Who can review the new shelf layout?')).toBeVisible();
     expect(screen.queryByText(readyPlan.asks[0].text)).toBeNull();
 
-    page.getResponses['/api/plan'] = unconfiguredPlan;
+    page.getResponses['/api/plan'] = new Response('Disabled', { status: 404 });
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
     expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Plan' })).toBeNull();

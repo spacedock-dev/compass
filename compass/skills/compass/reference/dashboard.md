@@ -253,8 +253,8 @@ Plan shows goals and lanes from configured files, GitHub and Linear. Linear read
 `linear` CLI for projects and project milestones.
 
 The route lives in the URL fragment: `#n=sessions`, `#n=projects`, `#n=attention` (Needs you),
-`#n=intent` (Goal history), `#n=plan` (Plan; it opens Sessions when no plan is configured, under
-`--no-plan`, or in a browser off the Compass computer), `#n=settings`, `#n=help`,
+`#n=intent` (Goal history), `#n=plan` (Plan; with no settings file it opens setup, and it opens
+Sessions under `--no-plan` or in a browser off the Compass computer), `#n=settings`, `#n=help`,
 `#n=project:<encoded-project>` with an optional tab suffix, or a session route containing the
 project, harness and session ID. The project part is empty for a session that published no project
 label. A bookmarked project link that named a session opens that session's own page, including

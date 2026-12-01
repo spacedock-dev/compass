@@ -153,8 +153,10 @@ export const PLAN_WORDS = {
   notMeasured: 'Not measured',
   planned: 'Planned',
   productDecisions: 'Product decisions',
+  readTheGuide: 'Read the full guide',
   readingGitHub: 'Reading GitHub…',
   readingLinear: 'Reading Linear…',
+  setUpPlanBoard: 'Set up the plan board',
   statusNotRecognised: 'Status not recognised',
   target: 'Target',
   trackerAsks: 'Tracker asks',
@@ -217,7 +219,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'New destination',
       'Goals, lanes and notes from declared files and trackers',
       "A project's plan on its Project page",
-      'Shown only while a plan is configured; the plan slug',
+      'Listed once a plan is set up or refused, and before a settings file exists, when it opens setup; hidden by --no-plan; the plan slug',
     ]),
     session: kept([
       SHOWN.session,
@@ -1179,6 +1181,13 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Decisions, the Project tab',
       'Design section on Plan',
     ]),
+    planReadTheGuide: kept([
+      PLAN_WORDS.readTheGuide,
+      'New label',
+      'The link from Plan setup to the public setup guide',
+      'Set up the plan board, the setup heading',
+      'Plan setup, before a settings file exists',
+    ]),
     planReadingGitHub: kept([
       PLAN_WORDS.readingGitHub,
       'New label',
@@ -1192,6 +1201,13 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'A Linear read is queued or running',
       'A complete empty read',
       'Tracker source on Plan',
+    ]),
+    planSetUpPlanBoard: kept([
+      PLAN_WORDS.setUpPlanBoard,
+      'New label',
+      'The heading over the prompt that has a coding agent write the Plan settings',
+      'Read the full guide, the link to the manual steps',
+      'Plan setup, before a settings file exists',
     ]),
     planStatusNotRecognised: kept([
       PLAN_WORDS.statusNotRecognised,

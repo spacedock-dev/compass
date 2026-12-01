@@ -473,6 +473,10 @@ takes the next reading before the old one runs out, packages at 2,535,139 bytes 
 and pnpm 12.19.0 in CI's production bundle check, up 284 bytes for the ask-ahead timer. The page
 bound follows that measurement.
 
+On 2026-12-01, showing the Plan setup screen when there is no settings file, with the agent setup
+prompt and its Copy control, packages at 2,552,267 bytes on the same toolchain, up 5,292 bytes,
+most of it the prompt text. The page bound follows that measurement.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 

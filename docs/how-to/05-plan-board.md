@@ -130,8 +130,8 @@ and sessions waiting for a reply remain available.
   with just a tracker and an event log, use the flag so the local log stays available. Remove
   the last tracker declaration and any top-level `lane_folders` only if the remaining settings
   are valid as a standalone file plan.
-- Use `--no-plan` to turn off the whole Plan page for the run. For a tracker-only plan you can
-  remove the settings file to turn off Plan.
+- Use `--no-plan` to turn off the whole Plan page for the run. Removing the settings file does
+  not hide Plan: it shows the setup prompt instead.
 
 ## Set it up yourself
 
@@ -284,8 +284,9 @@ How it behaves:
 
 ## Turn the plan board off
 
-Start the dashboard with `--no-plan`, or remove `compass-plan.json`. Either way the Plan page is
-hidden.
+Start the dashboard with `--no-plan` and the Plan page is hidden for the run. Removing
+`compass-plan.json` does not hide it: with no settings file, Plan stays in the page links and opens
+this setup prompt, ready to copy.
 
 [What the local plan route publishes](../../SECURITY.md#published-plan-fields) lists every field
 the page can show.
