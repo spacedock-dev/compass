@@ -4650,7 +4650,8 @@ def _reconcile_prior(
     calls: list[dict[str, Any]],
     *,
     settled_target: bool,
-) -> list[dict[str, Any]]:
+    confirm_refund: bool,
+) -> list[dict[str, Any]] | None:
     """Verify the earlier attempts and publish a settled prefix if the checkpoint lags."""
     resume = abstention_ledger._review_json(  # noqa: SLF001
         results_path, "Codex result checkpoint", cap=20_000_000, optional=True
@@ -4659,6 +4660,10 @@ def _reconcile_prior(
         resume = None
     elif not isinstance(resume, dict):
         raise abstention_ledger.LedgerError("the Codex result checkpoint is invalid")
+    if confirm_refund and resume is not None and resume.get("calls") == calls:
+        # Only an intact checkpoint and its independently witnessed attempts prove completion.
+        _codex_check_attempts(ledger, resume, corpus, binding, calls)
+        return None
     if settled_target:
         return _codex_check_settled_prefix(ledger, resume, corpus, binding, calls)[:-1]
     if resume is not None and resume.get("pending") == calls[-1]["id"]:
@@ -4683,7 +4688,7 @@ def _missing_codex_classification(call: Mapping[str, Any]) -> str:
     return classification
 
 
-def _reconcile_codex(
+def _reconcile_codex(  # noqa: C901 - distinguish confirmation, recovery and settlement
     corpus: Corpus,
     config: Any,
     transport: Mapping[str, Any],
@@ -4721,8 +4726,17 @@ def _reconcile_codex(
                 "an unarmed Codex charge is eligible only for refund"
             )
         prior = _reconcile_prior(
-            ledger, results_path, corpus, binding, calls, settled_target=settled_target
+            ledger,
+            results_path,
+            corpus,
+            binding,
+            calls,
+            settled_target=settled_target,
+            confirm_refund=choice == "refunded" and call["status"] == "refunded",
         )
+        if prior is None:
+            print(f"Refund for Codex charge {charge} is already confirmed.")
+            return 0
         if os.path.lexists(_codex_attempt_path(ledger, charge)):
             record = _codex_read_attempt(ledger, call)
             classification = record["classification"]

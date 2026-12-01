@@ -459,7 +459,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
         self.assertNotIn("src/example.py", production)
         self.assert_prompt_equal(production, frozen)
 
-    def test_a_persons_in_window_message_survives_a_timeline_full_of_checks(self) -> None:
+    def test_freeze_refuses_when_checks_leave_a_direction_only_in_history(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
         rows = [json.loads(line) for line in path.read_text().splitlines()]
@@ -471,13 +471,10 @@ class CodexQualificationSourceTest(unittest.TestCase):
             for number in range(99)
         ]
         write(path, rows)
-        case, production, frozen = self.analyze_and_freeze(entry(root, path))
-        self.assertEqual(100, sum(fact["type"] == "tool_report" for fact in case["producer_facts"]))
-        scored, leveled = self.replay_prompts(case)
-        self.assertIn(instruction, production)
-        for name, prompt in (("frozen", frozen), ("scored", scored), ("levels", leveled)):
-            with self.subTest(prompt=name):
-                self.assert_prompt_equal(production, prompt)
+        spec = entry(root, path)
+        self.assertIn(instruction, self.analyze_prompt(spec))
+        with self.assertRaisesRegex(marker.FreezeError, "^codex-person-history-unconfirmed$"):
+            sources.freeze_case(self.config, spec)
 
     def test_a_persons_long_message_survives_freeze_and_both_replays(self) -> None:
         root = self.home / "codex/sessions"
@@ -550,6 +547,60 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 self.assertNotIn(instruction, self.analyze_prompt(spec))
             with self.assertRaisesRegex(marker.FreezeError, "codex-person-history-unconfirmed"):
                 sources.freeze_case(self.config, spec)
+
+    def test_freeze_refuses_a_one_megabyte_cut_that_differs_from_warm_analyze(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        peer = rollout(path.parent, sid=CHILD)
+        peer_head = json.loads(peer.read_text().splitlines()[0])
+        write(
+            peer,
+            [
+                peer_head,
+                *[
+                    message(f"Review synthetic peer item {n}.", delta=7 + n / 100)
+                    for n in range(512)
+                ],
+            ],
+        )
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        instruction = "Please preserve the evidence index."
+        write(
+            path,
+            [
+                *rows[:2],
+                message(instruction),
+                *[event("thread_settings_applied", 2, pad="x" * 100_000) for _ in range(10)],
+                *rows[3:],
+            ],
+        )
+        self.assertEqual(1_003_831, path.stat().st_size)
+        self.assertLess(path.stat().st_size, self.config.turn_scan_max_bytes)
+        spec = entry(root, path)
+        warm = state.RuntimeState(self.config, AT)
+        context.collect(
+            self.config,
+            warm,
+            [{**self.analyze_row(spec), "sid": CHILD}],
+            "synthetic",
+            now=AT + 15,
+            focus=("codex", CHILD),
+        )
+        warm_prompt = self.analyze_prompt(spec, warm)
+        self.assertNotIn(instruction, warm_prompt)
+        cold_config = replace(self.config, state_home=str(self.home / "cold"))
+        with mock.patch.object(self, "config", cold_config):
+            self.assertIn(instruction, self.analyze_prompt(spec))
+
+        try:
+            case = sources.freeze_case(self.config, spec)
+        except marker.FreezeError as error:
+            self.assertEqual("codex-person-history-unconfirmed", str(error))
+        else:
+            self.assertEqual(
+                marker.production_prompt_digest(warm_prompt),
+                case["production_reading"]["prompt_digest"],
+            )
 
     def test_large_rollout_refuses_when_warm_history_can_change_analyze(self) -> None:
         root = self.home / "codex/sessions"
@@ -634,6 +685,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
 
     def test_a_person_freezes_with_a_stop_beyond_the_collector_tail(self) -> None:
         spec = self.authored_spec()
+        spec["intent"].update(at=AT + 2.5, window_start=AT + 2)
         path = Path(spec["transcript"])
         self.config = replace(self.config, tail_bytes=2_048)
         with path.open("a") as handle:

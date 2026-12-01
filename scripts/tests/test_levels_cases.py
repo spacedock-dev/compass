@@ -2655,6 +2655,61 @@ class CodexAttachTest(CodexReplayTestCase):
         self.assertEqual(self.read(case_id), 0, self.out)
         return case_id
 
+    def replay_at_marks_boundary(
+        self, offset: float, *, returns_later: bool = False
+    ) -> tuple[str, levels_cases.Committed]:
+        (case_id,) = self.marked("n")
+        self.assertEqual(0, self.allow(), self.out)
+        committed = levels_cases.committed_digest(str(self.repo), str(self.digest_path))
+        assert isinstance(committed, levels_cases.Committed)
+        reading_at = committed.committed_at + offset
+        finished_at = committed.committed_at + 2
+        model = self.model
+        with unittest.mock.patch.object(time, "time", return_value=reading_at - 60) as clock:
+            if returns_later:
+
+                class SlowModel(FakeModel):
+                    def __call__(self, prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
+                        clock.return_value = finished_at - 60
+                        return model(prompt, output_cap_bytes=output_cap_bytes)
+
+                self.model = SlowModel()
+            self.assertEqual(0, self.read(case_id), self.out)
+        self.model = model
+        self.assertEqual(1, len(model.prompts))
+        self.assertEqual(reading_at, self.replayed()["readings"][case_id]["read_at"])
+        return case_id, committed
+
+    def test_an_ordinary_replay_in_the_marks_second_refuses_attachment(self) -> None:
+        self.replay_at_marks_boundary(0.25, returns_later=True)
+        before = self.allowance_path.read_bytes()
+        self.assertEqual(1, self.attach_replayed(), self.out)
+        self.assertFalse(Path(self.files()["readings"]).exists())
+        self.assertEqual(before, self.allowance_path.read_bytes())
+
+    def test_an_existing_ordinary_attachment_in_the_marks_second_refuses_scoring(self) -> None:
+        case_id, committed = self.replay_at_marks_boundary(0.25)
+        levels_cases._write(
+            self.files()["readings"],
+            {
+                **self.replayed(),
+                "marks_digest": committed.marks_digest,
+                "digest_commit": committed.commit,
+                "attached_at": time.time() + 120,
+                "cohort": "codex",
+                "allowance": self.ledger()["genesis"],
+            },
+        )
+        self.assertEqual(1, self.score(), self.out)
+        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
+        self.assertEqual(1, len(self.model.prompts))
+
+    def test_an_ordinary_replay_in_a_later_second_attaches_without_another_launch(self) -> None:
+        self.replay_at_marks_boundary(1.0)
+        self.assertEqual(0, self.attach_replayed(), self.out)
+        self.assertEqual(0, self.score(), self.out)
+        self.assertEqual(1, len(self.model.prompts))
+
     def historical_shortened_replay(self) -> str:
         """Use the old replay sequence with the real producer, allowance and receipts."""
         rows = list(map(json.loads, self.path.read_text().splitlines()))

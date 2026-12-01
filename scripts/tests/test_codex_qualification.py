@@ -810,7 +810,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
                 resume=prior,
             )
 
-    def reconcile(self, charge: str | None, status: str) -> int:
+    def reconcile(self, charge: str | None, status: str, *, out: io.StringIO | None = None) -> int:
         with (
             mock.patch.object(scorer, "verify_codex_binary", return_value=self.verified),
             mock.patch.object(scorer, "_load_corpus", return_value=self.corpus),
@@ -818,7 +818,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
             mock.patch.object(
                 scorer._runtime()[0], "build_runtime_config", return_value=self.config
             ),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(out if out is not None else io.StringIO()),
             mock.patch.object(sys, "stdin", io.StringIO()),
         ):
             args = ["reconcile-codex", status, "--out", self.summary]
@@ -1630,6 +1630,33 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(checkpoint["calls"]))
         self.assertEqual(["refunded", "charged"], [c["status"] for c in study._state()[2][-2:]])
         return refunded, reopened[0]
+
+    def test_repeating_a_checkpointed_refund_confirms_without_writing(self) -> None:
+        save = scorer._codex_checkpoint
+
+        def stop_before_launch(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            checkpoint = save(*args, **kwargs)
+            if kwargs.get("pending"):
+                raise KeyboardInterrupt
+            return checkpoint
+
+        with (
+            mock.patch.object(scorer, "_codex_checkpoint", new=stop_before_launch),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.run_one()
+        study = self.study()
+        charge = study._state()[2][-1]["id"]
+        self.assertEqual(0, self.reconcile(charge, "refunded"))
+        paths = [Path(self.results), Path(self.summary), Path(study.path)]
+        snapshot = [(path.read_bytes(), path.stat().st_ino) for path in paths]
+
+        printed = io.StringIO()
+        self.assertEqual(0, self.reconcile(charge, "refunded", out=printed), printed.getvalue())
+        self.assertIn("already confirmed", printed.getvalue())
+        self.assertEqual(snapshot, [(path.read_bytes(), path.stat().st_ino) for path in paths])
+        self.assertEqual(0, study.used())
+        self.assertEqual([], self.launches)
 
     def test_resume_publishes_the_settled_refund_before_the_open_reservation(self) -> None:
         refunded, tail = self._reserve_after_interrupted_refund(pending_tenth=False)

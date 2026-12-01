@@ -1325,10 +1325,10 @@ non-whitespace invisible characters, such as a soft hyphen or word joiner, retai
 when the production field accepts it.
 Freeze and revalidation use the ordinary turn scan budget for the rollout cuts. The read of
 the first record after capture counts against the budget even though the sealed prefix ends
-before it. Freeze applies the Analyze limits to the check listing and focused timeline. If
-checks fill the timeline, freeze can recover eligible directions from the sealed parent through
-a bounded history merge in memory. If an in-window direction falls outside both the bounded
-backfill and the timeline, freeze refuses with `codex-person-history-unconfirmed`.
+before it. Freeze applies the Analyze limits to the check listing and focused timeline.
+An in-window direction missing from that timeline makes the prompt depend on retained history.
+Newer directions can evict it from a warm board even when the sealed parent still contains it.
+Freeze and revalidation refuse that case with `codex-person-history-unconfirmed`.
 Freeze and replay use the configured Analyze prompt byte limit and recover the selected
 person message text from the sealed prefix.
 The Codex Analyze prompt carries no assistant messages or final reply.
@@ -1417,7 +1417,8 @@ reservation. Choose `refunded` for a reservation that never crossed the durable 
 The command asks for the exact charge ID. In a non-interactive
 invocation pass `--confirm-charge ID`. Reconciliation records the attempt and advances the
 checkpoint without a producer call. A refund retains its audit record and restores the
-same approved slot.
+same approved slot. Repeating confirmation of an already checkpointed refund verifies the
+checkpoint and its witnessed attempt, then reports that the refund is already confirmed.
 
 The local results use `abstention-codex-results.json` in the packet home. The committable
 half uses `docs/abstention/codex-results.json`. Every resume verifies the local checkpoint
