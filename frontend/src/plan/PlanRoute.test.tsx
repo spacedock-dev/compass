@@ -8,14 +8,17 @@ import {
   githubPlan,
   githubPlanWithLog,
   hostileDiagramBody,
+  laneAbsencePlan,
   linearAsksPlan,
   linearPlan,
+  linkedTrackerPlan,
   mixedTrackerPlan,
   planBoard,
   planWaiting,
   readyPlan,
   refusedPlanSettings,
   unconfiguredPlan,
+  unlistedSessionPlan,
 } from '../../test/plan-fixtures';
 import { mountShell } from '../shell/testing';
 import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from './setupPrompt';
@@ -1107,5 +1110,73 @@ describe('tracker plans on Plan', () => {
     expect(waiting.queryByRole('list', { name: 'Tracker asks' })).toBeNull();
     expect(waiting.getByText('Tracker asks are not measured.')).toBeVisible();
     expect(waiting.getByText(readyPlan.asks[0].text)).toBeVisible();
+  });
+});
+
+describe('tracker links and lane absences', () => {
+  it('links validated tracker sources and lanes and keeps every other name as text', async () => {
+    const page = mountPlan(linkedTrackerPlan);
+    await page.settle();
+    const link = (name: string) => screen.getByRole('link', { name });
+    expect(link('GitHub milestone 1, opens the milestone on GitHub')).toHaveAttribute(
+      'href',
+      'https://github.com/paper-kite/atlas/milestone/7',
+    );
+    expect(link('Linear project milestone, opens its project in Linear')).toHaveAttribute(
+      'href',
+      'https://linear.app/orchard-labs/project/25fb972bc19d',
+    );
+    expect(link('Put up the welcome sign, opens the issue on GitHub')).toHaveAttribute(
+      'target',
+      '_blank',
+    );
+    for (const name of [
+      'Library plan log',
+      'GitHub milestone 2',
+      'Linear project 2',
+      'Check the lending desk',
+    ]) {
+      expect(screen.getByText(name)).toBeVisible();
+      expect(screen.queryByRole('link', { name: new RegExp(`^${name}`) })).toBeNull();
+    }
+    expect(screen.getByText('Compass found no session for this')).toBeVisible();
+    expect(screen.getByText("Compass can't tell which sessions work on this")).toBeVisible();
+  });
+
+  it.each([
+    ['none-found', 'Compass found no session for this'],
+    ['cannot-match', "Compass can't tell which sessions work on this"],
+    ['not-checked', 'Sessions not checked yet'],
+  ] as const)('says which absence applies (%s)', async (reason, words) => {
+    const page = mountPlan(laneAbsencePlan(reason));
+    await page.settle();
+    expect(screen.getByText(words)).toBeVisible();
+    for (const other of [
+      'Compass found no session for this',
+      "Compass can't tell which sessions work on this",
+      'Sessions not checked yet',
+    ].filter((absence) => absence !== words)) {
+      expect(screen.queryByText(other)).toBeNull();
+    }
+  });
+
+  it.each(['done', 'dropped'] as const)('says no absence on a %s lane', async (state) => {
+    const page = mountPlan(laneAbsencePlan('none-found', state));
+    await page.settle();
+    expect(screen.getByText('Put up the welcome sign')).toBeVisible();
+    for (const words of [
+      'Compass found no session for this',
+      "Compass can't tell which sessions work on this",
+      'Sessions not checked yet',
+    ]) {
+      expect(screen.queryByText(words)).toBeNull();
+    }
+  });
+
+  it('says sessions were not checked when the board does not list a joined session', async () => {
+    const page = mountPlan(unlistedSessionPlan());
+    await page.settle();
+    expect(screen.getByText('Put up the welcome sign')).toBeVisible();
+    expect(screen.getByText('Sessions not checked yet')).toBeVisible();
   });
 });

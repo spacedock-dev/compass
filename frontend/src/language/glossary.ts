@@ -142,6 +142,8 @@ export const ACTIVITY_LOG_FILTER_LABELS = {
 export const PLAN_WORDS = {
   askWithoutText: 'An open ask with no text',
   blocked: 'Blocked',
+  cannotTellSessions: "Compass can't tell which sessions work on this",
+  foundNoSession: 'Compass found no session for this',
   completed: 'Completed',
   done: 'Done',
   dropped: 'Dropped',
@@ -156,6 +158,7 @@ export const PLAN_WORDS = {
   readTheGuide: 'Read the full guide',
   readingGitHub: 'Reading GitHub…',
   readingLinear: 'Reading Linear…',
+  sessionsNotChecked: 'Sessions not checked yet',
   setUpPlanBoard: 'Set up the plan board',
   statusNotRecognised: 'Status not recognised',
   target: 'Target',
@@ -1104,6 +1107,20 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'A session waiting for a reply',
       'Plan lane and tracker group',
     ]),
+    planCannotTellSessions: kept([
+      PLAN_WORDS.cannotTellSessions,
+      'New label',
+      'A lane with no usable lane folder and no readable branch that could name its issue, or a session that could be working on it or another lane',
+      'Compass found no session for this',
+      'Plan lane',
+    ]),
+    planFoundNoSession: kept([
+      PLAN_WORDS.foundNoSession,
+      'New label',
+      "Compass checked each session's folder and branch and found none in the lane folder or on a branch naming its issue",
+      "Compass can't tell which sessions work on this",
+      'Plan lane',
+    ]),
     planCompleted: kept([
       PLAN_WORDS.completed,
       'New label',
@@ -1201,6 +1218,13 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'A Linear read is queued or running',
       'A complete empty read',
       'Tracker source on Plan',
+    ]),
+    planSessionsNotChecked: kept([
+      PLAN_WORDS.sessionsNotChecked,
+      'New label',
+      'The board has not listed sessions yet, a session folder could not be looked at, or the board does not list a matched session yet',
+      'Compass found no session for this',
+      'Plan lane',
     ]),
     planSetUpPlanBoard: kept([
       PLAN_WORDS.setUpPlanBoard,

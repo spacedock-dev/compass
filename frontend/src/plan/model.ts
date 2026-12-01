@@ -1,4 +1,5 @@
 import {
+  type LaneSessionsReason,
   isTrackerSource,
   trackerProvider,
   trackerRetryReason,
@@ -55,7 +56,15 @@ export interface PlanGoal {
     readonly state: PlanLaneState;
     readonly additionalDates?: readonly PlanRepoDate[];
     readonly sessions: readonly PlanSessionReference[] | null;
+    readonly sessionsReason?: LaneSessionsReason | null;
+    /** The lane's tracker issue, and the accessible name saying it opens there. */
+    readonly link?: PlanLink | null;
   }[];
+}
+
+export interface PlanLink {
+  readonly href: string;
+  readonly name: string;
 }
 
 export interface PlanAsk {
@@ -146,6 +155,30 @@ export const SOURCE_REFUSALS = {
 
 export type PlanRefusalReason = keyof typeof SOURCE_REFUSALS;
 
+/* What each tracker source's link opens. A Linear milestone has no page of its own, so its link
+   opens the project it belongs to and says so. */
+const SOURCE_PAGES: Readonly<Record<string, string>> = {
+  'github milestone': 'opens the milestone on GitHub',
+  'github parent-issue': 'opens the issue on GitHub',
+  'github project': 'opens the project on GitHub',
+  'linear project': 'opens the project in Linear',
+  'linear milestone': 'opens its project in Linear',
+};
+
+function planLink(
+  href: string | null | undefined,
+  name: string,
+  opens: string | undefined,
+): PlanLink | null {
+  return href && opens ? { href, name: `${name}, ${opens}` } : null;
+}
+
+function issueOpens(href: string | null | undefined) {
+  if (href?.startsWith('https://github.com/')) return 'opens the issue on GitHub';
+  if (href?.startsWith('https://linear.app/')) return 'opens the issue in Linear';
+  return undefined;
+}
+
 const LINEAR_SOURCE_DETAILS: Partial<Record<PlanRefusalReason, string>> = {
   'cli-missing': 'The Linear CLI is unavailable.',
   'signed-out': 'Sign in to Linear with your Linear CLI.',
@@ -171,6 +204,7 @@ export type PlanSource = {
       readonly status: 'tracker';
       readonly state: ReadyPlan['sources'][number]['state'];
       readonly detail: string;
+      readonly link?: PlanLink | null;
     }
 );
 
@@ -275,9 +309,11 @@ function planSources(published: readonly PublishedSource[]): PlanSource[] {
       const reason = sourceRefusal(
         source.state === 'retrying' ? trackerRetryReason(source.reason) : source.reason,
       );
+      const name = source.position === null ? label : `${label} ${source.position}`;
       rows.push({
         id,
-        name: source.position === null ? label : `${label} ${source.position}`,
+        name,
+        link: planLink(source.link, name, SOURCE_PAGES[kind]),
         status: 'tracker',
         state: source.state,
         detail:
@@ -378,6 +414,13 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
       state: laneState(lane.state),
       additionalDates: repoDates(lane.additionalDates),
       sessions,
+      // Keys from a newer collection than the board's rows name no session yet: say so rather
+      // than leave a lane the server joined looking empty.
+      sessionsReason:
+        lane.sessions?.length && sessions?.length === 0
+          ? 'not-checked'
+          : (lane.sessionsReason ?? null),
+      link: planLink(lane.link, lane.title, issueOpens(lane.link)),
     });
   }
 

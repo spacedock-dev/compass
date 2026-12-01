@@ -186,7 +186,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             app.snapshot.publish(
                 (app.config.window_hours, False),
                 b"{}",
-                folders=(("claude", "public", str(self.hull)),),
+                folders=(("claude", "public", str(self.hull), False),),
             )
             payload, body = self.payload(app)
         self.assertEqual(payload["goals"][0]["date"], {"label": "Due", "at": "2026-12-08"})
@@ -237,7 +237,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         app.snapshot.publish(
             (app.config.window_hours, False),
             b"{}",
-            folders=(("claude", "public", str(self.hull)),),
+            folders=(("claude", "public", str(self.hull), False),),
         )
         observations = tuple(tracker_refresh.Observation(read, observed_at=100.0) for read in data)
         with (
@@ -392,7 +392,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         app.snapshot.publish(
             (app.config.window_hours, False),
             b"{}",
-            folders=(("claude", "public", str(self.hull)),),
+            folders=(("claude", "public", str(self.hull), False),),
         )
         github_data = self.measured_tracker_data()
         observations = (
@@ -483,6 +483,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "refused",
                 "reason": "missing",
+                "link": None,
             },
             payload["sources"],
         )
@@ -813,7 +814,12 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertTrue(payload["trackerAsksEnabled"])
                 self.assertNotIn(linear.VIEWER_ID.encode(), body)
                 self.assertNotIn(linear.ASK_LABEL.encode(), body)
-                self.assertNotIn(b"/orchard-labs/", body)
+                # The one Linear path published is the issue link rebuilt from its key.
+                self.assertNotIn(
+                    b"/orchard-labs/",
+                    body.replace(b"https://linear.app/orchard-labs/issue/ORC-3", b""),
+                )
+                self.assertNotIn(b"catalogue-plot", body)
                 if count is None:
                     self.assertIsNone(payload["trackerAsks"])
                     self.assertIsNone(payload["trackerAsksFreshForMs"])
@@ -1129,7 +1135,9 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertEqual(payload["limits"], LIMITS)
                 self.assertTrue(
                     all(
-                        set(source) == {"label", "kind", "fileLabel", "position", "state", "reason"}
+                        set(source)
+                        == {"label", "kind", "fileLabel", "position", "state", "reason", "link"}
+                        and source["link"] is None
                         for source in payload["sources"]
                     )
                 )
@@ -1148,7 +1156,17 @@ class PlanPublicationTest(PlanRepoTestCase):
     def test_every_published_row_has_exactly_its_documented_keys(self) -> None:
         expected = {
             "goals": {"id", "title", "doneWhen", "lanes", "proposal", "date", "additionalDates"},
-            "lanes": {"id", "title", "doneWhen", "state", "date", "additionalDates", "sessions"},
+            "lanes": {
+                "id",
+                "title",
+                "doneWhen",
+                "state",
+                "date",
+                "additionalDates",
+                "sessions",
+                "sessionsReason",
+                "link",
+            },
             "asks": {"id", "text", "at", "timeLabel", "source", "lane"},
             "asks.lane": {"id", "title"},
             "trackerAsks": {"title", "linkHost", "source", "lane", "goals"},
@@ -1160,7 +1178,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             "trackerRead": {"freshForMs", "localGoals", "localLanes", "localSources", "updates"},
             "trackerRead.update": {"freshForMs", "goals", "lanes", "sources"},
             "trackerRead.changes": {"remove", "upsert"},
-            "sources": {"label", "kind", "fileLabel", "position", "state", "reason"},
+            "sources": {"label", "kind", "fileLabel", "position", "state", "reason", "link"},
         }
         self.assertEqual(publish.PLAN_ITEM_FIELDS, expected)
         for fixture, files, brief, brief_text, log in (
@@ -1584,7 +1602,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             lanes=(*plan.lanes, model.Lane(credential, None, None, (), plan.lanes[0].source)),
             asks=(replace(plan.asks[0], lane=credential),),
         )
-        projected = publish._project(unsafe, {credential: ["Synthetic session"]})
+        projected = publish._project(unsafe, {credential: (["Synthetic session"], None)})
         self.assertEqual([lane["id"] for lane in projected["lanes"]], ["hull"])
         self.assertEqual(projected["goals"][0]["lanes"], ["hull"])
         self.assertIsNone(projected["asks"][0]["lane"])
@@ -1627,9 +1645,9 @@ class PlanPublicationTest(PlanRepoTestCase):
                     (app.config.window_hours, False),
                     b"{}",
                     folders=(
-                        ("claude", "private", str(child)),
-                        ("claude", "alias", str(alias)),
-                        ("claude", "public", str(self.hull)),
+                        ("claude", "private", str(child), False),
+                        ("claude", "alias", str(alias), False),
+                        ("claude", "public", str(self.hull), False),
                     ),
                 )
                 self.assertEqual(
@@ -1644,11 +1662,22 @@ class PlanPublicationTest(PlanRepoTestCase):
         (refused / ".restricted").touch()
         self.configure(briefs={"lane_folders": {"hull": str(self.hull), "refused": str(refused)}})
         app = self.application()
-        cold = {row["id"]: row["sessions"] for row in self.payload(app)[0]["lanes"]}
+        cold_rows = self.payload(app)[0]["lanes"]
         app.snapshot.publish((app.config.window_hours, False), b"{}", folders=())
-        warm = {row["id"]: row["sessions"] for row in self.payload(app)[0]["lanes"]}
+        warm_rows = self.payload(app)[0]["lanes"]
+        cold = {row["id"]: row["sessions"] for row in cold_rows}
+        warm = {row["id"]: row["sessions"] for row in warm_rows}
         self.assertEqual(cold, {"hull": None, "none": None, "refused": None})
         self.assertEqual(warm, {"hull": [], "none": None, "refused": None})
+        # Each absence says which one it is; a lane with nothing to match on never waits.
+        self.assertEqual(
+            {"hull": "not-checked", "none": "cannot-match", "refused": "cannot-match"},
+            {row["id"]: row["sessionsReason"] for row in cold_rows},
+        )
+        self.assertEqual(
+            {"hull": "none-found", "none": "cannot-match", "refused": "cannot-match"},
+            {row["id"]: row["sessionsReason"] for row in warm_rows},
+        )
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a directory whatever its mode")
     def test_unexaminable_session_folder_leaves_the_join_unmeasured(self) -> None:
@@ -1665,8 +1694,11 @@ class PlanPublicationTest(PlanRepoTestCase):
                 (app.config.window_hours, False),
                 b"{}",
                 folders=(
-                    ("claude", "public", str(self.hull)),
-                    *(("claude", f"s{index}", str(path)) for index, path in enumerate(folders)),
+                    ("claude", "public", str(self.hull), False),
+                    *(
+                        ("claude", f"s{index}", str(path), False)
+                        for index, path in enumerate(folders)
+                    ),
                 ),
             )
             return self.payload(app)[0]["lanes"][0]["sessions"]
@@ -1716,10 +1748,10 @@ class PlanPublicationTest(PlanRepoTestCase):
             (app.config.window_hours, False),
             b"{}",
             folders=(
-                ("claude", "public", str(self.hull)),
-                ("claude", "root", "/"),
-                ("claude", "tmp", "/tmp"),
-                ("claude", "crowded", str(crowded / "inner")),
+                ("claude", "public", str(self.hull), False),
+                ("claude", "root", "/", False),
+                ("claude", "tmp", "/tmp", False),
+                ("claude", "crowded", str(crowded / "inner"), False),
             ),
         )
         lanes = self.payload(app)[0]["lanes"]
@@ -1762,6 +1794,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "refused",
                 "reason": "private",
+                "link": None,
             },
             plan["sources"],
         )
@@ -1785,6 +1818,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "ok",
                 "reason": None,
+                "link": None,
             },
             measured["sources"],
         )
@@ -1796,6 +1830,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "refused",
                 "reason": "branch missing",
+                "link": None,
             },
             unavailable["sources"],
         )
@@ -1938,7 +1973,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         read.assert_not_called()
 
     def test_disabled_collection_captures_no_folders(self) -> None:
-        def captured_folders(enabled: bool) -> Any:
+        def captured_folders(enabled: bool, ended_at: float | None = None) -> Any:
             app = self.application(
                 [{"sid": "one", "state": "working", "last_activity": 4_900.0}],
                 plan_enabled=enabled,
@@ -1948,6 +1983,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             def collect(*, show_all: bool) -> Any:
                 self.assertFalse(show_all)
                 sessions.apply_project_identity(app.config, board["sessions"][0], str(self.hull))
+                board["sessions"][0]["ended_at"] = ended_at
                 return board
 
             with mock.patch.object(app, "collect", side_effect=collect):
@@ -1955,7 +1991,11 @@ class PlanPublicationTest(PlanRepoTestCase):
             return app.snapshot.session_folders((app.config.window_hours, False))
 
         self.assertEqual(captured_folders(False), ())
-        self.assertEqual(captured_folders(True), (("claude", "one", str(self.hull)),))
+        self.assertEqual(captured_folders(True), (("claude", "one", str(self.hull), False),))
+        # The lane join keeps an ended session off its checkout's current branch.
+        self.assertEqual(
+            captured_folders(True, ended_at=4_950.0), (("claude", "one", str(self.hull), True),)
+        )
 
     def test_diagram_body_source_labels_and_links_are_filtered_before_the_cap(self) -> None:
         from compass_runtime import records  # noqa: PLC0415
@@ -2058,7 +2098,10 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(set(payload["goals"][0]["lanes"]), set(lanes))
         self.assertEqual(lanes["hull"]["sessions"], ['session:["claude","one"]'])
         self.assertEqual(lanes["paint"]["sessions"], ['session:["goose","three"]'])
-        self.assertEqual(lanes["nested"]["sessions"], [])
+        # Session two sits in both the hull and nested folders, so it may be working on
+        # either: hull keeps session one, and nested cannot say none was found.
+        self.assertIsNone(lanes["nested"]["sessions"])
+        self.assertEqual(lanes["nested"]["sessionsReason"], "cannot-match")
         self.assertIsNone(lanes["empty"]["sessions"])
         self.assertEqual(lanes["hull"]["title"], lanes["paint"]["title"])
         self.assertEqual(

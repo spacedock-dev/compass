@@ -62,6 +62,46 @@ class TrackerPlanGuideTest(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.assertIn(f"`{reason}` shows “{explanation}”", reasons)
 
+    def test_published_plan_fields_name_links_absences_and_checkout_reads(self) -> None:
+        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        section = security.split("### Published plan fields", 1)[1].split("\n### ", 1)[0]
+        fields = " ".join(section.split())
+        rows = section.splitlines()
+        lanes = next(row for row in rows if row.startswith("| `lanes` |"))
+        for detail in ("`link`", "`sessionsReason`", "[host rule](#tracker-links)"):
+            with self.subTest(detail=detail):
+                self.assertIn(detail, lanes)
+        sources = next(row for row in rows if row.startswith("| `sources` |"))
+        self.assertIn("`link`", sources)
+        self.assertIn("[host rule](#tracker-links)", sources)
+        rule = fields.split('<a name="tracker-links"></a>', 1)[1]
+        for detail in ("`https`", "`github.com`", "Linear's own web domain", "privacy marker"):
+            with self.subTest(detail=detail):
+                self.assertIn(detail, rule)
+        join = fields.split('<a name="plan-session-join"></a>', 1)[1]
+        for detail in (
+            "`HEAD`",
+            "`origin`",
+            "`config`",
+            "never published, logged, stored or sent",
+            "`none-found`",
+            "`cannot-match`",
+            "`not-checked`",
+            "`--no-git`",
+            "ended",
+            "as a separate word",
+        ):
+            with self.subTest(detail=detail):
+                self.assertIn(detail, join)
+        outbound = next(
+            line
+            for line in security.splitlines()
+            if line.startswith("| Plan session checkout reads |")
+        )
+        for detail in ("`HEAD`", "`config`", "Nothing leaves the machine", "`--no-git`"):
+            with self.subTest(outbound=detail):
+                self.assertIn(detail, outbound)
+
     def test_public_setup_covers_workspace_sources_and_tracker_asks(self) -> None:
         root = SERVER_PATH.parents[3]
         readme = (root / "README.md").read_text(encoding="utf-8")

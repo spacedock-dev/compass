@@ -74,6 +74,8 @@ describe('the first-layer glossary', () => {
     ).toEqual([
       'An open ask with no text',
       'Blocked',
+      "Compass can't tell which sessions work on this",
+      'Compass found no session for this',
       'Completed',
       'Done',
       'Dropped',
@@ -88,6 +90,7 @@ describe('the first-layer glossary', () => {
       'Read the full guide',
       'Reading GitHub…',
       'Reading Linear…',
+      'Sessions not checked yet',
       'Set up the plan board',
       'Status not recognised',
       'Target',

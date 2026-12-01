@@ -135,8 +135,10 @@ flowchart LR
 The server reads your agents' session records (transcripts, task files and SQLite databases)
 without changing them. It serves the dashboard and its bundled assets to your browser. If you set
 up the plan board, the server uses local Git for declared committed files and the installed CLI
-for each declared tracker. The dashboard can refresh those sources even while you view another
-tab. Only a browser on the Compass computer can open Plan. The server listens only on `127.0.0.1`.
+for each declared tracker. For tracker lanes it also reads the `HEAD` file and the repository
+`config` in each session's checkout, so it can match a session to the lane its branch names; it
+runs no program for that, and the branch and remote never leave the machine. `--no-git` stops
+those reads. The dashboard can refresh those sources even while you view another tab. Only a browser on the Compass computer can open Plan. The server listens only on `127.0.0.1`.
 `--host 0.0.0.0` exposes it on every network interface with no password; read
 [SECURITY.md](../SECURITY.md#scope) first, and prefer an SSH tunnel.
 
@@ -160,7 +162,9 @@ GitHub milestones can show a due date. Compass reads Linear projects and their m
 through the `linear` CLI. Plan shows target, update and completion dates when Linear supplies
 them. Plan can show a fresh tracker result while the next read runs. Check Sources for the
 read state. When an incomplete read has no fresh result to fall back on, progress from that
-source is unmeasured. Local file rows stay on the page.
+source is unmeasured. Local file rows stay on the page. A tracker source's name and a tracker
+lane's title open that milestone, issue or project on github.com or in Linear in a new tab. That is
+your own visit to the tracker; Compass sends nothing when you open one.
 
 If you enable the lane summary in `compass-plan.json`, Claude Code or Codex adds the file-based
 summary to a new session's context. The harness sends it to its model provider and stores it

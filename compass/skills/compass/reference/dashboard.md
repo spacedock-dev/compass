@@ -250,7 +250,11 @@ With no outcome line, Compass reads your goal's end state. A goal too vague to r
 the board no longer holds names that session and says it is not in the current payload.
 
 Plan shows goals and lanes from configured files, GitHub and Linear. Linear reads use the
-`linear` CLI for projects and project milestones.
+`linear` CLI for projects and project milestones. Each tracker source and tracker lane links to
+the GitHub or Linear page it came from. A session joins a lane through a declared lane folder, or
+through its checkout's branch when the session has not ended and that branch names exactly one
+lane's issue; a lane with no session says whether none was found, Compass can't tell, or sessions
+are not checked yet.
 
 The route lives in the URL fragment: `#n=sessions`, `#n=projects`, `#n=attention` (Needs you),
 `#n=intent` (Goal history), `#n=plan` (Plan; with no settings file it opens setup, and it opens

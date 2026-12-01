@@ -612,6 +612,7 @@ longer resolves, so a renamed pin cannot leave this table citing nothing.
 | The git probe, and the committed-file read of a project's check scripts | One bounded `git` command per session end, and four read-only ones (`rev-parse`, `rev-list`, `ls-tree`, `cat-file`) against the commit a session began on, in a repository you chose; and two more fixed `git` commands (`rev-parse HEAD` and `config --get remote.origin.url`), plus `merge-base --is-ancestor` for a merged pull request, inside an admitted progress check that reads a pull request's checks and, at collection and in the Live monitor's estimate, only when a recorded `gh pr checks` or `gh run view --exit-status` poll needs binding, in the session folder and in a directory such a poll ran in. Nothing leaves the machine from any of them, though GitHub is later sent the repository the last one names. | `--no-git` | `test_observation.GitProbeDispatchTest.test_no_git_stops_the_probe_running_at_all`; `test_project_script_checks.ADeclaredScriptReadsAsACheck.test_no_git_stops_the_read_so_the_script_is_a_command_again` and `test_ci_read.ThePressTimeIdentityReadsTheFolder.test_no_git_launches_nothing` and `test_command_tiers.ACiPollReadsTheSessionFoldersRepository.test_no_git_launches_nothing_for_a_session_holding_a_poll` |
 | The native long-source Git identity probes | `reading_source_collect` supplies the subprocess runner to the existing `ci_read.probe_session` / `git_status.identity` owner: fixed `rev-parse --verify --quiet HEAD` and `config --get remote.origin.url`, with hooks/fsmonitor disabled and optional locks off, in at most four admitted native directories. Each keeps the configured Git timeout (10 seconds by default); the full pair must fit remaining preparation time, with live checkpoints before and after each call. Elapsed work and retained inputs share the source account; Git I/O is not counted as native transcript bytes. Nothing leaves the machine from these probes. | `--no-git`, source cancellation/currentness and preparation/graph limits. Network CI acquisition remains separately governed by `--no-ci-read`. | `test_launch_and_send_pins.TheNativeLongGitIdentityTest.test_native_ci_probe_uses_only_fixed_git_identity_argv`; `test_reading_source_ci.FrozenCiBindingTest.test_current_probe_caps_disabled_missing_identity_and_default_are_explicit`; `test_reading_source_ci.FrozenCiBindingTest.test_current_probe_requires_remaining_timeout_and_checks_cancel_between_git_calls`; `test_reading_source_ci.FrozenCiBindingTest.test_current_input_graph_and_elapsed_probe_work_remain_in_original_allowance` |
 | Plan tracker reads | Your own `gh` runs fixed read-only GitHub queries for the milestone, parent issue or project you declare. The CLI connects to GitHub.com (`api.github.com`) using its stored login. The reads bring back titles, issue and source identities, membership, status and dates. Sources with `ask_labels` also bring back label names, assignee logins and the signed-in login. Compass captures CLI output in temporary stdout and stderr files and removes them when capture finishes. Linear reads use `linear` and a stored workspace credential. The issue read returns assignee information and labels, and opting in with `ask_labels` adds one read for the signed-in account ID. Complete results are fresh for 30 seconds and stay out of the session summary. [GitHub reads](#plan-reads-from-github) and [Linear reads](#plan-reads-from-linear) give the field and process bounds. | `--no-plan`, `--no-plan-trackers`, or removing the declaration | `test_plan_trackers.TrackerEntryPointTest` checks that disabled, denied and diagnostic paths launch nothing. `test_plan_github` checks the GitHub queries and incomplete reads. The Linear adapter tests check workspace scope and membership. `test_plan_trackers.TrackerLauncherTest.test_workspace_cli_ignores_global_key_and_ancestor_config` checks credential isolation. |
+| Plan session checkout reads | For a plan fetch with tracker lanes, Compass reads the `HEAD` file and the repository `config` of each admitted session checkout below no lane folder, through the guarded plan file primitives, to match the session to a lane by its branch. It runs no program. The branch and remote are never published, logged, stored or sent; only matched session keys are published. Nothing leaves the machine. [The session join](#plan-session-join) gives the bounds. | `--no-git`, `--no-plan-trackers` or `--no-plan` | `test_plan_links.LaneJoinPublicationTest.test_no_git_reads_no_checkout_and_cannot_tell`; `test_plan_links.LaneJoinPublicationTest.test_a_private_session_folder_is_never_read_for_its_branch` |
 | Plan files and dates | A loopback plan fetch or diagnosis can run the resolved Git executable to read declared files at local branch tips and date their lines. A fetch gives all Git work one deadline. Nothing leaves the machine. [Plan reads of committed files](#plan-reads-of-committed-files) lists the commands and bounds. | `--no-git` or `--no-plan` | `test_plan_dates.PlanDatesTest.test_no_git_and_no_plan_start_no_plan_commands`, `test_git_status.PlanTreeGitTest.test_plan_history_uses_only_short_blame_and_no_walk_commit_times`, and `test_plan_publish.PlanPublicationTest.test_slow_git_shares_the_request_deadline_across_commands_and_repos` |
 | The Spacedock workflow discovery | `spacedock status --discover`, a fixed read-only command with no shell and a two-second timeout, run in a project root Compass verified. Nothing leaves the machine. [Cockpit dispatch and terminal reads](#cockpit-dispatch-and-terminal-reads) states its bounds. | `--no-spacedock` | `test_launch_and_send_pins.TheSpacedockDiscoveryStartsNothingUnderItsSwitchTest` |
 | The focus command | Local terminal automation. Nothing leaves the machine. | `--no-focus`, and `--no-events` | `test_focus.RouteTest.test_the_feature_being_off_answers_503_before_any_token_is_read`; `test_focus.OffSwitchTest.test_no_events_turns_focus_off_as_well` |
@@ -1347,8 +1348,9 @@ with the signed-in account's login from each issue page. The sets must be comple
 most 20 labels and 20 assignees per issue. Each query can request up to 21 of each to detect overflow.
 Compass compares the label names and logins locally. It keeps the normalized viewer comparison
 key, label names and whether each issue is open and assigned to that account in the in-memory
-result so it can compare observations across sources. Publication drops label names, logins,
-raw provider IDs and link paths.
+result so it can compare observations across sources. Publication drops label names, logins and
+raw provider IDs. The links it publishes are rebuilt from the validated repository, owner and
+number under the [host rule](#tracker-links); a URL GitHub returns is checked, never echoed.
 
 The CLI writes to bounded temporary stdout and stderr files in a private directory. For sources
 with `ask_labels`, the captured response includes the signed-in viewer login, assignee logins and
@@ -1389,7 +1391,10 @@ only. Compass uses the assignee ID, label names and issue workflow type to compa
 locally. It keeps the viewer comparison key, label names and whether each issue is open and
 assigned to that account in the in-memory result. Temporary CLI output also contains the
 assignee details and label metadata that the CLI returns by default. Publication drops account
-IDs, assignee details, label names and link paths.
+IDs, assignee details and label names. A published Linear link is rebuilt from the declared
+workspace and either the issue key or the project's short ID under the
+[host rule](#tracker-links). The URL Linear returns carries the issue or project name in its
+path and is never echoed.
 
 Remove a declaration or start with `--no-plan-trackers` or `--no-plan` to stop tracker reads.
 `--no-git` controls local Git reads independently. The CI-read switch controls Check progress.
@@ -1410,7 +1415,7 @@ A configured reply has `state: ready` and the following fields.
 | Field | Published contents |
 |---|---|
 | `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). |
-| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates) and `sessions` (board session keys or null). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
+| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys or null), `sessionsReason` (why no session is listed: `none-found`, `cannot-match` or `not-checked`, or null when sessions are listed; see the session join below) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
 | `asks` | `id`, `text`, `at` (the log time or null), `timeLabel` (`from the log` when timestamped, otherwise null), `source` and `lane` (its `id` and `title`, or null). |
 | `trackerAsksEnabled` | Whether any tracker source declares `ask_labels`. |
 | `trackerAsks` | Null when no source declares `ask_labels`, any such source lacks a complete ask read, signed-in accounts differ or come from different providers, or issue observations conflict about whether a rule matches. Otherwise one row per matching open issue, with `title`, `linkHost` (the tracker web hostname), `source` (the source label), `lane` (published lane ID) and `goals` (published goal IDs). An empty list means a complete read found no matches. |
@@ -1418,10 +1423,26 @@ A configured reply has `state: ready` and the following fields.
 | `design` | `title`, `summary` (always null), `decided`, `source` and `date`. |
 | `tracker`, `inventory` | `title`, `group` (including the closed fallback `Status not recognised`), `source` and `date`. |
 | `diagrams` | `title`, `caption`, `kind`, `source`, `date`, `linkHosts` and `body`. |
-| `sources` | `label`, `kind`, `fileLabel` (the file's label from the settings, or null), `position` (the source's place among files of its kind in the repository or tracker declarations of its kind, or null when it is the only one), `state` and a closed `reason`. Tracker states are `ok`, `empty`, `refused`, `refreshing`, `retrying` and `expired`. A `retrying` source carries its last failure reason. Tracker reasons are `disabled`, `refreshing`, `expired`, `cli-missing`, `signed-out`, `rate-limited`, `timeout`, `not-found-or-inaccessible`, `partial-result`, `unreadable-output`, `limit-exceeded`, `cli-failed`, `missing-team-scope` and `unknown-workspace`, or null after a complete read. File sources include draft comparisons and refused lane folders. No field carries a path. |
+| `sources` | `label`, `kind`, `fileLabel` (the file's label from the settings, or null), `position` (the source's place among files of its kind in the repository or tracker declarations of its kind, or null when it is the only one), `state` and a closed `reason`. Tracker states are `ok`, `empty`, `refused`, `refreshing`, `retrying` and `expired`. A `retrying` source carries its last failure reason. Tracker reasons are `disabled`, `refreshing`, `expired`, `cli-missing`, `signed-out`, `rate-limited`, `timeout`, `not-found-or-inaccessible`, `partial-result`, `unreadable-output`, `limit-exceeded`, `cli-failed`, `missing-team-scope` and `unknown-workspace`, or null after a complete read. File sources include draft comparisons and refused lane folders. `link` is the page a complete tracker read came from, under the [host rule](#tracker-links), and null for every file, folder and brief source. No field carries a local path. |
 | `trackerRead` | Null when no complete tracker result is included. Otherwise `freshForMs` is the remaining lifetime of the earliest-expiring result. `localGoals`, `localLanes` and `localSources` hold the rows for when all tracker reads expire, using the same fields as `goals`, `lanes` and `sources`. Each entry in `updates` carries `freshForMs` for the next deadline, the resulting `sources` rows, and `goals` and `lanes` changes. Each set of changes contains `remove` (row IDs) and `upsert` (replacement or new rows using the same goal or lane fields). |
 | `logRejected` | The count of rejected log lines, or null if the log could not be read. |
 | `limits` | Compass cannot detect health information or confidential text typed into these sources. |
+
+<a name="tracker-links"></a>
+
+A tracker `link` is an `https` address on `github.com` or on Linear's own web domain, and nothing
+else. Compass rebuilds
+it from parts it has already validated: the declared GitHub repository, owner and number, the issue
+number and repository from the issue's own checked URL, whether a project's checked URL was an
+organisation's or a user's, and for Linear the declared workspace with the issue key (checked
+against the issue's URL) or the project's short ID (checked against the project's URL). It never
+copies a URL from tracker output, and a Linear link never carries the name-bearing part of
+Linear's own URL. A Linear milestone has no page of its own, so its source links to its project.
+Every path part must be letters, digits, `.`, `_` or `-`. A link is dropped, and its row kept
+without one, when credential redaction would change it or when a plan privacy marker matches its
+owner, repository or workspace. The page checks each link again before rendering it: an address
+that is not `https`, names another host, or carries a user, password, port, query or fragment
+renders as plain text. Opening a link is the reader's own visit to the tracker.
 
 Linear reads can be refused for these reasons.
 
@@ -1430,7 +1451,9 @@ Linear reads can be refused for these reasons.
 
 A date contains `label` and `at`. A missing primary date is null. The additional dates list
 includes only dates the tracker supplied. Compass applies its credential
-redaction to source text and replaces link candidates with their host before capping text. It masks
+redaction to source text and replaces link candidates with their host before capping text. The
+`link` fields are not source text: they are rebuilt under the [host rule](#tracker-links), never
+copied from it. It masks
 the rest of each link token through the next whitespace, including tails attached to Markdown links,
 and drops destinations with no usable host. A host with a non-ASCII letter or combining mark, or
 with an ideographic, full-width or half-width full stop between labels, is masked unnamed, and so is
@@ -1471,18 +1494,50 @@ markers intact. It is 512 characters per text field and
 8,192 for a diagram body, with up to 32 distinct hosts per diagram. The JSON excludes source
 paths, refs, commit IDs, line numbers and raw status words that the grammar did not recognise.
 
-The session join uses working folders held in memory with the current board snapshot. Compass
+<a name="plan-session-join"></a>
+
+The session join uses working folders, and whether each board row recorded its session's end,
+held in memory with the current board snapshot. Compass
 checks each session folder's ancestry under the declared privacy rules before comparing the
 device and inode to the declared lane folders. It links a session when exactly one lane folder
-appears in the admitted ancestry. The JSON excludes the working folders. `sessions` is null
-for a cold snapshot or a lane with no admitted folder, and `[]` when the comparison ran and
-found zero matching sessions. A private or deleted session folder joins no lane, and so does
-one whose ancestry Compass could look up but not clear: a folder that fails the ownership rule,
+appears in the admitted ancestry, and links it to no lane when two do. A session below no lane
+folder, whose board row has not recorded its end, may join a tracker lane by its checkout's
+branch: for those folders only, after the ancestry check admits them, Compass reads the
+checkout's `HEAD` and, for a GitHub issue, the `origin` URL in the repository's `config`. Both
+reads use the guarded plan file primitives: held directories, the privacy rules on every folder
+walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
+byte cap (256 bytes for `HEAD`, 256 KB for a config). Compass finds the checkout by climbing from
+the session folder, and stops at any parent the privacy walk to that folder did not admit, so a
+folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
+stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence, and a
+name Git would refuse, such as the `.invalid` a reftable repository keeps in `HEAD`, makes the
+checkout unreadable. From the remote, only its host and repository are kept, and only when the
+config names exactly one plain URL for the remote named exactly `origin` and includes no other
+file. A branch that names exactly one lane's issue links the session to that lane; one that names
+none or two links nowhere. A session whose end the board recorded joins by folder only, because a
+shared checkout's current branch says nothing about what an ended session worked on. Several live
+sessions in one checkout share its current branch, so each joins the lane that branch names. A
+Linear key counts as a separate word in the branch, in any case: `orc-3-fix` names ORC-3 and
+`orc-3x` names nothing. A GitHub number counts when it opens a path segment
+(`1180-x`, `name/1180-x`), follows `issue`, `issues` or `gh`, or is written `#1180`, and only
+in a checkout whose origin is that issue's repository on github.com. Dates and versions such as
+`2026-12-01` and `1.2` name no issue. The branch and the remote are never published, logged,
+stored or sent: only the matched session keys leave the read. The JSON excludes the working
+folders. `sessions` is a list of keys when any session matched. Otherwise it is `[]` with
+`sessionsReason` `none-found` when the lane could have been matched and every session was
+placed: the lane has an admitted folder, or some session's checkout had a branch that could
+have named its issue (for GitHub, a checkout of that issue's repository). It is null with
+`cannot-match` when the lane has neither; when its declared lane folder was refused; when a
+session sat in two lane folders, or on a branch naming two lanes' issues, one of them this lane's;
+when a session checkout that might name it could not be read; or for every tracker lane without a
+folder under `--no-git`. It is null with `not-checked` for a cold snapshot or a session folder that
+could not be looked up. A private or deleted session folder joins no lane and its checkout is never read, and
+the same holds for one whose ancestry Compass could look up but not clear: a folder that fails the ownership rule,
 or one whose marker scan is over the cap. Folders above the user's own, such as `/` or `/tmp`,
 are checked under the privacy rules without the ownership rule; lane folders keep it, so they
 never match one. If any session folder's path cannot be looked up, and no private folder on
-that path explains it, every lane's `sessions` is null, because that session could belong to any
-of them. That covers a folder the system refuses to open or list, and any error other than a
+that path explains it, every lane that could be matched publishes null `sessions` with
+`not-checked`, because that session could belong to any of them. That covers a folder the system refuses to open or list, and any error other than a
 missing folder, a file in place of a folder or a link.
 
 Plan text and its source diagnostics stay out of the board's session rows, event stream and

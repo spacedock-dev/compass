@@ -7,9 +7,11 @@ import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { Icon, SESSION_TILE_ICONS } from '../ui/icons';
 import { titleLink } from '../ui/link';
+import type { LaneSessionsReason } from '../api/plan';
 import type {
   PlanGoal,
   PlanLaneState,
+  PlanLink,
   PlanModel,
   PlanNote,
   PlanRepoDate,
@@ -47,6 +49,42 @@ const sessionStates = {
   ended: { word: SESSION_ROW_WORDS.ended, ink: 'text-[var(--status-ended-ink)]' },
   unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
 } as const;
+
+/* A lane with no session says which absence applies, never a silence that reads as nobody.
+   A Done or Dropped lane says nothing: nobody is expected to be working on it. */
+const laneAbsences = {
+  'none-found': PLAN_WORDS.foundNoSession,
+  'cannot-match': PLAN_WORDS.cannotTellSessions,
+  'not-checked': PLAN_WORDS.sessionsNotChecked,
+} as const satisfies Record<LaneSessionsReason, string>;
+
+function laneClosed(state: PlanLaneState) {
+  return state === 'done' || state === 'dropped';
+}
+
+/* A tracker page opens in a new tab; its accessible name says where it goes. */
+function TrackerLink({
+  link,
+  className,
+  children,
+}: {
+  readonly link: PlanLink;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={link.name}
+      className={cn(titleLink, className)}
+      data-authored
+    >
+      {children}
+    </a>
+  );
+}
 
 const rowLayout = 'flex min-w-0 flex-col items-start gap-x-6 gap-y-1 leading-6 sm:flex-row';
 
@@ -403,28 +441,39 @@ function GoalCard({ goal }: { readonly goal: PlanGoal }) {
               >
                 <h4 className="m-0 text-label font-semibold text-muted-foreground">{label}</h4>
                 <ul role="list" aria-label={label} className="m-0 list-none p-0">
-                  {lanes.map(({ id, title, sessions, additionalDates }) => (
-                    <li
-                      key={id}
-                      className={cn(
-                        rowLayout,
-                        'border-0 border-solid border-[var(--rule)] py-3 first:pt-0 last:pb-0 not-first:border-t',
-                      )}
-                    >
-                      <div
+                  {lanes.map(
+                    ({ id, title, state, sessions, sessionsReason, link, additionalDates }) => (
+                      <li
+                        key={id}
                         className={cn(
-                          'min-w-0 flex-1 text-body',
-                          !!sessions?.length && 'sm:mt-2.5',
+                          rowLayout,
+                          'border-0 border-solid border-[var(--rule)] py-3 first:pt-0 last:pb-0 not-first:border-t',
                         )}
                       >
-                        <span data-authored>{title}</span>
-                        {additionalDates?.map((date) => (
-                          <RepoDate key={date.kind} date={date} />
-                        ))}
-                      </div>
-                      <SessionReferences sessions={sessions} />
-                    </li>
-                  ))}
+                        <div
+                          className={cn(
+                            'min-w-0 flex-1 text-body',
+                            !!sessions?.length && 'sm:mt-2.5',
+                          )}
+                        >
+                          {link ? (
+                            <TrackerLink link={link}>{title}</TrackerLink>
+                          ) : (
+                            <span data-authored>{title}</span>
+                          )}
+                          {additionalDates?.map((date) => (
+                            <RepoDate key={date.kind} date={date} />
+                          ))}
+                          {!sessions?.length && sessionsReason && !laneClosed(state) && (
+                            <p className="m-0 text-label text-muted-foreground">
+                              {laneAbsences[sessionsReason]}
+                            </p>
+                          )}
+                        </div>
+                        <SessionReferences sessions={sessions} />
+                      </li>
+                    ),
+                  )}
                 </ul>
               </div>
             ))}
@@ -508,9 +557,15 @@ function PlanSources({ sources, limits }: Pick<PlanModel, 'sources' | 'limits'>)
           <ul role="list" className="m-0 grid list-none gap-2 p-0">
             {sources.map((source) => (
               <li key={source.id} className="flex flex-wrap items-baseline gap-x-3">
-                <span className="font-semibold" data-authored>
-                  {source.name}
-                </span>
+                {source.status === 'tracker' && source.link ? (
+                  <TrackerLink link={source.link} className="font-semibold">
+                    {source.name}
+                  </TrackerLink>
+                ) : (
+                  <span className="font-semibold" data-authored>
+                    {source.name}
+                  </span>
+                )}
                 {source.status === 'tracker' ? (
                   <span className="min-w-0 text-label text-muted-foreground">
                     {source.state === 'ok' ? (

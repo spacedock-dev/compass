@@ -11,7 +11,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 from uuid import UUID
 
@@ -624,8 +624,11 @@ class LinearTrackerTest(unittest.TestCase):
         payload = publish._project(plan, {})
         self.assertIn("field.example.test", payload["goals"][0]["title"])
         self.assertIn(records.SECRET_MARKER, payload["lanes"][0]["title"])
-        for private in ("/private/plot", "token=hidden", "/orchard-labs/", token):
-            self.assertNotIn(private, json.dumps(payload))
+        # The issue's link is rebuilt from its key: the tracker's own URL and title slug stay out.
+        self.assertEqual("https://linear.app/orchard-labs/issue/ORC-3", payload["lanes"][0]["link"])
+        wire = json.dumps(payload).replace(payload["lanes"][0]["link"], "")
+        for private in ("/private/plot", "token=hidden", "/orchard-labs/", "catalogue-plot", token):
+            self.assertNotIn(private, wire)
             self.assertNotIn(private, repr(data))
 
     def test_cli_failures_with_forged_complete_stdout_are_unmeasured(self) -> None:
@@ -802,3 +805,89 @@ class LinearTrackerTest(unittest.TestCase):
         self.assert_unmeasured(
             "not-found-or-inaccessible", kind="milestone", milestone="Autumn Survey"
         )
+
+    ADDRESS_SELECTOR: ClassVar[dict[str, str]] = {
+        "workspace": "lantern-fieldwork",
+        "project": "https://linear.app/lantern-fieldwork/project/lantern-field-guide-de70ba5e12e9/overview",
+    }
+
+    def replay_fixtures(self) -> None:
+        for command, filename in (
+            (("project", "view"), "project.json"),
+            (("milestone", "list"), "milestones.json"),
+            (("issue", "query"), "issues.json"),
+        ):
+            self.responses[command] = (0, (FIXTURES / filename).read_bytes(), b"")
+
+    def test_captured_project_and_milestone_link_to_the_project_by_its_slug_id(self) -> None:
+        self.replay_fixtures()
+        project_page = model.Address(
+            "linear.app", ("lantern-fieldwork", "project", "de70ba5e12e9"), ("lantern-fieldwork",)
+        )
+        project = self.measurement(**self.ADDRESS_SELECTOR)
+        self.assertEqual(project_page, project.source_address)
+        self.assertEqual(
+            [
+                model.IssueRef("linear", "lantern-fieldwork", key)
+                for key in ("LANT-51", "LANT-52", "LANT-53")
+            ],
+            [lane.issue for lane in project.lanes],
+        )
+        self.responses["issue", "query"] = (
+            0,
+            (FIXTURES / "milestone-issues.json").read_bytes(),
+            b"",
+        )
+        milestone = self.measurement(
+            **self.ADDRESS_SELECTOR, kind="milestone", milestone="Trail Markers"
+        )
+        # A milestone has no page of its own; its source opens the project it belongs to.
+        self.assertEqual(project_page, milestone.source_address)
+
+    def test_an_issue_key_is_kept_only_when_its_address_agrees(self) -> None:
+        for identifier, expected in (
+            ("ORC-3", model.IssueRef("linear", "orchard-labs", "ORC-3")),
+            ("ORC-4", None),
+            ("orc-3", None),
+            ("ORC-03", None),
+            ("ORC-3/../x", None),
+            (None, None),
+            (3, None),
+        ):
+            with self.subTest(identifier=identifier):
+                row = issue()
+                if identifier is None:
+                    del row["identifier"]
+                else:
+                    row["identifier"] = identifier
+                self.responses["issue", "query"] = (0, [row], b"")
+                data = self.measurement()
+                self.assertEqual(1, len(data.lanes))
+                self.assertEqual(expected, data.lanes[0].issue)
+
+    def test_a_project_address_needs_a_slug_id_its_own_url_ends_with(self) -> None:
+        url = "https://linear.app/orchard-labs/project/orchard-inventory-25fb972bc19d"
+        for slug_id, project_url, linked in (
+            ("25fb972bc19d", url, True),
+            ("25fb972bc19d", url + "/overview", True),
+            ("25fb972bc19d", "https://linear.app/orchard-labs/project/orchard-inventory", False),
+            ("orchard-inventory", url, False),
+            ("25FB972BC19D", url, False),
+            (None, url, False),
+        ):
+            with self.subTest(slug_id=slug_id, url=project_url):
+                row = {**PROJECT_ROW, "url": project_url}
+                if slug_id is None:
+                    del row["slugId"]
+                else:
+                    row["slugId"] = slug_id
+                self.responses["project", "view"] = (0, row, b"")
+                data = self.measurement()
+                self.assertEqual(
+                    model.Address(
+                        "linear.app", ("orchard-labs", "project", "25fb972bc19d"), ("orchard-labs",)
+                    )
+                    if linked
+                    else None,
+                    data.source_address,
+                )

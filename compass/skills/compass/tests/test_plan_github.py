@@ -844,3 +844,50 @@ class GitHubAdapterTest(TrackerTestCase):
         self.assertIn("github.com", projected["lanes"][0]["title"])
         self.assertLessEqual(len(projected["lanes"][0]["title"]), 512)
         self.assertIsNone(projected["lanes"][0]["sessions"])
+
+    def test_captured_shapes_carry_validated_addresses_for_sources_and_issues(self) -> None:
+        def replay(name: str) -> bytes:
+            return (REPLAY / f"{name}.json").read_bytes()
+
+        milestone = self.measured(self.read(MILESTONE, MILESTONE_INFO, replay("milestone")))
+        parent = self.measured(self.read(PARENT, replay("parent")))
+        project = self.measured(
+            self.read(PROJECT, replay("project-fields"), replay("project-items"))
+        )
+        self.assertEqual(
+            model.Address(
+                "github.com", ("paper-kite", "atlas", "milestone", "7"), ("paper-kite", "atlas")
+            ),
+            milestone.source_address,
+        )
+        self.assertEqual(
+            model.Address(
+                "github.com", ("paper-kite", "atlas", "issues", "18"), ("paper-kite", "atlas")
+            ),
+            parent.source_address,
+        )
+        self.assertEqual(
+            model.Address("github.com", ("orgs", "paper-kite", "projects", "12"), ("paper-kite",)),
+            project.source_address,
+        )
+        # A parent issue's members can live in another repository; each keeps its own.
+        self.assertEqual(
+            [
+                model.IssueRef("github", "paper-kite/atlas", "31"),
+                model.IssueRef("github", "other-harbor/signal", "81"),
+                model.IssueRef("github", "paper-kite/atlas", "32"),
+            ],
+            [lane.issue for lane in parent.lanes],
+        )
+        self.assertTrue(all(lane.issue is not None for lane in milestone.lanes + project.lanes))
+
+    def test_a_user_project_keeps_the_users_form_of_its_address(self) -> None:
+        fields = project_fields(STATUS_FIELD)
+        fields["data"]["repositoryOwner"]["projectV2"]["url"] = (
+            "https://github.com/users/Paper-Kite/projects/12"
+        )
+        data = self.measured(self.read(PROJECT, fields, project_page()))
+        self.assertEqual(
+            model.Address("github.com", ("users", "paper-kite", "projects", "12"), ("paper-kite",)),
+            data.source_address,
+        )

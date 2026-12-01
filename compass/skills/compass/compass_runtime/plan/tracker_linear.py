@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from compass_runtime import records
 
-from . import grammar, markdown, model, tracker_source
+from . import grammar, links, markdown, model, tracker_source
 from .tracker_cli import LINEAR_VIEWER_QUERY, Reason, TrackerError
 
 if TYPE_CHECKING:
@@ -152,7 +152,7 @@ def _lane(
     goal_id: str,
 ) -> model.Lane:
     row = _object(value, "id title url state project updatedAt")
-    _entity_slug(row["url"], source.workspace, "issue")
+    url_key = _entity_slug(row["url"], source.workspace, "issue")
     parent = row["project"]
     if parent is None or tracker_source.linear_id(_object(parent, "id")["id"]) != project_id:
         raise TrackerError(Reason.PARTIAL)
@@ -172,6 +172,7 @@ def _lane(
         model.Source("linear issue", "Linear issue", _WEB),
         date=_date("Updated", row["updatedAt"], required=True),
         state=source.words.get(word, _STATE_TYPES.get(group, markdown.STATUS_UNKNOWN)),
+        issue=_issue(row.get("identifier"), url_key, source.workspace),
         additional_dates=tuple(
             stamp
             for stamp in (
@@ -181,6 +182,26 @@ def _lane(
             if stamp is not None
         ),
     )
+
+
+def _issue(identifier: object, url_key: str, workspace: str) -> model.IssueRef | None:
+    # A key the issue's own address does not repeat links nothing, and the read still counts.
+    if not isinstance(identifier, str) or links.LINEAR_KEY.fullmatch(identifier) is None:
+        return None
+    if identifier.casefold() != url_key.casefold():
+        return None
+    return model.IssueRef("linear", workspace, identifier)
+
+
+def _project_address(row: dict[str, object], workspace: str) -> model.Address | None:
+    # The URL's own slug carries the project name; only the short ID it ends with is kept.
+    slug_id = row.get("slugId")
+    if not isinstance(slug_id, str) or links.LINEAR_SLUG_ID.fullmatch(slug_id) is None:
+        return None
+    slug = _entity_slug(row["url"], workspace, "project")
+    if slug != slug_id and not slug.endswith(f"-{slug_id}"):
+        return None
+    return links.linear_project(workspace, slug_id)
 
 
 def _ask_issue(value: object, lane: model.Lane, viewer: str) -> model.TrackerAskIssue:
@@ -264,7 +285,12 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         additional_dates=additional_dates,
     )
     goal = model.Goal(goal_id, _title(name), None, origin, slugs)
-    return model.TrackerData((goal,), lanes, ask_read=_ask_read(source, child, rows, lanes))
+    return model.TrackerData(
+        (goal,),
+        lanes,
+        ask_read=_ask_read(source, child, rows, lanes),
+        source_address=_project_address(project, source.workspace),
+    )
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:

@@ -9,14 +9,17 @@ import { fakeRouterEnvironment } from '../src/router/testing';
 import { createShell } from '../src/shell/createShell';
 import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
 import {
+  closedBesideOpenPlan,
   crowdedSourceRows,
   crowdedSources,
   githubAsksPlan,
   githubPlan,
   githubPlanWithLog,
   hostileDiagramBody,
+  laneAbsencePlan,
   linearAsksPlan,
   linearPlan,
+  linkedTrackerPlan,
   mixedTrackerPlan,
   planBoard,
   planWaiting,
@@ -206,6 +209,129 @@ export const TrackerAsksPresent: Story = {
     await expect(
       within(goal.getByRole('list', { name: 'Planned' })).getByText('Approve the sign lettering'),
     ).toBeVisible();
+  },
+};
+
+const LANE_ABSENCES = [
+  'Compass found no session for this',
+  "Compass can't tell which sessions work on this",
+  'Sessions not checked yet',
+] as const;
+
+async function expectLink(scope: ReturnType<typeof within>, name: string, href: string) {
+  const link = scope.getByRole('link', { name });
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', href);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAttribute('rel', 'noreferrer');
+}
+
+export const TrackerSourceLinks: Story = {
+  args: { plan: linkedTrackerPlan },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByText('Library plan log');
+    for (const [name, href] of [
+      [
+        'GitHub milestone 1, opens the milestone on GitHub',
+        'https://github.com/paper-kite/atlas/milestone/7',
+      ],
+      [
+        'GitHub parent issue, opens the issue on GitHub',
+        'https://github.com/paper-kite/atlas/issues/18',
+      ],
+      [
+        'GitHub project 1, opens the project on GitHub',
+        'https://github.com/orgs/paper-kite/projects/12',
+      ],
+      [
+        'GitHub project 2, opens the project on GitHub',
+        'https://github.com/users/chart-reader/projects/4',
+      ],
+      [
+        'Linear project 1, opens the project in Linear',
+        'https://linear.app/orchard-labs/project/25fb972bc19d',
+      ],
+      [
+        'Linear project milestone, opens its project in Linear',
+        'https://linear.app/orchard-labs/project/25fb972bc19d',
+      ],
+    ] as const) {
+      await expectLink(canvas, name, href);
+    }
+    // A file source, a tracker source without a validated address and a hostile link stay text.
+    for (const name of ['Library plan log', 'GitHub milestone 2', 'Linear project 2']) {
+      await expect(canvas.getByText(name)).toBeVisible();
+      await expect(canvas.queryByRole('link', { name: new RegExp(`^${name}`) })).toBeNull();
+    }
+    for (const link of canvas.getAllByRole('link')) {
+      const href = link.getAttribute('href') ?? '';
+      await expect(href.startsWith('javascript:') || href.includes('evil.example')).toBe(false);
+    }
+  },
+};
+
+export const TrackerLaneLinks: Story = {
+  args: { plan: linkedTrackerPlan },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
+    await expectLink(
+      goal,
+      'Put up the welcome sign, opens the issue on GitHub',
+      'https://github.com/paper-kite/atlas/issues/1180',
+    );
+    await expectLink(
+      goal,
+      'Map the old apple trees, opens the issue in Linear',
+      'https://linear.app/orchard-labs/issue/ORC-3',
+    );
+    // A session its branch matched shows under the lane, with no lane folder declared.
+    const running = within(goal.getByRole('list', { name: 'In progress' }));
+    await expect(running.getByText('Review the shelf layout')).toBeVisible();
+    await expect(running.queryByText(LANE_ABSENCES[0])).toBeNull();
+    // The hostile lane link became plain text; the row is kept.
+    await expect(goal.getByText('Check the lending desk')).toBeVisible();
+    await expect(goal.queryByRole('link', { name: /^Check the lending desk/ })).toBeNull();
+  },
+};
+
+function laneAbsenceStory(
+  reason: 'none-found' | 'cannot-match' | 'not-checked',
+  words: string,
+): Story {
+  return {
+    args: { plan: laneAbsencePlan(reason) },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
+      const planned = within(goal.getByRole('list', { name: 'Planned' }));
+      await expect(planned.getByText('Put up the welcome sign')).toBeVisible();
+      await expect(planned.getByText(words)).toBeVisible();
+      for (const other of LANE_ABSENCES.filter((absence) => absence !== words)) {
+        await expect(canvas.queryByText(other)).toBeNull();
+      }
+    },
+  };
+}
+
+export const LaneNoSessionFound = laneAbsenceStory('none-found', LANE_ABSENCES[0]);
+export const LaneCannotTellSessions = laneAbsenceStory('cannot-match', LANE_ABSENCES[1]);
+export const LaneSessionsNotChecked = laneAbsenceStory('not-checked', LANE_ABSENCES[2]);
+
+/* A Done lane says nothing about sessions; an open lane beside it still says which absence. */
+export const LaneAbsenceHiddenWhenDone: Story = {
+  args: { plan: closedBesideOpenPlan() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
+    const done = within(goal.getByRole('list', { name: 'Done' }));
+    await expect(done.getByText('Hang the old map')).toBeVisible();
+    for (const absence of LANE_ABSENCES) {
+      await expect(done.queryByText(absence)).toBeNull();
+    }
+    const planned = within(goal.getByRole('list', { name: 'Planned' }));
+    await expect(planned.getByText(LANE_ABSENCES[0])).toBeVisible();
   },
 };
 

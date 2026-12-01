@@ -23,7 +23,12 @@ interface PublishedPlanSource {
   readonly position: number | null;
   readonly state: 'ok' | 'empty' | 'refused' | 'refreshing' | 'retrying' | 'expired';
   readonly reason: string | null;
+  /** The page a tracker source read, after `trackerLink`; null for a file source. */
+  readonly link?: string | null;
 }
+
+/* Why a lane lists no session. SECURITY.md's published plan fields own the meanings. */
+export type LaneSessionsReason = 'none-found' | 'cannot-match' | 'not-checked';
 
 interface PublishedPlanItem {
   readonly title: string;
@@ -70,6 +75,9 @@ export interface ReadyPlan {
     readonly date: PublishedPlanDate | null;
     readonly additionalDates?: readonly PublishedPlanDate[];
     readonly sessions: readonly string[] | null;
+    readonly sessionsReason?: LaneSessionsReason | null;
+    /** The lane's tracker issue, after `trackerLink`. */
+    readonly link?: string | null;
   }[];
   readonly asks: readonly {
     readonly id: string;
@@ -226,6 +234,80 @@ export const isTrackerReadPending = (source: PublishedPlanSource) =>
 export const trackerRetryReason = (reason: PublishedPlanSource['reason']) =>
   reason === null || reason === 'refreshing' ? 'plan-read-unavailable' : reason;
 
+const LINK_HOSTS: ReadonlySet<string> = new Set(['github.com', 'linear.app']);
+const sessionsReasons: readonly unknown[] = ['none-found', 'cannot-match', 'not-checked'];
+
+/** A tracker link the page may open, or null. The server rebuilds every link from validated
+    parts; this check holds the same host rule on its own: https, exactly github.com or
+    linear.app, no user, password, port, query or fragment, and nothing the URL parser would
+    rewrite. */
+export function trackerLink(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 512) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const exact =
+    url.href === value &&
+    url.protocol === 'https:' &&
+    LINK_HOSTS.has(url.hostname) &&
+    !url.username &&
+    !url.password &&
+    !url.port &&
+    !url.search &&
+    !url.hash;
+  return exact ? value : null;
+}
+
+/* A bad link or reason becomes null: the row it sits on still shows, as plain text. */
+const withLink = (item: unknown) =>
+  isRecord(item) ? { ...item, link: trackerLink(item['link']) } : item;
+const withLaneFields = (item: unknown) =>
+  isRecord(item)
+    ? {
+        ...item,
+        link: trackerLink(item['link']),
+        sessionsReason: sessionsReasons.includes(item['sessionsReason'])
+          ? item['sessionsReason']
+          : null,
+      }
+    : item;
+const mapList = (value: unknown, row: (item: unknown) => unknown) =>
+  Array.isArray(value) ? value.map(row) : value;
+
+function cleanUpdate(update: unknown) {
+  if (!isRecord(update)) return update;
+  const lanes = update['lanes'];
+  return {
+    ...update,
+    lanes: isRecord(lanes) ? { ...lanes, upsert: mapList(lanes['upsert'], withLaneFields) } : lanes,
+    sources: mapList(update['sources'], withLink),
+  };
+}
+
+function cleanLinks(body: Fields): Fields {
+  const read = body['trackerRead'];
+  return {
+    ...body,
+    lanes: mapList(body['lanes'], withLaneFields),
+    sources: mapList(body['sources'], withLink),
+    trackerRead: isRecord(read)
+      ? {
+          ...read,
+          localLanes: mapList(read['localLanes'], withLaneFields),
+          ...(read['localSources'] === undefined
+            ? {}
+            : { localSources: mapList(read['localSources'], withLink) }),
+          ...(read['updates'] === undefined
+            ? {}
+            : { updates: mapList(read['updates'], cleanUpdate) }),
+        }
+      : read,
+  };
+}
+
 const completeList = (value: unknown, check: (item: Fields) => boolean) =>
   Array.isArray(value) && value.every((item) => isRecord(item) && check(item));
 
@@ -355,10 +437,11 @@ function validUpdates(updates: unknown, initial: number): boolean {
 }
 
 /** The reply as the page may read it, or null when it is not a usable plan reply. */
-export function usablePlan(body: unknown): ConfiguredPlan | null {
-  if (!isRecord(body)) return null;
-  if (body['state'] === 'refused') return text(body['reason']) ? (body as RefusedPlan) : null;
-  if (body['state'] !== 'ready' || !text(body['limits'])) return null;
+export function usablePlan(reply: unknown): ConfiguredPlan | null {
+  if (!isRecord(reply)) return null;
+  if (reply['state'] === 'refused') return text(reply['reason']) ? (reply as RefusedPlan) : null;
+  if (reply['state'] !== 'ready' || !text(reply['limits'])) return null;
+  const body = cleanLinks(reply);
   const lists = Object.entries(ITEM_CHECKS);
   if (!lists.every(([list]) => Array.isArray(body[list]))) return null;
   const trackerRead = body['trackerRead'];

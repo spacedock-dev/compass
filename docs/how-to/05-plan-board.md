@@ -222,6 +222,42 @@ folder.
 
 Sessions started in that folder then appear under the lane.
 
+For a lane from GitHub or Linear you can skip `lane_folders`: name the issue in the branch. A
+session working in a checkout whose branch names exactly one lane's issue appears under that lane.
+
+- A Linear key counts as a separate word in the branch, in any case: `feature/orc-3-map-plots`
+  names ORC-3, and `orc-3x` names nothing.
+- A GitHub issue number counts when it starts a part of the branch (`1180-links`,
+  `me/1180-links`), follows `issue`, `issues` or `gh` (`issue-1180`), or is written `#1180`. It
+  counts only when the checkout's `origin` is that issue's repository on GitHub.
+- `fix-1180`, dates such as `2026-12-01-notes` and versions such as `release/1.2` name no issue.
+- A branch that names two lanes' issues, or none, puts the session under no lane.
+- A session that has ended joins only by lane folder, because the checkout may be on another
+  branch now. Several live sessions in one checkout share its current branch, so each of them
+  appears under the lane that branch names.
+
+Compass reads only the checkout's `HEAD` and its `origin` setting for this, and only for folders
+your privacy settings allow. It never shows or sends the branch or the remote. `--no-git` stops
+these reads, and tracker lanes without a lane folder then say Compass can't tell.
+
+A lane folder comes first. A session inside exactly one lane folder goes to that lane whatever its
+branch says. A session inside two lane folders goes to neither, and its branch is not used.
+
+When a lane has no session, it says why:
+
+| The lane says | Because |
+|---|---|
+| Compass found no session for this | Compass checked every session's folder and branch and found none in the lane's folder or on a branch that names its issue. A session on a branch that names no issue, such as `main`, is not counted. |
+| Compass can't tell which sessions work on this | The lane has no usable folder and no session's branch could have named it, for example because no session is in that issue's repository, a session's checkout could not be read, or `--no-git` is on. It also says this when a session sits in two lane folders, or on a branch naming two lanes' issues, and one of them is this lane. |
+| Sessions not checked yet | The board has not listed its sessions yet, a session folder could not be looked at, or the board does not list a session the lane was matched to yet. |
+
+A Done or Dropped lane shows none of these, since nobody is expected to be working on it.
+
+Each tracker source's name and each tracker lane's title opens the milestone, issue or project
+on GitHub or Linear in a new tab. A Linear project milestone opens its project. A file source, and
+a tracker whose owner, repository or workspace matches one of your privacy markers, stays plain
+text.
+
 ### Private folders
 
 - `private.roots` lists folders Compass never reads.

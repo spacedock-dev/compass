@@ -8,7 +8,7 @@ from datetime import date
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
-from . import grammar, model, tracker_source
+from . import grammar, links, model, tracker_source
 from .markdown import STATUS_UNKNOWN
 from .tracker_cli import GITHUB_API, GITHUB_GRAPHQL, Reason, TrackerError
 
@@ -341,6 +341,7 @@ def _rows(
     goal: model.Goal,
     issues: list[tuple[Record, str | None]],
     *,
+    address: model.Address | None = None,
     repo: str | None = None,
     ask_labels: tuple[str, ...],
     viewers: set[str | None],
@@ -367,12 +368,15 @@ def _rows(
             goal.origin.source,
             date=_item_date(issue.get("updatedAt"), "Updated"),
             state=project_status if project_status is not None else ordinary_state,
+            # The issue's own URL was validated above; only its repository and number are kept.
+            issue=model.IssueRef("github", issue_repo, str(number)),
         )
     return model.TrackerData(
         (replace(goal, lanes=tuple(lanes)),),
         tuple(lanes.values()),
         frozenset(project_status_lanes),
         _ask_read(lanes, issues, ask_labels, viewers),
+        address,
     )
 
 
@@ -430,6 +434,7 @@ def _milestone(
     return _rows(
         goal,
         [(issue, None) for issue in _members(page, identity)],
+        address=links.github_repository(source.repo, "milestone", source.number),
         repo=source.repo,
         ask_labels=source.ask_labels,
         viewers=viewers,
@@ -467,6 +472,7 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
     return _rows(
         goal,
         [(issue, None) for issue in _members(page, identity)],
+        address=links.github_repository(source.repo, "issues", source.number),
         ask_labels=source.ask_labels,
         viewers=viewers,
     )
@@ -521,15 +527,11 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
     project = _lookup(_lookup(data, "repositoryOwner"), "projectV2")
     number = grammar.integer(project["number"], _MAX_GRAPHQL_INT)
     url = grammar.string(project["url"], 240)
-    if (
-        not url.isascii()
-        or number != source.number
-        or url.lower()
-        not in (
-            f"{_WEB}/orgs/{source.owner}/projects/{number}",
-            f"{_WEB}/users/{source.owner}/projects/{number}",
-        )
-    ):
+    forms: dict[str, Literal["orgs", "users"]] = {
+        f"{_WEB}/{form}/{source.owner}/projects/{number}": form for form in ("orgs", "users")
+    }
+    form = forms.get(url.lower()) if url.isascii() else None
+    if number != source.number or form is None:
         raise grammar.SettingsError
     identity = tracker_source.node_id(project["id"])
     goal = _goal("project", identity, project["title"])
@@ -566,7 +568,13 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
             issues.append((content, _project_status(item, source)))
         elif kind not in ("DraftIssue", "PullRequest"):
             raise grammar.SettingsError
-    return _rows(goal, issues, ask_labels=source.ask_labels, viewers=viewers)
+    return _rows(
+        goal,
+        issues,
+        address=links.github_project(source.owner, form, number),
+        ask_labels=source.ask_labels,
+        viewers=viewers,
+    )
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:

@@ -25,8 +25,9 @@ SnapshotKey = tuple[float, bool]
 # The server start stamp paired with a per-process counter. See the module
 # docstring for why a bare counter is not enough.
 Revision = tuple[float, int]
-# Harness, published session ID, and private working directory, in board order.
-SessionFolders = tuple[tuple[str, str, str], ...]
+# Harness, published session ID, private working directory, and whether the board row
+# recorded the session's end, in board order. Only the plan's lane join reads these.
+SessionFolders = tuple[tuple[str, str, str, bool], ...]
 
 
 class Entry(NamedTuple):
