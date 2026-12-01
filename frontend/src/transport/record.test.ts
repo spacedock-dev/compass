@@ -360,6 +360,108 @@ function classifiedRecord(total: number) {
   return { scope, store, classify, reply, record };
 }
 
+function emptyRecord() {
+  const { scope, store, record } = classifiedRecord(1);
+  const asked: (string | null)[] = [];
+  // The test server changes the file stamp on append, as the runtime does.
+  let size = 800;
+  let newest = 700;
+  let messages = [50];
+  const cursor = (end: number) =>
+    btoa(`["${'a'.repeat(64)}",1,2,${size},${size},${end},1,false]${'x'.repeat(32)}`)
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replace(/=+$/, '');
+  const offset = (before: string) =>
+    JSON.parse(atob(before.replaceAll('-', '+').replaceAll('_', '/')).slice(0, -32))[5] as number;
+  const loader = createRecordLoader({
+    store,
+    client: createApiClient({
+      fetch: async (url) => {
+        const before = new URLSearchParams(url.split('?')[1]).get('before');
+        asked.push(before);
+        const end = before === null ? size : offset(before);
+        const start = before === null ? newest : Math.max(0, end - 100);
+        return Response.json({
+          session: scope.focus,
+          state: 'ok',
+          entries: messages
+            .filter((at) => start <= at && at < end)
+            .map((at) => ({ fact_id: `message-${at}`, type: 'user_message', at })),
+          next: start > 0 ? cursor(start) : null,
+          reached_start: start === 0,
+          bound: start > 0 ? 'bytes' : null,
+          scanned_bytes: end - start,
+          hold_version: 'before',
+        });
+      },
+    }),
+  });
+  const append = (end: number, next: number, added: number[] = []) => {
+    size = end;
+    newest = next;
+    messages = [...messages, ...added];
+  };
+  return { loader, scope, record, append, asked, offset };
+}
+
+it('keeps the older continuation through five appends and refreshes across empty pages', async () => {
+  const { loader, scope, record, append, asked, offset } = emptyRecord();
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+
+  for (let press = 1; press <= 5; press += 1) {
+    await loader.more(scope);
+    const continuation = record()?.next;
+    expect(record()?.entries).toEqual([]);
+    append(800 + press, 700 + press);
+    await loader.refresh(scope, 1 + press);
+    expect(record()?.next).toBe(continuation);
+    expect(record()?.reachedStart).toBe(false);
+  }
+  await loader.more(scope);
+  await loader.more(scope);
+  expect(asked.filter((before) => before !== null).map(offset)).toContain(100);
+  expect(record()?.entries.map((entry) => entry.fact_id)).toEqual(['message-50']);
+  expect(record()?.reachedStart).toBe(true);
+  loader.dispose();
+});
+
+it('finds a message buried behind an empty refresh before reusing the older continuation', async () => {
+  const { loader, scope, record, append } = emptyRecord();
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  await loader.more(scope);
+  const continuation = record()?.next;
+
+  append(1150, 1050, [810]);
+  await loader.refresh(scope, 2);
+  expect(record()?.next).toBe(continuation);
+  for (let page = 0; page < 6; page += 1) await loader.more(scope);
+  expect(record()?.entries.map((entry) => entry.fact_id)).toEqual(['message-810', 'message-50']);
+  expect(record()?.reachedStart).toBe(true);
+  loader.dispose();
+});
+
+it('a failed hold-only reread leaves three unchanged activity polls quiet', async () => {
+  const { scope, store, classify, reply } = classifiedRecord(1);
+  const fetch = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(reply('before', 0))
+    .mockImplementation(async () => new Response('{}', { status: 503 }));
+  const loader = createRecordLoader({ client: createApiClient({ fetch }), store });
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  classify('after', 2);
+  await loader.reclassify();
+  for (let poll = 0; poll < 3; poll += 1) await loader.refresh(scope, 1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  loader.dispose();
+});
+
 it('retries the final activity stamp after an overlapping hold reread gets a 503', async () => {
   const { scope, store, classify, reply, record } = classifiedRecord(1);
   let release: (response: Response) => void = () => undefined;

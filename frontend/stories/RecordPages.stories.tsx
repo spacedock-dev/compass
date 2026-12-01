@@ -544,6 +544,114 @@ const now = 1900000000;
 const recoveredPrompt = { ...orderedMessage(1), source_session: codex };
 const finalWords = 'The final queue check passed.';
 
+function emptyPagesWorld() {
+  const clock = createFakeClock();
+  const history = fakeRouterEnvironment('#n=session:demo:codex:s1');
+  const pages: (number | null)[] = [];
+  let stamp = now;
+  const shell = createShell({
+    env: createFakeEnvironment({ clock }),
+    router: createRouter(history.env),
+    provider: () => fakeBackend(),
+    events: { addEventListener: () => undefined, removeEventListener: () => undefined },
+    search: '',
+    doc: null,
+    reducedMotion: () => true,
+    fetch: async (url) => {
+      if (url.startsWith('/api/data'))
+        return Response.json({
+          generated: stamp,
+          sessions: [
+            {
+              ...codex,
+              project: 'demo',
+              project_key: '/demo',
+              title: 'Synthetic record with empty pages',
+              state: 'working',
+              started_at: now - 3600,
+              last_activity: stamp,
+            },
+          ],
+        });
+      if (!url.startsWith('/api/session-record')) return Response.json({});
+
+      const before = new URL(url, 'https://fixture.invalid').searchParams.get('before');
+      const offset = before
+        ? Number(
+            JSON.parse(atob(before.replaceAll('-', '+').replaceAll('_', '/')).slice(0, -32))[5],
+          )
+        : null;
+      pages.push(offset);
+      const size = 800 + stamp - now;
+      const start = Math.max(0, (offset ?? size) - 100);
+      const cursor = btoa(
+        `["${'a'.repeat(64)}",1,2,${size},${stamp},${start},1,false]${'x'.repeat(32)}`,
+      )
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replace(/=+$/, '');
+      return Response.json({
+        session: codex,
+        state: 'ok',
+        entries: start === 0 ? [recoveredPrompt] : [],
+        next: start > 0 ? cursor : null,
+        reached_start: start === 0,
+        bound: start > 0 ? 'bytes' : null,
+        scanned_bytes: 1048576,
+      });
+    },
+  });
+  return {
+    shell,
+    pages,
+    async refresh() {
+      stamp += 1;
+      const read = shell.runtime.refresh();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      clock.advance(500);
+      await read;
+      await shell.runtime.refreshRecord({ projectKey: '/demo', focus: codex }, stamp);
+    },
+  };
+}
+
+let emptyPages: ReturnType<typeof emptyPagesWorld>;
+function EmptyPagesExample() {
+  const [world] = useState(emptyPagesWorld);
+  useEffect(() => {
+    emptyPages = world;
+    return () => {
+      world.shell.runtime.dispose();
+      world.shell.display.dispose();
+    };
+  }, [world]);
+  return <App shell={world.shell} />;
+}
+
+export const ShowMoreKeepsItsPlaceAcrossEmptyPages: Story = {
+  render: () => <EmptyPagesExample />,
+  play: async ({ canvasElement }) => {
+    const log = await openSessionTechnicalTab('Activity log', canvasElement);
+    const more = () => log.findByRole('button', { name: 'Show 50 older entries' });
+    const boundary =
+      'The read stopped after reading 1 MB without reaching 50 more entries; Show more continues from there.';
+    await expect(await log.findByText(boundary)).toBeVisible();
+    for (let offset = 700; offset >= 300; offset -= 100) {
+      await userEvent.click(await more());
+      await expect(emptyPages.pages.at(-1)).toBe(offset);
+      await emptyPages.refresh();
+      await expect(log.getByText(boundary)).toBeVisible();
+    }
+    await userEvent.click(await more());
+    await expect(emptyPages.pages.at(-1)).toBe(200);
+    await userEvent.click(await more());
+    await expect(emptyPages.pages.at(-1)).toBe(100);
+    await expect(await log.findByText(recoveredPrompt.summary)).toBeVisible();
+    await expect(log.getAllByText(recoveredPrompt.summary)).toHaveLength(1);
+    await expect(log.getByText('That is the start of the record.')).toBeVisible();
+  },
+};
+
 function holdRecoveryWorld() {
   let version = 'before';
   let revision = 0;
