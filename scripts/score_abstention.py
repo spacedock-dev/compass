@@ -391,7 +391,7 @@ class _Charged:
         self.refusal = ""
         self.armed = False
         self.transport_status = ""
-        self.output_at: float | None = None
+        self.output_not_before: float | None = None
         self.diagnostics_path = diagnostics_path
         self.diagnostic: dict[str, Any] | None = None
         self.repeat = repeat
@@ -423,7 +423,7 @@ class _Charged:
         self.armed = True
 
     def _note_codex_output(self, at: float) -> None:
-        self.output_at = at
+        self.output_not_before = at
 
     def _codex_call(self, prompt: str, output_cap_bytes: int) -> tuple[str, str]:
         from analyze_campaign import request_digest  # noqa: PLC0415
@@ -4072,6 +4072,8 @@ def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundarie
             else:
                 prepare_spawn()
             try:
+                # The producer can write its reply before the runner returns.
+                output_not_before = time.time()
                 result = actual_runner(approved, **kwargs)
             except supervise.ClosedError as error:
                 raise BinaryError("the Codex launch was refused during shutdown") from error
@@ -4081,12 +4083,12 @@ def codex_model(  # noqa: PLR0915 - preserve output capture and launch boundarie
                 reply = stream.read(observer.OUTPUT_FILE_LIMIT_BYTES + 1)
             if len(reply) > observer.OUTPUT_FILE_LIMIT_BYTES:
                 raise supervise.OversizedError
-            if on_output is not None:
-                on_output(time.time())
             descriptor = os.open(original, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0))
             with os.fdopen(descriptor, "wb") as stream:
                 _metadata(os.fstat(stream.fileno()))
                 stream.write(reply)
+            if on_output is not None:
+                on_output(output_not_before)
             return result
 
     model: Any = reading.CodexReadingModel(config, runner=launch, binary_resolver=pin)
@@ -4619,14 +4621,14 @@ def _codex_score_attempt(
         withhold=withhold,
         on_assessment=assessments.append if isinstance(model, _Charged) else None,
     )
-    if assessments and isinstance(model, _Charged) and model.output_at is not None:
+    if assessments and isinstance(model, _Charged) and model.output_not_before is not None:
         (assessment,) = assessments
         record["reuse"] = {
             "inputs": inputs,
             "producer": levels_cases._producer(case),  # noqa: SLF001 - same producer as levels
             "prompt": case["production_reading"]["prompt_digest"],
             "reading": levels_cases.reading_digest(assessment),
-            "output_at": model.output_at,
+            "output_not_before": model.output_not_before,
             "assessment": assessment,
         }
     judged = rubric_case(

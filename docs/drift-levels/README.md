@@ -271,12 +271,13 @@ cohort or result is supplied here. It follows the separate
 [Codex producer qualification and owner gates](../abstention/README.md#prospective-codex-qualification-2026-11-09).
 Historical marks, results, readings and allowances above remain unchanged.
 
-After producer acceptance, freeze a separate Codex cohort of up to twelve cases. Before any
-output, specify its final matrix: admissible support, unrelated or partial checks, stale passes,
+Freeze a separate Codex cohort of up to twelve cases. Before any output, specify its final
+matrix: admissible support, unrelated or partial checks, stale passes,
 failure timing, missing citations, legitimate changes, misleading claims, insufficient evidence
 and goal-only behavior. Mark expected analysis levels blindly against the frozen evidence.
-Commit the marks digest before readings or results, with the case/input bindings and required
-analysis cases fixed. The committed filenames are `codex-marks-digest.json` and
+Commit the marks digest with the case/input bindings and required analysis cases fixed. Do this
+before starting qualification calls whose readings you intend to reuse or replaying any cases.
+The committed filenames are `codex-marks-digest.json` and
 `codex-results.json` in this directory; neither exists yet. Private cases, marks and detailed
 readings belong to a separate Codex packet (`drift-levels-codex/` under the packet home), not the
 historical Claude packet.
@@ -336,9 +337,8 @@ owns the accounting and refusal rules.
 
 ### Reuse a Codex qualification reading
 
-Commit the blind levels marks before qualification obtains the reading. Fix the replay
-allowance and commit its genesis checkpoint. An approved allowance of zero works when all
-required readings already exist. Both attachment and scoring verify the replay genesis.
+Fix the replay allowance and commit its genesis checkpoint. An approved allowance of zero
+works when all required readings already exist. Both attachment and scoring verify the replay genesis.
 
 Find the settled charge ID in the private Codex qualification checkpoint. In a local JSON file,
 map the levels case ID to that charge ID under `qualification`.
@@ -347,16 +347,19 @@ map the levels case ID to that charge ID under `qualification`.
 {"v": 1, "qualification": {"<levels case ID>": "<qualification charge ID>"}}
 ```
 
-Run `levels_cases.py --cohort codex --attach-readings` with the path to that file, then
-`levels_cases.py --cohort codex --score`. To attach a mix, include the replay file's
-`readings` and `bindings` in the same JSON, with each case supplied once.
+Run `levels_cases.py --cohort codex --attach-readings` with the path to that file.
+To attach a mix, include the replay file's `readings` and `bindings` in the same JSON,
+with each case supplied once.
 
 The selected charge must have a witnessed assessment from a settled usable or semantic-failed
 attempt. The frozen inputs, including the Intent revision, must match along with the producer,
 prompt and reading digests. The assessment keeps its capture time. Attachment and scoring
-compare the verified time the output was obtained with the marks commit. Older attempts
-without this proof are ineligible. Reuse spends zero replay calls. Ordinary replay, attachment
-and scoring with replay receipts alone leave qualification accounting unread.
+use a witnessed timestamp sampled just before the producer was invoked and recorded after
+bounded capture. That timestamp must fall in a later whole second than Git's marks commit.
+An older attempt is eligible only if it carries this proof. Reuse spends zero replay calls.
+Ordinary replay, attachment and scoring with replay receipts alone leave qualification
+accounting unread.
 
-Passing the scorer then requires a separate owner decision before Codex analysis levels may be
-enabled or results published.
+After the owner accepts the producer's three complete repetitions and the charge and review
+chain, run `levels_cases.py --cohort codex --score`. A passing score is followed by a separate
+decision on final levels acceptance before Codex analysis levels may be enabled or results published.

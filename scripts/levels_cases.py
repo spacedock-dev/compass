@@ -58,7 +58,7 @@ import abstention_ledger
 import store_paths
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SKILL = os.path.join(_ROOT, "compass", "skills", "compass")
@@ -199,10 +199,14 @@ def _write(path: str, body: Any) -> None:
     os.replace(tmp, path)
 
 
-def _load(path: str) -> dict[str, Any]:
+def _load(
+    path: str,
+    *,
+    object_pairs_hook: Callable[[list[tuple[str, Any]]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as handle:
-            body = json.load(handle)
+            body = json.load(handle, object_pairs_hook=object_pairs_hook)
     except (OSError, ValueError):
         return {}
     return body if isinstance(body, dict) else {}
@@ -1635,7 +1639,8 @@ def _qualification_charges(ids: set[str]) -> dict[str, dict[str, Any]]:
         _QUALIFICATION_CHARGE + charge_id: {
             **proof,
             "request": proof["prompt"],
-            "at": proof["output_at"],
+            # Git only records a whole second. Within it, the order is ambiguous.
+            "at": int(proof["output_not_before"]),
         }
         for charge_id, proof in proofs.items()
     }
@@ -1757,6 +1762,21 @@ def _attached_charges(
     return anchor, charges
 
 
+class _SelectionObject(dict[str, Any]):
+    def __init__(self, pairs: list[tuple[str, Any]]) -> None:
+        super().__init__(pairs)
+        self.has_duplicate_keys = len(self) != len(pairs)
+
+
+def _load_attachment_spec(path: str) -> dict[str, Any]:
+    raw = _load(path, object_pairs_hook=_SelectionObject)
+    selected = raw.get("qualification")
+    if raw.get("v") == 1 and isinstance(selected, _SelectionObject) and selected.has_duplicate_keys:
+        msg = "qualification lists a case more than once"
+        raise ReplayLedgerError(msg)
+    return raw
+
+
 def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
     spec_path: str | os.PathLike[str],
     *,
@@ -1786,17 +1806,20 @@ def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
     # digest, checked above, so these are exactly the committed ones.
     saved = _load(paths["marks"])
     cases = set(_marks(saved))
-    raw = _load(str(spec_path))
-    readings = raw.get("readings", {}) if raw.get("v") == 1 else None
-    selected = raw.get("qualification", {}) if raw.get("v") == 1 else {}
-    given = raw.get("bindings")
-    bindings: dict[str, Any] = given if isinstance(given, dict) else {}
     body = _load(paths["cases"])
     by_id = {str(c.get("id")): c for c in body.get("cases") or []}
-    if not isinstance(readings, dict) or not (readings or selected):
-        say(f"No readings in {spec_path}: it wants {{'v': 1, 'readings': {{case id: reading}}}}.")
-        return 1
     try:
+        raw = _load_attachment_spec(str(spec_path))
+        readings = raw.get("readings", {}) if raw.get("v") == 1 else None
+        selected = raw.get("qualification", {}) if raw.get("v") == 1 else {}
+        given = raw.get("bindings")
+        bindings: dict[str, Any] = given if isinstance(given, dict) else {}
+        if not isinstance(readings, dict) or not (readings or selected):
+            say(
+                f"No readings in {spec_path}: "
+                "it wants {'v': 1, 'readings': {case id: reading}}."
+            )
+            return 1
         anchor, charges = _allowance_charges(allowance_path) if codex else ("", {})
         if selected:
             additions = _qualification_attachments(

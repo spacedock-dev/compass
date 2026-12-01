@@ -2253,10 +2253,11 @@ class _CodexReadings(CodexLedger):
         proof = record.get("reuse")
         if not isinstance(proof, dict):
             return None
-        at = proof.get("output_at")
+        at = proof.get("output_not_before")
         assessment = proof.get("assessment")
         if (
-            set(proof) != {"inputs", "producer", "prompt", "reading", "output_at", "assessment"}
+            set(proof)
+            != {"inputs", "producer", "prompt", "reading", "output_not_before", "assessment"}
             or not all(
                 codex_digest_valid(proof[key])
                 for key in ("inputs", "producer", "prompt", "reading")

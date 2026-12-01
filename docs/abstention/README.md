@@ -1432,10 +1432,11 @@ changes no date and an edited checkpoint cannot move one. When no verified attem
 that time, nothing witnessed when they were scored: the summary's dates are then `null`, meaning
 unavailable, and no private field or resume time stands in for them.
 
-An eligible settled Codex attempt keeps its screened production assessment, its output
-time and its input, prompt, producer and reading digests inside the private record the ledger
-witnesses. The levels cohort can use that assessment if its blind marks were committed before
-the output and every binding matches. Earlier attempts without this proof are ineligible.
+An eligible settled Codex attempt keeps its screened production assessment and its input,
+prompt, producer and reading digests inside the private record the ledger witnesses. The
+scorer samples a timestamp just before invoking the producer and records it after bounded
+capture. The levels cohort can reuse the assessment if that timestamp falls in a later whole
+second than Git's blind marks commit and every binding matches. Reuse requires this proof.
 [Attach a qualification reading](../drift-levels/README.md#reuse-a-codex-qualification-reading)
 
 A checkpoint written by an earlier version of the scorer cannot resume into a new batch under
@@ -1526,9 +1527,9 @@ study needs a new prospective decision, with the failed record retained.
    The allowance is thirty registered readings and at most one charged
    availability retry across the study. Review each batch before the next begins; Google sends
    have one approval each covering exactly their listed payload digests. For the separate
-   analysis-level cohort, admit the cases, blind-mark them and commit the digest before any
-   qualification output you intend to reuse. Approve each needed replay call individually
-   under the separate total allowance.
+   analysis-level cohort, admit the cases, blind-mark them and commit the digest before
+   starting qualification calls whose readings you intend to reuse. Approve each needed replay
+   call individually under the separate total allowance.
    [Analysis-level cohort](../drift-levels/README.md#prospective-codex-analysis-level-cohort-2026-11-09)
 5. (e) Acceptance. The owner first accepts the producer's three complete repetitions and the
    charge/review chain. Then run deterministic Codex level scoring and seek the owner's final
