@@ -307,7 +307,15 @@ describe('the plan read', () => {
       await flush();
       const shown = plan();
       expect(shown).toMatchObject({ state: 'ready' });
-      expect((shown as unknown as Record<string, unknown>)[list]).toEqual(items);
+      // The parser gives every lane and source a checked link, and every lane a reason, so a
+      // fixture row without them reads back with nulls.
+      const expected =
+        list === 'lanes'
+          ? items.map((item) => ({ link: null, sessionsReason: null, ...(item as object) }))
+          : list === 'sources'
+            ? items.map((item) => ({ link: null, ...(item as object) }))
+            : items;
+      expect((shown as unknown as Record<string, unknown>)[list]).toEqual(expected);
       runtime.dispose();
     },
   );
