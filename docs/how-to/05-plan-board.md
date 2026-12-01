@@ -222,6 +222,37 @@ folder.
 
 Sessions started in that folder then appear under the lane.
 
+For a lane from GitHub or Linear you can skip `lane_folders`: name the issue in the branch. A
+session working in a checkout whose branch names exactly one lane's issue appears under that lane.
+
+- A Linear key counts anywhere in the branch, in any case: `feature/orc-3-map-plots`.
+- A GitHub issue number counts when it starts a part of the branch (`1180-links`,
+  `me/1180-links`), follows `issue`, `issues` or `gh` (`issue-1180`), or is written `#1180`. It
+  counts only when the checkout's `origin` is that issue's repository on GitHub.
+- `fix-1180`, dates such as `2026-12-01-notes` and versions such as `release/1.2` name no issue.
+- A branch that names two lanes' issues, or none, puts the session under no lane.
+
+Compass reads only the checkout's `HEAD` and its `origin` setting for this, and only for folders
+your privacy settings allow. It never shows or sends the branch or the remote.
+
+A lane folder comes first. A session inside exactly one lane folder goes to that lane whatever its
+branch says. A session inside two lane folders goes to neither, and its branch is not used.
+
+When a lane has no session, it says why:
+
+- **No session is working on this**: Compass checked every session and none is in the lane's
+  folder or on a branch that names its issue.
+- **Compass can't tell which sessions work on this**: the lane has no folder and no session's
+  branch could have named it, for example because no session is in that issue's repository, or a
+  session's checkout could not be read.
+- **Sessions not checked yet**: the board has not listed its sessions yet, or a session folder
+  could not be looked at.
+
+Each tracker source's name and each tracker lane's title opens the milestone, issue or project
+on GitHub or Linear in a new tab. A Linear project milestone opens its project. A file source, and
+a tracker whose owner, repository or workspace matches one of your privacy markers, stays plain
+text.
+
 ### Private folders
 
 - `private.roots` lists folders Compass never reads.
