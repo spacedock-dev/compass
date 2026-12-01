@@ -240,13 +240,11 @@ branch says. A session inside two lane folders goes to neither, and its branch i
 
 When a lane has no session, it says why:
 
-- **No session is working on this**: Compass checked every session and none is in the lane's
-  folder or on a branch that names its issue.
-- **Compass can't tell which sessions work on this**: the lane has no folder and no session's
-  branch could have named it, for example because no session is in that issue's repository, or a
-  session's checkout could not be read.
-- **Sessions not checked yet**: the board has not listed its sessions yet, or a session folder
-  could not be looked at.
+| The lane says | Because |
+|---|---|
+| No session is working on this | Compass checked every session and none is in the lane's folder or on a branch that names its issue. |
+| Compass can't tell which sessions work on this | The lane has no folder and no session's branch could have named it, for example because no session is in that issue's repository, or a session's checkout could not be read. |
+| Sessions not checked yet | The board has not listed its sessions yet, or a session folder could not be looked at. |
 
 Each tracker source's name and each tracker lane's title opens the milestone, issue or project
 on GitHub or Linear in a new tab. A Linear project milestone opens its project. A file source, and
