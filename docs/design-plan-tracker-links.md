@@ -33,6 +33,32 @@ name any tracker lane, so it turns "none found" into "can't tell" for every trac
 than hiding behind the other sessions. This is the "structurally-present default" rule in
 AGENTS.md applied to a new field.
 
+The same rule covers every session Compass could not place. A lane whose declared folder was
+refused might hold a session Compass cannot see. A session inside two lane folders, or on a branch
+naming two lanes' issues, might be working on either. Each of those lanes says "can't tell" unless
+another session joined it. A `HEAD` naming a branch Git would refuse, such as the `.invalid` a
+reftable repository writes there, is an unreadable checkout rather than a checkout on no branch.
+
+"None found" is also worded for what it measures. A session on `main` is checked evidence, yet
+its branch names no issue, so the lane says Compass found no session for it, not that nobody is
+working on it.
+
+## Ended sessions and shared checkouts
+
+A checkout has one current branch. A session whose end the board recorded joins by folder only,
+since the checkout may have moved to another branch after it ended and the branch would then
+attribute that session to work it never touched. Several live sessions in one checkout still share
+its current branch, and each joins the lane that branch names. Reading the end mark needed no new
+published field: the board's private folder sidecar, bound to the same snapshot as the rows, carries
+it beside each working folder.
+
+## Climbing to the checkout
+
+The checkout root is found by climbing `..` from the held session folder. Each parent must be one
+the privacy walk to that folder admitted, so a folder renamed into a private one between the walk
+and the climb is refused instead of read. A linked worktree is unaffected: its `.git` file is
+followed through the guarded reads, not the climb.
+
 ## Alternatives rejected
 
 - **The transcript's recorded branch.** Claude Code writes a `gitBranch` field into each
