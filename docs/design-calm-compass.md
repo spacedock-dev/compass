@@ -235,14 +235,20 @@ through contextual help. The absence line and the progress pill occupy the same 
 |---|---|---|
 | No goal yet | No goal typed or adopted. | Open the session and add a goal there to give Compass something to read against. |
 | Not checked yet | A goal exists and a progress check has yet to run. | Check progress to ask Compass to read the record against the goal. |
-| Too early to tell | Too little recorded evidence, including the live `not_enough` state. | The session has recorded too little for a reading. |
-| Can't tell | No departure found and no check shows the goal was done. | What Compass read found no departure and gives too little evidence to say the goal was met. |
-| Goal too vague to check | The goal gives too little direction to read against. | Say what should be true when the work is done. |
+| Too early to tell | Too little recorded evidence, including the live `not_enough` state. | The session has recorded too little for a reading. It says one next step: let the session do more work, then check progress again. |
+| Can't tell | No departure found and no check shows the goal was done. | What Compass read found no departure and gives too little evidence to say the goal was met. It says why, then one next step with the control that does it: settle a later direction, edit a goal that is only an excerpt, add a line, raise the Prompt size limit, or run a check. Where nothing the reader can do would help, it says so. |
+| Goal too vague to check | The goal gives too little direction to read against. | Say what should be true when the work is done, with Edit goal beside it. |
 | Out of date | A stale or withdrawn reading. | The earlier reading no longer describes the evidence Compass can use. |
 
 The [reading sentences](../frontend/src/drift/sentences.ts) distinguish `not_enough`, an
 unclear goal, a withdrawn result and a goal-only reading without proof. Keep those reasons
 distinct when rendering the new words.
+
+Each absence that is a reason Compass could not tell carries one more line, **Next step**, under
+its reason: one sentence chosen from the reading's own closed tokens, with a quiet control that
+does it, never prose from a model
+([the 2026-12-01 ruling](design-reading-a-session.md#amended-2026-12-01-owner-every-cant-tell-says-one-plain-next-step)).
+The words are `frontend/src/drift/nextStep.ts`; the Next step label is a glossary row.
 
 ## Glossary
 
@@ -318,6 +324,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Goal too vague to check | Goal too vague to analyze against | Reading refusal and reason | Too early to tell | Plain text |
 | Out of date | Stale or withdrawn reading | Why the prior reading is stale or withdrawn | Never checked | Rerun still reads Check progress again |
 | What this check read has changed since, so it shows no level. Check progress again. | A stored level kept after its evidence was lost | `record-changed` and the part of the record that no longer matches | Out of date or Too early to tell | Plain text in place of a level |
+| Next step | The bare Can't tell reason | The one plain action Compass chose for a reason it could not tell | Steer back, which fixes the agent rather than the check | One line under every Can't tell, Too early to tell and Goal too vague to check |
 | Pause all AI use | Pause model calls | Shared server pause state | The Summaries switch or Live monitor | `--pause-model-calls` and skill action `pause` |
 | Resume AI use | Resume model calls | Shared server pause state | Starting a check, summary or monitor | Existing terminal flags |
 | Live monitor | Live monitor (kept) | Live monitor · Haiku, scope and cadence | A reader-requested check | Session's technical layer. Settings points there |

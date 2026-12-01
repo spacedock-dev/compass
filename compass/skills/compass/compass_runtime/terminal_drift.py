@@ -248,6 +248,163 @@ WHY_WORDS: Final[dict[str, str]] = {
         "a baseline that may not be the one you want."
     ),
 }
+# The one plain next step the page gives under each reason it cannot tell (`drift/nextStep.ts`), in
+# the terminal's words: where the page's step names a control, the terminal names the place it
+# is. `terminal-wording.json` holds the page's table, so a reason the page can say has one here.
+# A line's reason is the view's token (`malformed` is the producer's `unreadable`, `route` the
+# limit of a harness that records no checks, and the empty token a line with no reason of its own).
+NEXT_STEP_WORDS: Final[dict[str, str]] = {
+    "addGoal": (
+        "Add a goal on the session page that says what should be true when "
+        "the work is done, then check progress again."
+    ),
+    "adminSettings": (
+        "Nothing on this page changes it. Ask your administrator to "
+        "change the Claude Code managed settings, then check progress "
+        "again."
+    ),
+    "biggerWindow": (
+        "Nothing on this page changes it. Choose a Claude Code route "
+        "with a larger context window, then check progress again."
+    ),
+    "checkAgain": "Check progress again.",
+    "finishTurn": "Check progress again once the session finishes a turn.",
+    "fixCheck": "Fix the failing check and run it again, then check progress again.",
+    "installCli": (
+        "Make sure the command that reads this session is installed on "
+        "this machine, then check progress again."
+    ),
+    "loadEntry": (
+        "Open the session page and use Show more under the list of work to "
+        "load the entry this finding cites."
+    ),
+    "lowerPrompt": (
+        "Lower the Prompt size limit in Settings on the board so the "
+        "session fits in one check, then check progress again."
+    ),
+    "modelUnavailable": (
+        "Make sure your Claude Code account can use the model "
+        "Compass asked for, then check progress again."
+    ),
+    "moreWork": "Let the session do some more work, then check progress again.",
+    "noChecks": ("Nothing on this page changes it: this harness gives Compass no checks to read."),
+    "noEvents": (
+        "Nothing on this page changes it: this harness sends Compass no "
+        "events, so no check can rest on one."
+    ),
+    "noWorkOnRecord": (
+        "Check progress again once Compass has recorded some work from this session."
+    ),
+    "raisePrompt": (
+        "Raise the Prompt size limit in Settings on the board so the "
+        "check reads more of the record, then check progress again. A "
+        "larger check uses more of your AI allowance."
+    ),
+    "reconnect": "Reconnect to the network, then check progress again.",
+    "rerunCheck": ("Run the check again so it covers the latest work, then check progress again."),
+    "retryRestart": ("Check progress again in a moment. If it keeps happening, restart Compass."),
+    "rewriteLine": (
+        "Reword the line on the session page to say what the work should "
+        "show, not what the agent should tell you, then check progress "
+        "again."
+    ),
+    "runCheckLine": (
+        "Run a check that shows this line is done (a test, lint or "
+        "build), then check progress again."
+    ),
+    "settleDirection": ("Settle the direction on the session page, then check progress again."),
+    "signIn": "Sign in to Claude Code on this machine, then check progress again.",
+    "titlesOnly": (
+        "Nothing on this page changes it: Compass reads only the prompts and titles "
+        "from this harness, not its work."
+    ),
+    "tryAgain": "Check progress again to try once more.",
+    "updateClaude": "Update Claude Code, then check progress again.",
+    "waitLimit": ("Wait until the Claude Code usage limit lifts, then check progress again."),
+    "waitThenCheck": "Wait a few seconds, then check progress again.",
+}
+NEXT_STEP_OF_LINE: Final[dict[str, str]] = {
+    "baseline-open": "settleDirection",
+    "not-asked": "checkAgain",
+    "lines-no-room": "raisePrompt",
+    "malformed": "checkAgain",
+    "uncited": "checkAgain",
+    "no-work-shown": "runCheckLine",
+    "board-quoting-itself": "checkAgain",
+    "uncorroborated": "runCheckLine",
+    "verdict-stated": "checkAgain",
+    "check-does-not-show-it": "runCheckLine",
+    "failed-check-unread": "raisePrompt",
+    "changed-after-check": "rerunCheck",
+    "check-read-incomplete": "raisePrompt",
+    "checks-not-read": "raisePrompt",
+    "tells-the-person": "rewriteLine",
+    "failed-check-on-record": "fixCheck",
+    "claim-uncited": "checkAgain",
+    "claim-record-unread": "raisePrompt",
+    "recorded-write": "loadEntry",
+    "recorded-command": "loadEntry",
+    "long-reconciliation-coverage": "raisePrompt",
+    "route": "noChecks",
+    "": "runCheckLine",
+}
+NEXT_STEP_OF_WITHHELD: Final[dict[str, str]] = {
+    "context-limit": "lowerPrompt",
+    "context-admission": "lowerPrompt",
+    "context-small-window": "biggerWindow",
+    "context-config": "adminSettings",
+    "context-no-room": "adminSettings",
+    "context-dynamic": "adminSettings",
+    "context-compaction": "adminSettings",
+    "context-fallback": "adminSettings",
+    "settings-refused": "adminSettings",
+    "context-config-after-reserve": "adminSettings",
+    "long-settings-refused": "adminSettings",
+    "turn-stop": "finishTurn",
+    "idle-unknown": "finishTurn",
+    "after-stop": "finishTurn",
+    "unobservable": "noEvents",
+    "settling": "waitThenCheck",
+    "stop-settling": "waitThenCheck",
+    "revision-after-end": "moreWork",
+    "window-empty": "moreWork",
+    "ledger-empty": "noWorkOnRecord",
+    "record-unread": "retryRestart",
+    "record-error": "retryRestart",
+    "no-record-reader": "titlesOnly",
+    "model-unavailable": "installCli",
+    "claude-unavailable": "installCli",
+    "model-failed": "tryAgain",
+    "claude-failed": "tryAgain",
+    "codex-failed": "tryAgain",
+    "claude-timed-out": "tryAgain",
+    "interrupted": "tryAgain",
+    "job-unrecorded": "tryAgain",
+    "unstopped": "tryAgain",
+    "stopping": "tryAgain",
+    "oversized": "tryAgain",
+    "unstored": "tryAgain",
+    "cancelled": "tryAgain",
+    "cancelled-unsent": "tryAgain",
+    "long-interrupted": "tryAgain",
+    "long-incomplete": "tryAgain",
+    "long-context-changed": "tryAgain",
+    "long-intent-changed": "tryAgain",
+    "long-fault": "tryAgain",
+    "long-permission-changed": "tryAgain",
+    "claude-not-logged-in": "signIn",
+    "claude-auth-rejected": "signIn",
+    "claude-rate-limited": "waitLimit",
+    "claude-model-unavailable": "modelUnavailable",
+    "claude-network-error": "reconnect",
+    "claude-option-refused": "updateClaude",
+    "nothing-typed": "addGoal",
+    "discarded": "addGoal",
+}
+NEXT_STEP_OF_LEVEL: Final[dict[str, str]] = {
+    "later-direction": "settleDirection",
+}
+NEXT_STEP_FALLBACK: Final = "tryAgain"
 READ_HARNESSES: Final = ("claude", "codex")
 CORRECTION_HARNESSES: Final = ("claude", "codex")
 LEVEL_HARNESSES: Final = ("claude",)
@@ -370,6 +527,7 @@ class LineView(NamedTuple):
     numbers: tuple[str, ...]
     clause: str
     detail: str
+    limit: str = ""
 
 
 class PriorView(NamedTuple):
@@ -934,6 +1092,7 @@ def adapt(view: Mapping[str, Any]) -> View:
                 numbers=_numbers(line.get("numbers")),
                 clause=_text(line.get("clause")),
                 detail=_text(line.get("detail")),
+                limit=_text(line.get("limit")),
             )
             for line in view.get("lines") or []
         )
@@ -1073,6 +1232,23 @@ def unsettled_line(view: View) -> str:
     )
 
 
+def withheld_step(row: Mapping[str, Any]) -> str:
+    """The step for a withheld check, by the closed token the store publishes beside its sentence. A
+    token this build does not know, or a row published before the token, is a check to try again."""
+    name = NEXT_STEP_OF_WITHHELD.get(
+        _text(row.get("annotation_reading_withheld_reason")), NEXT_STEP_FALLBACK
+    )
+    return NEXT_STEP_WORDS[name]
+
+
+def _line_reason(line: LineView) -> str:
+    """The key of `NEXT_STEP_OF_LINE` a line's step is chosen by."""
+    if line.limit == "route":
+        return "route"
+    reason = line.limit or line.why
+    return reason if reason in NEXT_STEP_OF_LINE else ""
+
+
 def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     source = _line_source(row, line.key)
     named = f"{_label(line.key)} ({source})" if source else _label(line.key)
@@ -1087,8 +1263,11 @@ def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     if line.state == "not-reached":
         parts.append(printable(line.detail))
     text = " · ".join(part for part in parts if part)
-    why = WHY_WORDS.get(line.why, "") if line.state == "cant-tell" else ""
-    return f"{text} — {why}" if why else text
+    if line.state != "cant-tell":
+        return text
+    why = WHY_WORDS.get(line.why, "")
+    step = f"Next step: {NEXT_STEP_WORDS[NEXT_STEP_OF_LINE[_line_reason(line)]]}"
+    return f"{text} — {why} {step}" if why else f"{text} — {step}"
 
 
 def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed
@@ -1123,7 +1302,14 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
     elif view.so_far:
         lines.append(SO_FAR_LINE)
     if view.withheld:
-        lines.append(f"{view.withheld} {again_hint}")
+        # `record-changed` already says to check again, so it gets no second sentence; a later
+        # direction says where to settle it.
+        step = (
+            f" Next step: {NEXT_STEP_WORDS[NEXT_STEP_OF_LEVEL['later-direction']]}"
+            if view.withheld == LATER_DIRECTION_HELD
+            else ""
+        )
+        lines.append(f"{view.withheld}{step} {again_hint}")
     if said := unsettled_line(view):
         lines.append(said)
     lines.append(PROVENANCE)
@@ -1518,7 +1704,7 @@ class _Run:
         if withheld and (started_at is None or (withheld_at or 0) >= started_at):
             if drafted:
                 _emit(self.out, self.goal_line(payload, row))
-            return self.refuse(printable(withheld))
+            return self.refuse(f"{printable(withheld)} Next step: {withheld_step(row)}")
         if _assessment(row) == seen or not _rec(row.get("annotation_assessment")):
             return self.refuse(NOTHING_PRODUCED)
         try:

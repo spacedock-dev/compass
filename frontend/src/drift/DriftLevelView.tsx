@@ -9,8 +9,24 @@ import { annotationLines, goalUnavailable, storeUnreadable } from '../intent/ann
 import { intentUnsaved } from '../intent/derive';
 import { useDrift } from './context';
 import { analysisRow, meterSegments, readingStored, type Signals } from './level';
-import { driftAnswer, earlyReadingSeconds, verdictNamesLevel, verdictShape } from './result';
-import { readingRoute, routeRefusal } from './route';
+import {
+  coverageLimits,
+  driftAnswer,
+  earlyReadingSeconds,
+  verdictNamesLevel,
+  verdictShape,
+} from './result';
+import { readingRoute, readingsOff, routeRefusal } from './route';
+import {
+  absenceStep,
+  levelStep,
+  STEPS,
+  withheldStep,
+  type AbsenceCase,
+  type NextStep,
+} from './nextStep';
+import { NextStepLine } from './NextStepLine';
+import { windowPartial } from './shape';
 import {
   BLOCKER_LINES,
   HARNESS_LIMIT,
@@ -117,9 +133,12 @@ export function DriftLevelView() {
   const { session, harness, annotation, payload } = model;
   if (!WORK_HARNESSES.includes(harness)) {
     return (
-      <p className="next-session-drift-limit" data-next-drift-limit>
-        {HARNESS_LIMIT}
-      </p>
+      <div className="grid gap-1">
+        <p className="next-session-drift-limit" data-next-drift-limit>
+          {HARNESS_LIMIT}
+        </p>
+        <NextStepLine step={absenceStep('harness-limit')} />
+      </div>
     );
   }
   /* No level over an unsaved draft: an estimate of drift from words the reader has not yet chosen measures
@@ -245,20 +264,66 @@ export function DriftLevelView() {
   );
 }
 
-/* Why the server withheld a stored reading's level, when the reason is about the reading as a whole rather than
-   its rows: what the check read has changed since, or a later direction of yours it measured against is still
-   unsettled. Read from the published analysis row, so the card says what the Evidence tab says. */
-function withheldReason(model: ReturnType<typeof useDrift>['model']): string {
+/* Why the server withheld a stored reading's level, when the reason is about the reading as a whole rather
+   than its rows: what the check read has changed since, or a later direction of yours it measured against is
+   still unsettled. Read from the published analysis row, so the card says what the Evidence tab says. The
+   token comes with the sentence because the next step is chosen from the token. */
+function withheldToken(
+  model: ReturnType<typeof useDrift>['model'],
+): '' | 'record-changed' | 'later-direction' {
   const published = analysisRow(model.input.contexts, model.projectKey, model.session);
   const reasons = Array.isArray(published?.['reasons']) ? (published['reasons'] as unknown[]) : [];
   if (published?.['level'] !== 'not_enough') return '';
   for (const token of ['record-changed', 'later-direction'] as const) {
-    if (reasons.includes(token)) return BLOCKER_LINES[token] ?? '';
+    if (reasons.includes(token)) return token;
   }
   return '';
 }
 
-function absence(model: ReturnType<typeof useDrift>['model']) {
+function withheldReason(model: ReturnType<typeof useDrift>['model']): string {
+  const token = withheldToken(model);
+  return token ? (BLOCKER_LINES[token] ?? '') : '';
+}
+
+/* A later direction settled since the check read it: the question is gone, so the step is to check again. */
+const afterDirection = (step: NextStep, unsettled: boolean): NextStep =>
+  step === STEPS.settleDirection && !unsettled ? STEPS.directionSettled : step;
+
+/* Why a reading says Can't tell and found nothing: the causes the page can name from what the reading stored,
+   most to least fundamental. The goal is only an excerpt of the prompt, no done line was saved, the record
+   read was cut short, or no check shows it, where the level's own published reason, if it names one, chooses
+   the step. */
+function noEvidence(
+  model: ReturnType<typeof useDrift>['model'],
+  reasons: readonly unknown[],
+): readonly [string, NextStep] {
+  const generic = 'The record did not give Compass enough evidence to place the work on the scale.';
+  const { shape, annotation } = model;
+  const coverage = shape?.coverage ?? null;
+  const kind = (name: AbsenceCase): readonly [string, NextStep] => [generic, absenceStep(name)];
+  if (coverage && ['excerpt', 'unroomed'].includes(coverage.goal_source))
+    return kind('excerpt-goal');
+  if (!annotationLines(annotation).length) return kind('no-lines');
+  if (
+    shape &&
+    coverage &&
+    (windowPartial(shape) ||
+      coverage.tail_truncated === true ||
+      coverage.unread_checks > 0 ||
+      coverage.unlisted > 0)
+  ) {
+    return [`${generic} ${coverageLimits(shape)}`, absenceStep('cut-short')];
+  }
+  const named = reasons
+    .map((token) => (typeof token === 'string' ? levelStep(token) : null))
+    .find((step): step is NextStep => step !== null);
+  return [generic, named ?? absenceStep('no-check-shown')];
+}
+
+/* The word, the sentence under it and the one next step, for every absence the card draws. */
+type Absence = readonly [word: string, sentence: string, step: NextStep | null];
+
+function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
   const { annotation, raw, shape, entries, source, analysis, estimate, stale } = model;
   if (stale) {
     return [
@@ -266,61 +331,91 @@ function absence(model: ReturnType<typeof useDrift>['model']) {
       stale.kind === 'withdrawn'
         ? stale.head
         : 'This check describes earlier work or an earlier goal.',
+      absenceStep('out-of-date'),
     ];
   }
-  if (model.latestCheckWithheld)
-    return [GLOSSARY.cantTell.plain, 'The latest progress check did not produce a reading.'];
+  if (model.latestCheckWithheld) {
+    const token = String(model.session['annotation_reading_withheld_reason'] ?? '');
+    return [
+      GLOSSARY.cantTell.plain,
+      'The latest progress check did not produce a reading.',
+      withheldStep(token, readingsOff(model.payload)),
+    ];
+  }
   if (raw && shape) {
-    if (shape.malformed) return [GLOSSARY.cantTell.plain, UNKNOWN_KEY];
+    if (shape.malformed) {
+      return [GLOSSARY.cantTell.plain, UNKNOWN_KEY, absenceStep('unreadable-reading')];
+    }
     const answer = driftAnswer(shape, entries, source.scan);
     const held = withheldReason(model);
     // On a departure the finding stays the answer; `ProgressAnswer` says why it carries no level.
-    if (held && answer.kind !== 'departs') return [GLOSSARY.cantTell.plain, held];
+    if (held && answer.kind !== 'departs') {
+      const step = levelStep(withheldToken(model));
+      return [GLOSSARY.cantTell.plain, held, step ? afterDirection(step, model.unsettled) : null];
+    }
     // The cited finding itself is the answer when a supported level is unavailable.
     if (answer.kind === 'departs') return null;
-    if (answer.kind === 'goal-unclear')
-      return [GLOSSARY.goalTooVague.plain, 'Give the goal a specific outcome Compass can check.'];
+    if (answer.kind === 'goal-unclear') {
+      return [
+        GLOSSARY.goalTooVague.plain,
+        'Give the goal a specific outcome Compass can check.',
+        absenceStep('goal-unclear'),
+      ];
+    }
     const early = earlyReadingSeconds(answer, shape, raw, entries);
     const published = analysisRow(model.input.contexts, model.projectKey, model.session);
+    const reasons = Array.isArray(published?.['reasons'])
+      ? (published['reasons'] as unknown[])
+      : [];
     const shortRecord =
       shape.scope !== 'final' &&
       analysis?.level === 'not_enough' &&
       published?.['level'] === 'not_enough' &&
-      Array.isArray(published['reasons']) &&
-      published['reasons'].includes('outcome-not-reached');
+      reasons.includes('outcome-not-reached');
     if (early !== null || shortRecord)
       return [
         GLOSSARY.tooEarlyToTell.plain,
         early === null
           ? 'The record has too little work to check progress yet.'
           : `The check covered only the first ${formatDurationWords(early)} of the session.`,
+        absenceStep('too-early'),
       ];
-    return [
-      GLOSSARY.cantTell.plain,
-      'The record did not give Compass enough evidence to place the work on the scale.',
-    ];
+    const [sentence, step] = noEvidence(model, reasons);
+    return [GLOSSARY.cantTell.plain, sentence, step];
   }
   // Words that exist and cannot be read are neither a goal to check nor none: say nothing, as the row does.
   if (goalUnavailable(model.session)) return null;
-  if (!annotation)
+  if (!annotation) {
     return [
       GLOSSARY.cantTell.plain,
       'Compass could not tell whether this session has a saved goal.',
+      absenceStep('goal-state-unknown'),
     ];
-  if (annotation['reading_refused'] === true)
-    return [GLOSSARY.cantTell.plain, 'Compass could not read the saved check.'];
+  }
+  if (annotation['reading_refused'] === true) {
+    return [
+      GLOSSARY.cantTell.plain,
+      'Compass could not read the saved check.',
+      absenceStep('check-unreadable'),
+    ];
+  }
   if (
     !String(annotation['goal'] ?? '').trim() &&
     !annotationLines(annotation).length &&
     !model.drafted
   )
-    return [GLOSSARY.noGoalYet.plain, 'Give Compass a goal to check progress against.'];
+    return [
+      GLOSSARY.noGoalYet.plain,
+      'Give Compass a goal to check progress against.',
+      absenceStep('no-goal'),
+    ];
   if (estimate && 'level' in estimate && estimate.level === 'not_enough')
     return [
       GLOSSARY.tooEarlyToTell.plain,
       estimate.monitor
         ? 'The Live monitor had too little recorded work to check progress.'
         : 'The record has too little work to estimate progress yet.',
+      absenceStep('too-early'),
     ];
   // Not checked yet points at Check progress, which no harness without a reading route offers: say nothing.
   if (!readingRoute(model.payload, model.session)) return null;
@@ -329,6 +424,7 @@ function absence(model: ReturnType<typeof useDrift>['model']) {
     model.liveOn
       ? 'The Live monitor has not completed a check yet.'
       : 'Compass has no saved progress check for this goal.',
+    absenceStep('not-checked'),
   ];
 }
 
@@ -362,6 +458,8 @@ export function ProgressAnswer({ focus }: { readonly focus: boolean }) {
   if (model.job && !raw && !unreadable) return null;
   const missing = !level ? absence(model) : null;
   const held = !level && !missing && raw && !stale ? withheldReason(model) : '';
+  const heldLevel = held ? levelStep(withheldToken(model)) : null;
+  const heldStep = heldLevel ? afterDirection(heldLevel, model.unsettled) : null;
   const detail = level?.analysis
     ? level.line
     : level?.monitor
@@ -422,11 +520,15 @@ export function ProgressAnswer({ focus }: { readonly focus: boolean }) {
           <p className="m-0 text-label">
             <span className="font-semibold">How this works</span> · {missing[1]}
           </p>
+          {missing[2] ? <NextStepLine step={missing[2]} /> : null}
         </div>
       ) : held ? (
-        <p className="m-0 text-label text-muted-foreground" data-next-progress-withheld>
-          {held}
-        </p>
+        <div className="grid gap-1 text-muted-foreground">
+          <p className="m-0 text-label" data-next-progress-withheld>
+            {held}
+          </p>
+          {heldStep ? <NextStepLine step={heldStep} /> : null}
+        </div>
       ) : null}
     </div>
   );

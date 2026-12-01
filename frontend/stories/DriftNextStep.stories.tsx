@@ -1,0 +1,289 @@
+import { openSessionTechnicalTab } from './sessionTechnical';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { HARNESS_LIMIT } from '../src/drift/sentences';
+import {
+  analysisRow,
+  DEPARTURE_READING,
+  DriftScenario,
+  fact,
+  failedCheck,
+  passedCheck,
+  type Scenario,
+} from './drift.scenario';
+
+/* Every Can't tell says its reason and one plain next step, with the control that does it. The words are
+   Compass's, chosen from the reading's own closed tokens, and no model writes them. `nextStep.test.ts`
+   enumerates every reason; each story here asserts the exact words and the control for one cause the
+   reader meets, and presses the control. */
+
+const meta = {
+  title: 'Drift/Every Can’t tell says a next step',
+  component: DriftScenario,
+} satisfies Meta<typeof DriftScenario>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const scenario = (value: Scenario): Pick<Story, 'args'> => ({ args: { scenario: value } });
+
+const PERSON = fact('u1', 200, { type: 'user_message', by: 'person:me', summary: 'Ship it' });
+const LATER = fact('d1', 995, {
+  type: 'user_message',
+  by: 'person:me',
+  summary: 'Also update the docs',
+});
+const FAILED = failedCheck('c1', 500);
+const PASSED = passedCheck('c2', 600);
+const FACTS = [PERSON, FAILED, PASSED];
+
+const CANT_TELL = {
+  result: 'not verifiable from available evidence',
+  cites: [],
+  detail: '',
+  clause: 'Ship the queue',
+};
+const COVERED = DEPARTURE_READING.coverage;
+const READ = (
+  extra: { coverage?: Record<string, unknown>; criteria?: Record<string, unknown> } = {},
+) => ({
+  annotation_assessment: {
+    ...DEPARTURE_READING,
+    scope: 'final',
+    coverage: COVERED,
+    criteria: { goal: CANT_TELL, line_1: { ...CANT_TELL, clause: 'Tests pass' } },
+    ...extra,
+  },
+  annotation_reading_count: 1,
+});
+
+const card = async (canvasElement: HTMLElement) =>
+  within(canvasElement).findByRole('region', { name: 'Is it on track?' });
+
+/* The step line inside the card's absence, with its words and the control it names. */
+async function stepOf(canvasElement: HTMLElement): Promise<HTMLElement> {
+  const progress = await card(canvasElement);
+  return waitFor(() => {
+    const line = progress.querySelector<HTMLElement>(
+      '[data-next-progress-answer] [data-next-step-line]',
+    );
+    expect(line).not.toBeNull();
+    return line as HTMLElement;
+  });
+}
+const wordsOf = (line: HTMLElement) =>
+  (line.querySelector('p')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+/* A later direction of yours is unsettled: the step points at the question and focuses it. */
+export const ALaterDirectionPointsAtTheQuestion: Story = {
+  ...scenario({
+    session: READ(),
+    facts: [...FACTS, LATER],
+    work: {
+      analysis_levels: [
+        {
+          ...analysisRow('claude', 'not_enough'),
+          reasons: ['later-direction'],
+          cites: [],
+          evidence: 'direction',
+        },
+      ],
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const progress = await card(canvasElement);
+    const line = await stepOf(canvasElement);
+    await expect(
+      within(progress).getAllByText('A later direction of yours is unsettled.')[0],
+    ).toBeVisible();
+    await expect(wordsOf(line)).toBe(
+      'Next step · Settle the direction in the question below, then check progress again.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'direction');
+    await userEvent.click(within(line).getByRole('button', { name: 'Go to the question' }));
+    await waitFor(() =>
+      expect(
+        document.activeElement?.closest('[data-next-cockpit-direction-question]'),
+      ).not.toBeNull(),
+    );
+  },
+};
+
+/* The same reading after the reader has answered the question: nothing is unsettled, so the step says so and
+   points at the press. */
+export const ADirectionSettledSinceSaysCheckAgain: Story = {
+  ...scenario({
+    session: READ(),
+    facts: FACTS,
+    work: {
+      analysis_levels: [
+        {
+          ...analysisRow('claude', 'not_enough'),
+          reasons: ['later-direction'],
+          cites: [],
+          evidence: 'direction',
+        },
+      ],
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(
+      'Next step · You have answered it since. Check progress again.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
+    await userEvent.click(within(line).getByRole('button', { name: 'Check progress again' }));
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute('data-next-focus')).toMatch(
+        /^reading-again-card:/,
+      ),
+    );
+  },
+};
+
+/* "Not enough evidence", split by what the reading itself says was missing. */
+export const NoDoneLinesAsksForOne: Story = {
+  ...scenario({ session: { ...READ(), annotation_line_1: '' }, facts: FACTS }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(
+      'Next step · Add a line that says what done looks like, then check progress again.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'add-line');
+    await userEvent.click(within(line).getByRole('button', { name: 'Add a line' }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'));
+  },
+};
+
+export const AGoalThatIsOnlyAnExcerptAsksForTheRealGoal: Story = {
+  ...scenario({
+    session: READ({ coverage: { ...COVERED, goal_source: 'excerpt' } }),
+    facts: FACTS,
+  }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(
+      'Next step · Edit the goal to say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'goal-editor');
+    await userEvent.click(within(line).getByRole('button', { name: 'Edit goal' }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'));
+  },
+};
+
+export const ARecordReadCutShortSaysSoAndLinksSettings: Story = {
+  ...scenario({
+    session: READ({ coverage: { ...COVERED, tail_truncated: true, unread_checks: 2 } }),
+    facts: FACTS,
+  }),
+  play: async ({ canvasElement }) => {
+    const progress = await card(canvasElement);
+    const line = await stepOf(canvasElement);
+    await expect(within(progress).getByText(/2 checks had no room in the reading/)).toBeVisible();
+    await expect(wordsOf(line)).toBe(
+      'Next step · Raise the Prompt size limit in Settings so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'prompt-size');
+    await expect(within(line).getByRole('link', { name: 'Open Settings' })).toHaveAttribute(
+      'href',
+      '#n=settings',
+    );
+  },
+};
+
+export const NoCheckShownAsksForOne: Story = {
+  ...scenario({ session: READ(), facts: FACTS }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(
+      'Next step · Run a check that shows your goal is done (a test, lint or build), then check progress again.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
+    await expect(within(line).getByRole('button', { name: 'Check progress again' })).toBeVisible();
+  },
+};
+
+/* A goal too vague to check: reword it, and Edit goal opens the editor. */
+export const AGoalTooVagueOpensTheEditor: Story = {
+  ...scenario({
+    session: READ({
+      criteria: {
+        goal: { ...CANT_TELL, result: 'goal too vague to analyze against' },
+        line_1: { ...CANT_TELL, clause: 'Tests pass' },
+      },
+    }),
+    facts: FACTS,
+  }),
+  play: async ({ canvasElement }) => {
+    const progress = await card(canvasElement);
+    await expect(await within(progress).findByText('Goal too vague to check')).toBeVisible();
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(
+      'Next step · Edit the goal to say what should be true when the work is done, then check progress again.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'goal-editor');
+    await userEvent.click(within(line).getByRole('button', { name: 'Edit goal' }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'));
+  },
+};
+
+/* A check that was withheld, by the closed reason the store keeps. */
+export const ATooLargeCheckSaysToLowerThePromptSizeLimit: Story = {
+  ...scenario({
+    session: {
+      annotation_reading_withheld:
+        'This session is too large for Claude Code to read in one check. The check was counted and nothing was saved. Lower the Prompt size limit in Settings, then press Check progress again.',
+      annotation_reading_withheld_reason: 'context-limit',
+      annotation_reading_withheld_at: 1100,
+    },
+    facts: FACTS,
+  }),
+  play: async ({ canvasElement }) => {
+    const progress = await card(canvasElement);
+    await expect(
+      await within(progress).findByText('The latest progress check did not produce a reading.'),
+    ).toBeVisible();
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(
+      'Next step · Lower the Prompt size limit in Settings so the session fits in one check, then check progress again.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'prompt-size');
+    await expect(within(line).getByRole('link', { name: 'Open Settings' })).toBeVisible();
+  },
+};
+
+export const AFailedCheckSaysToTryAgain: Story = {
+  ...scenario({
+    session: {
+      annotation_reading_withheld:
+        'The progress check failed: Claude Code returned an error. Nothing was saved; press Check progress to try again.',
+      annotation_reading_withheld_reason: 'claude-failed',
+      annotation_reading_withheld_at: 1100,
+    },
+    facts: FACTS,
+  }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe('Next step · Check progress again to try once more.');
+    await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
+  },
+};
+
+/* A harness that records no checks has nothing the reader can do, so the step says so and names no control. */
+export const AHarnessThatRecordsNoChecksSaysNothingHelps: Story = {
+  ...scenario({
+    harness: 'antigravity',
+    facts: [fact('u1', 200, { type: 'user_message', by: 'person:me' }, 'antigravity')],
+  }),
+  play: async ({ canvasElement }) => {
+    const progress = await card(canvasElement);
+    await expect(await within(progress).findByText('Not checked yet')).toBeVisible();
+    const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
+    const limit = await evidence.findByText(HARNESS_LIMIT);
+    const line = limit.parentElement?.querySelector<HTMLElement>('[data-next-step-line]');
+    await expect(line).not.toBeNull();
+    await expect(wordsOf(line as HTMLElement)).toBe(
+      'Next step · Nothing on this page changes it: this harness gives Compass no checks to read.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'none');
+  },
+};

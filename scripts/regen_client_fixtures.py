@@ -2826,6 +2826,7 @@ def vocabulary() -> dict[str, Any]:
         "longWithheld": {
             reason: reading.WITHHELD[reason] for reason in reading.LONG_WITHHELD_REASONS
         },
+        "withheldReasons": list(reading.WITHHELD),
         "promptSources": list(reading.PROMPT_SOURCES),
         "promptChosen": reading.PROMPT_CHOSEN,
         "sessionGoal": reading.SESSION_GOAL,

@@ -1,6 +1,8 @@
 import { LatestLongOutcome } from './LatestLongOutcome';
 import { olderThanLongAttempt } from './longOutcome';
 import { BLOCKER_LINES, LONG_LATEST_OLDER } from './sentences';
+import { lineStepOf } from './nextStep';
+import { NextStepLine } from './NextStepLine';
 import { DeparturesSection } from './Departures';
 import { DriftLevelView } from './DriftLevelView';
 import { GoalVerdictNote } from './GoalVerdictNote';
@@ -411,6 +413,7 @@ function QuietRow({
             <CitedText text={reason} />
           </span>
         ) : null}
+        {cantTell ? <NextStepLine step={lineStepOf(row.why, row.limit)} inRow /> : null}
         {claimDeparts ? (
           <span className="next-cockpit-reading-detail">{detail || NO_DETAIL}</span>
         ) : null}

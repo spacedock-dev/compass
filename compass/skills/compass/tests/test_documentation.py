@@ -1087,12 +1087,20 @@ class DocumentVocabularyTest(unittest.TestCase):
             "Way off course": "The work has gone far from the goal.",
             "No goal yet": "Open the session and add a goal there to give Compass something to read against.",
             "Not checked yet": "Check progress to ask Compass to read the record against the goal.",
-            "Too early to tell": "The session has recorded too little for a reading.",
+            "Too early to tell": (
+                "The session has recorded too little for a reading. Its next step is to let the "
+                "session do more work, then check progress again."
+            ),
             "Can't tell": (
                 "Compass couldn't establish progress. The card gives the reason, such as an "
-                "unreadable saved check, a failed check or too little evidence."
+                "unreadable saved check, a failed check or too little evidence, and one next "
+                "step with the control that does it: answer a later direction, edit the goal, "
+                "add a line, change the Prompt size limit, run a check or check progress again. "
+                "Where nothing you can do would help, it says so."
             ),
-            "Goal too vague to check": "Say what should be true when the work is done.",
+            "Goal too vague to check": (
+                "Say what should be true when the work is done. Edit goal is beside it."
+            ),
             "Out of date": "The earlier reading no longer describes the evidence Compass can use.",
         }
         glossary = dict(_glossary_words())

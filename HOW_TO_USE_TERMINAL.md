@@ -252,6 +252,12 @@ Session page: http://127.0.0.1:4553/#n=session:compass:claude:abc
   the turn can say Too early to tell if the outcome has yet to be reached. When `so far` follows
   a level, the session was still working, so the level can change.
 - Numbers such as `#41` are entries in the session page's Activity log.
+- A line Compass can't tell about, a level held back by an unsettled later direction, and a check
+  that produced no reading each end with `Next step:` and one plain sentence for what would help,
+  such as `Run a check that shows this line is done (a test, lint or build), then check progress
+  again.` Where the session page has a control for it, the sentence says to use the session page;
+  where nothing you can do would help, it says so. The session page shows the same step with the
+  control beside it.
 - Use Copy message on the session page before pasting. On Codex, that press holds the messages
   you send through the next completed progress check. They stay in Activity log as your words
   and cannot be adopted as a goal or outcome line. A paste from terminal output is an ordinary

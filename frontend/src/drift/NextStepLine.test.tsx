@@ -1,0 +1,279 @@
+import { openSessionTechnicalTab } from '../../test/sessionTechnical';
+import { within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { check, contextRoute, fact, mountDrift, press, textOf } from './testing';
+
+/* The next step under every Can't tell the card draws, and the control that does it. The words and the control
+   are the owner's ruling of 2026-12-01 (one plain step per reason, chosen by Compass); the enumeration of
+   every reason is `nextStep.test.ts`, and this drives the ones the card and a line draw. */
+
+const CANT_TELL = {
+  result: 'not verifiable from available evidence',
+  cites: [],
+  detail: '',
+  clause: 'Ship the queue',
+};
+const COVERED = {
+  tail_truncated: false,
+  tail_start: null,
+  unlisted: 0,
+  unread_checks: 0,
+  goal_source: 'typed',
+};
+const ASSESSMENT = {
+  revision_read: 3,
+  revision_read_at: 990,
+  window_start: 100,
+  read_at: 1000,
+  evidence_through: 1000,
+  goal_source: 'typed',
+  scope: 'final',
+  coverage: COVERED,
+  criteria: {
+    goal: CANT_TELL,
+    line_1: { ...CANT_TELL, clause: 'Tests pass' },
+  },
+};
+const FACTS = [check('c1', 500, 'failed', { result_source: 'failed flag' })];
+
+function reading(extra: Record<string, unknown> = {}, store: Record<string, unknown> = {}) {
+  const { assessment, ...session } = extra as { assessment?: Record<string, unknown> };
+  return mountDrift({
+    session: {
+      annotation_assessment: { ...ASSESSMENT, ...assessment },
+      annotation_window_start: 100,
+      ...session,
+    },
+    facts: FACTS,
+    store,
+  });
+}
+
+const card = () =>
+  document.querySelector<HTMLElement>('[data-next-progress-answer]') as HTMLElement;
+const step = () => card().querySelector<HTMLElement>('[data-next-step-line]');
+const controlOf = () => step()?.getAttribute('data-next-step-control');
+const stepText = () => (step()?.querySelector('p')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+const open = async (page: { settle: () => Promise<void> }) => {
+  await page.settle();
+  await page.settle();
+};
+
+describe('Can’t tell says its next step', () => {
+  it('under a check that found nothing and no check shows it: run one, then press', async () => {
+    await open(reading());
+    expect(textOf('[data-next-progress-absence]')).toContain("Can't tell");
+    expect(stepText()).toBe(
+      'Next step · Run a check that shows your goal is done (a test, lint or build), then check progress again.',
+    );
+    expect(controlOf()).toBe('check-progress');
+    expect(within(step() as HTMLElement).getByRole('button').textContent).toBe(
+      'Check progress again',
+    );
+  });
+
+  it('names a goal that is only an excerpt of the prompt, and opens the goal editor', async () => {
+    const page = reading({
+      assessment: { coverage: { ...COVERED, goal_source: 'excerpt' } },
+    });
+    await open(page);
+    expect(stepText()).toMatch(/^Next step · Edit the goal to say what done looks like/);
+    expect(stepText()).toMatch(/only an excerpt of the first prompt/);
+    expect(controlOf()).toBe('goal-editor');
+    await press(within(step() as HTMLElement).getByRole('button', { name: 'Edit goal' }));
+    await page.settle();
+    expect(document.activeElement?.tagName).toBe('TEXTAREA');
+  });
+
+  it('asks for a line when no done line was saved, and adds one', async () => {
+    const page = reading({}, { lines: [] });
+    await open(page);
+    expect(stepText()).toBe(
+      'Next step · Add a line that says what done looks like, then check progress again.',
+    );
+    expect(controlOf()).toBe('add-line');
+    await press(within(step() as HTMLElement).getByRole('button', { name: 'Add a line' }));
+    await page.settle();
+    expect(document.activeElement?.tagName).toBe('TEXTAREA');
+  });
+
+  it('says how much of the record was read when it was cut short, and links Settings', async () => {
+    await open(
+      reading({
+        assessment: { coverage: { ...COVERED, tail_truncated: true, unread_checks: 2 } },
+      }),
+    );
+    expect(textOf('[data-next-progress-absence]')).toMatch(/2 checks had no room in the reading/);
+    expect(stepText()).toMatch(/^Next step · Raise the Prompt size limit in Settings/);
+    expect(stepText()).toMatch(/uses more of your AI allowance/);
+    expect(controlOf()).toBe('prompt-size');
+    const link = within(step() as HTMLElement).getByRole('link', { name: 'Open Settings' });
+    expect(link.getAttribute('href')).toBe('#n=settings');
+  });
+
+  it('under a goal too vague to check: reword it, and open the editor', async () => {
+    await open(
+      reading({
+        assessment: {
+          criteria: {
+            goal: {
+              result: 'goal too vague to analyze against',
+              cites: [],
+              detail: '',
+              clause: 'Ship the queue',
+            },
+          },
+        },
+      }),
+    );
+    expect(textOf('[data-next-progress-absence]')).toContain('Goal too vague to check');
+    expect(controlOf()).toBe('goal-editor');
+  });
+});
+
+describe('a withheld check says its next step by the reason', () => {
+  const withheld = (token: string, sentence: string) =>
+    reading({
+      annotation_reading_withheld: sentence,
+      annotation_reading_withheld_reason: token,
+      annotation_reading_withheld_at: 1100,
+    });
+
+  it('too large for one check: lower the Prompt size limit', async () => {
+    await open(
+      withheld(
+        'context-limit',
+        'This session is too large for Claude Code to read in one check. The check was counted and nothing was saved. Lower the Prompt size limit in Settings, then press Check progress again.',
+      ),
+    );
+    expect(textOf('[data-next-progress-absence]')).toContain(
+      'The latest progress check did not produce a reading.',
+    );
+    expect(stepText()).toBe(
+      'Next step · Lower the Prompt size limit in Settings so the session fits in one check, then check progress again.',
+    );
+    expect(controlOf()).toBe('prompt-size');
+  });
+
+  it('any other failure: try again, with the press', async () => {
+    await open(
+      withheld('claude-failed', 'The progress check failed: Claude Code returned an error.'),
+    );
+    expect(stepText()).toBe('Next step · Check progress again to try once more.');
+    expect(controlOf()).toBe('check-progress');
+  });
+
+  it('a reason this build never heard of is still a step to try again', async () => {
+    await open(withheld('a-new-reason', 'The progress check failed.'));
+    expect(stepText()).toBe('Next step · Check progress again to try once more.');
+  });
+});
+
+describe('a later direction that is unsettled', () => {
+  const later = fact('d1', 995, { summary: 'Also do the docs' });
+  const session = {
+    annotation_goal_saved_at: 500,
+    annotation_at: 500,
+    annotation_assessment: { ...ASSESSMENT, scope: 'final' },
+  };
+  const row = {
+    harness: 'claude',
+    sid: 's1',
+    revision_read: 3,
+    read_at: 1000,
+    computed_at: 1000,
+    level: 'not_enough',
+    reasons: ['later-direction'],
+    cites: [],
+  };
+  const withRow = (facts: unknown[]) =>
+    mountDrift({
+      session,
+      facts,
+      routes: { '/api/project-context': contextRoute(facts, { analysis_levels: [row] }) },
+    });
+
+  it('points at the question and focuses it', async () => {
+    await open(withRow([...FACTS, later]));
+    expect(document.querySelector('[data-next-cockpit-direction-question]')).not.toBeNull();
+    expect(textOf('[data-next-progress-absence]')).toContain(
+      'A later direction of yours is unsettled.',
+    );
+    expect(stepText()).toBe(
+      'Next step · Settle the direction in the question below, then check progress again.',
+    );
+    expect(controlOf()).toBe('direction');
+    await press(within(step() as HTMLElement).getByRole('button', { name: 'Go to the question' }));
+    expect(
+      document.activeElement?.closest('[data-next-cockpit-direction-question]'),
+    ).not.toBeNull();
+  });
+
+  it('says it was answered since, and points at the press, once the question is gone', async () => {
+    await open(withRow(FACTS));
+    expect(document.querySelector('[data-next-cockpit-direction-question]')).toBeNull();
+    expect(stepText()).toBe('Next step · You have answered it since. Check progress again.');
+    expect(controlOf()).toBe('check-progress');
+  });
+});
+
+describe('each Can’t tell line says its own next step', () => {
+  it('under a line with no reason of its own: run a check, with the press left to the card', async () => {
+    await open(reading());
+    await openSessionTechnicalTab('Evidence');
+    const row = document.querySelector('[data-next-result-row="line_1"]') as HTMLElement;
+    const line = row.querySelector<HTMLElement>('[data-next-step-line]');
+    expect(line?.textContent).toContain(
+      'Next step · Run a check that shows this line is done (a test, lint or build), then check progress again.',
+    );
+    expect(line?.getAttribute('data-next-step-control')).toBe('none');
+  });
+
+  it('under a line the reading withdrew for a reason: that reason’s step', async () => {
+    await open(
+      reading({
+        assessment: {
+          criteria: {
+            goal: CANT_TELL,
+            line_1: { ...CANT_TELL, clause: 'Tests pass', why: 'checks-not-read' },
+          },
+        },
+      }),
+    );
+    await openSessionTechnicalTab('Evidence');
+    const row = document.querySelector('[data-next-result-row="line_1"]') as HTMLElement;
+    const line = row.querySelector<HTMLElement>('[data-next-step-line]');
+    expect(line?.textContent).toContain('Next step · Raise the Prompt size limit in Settings');
+    expect(line?.getAttribute('data-next-step-control')).toBe('prompt-size');
+  });
+});
+
+describe('a check withheld while AI use is paused', () => {
+  it('offers Resume AI use, and nothing else', async () => {
+    await open(
+      mountDrift({
+        session: {
+          annotation_assessment: ASSESSMENT,
+          annotation_reading_withheld: 'The long progress check stopped.',
+          annotation_reading_withheld_reason: 'long-permission-changed',
+          annotation_reading_withheld_at: 1100,
+        },
+        facts: FACTS,
+        payload: {
+          reading: {
+            consent: true,
+            off: true,
+            reason: 'model-calls-paused',
+            providers: { claude: true },
+            words: { claude: true },
+            tool_output: { claude: ['api'] },
+            used: 1,
+            limit: 100,
+          },
+        },
+      }),
+    );
+    expect(stepText()).toBe('Next step · Resume AI use, then check progress again.');
+    expect(controlOf()).toBe('resume-ai');
+  });
+});

@@ -1,0 +1,379 @@
+/* The one plain next step under every reason a progress check says "Can't tell", and the control that
+   does it.
+
+   Compass chooses each step from a closed token it already holds (a level reason, a line's `why`, the
+   stored reason a check was withheld, or which absence the card is drawing). No model writes it and none
+   is asked for one: the owner's 2026-12-01 ruling is that the step is Compass's, and that a reading's
+   reply shape and prompt do not change
+   ([the Can't tell next-step ruling](../../../docs/design-reading-a-session.md#amended-2026-12-01-owner-every-cant-tell-says-one-plain-next-step)).
+
+   A step names a control only where the page has one that does it. Where nothing the reader can do
+   would help, the step says so and names none, so no reason is left without a next step.
+   `nextStep.test.ts` enumerates every token against the producer's own vocabulary. */
+
+import { BASELINE_OPEN, STORED_WHY } from './sentences';
+
+export type NextControl =
+  | 'direction'
+  | 'goal-editor'
+  | 'add-line'
+  | 'prompt-size'
+  | 'check-progress'
+  | 'resume-ai';
+
+export interface NextStep {
+  readonly sentence: string;
+  /** The control that does it, or null where nothing on the page does. */
+  readonly control: NextControl | null;
+  /** The same step for the terminal, which has no control to press. Words that name no page control are
+      the page's own. */
+  readonly terminal: string;
+}
+
+function step(control: NextControl | null, sentence: string, terminal = sentence): NextStep {
+  return { sentence, control, terminal };
+}
+
+/* What a step is, once, so a token only names which one. */
+export const STEPS = {
+  settleDirection: step(
+    'direction',
+    'Settle the direction in the question below, then check progress again.',
+    'Settle the direction on the session page, then check progress again.',
+  ),
+  directionSettled: step('check-progress', 'You have answered it since. Check progress again.'),
+  checkFirst: step('check-progress', 'Check progress to read the record against your goal.'),
+  checkAgain: step('check-progress', 'Check progress again.'),
+  checkAgainNow: step(
+    'check-progress',
+    'Check progress again for a reading of the work and goal as they are now.',
+  ),
+  tryAgain: step('check-progress', 'Check progress again to try once more.'),
+  waitThenCheck: step('check-progress', 'Wait a few seconds, then check progress again.'),
+  retryRestart: step(
+    'check-progress',
+    'Check progress again in a moment. If it keeps happening, restart Compass.',
+  ),
+  moreWork: step('check-progress', 'Let the session do some more work, then check progress again.'),
+  finishTurn: step('check-progress', 'Check progress again once the session finishes a turn.'),
+  noWorkOnRecord: step(
+    'check-progress',
+    'Check progress again once Compass has recorded some work from this session.',
+  ),
+  readInFull: step(
+    'check-progress',
+    'Check progress again once Compass has read the record in full.',
+  ),
+  installCli: step(
+    'check-progress',
+    'Make sure the command that reads this session is installed on this machine, then check progress again.',
+  ),
+  signIn: step(
+    'check-progress',
+    'Sign in to Claude Code on this machine, then check progress again.',
+  ),
+  waitLimit: step(
+    'check-progress',
+    'Wait until the Claude Code usage limit lifts, then check progress again.',
+  ),
+  updateClaude: step('check-progress', 'Update Claude Code, then check progress again.'),
+  modelUnavailable: step(
+    'check-progress',
+    'Make sure your Claude Code account can use the model Compass asked for, then check progress again.',
+  ),
+  reconnect: step('check-progress', 'Reconnect to the network, then check progress again.'),
+  runCheck: step(
+    'check-progress',
+    'Run a check that shows your goal is done (a test, lint or build), then check progress again.',
+  ),
+  runCheckLine: step(
+    'check-progress',
+    'Run a check that shows this line is done (a test, lint or build), then check progress again.',
+  ),
+  recordCheck: step(
+    'check-progress',
+    'Run the check again where Compass can record its result, then check progress again.',
+  ),
+  foregroundCheck: step(
+    'check-progress',
+    'Run the check in the foreground so its result is known, then check progress again.',
+  ),
+  rerunCheck: step(
+    'check-progress',
+    'Run the check again so it covers the latest work, then check progress again.',
+  ),
+  fixCheck: step(
+    'check-progress',
+    'Fix the failing check and run it again, then check progress again.',
+  ),
+  askToShow: step(
+    'check-progress',
+    'Ask the agent to back up what it said with a check, then check progress again.',
+  ),
+  raisePrompt: step(
+    'prompt-size',
+    'Raise the Prompt size limit in Settings so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
+    'Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
+  ),
+  lowerPrompt: step(
+    'prompt-size',
+    'Lower the Prompt size limit in Settings so the session fits in one check, then check progress again.',
+    'Lower the Prompt size limit in Settings on the board so the session fits in one check, then check progress again.',
+  ),
+  addGoal: step(
+    'goal-editor',
+    'Edit the goal to say what should be true when the work is done, then check progress again.',
+    'Add a goal on the session page that says what should be true when the work is done, then check progress again.',
+  ),
+  rewriteGoal: step(
+    'goal-editor',
+    'Edit the goal to say what should be true when the work is done, then check progress again.',
+    'Rewrite the goal on the session page to say what should be true when the work is done, then check progress again.',
+  ),
+  excerptGoal: step(
+    'goal-editor',
+    'Edit the goal to say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.',
+    'Rewrite the goal on the session page to say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.',
+  ),
+  rewriteLine: step(
+    'goal-editor',
+    'Reword the line to say what the work should show, not what the agent should tell you, then check progress again.',
+    'Reword the line on the session page to say what the work should show, not what the agent should tell you, then check progress again.',
+  ),
+  nameFolder: step(
+    'goal-editor',
+    'Name a folder in your goal or lines if you want Compass to weigh where files went.',
+    'Name a folder in your goal or lines on the session page if you want Compass to weigh where files went.',
+  ),
+  checkFolders: step(
+    'goal-editor',
+    'Look at where the files went. If that is right, name those folders in your goal, then check progress again.',
+    'Look at where the files went. If that is right, name those folders in your goal on the session page, then check progress again.',
+  ),
+  addLine: step(
+    'add-line',
+    'Add a line that says what done looks like, then check progress again.',
+    'Add a line on the session page that says what done looks like, then check progress again.',
+  ),
+  resumeAi: step(
+    'resume-ai',
+    'Resume AI use, then check progress again.',
+    'Resume AI use on the board, then check progress again.',
+  ),
+  steerBack: step(null, 'Use Steer back, below, to send the agent a correction.'),
+  loadEntry: step(
+    null,
+    'Use Show more under the list of work to load the entry this finding cites, then look again.',
+    'Open the session page and use Show more under the list of work to load the entry this finding cites.',
+  ),
+  adminSettings: step(
+    null,
+    'Nothing on this page changes it. Ask your administrator to change the Claude Code managed settings, then check progress again.',
+  ),
+  biggerWindow: step(
+    null,
+    'Nothing on this page changes it. Choose a Claude Code route with a larger context window, then check progress again.',
+  ),
+  noAction: step(
+    null,
+    'Nothing on this page changes it: this only limits how exactly written files are placed.',
+  ),
+  noEvents: step(
+    null,
+    'Nothing on this page changes it: this harness sends Compass no events, so no check can rest on one.',
+  ),
+  titlesOnly: step(
+    null,
+    'Nothing on this page changes it: Compass reads only the prompts and titles from this harness, not its work.',
+  ),
+  noChecks: step(
+    null,
+    'Nothing on this page changes it: this harness gives Compass no checks to read.',
+  ),
+  reloadUpdate: step(null, 'Reload the page. If it still shows this, update Compass.'),
+  noSavedGoalState: step(null, 'Reload the page. If Compass still cannot tell, restart it.'),
+} as const satisfies Readonly<Record<string, NextStep>>;
+
+export type StepName = keyof typeof STEPS;
+
+/* A check withheld, by the closed token the store keeps (`reading.WITHHELD`). Every token is one name here;
+   the test holds the two lists equal. */
+export const STEP_OF_WITHHELD: Readonly<Record<string, StepName>> = {
+  'context-limit': 'lowerPrompt',
+  'context-admission': 'lowerPrompt',
+  'context-small-window': 'biggerWindow',
+  'context-config': 'adminSettings',
+  'context-no-room': 'adminSettings',
+  'context-dynamic': 'adminSettings',
+  'context-compaction': 'adminSettings',
+  'context-fallback': 'adminSettings',
+  'settings-refused': 'adminSettings',
+  'context-config-after-reserve': 'adminSettings',
+  'long-settings-refused': 'adminSettings',
+  'turn-stop': 'finishTurn',
+  'idle-unknown': 'finishTurn',
+  'after-stop': 'finishTurn',
+  unobservable: 'noEvents',
+  settling: 'waitThenCheck',
+  'stop-settling': 'waitThenCheck',
+  'revision-after-end': 'moreWork',
+  'window-empty': 'moreWork',
+  'ledger-empty': 'noWorkOnRecord',
+  'record-unread': 'retryRestart',
+  'record-error': 'retryRestart',
+  'no-record-reader': 'titlesOnly',
+  'model-unavailable': 'installCli',
+  'claude-unavailable': 'installCli',
+  'model-failed': 'tryAgain',
+  'claude-failed': 'tryAgain',
+  'codex-failed': 'tryAgain',
+  'claude-timed-out': 'tryAgain',
+  interrupted: 'tryAgain',
+  'job-unrecorded': 'tryAgain',
+  unstopped: 'tryAgain',
+  stopping: 'tryAgain',
+  oversized: 'tryAgain',
+  unstored: 'tryAgain',
+  cancelled: 'tryAgain',
+  'cancelled-unsent': 'tryAgain',
+  'long-interrupted': 'tryAgain',
+  'long-incomplete': 'tryAgain',
+  'long-context-changed': 'tryAgain',
+  'long-intent-changed': 'tryAgain',
+  'long-fault': 'tryAgain',
+  'long-permission-changed': 'tryAgain',
+  'claude-not-logged-in': 'signIn',
+  'claude-auth-rejected': 'signIn',
+  'claude-rate-limited': 'waitLimit',
+  'claude-model-unavailable': 'modelUnavailable',
+  'claude-network-error': 'reconnect',
+  'claude-option-refused': 'updateClaude',
+  'nothing-typed': 'addGoal',
+  discarded: 'addGoal',
+};
+
+/* A line's `why` (`reading.WHY_TOKENS`, and `baseline-open`, which the page derives). */
+export const STEP_OF_LINE: Readonly<Record<string, StepName>> = {
+  'baseline-open': 'settleDirection',
+  'not-asked': 'checkAgain',
+  'lines-no-room': 'raisePrompt',
+  unreadable: 'checkAgain',
+  uncited: 'checkAgain',
+  'no-work-shown': 'runCheckLine',
+  'board-quoting-itself': 'checkAgain',
+  uncorroborated: 'runCheckLine',
+  'verdict-stated': 'checkAgain',
+  'check-does-not-show-it': 'runCheckLine',
+  'failed-check-unread': 'raisePrompt',
+  'changed-after-check': 'rerunCheck',
+  'check-read-incomplete': 'raisePrompt',
+  'checks-not-read': 'raisePrompt',
+  'tells-the-person': 'rewriteLine',
+  'failed-check-on-record': 'fixCheck',
+  'claim-uncited': 'checkAgain',
+  'claim-record-unread': 'raisePrompt',
+  'recorded-write': 'loadEntry',
+  'recorded-command': 'loadEntry',
+  'long-reconciliation-coverage': 'raisePrompt',
+};
+
+/* A level's reasons, every key of `BLOCKER_LINES` and `REASON_LINES`. The three `SILENT_REASONS` draw no
+   sentence, so they have no step either. */
+export const STEP_OF_LEVEL: Readonly<Record<string, StepName>> = {
+  'no-passing-check': 'runCheck',
+  'check-not-recorded': 'recordCheck',
+  'background-run': 'foregroundCheck',
+  'command-after-pass': 'rerunCheck',
+  'pass-older-than-read': 'rerunCheck',
+  'later-direction': 'settleDirection',
+  'entries-not-listed': 'noAction',
+  'intent-names-no-folder': 'nameFolder',
+  'scan-incomplete': 'readInFull',
+  'line-not-shown-by-a-check': 'runCheckLine',
+  'outcome-not-reached': 'moreWork',
+  'no-outcome-line': 'addLine',
+  'goal-unclear': 'rewriteGoal',
+  'reading-malformed': 'checkAgain',
+  'record-changed': 'checkAgainNow',
+  'failed-check': 'fixCheck',
+  departure: 'steerBack',
+  'pass-then-write': 'rerunCheck',
+  'claim-contradicted': 'askToShow',
+  'claim-not-shown': 'askToShow',
+  'writes-outside-folders': 'checkFolders',
+  'most-writes-outside-folders': 'checkFolders',
+};
+
+/* What the card draws in place of a level, where no row reason says it: the absences of
+   `DriftLevelView`, each a step of its own. */
+const ABSENCE = {
+  'out-of-date': 'checkAgainNow',
+  'unreadable-reading': 'reloadUpdate',
+  'goal-unclear': 'rewriteGoal',
+  'too-early': 'moreWork',
+  'excerpt-goal': 'excerptGoal',
+  'no-lines': 'addLine',
+  'cut-short': 'raisePrompt',
+  'no-check-shown': 'runCheck',
+  'goal-state-unknown': 'noSavedGoalState',
+  'check-unreadable': 'checkAgainNow',
+  'no-goal': 'addGoal',
+  'not-checked': 'checkFirst',
+  'harness-limit': 'noChecks',
+} as const satisfies Readonly<Record<string, StepName>>;
+
+export type AbsenceCase = keyof typeof ABSENCE;
+
+export const SILENT_LEVEL_REASONS: readonly string[] = ['draft-unsaved', 'floor-met', 'no-reading'];
+
+/* What the three lists hold, for the test that holds them to the producer's own. */
+export const WITHHELD_STEP_TOKENS: readonly string[] = Object.keys(STEP_OF_WITHHELD);
+export const LINE_STEP_TOKENS: readonly string[] = Object.keys(STEP_OF_LINE);
+export const LEVEL_STEP_TOKENS: readonly string[] = Object.keys(STEP_OF_LEVEL);
+export const ABSENCE_CASES = Object.keys(ABSENCE) as readonly AbsenceCase[];
+
+const known = (table: Readonly<Record<string, StepName>>, token: string): StepName | undefined =>
+  Object.hasOwn(table, token) ? table[token] : undefined;
+
+/* A level's reason: its step, or null for a silent reason, which says nothing. */
+export function levelStep(token: string): NextStep | null {
+  const name = known(STEP_OF_LEVEL, token);
+  return name ? STEPS[name] : null;
+}
+
+/* A criterion carries the sentence that explains its row, not the token it came from, so the token is read
+   back from the sentence: every stored reason has one sentence of its own (`nextStep.test.ts` holds that),
+   and `baseline-open`'s is the page's. */
+const TOKEN_OF_SENTENCE: ReadonlyMap<string, string> = new Map([
+  ...Object.entries(STORED_WHY).map(([token, sentence]) => [sentence, token] as const),
+  [BASELINE_OPEN, 'baseline-open'],
+]);
+
+/* The step for a criterion, from the sentences its `why` and `limit` hold. A limit that is not a stored
+   reason is the harness's own: it records no checks, so nothing the reader does would add one. */
+export function lineStepOf(why: string, limit: string): NextStep {
+  const token = TOKEN_OF_SENTENCE.get(why) ?? TOKEN_OF_SENTENCE.get(limit);
+  if (token) return lineStep(token);
+  return lineStep('', limit !== '');
+}
+
+/* Why a line reads "Can't tell". An empty `why` is a line the reading could neither show nor contradict: run
+   a check. A harness that records no checks has nothing the reader can do, so it says so. */
+export function lineStep(why: string, limited = false): NextStep {
+  if (limited) return STEPS.noChecks;
+  const name = known(STEP_OF_LINE, why);
+  return name ? STEPS[name] : STEPS.runCheckLine;
+}
+
+/* Why a check was withheld, by the token the store keeps. A token this build does not know, or a check
+   stored before the token was published, is still a check to try again, which is true of every unnamed
+   cause. Paused AI use is the one cause the reader undoes on this page. */
+export function withheldStep(token: string, paused = false): NextStep {
+  if (paused && (token === 'long-permission-changed' || !token)) return STEPS.resumeAi;
+  const name = known(STEP_OF_WITHHELD, token);
+  return name ? STEPS[name] : STEPS.tryAgain;
+}
+
+export function absenceStep(kind: AbsenceCase): NextStep {
+  return STEPS[ABSENCE[kind]];
+}
