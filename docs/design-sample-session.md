@@ -481,7 +481,7 @@ On 2026-12-01, linking Plan tracker sources and lanes and joining sessions by br
 2,556,355 bytes on the same toolchain, up 4,088 bytes. The page bound follows that measurement.
 
 On 2026-12-01, giving every Can't tell reason one plain next step, its words and controls, packages at
-2,573,619 bytes on the same toolchain, up 17,264 bytes, most of it the table of steps for the 51
+2,573,783 bytes on the same toolchain, up 17,428 bytes, most of it the table of steps for the 51
 withheld causes, the line reasons and the level reasons; the terminal's copy of the words stays out of
 the page. The page bound follows that measurement.
 
