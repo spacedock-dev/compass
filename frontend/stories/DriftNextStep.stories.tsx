@@ -93,7 +93,7 @@ export const ALaterDirectionPointsAtTheQuestion: Story = {
     const progress = await card(canvasElement);
     const line = await stepOf(canvasElement);
     await expect(
-      within(progress).getAllByText('A later direction of yours is unsettled.')[0],
+      within(progress).getAllByText(/A later direction of yours is unsettled\./)[0],
     ).toBeVisible();
     await expect(wordsOf(line)).toBe(
       'Next step · Settle the direction in the question below, then check progress again.',
@@ -240,7 +240,7 @@ export const ATooLargeCheckSaysToLowerThePromptSizeLimit: Story = {
   play: async ({ canvasElement }) => {
     const progress = await card(canvasElement);
     await expect(
-      await within(progress).findByText('The latest progress check did not produce a reading.'),
+      await within(progress).findByText(/The latest progress check did not produce a reading\./),
     ).toBeVisible();
     const line = await stepOf(canvasElement);
     await expect(wordsOf(line)).toBe(

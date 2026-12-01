@@ -1,3 +1,5 @@
+import { compatSessKey } from '../api/identity';
+import { disclosureKey } from '../controls/disclosureStore';
 import { GLOSSARY } from '../language/glossary';
 import { ActionButton } from '../intent/ActionButton';
 import { addLine, openGoalEditor } from '../intent/edit';
@@ -69,7 +71,20 @@ export function NextStepLine({
           weight="quiet"
           label="Add a line"
           action="next-step-line"
-          onPress={() => addLine(ctx.intent, model.input)}
+          onPress={() => {
+            // With no lines the "done" list is a closed disclosure that draws no box, so the line's focus
+            // request had nowhere to land: open the editor and the list first (seen in Chromium, not jsdom).
+            ctx.shell.controls.disclosures.set(
+              disclosureKey({
+                project: model.project,
+                scope: compatSessKey(model.session),
+                name: 'outcome-lines',
+              }),
+              true,
+            );
+            openGoalEditor(ctx.intent, model.session);
+            addLine(ctx.intent, model.input);
+          }}
         />
       ) : control === 'check-progress' ? (
         <ActionButton
