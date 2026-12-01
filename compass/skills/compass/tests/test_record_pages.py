@@ -689,6 +689,206 @@ class RecordPagesTest(unittest.TestCase):
         self.assertIsNotNone(page["next"])
         self.assertLessEqual(page["scanned_bytes"], self.config.record_page_max_bytes)
 
+    def test_codex_activity_can_cross_a_34_mib_reasoning_line_with_an_append_per_scan(self) -> None:
+        older, newer = (
+            json.dumps(self.record(n, harness="codex")).encode() + b"\n" for n in (1, 2)
+        )
+        self.path.write_bytes(older + self.codex_reasoning_line(34 * 1024 * 1024) + newer)
+        opening = self.page(harness="codex", limit=1)
+        with self.growing_codex_verification(lambda _: False):
+            cursor = opening["next"]
+            seen: list[str] = []
+            for _ in range(2):
+                crossing = self.page(harness="codex", before=cursor, limit=1)
+                self.assertEqual("ok", crossing["state"])
+                seen.extend(entry["summary"] for entry in crossing["entries"])
+                cursor = crossing["next"]
+                if not cursor:
+                    break
+        self.assertEqual(["Build synthetic step 1."], seen)
+
+    def test_codex_activity_keeps_a_long_image_title_with_an_append_per_scan(self) -> None:
+        newer = self.record(2, harness="codex")
+        newer["payload"]["content"] = [
+            {"type": "input_text", "text": "Inspect synthetic image."},
+            {
+                "type": "input_image",
+                "image_url": "data:image/png;base64," + "a" * (34 * 1024 * 1024),
+            },
+        ]
+        self.write([self.record(1, harness="codex"), newer])
+        with self.growing_codex_verification(lambda _: False):
+            page = self.page(harness="codex", limit=1)
+        self.assertEqual(
+            ("ok", ["Inspect synthetic image."]),
+            (page["state"], [entry["summary"] for entry in page["entries"]]),
+        )
+        self.assertIsNotNone(page["next"])
+
+    def test_codex_activity_rechecks_its_cursor_overlap_after_growth(self) -> None:
+        for rewrite in (False, True):
+            with self.subTest(rewrite=rewrite):
+                self.write([self.record(n, harness="codex") for n in (1, 2)])
+                opening = self.page(harness="codex", limit=1)
+                first_title = self.path.read_bytes().index(b"Build")
+                with self.path.open("r+b") as stream:
+                    if rewrite:
+                        stream.seek(first_title)
+                        stream.write(b"Check")
+                    stream.seek(0, os.SEEK_END)
+                    stream.write(b"{}\n")
+                rest = self.page(harness="codex", before=opening["next"])
+                titles = [entry["summary"] for entry in rest["entries"]]
+                self.assertEqual(
+                    ("stale", []) if rewrite else ("ok", ["Build synthetic step 1."]),
+                    (rest["state"], titles),
+                )
+
+    def test_codex_activity_keeps_its_unchecked_cursor_when_the_clock_stops_before_reading(
+        self,
+    ) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        self.write([self.record(n, harness="codex") for n in (1, 2)])
+        cursor = self.page(harness="codex", limit=1)["next"]
+        with self.path.open("ab") as stream:
+            stream.write(b"{}\n")
+        with mock.patch.object(module.time, "monotonic", side_effect=[0.0, 6.0]):
+            page = self.page(harness="codex", before=cursor)
+        self.assertEqual(
+            ("ok", "time", 0, cursor),
+            (
+                page["state"],
+                page["bound"],
+                page["scanned_bytes"],
+                page["next"],
+            ),
+        )
+        older = self.page(harness="codex", before=cursor)
+        self.assertEqual(
+            ["Build synthetic step 1."], [entry["summary"] for entry in older["entries"]]
+        )
+
+    def page_during_final_chunk_growth(
+        self, original: bytes, newer: bytes, change: str
+    ) -> dict[str, Any]:
+        module = importlib.import_module("compass_runtime.record_pages")
+        scan, fdopen = module._scan, os.fdopen
+        chunk = self.config.record_page_chunk_bytes
+        half = self.config.record_page_max_bytes // 2
+        self.path.write_bytes(original)
+        scanning = True
+        read_bytes = [0, 0]
+        interrupted = False
+
+        def scan_then_append(*args: Any, **kwargs: Any) -> None:
+            nonlocal scanning
+            scan(*args, **kwargs)
+            with self.path.open("ab") as stream:
+                stream.write(b"{}\n")
+            scanning = False
+
+        @contextmanager
+        def track_reads(fd: int, mode: Literal["rb"], *, buffering: int = -1) -> Iterator[Any]:
+            with fdopen(fd, mode, buffering=buffering) as source:
+                observed = mock.Mock(wraps=source)
+
+                def read(count: int) -> bytes:
+                    nonlocal interrupted
+                    data = source.read(count)
+                    read_bytes[int(not scanning)] += len(data)
+                    if not scanning and read_bytes[1] == half:
+                        interrupted = True
+                        with self.path.open("r+b", buffering=0) as writer:
+                            if change == "truncate":
+                                writer.truncate(len(original) - chunk)
+                                writer.seek(0, os.SEEK_END)
+                                writer.write(newer.ljust(chunk, b" "))
+                            elif change.startswith("rewrite"):
+                                chunks_from_end = 3 if change == "rewrite-deeper" else 1
+                                writer.seek(len(original) - chunks_from_end * chunk + 10)
+                                writer.write(b"!")
+                            writer.seek(0, os.SEEK_END)
+                            writer.write(b"{}\n{}\n")
+                    return data
+
+                observed.read.side_effect = read
+                yield observed
+
+        with (
+            mock.patch.object(module, "_scan", side_effect=scan_then_append),
+            mock.patch.object(os, "fdopen", side_effect=track_reads),
+        ):
+            page = self.page(harness="codex")
+        self.assertTrue(interrupted)
+        self.assertEqual(sum(read_bytes), page["scanned_bytes"])
+        self.assertLessEqual(page["scanned_bytes"], self.config.record_page_max_bytes)
+        return page
+
+    def test_codex_activity_proves_an_empty_cursor_again_after_the_final_chunk_grows(self) -> None:
+        chunk = self.config.record_page_chunk_bytes
+        half = self.config.record_page_max_bytes // 2
+        older, newer = (
+            json.dumps(self.record(n, harness="codex")).encode() + b"\n" for n in (1, 2)
+        )
+        reasoning = self.codex_reasoning_line(chunk)
+        original = older + reasoning * 33 + newer + reasoning * (half // chunk - 1)
+
+        for change in ("append", "rewrite", "rewrite-deeper", "truncate"):
+            with self.subTest(change=change):
+                page = self.page_during_final_chunk_growth(original, newer, change)
+                if change == "append":
+                    self.assertEqual(("ok", []), (page["state"], page["entries"]))
+                    self.assertIsNotNone(page["next"])
+                    rest = self.page(harness="codex", before=page["next"])
+                    self.assertIn(
+                        "Build synthetic step 2.", [e["summary"] for e in rest["entries"]]
+                    )
+                else:
+                    self.assertEqual(
+                        ("stale", [], None), (page["state"], page["entries"], page["next"])
+                    )
+
+    def test_codex_activity_spends_the_remaining_clock_on_one_proof_with_titles(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        read_chunk, verify = module._read_chunk, module._verify_append
+        chunk = self.config.record_page_chunk_bytes
+        older, newer = (
+            json.dumps(self.record(n, harness="codex")).encode() + b"\n" for n in (1, 2)
+        )
+        reasoning = self.codex_reasoning_line(chunk)
+        self.path.write_bytes(older + 16 * reasoning + newer + 2 * reasoning)
+        now = 0.0
+        chunks = 0
+
+        def stop_scan(*args: Any, **kwargs: Any) -> bytes:
+            nonlocal now, chunks
+            pending = read_chunk(*args, **kwargs)
+            chunks += 1
+            if chunks == 8:
+                now = 4.5
+                with self.path.open("ab") as stream:
+                    stream.write(b"{}\n")
+            return bytes(pending)
+
+        def verify_with_clock(source: Any, state: Any, proof: Any, deadline: float) -> None:
+            def read(count: int) -> bytes:
+                nonlocal now
+                now += 0.06
+                return bytes(source.read(count))
+
+            verify(mock.Mock(seek=source.seek, read=read), state, proof, deadline)
+
+        with (
+            mock.patch.object(module, "_verify_append", side_effect=verify_with_clock),
+            mock.patch.object(module, "_read_chunk", side_effect=stop_scan),
+            mock.patch.object(module.time, "monotonic", side_effect=lambda: now),
+        ):
+            page = self.page(harness="codex")
+        self.assertEqual(["Build synthetic step 2."], [e["summary"] for e in page["entries"]])
+        self.assertEqual(("ok", "time"), (page["state"], page["bound"]))
+        self.assertEqual(11 * chunk, page["scanned_bytes"])
+        self.assertLess(now, 5.0)
+
     def test_codex_activity_can_page_across_message_free_growth(self) -> None:
         for opening in (True, False):
             with self.subTest(opening=opening):

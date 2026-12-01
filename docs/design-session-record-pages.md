@@ -66,8 +66,12 @@ The key carries no session information and no page cache; restarting the server
 invalidates old cursors. Cursors do not contain a filesystem path or message text.
 Another file, a replacement, a shorter file, or a same-size modified file answers
 stale, including shrinkage after an earlier append. Append-only growth preserves
-the original snapshot end and keeps new records out of older pages. Between
-requests, cursor stamps rely on the harness's append-only contract.
+the original snapshot end and keeps new records out of older pages. When a Codex
+scan has already read bytes just before the continuation offset, the cursor also
+carries their length and a keyed digest. The next page checks them in its first
+ordinary chunk read. A mismatch answers stale even when the file has grown.
+The cursor can attest up to one chunk of overlap. Bytes outside that overlap
+and cursors issued without a digest rely on the harness's append-only contract.
 
 After scanning a Codex page, Compass reopens the named source under the same
 admission rules. This catches a replacement behind an unchanged symbolic link.
@@ -80,9 +84,11 @@ time allowances. A digest mismatch or a failed source check returns `stale`.
 The Codex scan normally reserves half the byte allowance (32 MiB) and the last
 tenth of the clock (half a second) for verification. A long reread leaves bytes
 and time for a shorter proof. When a scan reaches its decoding deadline and the
-checkpoint with the newest titles covers at least half the scanned bytes,
-verification starts with that checkpoint. It can return the titles with
-`bound: time` and a continuation.
+checkpoint with the newest titles covers at least half the scanned bytes or
+already holds every available title after an empty prefix, verification starts
+with that checkpoint. It can return the titles with `bound: time` and a
+continuation. Sharing a verified empty prefix with the title checkpoint leaves
+both proofs inside the remaining request clock.
 
 A checkpoint can return the first group of complete entries or advance the
 cursor through a stretch with no titles. The reader remembers the first
@@ -98,6 +104,14 @@ stamp, including after an attempt runs out of time. An empty checkpoint carries
 Claude pages use the full allowance for the scan and require an unchanged path
 stamp during it.
 
+A large scan that has found complete boundaries without finding a title can
+pause around 16 MiB. Once that prefix is proved, the older stretch can be read
+for the first time under the same stamp. This leaves enough of the 64 MiB
+allowance to reread the entire proved prefix if an append interrupts the older
+stretch. A stable reread can return the earlier empty continuation. A mismatch
+or failed source check returns stale. The extension's entries and offset require
+either a stable stamp across the extension or a fresh proof.
+
 Chunk-boundary fragments are joined before decoding. A chunk with no line boundary in it is held and
 joined once with the others when a boundary or the start arrives; joining each one as it was read
 re-copied the growing partial line every time, so a single 20 MiB line cost 1.8 seconds and a 65 MiB
@@ -112,11 +126,12 @@ A single line larger than a whole allowance is skipped through its delimiter,
 across as many requests as necessary, so a large image cannot trap Show more.
 When a Codex cursor already carries a discard, verified chunks inside that line
 can advance the cursor with the discard still set.
-When a complete Codex line at the page boundary straddles the 32 MiB mark and
-the source is still unchanged, the scan can use the full 64 MiB allowance to
-finish it. A file that grows during that read can return `stale` if verification
-would require rereading more bytes than the allowance permits. A press keeps its
-own 16 MiB line limit. Pagination
+When a Codex page begins by scanning a long record, it can pause early and
+keep the fragments. A quiet source can use the full 64 MiB allowance to finish
+the line. If the file has grown at the pause, Compass can first prove the
+fragments, then finish reading under the same stamp within the remaining
+allowance. Further growth requires a fresh proof when it fits. A press keeps
+its own 16 MiB line limit. Pagination
 follows file order and sorts each returned page by time; it does not sort an
 unread portion of a transcript whose timestamps disagree with file order.
 
