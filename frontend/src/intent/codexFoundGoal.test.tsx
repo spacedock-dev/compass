@@ -4,6 +4,77 @@ import { POLICY, ROUTE } from '../drift/testing';
 import { json, mountIntent } from './testing';
 import { board, control, goalBox, lineBoxes, stored } from './panel.testing';
 
+it.each([
+  {
+    name: 'a versioned answer from an unversioned row when refresh fails',
+    rowVersion: undefined,
+    answerVersion: 'same',
+    displays: false,
+  },
+  {
+    name: 'a same-version refresh',
+    rowVersion: 'same',
+    answerVersion: 'same',
+    displays: true,
+  },
+  {
+    name: 'both row and answer omitting the version',
+    rowVersion: undefined,
+    answerVersion: undefined,
+    displays: true,
+  },
+])('handles Find with $name', async ({ rowVersion, answerVersion, displays }) => {
+  const goal = 'Keep the queue intact.';
+  const route = { ...ROUTE, harness: 'codex' };
+  const data = {
+    ...board({
+      harness: 'codex',
+      first_prompt: '',
+      ...(rowVersion === undefined
+        ? {}
+        : { codex_hold_version: rowVersion, codex_held_prompt_fields: [] }),
+    }),
+    reading: POLICY,
+    reading_routes: { codex: route },
+  };
+  const page = mountIntent({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    data,
+    routes: { '/api/goal/find': () => 'hold' },
+  });
+  await page.settle();
+  const find = control('goal-find');
+  if (!find) throw new Error('Missing Find goal control');
+  await act(async () => fireEvent.click(find));
+  if (rowVersion) await page.poll(data);
+  if (!displays) page.state.data = null;
+  await page.release(
+    '/api/goal/find',
+    json({
+      ok: true,
+      produced: true,
+      route,
+      found: {
+        goal,
+        found_at: 200,
+        receipt: 'signed-result',
+        ...(answerVersion === undefined ? {} : { hold_version: answerVersion }),
+        cites: [{ fact_id: 'f1', at: 100, ordinal: 1, quotes: [goal] }],
+      },
+    }),
+  );
+  await page.settle();
+  await page.settle();
+  expect(!!document.querySelector('[data-next-goal-detected]')).toBe(displays);
+  expect(goalBox().value).toBe(displays ? goal : '');
+  if (!displays) {
+    expect(control('goal-find')).toBeTruthy();
+    expect(document.querySelector('[data-next-find-goal-note]')?.textContent).toBe(
+      'Compass could not look for a goal just now. Nothing was changed.',
+    );
+  }
+});
+
 it('withdraws an unedited found goal when its hold store becomes unreadable', async () => {
   const text = 'Rename the workers before opening the queue.';
   const route = { ...ROUTE, harness: 'codex' };

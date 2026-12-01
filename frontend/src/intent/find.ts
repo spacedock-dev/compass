@@ -163,7 +163,11 @@ export async function findGoal(ctx: Ctx, identity: SessionIdentity): Promise<voi
       return;
     }
     const proof = responseHoldProof(row, found.holdVersion);
-    applied = apply(ctx, identity, { ...found, holdVersion: proof }, said);
+    if (identity.harness === 'codex' && found.holdVersion !== undefined && proof === undefined) {
+      said(FIND_GOAL_REFUSED);
+    } else {
+      applied = apply(ctx, identity, { ...found, holdVersion: proof }, said);
+    }
     await refresh(ctx);
   } finally {
     pendingEnd(ctx, control, press);
@@ -190,7 +194,7 @@ function apply(
     said(FIND_GOAL_OUTRANKED);
     return false;
   }
-  if (goalDraftValue(input) !== goalBaseline(input)) {
+  if (ctx.held.goals.has(gk) && goalDraftValue(input) !== goalBaseline(input)) {
     said(FIND_GOAL_LEFT);
     return false;
   }

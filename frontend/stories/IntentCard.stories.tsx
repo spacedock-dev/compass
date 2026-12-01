@@ -1348,6 +1348,54 @@ export const StateGoalDetectedCodex: Story = {
   },
 };
 
+export const FindGoalAfterChoosingADirection: Story = {
+  args: {
+    setup: {
+      ...HeldDirectionWithdrawsTheGeneratedGoal.args?.setup,
+      session: {
+        harness: 'codex',
+        codex_hold_version: 'before',
+        codex_held_prompt_fields: [],
+      },
+      payload: {
+        reading_routes: {
+          codex: { provider: 'codex', harness: 'codex', destination: 'api', label: 'Codex' },
+        },
+      },
+      found: {
+        goal: DETECTED_GOAL,
+        found_at: LATEST_MESSAGE,
+        receipt: 'signed-result',
+        hold_version: 'before',
+        cites: [
+          {
+            fact_id: 'direction',
+            ordinal: 1,
+            at: LATEST_MESSAGE,
+            quotes: ['Keep the flag off by default.'],
+          },
+        ],
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = within(await canvas.findByRole('region', { name: 'Goal' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Make it the goal' }));
+    await expect(card.getByRole('textbox', { name: 'Goal' })).toHaveValue(
+      'Keep the flag off by default.',
+    );
+    await expect(
+      card.getByText('Drafted from the prompt you chose · not saved', { exact: true }),
+    ).toBeVisible();
+    await userEvent.click(await card.findByRole('button', { name: 'Find goal' }));
+    await expect(await card.findByText('Goal detected', { exact: true })).toBeVisible();
+    await expect(card.getByRole('textbox', { name: 'Goal' })).toHaveValue(DETECTED_GOAL);
+    await userEvent.click(card.getByRole('button', { name: 'Save goal' }));
+    await expect(await card.findByText(DETECTED_GOAL, { exact: true })).toBeVisible();
+  },
+};
+
 export const FindGoalNeedsAFreshSearchAfterClassificationReturns: Story = {
   args: {
     setup: {
@@ -1395,6 +1443,27 @@ export const FindGoalNeedsAFreshSearchAfterClassificationReturns: Story = {
     await update({ codex_hold_version: 'same', codex_held_prompt_fields: [] });
     await expect(await find()).toBeVisible();
     await expect(view.queryByText('Goal detected', { exact: true })).toBeNull();
+  },
+};
+
+export const FindGoalRefusesAnUnverifiedAnswer: Story = {
+  args: {
+    setup: {
+      ...FindGoalNeedsAFreshSearchAfterClassificationReturns.args?.setup,
+      session: { harness: 'codex', first_prompt: '' },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = within(await within(canvasElement).findByRole('region', { name: 'Goal' }));
+    await userEvent.click(await card.findByRole('button', { name: 'Find goal' }));
+    await expect(
+      await card.findByText('Compass could not look for a goal just now. Nothing was changed.', {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(card.queryByText('Goal detected', { exact: true })).toBeNull();
+    await expect(card.getByRole('textbox', { name: 'Goal' })).toHaveValue('');
+    await expect(card.getByRole('button', { name: 'Find goal' })).toBeVisible();
   },
 };
 

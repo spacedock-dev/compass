@@ -345,7 +345,7 @@ def _scan(path: str, audit: _Audit, stamp: tuple[int, int, int, int]) -> bool:
         deadline=deadline,
         expected_stamp=stamp,
         visit_skipped=audit.skip,
-        complete_lines=True,
+        complete_lines=audit.review_key is None,
     )
     if tail.state != "ok":
         return False

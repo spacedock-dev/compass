@@ -730,6 +730,45 @@ class CodexHoldTest(unittest.TestCase):
         self.assertEqual("refused", self.request(port, "/api/annotate", payload)[1]["outcome"])
         self.assertEqual(1, self.row()["annotation_revision"])
 
+    def open_direction_at_eof(self, *, include_digest: bool = True) -> tuple[int, dict[str, Any]]:
+        port = self.start_server()
+        self.save_goal()
+        at = START + 6
+        self.message(OTHER, at)
+        self.path.write_bytes(self.path.read_bytes().removesuffix(b"\n"))
+        fact_id = self.fact_at(at)
+        _, opened = self.request(port, "/api/direction", {"fact_id": fact_id})
+        choice = opened["goal_choice"]
+        self.assertEqual((fact_id, at, OTHER), (choice["fact_id"], choice["at"], choice["text"]))
+        source = {"fact_id": fact_id, "at": at}
+        if include_digest:
+            source["review_digest"] = choice["review_digest"]
+        return port, {"goal": OTHER, "expected_revision": 1, "direction_source": source}
+
+    def test_direction_excerpt_saves_a_complete_final_record_without_a_newline(self) -> None:
+        port, payload = self.open_direction_at_eof()
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("stored", 2), (answer["outcome"], self.row()["annotation_revision"]))
+
+    def test_digestless_direction_excerpt_saves_a_complete_final_record_without_a_newline(
+        self,
+    ) -> None:
+        port, payload = self.open_direction_at_eof(include_digest=False)
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("stored", 2), (answer["outcome"], self.row()["annotation_revision"]))
+
+    def test_direction_excerpt_at_eof_refuses_a_truncated_or_newly_held_record(self) -> None:
+        port, payload = self.open_direction_at_eof()
+        complete = self.path.read_bytes()
+        self.path.write_bytes(complete[:-1])
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("refused", 1), (answer["outcome"], self.row()["annotation_revision"]))
+
+        self.path.write_bytes(complete)
+        self.assertTrue(codex_holds.register(self.config, SID, START + 6))
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("refused", 1), (answer["outcome"], self.row()["annotation_revision"]))
+
     def test_direction_excerpt_binds_the_review_even_when_the_first_sentence_is_unchanged(
         self,
     ) -> None:
