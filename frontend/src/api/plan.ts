@@ -119,17 +119,26 @@ export type RefusedPlan = {
 export type ConfiguredPlan = ReadyPlan | RefusedPlan;
 export type PlanPayload = ConfiguredPlan | { readonly state: 'not-configured' };
 
-/* What the page holds for the plan: not read yet, a read that has never succeeded, an authoritative
-   absence (not configured, switched off or loopback only), or the last configured reply. A failed or
+/* What the page holds for the plan: not read yet, a read that has never succeeded, no settings file
+   yet (`unconfigured`, which lists Plan and shows its setup), an authoritative absence (switched off
+   or loopback only), or the last configured reply. A failed or
    unusable read after a configured one keeps that reply, so one slow Git read never hides the page. */
 export type PlanReading =
   | ConfiguredPlan
   | { readonly state: 'unread' }
   | { readonly state: 'failed' }
+  | { readonly state: 'unconfigured' }
   | { readonly state: 'none' };
 
 export function planShown(reading: PlanReading): reading is ConfiguredPlan {
   return reading.state === 'ready' || reading.state === 'refused';
+}
+
+/* Plan is listed, and its page opens, for a plan to draw, a refusal to explain, or a setup to offer. */
+export function planListed(
+  reading: PlanReading,
+): reading is ConfiguredPlan | { readonly state: 'unconfigured' } {
+  return planShown(reading) || reading.state === 'unconfigured';
 }
 
 type Fields = Record<string, unknown>;

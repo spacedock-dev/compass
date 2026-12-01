@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { planShown } from '../api/plan';
+import { planListed } from '../api/plan';
 import { installChoiceRelease } from '../controls/displayGate';
 import { startNotifications } from '../notify';
 import { SHOWN } from '../language/glossary';
@@ -38,7 +38,7 @@ function useShellKeyboard(): void {
           defaultPrevented: event.defaultPrevented,
         },
         router.getRoute(),
-        { plan: planShown(display.getSnapshot().plan) },
+        { plan: planListed(display.getSnapshot().plan) },
       );
       if (!move) return;
       event.preventDefault();

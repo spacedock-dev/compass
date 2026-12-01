@@ -286,7 +286,7 @@ answering, as the [ask lane design](design-ask-lane.md) describes.
 The Plan page shows your open asks and waiting sessions, followed by your goals and the lanes
 serving them. It reads the sources you declare, from local files or through the GitHub and
 Linear CLIs. Waiting on you can include open issues from configured tracker sources that are
-assigned to you and match a label you chose. Only a browser on the Compass computer can open Plan.
+assigned to you and match a label you chose. Before a settings file exists, Plan opens a setup prompt to give your coding agent. Only a browser on the Compass computer can open Plan.
 With complete reads, Plan counts how many of a goal's measured lanes are done. Dates come from
 the source. [Set up the plan board](how-to/05-plan-board.md).
 

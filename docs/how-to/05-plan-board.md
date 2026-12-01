@@ -284,8 +284,9 @@ How it behaves:
 
 ## Turn the plan board off
 
-Start the dashboard with `--no-plan`, or remove `compass-plan.json`. Either way the Plan page is
-hidden.
+Start the dashboard with `--no-plan` and the Plan page is hidden for the run. Removing
+`compass-plan.json` does not hide it: with no settings file, Plan stays in the page links and opens
+this setup prompt, ready to copy.
 
 [What the local plan route publishes](../../SECURITY.md#published-plan-fields) lists every field
 the page can show.

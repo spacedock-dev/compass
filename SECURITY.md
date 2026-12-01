@@ -1400,7 +1400,9 @@ Remove a declaration or start with `--no-plan-trackers` or `--no-plan` to stop t
 Only a direct loopback peer with a loopback Host can read it. Forwarding headers, a trusted
 login proxy, an `--allow-host` name or a wider `--host` bind grant no access. Browser
 navigations and cross-origin fetches are refused. An admitted request gets 404 under
-`--no-plan`. A missing settings file returns only `state: not-configured`. Refused settings
+`--no-plan`. A missing settings file returns only `state: not-configured`, which the page answers with a setup
+prompt rather than a plan. On native Windows the same request returns the platform refusal, never
+`not-configured`. Refused settings
 return `state: refused` and a closed `reason`.
 
 A configured reply has `state: ready` and the following fields.

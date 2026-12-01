@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { App } from '../src/App';
 import type { PlanPayload } from '../src/api/plan';
+import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from '../src/plan/setupPrompt';
 import { createRouter } from '../src/router/router';
 import { fakeRouterEnvironment } from '../src/router/testing';
 import { createShell } from '../src/shell/createShell';
@@ -31,6 +32,9 @@ import { settledRect } from './settled-layout';
 /* How many plan reads this story's board has asked for, so a play can wait for the read it asserts about. */
 const planReads = { count: 0, clock: createFakeClock() };
 
+/* What the setup screen's Copy control wrote, in order, so a play can assert the exact text. */
+const clipboardWrites: string[] = [];
+
 type PlanAnswer = PlanPayload | null | 'pending' | 'server-error';
 
 function planResponse(plan: PlanAnswer): Promise<Response> {
@@ -49,6 +53,7 @@ function PlanBoard({
   const [shell] = useState(() => {
     planReads.count = 0;
     planReads.clock = createFakeClock();
+    clipboardWrites.length = 0;
     const history = fakeRouterEnvironment('#n=plan');
     return createShell({
       env: createFakeEnvironment({ clock: planReads.clock }),
@@ -58,6 +63,11 @@ function PlanBoard({
       search: '',
       doc: null,
       reducedMotion: () => true,
+      clipboard: () => ({
+        writeText: async (text) => {
+          clipboardWrites.push(text);
+        },
+      }),
       fetch: async (url) => {
         if (url === '/api/plan') {
           planReads.count += 1;
@@ -335,11 +345,35 @@ async function expectNoPlan(canvasElement: HTMLElement) {
   await expect(nav.queryByRole('link', { name: 'Plan' })).toBeNull();
   await expect(canvas.queryByRole('heading', { name: 'Plan', level: 1 })).toBeNull();
   await expect(canvas.queryByText(/The Plan settings/)).toBeNull();
+  await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
+  await expect(canvas.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
 }
 
 export const NotConfigured: Story = {
   args: { plan: unconfiguredPlan },
-  play: async ({ canvasElement }) => expectNoPlan(canvasElement),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    // Plan is listed in the page links and is where the reader is.
+    await expect(
+      (await primary(canvas)).getByRole('link', { name: 'Plan', current: 'page' }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('heading', { name: 'All sessions' })).toBeNull();
+    await expect(canvas.getByRole('heading', { name: 'Set up the plan board' })).toBeVisible();
+    const prompt = canvas.getByText(/^Please set up the Compass plan board for me\./);
+    await expect(prompt).toBeVisible();
+    await expect(prompt.textContent).toBe(PLAN_SETUP_PROMPT);
+    const guide = canvas.getByRole('link', { name: 'Read the full guide' });
+    await expect(guide).toHaveAttribute('href', PLAN_GUIDE_URL);
+    await expect(guide).toHaveAttribute('target', '_blank');
+    await expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
+    // Setup is not a report on an empty plan.
+    await expect(canvas.queryByText(/\b0\b|empty|no goals/i)).toBeNull();
+    await expect(clipboardWrites).toEqual([]);
+    await userEvent.click(canvas.getByRole('button', { name: 'Copy' }));
+    await expect(await canvas.findByRole('button', { name: 'Copied' })).toBeVisible();
+    await expect(clipboardWrites).toEqual([PLAN_SETUP_PROMPT]);
+  },
 };
 
 export const Disabled: Story = {
@@ -390,6 +424,23 @@ export const RefusedSettings: Story = {
     await expect(
       canvas.queryByText('The Plan settings could not be read.', { exact: true }),
     ).toBeNull();
+    await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
+    await expect(canvas.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
+  },
+};
+
+export const UnsupportedPlatform: Story = {
+  args: {
+    plan: { state: 'refused', reason: 'guarded plan reads are unavailable on this platform' },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    await expect(
+      canvas.getByText('Compass cannot read Plan settings on this platform.', { exact: true }),
+    ).toBeVisible();
+    await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
+    await expect(canvas.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
   },
 };
 

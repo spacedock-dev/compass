@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useDisplayed } from '../shell/context';
 import { PlanPage, PlanReadFailed, RefusedPlanPage } from './PlanPage';
+import { PlanSetup } from './PlanSetup';
 import { planModel } from './model';
 
 export function PlanView() {
@@ -16,6 +17,8 @@ export function PlanView() {
     <div className="[@media(width>360px)_and_(width<=760px)]:-mx-[18px] [@media(width<=360px)]:-mx-[8px]">
       {plan.state === 'refused' ? (
         <RefusedPlanPage reason={plan.reason} />
+      ) : plan.state === 'unconfigured' ? (
+        <PlanSetup />
       ) : plan.state === 'failed' ? (
         <PlanReadFailed />
       ) : (

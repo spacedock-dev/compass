@@ -1095,6 +1095,17 @@ class PlanPublicationTest(PlanRepoTestCase):
         config_file.write_text(json.dumps(configured), encoding="utf-8")
         self.assertEqual(self.payload()[0], {"state": "refused", "reason": "malformed settings"})
 
+    def test_native_windows_without_settings_is_the_platform_refusal_not_setup(self) -> None:
+        # Windows cannot read guarded plan files, so offering setup there would send the reader to
+        # write a file Compass then refuses. The refusal must win before the missing-file check.
+        self.assertFalse((self.home / settings.FILENAME).exists())
+        with mock.patch.object(os, "name", "nt"):
+            payload, _ = self.payload()
+        self.assertEqual(
+            payload,
+            {"state": "refused", "reason": "guarded plan reads are unavailable on this platform"},
+        )
+
     def test_projection_fields_match_the_closed_inventory(self) -> None:
         from compass_runtime.plan.publish import PLAN_FIELDS  # noqa: PLC0415
 

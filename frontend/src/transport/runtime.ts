@@ -51,6 +51,7 @@ export interface RuntimeOptions {
    `client.post*` calls, so a reconnect, a poll, a store subscription or a
    remount cannot replay one. */
 const NO_PLAN: PlanReading = Object.freeze({ state: 'none' });
+const PLAN_UNCONFIGURED: PlanReading = Object.freeze({ state: 'unconfigured' });
 const PLAN_READ_FAILED: PlanReading = Object.freeze({ state: 'failed' });
 const PLAN_RETRY_MS = 1_000;
 // Allow the server's eight-second tracker worker to finish before returning to the safety poll.
@@ -62,17 +63,20 @@ const PLAN_RETRIES = 10;
 const PLAN_AHEAD_MS = 12_000;
 const PLAN_AHEAD_RETRY_MS = 2_000;
 
-/* Only the server's own answer clears a plan: not configured, 404 for --no-plan, or 403 for a reader
-   off the Compass computer. A server error, a timeout, a dropped connection or a reply the page cannot
+/* Only the server's own answer clears a plan: not configured (which offers setup instead of a plan),
+   404 for --no-plan, or 403 for a reader off the Compass computer, the last two hiding Plan. A server error, a timeout, a dropped connection or a reply the page cannot
    use keeps the file plan and withdraws tracker measurements. Before any reply it says the read failed. An identical reply keeps the
    shown object, so nothing repaints. */
 function nextPlan(result: ApiResult<unknown>, current: PlanReading): PlanReading {
   const usable = result.kind === 'ok' ? usablePlan(result.body) : null;
   if (usable) return JSON.stringify(usable) === JSON.stringify(current) ? current : usable;
-  const absent =
-    (result.kind === 'ok' &&
-      (result.body as { readonly state?: unknown } | null)?.state === 'not-configured') ||
-    (result.kind === 'http-error' && (result.status === 404 || result.status === 403));
+  if (
+    result.kind === 'ok' &&
+    (result.body as { readonly state?: unknown } | null)?.state === 'not-configured'
+  ) {
+    return current.state === 'unconfigured' ? current : PLAN_UNCONFIGURED;
+  }
+  const absent = result.kind === 'http-error' && (result.status === 404 || result.status === 403);
   if (absent) return current.state === 'none' ? current : NO_PLAN;
   if (current.state === 'ready') return failTrackerRead(current);
   return current.state === 'unread' ? PLAN_READ_FAILED : current;

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button, buttonVariants } from '../ui/button';
 import { Icon } from '../ui/icons';
-import { planShown } from '../api/plan';
+import { planListed } from '../api/plan';
 import { AttentionAnnouncer } from '../attention';
 import { selectAttentionSelection } from '../attention/select';
 import { useFocusKey } from '../controls/useFocusKey';
@@ -43,7 +43,7 @@ function PrimaryNavigation({
      failed, so the reader still sees where they are. */
   const hasPlan = useDisplayed(
     (snapshot) =>
-      planShown(snapshot.plan) || (route.view === 'plan' && snapshot.plan.state === 'failed'),
+      planListed(snapshot.plan) || (route.view === 'plan' && snapshot.plan.state === 'failed'),
   );
   const here = currentView(route, hasPlan);
   /* The current item is the focus lane's fallback for a control that stands only while something is
