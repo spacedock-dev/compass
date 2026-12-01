@@ -132,6 +132,157 @@ follows file order and sorts each returned page by time; it does not sort an
 unread portion of a transcript whose timestamps disagree with file order.
 
 
+## What a Codex page proves
+
+This design is for review before another paging change. The reader should see the titles and
+continuation that Compass can account for, or be asked to start again when the source changes.
+The proof covers one request. The cursor carries a smaller claim across requests.
+
+### One stable source state
+
+Call the request's starting offset `E` and its returned offset `R` (zero at the start of
+the record). A page accounts for `[R, E)`. Its proof covers the full chunks used to make that
+decision, including any bytes below `R` used to find a line boundary or sign the next cursor.
+A checkpoint chooses a shorter initial stretch of the backward read. Its entries, offset,
+discard flag and overlap all come from that same stretch. An empty checkpoint can move the
+cursor past verified bytes that produced no entries. A timeout at the same offset claims zero
+progress. Invalidating a candidate does not refund the reads charged to it.
+
+A stamp records device, inode, mode, link count, owner, group, size, modification time and change
+time. Compass checks the name and reopens the source through the same file-admission rules.
+On a quiet read, the admitted source has the same stamp at both ends of the scan. If the same
+file grows, the scan's per-chunk digests must match fresh reads under one stamp, checked before
+and after the proof. A long-line extension can build on a proved prefix while that stamp holds.
+If the source grows again, the proof starts over for the chosen range, including extension bytes
+if the page uses them. A stamp change during a proof invalidates the attempt, even if its last
+digest matched. Compass can try a shorter checkpoint under a fresh stamp. A digest mismatch in
+an attempted proof returns `stale`. These are checks of file identity and observed bytes. The
+source can change after the last check.
+
+The cursor signs the source identity, device, inode, observed size and mtime, offset and discard
+flag. When the last scan chunk contains bytes immediately below `R` that the page already read,
+a version-2 cursor also signs their width and keyed digest. The witness is `[R - width, R)`,
+at most one 64 KiB chunk. The next request checks it in its first ordinary read. Version-1
+cursors can resume using identity and stamp checks. With same-inode growth, those checks and the
+overlap leave the rest of the old file to Codex's append-only contract. Newly appended bytes
+above `E` stay out of the older page. A fresh, coherent read of older bytes can still observe
+an edit outside the witness. Its page proof alone cannot tell what those bytes used to say.
+
+### What main returns
+
+These synthetic probes ran on `0bedfda7a`, which includes both paging changes.
+`stale` below means no titles, no cursor and no claim to have reached the start. Simulated
+clocks count the read that crosses the deadline because the check runs between operations.
+The earlier review rounds explain why the current choices survived.
+[#1197](https://github.com/spacedock-dev/compass/pull/1197), [#1202](https://github.com/spacedock-dev/compass/pull/1202)
+
+| Input | Main | What the result can say |
+|---|---|---|
+| Quiet scan or repeated quiet polls | `verification_attempts=0` across three polls | The original and final stamp match. There is no second byte read for verification. |
+| Append during scan, including two appends at chunks 256 and 270 | `ok titles=['Read step 2.'] cursor=True next=['Read step 1.'] bytes=35389440` for two appends | The proof establishes the original range at a later stable stamp and keeps the fitting title on this press. |
+| Append during proof with room to retry | `reverify`: `ok titles=[] cursor=True next=['Read step 2.', 'Read step 1.'] bytes=67108864` | With writes at physical reads 256, 768 and 980, a fresh shorter proof can move the cursor. The next presses recover both titles. |
+| Append during the last chunk of a 32 MiB proof | `state=stale cursor=False entries=[] read=[33554432, 33554432] charged=67108864 writes=['end of scan', 'end of long reread']` | Both writes fired. A fresh proof needs more bytes than this request has left. |
+| Rewrite or truncate and regrow at the byte edge, including an edit after its chunk matched | `state=stale cursor=False` for rewrite plus growth and truncate-regrow at the penultimate read. Final-read rewrites and truncate-regrow also return `stale`. | Growth and earlier digest matches leave the final stamp unresolved. W4's rejected fallback reused the earlier stamp and returned an empty cursor in both penultimate-read cases. |
+| Append at the long-line pause, then quiet or another append as the extension finishes | With a 4 MiB cap, `quiet ok ['Read step 1.'] cursor=False bytes=2298714`, then `append ok ['Read step 1.'] cursor=False bytes=3548852` in the second variant. | The first append comes before prefix verification. The quiet extension shares the proved stamp. The second append comes before the final stamp check and needs a fresh proof through the extension. Both reads reach byte zero. |
+| Rewrite in the prefix or after the extension has read a title, with growth | The actual long-line extension returns `stale [] cursor=False` at 2,364,250 and 3,548,852 bytes respectively. The historical `extension` schedule also returns `stale`. | The proof includes the bytes the candidate uses. The rejected #1202 extension proved its prefix only and its next press showed `Edit step 2.`. |
+| Same-size edit, plain truncation, replacement, symlink swap or failed admission during a scan, proof or extension | The historical source guards pass. The actual extension returns `stale [] cursor=False` for truncation, replacement and symlink swap. | An incompatible stamp or failed reopen stops the page. Reopening also checks for replacement of a target behind an unchanged link. |
+| Rewrite plus growth during proof, at a lower offset than the returned range | `reverify rewrite-grow`: `ok titles 0 offset 53084436 edit 52953374`. Both older titles still appear on subsequent presses. | The shorter checkpoint is stable over the bytes it claims. The edit is below its proof and overlap, in bytes the discarded longer candidate had read. |
+| Pure append between requests, including old version-1 cursors and discard cursors | The busy walk reports `seeds=100 pages=2460 empty_pages=1694 exact_title_order=True strictly_decreasing_offsets=True byte_cap=True`. Both legacy cursor variants reach `Read step 1.`. | The signed offset holds the older page in place. The discard flag can cross chunks inside a line it was already discarding. |
+| Between-request same-size edit, shrink or replacement | `stale` in source guards, including shrink after a previously observed append. | The cursor's identity and stamp rule rejects the new source. |
+| Between-request rewrite plus growth inside or outside the overlap | `first 458 stale []`, `last 575 stale []`, `outside 457 ok ['Read step 1.']`. The older-title edit probe prints `ok titles=['Edit step 1.…']`. | Edits at either end of the witness get caught. Just outside it, an older page may show edited text. |
+| Time stops before the first overlap read, or after it but before advancing | The zero-read test keeps the original cursor. After a read, `cursor_versions=(2, 1)`; the first result is empty and a later press returns `Edit step 1.`. The mid-line probe reports `p2_offset_eq=True`. | A retry at the same offset is honest about progress. Dropping the witness gives away a check Compass already had. |
+| Partial last line, chunk boundary, long reasoning or image line | The HTTP replay has `partial_visible=False`. With an append after every scan, the 34 MiB reasoning probe reaches `Read step 1.` on press 1 at 52,428,972 bytes. Both quiet 34 MiB image pages and the growing image title pass. An unfinished 49 MiB line after growth returns `('stale', None)`. | Join a line before decoding and wait for the ending newline. An unfinished line can be retried at the boundary or deliberately discarded when it exceeds a whole allowance. A continued discard is already authorized by the cursor. Growth that takes room away from finishing a line can require a restart. |
+| Proof deadline near a title | Eight scan reads and three proof reads return `['Read step 2.']` at 4.68 s. The two shared-prefix probes keep their shorter titled checkpoints at 4.89 s. The paced 280th-chunk append returns the title on the first press. | Time reserved for a shorter proof can preserve a title. An empty result can advance only through a checkpoint whose bytes were proved. |
+
+### Where to spend another proof
+
+Keep the final-chunk append (`DRC-5670`) stale with today's budget. At the measured
+64 MiB edge, a correct recovery must take a fresh stamp after the write and reread at least the
+bytes for the chosen claim. The smallest advancing checkpoint on this fixture reports
+`first_checkpoint_bytes=131072` and `overlap=65536`. Those two reads cost 120 ms at the
+deadline probe's injected 60 ms per read, plus the reopen, hashing and final stamp check. A
+checkpoint that short can prove its own boundary but misses the final-chunk test's rewrite
+three chunks from the end. To keep refusing rewrites anywhere in the interrupted proof, the
+smallest change to the model is a fresh comparison over the whole observed range before
+allowing a continuation. That adds 32 MiB for this fixture. Truncation, replacement and final
+stamp checks still apply. The existing shorter fallback remains valid for its narrower claim
+when its proof fits.
+
+A fixed reserve can move the scan or proof boundary and defer a title that fits today. The
+arbiter's two reserve sizes turned the 64 MiB first-press title in `edge_bytes` into empty pages
+at 41,877,504 and 28,792,149 bytes. They also finished before the scheduled final-chunk write.
+A probe must verify that the fault still fires at the end of the actual proof. Raising the byte
+cap could buy a retry at the old boundary. Growth at the new cap can exhaust that allowance
+again. Moving the scan deadline also risks the 34 MiB line and the titled deadline checkpoints.
+The last W4 trial stopped stale on all three long-line presses and spent nine rereads on the
+eight-chunk clock fixture, returning empty at 5.04 s.
+The W4 fallback that published an earlier checked cursor after a later stamp change admitted a
+rewrite and a truncate-regrow. Forwarding the original token when no read fits makes no new
+claim about the stamp. Any advancing cursor needs a successful proof after the change.
+
+Preserve the overlap at an unchanged offset (`DRC-5681`). If the request validated the old
+witness and the successful candidate still covers it, carry that exact width and digest with the
+same offset and discard flag under the checked stamp. If the first read never fit, return the
+original cursor as main does. Keeping the digest costs zero extra file bytes and no reread of the
+overlap. The cursor still needs its ordinary signature. Test an intervening append, a shrink
+after a refreshed stamp, the zero-read stop, both legacy cursor shapes and discard progress.
+Any witness on an advancing cursor comes from bytes at its new offset.
+
+State the limit for edits outside the witness. The reader wording proposed for Activity is
+"Older pages assume Codex only adds to the record. Compass can check a small stretch of bytes
+it already read at the page boundary." A wider witness could carry a digest of more bytes the
+first request actually read. Each extra byte it covers would have to be checked on resume, with
+up to one extra chunk read per 64 KiB of added coverage plus hashing. The one-byte-outside probe edits a byte the
+previous scan never read. Covering it needs read-ahead on the first request and matching reads
+on resume. Arbitrarily old bytes require a trusted snapshot from the writer or a digest of the
+entire older range at issuance and resume. That range can exceed 64 MiB before the page even
+starts. A blanket stale response on growth would reject the ordinary append and legacy controls.
+
+Keep the claim for the edit before the published range local to the returned checkpoint. The
+empty page in the probe may continue under that claim. If the intended contract is to refuse an
+edit anywhere the request already observed, require a fresh match of every scanned chunk under
+the final stamp before returning any advancing cursor. This includes chunks from a candidate
+the page has abandoned. That costs a reread of the whole observed range, up to 32 MiB in the
+ordinary scan and more with a long-line extension, plus the reads and hashes before the clock
+expires. Stay stale if that stronger proof cannot fit. Requiring it would remove shorter
+checkpoints from busy walks, and can turn deadline and long-line controls stale. For changes to
+unread bytes, the same between-request limit applies.
+
+### Probes for the next paging change
+
+Run both revisions with the same synthetic files, cursor key, limits and write schedule. Record
+state, ordered titles on the first press and on follow-up presses, offset and discard flag,
+source stamp, physical bytes versus `scanned_bytes`, and elapsed time. Check every scheduled
+fault actually fired. An empty cursor can pass a progress check only if it advances over proved
+bytes. Keep an explicit zero-progress expectation for deadline retries.
+
+- Run W4 `late_append`, `during_extension`, `between`, and the #1202 phase fault probes.
+  Place append, rewrite plus growth, truncation, truncate-regrow, replacement and symlink swap
+  during scanning, across the real long-line extension, and in proof or reproof. Place edits
+  ahead of and behind the verifier, including the last chunk. Run `extension`, `reverify`
+  with append and rewrite-grow, `overlap-time`, `b-midline`, `outside`, and `outside-edge`.
+  The same-offset probes on main lose the witness. A fix must keep the width, digest and discard
+  flag at that offset and make the edited follow-up stale. An append-only follow-up must still
+  work, and shrinking below the updated size must read stale.
+- Run `edge`, `quiet-then-append`, `two-appends`, `long-line-growth`, `line-clock`,
+  `deadline` and `deadline-real`, `deadline-growth`, `shared-clock` and `b-shared`. Keep
+  the W4 clock, byte-edge, discard, and two checkpoint reproductions. Exercise the quiet and
+  growing 34 MiB image, 49 MiB growing-line refusal, oversized discard continuation, zero-clock
+  resume and partial tail. A fitting first-press title must stay on that press.
+- Run the 27 historical source and deadline controls. Check that the deadline checkpoint test
+  catches `attempt_clock`, `no_checkpoint_time_reserve` and `skip_refresh_before_on_deadline`.
+  Exercise the final stamp and growing-line discard guards with injected writes.
+- Replay the 17 MB HTTP fixture and the 100-seed busy walk. Require zero unexpected stale pages,
+  exact titles once and strictly decreasing advancing offsets. Check both main-issued version-1
+  cursors, a current version-2 cursor, all 21 Codex capture files, image, skill, fork and resume
+  shapes, the 2,625-character prompt, a legacy saved revision and three quiet polls with no
+  verification rereads. Compare Claude paging (8 cases) and `scan_source` (5 cases), including
+  visited bytes.
+- Run the Activity refresh burst (52/52 titles) and buried-title refresh (2/2). Compare empty
+  older pages with and without refresh. Main rewinds 7/7 with refresh and 0/5 without it.
+  W4's attempt to keep the old cursor skipped titles in both burst and buried fixtures. The
+  browser's choice of continuation matters alongside the proof the server issues.
+
 ## Shared reads for Intent actions
 
 `scan_source` shares this reader's chunks, line boundaries and regular-file
