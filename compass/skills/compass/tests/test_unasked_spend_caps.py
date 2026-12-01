@@ -30,6 +30,7 @@ from compass_runtime import (
     observer,
     reading,
     reading_policy,
+    supervise,
     unasked,
 )
 from compass_runtime import annotations as annotation_store
@@ -62,6 +63,23 @@ class Totals(NamedTuple):
     visible: int
 
 
+class _EventLog:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def append(self, entry: str | tuple[str, str]) -> None:
+        # One unbuffered append survives os._exit and keeps concurrent writers' records intact.
+        with self.path.open("ab", buffering=0) as log:
+            log.write(f"{json.dumps(entry)}\n".encode())
+
+    def read(self) -> list[str | list[str]]:
+        try:
+            lines = self.path.read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            return []
+        return [json.loads(line) for line in lines]
+
+
 class _Scenario:
     def __init__(self, root: Path, *, now: float = START) -> None:
         self.root = root
@@ -69,7 +87,7 @@ class _Scenario:
         self.now = now
         self.sid = SID
         self.words = ""
-        self.prompts: list[str] = []
+        self.prompts = _EventLog(root / "prompts")
         self.diagnostics: list[str] = []
         self.at_model: Callable[[], Any] = lambda: None
         self.at_answer: Callable[[], Any] = lambda: None
@@ -112,6 +130,8 @@ class _Scenario:
         with (
             named_machine(),
             cli_on_path("codex"),
+            # An earlier dashboard test can shut down the shared worker's supervisor.
+            mock.patch.object(supervise, "_SHUTDOWN", Event()),
             mock.patch.object(reading.CodexReadingModel, "__call__", fake),
             mock.patch.object(reading.ClaudeReadingModel, "__call__", fake),
             mock.patch.object(observer, "reading_workdir_root", return_value=str(self.root)),
@@ -124,22 +144,22 @@ class _Scenario:
         )
 
     def produce(self, *_args: Any, **kwargs: Any) -> Any:
-        kwargs["model"]("Synthetic work", output_cap_bytes=100)
+        _reply, status = kwargs["model"]("Synthetic work", output_cap_bytes=100)
+        if status != "ok":
+            return None, status, False
         self.at_answer()
         return _assessment(self.result), "", True
 
     def mark(self, event: str) -> None:
-        with (self.root / event).open("ab", buffering=0) as log:
-            log.write(f"{self.sid}\n".encode())
+        _EventLog(self.root / event).append(self.sid)
 
     def notify(self, _title: str, _body: str) -> str:
         self.at_notifier()
         self.mark("popups")
         return "handed-over"
 
-    def events(self, name: str) -> list[str]:
-        path = self.root / name
-        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    def events(self, name: str) -> list[str | list[str]]:
+        return _EventLog(self.root / name).read()
 
     def totals(self, sid: str | None = None) -> Totals:
         entries = departures.load(self.config)
@@ -334,7 +354,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
                 lane.consider(state, [{**row, "state": status}], entries, now=now)
             stored = departures.load(s.config)
             return Totals(
-                len(s.prompts),
+                len(s.events("calls")),
                 departures.counts(
                     stored, "codex", codex_fixture.IDENTITY["sid"], since=codex_fixture.START
                 )[1],
@@ -348,7 +368,7 @@ class UnaskedSpendCapsTest(unittest.TestCase):
         self.assertEqual(2121, len(long_prompt))
         fixture.message(long_prompt, codex_fixture.START + 12)
         self.assertEqual(Totals(2, 2, 2, 2), check(codex_fixture.START + 15), s.diagnostics)
-        self.assertIn("A long reader prompt", s.prompts[-1])
+        self.assertIn("A long reader prompt", s.prompts.read()[-1])
 
     def test_ordinary_twenty_attempts_respect_each_cap_even_without_departures(self) -> None:
         for daily, limit in ((False, 3), (True, 12)):
@@ -937,6 +957,11 @@ class UnaskedFailedOutputReplayTest(unittest.TestCase):
         self.fixture = failure_fixture.TheLaneIsHandedFailuresAndNothingElse()
         self.addCleanup(self.fixture.doCleanups)
         self.fixture.setUp()
+        root = Path(self.fixture.temp.name)
+        self.prompts = _EventLog(root / "prompts")
+        self.popups = _EventLog(root / "popups")
+        self.enterContext(mock.patch.object(self.fixture, "prompts", self.prompts))
+        self.enterContext(mock.patch.object(self.fixture, "popups", self.popups))
         self.facts = [failure_fixture.WORDS, failure_fixture._report("bad", "failed", 4_200.0)]
         self.tails = {"call-bad": failure_fixture.TAIL}
         self.answer = {
@@ -955,9 +980,9 @@ class UnaskedFailedOutputReplayTest(unittest.TestCase):
         fixture = self.fixture
         stored = departures.load(fixture.config)
         return Totals(
-            len(fixture.prompts),
+            len(self.prompts.read()),
             departures.counts(stored, HARNESS, "s-1", since=0)[1],
-            len(fixture.popups),
+            len(self.popups.read()),
             len(departures.published(stored, HARNESS, "s-1")),
         )
 
@@ -983,7 +1008,7 @@ class UnaskedFailedOutputReplayTest(unittest.TestCase):
         self.tails["call-bad"] = "Changed failed-output tail after restart"
         self.poll(self.lane(), now=6_601)
         self.assertEqual(Totals(2, 2, 2, 2), self.totals())
-        self.assertIn(self.tails["call-bad"], self.fixture.prompts[-1])
+        self.assertIn(self.tails["call-bad"], self.prompts.read()[-1])
 
     @unittest.expectedFailure
     def test_durable_evidence_match_then_loss_of_an_entry_does_not_spend(self) -> None:
