@@ -223,8 +223,8 @@ export function routeOrigin(route: RouteInput | null | undefined): SessionOrigin
 }
 
 /* The view a session page sits under, by where the reader came from: its tab, the root of its
-   crumb and the place Escape returns to are all this one. Plan is a home only while a plan is
-   shown, since its destination is hidden otherwise; the caller says which. */
+   crumb and the place Escape returns to are all this one. Plan is a home only while Plan is
+   listed (a plan or its setup), since its destination is hidden otherwise; the caller says which. */
 export function sessionHome(
   route: RouteInput | null | undefined,
   options: { readonly plan?: boolean } = {},

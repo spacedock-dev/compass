@@ -118,6 +118,17 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.getByRole('heading', { name: 'All sessions', level: 2 })).toBeVisible();
   });
 
+  it('turns a drawn plan into its setup when the settings file is removed, without leaving Plan', async () => {
+    const page = mountPlan();
+    await page.settle();
+    expect(screen.getByText('Should the pickup shelf stay open on Sundays?')).toBeVisible();
+    page.getResponses['/api/plan'] = { state: 'not-configured' };
+    await act(async () => page.clock.advance(FALLBACK_POLL_MS));
+    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('heading', { name: 'Set up the plan board' })).toBeVisible();
+    expect(screen.queryByText('Should the pickup shelf stay open on Sundays?')).toBeNull();
+  });
+
   it('offers Plan when the settings are refused and gives a reason without drawing the plan', async () => {
     const page = mountPlan(refusedPlanSettings);
     await page.settle();

@@ -56,11 +56,12 @@ export function PlanSetup() {
         Paste this into a Claude Code or Codex session and your agent will write the settings file
         with you.
       </p>
-      <div className="grid gap-2 rounded-card border border-[var(--rule)] bg-[var(--status-ended-bg)] p-4">
-        <pre
-          aria-labelledby={setupId}
-          className="m-0 overflow-x-auto font-[family-name:var(--sans)] text-label leading-relaxed whitespace-pre-wrap"
-        >
+      <div
+        role="group"
+        aria-labelledby={setupId}
+        className="grid gap-2 rounded-card border border-[var(--rule)] bg-[var(--status-ended-bg)] p-4"
+      >
+        <pre className="m-0 overflow-x-auto font-[family-name:var(--sans)] text-label leading-relaxed whitespace-pre-wrap">
           {PLAN_SETUP_PROMPT}
         </pre>
         <div>

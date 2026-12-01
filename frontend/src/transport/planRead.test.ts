@@ -232,6 +232,17 @@ describe('the plan read', () => {
     runtime.dispose();
   });
 
+  it('keeps the setup listed when a later read fails, so a server error never hides Plan', async () => {
+    const { state, runtime, read, plan } = planRuntime(answer({ state: 'not-configured' }));
+    runtime.start();
+    await flush();
+    expect(plan()).toEqual({ state: 'unconfigured' });
+    state.plan = answer({}, 500);
+    await read();
+    expect(plan()).toEqual({ state: 'unconfigured' });
+    runtime.dispose();
+  });
+
   it('marks a first read that failed as failed, not as no plan, and recovers on the next read', async () => {
     const { state, runtime, read, plan } = planRuntime(answer({}, 500));
     runtime.start();

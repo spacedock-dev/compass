@@ -111,7 +111,9 @@ bounded regular-file read compares the server generation without trusting any ca
 The plan board is unsupported on native Windows too. Its reads walk held POSIX directory
 descriptors and refuse symlinks and hard links, and Windows has no equivalent in this build. A
 `compass-plan.json` there is refused with the reason "guarded plan reads are unavailable on this
-platform", which `--diagnose` reports. Settings admission comes before any file or tracker CLI
+platform", which `--diagnose` reports. Without a settings file the Plan page is still listed
+there and says it cannot read Plan settings on this platform, rather than offering setup.
+Settings admission comes before any file or tracker CLI
 read.
 [Plan settings and source admission](SECURITY.md#plan-settings-and-source-admission) owns the
 read rules.

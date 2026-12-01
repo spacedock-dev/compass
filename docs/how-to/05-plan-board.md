@@ -130,8 +130,8 @@ and sessions waiting for a reply remain available.
   with just a tracker and an event log, use the flag so the local log stays available. Remove
   the last tracker declaration and any top-level `lane_folders` only if the remaining settings
   are valid as a standalone file plan.
-- Use `--no-plan` to turn off the whole Plan page for the run. For a tracker-only plan you can
-  remove the settings file to turn off Plan.
+- Use `--no-plan` to turn off the whole Plan page for the run. Removing the settings file does
+  not hide Plan: it shows the setup prompt instead.
 
 ## Set it up yourself
 
