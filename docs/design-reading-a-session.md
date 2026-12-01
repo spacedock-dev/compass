@@ -2183,6 +2183,83 @@ a revoke lands before the write or after it, and a revoke after the write still 
 notification. A revoke removes the grant rather than writing the zero
 that older stores interpret as the master pause.
 
+### Approved 2026-12-01: reserve unasked spend before calling the model
+
+A reader who turns on unasked progress checks gets up to three model calls per session and twelve
+in the lane's daily window. All dashboards using the same Compass home share those slots. A call
+uses one slot in each cap even if it fails, finds no departure, or the reader clears the goal.
+This is the approved design for the spend and popup fixes.
+
+1. At the point where Compass would call the model, take the spend lock for this Compass home.
+   Read the store under that lock and count settled charges and outstanding reservations against
+   both caps. Refuse if either cap is exhausted, locking is busy or unsupported, the store cannot
+   be read with confidence, or there is no room to keep the accounting through settlement. A missing
+   store can start empty. An unreadable, malformed, or oversized store keeps its contents.
+2. Record the reservation durably before releasing the lock and making the call. The reservation
+   uses the session and the time of admission. Two dashboards competing for the last slot can see
+   the same work, but only the one that records the reservation can use that slot. The lock is held
+   for store changes, so a slow model or notifier cannot hold it.
+3. After the call returns, replace the reservation with its charge under the same lock. Commit
+   the charge and the private evidence fingerprint together before any fallible work for
+   publication or handoff. Include a departure in that write when it is ready to publish. If a
+   later check is needed to decide what can be shown, it uses the existing charge. A temporarily
+   busy lock or a failed settlement write leaves the reservation in force. The lane can settle
+   that reservation without calling the model again.
+4. Only after that commit may Compass hand a popup to the notifier. The handoff uses the committed
+   departure it already has. A later annotation or departure read, or contention on the spend
+   lock, cannot take back a charge or permanently consume a popup. Clear must be ordered against
+   publication and handoff for the same session across dashboards. If Clear wins during the call
+   or before publication, only the charge remains. If Clear wins after publication but before
+   delivery, the quoted row is withdrawn and the popup is dropped. Pause and unasked-off also
+   drop pending popups and leave committed rows available for review. The spend lock's refusal
+   on an unsupported filesystem still allows Clear when the annotation store can save it.
+
+The evidence fingerprint identifies the input for the saved intent revision. Matching the
+departure text would hide distinct checks. In the review, changing only a failed-check output tail
+changed the model input and left the entire saved departure row equal. A changed eligible tail
+can matter when comparing evidence after a restart. In a running lane, editing or losing only a
+tail does not trigger another check. A partial read that only loses ledger entries adds no work.
+Keep a departing check's fingerprint privately in the departure store while its intent is eligible,
+even if unrelated rows push its departure out of the visible history. Existing rows without a
+fingerprint remain readable and charged.
+
+| Where a check stops | What survives |
+| --- | --- |
+| Before the reservation is durable | The model has received no call. There is no charge or popup. |
+| After reservation and before settlement, including a crash before the model starts or just after it returns | The reservation still counts against both caps. A restart cannot safely tell whether the call ran, so it keeps the slot used for the applicable cap windows. No uncommitted result or popup is recovered. |
+| While settling | The store holds either the reservation or the committed charge and fingerprint. A failed write cannot free a potentially spent slot. |
+| After settlement, before or during handoff | The charge and fingerprint survive. A committed departure remains reviewable unless cleared. The popup can be missed. Unchanged evidence does not buy another call or a second handoff after restart. |
+| After delivery, before the delivery outcome is saved | The reader may already have seen the popup. The charge and fingerprint still prevent a repeat. |
+| The notifier stalls | Clear, Pause and unasked-off wait at most about five seconds, then drop the pending popup and finish. This requires a bounded, cancellable handoff. A popup already delivered cannot be recalled. Notification work runs outside the annotation writer, so an unrelated save can finish during the wait. |
+
+There is no popup replay queue, second fingerprint file, or refund for a call with an unknown
+outcome. The popup work covers duplicate departures. Durable suppression of every consistent
+or unable-to-assess answer is separate. This decision leaves the model, opt-in, quiet hours,
+and manually requested checks as they are.
+
+#### What the two attempts measured
+
+Both attempts saved spend after calling the model. The first review held the publication lock
+and made the charge write fail. Unchanged evidence made sixteen calls without a charge on that
+attempt, where main made one. The second review measured the following with fake models and
+notifiers. Session and daily caps were exercised separately or filled together before admitting
+the last call. [First attempt](https://github.com/spacedock-dev/compass/pull/1186) and
+[second attempt](https://github.com/spacedock-dev/compass/pull/1199).
+
+| Case | Main at review | Second attempt at review |
+| --- | --- | --- |
+| One busy lock after model admission | 3 session / 12 daily calls and charges | 4 / 13 calls, 3 / 12 charged |
+| Departure store near its byte limit | 3 / 12 calls | 20 / 20 calls, 2 charges in each test. The file started at 261,409 of 262,144 bytes. |
+| Two dashboards at the last slot, or a crash before charge | 4 / 13 calls in each schedule | 4 / 13 calls in each schedule |
+| Unwritable departure store | 20 / 20 calls, no charges | 20 / 20 calls, no charges |
+
+The second attempt also lost a committed popup after a late annotation read fault or a busy
+handoff lock. Clear, Pause and unasked-off were still waiting after eleven seconds with a stuck
+notifier. A separate fingerprint file let unrelated rows evict an active intent's fingerprint,
+and damaged history could be mistaken for an empty store. The
+[spend and popup replays](../compass/skills/compass/tests/test_unasked_spend_caps.py) preserve the
+cap failures, the handoff races, and the ordinary cases that passed.
+
 ### The alternative that was rejected
 
 Automatic evaluation writing into the board only, with no push. It would have sidestepped the
