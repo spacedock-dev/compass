@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2546975,
+    "bytes": 2552267,
     "file": "react.html",
-    "sha256": "63c1f80b668817dfe552317fec05fdc25fbfe8d6b547697b45e3f817b8809838"
+    "sha256": "1f4ca59054a5edf9f5242e5128b17a8928618945d36734149503f20f8c3728c9"
   },
   "format": 1,
   "frontend": "react",
@@ -247,7 +247,7 @@
       },
       {
         "file": "frontend/src/api/plan.ts",
-        "sha256": "d6deac17dadf211bd80e349a7fd0198401521b827fb6294097dccd817bc999b2"
+        "sha256": "700fc1b9e99efc9d0383c405521f2bc60006557d0e4013646a162e0b2fcd8322"
       },
       {
         "file": "frontend/src/api/promptCapacity.ts",
@@ -923,7 +923,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "2bdbd27aa7e00643b5f368ef459a50c2882cdf3f8c6948b8e8664b9a536527a5"
+        "sha256": "cf2d910e6455f42fb2d87f4085d39aefdb69cb528087ee4f38be3bfd40502560"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1006,12 +1006,20 @@
         "sha256": "747c1879e623ef3c9818462a269e2c579b54f9ec8abc01342aff8fdfc8e0d9b9"
       },
       {
+        "file": "frontend/src/plan/PlanSetup.tsx",
+        "sha256": "065a3c2f746cc81aeb2a0bc89e8e56ac078d31822f50dce6efa89a0474d1d1f5"
+      },
+      {
         "file": "frontend/src/plan/PlanView.tsx",
-        "sha256": "3c4dd03f377617ba78a47973aaa1a27637c41cfc04b8e7b7b28b8b6e75995bab"
+        "sha256": "d2a487d6e489a8ae39be05df5f801bd677737421679773039487a3c8f958c4c5"
       },
       {
         "file": "frontend/src/plan/model.ts",
         "sha256": "4b5a6975191288972543a3f6a21f2f07349787e7ddb5b2bc49d8592136bba4fb"
+      },
+      {
+        "file": "frontend/src/plan/setupPrompt.ts",
+        "sha256": "9a7bcd67cc52acbcbd8ad6173e9738cbd58d6b30171f552bf20e1feb5fe12a3b"
       },
       {
         "file": "frontend/src/project/ActivityViews.tsx",
@@ -1135,7 +1143,7 @@
       },
       {
         "file": "frontend/src/router/grammar.ts",
-        "sha256": "4706c7e4507a505ec716f386c5d05cff6d158e1626f28300d4e7f9a0eaf0ed28"
+        "sha256": "07276aa5f2dc3549165f534fdf739ce1be324ce402ad7f8763a3e10d04874a3c"
       },
       {
         "file": "frontend/src/router/router.ts",
@@ -1395,11 +1403,11 @@
       },
       {
         "file": "frontend/src/shell/Breadcrumb.tsx",
-        "sha256": "1611341dbb9bd6a0e1ae38562afa1f0478abeb298ecea76ed506ba00b821aa32"
+        "sha256": "e62fca5bcc8b4a076c360f50798788f322f290620684f9f5a61821fc3ea64771"
       },
       {
         "file": "frontend/src/shell/Header.tsx",
-        "sha256": "acc5a295bea998145e5ffe9526aedf8e18cbba3782b945d5142daaf4eb0b6a2f"
+        "sha256": "76f82d8d55937e435ec26ab43ce5244f6a67fbb18bd3a1ffe751ecb9d0e925a2"
       },
       {
         "file": "frontend/src/shell/LiveRegions.tsx",
@@ -1411,7 +1419,7 @@
       },
       {
         "file": "frontend/src/shell/Page.tsx",
-        "sha256": "4482176614e9973dd57721e9cf2653d298357ebcac992a4e4cb69a894c598ec5"
+        "sha256": "cf7ce6bf1f03ac193a4009b60ba6ccb5365e06362f065a5fde7c51a964e7f4dc"
       },
       {
         "file": "frontend/src/shell/ProjectTabs.tsx",
@@ -1739,7 +1747,7 @@
       },
       {
         "file": "frontend/src/transport/runtime.ts",
-        "sha256": "d8c4971209561bb350ba7ef95f21e44912ad04a7aae0ce1985efaa5ad3bdd99c"
+        "sha256": "33a42a3a498f9ceaf06de7a56e69ee81734ee33deb1a31a50c3e85746f77f040"
       },
       {
         "file": "frontend/src/transport/testing.ts",
