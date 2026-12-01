@@ -88,7 +88,9 @@ checkpoint with the newest titles covers at least half the scanned bytes or
 already holds every available title after an empty prefix, verification starts
 with that checkpoint. It can return the titles with `bound: time` and a
 continuation. Sharing a verified empty prefix with the title checkpoint leaves
-both proofs inside the remaining request clock.
+both proofs inside the remaining request clock. When a shorter checkpoint
+already holds titles, a longer attempt leaves time to verify that checkpoint
+from a fresh stamp.
 
 A checkpoint can return the first group of complete entries or advance the
 cursor through a stretch with no titles. The reader remembers the first
@@ -103,14 +105,6 @@ stamp, including after an attempt runs out of time. An empty checkpoint carries
 `bound: bytes`. If no proof fits the remaining allowances, the page is `stale`.
 Claude pages use the full allowance for the scan and require an unchanged path
 stamp during it.
-
-A large scan that has found complete boundaries without finding a title can
-pause around 16 MiB. Once that prefix is proved, the older stretch can be read
-for the first time under the same stamp. This leaves enough of the 64 MiB
-allowance to reread the entire proved prefix if an append interrupts the older
-stretch. A stable reread can return the earlier empty continuation. A mismatch
-or failed source check returns stale. The extension's entries and offset require
-either a stable stamp across the extension or a fresh proof.
 
 Chunk-boundary fragments are joined before decoding. A chunk with no line boundary in it is held and
 joined once with the others when a boundary or the start arrives; joining each one as it was read
@@ -130,8 +124,10 @@ When a Codex page begins by scanning a long record, it can pause early and
 keep the fragments. A quiet source can use the full 64 MiB allowance to finish
 the line. If the file has grown at the pause, Compass can first prove the
 fragments, then finish reading under the same stamp within the remaining
-allowance. Further growth requires a fresh proof when it fits. A press keeps
-its own 16 MiB line limit. Pagination
+byte allowance and the original scan deadline. Further growth requires a fresh
+proof when it fits. If growth has already required a proof and the resumed scan
+would skip the unfinished line, the page returns `stale`. A press keeps its own
+16 MiB line limit. Pagination
 follows file order and sorts each returned page by time; it does not sort an
 unread portion of a transcript whose timestamps disagree with file order.
 

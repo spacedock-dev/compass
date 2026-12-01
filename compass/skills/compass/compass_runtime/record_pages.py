@@ -437,7 +437,6 @@ def _pause_codex_scan(
     window: _ScanWindow,
     pending: bytes,
     used: int,
-    available: int,
 ) -> bool:
     if _can_defer_long_line(scan, window, used, source):
         _defer_at_byte_limit(
@@ -446,18 +445,6 @@ def _pause_codex_scan(
         if scan.deferred is not None:
             return True
         scan.resume, scan.discard, scan.bound = window.initial_end, False, None
-    if (
-        used >= _CODEX_PROGRESS_BYTES
-        and used <= available < used + config.record_page_chunk_bytes
-        and scan.position > available
-        and not scan.entries
-        and scan.checkpoints
-    ):
-        # With room to read the older stretch once, reserve a second proof of
-        # the whole newer stretch if the stamp changes while extending the scan.
-        scan.deferred = replace(window, allowance=available, pending=pending)
-        scan.bound = "bytes"
-        return True
     return False
 
 
@@ -481,7 +468,7 @@ def _scan_window(
         if not available and scan.position:
             _defer_at_byte_limit(config, source, scan, window, pending, defer=defer)
             return
-        if defer and _pause_codex_scan(config, source, scan, window, pending, used, available):
+        if defer and _pause_codex_scan(config, source, scan, window, pending, used):
             return
         previous_resume = scan.resume
         count = min(scan.position, config.record_page_chunk_bytes, available)
@@ -767,8 +754,7 @@ def _verify_codex_scan(
         carries_first_title = (
             bool(checkpoint.entries)
             if checkpoint is not None
-            else bool(scan.entries)
-            and (scan.bound == "time" or (longest is not None and not longest.entries))
+            else bool(scan.entries) and longest is not None and not longest.entries
         )
         share_prefix = (
             fallback is not None
@@ -843,41 +829,18 @@ def _codex_page_source_info(
     window = scan.deferred
     if window is None:
         return before
-    fallback = (
-        None
-        if window.long_line
-        else _PageCheckpoint(
-            sum(count for _, count, _ in proof),
-            len(proof),
-            scan.resume,
-            scan.discard,
-            scan.entries.copy(),
-            scan.overlap,
-        )
-    )
     remaining = min(window.allowance, config.record_page_max_bytes - scan.scanned)
     if not remaining:
         raise OSError("record source changed before a long line could be finished")
     scan.deferred = None
     scan.bound = None
-    _scan_window(config, source, scan, replace(window, allowance=remaining, deadline=deadline))
+    _scan_window(config, source, scan, replace(window, allowance=remaining))
     after = refresh(before)
     if _stat_stamp(before) == _stat_stamp(after):
         if window.long_line and grew and scan.discard:
             raise OSError("record source changed before a long line could be finished")
         return after
-    if window.long_line or not grew:
-        return _verify_codex_scan(config, after, source, scan, proof, deadline, refresh)
-    if fallback is None or scan.scanned + fallback.scanned > config.record_page_max_bytes:
-        raise OSError("record source changed while extending a page")
-    # A fresh proof is required even if the previous proof was stable up to
-    # the extension. An append can accompany a rewrite of that earlier range.
-    _verify_append(source, scan, proof[: fallback.chunks], deadline)
-    final = refresh(after)
-    if _stat_stamp(after) != _stat_stamp(final):
-        raise OSError("record source changed while verifying the continuation")
-    _restore_checkpoint(scan, fallback)
-    return final
+    return _verify_codex_scan(config, after, source, scan, proof, deadline, refresh)
 
 
 def _next_cursor(
