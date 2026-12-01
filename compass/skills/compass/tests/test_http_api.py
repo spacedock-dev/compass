@@ -4631,8 +4631,12 @@ class ReadingRouteTest(unittest.TestCase):
 
         def runner(command: list[str], **kwargs: Any) -> Any:
             prompts.append(kwargs["input"])
-            kwargs["stderr"].write(
-                b"invalid_request_error: prompt is too long PRIVATE token-secret"
+            # The shape Claude Code 2.1.333 prints (docs/captures/claude/
+            # cli-failure-shapes-2.1.333-macos): stdout, empty stderr, exit 1. The second half
+            # stands for words the CLI or a provider may echo, which must never be kept.
+            kwargs["stdout"].write(
+                b"Prompt is too long \xc2\xb7 the request is ~215000 tokens (limit 200000) but "
+                b"this conversation is only ~2524 tokens PRIVATE token-secret\n"
             )
             return subprocess.CompletedProcess(command, 1)
 
@@ -4665,6 +4669,14 @@ class ReadingRouteTest(unittest.TestCase):
         assert entry is not None
         public = annotation_store.published(entry)
         self.assertIsNone(public["assessment"])
+        self.assertEqual(
+            runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT],
+            public["reading_withheld"],
+        )
+        self.assertNotEqual(
+            runtime_reading.WITHHELD[runtime_reading.WITHHELD_CLAUDE_FAILED],
+            public["reading_withheld"],
+        )
         self.assertEqual(1, public["reading_count"])
         self.assertEqual(1, reading_policy.status(config, now=1_700_000_100.0)["used"])
         measured = public["reading_diagnostic"]

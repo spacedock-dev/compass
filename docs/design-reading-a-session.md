@@ -10688,10 +10688,15 @@ stays unchanged and it saves no assessment. The inherited pending-direction layo
 stored outcome while its intent question stands; the browser comparison confirmed this on
 both the merged base and this change.
 
-A failed requested Claude CLI call can report `invalid_request_error` and `prompt is too long`
-in its bounded error output. Compass treats that as a CLI context-limit hint, keeps the attempt
-counted and says no new analysis was saved. The reader can reduce Prompt size when above 16 KiB
-or choose a larger route window. There is no automatic retry, shortening or provider switch.
+A failed requested Claude CLI call reports an overflow, in text mode, as one line on standard
+output that starts with the CLI's fixed constant `Prompt is too long`, with an exit code of 1
+and an empty standard error; `invalid_request_error` appears only in the JSON mode's result
+fields ([measured shape](captures/claude/cli-failure-shapes-2.1.333-macos.jsonl)). Compass
+treats a nonzero exit whose bounded prefix starts with that constant as a CLI context-limit
+hint, and still accepts the older `invalid_request_error` plus `prompt is too long` pair for
+gateways. The attempt stays counted, and the reader's sentence says the session is too large
+for one check and that nothing was saved. The reader can lower Prompt size in Settings. There
+is no automatic retry, shortening or provider switch.
 Successful output is not searched for error prose. The text-only reply establishes neither a
 provider receipt nor a generation stop reason; unclassified failures, including Codex's, stay
 unclassified.

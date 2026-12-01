@@ -1555,7 +1555,7 @@ job ceilings whose numbers still require measurement:
 | `session_source_line_max_bytes` | 16 MiB | Match the forward index's line skip before masking. |
 | `session_outline_max_bytes` | 2 MiB | One shared source-byte allowance per focused update, including opening, tail, boundary verification and input rehydration. |
 | `session_outline_head_bytes` | 256 KiB | Opening share of a long record's first update, capped at half that update's byte allowance. |
-| `session_outline_max_seconds` | 0.25 seconds | Cooperative source-work deadline, starting before resolution and slot admission; bounded final inventory validation is described below. |
+| `session_outline_max_seconds` | 0.25 seconds | Cooperative source-work deadline, starting once the transcript is found and before slot admission; bounded final inventory validation is described below. |
 | `session_outline_max_blocks` | 20 | Keep recent turns in a bounded focused response. |
 | `session_outline_highlights` | 3 | Bound each block's failures, folders and check examples separately. |
 | `session_outline_cache_limit` | 16 | Bound recently focused session slots and active updates, also capped at 16 by the outline owner. |
@@ -1627,12 +1627,17 @@ finish without permanent gaps and every classification update to settle. A stopp
 resource refusal can therefore be done and incomplete. `classification_pending` is a zero-width
 classification marker: check counts may change, but it does not claim unread source bytes.
 
-The source and cache each finish with a full inventory comparison under a separate, fixed 25 ms
-validation-only allowance. This permits validating a bounded row whose parsing or masking finished
-after its cooperative work deadline. The stream and directory-entry caps still apply, and this
-allowance admits no additional transcript content. A changed source or an incomplete validation
-still refuses publication; optional summary planning cannot erase valid outline progress merely
-by exhausting the earlier work deadline.
+The source and cache each finish with a full inventory comparison under a separate
+validation-only allowance: the poll's remaining time, and never less than 100 ms. It was a fixed
+25 ms until 2026-12-01, when a measurement on a 60 MB session with 37 subagent streams showed 46
+of 49 re-checks timing out while a progress check ran in the same process, each discarding a
+finished read. The allowance permits validating a bounded row whose parsing or masking finished
+after its cooperative work deadline. The stream and directory-entry caps still apply, and it
+admits no additional transcript content. A changed source still refuses publication. A
+re-check that runs out of time keeps the finished read as a checkpoint without answering from it,
+so the next poll that sees the same inventory resumes there instead of starting over. Optional
+summary planning cannot erase valid outline progress merely by exhausting the earlier work
+deadline.
 
 Time cuts retain accepted progress and remain retryable. Only a cold cut with no source bytes,
 accepted intervals, facts or children is discarded. A candidate refused by a source checkpoint or

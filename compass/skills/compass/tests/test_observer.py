@@ -2842,6 +2842,46 @@ class ClaudeDiagnosticTest(unittest.TestCase):
             self.assertNotIn(private, encoded)
         return text, status, events[0]
 
+    # What Claude Code 2.1.333 prints, as recorded in
+    # docs/captures/claude/cli-failure-shapes-2.1.333-macos: a fixed constant, then the CLI's
+    # own count and limit, on stdout, with an empty stderr and exit 1.
+    _CLI_OVERFLOW = (
+        "Prompt is too long \u00b7 the request is ~215000 tokens (limit 200000) but this "
+        "conversation is only ~2524 tokens \u2014 the rest is system prompt, tool definitions, "
+        "and attachment content. A single-exchange conversation cannot be compacted; reduce "
+        "attached files/tools or start with less context.\n"
+    ).encode()
+
+    def test_the_overflow_the_cli_really_prints_is_a_context_limit_from_stdout(self) -> None:
+        for content in (self._CLI_OVERFLOW, b"Prompt is too long\n", b"\n  Prompt is too long"):
+            with self.subTest(content=content[:40]):
+                text, status, event = self._run(analyze=True, stdout=content)
+                self.assertEqual(("", "failed"), (text, status))
+                self.assertEqual("context-limit", event["reason"])
+                self.assertEqual("stdout", event["reason_source"])
+                self.assertEqual(1, event["returncode"])
+
+    def test_the_cli_overflow_shape_stays_unknown_when_it_is_not_that_shape(self) -> None:
+        # The positive control first makes the matcher earn each negative case.
+        self.assertEqual(
+            "context-limit", self._run(analyze=True, stdout=self._CLI_OVERFLOW)[2]["reason"]
+        )
+        cases: tuple[tuple[str, dict[str, Any]], ...] = (
+            ("not analyze", {"stdout": self._CLI_OVERFLOW}),
+            ("zero exit", {"stdout": self._CLI_OVERFLOW, "code": 0}),
+            ("not at the start", {"stdout": b"API Error: 400 " + self._CLI_OVERFLOW}),
+            ("past the prefix", {"stdout": b"x" * 8192 + self._CLI_OVERFLOW}),
+            ("lower case", {"stdout": b"prompt is too long"}),
+            (
+                "timeout",
+                {"stdout": self._CLI_OVERFLOW, "raises": subprocess.TimeoutExpired("P", 1)},
+            ),
+        )
+        for name, arguments in cases:
+            with self.subTest(name=name):
+                arguments.setdefault("analyze", name != "not analyze")
+                self.assertNotEqual("context-limit", self._run(**arguments)[2]["reason"])
+
     def test_analyze_nonzero_context_rejection_has_a_closed_hint_from_either_stream(self) -> None:
         message = b'API Error: 400 {"type":"invalid_request_error","message":"prompt is too long: PRIVATE token-secret"}'
         for stream in ("stdout", "stderr"):

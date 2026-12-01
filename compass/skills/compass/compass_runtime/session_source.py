@@ -1082,10 +1082,19 @@ def _outline_stamps(
     return (inventory[0], *sorted(inventory[1:]))
 
 
-def _outline_finish_stamps(path: str, harness: str) -> tuple[tuple[str, Stamp | None], ...]:
+# The floor of the finish re-check's allowance. 25 ms was too little: while a progress check
+# runs in this process, 46 of 49 re-checks timed out on a 60 MB session with 37 subagent
+# streams, and each one discarded a finished read. Measured on 2026-12-01.
+_OUTLINE_FINISH_FLOOR_SEC = 0.1
+
+
+def _outline_finish_stamps(
+    path: str, harness: str, *, remaining: float = 0.0
+) -> tuple[tuple[str, Stamp | None], ...]:
     # A bounded row/classification can cooperatively overrun its work deadline. Validate that
     # completed work with one fresh, bounded inventory pass; this allowance admits no content.
-    return _outline_stamps(path, harness, deadline=time.monotonic() + 0.025)
+    allowance = max(_OUTLINE_FINISH_FLOOR_SEC, remaining)
+    return _outline_stamps(path, harness, deadline=time.monotonic() + allowance)
 
 
 def _outline_child(path: str, child: str, stamp: Stamp | None, sid: str) -> OutlineCheckpoint:

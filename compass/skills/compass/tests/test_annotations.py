@@ -2025,6 +2025,26 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
             self._published()["reading_withheld"],
         )
 
+    def test_a_stored_context_limit_sentence_from_an_earlier_build_reads_as_the_plain_one(
+        self,
+    ) -> None:
+        old_sentences = [
+            sentence
+            for sentence, reason in runtime_reading.LEGACY_WITHHELD.items()
+            if reason == runtime_reading.WITHHELD_CONTEXT_LIMIT
+        ]
+        self.assertEqual(2, len(old_sentences))
+        path = Path(annotation_store.store_path(self.config))
+        for sentence in old_sentences:
+            with self.subTest(sentence=sentence[:40]):
+                stored = json.loads(path.read_text())
+                stored["entries"][0]["withheld"] = sentence
+                path.write_text(json.dumps(stored))
+                self.assertEqual(
+                    runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT],
+                    self._published()["reading_withheld"],
+                )
+
     def test_a_reading_that_arrives_retires_the_withheld_time_with_its_reason(self) -> None:
         annotation_store.record_withheld(
             self.config,

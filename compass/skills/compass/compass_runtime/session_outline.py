@@ -915,7 +915,9 @@ def _owned_poll(
         try:
             unchanged = (
                 session_source._outline_finish_stamps(  # noqa: SLF001
-                    request.path, request.harness
+                    request.path,
+                    request.harness,
+                    remaining=request.deadline - time.monotonic(),
                 )
                 == request.stamps
             )
@@ -924,6 +926,12 @@ def _owned_poll(
         except ValueError as error:
             if str(error) not in {"time", "outline_stream_limit"}:
                 raise
+            if str(error) == "time":
+                # The read finished; only its confirmation ran out of time. The slot's identity
+                # still names the stamps the read started from, so a later poll that sees the
+                # same stamps resumes from this checkpoint, and any other stamps drop it in
+                # `_claim`. Discarding it made every busy poll start over from zero.
+                _publish(state, request, lease, candidate)
             return _status(config, request.harness, request.sid, "unavailable", str(error))
         if not unchanged or not _publish(state, request, lease, candidate):
             return _status(config, request.harness, request.sid, "stale")
@@ -936,11 +944,13 @@ def for_session_with_plan(
     config: RuntimeConfig, state: RuntimeState, harness: str, sid: str
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Poll one bounded source generation; registry locks never cover source or projection work."""
-    deadline = time.monotonic() + config.session_outline_max_seconds
     supported = harness in session_source.HARNESSES
     path = observer.resolve_transcript(config, state, harness, sid) if supported else None
     if path is None:
         return _status(config, harness, sid, "unavailable" if supported else "unsupported")
+    # After the lookup: it globs thousands of transcripts (26 ms measured on 9,642 files) and
+    # is no part of the outline's own work.
+    deadline = time.monotonic() + config.session_outline_max_seconds
     try:
         stamps = session_source._outline_stamps(path, harness, deadline=deadline)  # noqa: SLF001
     except ValueError as error:

@@ -944,6 +944,9 @@ def _claude_exception_category(error: BaseException) -> tuple[str, str]:
     return "failed", "subprocess-error"
 
 
+_CLAUDE_OVERFLOW_CONSTANT = "Prompt is too long"
+
+
 def _claude_failure_reason(path: str, *, analyze: bool = False) -> str:
     """A closed label from a bounded CLI error prefix, never its original words.
 
@@ -957,11 +960,19 @@ def _claude_failure_reason(path: str, *, analyze: bool = False) -> str:
         )
     except OSError:
         return "unknown"
-    lowered = prefix.decode("utf-8", "replace").casefold()
+    decoded = prefix.decode("utf-8", "replace")
+    lowered = decoded.casefold()
     # The documented input overflow error, as reported by this failed CLI.
     # This is a bounded text hint, not an API receipt or a generation stop reason.
     # https://platform.claude.com/docs/en/build-with-claude/context-windows
-    if analyze and "invalid_request_error" in lowered and "prompt is too long" in lowered:
+    # Claude Code 2.1.333's text mode prints its own fixed constant first, on stdout, and never
+    # prints `invalid_request_error`; the capture is
+    # docs/captures/claude/cli-failure-shapes-2.1.333-macos. Anchoring at the start keeps a
+    # sentence that merely mentions the phrase, or any other 400, out of this label.
+    overflow = decoded.lstrip("\ufeff \t\r\n").startswith(_CLAUDE_OVERFLOW_CONSTANT)
+    if analyze and (
+        overflow or ("invalid_request_error" in lowered and "prompt is too long" in lowered)
+    ):
         return "context-limit"
     for reason, fragments in (
         ("login-required", ("not logged in", "please run /login", "please log in")),
