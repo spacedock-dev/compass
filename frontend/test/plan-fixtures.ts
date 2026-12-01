@@ -447,3 +447,112 @@ export const mixedTrackerPlan = {
     ],
   },
 };
+
+const trackerSource = (
+  label: string,
+  kind: string,
+  link: string | null,
+  position: number | null = null,
+) => ({ label, kind, fileLabel: null, position, state: 'ok', reason: null, link }) as const;
+
+/* Every tracker source kind with its rebuilt link, beside sources that must stay plain text: a file
+   source, a tracker source with no validated address, and one whose link value is hostile. */
+export const linkedTrackerPlan = {
+  ...githubPlan('ok'),
+  goals: [
+    {
+      id: 'github-milestone',
+      title: 'Open the new library',
+      doneWhen: null,
+      proposal: null,
+      lanes: ['github-issue', 'linear-issue', 'hostile-issue'],
+      date: null,
+    },
+  ],
+  lanes: [
+    {
+      id: 'github-issue',
+      title: 'Put up the welcome sign',
+      doneWhen: null,
+      state: 'running',
+      date: null,
+      // Matched by its checkout's branch: the plan declares no lane folder for it.
+      sessions: ['session:["codex","shelf:review"]'],
+      sessionsReason: null,
+      link: 'https://github.com/paper-kite/atlas/issues/1180',
+    },
+    {
+      id: 'linear-issue',
+      title: 'Map the old apple trees',
+      doneWhen: null,
+      state: 'not_started',
+      date: null,
+      sessions: [],
+      sessionsReason: 'none-found',
+      link: 'https://linear.app/orchard-labs/issue/ORC-3',
+    },
+    {
+      id: 'hostile-issue',
+      title: 'Check the lending desk',
+      doneWhen: null,
+      state: 'not_started',
+      date: null,
+      sessions: null,
+      sessionsReason: 'cannot-match',
+      link: 'javascript:alert(1)',
+    },
+  ],
+  sources: [
+    trackerSource(
+      'GitHub milestone',
+      'github milestone',
+      'https://github.com/paper-kite/atlas/milestone/7',
+      1,
+    ),
+    trackerSource('GitHub milestone', 'github milestone', null, 2),
+    trackerSource(
+      'GitHub parent issue',
+      'github parent-issue',
+      'https://github.com/paper-kite/atlas/issues/18',
+    ),
+    trackerSource(
+      'GitHub project',
+      'github project',
+      'https://github.com/orgs/paper-kite/projects/12',
+      1,
+    ),
+    trackerSource(
+      'GitHub project',
+      'github project',
+      'https://github.com/users/chart-reader/projects/4',
+      2,
+    ),
+    trackerSource(
+      'Linear project',
+      'linear project',
+      'https://linear.app/orchard-labs/project/25fb972bc19d',
+      1,
+    ),
+    trackerSource('Linear project', 'linear project', 'https://github.com.evil.example/x', 2),
+    trackerSource(
+      'Linear project milestone',
+      'linear milestone',
+      'https://linear.app/orchard-labs/project/25fb972bc19d',
+    ),
+    { ...wireSource('Library plan log', 'event log'), link: null },
+  ],
+} as const;
+
+/* One tracker lane with no session, saying which absence applies. */
+export function laneAbsencePlan(reason: 'none-found' | 'cannot-match' | 'not-checked') {
+  const plan = githubPlan('ok');
+  return {
+    ...plan,
+    lanes: plan.lanes.map((lane) => ({
+      ...lane,
+      state: 'not_started' as const,
+      sessions: reason === 'none-found' ? [] : null,
+      sessionsReason: reason,
+    })),
+  } as const;
+}

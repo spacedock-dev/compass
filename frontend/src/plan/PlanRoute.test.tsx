@@ -8,8 +8,10 @@ import {
   githubPlan,
   githubPlanWithLog,
   hostileDiagramBody,
+  laneAbsencePlan,
   linearAsksPlan,
   linearPlan,
+  linkedTrackerPlan,
   mixedTrackerPlan,
   planBoard,
   planWaiting,
@@ -1107,5 +1109,53 @@ describe('tracker plans on Plan', () => {
     expect(waiting.queryByRole('list', { name: 'Tracker asks' })).toBeNull();
     expect(waiting.getByText('Tracker asks are not measured.')).toBeVisible();
     expect(waiting.getByText(readyPlan.asks[0].text)).toBeVisible();
+  });
+});
+
+describe('tracker links and lane absences', () => {
+  it('links validated tracker sources and lanes and keeps every other name as text', async () => {
+    const page = mountPlan(linkedTrackerPlan);
+    await page.settle();
+    const link = (name: string) => screen.getByRole('link', { name });
+    expect(link('GitHub milestone 1, opens the milestone on GitHub')).toHaveAttribute(
+      'href',
+      'https://github.com/paper-kite/atlas/milestone/7',
+    );
+    expect(link('Linear project milestone, opens its project in Linear')).toHaveAttribute(
+      'href',
+      'https://linear.app/orchard-labs/project/25fb972bc19d',
+    );
+    expect(link('Put up the welcome sign, opens the issue on GitHub')).toHaveAttribute(
+      'target',
+      '_blank',
+    );
+    for (const name of [
+      'Library plan log',
+      'GitHub milestone 2',
+      'Linear project 2',
+      'Check the lending desk',
+    ]) {
+      expect(screen.getByText(name)).toBeVisible();
+      expect(screen.queryByRole('link', { name: new RegExp(`^${name}`) })).toBeNull();
+    }
+    expect(screen.getByText('No session is working on this')).toBeVisible();
+    expect(screen.getByText("Compass can't tell which sessions work on this")).toBeVisible();
+  });
+
+  it.each([
+    ['none-found', 'No session is working on this'],
+    ['cannot-match', "Compass can't tell which sessions work on this"],
+    ['not-checked', 'Sessions not checked yet'],
+  ] as const)('says which absence applies (%s)', async (reason, words) => {
+    const page = mountPlan(laneAbsencePlan(reason));
+    await page.settle();
+    expect(screen.getByText(words)).toBeVisible();
+    for (const other of [
+      'No session is working on this',
+      "Compass can't tell which sessions work on this",
+      'Sessions not checked yet',
+    ].filter((absence) => absence !== words)) {
+      expect(screen.queryByText(other)).toBeNull();
+    }
   });
 });
