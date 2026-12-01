@@ -921,6 +921,53 @@ class RecordPagesTest(unittest.TestCase):
                     (rest["state"], titles),
                 )
 
+    def test_codex_activity_keeps_validated_overlap_on_a_same_offset_retry(self) -> None:
+        module = importlib.import_module("compass_runtime.record_pages")
+        self.write([self.record(n, harness="codex") for n in (1, 2)])
+        original = self.path.read_bytes()
+        cursor = self.page(harness="codex", limit=1)["next"]
+        signed = module._decode(cursor, self.key)
+        self.assertEqual(2, signed[6])
+        with self.path.open("ab") as stream:
+            stream.write(b"{}\n")
+        refreshed = self.path.stat()
+
+        # Let one chunk read finish, then stop before consuming its first line.
+        with mock.patch.object(module.time, "monotonic", side_effect=[0.0, 0.0, 6.0]):
+            retry = self.page(harness="codex", before=cursor)
+        self.assertEqual(
+            ("ok", "time", [], signed[5]),
+            (retry["state"], retry["bound"], retry["entries"], retry["scanned_bytes"]),
+        )
+        self.assertIsNotNone(retry["next"])
+        with self.path.open("ab") as stream:
+            stream.write(b"{}\n")
+        older = self.page(harness="codex", before=retry["next"])
+        self.assertEqual(
+            ("ok", ["Build synthetic step 1."]),
+            (older["state"], [entry["summary"] for entry in older["entries"]]),
+        )
+
+        with self.path.open("r+b") as stream:
+            stream.truncate(len(original))
+        shrunk = self.page(harness="codex", before=retry["next"])
+        self.assertEqual(("stale", [], None), (shrunk["state"], shrunk["entries"], shrunk["next"]))
+
+        with self.path.open("r+b") as stream:
+            stream.seek(original.index(b"Build"))
+            stream.write(b"Check")
+            stream.seek(0, os.SEEK_END)
+            stream.write(b"{}\n{}\n")
+        edited = self.page(harness="codex", before=retry["next"])
+        self.assertEqual(
+            ("stale", [], None),
+            (edited["state"], [e["summary"] for e in edited["entries"]], edited["next"]),
+        )
+
+        reissued = module._decode(retry["next"], self.key)
+        self.assertEqual([refreshed.st_size, refreshed.st_mtime_ns], reissued[3:5])
+        self.assertEqual(signed[5:], reissued[5:])
+
     def test_codex_activity_keeps_its_unchecked_cursor_when_the_clock_stops_before_reading(
         self,
     ) -> None:
