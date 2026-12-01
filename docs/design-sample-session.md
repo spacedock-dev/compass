@@ -493,6 +493,9 @@ excerpts add 2,364 bytes on the same toolchain, setting the page ceiling at 2,54
 Expiring stale Codex Find results, withholding unclassified citations and binding direction reviews
 add 252 bytes on Node 26.10.0 and pnpm 12.19.0, setting the page ceiling at 2,546,863 bytes.
 
+Preserving typed goals and verifying the hold version of Codex Find answers add 112 bytes on
+Node 26.10.0 and pnpm 12.19.0, bringing the page ceiling to 2,546,975 bytes.
+
 ## View only
 
 Two layers hold it, and either alone is enough.
