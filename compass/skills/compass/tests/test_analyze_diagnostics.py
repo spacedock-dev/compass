@@ -7,18 +7,30 @@ import importlib
 import importlib.util
 import inspect
 import json
+import subprocess
 import tempfile
 import threading
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
-from compass_runtime import analyze_capacity, reading, reading_policy, supervise
+from compass_runtime import (
+    analyze_capacity,
+    analyze_diagnostics,
+    claude_settings,
+    reading,
+    reading_jobs,
+    reading_policy,
+    supervise,
+)
 from compass_runtime import annotations as annotation_store
 
 from . import test_annotations, test_reading
 from .support import make_runtime
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def diagnostic() -> dict[str, Any]:
@@ -378,3 +390,438 @@ class ProducerDiagnosticTest(unittest.TestCase):
                 corrupt = copy.deepcopy(base)
                 corrupt[section][key] = value
                 self.assertIsNone(validate(corrupt))
+
+
+def overflow_diagnostic(prompt_bytes: int = 400_000) -> dict[str, Any]:
+    """A press that Claude Code refused for its size, as the store keeps it."""
+    value = diagnostic()
+    value["input"].update(prompt_bytes=prompt_bytes, outcome="context-limit")
+    value["cli_failure"] = {
+        "reason": "context-limit",
+        "source": "stdout",
+        "returncode": 1,
+        "api_status": None,
+        "reported_tokens": 215_000,
+        "reported_limit": 200_000,
+    }
+    return value
+
+
+class CliFailureSchemaTest(unittest.TestCase):
+    """The closed copy of a failed Claude Code call: labels and small numbers, never words."""
+
+    def setUp(self) -> None:
+        self.module = importlib.import_module("compass_runtime.analyze_diagnostics")
+
+    def test_a_context_limit_and_an_http_status_survive_as_closed_fields(self) -> None:
+        value = overflow_diagnostic()
+        self.assertEqual(value, self.module.validate(value))
+        http = diagnostic()
+        http["input"]["outcome"] = "error"
+        http["cli_failure"] = {
+            "reason": "unknown",
+            "source": "stderr",
+            "returncode": 1,
+            "api_status": 529,
+            "reported_tokens": None,
+            "reported_limit": None,
+        }
+        self.assertEqual(http, self.module.validate(http))
+        bare = copy.deepcopy(http)
+        bare["cli_failure"].update(source="none", api_status=None)
+        self.assertEqual(bare, self.module.validate(bare))
+
+    def test_anything_but_the_closed_fields_drops_the_whole_record(self) -> None:
+        corruptions: tuple[tuple[str, Any], ...] = (
+            ("message", "PRIVATE token-secret"),
+            ("reason", "PRIVATE"),
+            ("reason", "none"),
+            ("source", "both"),
+            ("returncode", 0),
+            ("returncode", True),
+            ("returncode", 256),
+            ("returncode", "1"),
+            ("api_status", 399),
+            ("api_status", 600),
+            ("api_status", 400.0),
+            ("api_status", "400"),
+            ("reported_tokens", None),
+            ("reported_tokens", 0),
+            ("reported_tokens", 10**9),
+            ("reported_limit", -1),
+            ("reported_limit", "200000"),
+        )
+        for key, wrong in corruptions:
+            with self.subTest(key=key, wrong=wrong):
+                value = overflow_diagnostic()
+                value["cli_failure"][key] = wrong
+                self.assertIsNone(self.module.validate(value))
+
+    def test_the_failure_must_agree_with_the_input_it_reports_on(self) -> None:
+        changes: tuple[Callable[[dict[str, Any]], Any], ...] = (
+            lambda v: v.update(input=None, capacity=None),
+            lambda v: v["input"].update(outcome="error"),
+            lambda v: v["input"].update(model_invoked=False),
+            lambda v: v["cli_failure"].update(
+                reason="unknown", reported_tokens=None, reported_limit=None
+            ),
+            lambda v: v["cli_failure"].update(source="none"),
+        )
+        for change in changes:
+            value = overflow_diagnostic()
+            change(value)
+            with self.subTest(value=json.dumps(value)[-160:]):
+                self.assertIsNone(self.module.validate(value))
+        numbers_without_overflow = overflow_diagnostic()
+        numbers_without_overflow["input"]["outcome"] = "error"
+        numbers_without_overflow["cli_failure"]["reason"] = "rate-limited"
+        self.assertIsNone(self.module.validate(numbers_without_overflow))
+
+    def test_sizing_is_closed_and_never_above_the_setting_or_below_the_floor(self) -> None:
+        value = diagnostic()
+        value["sizing"] = {
+            "configured_prompt_bytes": 524_288,
+            "sized_prompt_bytes": 279_069,
+            "reported_limit": 200_000,
+        }
+        self.assertEqual(value, self.module.validate(value))
+        for key, wrong in (
+            ("sized_prompt_bytes", 524_288),
+            ("sized_prompt_bytes", 16_383),
+            ("configured_prompt_bytes", 2_097_153),
+            ("reported_limit", 0),
+            ("words", "PRIVATE"),
+        ):
+            with self.subTest(key=key, wrong=wrong):
+                corrupt = copy.deepcopy(value)
+                corrupt["sizing"][key] = wrong
+                self.assertIsNone(self.module.validate(corrupt))
+
+    def test_the_floor_is_the_settings_minimum(self) -> None:
+        from compass_runtime import settings  # noqa: PLC0415 - the one comparison here
+
+        self.assertEqual(settings.ANALYZE_PROMPT_MIN_BYTES, self.module.SIZING_FLOOR_BYTES)
+        self.assertEqual(2_097_152, self.module.SIZING_CEILING_BYTES)
+        self.assertEqual(settings.LIMITS[0].key, "analyze_prompt_bytes")
+        self.assertEqual(settings.LIMITS[0].maximum, self.module.SIZING_CEILING_BYTES)
+
+
+class NextPressSizingTest(unittest.TestCase):
+    """After a context limit, the reader's next press reads less, sized from the reported limit."""
+
+    def setUp(self) -> None:
+        self.module = importlib.import_module("compass_runtime.analyze_diagnostics")
+
+    def test_the_next_budget_scales_the_sent_bytes_by_the_reported_limit_with_a_margin(
+        self,
+    ) -> None:
+        # 400,000 bytes measured at ~215,000 tokens; three quarters of a 200,000-token limit.
+        budget, sizing = self.module.next_prompt_bytes(overflow_diagnostic(), 524_288)
+        self.assertEqual(400_000 * 200_000 * 3 // (215_000 * 4), budget)
+        self.assertEqual(279_069, budget)
+        self.assertEqual(
+            {
+                "configured_prompt_bytes": 524_288,
+                "sized_prompt_bytes": 279_069,
+                "reported_limit": 200_000,
+            },
+            sizing,
+        )
+        checked = diagnostic()
+        checked["sizing"] = sizing
+        self.assertIsNotNone(self.module.validate(checked))
+
+    def test_the_setting_still_caps_and_the_floor_still_holds(self) -> None:
+        self.assertEqual(
+            (100_000, None), self.module.next_prompt_bytes(overflow_diagnostic(), 100_000)
+        )
+        small = overflow_diagnostic(prompt_bytes=20_000)
+        budget, sizing = self.module.next_prompt_bytes(small, 524_288)
+        self.assertEqual(16_384, budget)
+        self.assertEqual(16_384, sizing["sized_prompt_bytes"])
+
+    def test_nothing_is_sized_when_the_last_check_cannot_be_read_less(self) -> None:
+        tiny = overflow_diagnostic(prompt_bytes=16_384)
+        self.assertEqual((524_288, None), self.module.next_prompt_bytes(tiny, 524_288))
+        self.assertIsNone(self.module.sized_prompt_bytes(16_384, 215_000, 200_000))
+        self.assertEqual(16_384, self.module.sized_prompt_bytes(16_385, 215_000, 200_000))
+
+    def test_any_other_last_outcome_leaves_the_setting_as_it_is(self) -> None:
+        no_numbers = overflow_diagnostic()
+        no_numbers["cli_failure"].update(reported_tokens=None, reported_limit=None)
+        http = overflow_diagnostic()
+        http["input"]["outcome"] = "error"
+        http["cli_failure"].update(
+            reason="unknown", api_status=400, reported_tokens=None, reported_limit=None
+        )
+        for last in (None, diagnostic(), no_numbers, http, {"secret": "PRIVATE"}):
+            with self.subTest(last=json.dumps(last)[:80]):
+                self.assertEqual((524_288, None), self.module.next_prompt_bytes(last, 524_288))
+
+    def test_a_limit_the_cli_estimated_under_still_reads_less(self) -> None:
+        # The provider refused although the CLI's estimate fit: the margin alone still shrinks it.
+        self.assertEqual(300_000, self.module.sized_prompt_bytes(400_000, 150_000, 200_000))
+
+
+class CliFailureStoreTest(unittest.TestCase):
+    """The closed copy reaches the store and the published row as validated, and nothing else."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config, self.state = make_runtime(
+            state_dir=Path(directory.name), state_home=directory.name
+        )
+        annotation_store.annotate(self.config, self.state, "claude", "s1", goal="request", now=10)
+
+    def reopened(self) -> Any:
+        return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+
+    def test_the_closed_failure_round_trips_and_is_published(self) -> None:
+        value = overflow_diagnostic()
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            self.record(value, why=reading.WITHHELD_CONTEXT_LIMIT_SIZED),
+        )
+        reopened = self.reopened()
+        self.assertEqual(value, reopened["reading_diagnostic"])
+        self.assertEqual(value, annotation_store.published(reopened)["reading_diagnostic"])
+
+    def record(self, value: Any, *, why: str) -> str:
+        return annotation_store.record_withheld(
+            self.config,
+            self.state,
+            "claude",
+            "s1",
+            reason=why,
+            spent=True,
+            analyze_diagnostic=value,
+        )
+
+    def test_a_planted_word_in_a_loaded_failure_drops_it_on_load_and_publication(self) -> None:
+        self.record(overflow_diagnostic(), why=reading.WITHHELD_CONTEXT_LIMIT)
+        path = Path(annotation_store.store_path(self.config))
+        stored = json.loads(path.read_text())
+        stored["entries"][0]["reading_diagnostic"]["cli_failure"]["message"] = "PRIVATE"
+        path.write_text(json.dumps(stored))
+        reopened = self.reopened()
+        self.assertNotIn("reading_diagnostic", reopened)
+        self.assertNotIn("PRIVATE", json.dumps(annotation_store.published(reopened)))
+
+
+# What Claude Code 2.1.333 prints on an overflow (docs/captures/claude/
+# cli-failure-shapes-2.1.333-macos), with words a provider could echo planted after the template.
+CLI_OVERFLOW = (
+    "Prompt is too long · the request is ~215000 tokens (limit 200000) but this "
+    "conversation is only ~2524 tokens PRIVATE token-secret /Users/alice alice@example.com\n"
+).encode()
+PLANTED = ("PRIVATE", "token-secret", "/Users/alice", "@example")
+
+
+class ClaudeFailureCaptureTest(unittest.TestCase):
+    """The model, the guard and the producer carry the closed copy, and never a CLI word."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config, _ = make_runtime(state_dir=Path(directory.name), state_home=directory.name)
+        for patcher in (
+            mock.patch.object(supervise, "_SHUTDOWN", threading.Event()),
+            mock.patch.object(
+                claude_settings,
+                "resolve",
+                return_value=claude_settings.Controls(deployment="direct"),
+            ),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def model(self, *, stdout: bytes = b"", stderr: bytes = b"", raises: Any = None) -> Any:
+        def runner(command: list[str], **kwargs: Any) -> Any:
+            kwargs["stdout"].write(stdout)
+            kwargs["stderr"].write(stderr)
+            if raises is not None:
+                raise raises
+            return subprocess.CompletedProcess(command, 1)
+
+        return reading.ClaudeReadingModel(
+            self.config, runner=runner, binary_resolver=lambda _n: "/synthetic/claude", analyze=True
+        )
+
+    def assert_wordless(self, *values: Any) -> None:
+        encoded = json.dumps(values)
+        for word in PLANTED:
+            self.assertNotIn(word, encoded)
+
+    def test_an_overflow_keeps_its_closed_copy_and_names_the_smaller_next_press(self) -> None:
+        model = self.model(stdout=CLI_OVERFLOW)
+        self.assertEqual(("", "context-limit"), model("x" * 40_000, output_cap_bytes=64))
+        self.assertEqual(
+            {
+                "reason": "context-limit",
+                "source": "stdout",
+                "returncode": 1,
+                "api_status": None,
+                "reported_tokens": 215_000,
+                "reported_limit": 200_000,
+            },
+            model.cli_failure,
+        )
+        self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT_SIZED, model.failure_reason())
+        self.assert_wordless(model.cli_failure, model.diagnostic)
+
+    def test_an_overflow_that_cannot_read_less_keeps_the_settings_sentence(self) -> None:
+        for prompt in ("x" * 100, "x" * 16_384):
+            with self.subTest(size=len(prompt)):
+                model = self.model(stdout=CLI_OVERFLOW)
+                self.assertEqual(("", "context-limit"), model(prompt, output_cap_bytes=64))
+                self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT, model.failure_reason())
+        unnumbered = self.model(stdout=b"Prompt is too long PRIVATE")
+        unnumbered("x" * 40_000, output_cap_bytes=64)
+        self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT, unnumbered.failure_reason())
+
+    def test_an_http_status_and_a_wordless_failure_keep_only_closed_fields(self) -> None:
+        model = self.model(stdout=b"API Error: 529 Overloaded PRIVATE token-secret")
+        self.assertEqual(("", "failed"), model("p", output_cap_bytes=64))
+        self.assertEqual(
+            {
+                "reason": "unknown",
+                "source": "stdout",
+                "returncode": 1,
+                "api_status": 529,
+                "reported_tokens": None,
+                "reported_limit": None,
+            },
+            model.cli_failure,
+        )
+        self.assertEqual(reading.WITHHELD_CLAUDE_FAILED, model.failure_reason())
+        silent = self.model(stderr=b"something else PRIVATE")
+        silent("p", output_cap_bytes=64)
+        self.assertEqual("none", silent.cli_failure["source"])
+        self.assertIsNone(silent.cli_failure["api_status"])
+        self.assert_wordless(model.cli_failure, silent.cli_failure)
+
+    def test_no_closed_copy_without_a_nonzero_exit(self) -> None:
+        timed_out = self.model(stdout=CLI_OVERFLOW, raises=subprocess.TimeoutExpired("P", 1))
+        timed_out("p", output_cap_bytes=64)
+        self.assertIsNone(timed_out.cli_failure)
+        fresh = self.model()
+        self.assertIsNone(fresh.cli_failure)
+
+    def test_the_closed_copy_rides_the_guard_into_the_producer_snapshot(self) -> None:
+        snapshots: list[dict[str, Any]] = []
+        guarded = reading_policy.GuardedModel(
+            self.config,
+            self.model(stdout=CLI_OVERFLOW),
+            lambda: 200.0,
+            admit_prompt=analyze_capacity.Admission(
+                "codex", "unknown", "", requested_maximum=524_288
+            ),
+        )
+        assessment, why, spent = reading.produce(
+            self.config,
+            {"harness": "claude", "sid": "s1", "state": "working"},
+            [{"n": 1, "at": 50.0, "goal": "request"}],
+            [test_reading.WhatOnePressActuallyCostsAndProduces.FACT],
+            now=200.0,
+            stamp_text="fixture",
+            model=guarded,
+            read_agent_words=True,
+            on_diagnostic=snapshots.append,
+        )
+        self.assertIsNone(assessment)
+        # The fixture's prompt is under the floor, so the next press cannot read less.
+        self.assertEqual(reading.WITHHELD_CONTEXT_LIMIT, why)
+        self.assertTrue(spent)
+        last = snapshots[-1]
+        self.assertEqual("context-limit", last["input"]["outcome"])
+        self.assertEqual(200_000, last["cli_failure"]["reported_limit"])
+        self.assertEqual(last, analyze_diagnostics.validate(last))
+        self.assert_wordless(snapshots)
+
+    def test_a_guard_whose_model_never_ran_reports_no_failure(self) -> None:
+        model = self.model(stdout=CLI_OVERFLOW)
+        model("x", output_cap_bytes=64)
+        guarded = reading_policy.GuardedModel(self.config, model, lambda: 200.0)
+        self.assertIsNone(guarded.cli_failure)
+
+    def test_the_sized_sentence_is_chosen_only_for_a_context_limit(self) -> None:
+        class Told:
+            def __init__(self, reason: str) -> None:
+                self.reason = reason
+
+            def failure_reason(self) -> str:
+                return self.reason
+
+        sized = Told(reading.WITHHELD_CONTEXT_LIMIT_SIZED)
+        self.assertEqual(
+            (reading.WITHHELD_CONTEXT_LIMIT_SIZED, True),
+            reading._call_failed(cast("Any", sized), "context-limit"),
+        )
+        self.assertEqual(
+            (reading.WITHHELD_CONTEXT_LIMIT, True),
+            reading._call_failed(cast("Any", Told("PRIVATE")), "context-limit"),
+        )
+        self.assertEqual(
+            (reading.WITHHELD_CONTEXT_LIMIT, True),
+            reading._call_failed(cast("Any", object()), "context-limit"),
+        )
+        # A failure that is not a context limit can never borrow the promise.
+        self.assertEqual(
+            (reading.WITHHELD_MODEL_FAILED, True),
+            reading._call_failed(cast("Any", sized), "failed"),
+        )
+
+    def test_the_sized_sentence_promises_less_in_plain_words(self) -> None:
+        sentence = reading.WITHHELD[reading.WITHHELD_CONTEXT_LIMIT_SIZED]
+        self.assertEqual(
+            "This session is too large for Claude Code to read in one check. The check was "
+            "counted and nothing was saved. The next check will read less of the session.",
+            sentence,
+        )
+
+
+class SizedPromiseWriteTest(unittest.TestCase):
+    """The job keeps the smaller-next-press sentence only beside a record that supports it."""
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config, self.state = make_runtime(
+            state_dir=Path(directory.name), state_home=directory.name
+        )
+        annotation_store.annotate(self.config, self.state, "claude", "s1", goal="request", now=10)
+
+    def write(self, diagnostic: dict[str, Any] | None) -> str:
+        application = mock.Mock(config=self.config, state=self.state)
+        application.clock.return_value = 100.0
+        job = mock.Mock(harness="claude", sid="s1", id="")
+        reading_jobs._write_outcome(
+            application,
+            job,
+            (None, reading.WITHHELD_CONTEXT_LIMIT_SIZED, True),
+            analyze_diagnostic=diagnostic,
+        )
+        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        assert entry is not None
+        return str(annotation_store.published(entry)["reading_withheld"])
+
+    def test_a_supporting_record_keeps_the_promise(self) -> None:
+        self.assertEqual(
+            reading.WITHHELD[reading.WITHHELD_CONTEXT_LIMIT_SIZED],
+            self.write(overflow_diagnostic()),
+        )
+
+    def test_without_that_record_the_sentence_falls_back_to_the_setting(self) -> None:
+        tiny = overflow_diagnostic(prompt_bytes=16_384)
+        for diagnostic in (None, tiny, diagnostic_with_outcome("context-limit")):
+            with self.subTest(diagnostic=json.dumps(diagnostic)[:60]):
+                self.assertEqual(
+                    reading.WITHHELD[reading.WITHHELD_CONTEXT_LIMIT], self.write(diagnostic)
+                )
+
+
+def diagnostic_with_outcome(outcome: str) -> dict[str, Any]:
+    value = diagnostic()
+    value["input"]["outcome"] = outcome
+    return value

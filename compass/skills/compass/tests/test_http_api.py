@@ -54,6 +54,7 @@ from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
 from compass_runtime import reading_route as runtime_reading_route
 from compass_runtime import sessions as runtime_sessions
+from compass_runtime import settings as runtime_settings
 from compass_runtime import supervise as runtime_supervise
 from compass_runtime.board_explanations import expand
 from compass_runtime.config import COMPASS_HOME_ENV
@@ -4686,6 +4687,168 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertTrue(measured["input"]["attempt_reserved"])
         self.assertNotIn("PRIVATE", json.dumps(public))
         self.assertNotIn("token-secret", json.dumps(public))
+
+    def test_a_reported_context_limit_sizes_the_next_press_and_keeps_no_cli_word(self) -> None:
+        """Owner, 2026-12-01: no automatic trim and retry; the reader's next press reads less."""
+        config, state = self._runtime()
+        actual_model = runtime_reading.ClaudeReadingModel
+        prompts: list[str] = []
+        planted = ("PLANTED-CLI-WORD", "token-secret", "/Users/alice", "alice@example.com")
+        overflow = (
+            "Prompt is too long · the request is ~215000 tokens (limit 200000) but this "
+            "conversation is only ~2524 tokens PLANTED-CLI-WORD token-secret\n"
+        ).encode()
+
+        def runner(command: list[str], **kwargs: Any) -> Any:
+            prompts.append(kwargs["input"])
+            kwargs["stdout"].write(overflow)
+            kwargs["stderr"].write(b"/Users/alice alice@example.com")
+            return subprocess.CompletedProcess(command, 1)
+
+        def model(configuration: Any, **kwargs: Any) -> Any:
+            return actual_model(
+                configuration,
+                runner=runner,
+                binary_resolver=lambda _n: "/synthetic/claude",
+                **kwargs,
+            )
+
+        # Enough of the session that a press sends well over the 16 KiB floor.
+        many = tuple(
+            {
+                **self.FACT,
+                "fact_id": f"m{index}",
+                "summary": f"step {index} of the parser work " + "detail " * 40,
+                "at": 1_700_000_001.0 + index,
+                "source_session": {"harness": "claude", "sid": "s1"},
+            }
+            for index in range(300)
+        )
+        printed = io.StringIO()
+        application = self._app(config, state, "claude")
+        with (
+            self._counting_model(installed=("claude",), harness="claude", extra_facts=many),
+            mock.patch.object(runtime_reading, "ClaudeReadingModel", model),
+            mock.patch.object(
+                claude_settings,
+                "resolve",
+                return_value=claude_settings.Controls(deployment="direct"),
+            ),
+            contextlib.redirect_stdout(printed),
+            contextlib.redirect_stderr(printed),
+            self._serving(application) as port,
+        ):
+            self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
+            first = annotation_store.published(
+                annotation_store.find(annotation_store.load(config), "claude", "s1")
+            )
+            self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
+            _, board = application.collect_json(show_all=True)
+        self.assertEqual(2, len(prompts), "each press is one call; nothing retried on its own")
+        sent = [len(prompt.encode()) for prompt in prompts]
+        self.assertGreater(sent[0], 16_384)
+        # The first refusal promises less, keeps the closed copy and no sizing of its own.
+        self.assertEqual(
+            runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED],
+            first["reading_withheld"],
+        )
+        failure = first["reading_diagnostic"]["cli_failure"]
+        self.assertEqual(
+            {
+                "reason": "context-limit",
+                "source": "stdout",
+                "returncode": 1,
+                "api_status": None,
+                "reported_tokens": 215_000,
+                "reported_limit": 200_000,
+            },
+            failure,
+        )
+        self.assertNotIn("sizing", first["reading_diagnostic"])
+        # The next press was sized from that record, and says so in its own.
+        sized = sent[0] * 200_000 * 3 // (215_000 * 4)
+        self.assertLessEqual(sent[1], sized)
+        self.assertLess(sent[1], sent[0])
+        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        assert entry is not None
+        second = annotation_store.published(entry)["reading_diagnostic"]
+        self.assertEqual(
+            {
+                "configured_prompt_bytes": 524_288,
+                "sized_prompt_bytes": sized,
+                "reported_limit": 200_000,
+            },
+            second["sizing"],
+        )
+        self.assertEqual(sized, second["capacity"]["requested_maximum"])
+        self.assertEqual(sent[1], second["input"]["prompt_bytes"])
+        # No word of the CLI's output reached the store, any state file, the page payload or a log.
+        surfaces = [
+            json.dumps(annotation_store.published(entry)),
+            board.decode(),
+            printed.getvalue(),
+        ]
+        surfaces.extend(
+            path.read_bytes().decode("utf-8", "replace")
+            for path in Path(config.state_dir).rglob("*")
+            if path.is_file()
+        )
+        for word in planted:
+            for surface in surfaces:
+                self.assertNotIn(word, surface)
+
+    def test_lowering_the_setting_still_wins_over_a_sized_next_press(self) -> None:
+        config, state = self._runtime()
+        stored = {
+            "version": 1,
+            "input": {
+                "kind": "actual-input",
+                "prompt_bytes": 400_000,
+                "elapsed_ms": 1,
+                "outcome": "context-limit",
+                "attempt_reserved": True,
+                "model_invoked": True,
+            },
+            "capacity": None,
+            "cli_failure": {
+                "reason": "context-limit",
+                "source": "stdout",
+                "returncode": 1,
+                "api_status": None,
+                "reported_tokens": 215_000,
+                "reported_limit": 200_000,
+            },
+        }
+        application = self._app(config, state, "claude")
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            annotation_store.record_withheld(
+                config,
+                state,
+                "claude",
+                "s1",
+                reason=runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED,
+                spent=True,
+                analyze_diagnostic=stored,
+            ),
+        )
+        runtime_settings.save(config, {"analyze_prompt_bytes": 65_536})
+        with (
+            self._counting_model(installed=("claude",), harness="claude"),
+            mock.patch.object(
+                claude_settings,
+                "resolve",
+                return_value=claude_settings.Controls(deployment="direct"),
+            ),
+            self._serving(application) as port,
+        ):
+            self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
+        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        assert entry is not None
+        after = annotation_store.published(entry)["reading_diagnostic"]
+        # The reader's lower setting applies as it is, and nothing claims a sizing it did not do.
+        self.assertNotIn("sizing", after)
+        self.assertEqual(65_536, after["capacity"]["requested_maximum"])
 
     def test_requested_diagnostics_reopen_for_success_admission_failure_and_early_refusal(
         self,

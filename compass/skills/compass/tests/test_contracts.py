@@ -2133,6 +2133,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_long_recovery",
             "compass_runtime.reading_long_preview",
             "compass_runtime.analyze_capacity",
+            # A press after a reported context limit is sized from the stored closed record.
+            "compass_runtime.analyze_diagnostics",
             "compass_runtime.config",
             # Deterministic grouping belongs only to the focused context answer.
             "compass_runtime.session_outline",

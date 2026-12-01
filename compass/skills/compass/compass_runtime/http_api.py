@@ -27,6 +27,7 @@ from urllib.parse import ParseResult, parse_qs, urlparse
 import compass_runtime.plan.publish as plan_publish
 from compass_runtime import (
     analyze_capacity,
+    analyze_diagnostics,
     board_explanations,
     ci_read,
     codex_goal_sources,
@@ -5841,6 +5842,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
             application = self.server.application
             # Read at each press, so a change on the Settings screen applies to the next one.
             limits = settings.load(application.config)
+            # After a context limit Claude Code reported, this press reads less: no retry ran,
+            # so the reader's next press is the smaller one (owner, 2026-12-01). The record it is
+            # sized from is replaced by this press's own outcome, so the sizing lasts one press
+            # unless that one ends in a context limit too.
+            # docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less
+            budget, hooks.sizing = analyze_diagnostics.next_prompt_bytes(
+                entry.get("reading_diagnostic"), limits.analyze_prompt_bytes
+            )
             transcript = (
                 runtime_observer.resolve_transcript(
                     application.config,
@@ -5977,7 +5986,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 admit_turn_stop=str(row.get("harness")) in runtime_reading.TURN_STOP_HARNESSES,
                 # The job's phases, each told where it really begins (DRC-4686).
                 on_phase=hooks.phase,
-                max_prompt_bytes=limits.analyze_prompt_bytes,
+                max_prompt_bytes=budget,
                 on_diagnostic=hooks.capture,
                 **self._reading_arguments(
                     row,
@@ -5985,7 +5994,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     route,
                     hooks,
                     limits.analyze_scan_megabytes * 1024 * 1024,
-                    limits.analyze_prompt_bytes,
+                    budget,
                 ),
             )
             assessment = outcome[0]

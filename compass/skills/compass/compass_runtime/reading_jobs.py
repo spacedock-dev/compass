@@ -117,12 +117,17 @@ class Hooks:
         # departure on such a line for good.
         self.on_a_check: frozenset[str] = frozenset()
         self.analyze_diagnostic: dict[str, Any] | None = None
+        # How this press was sized down after a context limit, set by the press before it reads,
+        # and kept in every snapshot so the record says why it read less.
+        self.sizing: dict[str, Any] | None = None
         # What the reading read (`reading_evidence.capture`), set by the press that holds the facts
         # and stored with the reading in the same write. None stores a reading that draws no level.
         self.evidence: reading_evidence.Record | None = None
 
     def capture(self, value: dict[str, Any]) -> None:
         """Keep only the current producer's validated, word-free measurement."""
+        if self.sizing is not None and isinstance(value, dict):
+            value = {**value, "sizing": self.sizing}
         self.analyze_diagnostic = analyze_diagnostics.validate(value)
 
     def before_reserve(self) -> str:
@@ -499,6 +504,9 @@ def _write_outcome(
     assessment, why, spent = outcome
     config, state = application.config, application.state
     checked = analyze_diagnostics.validate(analyze_diagnostic, spent=spent)
+    if why == reading.WITHHELD_CONTEXT_LIMIT_SIZED and not analyze_diagnostics.reads_less(checked):
+        # The promise rests on the record the next press is sized from; without it, say the other.
+        why = reading.WITHHELD_CONTEXT_LIMIT
     try:
         if assessment is not None:
             answer = annotation_store.record_reading(

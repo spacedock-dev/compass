@@ -31,7 +31,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 
 from . import (
     claude_settings,
@@ -909,21 +909,27 @@ class PreparedClaude:
         self, started: float, status: str, returncode: int | None, exception_kind: str | None
     ) -> dict[str, Any]:
         elapsed_ms = max(0, round((time.monotonic() - started) * 1000))
-        reason, source = ("none", "none") if status == "ok" else ("unknown", "none")
+        failure = _ClaudeFailure("none" if status == "ok" else "unknown")
+        source = "none"
         if status == "failed" and returncode is not None and returncode != 0:
             with contextlib.suppress(OSError, ValueError):
                 self.output.flush()
                 self.error_output.flush()
+            # One stream supplies every closed detail, so a label and a number never come from
+            # two different messages.
             for path, candidate in ((self.error_path, "stderr"), (self.output_path, "stdout")):
-                reason = _claude_failure_reason(path, analyze=self.analyze)
-                if reason != "unknown":
-                    source = candidate
+                details = _claude_failure_details(path, analyze=self.analyze)
+                if details.named():
+                    failure, source = details, candidate
                     break
         return {
             "schema": 1,
             "status": status,
-            "reason": reason,
+            "reason": failure.reason,
             "reason_source": source,
+            "api_status": failure.api_status,
+            "reported_tokens": failure.reported_tokens,
+            "reported_limit": failure.reported_limit,
             "returncode": returncode,
             "elapsed_ms": elapsed_ms,
             "exception_kind": exception_kind,
@@ -945,21 +951,59 @@ def _claude_exception_category(error: BaseException) -> tuple[str, str]:
 
 
 _CLAUDE_OVERFLOW_CONSTANT = "Prompt is too long"
+# The closed numbers a failed call may keep, each read only from the CLI's own fixed template at
+# the very start of a stream (docs/captures/claude/cli-failure-shapes-2.1.333-macos): never from
+# the provider's message after it, which can repeat words of the request. ASCII digits only, and
+# bounded, so nothing but a small count survives.
+_CLAUDE_API_STATUS = re.compile(r"API Error: ([0-9]{3})(?![0-9])")
+_CLAUDE_OVERFLOW_COUNTS = re.compile(
+    r"Prompt is too long[^\n~]{0,64}~([0-9]{1,9}) tokens \(limit ([0-9]{1,9})\)"
+)
 
 
-def _claude_failure_reason(path: str, *, analyze: bool = False) -> str:
+class _ClaudeFailure(NamedTuple):
+    """What a failed call's stream names, as closed labels and numbers only."""
+
+    reason: str
+    api_status: int | None = None
+    reported_tokens: int | None = None
+    reported_limit: int | None = None
+
+    def named(self) -> bool:
+        return (
+            self.reason != "unknown"
+            or self.api_status is not None
+            or self.reported_limit is not None
+        )
+
+
+def _claude_failure_details(path: str, *, analyze: bool = False) -> _ClaudeFailure:
+    """The closed details of a bounded CLI error prefix, never its original words."""
+    try:
+        prefix = runtime_io.read_prefix_bytes(
+            path, max_bytes=_CLAUDE_DIAGNOSTIC_PREFIX_BYTES, root=os.path.dirname(path)
+        )
+    except OSError:
+        return _ClaudeFailure("unknown")
+    head = prefix.decode("utf-8", "replace").lstrip("\ufeff \t\r\n")
+    reason = _claude_failure_reason(prefix, analyze=analyze)
+    status = _CLAUDE_API_STATUS.match(head)
+    counts = _CLAUDE_OVERFLOW_COUNTS.match(head) if reason == "context-limit" else None
+    return _ClaudeFailure(
+        reason,
+        api_status=int(status[1]) if status and 400 <= int(status[1]) <= 599 else None,
+        reported_tokens=int(counts[1]) if counts else None,
+        reported_limit=int(counts[2]) if counts else None,
+    )
+
+
+def _claude_failure_reason(prefix: bytes, *, analyze: bool = False) -> str:
     """A closed label from a bounded CLI error prefix, never its original words.
 
     A text match is a hint reported by the CLI, not proof of remote causality.
     Only nonzero exits are inspected: successful model answers are untrusted
     session content and must never turn into a supposed authentication error.
     """
-    try:
-        prefix = runtime_io.read_prefix_bytes(
-            path, max_bytes=_CLAUDE_DIAGNOSTIC_PREFIX_BYTES, root=os.path.dirname(path)
-        )
-    except OSError:
-        return "unknown"
     decoded = prefix.decode("utf-8", "replace")
     lowered = decoded.casefold()
     # The documented input overflow error, as reported by this failed CLI.

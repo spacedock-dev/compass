@@ -330,6 +330,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Live monitor | Live monitor (kept) | Live monitor · Haiku, scope and cadence | A reader-requested check | Session's technical layer. Settings points there |
 | Your AI allowance | Capacity | Provider plan quota and measurement | Daily progress-check cap or prompt size limit | Allowance refers only to this plan quota |
 | How much a progress check reads | Estimated prompt allowances | Prompt size limits and exact bytes | Your AI allowance | Behind Customize. Slider labels name what they cap in KB |
+| Why the last check failed | Claude Code's error text | Closed reason, stream, exit code, HTTP status, and the token count and limit Claude Code reported | The plain sentence saying the check failed | Evidence tab under Show technical details. Never quotes Claude Code's words |
 | Uses AI | Cost implied by Analyze | The destination, what is sent and its limits | Number of remaining checks | Always beside Check progress |
 | N of 100 daily checks left | Budget count | Rolling cap and when capacity returns | Plan quota | Show at 10 or fewer checks left |
 | How goals work | How Intent and drift works | Goal sources, adoption and revisions | A separate Help-only explainer | Open in place from Goal. Help links there |

@@ -10698,7 +10698,9 @@ treats a nonzero exit whose bounded prefix starts with that constant as a CLI co
 hint, and still accepts the older `invalid_request_error` plus `prompt is too long` pair for
 gateways. The attempt stays counted, and the reader's sentence says the session is too large
 for one check and that nothing was saved. The reader can lower Prompt size in Settings. There
-is no automatic retry, shortening or provider switch.
+is no automatic retry, shortening or provider switch. When the CLI reported its count and limit,
+the reader's next press reads less instead
+([2026-12-01 ruling](#owner-ruling-2026-12-01-the-next-press-reads-less)).
 Successful output is not searched for error prose. The text-only reply establishes neither a
 provider receipt nor a generation stop reason; unclassified failures, including Codex's, stay
 unclassified.
@@ -10723,6 +10725,42 @@ metadata is unknown without discarding an otherwise valid assessment. Existing o
 cancellation and Clear barriers govern persistence and publication. Measurements establish no
 accuracy result and change no verdict. Module ownership remains in the
 [runtime architecture](design-runtime-architecture.md).
+
+### Owner ruling 2026-12-01: the next press reads less
+
+Asked whether Compass should trim the prompt and retry on its own after Claude Code reports a
+context limit, the owner chose "No; next press reads less". Every press is still one call:
+nothing is retried, shortened or sent elsewhere without the reader pressing again. What changes is
+the reader's next press.
+
+A failed call keeps a closed copy in `reading_diagnostic.cli_failure`: the closed label, the
+stream that named it, the exit code, an HTTP status read only from a leading `API Error: <three
+digits>`, and the token count and limit read only from the CLI's own overflow template at the start
+of the stream. No word of the CLI's or the provider's output is kept, because a provider or gateway
+message can repeat words of the request; the fields are bounded integers and closed labels, and the
+validator drops a record with anything else. The board shows them under Show technical details.
+
+When that copy names a context limit with a reported limit, the next press's prompt budget is the
+bytes the refused press sent, scaled by the reported limit over the reported count, times three
+quarters (`analyze_diagnostics.sized_prompt_bytes`). The ratio is the session's own measured bytes
+per token; it understates the prompt's density because the count includes the system prompt, which
+errs toward reading less. The quarter held back covers the CLI's rounded estimate, the session
+growing before the next press, and the parts of the prompt a smaller budget does not shrink. The
+budget is never above the Prompt size limit and never below its 16 KiB floor. A press sized this way
+records a `sizing` section (the setting, the smaller budget and the reported limit), and its
+technical details say it read less and why.
+
+The sizing is read from the latest stored diagnostic, which every later outcome replaces. So it
+applies to one press: if that press ends in a context limit again, the press after it is sized from
+the new figures; if it ends any other way, the Prompt size limit applies as set. Lowering the
+setting still takes effect at once, because the smaller budget wins. Raising it lifts nothing until
+a press after the sized one, since the sized press is what the reader was promised.
+
+The context-limit sentence promises the smaller press ("The next check will read less of the
+session.") only when the stored record supports it: the CLI reported both figures and the sized
+budget is below what the refused press sent. Otherwise, including a refused prompt already at the
+floor, the sentence keeps telling the reader to lower the Prompt size limit. The job checks the
+record it stores before keeping the promise.
 
 ### Owner ruling 2026-11-06: a remote settings cache is dynamic only when it can change the model
 

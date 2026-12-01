@@ -184,6 +184,25 @@ export const LONG_OUTCOME = {
   interrupted: LONG_INTERRUPTED,
 } as const;
 
+/* The closed copy of a failed Claude Code call, under Show technical details. Composed from closed
+   labels and numbers only: Compass keeps none of the CLI's words, which can repeat what was sent.
+   [The ruling](../../../docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less) */
+const thousands = (value: number): string => value.toLocaleString('en-US');
+export const CHECK_FAILURE = {
+  reported: (tokens: number, limit: number) =>
+    `Claude Code said this check was about ${thousands(tokens)} tokens, over its limit of ${thousands(limit)}.`,
+  status: (status: number) =>
+    `Claude Code reported HTTP status ${String(status)} from the model provider.`,
+  exit: (code: number, source: 'stdout' | 'stderr' | 'none') =>
+    source === 'none'
+      ? `Claude Code exited with code ${String(code)}. Nothing it printed matched a message Compass recognises, so there are no other details.`
+      : `Claude Code exited with code ${String(code)}. Compass read these details from its ${source === 'stdout' ? 'standard output' : 'standard error'}.`,
+  recognised: 'Recognised message:',
+  noWords: "Compass keeps none of Claude Code's own words, because they can repeat what was sent.",
+  sized: (sized: number, configured: number, limit: number) =>
+    `This check read at most ${thousands(sized)} bytes of the session, less than your Prompt size limit of ${thousands(configured)} bytes, because the check before it went over Claude Code's limit of ${thousands(limit)} tokens.`,
+} as const;
+
 export const STORED_WHY: Readonly<Record<string, string>> = {
   'not-asked': NOT_ASKED,
   'lines-no-room': "Not asked: your goal and lines did not fit in this reading's prompt.",

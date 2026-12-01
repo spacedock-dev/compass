@@ -2838,7 +2838,17 @@ class ClaudeDiagnosticTest(unittest.TestCase):
         self.assertEqual(1, len(events))
         self.assertEqual(125, events[0]["elapsed_ms"])
         encoded = json.dumps(events)
-        for private in ("PRIVATE", "token-secret", "/Users/alice", "@example"):
+        # Planted words, and the CLI's own wording too: only closed labels and numbers may leave.
+        for private in (
+            "PRIVATE",
+            "token-secret",
+            "/Users/alice",
+            "@example",
+            "Prompt is too long",
+            "the request is",
+            "API Error",
+            "Overloaded",
+        ):
             self.assertNotIn(private, encoded)
         return text, status, events[0]
 
@@ -2881,6 +2891,101 @@ class ClaudeDiagnosticTest(unittest.TestCase):
             with self.subTest(name=name):
                 arguments.setdefault("analyze", name != "not analyze")
                 self.assertNotEqual("context-limit", self._run(**arguments)[2]["reason"])
+
+    def test_the_cli_overflow_keeps_its_reported_count_and_limit_as_numbers_only(self) -> None:
+        for stream in ("stdout", "stderr"):
+            with self.subTest(stream=stream):
+                arguments: dict[str, Any] = {
+                    stream: self._CLI_OVERFLOW.replace(b"~2524", b"~2524 PRIVATE token-secret")
+                }
+                _, _, event = self._run(analyze=True, **arguments)
+                self.assertEqual("context-limit", event["reason"])
+                self.assertEqual(stream, event["reason_source"])
+                self.assertEqual(215_000, event["reported_tokens"])
+                self.assertEqual(200_000, event["reported_limit"])
+                self.assertIsNone(event["api_status"])
+                for value in (event["reported_tokens"], event["reported_limit"]):
+                    self.assertIs(int, type(value))
+
+    def test_reported_numbers_come_only_from_the_overflow_template_at_the_start(self) -> None:
+        # The positive control makes each negative case earn its None.
+        self.assertEqual(
+            200_000, self._run(analyze=True, stdout=self._CLI_OVERFLOW)[2]["reported_limit"]
+        )
+        for name, content in (
+            ("echoed later", b"API Error: 400 the request is ~215000 tokens (limit 200000)"),
+            (
+                # A context limit by the older pair, with the template inside the provider's words.
+                "inside a provider message",
+                (
+                    b'API Error: 400 {"type":"invalid_request_error","message":"Prompt is too long '
+                    b'\xc2\xb7 ~215000 tokens (limit 200000)"}'
+                ),
+            ),
+            ("no constant", b"the request is ~215000 tokens (limit 200000)"),
+            ("past the prefix", b"x" * 8192 + self._CLI_OVERFLOW),
+            ("second line", b"Prompt is too long\n~215000 tokens (limit 200000)"),
+            ("too many digits", b"Prompt is too long \xc2\xb7 ~1234567890 tokens (limit 2)"),
+            ("not ascii digits", "Prompt is too long · ~٢٠ tokens (limit 1)".encode()),
+            ("bare constant", b"Prompt is too long"),
+        ):
+            with self.subTest(name=name):
+                event = self._run(analyze=True, stdout=content)[2]
+                self.assertIsNone(event["reported_tokens"])
+                self.assertIsNone(event["reported_limit"])
+        # Not a press: no context label, so no reported numbers either.
+        event = self._run(stdout=self._CLI_OVERFLOW)[2]
+        self.assertIsNone(event["reported_limit"])
+
+    def test_http_status_comes_only_from_a_leading_api_error_and_stays_in_range(self) -> None:
+        cases: tuple[tuple[bytes, int | None], ...] = (
+            (b"API Error: 400 PRIVATE token-secret provider words", 400),
+            (b"\n API Error: 529 Overloaded PRIVATE", 529),
+            (b'API Error: 400 {"type":"invalid_request_error","message":"PRIVATE"}', 400),
+            (b"API Error: 399 PRIVATE", None),
+            (b"API Error: 600 PRIVATE", None),
+            (b"API Error: 4000 PRIVATE", None),
+            (b"API Error: Repeated 529 Overloaded errors. PRIVATE", None),
+            (b"Error: API Error: 401 PRIVATE", None),
+            (b"api error: 401 PRIVATE", None),
+            (b"x" * 8192 + b"API Error: 401", None),
+        )
+        for stream in ("stdout", "stderr"):
+            for content, expected in cases:
+                with self.subTest(stream=stream, content=content[:40]):
+                    arguments: dict[str, Any] = {stream: content}
+                    event = self._run(**arguments)[2]
+                    self.assertEqual(expected, event["api_status"])
+                    if expected is not None:
+                        self.assertEqual(stream, event["reason_source"])
+
+    def test_closed_numbers_are_absent_on_success_timeout_and_exceptions(self) -> None:
+        cases: tuple[dict[str, Any], ...] = (
+            {"stdout": b"API Error: 400 ok", "code": 0},
+            {"stdout": self._CLI_OVERFLOW, "code": 0},
+            {"stdout": self._CLI_OVERFLOW, "raises": subprocess.TimeoutExpired("PRIVATE", 1)},
+            {"stderr": b"API Error: 400 x", "raises": OSError("PRIVATE")},
+        )
+        for arguments in cases:
+            with self.subTest(arguments=str(arguments)[:50]):
+                arguments.setdefault("analyze", True)
+                event = self._run(**arguments)[2]
+                self.assertIsNone(event["api_status"])
+                self.assertIsNone(event["reported_tokens"])
+                self.assertIsNone(event["reported_limit"])
+
+    def test_one_stream_supplies_every_closed_detail(self) -> None:
+        # stderr is read first; once it names anything, stdout's numbers are not mixed in.
+        event = self._run(
+            analyze=True, stderr=b"API Error: 401 PRIVATE", stdout=self._CLI_OVERFLOW
+        )[2]
+        self.assertEqual(("stderr", 401), (event["reason_source"], event["api_status"]))
+        self.assertIsNone(event["reported_limit"])
+        self.assertEqual("unknown", event["reason"])
+        event = self._run(analyze=True, stderr=b"unrecognised PRIVATE", stdout=self._CLI_OVERFLOW)[
+            2
+        ]
+        self.assertEqual(("stdout", 200_000), (event["reason_source"], event["reported_limit"]))
 
     def test_analyze_nonzero_context_rejection_has_a_closed_hint_from_either_stream(self) -> None:
         message = b'API Error: 400 {"type":"invalid_request_error","message":"prompt is too long: PRIVATE token-secret"}'

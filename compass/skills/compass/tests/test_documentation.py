@@ -2903,7 +2903,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # inventory does for unrelated `output` keys, so another read still fails.
         self.assertEqual(
             {
-                "analyze_diagnostics.py": 2,
+                # The third reads the stored measurement a press after a context limit is sized from.
+                "analyze_diagnostics.py": 3,
                 "claude_data.py": 1,
                 "codex.py": 1,
                 "compass_turns.py": 2,
@@ -3825,3 +3826,30 @@ class LauncherDeclarationContractTest(unittest.TestCase):
             doc = (root / relative).read_text(encoding="utf-8")
             self.assertNotIn("restart forgets declarations", doc)
             self.assertNotIn("Declarations are forgotten when the dashboard restarts", doc)
+
+
+class ClaudeFailureCopyDocumentationTest(unittest.TestCase):
+    """SECURITY.md names the closed copy of a failed Claude Code call field for field."""
+
+    ROOT = SERVER_PATH.parents[3]
+    FLAT = re.sub(r"\s+", " ", (ROOT / "SECURITY.md").read_text(encoding="utf-8"))
+
+    def test_every_closed_field_the_validator_admits_is_named_and_no_other(self) -> None:
+        from compass_runtime import analyze_diagnostics  # noqa: PLC0415 - one module's contract
+
+        self.assertIn("a `cli_failure` section of exactly six closed fields", self.FLAT)
+        for field in sorted(analyze_diagnostics._CLI_FAILURE_KEYS):
+            with self.subTest(field=field):
+                self.assertIn(f"`{field}`", self.FLAT)
+        self.assertEqual(6, len(analyze_diagnostics._CLI_FAILURE_KEYS))
+        self.assertIn("(`stdout`, `stderr` or `none`)", self.FLAT)
+        self.assertIn("(an integer from 400 to 599, or null)", self.FLAT)
+        self.assertIn("(integers from 1 to 999,999,999, both or neither", self.FLAT)
+        self.assertEqual(999_999_999, analyze_diagnostics._REPORTED_MAX)
+        self.assertIn("a `sizing` section of three integers", self.FLAT)
+
+    def test_the_no_words_promise_stands_beside_the_new_fields(self) -> None:
+        self.assertIn("no word of the CLI's output is stored, served or logged", self.FLAT)
+        self.assertIn("is never read into any field", self.FLAT)
+        self.assertIn("leading `API Error: <three digits>`", self.FLAT)
+        self.assertIn("(`~N tokens (limit M)` after `Prompt is too long`)", self.FLAT)
