@@ -846,6 +846,7 @@ def _codex_page_source_info(
 def _next_cursor(
     scan: _Scan,
     before: str | None,
+    cursor: list[Any] | None,
     identity: str,
     info: os.stat_result,
     key: bytes,
@@ -855,6 +856,15 @@ def _next_cursor(
     if scan.expected_overlap is not None:
         # No chunk fit the clock. Keep the stamp and witness that still need checking.
         return before
+    overlap = scan.overlap
+    if (
+        cursor is not None
+        and len(cursor) == 10
+        and scan.resume == cursor[5]
+        and scan.discard == cursor[7]
+    ):
+        # The first chunk validated this witness even though the page made no progress.
+        overlap = (cursor[8], cursor[9])
     return _encode(
         [
             identity,
@@ -863,9 +873,9 @@ def _next_cursor(
             info.st_size,
             info.st_mtime_ns,
             scan.resume,
-            2 if scan.overlap is not None else 1,
+            2 if overlap is not None else 1,
             scan.discard,
-            *(scan.overlap or ()),
+            *(overlap or ()),
         ],
         key,
     )
@@ -957,7 +967,7 @@ def read(
                 **result,
                 "entries": entries,
                 "reached_start": reached_start,
-                "next": _next_cursor(scan, before, identity, after, cursor_key),
+                "next": _next_cursor(scan, before, cursor, identity, after, cursor_key),
                 "bound": scan.bound if not reached_start and len(entries) < limit else None,
                 "scanned_bytes": scan.scanned,
             }
