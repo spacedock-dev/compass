@@ -4,6 +4,7 @@ import type { GoalFindRequest, SessionIdentity } from '../api/types';
 import { policyReason, readingRoute, routeRefusal } from '../drift/route';
 import { DESTINATION_CHANGED, PAGE_OUTDATED, PROVIDER_CHANGED } from '../drift/sentences';
 import { isRecord, type Row } from '../observed';
+import { holdsUnclassifiable, responseHoldProof } from '../store/codexHolds';
 import {
   announce,
   answered,
@@ -15,7 +16,7 @@ import {
   refresh,
   type Ctx,
 } from './context';
-import { findGoalOffered, goalBaseline, goalKey, intentKey } from './derive';
+import { findGoalOffered, goalBaseline, goalDraftValue, goalKey, intentKey } from './derive';
 import type { FoundCite, FoundGoal } from './held';
 import {
   FIND_GOAL_CODEX_SETTINGS_REFUSED,
@@ -161,7 +162,12 @@ export async function findGoal(ctx: Ctx, identity: SessionIdentity): Promise<voi
       await refresh(ctx);
       return;
     }
-    applied = apply(ctx, identity, found, said);
+    const proof = responseHoldProof(row, found.holdVersion);
+    if (identity.harness === 'codex' && found.holdVersion !== undefined && proof === undefined) {
+      said(FIND_GOAL_REFUSED);
+    } else {
+      applied = apply(ctx, identity, { ...found, holdVersion: proof }, said);
+    }
     await refresh(ctx);
   } finally {
     pendingEnd(ctx, control, press);
@@ -179,13 +185,16 @@ function apply(
 ): boolean {
   const input = readInput(ctx, identity);
   if (!input) return false;
+  if (holdsUnclassifiable(input.session, found.holdVersion)) {
+    said(FIND_GOAL_REFUSED);
+    return false;
+  }
   const gk = goalKey(input.session);
   if (!findGoalOffered(input)) {
     said(FIND_GOAL_OUTRANKED);
     return false;
   }
-  const typed = ctx.held.goals.get(gk);
-  if (typed !== undefined && typed !== goalBaseline(input)) {
+  if (ctx.held.goals.has(gk) && goalDraftValue(input) !== goalBaseline(input)) {
     said(FIND_GOAL_LEFT);
     return false;
   }

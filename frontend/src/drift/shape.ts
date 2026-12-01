@@ -347,6 +347,7 @@ export function criterion(
     (entry) =>
       !beforeWindow(entry, windowStart) &&
       (requestAt === null || (nextNumber(entry.at) || 0) > requestAt) &&
+      !entry.codexHoldUnavailable &&
       (declared !== DEPARTURE || !entry.codexHeld),
   );
   const stored = object ? String(raw['why'] || '') : '';

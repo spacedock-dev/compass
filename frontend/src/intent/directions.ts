@@ -426,6 +426,9 @@ export async function adoptDirectionAsGoal(
       cut: record['cut'] === true,
       direction: true,
       holdVersion: proof,
+      ...(typeof record['review_digest'] === 'string'
+        ? { reviewDigest: record['review_digest'] }
+        : {}),
       linesAnswer: savedLines(first.annotation).length ? null : 'keep',
       ...(rule && rule !== text ? { excerpt: rule } : {}),
     });

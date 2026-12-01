@@ -360,7 +360,11 @@ async function saveWork(
     body['goal'] = changes.typed;
     const direction = input.session['harness'] === 'codex' ? directionExcerpt(input) : null;
     if (direction && direction.at !== null) {
-      body['direction_source'] = { fact_id: direction.factId, at: direction.at };
+      body['direction_source'] = {
+        fact_id: direction.factId,
+        at: direction.at,
+        ...(direction.digest ? { review_digest: direction.digest } : {}),
+      };
     }
     if (found?.receipt) {
       body['found_goal'] = {

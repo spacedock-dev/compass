@@ -42,6 +42,7 @@ export interface WorkEntry {
   readonly checkId: string;
   readonly copied: boolean;
   readonly codexHeld?: boolean;
+  readonly codexHoldUnavailable?: boolean;
   readonly work: boolean;
   readonly result: string;
   readonly resultSource: string;
@@ -107,6 +108,10 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
     .map((fact) => {
       const evidence = isRecord(fact['evidence']) ? fact['evidence'] : {};
       const claim = String(fact['actor_claim'] || '');
+      const holdUnavailable =
+        session['harness'] === 'codex' &&
+        fact['type'] === 'user_message' &&
+        holdsUnclassifiable(session, fact['boardHoldVersion']);
       return {
         id: String(fact['fact_id'] || ''),
         type: String(fact['type'] || ''),
@@ -123,12 +128,8 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         subject: String(fact['subject'] || ''),
         checkId: String(fact['check_id'] || ''),
         copied: fact['copied'] === true,
-        ...(fact['codex_held'] === true ||
-        (session['harness'] === 'codex' &&
-          fact['type'] === 'user_message' &&
-          holdsUnclassifiable(session, fact['boardHoldVersion']))
-          ? { codexHeld: true }
-          : {}),
+        ...(fact['codex_held'] === true || holdUnavailable ? { codexHeld: true } : {}),
+        ...(holdUnavailable ? { codexHoldUnavailable: true } : {}),
         work: workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),

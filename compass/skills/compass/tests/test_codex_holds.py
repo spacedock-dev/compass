@@ -708,6 +708,95 @@ class CodexHoldTest(unittest.TestCase):
             )[1]["outcome"],
         )
 
+    def test_direction_excerpt_cannot_save_words_from_a_rewritten_source(self) -> None:
+        port = self.start_server()
+        self.save_goal()
+        at = START + 6
+        prefix = "Keep the complete delivery queue within its current operating limits and " * 4
+        old = prefix + "retain all pending jobs."
+        new = prefix + "drop the expired jobs."
+        self.message(old + " Then run the targeted tests.", at)
+        fact_id = self.fact_at(at)
+        _, opened = self.request(port, "/api/direction", {"fact_id": fact_id})
+        self.assertEqual(old + " Then run the targeted tests.", opened["goal_choice"]["text"])
+        payload = {
+            "goal": old,
+            "expected_revision": 1,
+            "direction_source": {"fact_id": fact_id, "at": at},
+        }
+        self.records[-1]["payload"]["content"][0]["text"] = new + " Then run the targeted tests."
+        self.write_rollout()
+        self.assertEqual(fact_id, self.fact_at(at))
+        self.assertEqual("refused", self.request(port, "/api/annotate", payload)[1]["outcome"])
+        self.assertEqual(1, self.row()["annotation_revision"])
+
+    def open_direction_at_eof(self, *, include_digest: bool = True) -> tuple[int, dict[str, Any]]:
+        port = self.start_server()
+        self.save_goal()
+        at = START + 6
+        self.message(OTHER, at)
+        self.path.write_bytes(self.path.read_bytes().removesuffix(b"\n"))
+        fact_id = self.fact_at(at)
+        _, opened = self.request(port, "/api/direction", {"fact_id": fact_id})
+        choice = opened["goal_choice"]
+        self.assertEqual((fact_id, at, OTHER), (choice["fact_id"], choice["at"], choice["text"]))
+        source = {"fact_id": fact_id, "at": at}
+        if include_digest:
+            source["review_digest"] = choice["review_digest"]
+        return port, {"goal": OTHER, "expected_revision": 1, "direction_source": source}
+
+    def test_direction_excerpt_saves_a_complete_final_record_without_a_newline(self) -> None:
+        port, payload = self.open_direction_at_eof()
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("stored", 2), (answer["outcome"], self.row()["annotation_revision"]))
+
+    def test_digestless_direction_excerpt_saves_a_complete_final_record_without_a_newline(
+        self,
+    ) -> None:
+        port, payload = self.open_direction_at_eof(include_digest=False)
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("stored", 2), (answer["outcome"], self.row()["annotation_revision"]))
+
+    def test_direction_excerpt_at_eof_refuses_a_truncated_or_newly_held_record(self) -> None:
+        port, payload = self.open_direction_at_eof()
+        complete = self.path.read_bytes()
+        self.path.write_bytes(complete[:-1])
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("refused", 1), (answer["outcome"], self.row()["annotation_revision"]))
+
+        self.path.write_bytes(complete)
+        self.assertTrue(codex_holds.register(self.config, SID, START + 6))
+        _, answer = self.request(port, "/api/annotate", payload)
+        self.assertEqual(("refused", 1), (answer["outcome"], self.row()["annotation_revision"]))
+
+    def test_direction_excerpt_binds_the_review_even_when_the_first_sentence_is_unchanged(
+        self,
+    ) -> None:
+        port = self.start_server()
+        self.save_goal()
+        at = START + 6
+        self.message(OTHER + " Run the targeted tests.", at)
+        fact_id = self.fact_at(at)
+        _, opened = self.request(port, "/api/direction", {"fact_id": fact_id})
+        _, batch = self.request(port, "/api/direction", {"fact_ids": [fact_id]})
+        self.assertNotIn("review_digest", batch["results"][0]["goal_choice"])
+        payload: dict[str, Any] = {
+            "goal": OTHER,
+            "expected_revision": 1,
+            "direction_source": {
+                "fact_id": fact_id,
+                "at": at,
+                "review_digest": opened["goal_choice"]["review_digest"],
+            },
+        }
+        self.records[-1]["payload"]["content"][0]["text"] = OTHER + " Run the full test suite."
+        self.write_rollout()
+        self.assertEqual(fact_id, self.fact_at(at))
+        self.assertEqual("refused", self.request(port, "/api/annotate", payload)[1]["outcome"])
+        _, fresh = self.request(port, "/api/direction", {"fact_id": fact_id})
+        payload["direction_source"]["review_digest"] = fresh["goal_choice"]["review_digest"]
+        self.assertEqual("stored", self.request(port, "/api/annotate", payload)[1]["outcome"])
+
     def test_annotate_refuses_a_held_outcome_line(self) -> None:
         port = self.start_server()
         self.save_goal()
@@ -982,6 +1071,42 @@ class CodexHoldTest(unittest.TestCase):
                 self.assertEqual(at, self.row()["annotation_goal_source_at"])
                 at += 4
 
+    def test_oversized_output_before_a_mirror_pair_does_not_hide_its_source(self) -> None:
+        port = self.start_server()
+        at = START + 6.001
+        oversized = {
+            "timestamp": _stamp(at),
+            "type": "response_item",
+            "payload": {"type": "function_call_output", "output": "x" * (17 * 1024 * 1024)},
+        }
+        self.records.append(oversized)
+        for record, stamp in zip(captured_image_messages(OTHER), (at, at + 0.002), strict=True):
+            record["timestamp"] = _stamp(stamp)
+            self.records.append(record)
+        self.now = at + 1
+        self.write_rollout()
+        payload = {
+            "adopt": "latest-prompt",
+            "expected_prompt": OTHER,
+            "expected_prompt_at": at + 0.002,
+            "expected_revision": 0,
+        }
+        reply = self.request(port, "/api/annotate", payload)[1]
+        self.assertEqual("stored", reply["outcome"])
+        self.assertEqual(at, self.row()["annotation_goal_source_at"])
+        oversized["payload"] = {
+            "type": "message",
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": OTHER},
+                {"type": "input_image", "image_url": "A" * (17 * 1024 * 1024)},
+            ],
+        }
+        self.write_rollout()
+        payload["expected_revision"] = 1
+        self.assertEqual("refused", self.request(port, "/api/annotate", payload)[1]["outcome"])
+        self.assertEqual(1, self.row()["annotation_revision"])
+
     def test_latest_mirror_does_not_cross_turn_or_message_boundaries(self) -> None:
         port = self.start_server()
         original = self.records.copy()
@@ -1156,6 +1281,29 @@ class CodexHoldTest(unittest.TestCase):
                         },
                     )[1]["outcome"],
                 )
+
+    def test_terminal_goal_does_not_offer_an_ambiguous_opening_prompt(self) -> None:
+        port = self.start_server()
+        at = START + 1
+        self.records = self.records[:1]
+        self.message(FIRST + "\nKeep the parser.", at)
+        self.message(FIRST + "\nDelete the parser.", at)
+        self.message(OTHER, at + 5)
+        board = terminal_client.LoopbackBoard(port)
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(
+            0,
+            terminal_goal.run(
+                GoalRequest(adopt=True),
+                named=terminal_client.Session("codex", SID, "explicit"),
+                board=board,
+                out=out,
+                err=err,
+            ),
+            err.getvalue(),
+        )
+        self.assertIn("Saved goal as revision 1", out.getvalue())
+        self.assertEqual(OTHER, self.row()["annotation_goal"])
 
     def test_picker_notice_only_counts_eligible_ambiguity(self) -> None:
         port = self.start_server()

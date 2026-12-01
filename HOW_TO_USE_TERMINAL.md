@@ -222,6 +222,9 @@ spacedock-compass --drift --session claude:ID         # the stored reading, or a
 spacedock-compass --drift again --session codex:ID    # a new reading, or wait on one already running
 ```
 
+For Codex, `--goal` offers the latest eligible prompt if Compass cannot tell the opening
+prompts apart. If no draft is available, type the goal or open the session page to choose a prompt.
+
 Plain `--drift` costs nothing when a reading is stored. If the reading is stale, it says Out of date
 and prints no level, as the session page draws none. It also prints no level where the page shows
 none: after a newer check that produced no reading, or once what the check read has changed since.

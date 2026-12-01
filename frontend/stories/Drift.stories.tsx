@@ -331,6 +331,54 @@ export const ResultUnderADeparture: Story = {
   },
 };
 
+export const UnavailableClassificationKeepsActivityAndAgentEvidence: Story = {
+  ...scenario({
+    harness: 'codex',
+    session: {
+      ...STORED_READING,
+      codex_hold_version: null,
+      codex_held_prompt_fields: null,
+      annotation_assessment: {
+        ...DEPARTURE_READING,
+        criteria: {
+          goal: {
+            result: 'consistent with the evidence read',
+            clause: 'Ship the queue',
+            cites: ['reader', 'agent'],
+          },
+          line_1: DEPARTURE_READING.criteria.line_1,
+        },
+      },
+    },
+    facts: [
+      fact(
+        'reader',
+        300,
+        { ordinal: 1, type: 'user_message', by: 'person:me', summary: 'Keep the delivery queue.' },
+        'codex',
+      ),
+      { ...passedCheck('agent', 400, 'codex'), ordinal: 2 },
+      { ...passedCheck('c2', 600, 'codex'), ordinal: 3 },
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    await drawn(canvasElement);
+    await openSessionTechnicalTab('Evidence', canvasElement);
+    const goal = await waitFor(() => {
+      const row = canvasElement.querySelector('[data-next-result-goal]');
+      expect(row).not.toBeNull();
+      return row as HTMLElement;
+    });
+    await expect(goal).toHaveTextContent('Consistent with #2');
+    await expect(goal.querySelector('[data-next-cite="reader"]')).toBeNull();
+    await openSessionTechnicalTab('Activity log', canvasElement);
+    const log = await within(canvasElement).findByRole('tabpanel', { name: 'Activity log' });
+    await expect(
+      await within(log).findByText('Keep the delivery queue.', { exact: true }),
+    ).toBeVisible();
+  },
+};
+
 /* Stage 5: the card says the check is out of date and offers one control to run it again. Evidence keeps the
    specific record of what changed. */
 export const StaleResult: Story = {

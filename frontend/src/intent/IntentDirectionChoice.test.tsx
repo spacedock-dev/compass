@@ -1,8 +1,9 @@
 import { act, fireEvent } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { POLICY, ROUTE } from '../drift/testing';
 import { clock } from '../observed';
 import { trimToRule } from './annotation';
-import { json } from './testing';
+import { json, mountIntent } from './testing';
 import {
   editGoal,
   board,
@@ -222,6 +223,8 @@ const codexDirectionRow = {
   codex_held_prompt_fields: [],
 };
 
+const REVIEW_DIGEST = 'a'.repeat(64);
+
 function codexDirection() {
   return mountSession({
     hash: '#n=session:alpha%2Fapp:codex:s1',
@@ -240,7 +243,13 @@ function codexDirection() {
           ok: true,
           text: WHOLE,
           hold_version: 'before',
-          goal_choice: { fact_id: 'f1', text: WHOLE, at: 600, cut: false },
+          goal_choice: {
+            fact_id: 'f1',
+            text: WHOLE,
+            at: 600,
+            cut: false,
+            review_digest: REVIEW_DIGEST,
+          },
           results: [{ ok: true, text: WHOLE, clipped: false }],
         }),
       '/api/annotate': () => stored(2),
@@ -302,7 +311,7 @@ it.each([false, true])(
   },
 );
 
-it('sends the source with an untouched Codex direction excerpt', async () => {
+it('sends the reviewed source with an untouched Codex direction excerpt', async () => {
   const page = codexDirection();
   await settle(page);
   await press(control('direction-goal'));
@@ -310,7 +319,7 @@ it('sends the source with an untouched Codex direction excerpt', async () => {
   await press(control('held-save'));
   expect(page.allPosts().find(({ path }) => path === '/api/annotate')?.body).toMatchObject({
     goal: RULE,
-    direction_source: { fact_id: 'f1', at: 600 },
+    direction_source: { fact_id: 'f1', at: 600, review_digest: REVIEW_DIGEST },
   });
 });
 
@@ -332,6 +341,76 @@ it('withdraws the pending outcome excerpt when its Codex source becomes held', a
 });
 
 describe('Make it the goal', () => {
+  it.each([
+    ['codex', false],
+    ['claude', false],
+    ['codex', true],
+    ['claude', true],
+  ] as const)('lets Find handle a %s direction draft after typing: %s', async (harness, typed) => {
+    const route = { ...ROUTE, harness };
+    const found = 'Ship the queue worker with the flag off.';
+    const edit = 'Keep the flag off until the first delivery.';
+    const page = mountIntent({
+      hash: `#n=session:alpha%2Fapp:${harness}:s1`,
+      data: {
+        ...board({
+          harness,
+          ...(harness === 'codex' ? codexDirectionRow : {}),
+        }),
+        reading: POLICY,
+        reading_routes: { [harness]: route },
+      },
+      routes: {
+        '/api/project-context': () =>
+          json({
+            codex_hold_versions: { s1: 'before' },
+            semantic: {
+              facts: [{ ...fact('f1', 600, WHOLE), source_session: { harness, sid: 's1' } }],
+            },
+          }),
+        '/api/direction': () =>
+          json({
+            ok: true,
+            text: WHOLE,
+            hold_version: 'before',
+            goal_choice: { fact_id: 'f1', at: 600, text: WHOLE, cut: false },
+            results: [{ ok: true, text: WHOLE, clipped: false }],
+          }),
+        '/api/goal/find': () => 'hold',
+      },
+    });
+    await settle(page);
+    await press(control('direction-goal'));
+    await settle(page);
+    expect(goalBox().value).toBe(RULE);
+    await press(control('goal-find'));
+    expect(page.posts('/api/goal/find')).toBe(1);
+    if (typed) type(goalBox(), edit);
+    await page.release(
+      '/api/goal/find',
+      json({
+        ok: true,
+        produced: true,
+        route,
+        found: {
+          goal: found,
+          receipt: 'signed-result',
+          hold_version: 'before',
+          cites: [{ fact_id: 'f1', at: 600, ordinal: 2, quotes: [RULE] }],
+          found_at: 700,
+        },
+      }),
+    );
+    await settle(page);
+    expect(goalBox().value).toBe(typed ? edit : found);
+    expect(!!document.querySelector('[data-next-goal-detected]')).toBe(!typed);
+    if (typed) {
+      expect(text('[data-next-find-goal-note]')).toBe(
+        'A goal was found, but you had started typing one, so the box was left as it is.',
+      );
+    }
+  });
+
   it.each([undefined, 'same'])(
     'uses a Codex direction only with a matching hold version (%s)',
     async (version) => {
