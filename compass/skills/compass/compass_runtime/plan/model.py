@@ -95,6 +95,26 @@ class FolderIdentity:
 
 
 @dataclass(frozen=True)
+class Address:
+    """A tracker page rebuilt from validated parts, never from tracker text (`links`)."""
+
+    host: str
+    path: tuple[str, ...]
+    # The owner, repository or workspace a plan privacy marker may match.
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class IssueRef:
+    """A tracker issue's validated identity: GitHub `owner/repo` and number, or a Linear
+    workspace and issue key. Links and branch matches are rebuilt from it."""
+
+    provider: Literal["github", "linear"]
+    scope: str
+    key: str
+
+
+@dataclass(frozen=True)
 class Lane:
     slug: str
     goal: str | None
@@ -107,6 +127,8 @@ class Lane:
     # None means not measured, never a default group (AGENTS.md "Measured Invariants").
     state: str | None = None
     additional_dates: tuple[ItemDate, ...] = ()
+    # Only tracker reads set it; a local lane names no issue.
+    issue: IssueRef | None = None
 
 
 @dataclass(frozen=True)
@@ -135,6 +157,8 @@ class TrackerData:
     project_status_lanes: frozenset[str] = frozenset()
     # None means the ask rule was not measured, even when issue membership was complete.
     ask_read: TrackerAskRead | None = field(default=None, repr=False)
+    # The page the source read, when its parts were validated.
+    source_address: Address | None = None
 
 
 @dataclass(frozen=True)

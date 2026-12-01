@@ -327,6 +327,13 @@ PLAN_FILE_CALLS: dict[tuple[str, str, str], tuple[int, str]] = {
         1,
         "Lists names only inside the declared, guarded brief folder under an entry cap.",
     ),
+    ("compass_runtime/plan/publish.py", "payload", "plan_session_checkout"): (
+        1,
+        (
+            "Reads HEAD and config of an admitted session folder's checkout under the plan"
+            " guards; the branch and remote stay in process for the lane join."
+        ),
+    ),
 }
 PLAN_FILE_PRIMITIVES = {name for _, _, name in PLAN_FILE_CALLS} | {"open_plan_source"}
 

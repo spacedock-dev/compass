@@ -483,6 +483,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "refused",
                 "reason": "missing",
+                "link": None,
             },
             payload["sources"],
         )
@@ -813,7 +814,12 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertTrue(payload["trackerAsksEnabled"])
                 self.assertNotIn(linear.VIEWER_ID.encode(), body)
                 self.assertNotIn(linear.ASK_LABEL.encode(), body)
-                self.assertNotIn(b"/orchard-labs/", body)
+                # The one Linear path published is the issue link rebuilt from its key.
+                self.assertNotIn(
+                    b"/orchard-labs/",
+                    body.replace(b"https://linear.app/orchard-labs/issue/ORC-3", b""),
+                )
+                self.assertNotIn(b"catalogue-plot", body)
                 if count is None:
                     self.assertIsNone(payload["trackerAsks"])
                     self.assertIsNone(payload["trackerAsksFreshForMs"])
@@ -1129,7 +1135,9 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertEqual(payload["limits"], LIMITS)
                 self.assertTrue(
                     all(
-                        set(source) == {"label", "kind", "fileLabel", "position", "state", "reason"}
+                        set(source)
+                        == {"label", "kind", "fileLabel", "position", "state", "reason", "link"}
+                        and source["link"] is None
                         for source in payload["sources"]
                     )
                 )
@@ -1148,7 +1156,17 @@ class PlanPublicationTest(PlanRepoTestCase):
     def test_every_published_row_has_exactly_its_documented_keys(self) -> None:
         expected = {
             "goals": {"id", "title", "doneWhen", "lanes", "proposal", "date", "additionalDates"},
-            "lanes": {"id", "title", "doneWhen", "state", "date", "additionalDates", "sessions"},
+            "lanes": {
+                "id",
+                "title",
+                "doneWhen",
+                "state",
+                "date",
+                "additionalDates",
+                "sessions",
+                "sessionsReason",
+                "link",
+            },
             "asks": {"id", "text", "at", "timeLabel", "source", "lane"},
             "asks.lane": {"id", "title"},
             "trackerAsks": {"title", "linkHost", "source", "lane", "goals"},
@@ -1160,7 +1178,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             "trackerRead": {"freshForMs", "localGoals", "localLanes", "localSources", "updates"},
             "trackerRead.update": {"freshForMs", "goals", "lanes", "sources"},
             "trackerRead.changes": {"remove", "upsert"},
-            "sources": {"label", "kind", "fileLabel", "position", "state", "reason"},
+            "sources": {"label", "kind", "fileLabel", "position", "state", "reason", "link"},
         }
         self.assertEqual(publish.PLAN_ITEM_FIELDS, expected)
         for fixture, files, brief, brief_text, log in (
@@ -1584,7 +1602,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             lanes=(*plan.lanes, model.Lane(credential, None, None, (), plan.lanes[0].source)),
             asks=(replace(plan.asks[0], lane=credential),),
         )
-        projected = publish._project(unsafe, {credential: ["Synthetic session"]})
+        projected = publish._project(unsafe, {credential: (["Synthetic session"], None)})
         self.assertEqual([lane["id"] for lane in projected["lanes"]], ["hull"])
         self.assertEqual(projected["goals"][0]["lanes"], ["hull"])
         self.assertIsNone(projected["asks"][0]["lane"])
@@ -1644,11 +1662,22 @@ class PlanPublicationTest(PlanRepoTestCase):
         (refused / ".restricted").touch()
         self.configure(briefs={"lane_folders": {"hull": str(self.hull), "refused": str(refused)}})
         app = self.application()
-        cold = {row["id"]: row["sessions"] for row in self.payload(app)[0]["lanes"]}
+        cold_rows = self.payload(app)[0]["lanes"]
         app.snapshot.publish((app.config.window_hours, False), b"{}", folders=())
-        warm = {row["id"]: row["sessions"] for row in self.payload(app)[0]["lanes"]}
+        warm_rows = self.payload(app)[0]["lanes"]
+        cold = {row["id"]: row["sessions"] for row in cold_rows}
+        warm = {row["id"]: row["sessions"] for row in warm_rows}
         self.assertEqual(cold, {"hull": None, "none": None, "refused": None})
         self.assertEqual(warm, {"hull": [], "none": None, "refused": None})
+        # Each absence says which one it is; a lane with nothing to match on never waits.
+        self.assertEqual(
+            {"hull": "not-checked", "none": "cannot-match", "refused": "cannot-match"},
+            {row["id"]: row["sessionsReason"] for row in cold_rows},
+        )
+        self.assertEqual(
+            {"hull": "none-found", "none": "cannot-match", "refused": "cannot-match"},
+            {row["id"]: row["sessionsReason"] for row in warm_rows},
+        )
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a directory whatever its mode")
     def test_unexaminable_session_folder_leaves_the_join_unmeasured(self) -> None:
@@ -1762,6 +1791,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "refused",
                 "reason": "private",
+                "link": None,
             },
             plan["sources"],
         )
@@ -1785,6 +1815,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "ok",
                 "reason": None,
+                "link": None,
             },
             measured["sources"],
         )
@@ -1796,6 +1827,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "position": None,
                 "state": "refused",
                 "reason": "branch missing",
+                "link": None,
             },
             unavailable["sources"],
         )

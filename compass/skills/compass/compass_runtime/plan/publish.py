@@ -18,9 +18,11 @@ from compass_runtime import io, records
 
 from . import (
     grammar,
+    links,
     markdown,
     model,
     readers,
+    session_join,
     settings,
     summary_states,
     tracker_cli,
@@ -60,7 +62,17 @@ PLAN_ITEM_FIELDS: Final = MappingProxyType(
             {"id", "title", "doneWhen", "lanes", "proposal", "date", "additionalDates"}
         ),
         "lanes": frozenset(
-            {"id", "title", "doneWhen", "state", "date", "additionalDates", "sessions"}
+            {
+                "id",
+                "title",
+                "doneWhen",
+                "state",
+                "date",
+                "additionalDates",
+                "sessions",
+                "sessionsReason",
+                "link",
+            }
         ),
         "asks": frozenset({"id", "text", "at", "timeLabel", "source", "lane"}),
         "asks.lane": frozenset({"id", "title"}),
@@ -75,7 +87,7 @@ PLAN_ITEM_FIELDS: Final = MappingProxyType(
         "trackerRead.update": frozenset({"freshForMs", "goals", "lanes", "sources"}),
         "trackerRead.changes": frozenset({"remove", "upsert"}),
         "date": frozenset({"label", "at"}),
-        "sources": frozenset({"label", "kind", "fileLabel", "position", "state", "reason"}),
+        "sources": frozenset({"label", "kind", "fileLabel", "position", "state", "reason", "link"}),
     }
 )
 # A lane's state is one of these, or null when no single primary tracker row names the lane.
@@ -123,6 +135,8 @@ def _source(source: model.Source) -> dict[str, str | int | None]:
         "position": source.position,
         "state": "ok" if source.reason is None else "refused",
         "reason": source.reason,
+        # File, folder and brief sources are local: there is no tracker page to open.
+        "link": None,
     }
 
 
@@ -159,33 +173,94 @@ def _published_folders(
     return published
 
 
+type _Join = tuple[list[str] | None, str | None]
+type _Checkout = Callable[[str], io.PlanCheckout | None]
+
+
+def _session_key(harness: str, sid: str) -> str | None:
+    if _text(harness) != harness or _text(sid) != sid:
+        return None
+    # Same wire key as the board's sessionKey helper.
+    key = "session:" + json.dumps([harness, sid], ensure_ascii=False, separators=(",", ":"))
+    return key if len(key) <= _TEXT_CHARS else None
+
+
+def _branch_lane(
+    found: io.PlanCheckout, issues: dict[str, model.IssueRef], evidence: dict[str, bool]
+) -> str | None:
+    for slug, issue in issues.items():
+        evidence[slug] = evidence[slug] or session_join.has_evidence(found, issue)
+    named = session_join.named_lanes(found, issues)
+    return named.pop() if len(named) == 1 else None
+
+
+def _settled(
+    matched: dict[str, list[str]], evidence: dict[str, bool], unread: set[str]
+) -> dict[str, _Join]:
+    joins: dict[str, _Join] = {}
+    for slug, keys in matched.items():
+        if keys:
+            joins[slug] = (keys, None)
+        elif evidence[slug] and slug not in unread:
+            joins[slug] = ([], session_join.NONE_FOUND)
+        else:
+            # Nothing could have named this lane, or an unreadable checkout might have.
+            joins[slug] = (None, session_join.CANNOT_MATCH)
+    return joins
+
+
 def _lane_sessions(
     lanes: tuple[model.Lane, ...],
     published: tuple[tuple[str, str, str], ...] | None,
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
-) -> dict[str, list[str]]:
+    checkout: _Checkout | None = None,
+) -> dict[str, _Join]:
+    """Each lane's session keys and, when none is listed, why (`session_join.REASONS`).
+
+    Folder first: a session below exactly one lane folder joins that lane, and below two joins
+    none, with no branch fallback. Otherwise its checkout's branch may name exactly one tracker
+    lane (owner ruling, 2026-12-01). An empty list is published only when the lane could have
+    been matched and every session was examined (AGENTS.md "Measured Invariants").
+    """
     folders: dict[tuple[int, int], list[str]] = defaultdict(list)
     for lane in lanes:
         if lane.folder is not None:
             folders[lane.folder.device, lane.folder.inode].append(lane.slug)
-    if published is None or not folders:
-        return {}
+    issues = {
+        lane.slug: lane.issue for lane in lanes if lane.issue is not None and checkout is not None
+    }
+    with_folder = {slug for slugs in folders.values() for slug in slugs}
+    joinable = with_folder | issues.keys()
+    joins: dict[str, _Join] = {
+        lane.slug: (None, session_join.CANNOT_MATCH) for lane in lanes if lane.slug not in joinable
+    }
+    unchecked: dict[str, _Join] = dict.fromkeys(joinable, (None, session_join.NOT_CHECKED))
+    if published is None:
+        return joins | unchecked
 
-    matched: dict[str, list[str]] = {slug: [] for slugs in folders.values() for slug in slugs}
-    for harness, sid, cwd in published:
-        if _text(harness) != harness or _text(sid) != sid:
-            continue
-        identities = ancestry(cwd)
+    matched: dict[str, list[str]] = {slug: [] for slug in joinable}
+    # A folder settles its lanes once every session is examined. A branch settles a tracker
+    # lane only when some checkout could have named it.
+    evidence = {slug: slug in with_folder for slug in joinable}
+    unread: set[str] = set()
+    for harness, sid, cwd in published if joinable else ():
+        key = _session_key(harness, sid)
+        identities = ancestry(cwd) if key is not None else frozenset()
         if identities is None:
             # An unexamined folder could sit below any lane folder, so no lane's list is complete.
-            return {}
-        matches = [slug for identity in identities for slug in folders.get(identity, ())]
-        if len(matches) == 1:
-            # Same wire key as the board's sessionKey helper.
-            key = "session:" + json.dumps([harness, sid], ensure_ascii=False, separators=(",", ":"))
-            if len(key) <= _TEXT_CHARS:
-                matched[matches[0]].append(key)
-    return matched
+            return joins | unchecked
+        # A private or gone folder joins no lane, and its checkout is never read.
+        in_folders = [slug for identity in identities for slug in folders.get(identity, ())]
+        slug = in_folders[0] if len(in_folders) == 1 else None
+        if identities and not in_folders and issues and checkout is not None:
+            found = checkout(cwd)
+            if found is None:
+                unread = set(issues)
+                continue
+            slug = _branch_lane(found, issues, evidence)
+        if slug is not None and key is not None:
+            matched[slug].append(key)
+    return joins | _settled(matched, evidence, unread)
 
 
 def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list[dict[str, Any]]:
@@ -205,8 +280,14 @@ def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list
     ]
 
 
+type _Marked = Callable[[str], bool] | None
+
+
 def _lanes(
-    lanes: tuple[model.Lane, ...], matched: dict[str, list[str]], text: _TextProjection = _text
+    lanes: tuple[model.Lane, ...],
+    joins: dict[str, _Join],
+    text: _TextProjection = _text,
+    marked: _Marked = None,
 ) -> list[dict[str, Any]]:
     return [
         {
@@ -216,15 +297,21 @@ def _lanes(
             "state": lane.state if lane.state in LANE_STATES else None,
             "date": _date(lane.date, text),
             "additionalDates": [_date(date, text) for date in lane.additional_dates],
-            "sessions": matched.get(lane.slug),
+            "sessions": joins.get(lane.slug, (None, None))[0],
+            "sessionsReason": joins.get(lane.slug, (None, session_join.CANNOT_MATCH))[1],
+            "link": links.published(links.issue_address(lane.issue), marked)
+            if lane.issue is not None
+            else None,
         }
         for lane in lanes
         if grammar.is_safe_lane_id(lane.slug)
     ]
 
 
-def _project(plan: model.PlanModel, matched: dict[str, list[str]]) -> dict[str, Any]:
-    lanes = _lanes(plan.lanes, matched)
+def _project(
+    plan: model.PlanModel, joins: dict[str, _Join], marked: _Marked = None
+) -> dict[str, Any]:
+    lanes = _lanes(plan.lanes, joins, marked=marked)
     lane_titles = {row["id"]: row["title"] for row in lanes}
     return {
         "state": "ready",
@@ -338,6 +425,9 @@ def _merge_tracker_rows(
                 *(date for date in dates if date.label not in local_labels),
             )
         states = explicit.get(slug) or ordinary[slug]
+        # Copies that disagree on the issue they name link nowhere and match no branch.
+        issues = {copy.issue for copy in remote[slug]}
+        lane = replace(lane, issue=issues.pop() if len(issues) == 1 else None)
         folder = lane_folders.get(slug)
         if folder is not None and lane.folder is None and lane.folder_reason is None:
             identity, reason = lane_folder(folder)
@@ -385,6 +475,7 @@ def _freshest_goals(reads: dict[int, _FreshTrackerRead]) -> dict[str, model.Trac
 def _tracker_projection(
     observations: tuple[Observation, ...], settings: settings.Settings, refresh: TrackerRefresh
 ) -> tuple[list[dict[str, Any]], dict[int, _FreshTrackerRead], int | None]:
+    marked = settings.sources.policy.marked_name
     kinds = Counter((source.provider, source.kind) for source in settings.trackers)
     positions: Counter[tuple[str, str]] = Counter()
     sources = []
@@ -428,6 +519,10 @@ def _tracker_projection(
                 "position": positions[group] if kinds[group] > 1 else None,
                 "state": status,
                 "reason": reason,
+                # Only a completed read proved the page exists, and which form a project's takes.
+                "link": links.published(observation.data.source_address, marked)
+                if observation.data is not None
+                else None,
             }
         )
     return sources, data, min(ask_lifetimes, default=None)
@@ -594,7 +689,9 @@ def payload(config: RuntimeConfig, state: RuntimeState) -> dict[str, Any]:
     policy = loaded.settings.sources.policy
     published = _published_folders(config, state)
     ancestry = cache(lambda cwd: io.plan_session_ancestry(cwd, policy))
-    projected = _project(plan, _lane_sessions(plan.lanes, published, ancestry))
+    # Read once per folder per reply, and only for a folder whose ancestry was admitted.
+    checkout = cache(lambda cwd: io.plan_session_checkout(cwd, policy))
+    projected = _project(plan, _lane_sessions(plan.lanes, published, ancestry), policy.marked_name)
     if not loaded.settings.summary_enabled:
         # A file left from before the summary was turned off would describe a tracker no board
         # has read since; withdraw it so turning the summary on again starts unmeasured.
@@ -608,7 +705,7 @@ def payload(config: RuntimeConfig, state: RuntimeState) -> dict[str, Any]:
                 config.state_home, projected, now=time.time(), settings=loaded.settings.digest
             )
     return _with_tracker_reads(
-        projected, plan, loaded.settings, observations, trackers, published, ancestry
+        projected, plan, loaded.settings, observations, trackers, published, ancestry, checkout
     )
 
 
@@ -620,8 +717,10 @@ def _with_tracker_reads(
     trackers: TrackerRefresh,
     published: tuple[tuple[str, str, str], ...] | None,
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
+    checkout: _Checkout,
 ) -> dict[str, Any]:
     admitted_folder = cache(settings.sources.lane_folder)
+    marked = settings.sources.policy.marked_name
     # Shared text passes through the same redaction at every deadline in this reply.
     text = cache(_text)
     lane_folders = settings.tracker_lane_folders()
@@ -632,11 +731,11 @@ def _with_tracker_reads(
         merged = _merge_tracker_rows(
             plan, _freshest_goals(reads).values(), lane_folders, admitted_folder
         )
-        matched = _lane_sessions(merged.lanes, published, ancestry)
+        joins = _lane_sessions(merged.lanes, published, ancestry, checkout)
         return (
             merged,
             _goals(merged.goals, text),
-            _lanes(merged.lanes, matched, text),
+            _lanes(merged.lanes, joins, text, marked),
             [_source(source) for source in merged.sources[len(plan.sources) :]],
         )
 

@@ -1,0 +1,558 @@
+"""Tracker links, branch evidence and the guarded checkout read behind the lane session join."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from compass_runtime import io as runtime_io
+from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
+
+from .support import make_config
+from .test_history import stub_application
+from .test_plan_publish import request
+from .test_project_script_checks import GIT, git
+
+CREDENTIAL = "ghp_" + "Q" * 36
+
+
+class PublishedLinkTest(unittest.TestCase):
+    def test_validated_addresses_publish_as_https_on_the_provider_host(self) -> None:
+        for address, expected in (
+            (
+                links.github_repository("paper-kite/atlas", "milestone", 7),
+                "https://github.com/paper-kite/atlas/milestone/7",
+            ),
+            (
+                links.github_repository("paper-kite/atlas", "issues", 18),
+                "https://github.com/paper-kite/atlas/issues/18",
+            ),
+            (
+                links.github_project("paper-kite", "orgs", 12),
+                "https://github.com/orgs/paper-kite/projects/12",
+            ),
+            (
+                links.github_project("paper-kite", "users", 12),
+                "https://github.com/users/paper-kite/projects/12",
+            ),
+            (
+                links.linear_project("lantern-fieldwork", "de70ba5e12e9"),
+                "https://linear.app/lantern-fieldwork/project/de70ba5e12e9",
+            ),
+            (
+                links.issue_address(model.IssueRef("linear", "lantern-fieldwork", "LANT-51")),
+                "https://linear.app/lantern-fieldwork/issue/LANT-51",
+            ),
+            (
+                links.issue_address(model.IssueRef("github", "other-harbor/signal", "81")),
+                "https://github.com/other-harbor/signal/issues/81",
+            ),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(expected, links.published(address, None))
+
+    def test_any_part_outside_the_host_rule_publishes_no_link(self) -> None:
+        for address in (
+            model.Address("github.com.evil.invalid", ("a", "b"), ()),
+            model.Address("gitlab.com", ("a", "b"), ()),
+            model.Address("GitHub.com", ("a", "b"), ()),
+            model.Address("github.com", (), ()),
+            model.Address("github.com", ("a", ".."), ()),
+            model.Address("github.com", ("a", "..."), ()),
+            model.Address("github.com", ("a", ""), ()),
+            model.Address("github.com", ("a/b", "c"), ()),
+            model.Address("github.com", ("user@evil", "c"), ()),
+            model.Address("github.com", ("a:80", "c"), ()),
+            model.Address("github.com", ("a\\b", "c"), ()),
+            model.Address("github.com", ("a?x=1", "c"), ()),
+            model.Address("github.com", ("a#x", "c"), ()),
+            model.Address("github.com", ("-a", "c"), ()),
+            model.Address("github.com", ("a b", "c"), ()),
+            model.Address("github.com", ("ä", "c"), ()),
+            None,
+        ):
+            with self.subTest(address=address):
+                self.assertIsNone(links.published(address, None))
+
+    def test_a_credential_shaped_part_publishes_no_link(self) -> None:
+        address = links.github_repository(f"paper-kite/{CREDENTIAL}", "issues", 1)
+        self.assertIsNone(links.published(address, None))
+
+    def test_a_privacy_marker_on_owner_repository_or_workspace_drops_the_link(self) -> None:
+        marker = sources.Privacy((sources.Marker("sealed", "token"),), ()).marked
+        for address in (
+            links.github_repository("sealed-org/atlas", "issues", 1),
+            links.github_repository("paper-kite/sealed", "milestone", 1),
+            links.github_project("sealed", "orgs", 3),
+            links.linear_project("sealed-team", "de70ba5e12e9"),
+            links.issue_address(model.IssueRef("linear", "sealed", "ORC-3")),
+        ):
+            with self.subTest(address=address):
+                self.assertIsNone(links.published(address, marker))
+        kept = links.github_repository("paper-kite/atlas", "issues", 1)
+        self.assertEqual(
+            "https://github.com/paper-kite/atlas/issues/1", links.published(kept, marker)
+        )
+
+
+class BranchEvidenceTest(unittest.TestCase):
+    def test_github_numbers_count_only_where_a_branch_names_an_issue(self) -> None:
+        for branch, numbers in (
+            ("1180-foo", {1180}),
+            ("jared/1180-x", {1180}),
+            ("issue-1180", {1180}),
+            ("issues/1180", {1180}),
+            ("gh-1180", {1180}),
+            ("GH_1180_plan", {1180}),
+            ("#1180", {1180}),
+            ("fix/#1180-links", {1180}),
+            ("1180", {1180}),
+            ("fix-1180", set()),
+            ("drc-1180", set()),
+            ("2026-12-01-x", set()),
+            ("release/1.2", set()),
+            ("v1.2.3", set()),
+            ("issue-2026-12-01", set()),
+            ("0123-foo", set()),
+            ("main", set()),
+            ("feature/drc-5675-plan", set()),
+            ("x#1180", set()),
+        ):
+            with self.subTest(branch=branch):
+                self.assertEqual(numbers, session_join.issue_keys(branch)[1])
+
+    def test_linear_keys_are_tokens_read_without_case(self) -> None:
+        for branch, keys in (
+            ("feature/drc-5675-plan", {"drc-5675"}),
+            ("DRC-5675", {"drc-5675"}),
+            ("jared/orc-3-and-orc-4", {"orc-3", "orc-4"}),
+            ("orc-30", {"orc-30"}),
+            ("xorc3-3", {"xorc3-3"}),
+            ("1180-foo", set()),
+            ("orc-03", set()),
+            ("toolongteamkey-3", set()),
+            ("main", set()),
+        ):
+            with self.subTest(branch=branch):
+                self.assertEqual(keys, session_join.issue_keys(branch)[0])
+
+    def test_a_branch_names_a_lane_only_on_its_own_terms(self) -> None:
+        lanes = {
+            "gh": model.IssueRef("github", "paper-kite/atlas", "1180"),
+            "other": model.IssueRef("github", "other-harbor/signal", "1180"),
+            "orc3": model.IssueRef("linear", "orchard-labs", "ORC-3"),
+            "orc4": model.IssueRef("linear", "orchard-labs", "ORC-4"),
+        }
+        atlas = ("github.com", "paper-kite/atlas")
+
+        def named(branch: str, origin: tuple[str, str] | None) -> set[str]:
+            return session_join.named_lanes(runtime_io.PlanCheckout(branch, origin), lanes)
+
+        self.assertEqual({"gh"}, named("1180-links", atlas))
+        # A number from another repository's checkout is not this lane's issue.
+        self.assertEqual(set(), named("1180-links", ("github.com", "someone/else")))
+        self.assertEqual(set(), named("1180-links", ("gitlab.com", "paper-kite/atlas")))
+        self.assertEqual(set(), named("1180-links", None))
+        self.assertEqual({"orc3"}, named("ORC-3-catalogue", None))
+        self.assertEqual({"orc3", "orc4"}, named("orc-3-orc-4", None))
+        self.assertEqual(set(), named("main", atlas))
+
+
+def git_quiet(root: Path, *args: str) -> str:
+    return subprocess.run(
+        [GIT or "git", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+    ).stdout.strip()
+
+
+@unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
+class SessionCheckoutTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.repo = self.root / "atlas"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(
+            self.repo,
+            "remote",
+            "add",
+            "origin",
+            f"https://chart-reader:{CREDENTIAL}@github.com/Paper-Kite/atlas.git",
+        )
+        self.policy = runtime_io.PlanPathPolicy()
+
+    def checkout(self, path: Path) -> runtime_io.PlanCheckout | None:
+        return runtime_io.plan_session_checkout(str(path), self.policy)
+
+    def test_a_linked_worktree_reads_its_branch_and_origin_repository(self) -> None:
+        worktree = self.root / "wt-1180"
+        git(self.repo, "worktree", "add", "-q", "-b", "jared/1180-links", str(worktree))
+        (worktree / "deep" / "er").mkdir(parents=True)
+        for folder in (worktree, worktree / "deep" / "er"):
+            with self.subTest(folder=folder):
+                found = self.checkout(folder)
+                self.assertEqual(
+                    runtime_io.PlanCheckout("jared/1180-links", ("github.com", "paper-kite/atlas")),
+                    found,
+                )
+        main = self.checkout(self.repo)
+        self.assertEqual(runtime_io.PlanCheckout("main", ("github.com", "paper-kite/atlas")), main)
+
+    def test_the_credential_in_origin_never_leaves_the_read(self) -> None:
+        found = self.checkout(self.repo)
+        self.assertNotIn(CREDENTIAL, repr(found))
+        self.assertNotIn("chart-reader", repr(found))
+        self.assertNotIn("main", repr(found))
+
+    def test_a_detached_head_or_no_checkout_is_no_branch_evidence(self) -> None:
+        head = git_quiet(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "checkout", "-q", "--detach", head)
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertIsNone(found.branch)
+        plain = self.root / "plain"
+        plain.mkdir()
+        self.assertEqual(runtime_io.PlanCheckout(None, None), self.checkout(plain))
+
+    def test_a_linked_or_oversized_head_is_unreadable(self) -> None:
+        head = self.repo / ".git" / "HEAD"
+        original = head.read_bytes()
+        target = self.root / "elsewhere-HEAD"
+        target.write_bytes(b"ref: refs/heads/1180-links\n")
+        head.unlink()
+        head.symlink_to(target)
+        self.assertIsNone(self.checkout(self.repo))
+        head.unlink()
+        os.link(target, head)
+        self.assertIsNone(self.checkout(self.repo))
+        head.unlink()
+        head.write_bytes(b"ref: refs/heads/" + b"a" * 400 + b"\n")
+        self.assertIsNone(self.checkout(self.repo))
+        head.write_bytes(b"ref: refs/heads/bad\x01name\n")
+        self.assertIsNone(self.checkout(self.repo))
+        head.write_bytes(original)
+        self.assertIsNotNone(self.checkout(self.repo))
+
+    def test_a_private_ancestor_or_marked_git_directory_is_not_read(self) -> None:
+        worktree = self.root / "wt"
+        git(self.repo, "worktree", "add", "-q", "-b", "1180-links", str(worktree))
+        marked = runtime_io.PlanPathPolicy(
+            marked_name=sources.Privacy((sources.Marker("atlas", "component"),), ()).marked
+        )
+        # The worktree is public, but its Git directory sits inside a marked folder.
+        self.assertIsNone(runtime_io.plan_session_checkout(str(worktree), marked))
+        private = runtime_io.PlanPathPolicy(
+            private_ids=runtime_io.plan_private_identities((str(self.repo),))
+        )
+        self.assertIsNone(runtime_io.plan_session_checkout(str(worktree), private))
+
+    def test_origin_is_kept_only_when_the_config_names_one_plain_url(self) -> None:
+        config = self.repo / ".git" / "config"
+        original = "[core]\n\trepositoryformatversion = 0\n\tbare = false\n"
+        for text, origin in (
+            (
+                '[remote "origin"]\n\turl = git@github.com:paper-kite/atlas.git\n',
+                ("github.com", "paper-kite/atlas"),
+            ),
+            (
+                '[Remote "origin"]\n\tURL = "ssh://git@github.com/paper-kite/atlas"\n',
+                ("github.com", "paper-kite/atlas"),
+            ),
+            ('[remote "upstream"]\n\turl = https://github.com/paper-kite/atlas\n', None),
+            (
+                '[remote "origin"]\n\turl = https://github.com/a/b\n\turl = https://github.com/c/d\n',
+                None,
+            ),
+            (
+                '[include]\n\tpath = elsewhere\n[remote "origin"]\n\turl = https://github.com/a/b\n',
+                None,
+            ),
+            (
+                '[includeIf "gitdir:~/"]\n\tpath = x\n[remote "origin"]\n\turl = https://github.com/a/b\n',
+                None,
+            ),
+            ('[remote "origin"]\n\turl = https://github.com/a/b # note\n', None),
+        ):
+            with self.subTest(text=text):
+                config.write_text(original + text)
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual("main", found.branch)
+                self.assertEqual(origin, found.origin)
+        config.write_text("[core]\n\tbare = false\n" + "#" * (300 * 1024))
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual(("main", None), (found.branch, found.origin))
+
+
+GH_LANE = "lane-gh"
+ORC_LANE = "lane-orc"
+LOCAL_LANE = "lane-local"
+GH_ISSUE = model.IssueRef("github", "paper-kite/atlas", "1180")
+ORC_ISSUE = model.IssueRef("linear", "orchard-labs", "ORC-3")
+
+
+def key(sid: str) -> str:
+    return f'session:["claude","{sid}"]'
+
+
+@unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
+class LaneJoinPublicationTest(unittest.TestCase):
+    """The lane session join and tracker links, through the HTTP reply."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.home = self.root / "state"
+        self.home.mkdir()
+        self.repo = self.root / "atlas"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(self.repo, "remote", "add", "origin", "git@github.com:paper-kite/atlas.git")
+        self.other = self.root / "signal"
+        self.other.mkdir()
+        git(self.other, "init", "-q", "-b", "main")
+        git(self.other, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(self.other, "remote", "add", "origin", "https://github.com/other-harbor/signal")
+
+    def worktree(self, branch: str, repo: Path | None = None) -> Path:
+        folder = self.root / f"wt-{branch.replace('/', '_')}"
+        git(repo or self.repo, "worktree", "add", "-q", "-b", branch, str(folder))
+        return folder
+
+    def settings(self, **extra: Any) -> None:
+        doc = {
+            "version": 1,
+            "trackers": [
+                {
+                    "provider": "github",
+                    "kind": "milestone",
+                    "repo": "paper-kite/atlas",
+                    "number": 7,
+                },
+                {
+                    "provider": "linear",
+                    "kind": "project",
+                    "workspace": "orchard-labs",
+                    "project": "Orchard",
+                },
+            ],
+            **extra,
+        }
+        (self.home / settings.FILENAME).write_text(json.dumps(doc), encoding="utf-8")
+
+    def reads(self) -> tuple[tracker_refresh.Observation, ...]:
+        def read(
+            label: str,
+            kind: str,
+            address: model.Address,
+            lanes: tuple[tuple[str, model.IssueRef | None], ...],
+        ) -> tracker_refresh.Observation:
+            source = model.Source(kind, label, "https://example.invalid")
+            goal = model.Goal(
+                f"goal-{kind.split(maxsplit=1)[0]}",
+                "Chart the bay",
+                None,
+                model.Origin(source),
+                tuple(slug for slug, _ in lanes),
+            )
+            rows = tuple(
+                model.Lane(slug, f"Lane {slug}", None, (goal.id,), source, issue=issue)
+                for slug, issue in lanes
+            )
+            data = model.TrackerData((goal,), rows, source_address=address)
+            return tracker_refresh.Observation(data, observed_at=time.monotonic())
+
+        return (
+            read(
+                "GitHub milestone",
+                "github milestone",
+                links.github_repository("paper-kite/atlas", "milestone", 7),
+                ((GH_LANE, GH_ISSUE), (LOCAL_LANE, None)),
+            ),
+            read(
+                "Linear project",
+                "linear project",
+                links.linear_project("orchard-labs", "25fb972bc19d"),
+                ((ORC_LANE, ORC_ISSUE),),
+            ),
+        )
+
+    def payload(self, folders: tuple[tuple[str, Path], ...] | None, **extra: Any) -> dict[str, Any]:
+        self.settings(**extra)
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        app = stub_application(config, [], [])
+        if folders is not None:
+            app.snapshot.publish(
+                (app.config.window_hours, False),
+                b"{}",
+                folders=tuple(("claude", sid, str(path)) for sid, path in folders),
+            )
+        with mock.patch.object(app.state.plan_trackers, "observe", return_value=self.reads()):
+            status, _, body = request(app)
+        self.assertEqual(200, status)
+        self.body = body
+        payload: dict[str, Any] = json.loads(body)
+        return payload
+
+    def lanes(self, folders: tuple[tuple[str, Path], ...] | None, **extra: Any) -> dict[str, Any]:
+        return {
+            row["id"]: (row["sessions"], row["sessionsReason"])
+            for row in self.payload(folders, **extra)["lanes"]
+        }
+
+    def test_a_branch_naming_one_lane_joins_it_without_lane_folders(self) -> None:
+        github = self.worktree("jared/1180-links")
+        linear = self.worktree("ORC-3-catalogue")
+        (linear / "deep").mkdir()
+        lanes = self.lanes((("s1", github), ("s2", linear / "deep"), ("s3", self.repo)))
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+        self.assertEqual(([key("s2")], None), lanes[ORC_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[LOCAL_LANE])
+        self.assertNotIn(b"jared/1180-links", self.body)
+        self.assertNotIn(b"paper-kite/atlas.git", self.body)
+
+    def test_a_branch_naming_two_lanes_or_none_joins_neither(self) -> None:
+        both = self.worktree("1180-and-orc-3")
+        lanes = self.lanes((("s1", both), ("s2", self.repo)))
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_a_github_number_from_another_repository_is_not_evidence(self) -> None:
+        elsewhere = self.worktree("1180-links", self.other)
+        lanes = self.lanes((("s1", elsewhere),))
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        # The same checkout's branch was read, so the Linear lane was checked.
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_a_dated_or_versioned_branch_names_no_issue(self) -> None:
+        for branch in ("2026-12-01-1180", "release/1.180", "fix-1180"):
+            with self.subTest(branch=branch):
+                lanes = self.lanes((("s1", self.worktree(branch)),))
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
+
+    def test_one_lane_folder_wins_over_the_branch(self) -> None:
+        github = self.worktree("1180-links")
+        lanes = self.lanes((("s1", github),), lane_folders={ORC_LANE: str(github)})
+        self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+        # The folder settled that session, so no checkout was read that could name this lane.
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_two_lane_folders_join_no_lane_and_do_not_fall_back_to_the_branch(self) -> None:
+        github = self.worktree("1180-links")
+        lanes = self.lanes(
+            (("s1", github),),
+            lane_folders={ORC_LANE: str(self.root), LOCAL_LANE: str(github)},
+        )
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[LOCAL_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_each_absence_says_which_one_applies(self) -> None:
+        cold = self.lanes(None)
+        self.assertEqual((None, session_join.NOT_CHECKED), cold[GH_LANE])
+        self.assertEqual((None, session_join.NOT_CHECKED), cold[ORC_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), cold[LOCAL_LANE])
+        # No session at all: nothing could be read, so nothing was found to be absent.
+        empty = self.lanes(())
+        self.assertEqual((None, session_join.CANNOT_MATCH), empty[GH_LANE])
+        head = subprocess.run(
+            [GIT or "git", "rev-parse", "HEAD"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        detached = self.root / "detached"
+        git(self.repo, "worktree", "add", "-q", "--detach", str(detached), head)
+        plain = self.root / "plain"
+        plain.mkdir()
+        unknown = self.lanes((("s1", detached), ("s2", plain)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), unknown[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), unknown[ORC_LANE])
+        checked = self.lanes((("s1", detached), ("s2", self.repo)))
+        self.assertEqual(([], session_join.NONE_FOUND), checked[GH_LANE])
+        self.assertEqual(([], session_join.NONE_FOUND), checked[ORC_LANE])
+
+    def test_an_unreadable_checkout_turns_none_found_into_cannot_tell(self) -> None:
+        linked = self.worktree("1180-links")
+        gitdir = Path((linked / ".git").read_text().removeprefix("gitdir: ").strip())
+        head = gitdir / "HEAD"
+        target = self.root / "head-elsewhere"
+        target.write_bytes(head.read_bytes())
+        head.unlink()
+        head.symlink_to(target)
+        lanes = self.lanes((("s1", linked), ("s2", self.repo)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_private_session_folder_is_never_read_for_its_branch(self) -> None:
+        sealed = self.worktree("sealed/1180-links")
+        with mock.patch.object(
+            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+        ) as read:
+            lanes = self.lanes(
+                (("s1", sealed),),
+                private={
+                    "roots": [],
+                    "markers": [{"value": "wt-sealed_1180-links", "mode": "component"}],
+                },
+            )
+        read.assert_not_called()
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_sources_and_lanes_publish_rebuilt_links(self) -> None:
+        payload = self.payload(())
+        self.assertEqual(
+            [
+                ("GitHub milestone", "https://github.com/paper-kite/atlas/milestone/7"),
+                ("Linear project", "https://linear.app/orchard-labs/project/25fb972bc19d"),
+            ],
+            [(row["label"], row["link"]) for row in payload["sources"]],
+        )
+        lanes = {row["id"]: row["link"] for row in payload["lanes"]}
+        self.assertEqual(
+            {
+                GH_LANE: "https://github.com/paper-kite/atlas/issues/1180",
+                ORC_LANE: "https://linear.app/orchard-labs/issue/ORC-3",
+                LOCAL_LANE: None,
+            },
+            lanes,
+        )
+        expired = payload["trackerRead"]["localSources"]
+        self.assertEqual(
+            [row["link"] for row in payload["sources"]], [row["link"] for row in expired]
+        )
+
+    def test_a_privacy_marker_drops_the_link_and_keeps_the_row(self) -> None:
+        payload = self.payload(
+            (), private={"roots": [], "markers": [{"value": "orchard", "mode": "token"}]}
+        )
+        self.assertEqual(
+            ["https://github.com/paper-kite/atlas/milestone/7", None],
+            [row["link"] for row in payload["sources"]],
+        )
+        lanes = {row["id"]: (row["title"], row["link"]) for row in payload["lanes"]}
+        self.assertEqual((f"Lane {ORC_LANE}", None), lanes[ORC_LANE])
+        self.assertEqual("https://github.com/paper-kite/atlas/issues/1180", lanes[GH_LANE][1])
+
+
+if __name__ == "__main__":
+    unittest.main()

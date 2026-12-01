@@ -9,6 +9,7 @@ import json
 import ntpath
 import os
 import posixpath
+import re
 import secrets
 import stat
 import sys
@@ -19,6 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from urllib.parse import quote
 
+from . import git_status
 from . import state as runtime_state
 from .terminal_sessions import printable, printable_text
 
@@ -1442,6 +1444,145 @@ def inspect_plan_git(
             )
     except OSError as exc:
         raise _plan_refusal(exc) from None
+
+
+# "ref: refs/heads/" plus a branch name; Git refuses longer names on most file systems anyway.
+_GIT_HEAD_BYTES = 256
+# How far above a session folder its checkout's root may sit.
+_CHECKOUT_DEPTH = 64
+_HEAD_REF = b"ref: refs/heads/"
+_DETACHED = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n?")
+_CONFIG_SECTION = re.compile(rb"\s*\[([^\]\n]*)\]\s*(?:[#;].*)?")
+_ORIGIN_SECTION = re.compile(rb'remote\s+"origin"', re.IGNORECASE)
+_INCLUDE_SECTION = re.compile(rb"include(?:if)?(?:\s.*)?", re.IGNORECASE)
+_CONFIG_URL = re.compile(rb"\s*url\s*=\s*(.*?)\s*", re.IGNORECASE)
+_PLAIN_URL = re.compile(rb'"?([^\s"#;\\]+)"?')
+
+
+@dataclass(frozen=True)
+class PlanCheckout:
+    """A session checkout's branch and its `origin` host and repository, for the lane join.
+
+    Neither is published, logged or sent (SECURITY.md, "Plan session join"), so neither shows
+    in a repr. A None branch is a detached HEAD or no checkout: no evidence either way.
+    """
+
+    branch: str | None = field(repr=False)
+    origin: tuple[str, str] | None = field(default=None, repr=False)
+
+
+def _head_branch(data: bytes) -> str | None:
+    if _DETACHED.fullmatch(data):
+        return None
+    if not data.startswith(_HEAD_REF):
+        raise PlanReadError(PlanRefusal.UNREADABLE)
+    name = data[len(_HEAD_REF) :].removesuffix(b"\n").decode("utf-8")
+    if not name or not name.isprintable():
+        raise PlanReadError(PlanRefusal.UNREADABLE)
+    return name
+
+
+def _config_origin(data: bytes) -> tuple[str, str] | None:
+    """The host and repository of the one plain `origin` URL, or None when Git might read another.
+
+    An include could name another origin, so a config holding one names none here.
+    """
+    urls: list[bytes] = []
+    in_origin = False
+    for line in data.split(b"\n"):
+        section = _CONFIG_SECTION.fullmatch(line)
+        if section is not None:
+            if _INCLUDE_SECTION.fullmatch(section[1].strip()):
+                return None
+            in_origin = _ORIGIN_SECTION.fullmatch(section[1].strip()) is not None
+            continue
+        if in_origin and (entry := _CONFIG_URL.fullmatch(line)) is not None:
+            urls.append(entry[1])
+    if len(urls) != 1 or (plain := _PLAIN_URL.fullmatch(urls[0])) is None:
+        return None
+    # Only the host and repository leave here: the URL can carry a credential.
+    host, repository = git_status.parse_remote(plain[1].decode("ascii", "replace"))
+    return (host, repository.lower()) if host and repository else None
+
+
+def _checkout_root(start: int) -> int | None:
+    """The nearest folder at or above a held folder with a .git entry, or None at the top."""
+    current = os.dup(start)
+    try:
+        for _ in range(_CHECKOUT_DEPTH):
+            if _present_at(current, ".git"):
+                found, current = current, -1
+                return found
+            flags = os.O_RDONLY | (getattr(os, "O_DIRECTORY", 0) or 0) | os.O_NOFOLLOW
+            parent = os.open("..", flags, dir_fd=current)
+            if _identity(os.fstat(parent)) == _identity(os.fstat(current)):
+                os.close(parent)
+                return None
+            os.close(current)
+            current = parent
+        raise PlanReadError(PlanRefusal.TOO_MANY)
+    finally:
+        if current != -1:
+            os.close(current)
+
+
+def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
+    """The branch a session folder's checkout is on, and for GitHub where its origin points.
+
+    Reads only `HEAD` and the repository's `config` files, through the same guards as a plan
+    source: held directories, the privacy policy on every folder walked (including the Git
+    directory a linked worktree points to), no links and a byte cap. The caller runs it only
+    for a folder whose ancestry was admitted. None means the checkout could not be read.
+    """
+    if os.name == "nt" or not os.path.isabs(path):
+        return None
+    try:
+        return _held_checkout(os.path.realpath(path, strict=True), policy)
+    except (PlanReadError, NotOwnedError, OSError, UnicodeDecodeError, ValueError):
+        return None
+
+
+def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
+    with contextlib.ExitStack() as held:
+        folder = _directory_fd(
+            real, follow_links=False, directory_check=policy.check, require_owner=False
+        )
+        held.callback(os.close, folder)
+        root = _checkout_root(folder)
+        if root is None:
+            return PlanCheckout(None)
+        held.callback(os.close, root)
+        if _bare_layout(root):
+            # Git would read this folder as a bare repository instead of its .git entry.
+            return None
+        gitdir = _plan_git_dir(root, policy)
+        held.callback(os.close, gitdir)
+        head = _read_plan_leaf_at(gitdir, "HEAD", _GIT_HEAD_BYTES)
+        branch = _head_branch(head) if head is not None else None
+        if head is None or branch is None:
+            return None if head is None else PlanCheckout(None)
+        return PlanCheckout(branch, _checkout_origin(gitdir, policy))
+
+
+def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> tuple[str, str] | None:
+    # An unreadable config leaves the branch readable: a Linear key needs no repository.
+    try:
+        common = _plan_common_dir(gitdir, policy)
+        try:
+            configs = [
+                _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES),
+                _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES),
+            ]
+        finally:
+            os.close(common)
+    except (PlanReadError, NotOwnedError, OSError):
+        return None
+    if configs[0] is None:
+        return None
+    if configs[1] is not None and _ORIGIN_SECTION.search(configs[1]):
+        # A worktree's own config could point origin elsewhere.
+        return None
+    return _config_origin(configs[0])
 
 
 def list_plan_names(
