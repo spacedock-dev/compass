@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2573367,
+    "bytes": 2573619,
     "file": "react.html",
-    "sha256": "fa59adae4dce4cfe82e6e38886aa59d8eac61cb78e161aaa892029e6482fb4ca"
+    "sha256": "90c6cb921a61bbc2a340737d8734a001c0f9a01e5bc7eb78046df530dde58497"
   },
   "format": 1,
   "frontend": "react",
@@ -543,7 +543,7 @@
       },
       {
         "file": "frontend/src/drift/DriftLevelView.tsx",
-        "sha256": "48241301ee37c5c8881e605526a6d230b1f98b15506fee134e7a9b2146f2c605"
+        "sha256": "ef42118f05a825e8cdbee0f7064ea978597e41b79c30d88b29425ed71cf2802c"
       },
       {
         "file": "frontend/src/drift/DriftProvider.tsx",
@@ -715,7 +715,7 @@
       },
       {
         "file": "frontend/src/drift/nextStep.ts",
-        "sha256": "f2d9c71dfdd5cb35f0257d7774d38ba0b6d943be039ba7528dad86f1faa16fba"
+        "sha256": "a3ba1f803d37da5385acc9b11f77cdb5500d191311e6dd3838d68898dc48c126"
       },
       {
         "file": "frontend/src/drift/notice.ts",
