@@ -2236,6 +2236,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.io": {
             "compass_runtime.config",
+            # The Plan lane join keeps only an origin's host and repository (`parse_remote`).
+            "compass_runtime.git_status",
             "compass_runtime.state",
             # Diagnostics reuse the stdlib-only terminal sanitizer at the sink boundary.
             "compass_runtime.terminal_sessions",
@@ -2437,9 +2439,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.plan.grammar",
+            "compass_runtime.plan.links",
             "compass_runtime.plan.markdown",
             "compass_runtime.plan.model",
             "compass_runtime.plan.readers",
+            "compass_runtime.plan.session_join",
             "compass_runtime.plan.settings",
             "compass_runtime.plan.summary_states",
             "compass_runtime.plan.tracker_cli",
@@ -2488,6 +2492,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.plan.tracker_github": {
             "compass_runtime.plan.grammar",
+            "compass_runtime.plan.links",
             "compass_runtime.plan.markdown",  # The same unrecognised status as local readers.
             "compass_runtime.plan.model",
             "compass_runtime.plan.tracker_cli",
@@ -2495,11 +2500,20 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.plan.tracker_linear": {
             "compass_runtime.plan.grammar",
+            "compass_runtime.plan.links",
             "compass_runtime.plan.markdown",
             "compass_runtime.plan.model",
             "compass_runtime.plan.tracker_cli",
             "compass_runtime.plan.tracker_source",
             "compass_runtime.records",
+        },
+        "compass_runtime.plan.links": {
+            "compass_runtime.plan.model",
+            "compass_runtime.records",
+        },
+        "compass_runtime.plan.session_join": {
+            "compass_runtime.io",  # Type-only checkout record.
+            "compass_runtime.plan.model",  # Type-only issue reference.
         },
         "compass_runtime.plan.tracker_refresh": {
             "compass_runtime.plan.model",
