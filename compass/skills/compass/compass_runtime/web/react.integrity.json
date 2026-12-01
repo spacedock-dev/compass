@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2556355,
+    "bytes": 2574171,
     "file": "react.html",
-    "sha256": "e082351086b83b17a7102547fe847e907ee8ae5ef84daa028682d278dfab22c7"
+    "sha256": "6eb59aa633d74eb2857ebec92956a77912cda170b1dc753afba5729c10defd29"
   },
   "format": 1,
   "frontend": "react",
@@ -543,7 +543,7 @@
       },
       {
         "file": "frontend/src/drift/DriftLevelView.tsx",
-        "sha256": "46b07ca5419027bc666ebd9e18cfb289853379ea057d5b2f37d3513c2ccf6ff0"
+        "sha256": "5f407eacb3fed377e394ab71e88255ac45c998d2be1f9437fd3b3c01574e2efa"
       },
       {
         "file": "frontend/src/drift/DriftProvider.tsx",
@@ -602,6 +602,10 @@
         "sha256": "917e3717d61fef4f8f718971c9052a05bd6f6c014bb4520c6c0d00c73442dc5a"
       },
       {
+        "file": "frontend/src/drift/NextStepLine.tsx",
+        "sha256": "f08645b0612050fc7c52188f9180fe5403459bb363aa7d300768054ccabf7a15"
+      },
+      {
         "file": "frontend/src/drift/ReadingAllowance.tsx",
         "sha256": "83ba9e742a94694597af8759719920a71effe6b95c48d8ea6a635098eec0dc1c"
       },
@@ -615,7 +619,7 @@
       },
       {
         "file": "frontend/src/drift/ReadingResult.tsx",
-        "sha256": "04deb84b92f4c8677f8b9eedea8bbd6151434e6e2861ff45ae01478058280970"
+        "sha256": "8cae16bdbda03250c8c34fa5743903503079cceb5438373102f9cbc373dd828c"
       },
       {
         "file": "frontend/src/drift/ShowMore.tsx",
@@ -708,6 +712,10 @@
       {
         "file": "frontend/src/drift/monitor.ts",
         "sha256": "b379ea6252b5336e6ee1749706406cc0b90d80d05429842d5949bf017f03d613"
+      },
+      {
+        "file": "frontend/src/drift/nextStep.ts",
+        "sha256": "bd8bac99d93ab5650be87034ba29d559904e26547579599f45bf76d54732c4c8"
       },
       {
         "file": "frontend/src/drift/notice.ts",
@@ -923,7 +931,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "c9077891424290c5dce087b46f2f4c749aa95e7d77ff1dcdb60950fbd06f24cb"
+        "sha256": "7c327f52e021f608203a177f211cf9dd5c5f307d6e368ef4a9f1fb9900ad1637"
       },
       {
         "file": "frontend/src/lib/utils.ts",
