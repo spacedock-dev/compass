@@ -517,6 +517,34 @@ class AttachReadingsTest(CaseToolTestCase):
         self.assertEqual(saved["digest_commit"], _git(self.repo, "rev-parse", "HEAD").strip())
         self.assertIn(case_id, saved["readings"])
 
+    def test_a_key_repeated_inside_a_reading_refuses_and_keeps_the_attachment(self) -> None:
+        case_id = self.marked("h", "h")
+        late = a_reading(time.time() + 60, line_1={"result": "departure"})
+        self.assertEqual(self.attach({case_id: late}), 0)
+        attached = self.home / "drift-levels" / "readings.json"
+        original = attached.read_bytes()
+        # json would keep the second `read_at` and drop the early one without a word.
+        early = json.dumps({**late, "read_at": time.time() - 3600})[:-1]
+        spec = self.home / "drift-levels" / "readings-spec.json"
+        spec.write_text(
+            f'{{"v":1,"readings":{{{json.dumps(case_id)}:{early},"read_at":{late["read_at"]}}}}}}}',
+            encoding="utf-8",
+        )
+        self.out.clear()
+        self.assertEqual(
+            levels_cases.attach_readings(
+                spec,
+                home=str(self.home),
+                repo_root=str(self.repo),
+                digest_path=str(self.digest_path),
+                now=time.time() + 120,
+                say=self.say,
+            ),
+            1,
+        )
+        self.assertIn('the attachment spec names "read_at" more than once', "\n".join(self.out))
+        self.assertEqual(original, attached.read_bytes())
+
     def test_nothing_attaches_before_the_digest_is_committed(self) -> None:
         self.build(self.case())
         self.mark(Answers("h", "h"))
@@ -2880,18 +2908,26 @@ class CodexScoreTest(CodexReplayTestCase):
         self.assertEqual([], sorted(set(self.root.rglob("*")) - files))
 
     def test_an_ordinary_codex_replay_never_reads_the_qualification_ledger(self) -> None:
-        # This version reuses levels replay receipts only, so replay, attachment and scoring
-        # never consult the producer qualification's grant (or repair its state).
         ids = self.two_cases()
         self.allow()
         self.model = FakeModel(reply=self.reply())
-        with unittest.mock.patch.object(
-            abstention_ledger, "codex_grant", wraps=abstention_ledger.codex_grant
-        ) as grant:
+        with (
+            unittest.mock.patch.object(
+                abstention_ledger,
+                "codex_grant",
+                side_effect=AssertionError("read qualification grant"),
+            ) as grant,
+            unittest.mock.patch.object(
+                abstention_ledger,
+                "_read_codex_index",
+                side_effect=AssertionError("read qualification index"),
+            ) as index,
+        ):
             self.assertEqual(self.read(*ids), 0, self.out)
             self.assertEqual(self.attach_replayed(), 0, self.out)
             self.assertEqual(self.score(), 0, self.out)
-        self.assertEqual(0, grant.call_count)
+        grant.assert_not_called()
+        index.assert_not_called()
         self.assertEqual(self.results()["verdict"], levels_cases.VERDICT_PASSED)
 
     def test_a_missing_reading_cannot_accompany_a_codex_pass(self) -> None:

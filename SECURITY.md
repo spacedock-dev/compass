@@ -4681,7 +4681,11 @@ before another reservation.
 The scorer keeps an
 exclusive, digest-bound attempt record under
 `~/.cargento/codex-qualification-spend.json.results/`. These records hold local outcomes,
-bounded model explanations and the time each was scored. Prompts and raw replies stay out.
+bounded model explanations and the time each was scored. A reusable Codex result also keeps
+the screened production assessment and digests for the assessment, frozen inputs, prompt and
+producer. The scorer samples a timestamp just before invoking the producer and records it
+after bounded capture. The same data stays in the private checkpoint.
+Prompts and raw replies stay out.
 The packet checkpoint holds the ledger's calls up to its last attempt, each matched to that
 attempt's witnessed digest, so a reservation another client records in between stays out of
 it for reconciliation. Every resume republishes the summary from the verified checkpoint, with
@@ -4764,10 +4768,15 @@ and historical abstention scorer results can still contain a bare value from a m
 
 Each replay also needs one-call approval, reading consent, tool-output consent and capacity in
 the ordinary rolling reading-permission ledger. Deterministic level scoring makes no model
-call. Reuse needs exact input, prompt and producer bindings, with blind level marks predating
-the output. This version accepts only levels replay receipts there; a producer-qualification
-charge is never a replay charge. This replay allowance is separate from producer qualification
-and its retry.
+call. Attachment and scoring require the verified replay genesis, including an approved
+allowance of zero. Explicit qualification reuse also needs a settled usable or semantic-failed
+attempt with a witnessed assessment and matching input, prompt, producer and reading digests.
+Both checks require the witnessed timestamp to fall in a later whole second than Git's blind
+marks commit and keep the original assessment intact. Qualification verification checks the
+immutable attempt, independent witness and committed reviews without repairing the index or
+quarantining receipts. Ordinary replay,
+attachment and scoring leave the qualification ledger unread. A reused charge stays with
+qualification and spends none of the separate replay allowance.
 
 After each exposure, checkpoint; the next listed call and any explicitly included availability
 retry may run automatically within the approved batch. Stop after each batch for the owner's

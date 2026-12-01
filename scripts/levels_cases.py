@@ -58,7 +58,7 @@ import abstention_ledger
 import store_paths
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SKILL = os.path.join(_ROOT, "compass", "skills", "compass")
@@ -199,10 +199,14 @@ def _write(path: str, body: Any) -> None:
     os.replace(tmp, path)
 
 
-def _load(path: str) -> dict[str, Any]:
+def _load(
+    path: str,
+    *,
+    object_pairs_hook: Callable[[list[tuple[str, Any]]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     try:
         with open(path, encoding="utf-8") as handle:
-            body = json.load(handle)
+            body = json.load(handle, object_pairs_hook=object_pairs_hook)
     except (OSError, ValueError):
         return {}
     return body if isinstance(body, dict) else {}
@@ -1314,6 +1318,7 @@ def _producer(case: Mapping[str, Any]) -> str:
 
 
 _BINDING_KEYS = frozenset({"producer", "request", "inputs", "charge", "reading"})
+_QUALIFICATION_CHARGE = "qualification:"
 
 
 def reading_digest(reading: Any) -> str:
@@ -1606,6 +1611,74 @@ def _matches_frozen_prompt(case: Mapping[str, Any], request: Any) -> bool:
     )
 
 
+def _qualification_id(binding: Any) -> str:
+    charge = binding.get("charge") if isinstance(binding, dict) else None
+    if isinstance(charge, str) and charge.startswith(_QUALIFICATION_CHARGE):
+        charge_id = charge.removeprefix(_QUALIFICATION_CHARGE)
+        if _replay_id(charge_id):
+            return charge_id
+    return ""
+
+
+def _qualification_charges(ids: set[str]) -> dict[str, dict[str, Any]]:
+    if not ids:
+        return {}
+    try:
+        proofs = abstention_ledger.codex_reusable_readings(ids)
+    except (
+        abstention_ledger.LedgerError,
+        OSError,
+        KeyError,
+        RecursionError,
+        TypeError,
+        ValueError,
+    ) as error:
+        msg = f"the qualification ledger could not be verified ({error})"
+        raise ReplayLedgerError(msg) from error
+    return {
+        _QUALIFICATION_CHARGE + charge_id: {
+            **proof,
+            "request": proof["prompt"],
+            # Git only records a whole second. Within it, the order is ambiguous.
+            "at": int(proof["output_not_before"]),
+        }
+        for charge_id, proof in proofs.items()
+    }
+
+
+def _qualification_attachments(
+    selected: Any, available: set[str], *, matches_marks: bool
+) -> dict[str, tuple[dict[str, str], dict[str, Any]]]:
+    if not isinstance(selected, dict) or not all(
+        _replay_id(charge) for charge in selected.values()
+    ):
+        msg = "qualification must map Codex case IDs to qualification charge IDs"
+        raise ReplayLedgerError(msg)
+    if not selected.keys() <= available:
+        msg = "select one reading per case in the committed marks"
+        raise ReplayLedgerError(msg)
+    if not matches_marks:
+        msg = "the frozen cases no longer match the marks"
+        raise ReplayLedgerError(msg)
+    charges = _qualification_charges(set(selected.values()))
+    attachments = {}
+    for key, charge_id in selected.items():
+        charge = _QUALIFICATION_CHARGE + charge_id
+        proof = charges.get(charge)
+        if proof is None:
+            msg = f"{key} has no verified qualification reading"
+            raise ReplayLedgerError(msg)
+        binding = {
+            "inputs": proof["inputs"],
+            "producer": proof["producer"],
+            "request": proof["request"],
+            "reading": proof["reading"],
+            "charge": charge,
+        }
+        attachments[key] = binding, proof
+    return attachments
+
+
 def _binding_problem(
     case: Mapping[str, Any] | None,
     binding: Any,
@@ -1636,6 +1709,10 @@ def _binding_problem(
             and charge.get("inputs") == binding["inputs"]
             and charge.get("request") == binding["request"],
             "its charge was approved for another request",
+        ),
+        (
+            charge is None or charge.get("producer", binding["producer"]) == binding["producer"],
+            "its charge used another producer",
         ),
         (at is not None and at > committed_at, "its charge predates the committed marks digest"),
         (
@@ -1671,6 +1748,36 @@ def _allowance_problem(path: str | None, error: ReplayLedgerError) -> str:
     return f"the replay allowance ledger{location} could not be verified ({error})"
 
 
+def _attached_charges(
+    attached: Mapping[str, Any], allowance_path: str | None
+) -> tuple[str, dict[str, dict[str, Any]]]:
+    anchor, charges = _allowance_charges(allowance_path)
+    if attached.get("allowance") != anchor:
+        return anchor, {}
+    bindings = attached.get("bindings")
+    readings = attached.get("readings")
+    if isinstance(bindings, dict) and isinstance(readings, dict):
+        selected = {charge for key in readings if (charge := _qualification_id(bindings.get(key)))}
+        charges.update(_qualification_charges(selected))
+    return anchor, charges
+
+
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    # json keeps the last of a repeated key silently, at any depth: a second `qualification` or
+    # `readings` map would hide the first, so a repeat anywhere refuses rather than picking one.
+    body: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in body:
+            msg = f"the attachment spec names {json.dumps(key)} more than once"
+            raise ReplayLedgerError(msg)
+        body[key] = value
+    return body
+
+
+def _load_attachment_spec(path: str) -> dict[str, Any]:
+    return _load(path, object_pairs_hook=_unique_keys)
+
+
 def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
     spec_path: str | os.PathLike[str],
     *,
@@ -1698,17 +1805,33 @@ def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
         return 1
     # Only the committed marks' cases (V4): the marks hash to the committed
     # digest, checked above, so these are exactly the committed ones.
-    cases = set(_marks(_load(paths["marks"])))
-    raw = _load(str(spec_path))
-    readings = raw.get("readings") if raw.get("v") == 1 else None
-    given = raw.get("bindings")
-    bindings: dict[str, Any] = given if isinstance(given, dict) else {}
-    by_id = {str(c.get("id")): c for c in _load(paths["cases"]).get("cases") or []}
-    if not isinstance(readings, dict) or not readings:
-        say(f"No readings in {spec_path}: it wants {{'v': 1, 'readings': {{case id: reading}}}}.")
-        return 1
+    saved = _load(paths["marks"])
+    cases = set(_marks(saved))
+    body = _load(paths["cases"])
+    by_id = {str(c.get("id")): c for c in body.get("cases") or []}
     try:
+        raw = _load_attachment_spec(str(spec_path))
+        readings = raw.get("readings", {}) if raw.get("v") == 1 else None
+        selected = raw.get("qualification", {}) if raw.get("v") == 1 else {}
+        given = raw.get("bindings")
+        bindings: dict[str, Any] = given if isinstance(given, dict) else {}
+        if not isinstance(readings, dict) or not (readings or selected):
+            say(
+                f"No readings in {spec_path}: "
+                "it wants {'v': 1, 'readings': {case id: reading}}."
+            )
+            return 1
         anchor, charges = _allowance_charges(allowance_path) if codex else ("", {})
+        if selected:
+            additions = _qualification_attachments(
+                selected,
+                cases - readings.keys() if codex else set(),
+                matches_marks=saved.get("cases_digest") == digest(body),
+            )
+            for key, (binding, proof) in additions.items():
+                readings[key] = proof["assessment"]
+                bindings[key] = binding
+                charges[binding["charge"]] = proof
     except ReplayLedgerError as error:
         say(f"Refused: {error}. Nothing was attached.")
         return 1
@@ -1720,7 +1843,9 @@ def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
             problems.append(f"{key}: not a case in the committed marks")
         elif _admit(config, value) is None:
             problems.append(f"{key}: the annotation store would refuse this reading")
-        elif read_at is None or read_at <= committed.committed_at:
+        elif (not codex or not _qualification_id(bindings.get(key))) and (
+            read_at is None or read_at <= committed.committed_at
+        ):
             problems.append(f"{key}: made before the marks digest was committed")
         elif codex and (
             why := _binding_problem(
@@ -1779,12 +1904,14 @@ def _reading_for(  # noqa: PLR0911 - keep each distinct refusal token
     value = (attached.get("readings") or {}).get(str(case["id"]))
     if value is None:
         return None, ""
+    bindings = attached.get("bindings")
+    binding = (
+        bindings.get(str(case["id"]))
+        if charges is not None and isinstance(bindings, dict)
+        else None
+    )
     if charges is not None and _binding_problem(
-        case,
-        (attached.get("bindings") or {}).get(str(case["id"])),
-        charges,
-        committed.committed_at,
-        value,
+        case, binding, charges, committed.committed_at, value
     ):
         return None, "unbound"
     if (
@@ -1793,7 +1920,9 @@ def _reading_for(  # noqa: PLR0911 - keep each distinct refusal token
     ):
         return None, "other-digest"
     read_at = _number(value.get("read_at")) if isinstance(value, dict) else None
-    if read_at is None or read_at <= committed.committed_at:
+    if (charges is None or not _qualification_id(binding)) and (
+        read_at is None or read_at <= committed.committed_at
+    ):
         return None, "predates-marks"
     if witness is not None and not witness.matches(str(case["id"]), value):
         return None, "unbound"
@@ -1895,14 +2024,15 @@ def score(  # noqa: C901, PLR0911, PLR0915 - validate inputs before scoring eith
         return 1
     attached = _load(paths["readings"])
     config = _config()
+    charges: dict[str, dict[str, Any]] | None = None
+    anchor = ""
     try:
-        anchor, approved = _allowance_charges(allowance_path) if codex else ("", {})
+        if codex:
+            anchor, charges = _attached_charges(attached, allowance_path)
         witness = None if codex else _ClaudeWitness(repo_root, committed)
     except (ReplayLedgerError, abstention_ledger.LedgerError) as error:
         say(f"Not scored: {error}. Nothing was written.")
         return 1
-    # A readings file attached under a different allowance still scores as unbound.
-    charges = (approved if attached.get("allowance") == anchor else {}) if codex else None
     rows = {
         str(case["id"]): _score_case(
             levels,
@@ -2073,7 +2203,8 @@ def _inputs(case: Mapping[str, Any]) -> str:
 
     A Codex case binds more: its recovered messages and checks, the frozen lifecycle row and
     tool output, the sealed source and parser identities and the prompt the production reader
-    built, so that no reading can stand for a case whose evidence or prompt has changed.
+    built. Qualification and levels use the same digest so a reading cannot stand for a
+    case whose history, Intent revision or prompt has changed.
     """
     if case.get("harness") == "codex":
         sources = case.get("sources") or {}
