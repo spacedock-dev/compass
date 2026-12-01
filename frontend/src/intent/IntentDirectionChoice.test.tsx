@@ -215,6 +215,122 @@ describe('Add as a line', () => {
   });
 });
 
+const codexDirectionRow = {
+  ...SAVED_AT,
+  harness: 'codex',
+  codex_hold_version: 'before',
+  codex_held_prompt_fields: [],
+};
+
+function codexDirection() {
+  return mountSession({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    store: SAVED,
+    session: codexDirectionRow,
+    routes: {
+      '/api/project-context': () =>
+        json({
+          codex_hold_versions: { s1: 'before' },
+          semantic: {
+            facts: [{ ...fact('f1', 600, WHOLE), source_session: { harness: 'codex', sid: 's1' } }],
+          },
+        }),
+      '/api/direction': () =>
+        json({
+          ok: true,
+          text: WHOLE,
+          hold_version: 'before',
+          goal_choice: { fact_id: 'f1', text: WHOLE, at: 600, cut: false },
+          results: [{ ok: true, text: WHOLE, clipped: false }],
+        }),
+      '/api/annotate': () => stored(2),
+    },
+  });
+}
+
+async function reclassifyDirection(page: ReturnType<typeof codexDirection>) {
+  page.state.routes['/api/project-context'] = () =>
+    json({
+      codex_hold_versions: { s1: 'after' },
+      semantic: {
+        facts: [
+          {
+            ...fact('f1', 600, WHOLE),
+            source_session: { harness: 'codex', sid: 's1' },
+            codex_held: true,
+          },
+        ],
+      },
+    });
+  await page.poll({
+    ...board(
+      { ...codexDirectionRow, codex_hold_version: 'after', codex_held_prompt_fields: ['title'] },
+      SAVED,
+    ),
+    generated: 1001,
+  });
+  await settle(page);
+}
+
+it.each([false, true])(
+  'keeps a generated Codex goal bound until an actual edit (%s)',
+  async (edited) => {
+    const page = codexDirection();
+    await settle(page);
+    await press(control('direction-goal'));
+    await settle(page);
+    expect(goalBox().value).toBe(RULE);
+    expect(text('[data-next-cockpit-goal-source]')).toBe(
+      'Drafted from the prompt you chose · not saved',
+    );
+    if (edited) type(goalBox(), RULE + ' Use my wording.');
+    await reclassifyDirection(page);
+    if (edited) expect(goalBox().value).toBe(RULE + ' Use my wording.');
+    else {
+      expect(goalBox()).toBeNull();
+      expect(text('[data-next-cockpit-goal-source]')).toMatch(/^You wrote this · saved/);
+    }
+    const save = control('held-save');
+    if (save) await press(save);
+    const post = page.allPosts().find(({ path }) => path === '/api/annotate');
+    if (edited) {
+      expect(post?.body).toMatchObject({ goal: RULE + ' Use my wording.' });
+      expect(post?.body).not.toHaveProperty('direction_source');
+    } else {
+      expect(post).toBeUndefined();
+    }
+  },
+);
+
+it('sends the source with an untouched Codex direction excerpt', async () => {
+  const page = codexDirection();
+  await settle(page);
+  await press(control('direction-goal'));
+  await settle(page);
+  await press(control('held-save'));
+  expect(page.allPosts().find(({ path }) => path === '/api/annotate')?.body).toMatchObject({
+    goal: RULE,
+    direction_source: { fact_id: 'f1', at: 600 },
+  });
+});
+
+it('withdraws the pending outcome excerpt when its Codex source becomes held', async () => {
+  const page = codexDirection();
+  await settle(page);
+  await press(control('direction-add'));
+  await settle(page);
+  expect(
+    (document.querySelector('[data-next-cockpit-direction-area] textarea') as HTMLTextAreaElement)
+      ?.value ??
+      (document.querySelector('textarea[data-next-focus^="direction:"]') as HTMLTextAreaElement)
+        ?.value,
+  ).toBe(RULE);
+  await reclassifyDirection(page);
+  const save = control('held-save');
+  if (save) await press(save);
+  expect(page.posts('/api/annotate')).toBe(0);
+});
+
 describe('Make it the goal', () => {
   it.each([undefined, 'same'])(
     'uses a Codex direction only with a matching hold version (%s)',

@@ -836,6 +836,24 @@ def _starter(goal_opening: str, first_departure: str | None) -> str:
     return ""
 
 
+def _adopted_entry(
+    row: Mapping[str, Any], own: list[Any], goal: str, bound_goal_fact: str | None
+) -> str:
+    if bound_goal_fact is not None:
+        return bound_goal_fact
+    adopted = reading.adopted_prompt(
+        {
+            "goal_source": row["annotation_goal_source"],
+            "goal_source_at": row.get("annotation_goal_source_at"),
+            "goal": goal,
+        },
+        codex_holds.eligible_facts(own),
+        str(row.get("harness") or ""),
+        str(row.get("sid") or ""),
+    )
+    return adopted[0] if adopted else ""
+
+
 def compose(
     row: Mapping[str, Any],
     facts: Iterable[Any],
@@ -845,12 +863,15 @@ def compose(
     clock: Callable[[float], str] = clock_text,
     person_at: float | None = None,
     line_requests: Mapping[str, float] | None = None,
+    bound_goal_fact: str | None = None,
 ) -> dict[str, Any]:
     """The correction for one session, or why there is none.
 
     `lines_judged` is whether this harness's route can carry the checks a
     verdict on an outcome line rests on: where it cannot, the page demotes
     every such verdict (`nextReadingOutputLimit`), and so does this.
+
+    `bound_goal_fact` is empty when a revision has a native binding that could not be recovered.
 
     `{"ok": True, "parts": [...]}`, each part text or `{"entry": fact_id}`;
     `{"ok": False, "reason": "nothing"}` with nothing to steer from; or the
@@ -899,18 +920,8 @@ def compose(
         return {"ok": False, "reason": REASON_NOTHING}
     head: list[list[Part]] = [[f"Back to my goal: {goal}"]] if goal.strip() else []
     if head and row.get("annotation_goal_source") in reading.PROMPT_SOURCES:
-        adopted = reading.adopted_prompt(
-            {
-                "goal_source": row["annotation_goal_source"],
-                "goal_source_at": row.get("annotation_goal_source_at"),
-                "goal": goal,
-            },
-            codex_holds.eligible_facts(own),
-            str(row.get("harness") or ""),
-            str(row.get("sid") or ""),
-        )
-        if adopted:
-            head[0].append({"entry": adopted[0]})
+        if fact_id := _adopted_entry(row, own, goal, bound_goal_fact):
+            head[0].append({"entry": fact_id})
         else:
             head[0][0] = f"Back to my goal: {goal.rstrip('…')}…"
     # A contradicted claim is a departure of the claims row; an unshown one is a question, and the

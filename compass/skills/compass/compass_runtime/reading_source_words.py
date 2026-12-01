@@ -6,6 +6,7 @@ nor all-agent coverage, and is not a word cache or a source reader.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -36,6 +37,7 @@ class MessageWords:
     binding: Binding | None = None
     words: str | None = None
     total: int | None = None
+    digest: str | None = None
 
 
 @dataclass(frozen=True)
@@ -158,7 +160,16 @@ class Join:
                 config, row.value, self.parent.harness, len(row.raw)
             )
             result = (
-                replace(result, state="whole", reason="", words=words, total=len(words))
+                replace(
+                    result,
+                    state="whole",
+                    reason="",
+                    words=words,
+                    total=len(words),
+                    digest=hashlib.sha256(row.raw.rstrip(b"\r\n")).hexdigest()
+                    if result.harness == "codex" and result.type == "user_message"
+                    else None,
+                )
                 if words
                 else replace(result, state="unavailable", reason="empty")
             )

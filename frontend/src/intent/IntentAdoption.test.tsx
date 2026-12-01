@@ -1,4 +1,4 @@
-import { openSelect, chooseSelect } from '../../test/select';
+import { closeSelect, openSelect, chooseSelect } from '../../test/select';
 import { act, fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { json } from './testing';
@@ -45,6 +45,54 @@ async function choose(page: Awaited<ReturnType<typeof mountSession>>, factId: st
   await chooseSelect(select(), factId);
   await page.settle();
 }
+
+it('saves the latest mirror at its verified native time when the opening prompt is held', async () => {
+  const title = 'Keep the delivery tests passing.';
+  const session = {
+    harness: 'codex',
+    codex_held_prompt_fields: ['first_prompt', 'title'],
+    codex_hold_version: 'before',
+    codex_prompt_sources: {},
+    prompt_states_work: true,
+    prompt_at: 600.003,
+    title,
+  };
+  const page = mountSession({
+    hash: '#n=session:alpha%2Fapp:codex:s1',
+    session,
+    routes: {
+      '/api/project-context': (request) =>
+        request.url.includes('prompts=1')
+          ? json({
+              prompt_choices: [],
+              prompt_hold_version: 'before',
+              latest_prompt: {
+                text: title,
+                at: 600.001,
+                displayed_at: 600.003,
+                hold_version: 'before',
+              },
+            })
+          : json({}),
+      '/api/annotate': () => stored(1),
+    },
+  });
+  await settle(page);
+  expect(page.state.requests.some((request) => request.url.includes('prompts=1'))).toBe(false);
+  expect(select()).not.toBeNull();
+  await open(page);
+  await closeSelect();
+  expect(text('[data-next-cockpit-goal-source]')).toContain('Drafted from your latest prompt');
+  await press(control('held-save'));
+  expect(page.allPosts().find(({ path }) => path === '/api/annotate')?.body).toMatchObject({
+    adopt: 'latest-prompt',
+    expected_prompt: title,
+    expected_prompt_at: 600.001,
+  });
+  await page.poll({ ...board({ ...session, codex_hold_version: 'after' }), generated: 1001 });
+  await settle(page);
+  expect(goalBox()?.value).not.toBe(title);
+});
 
 describe('the "Use your prompt" menu', () => {
   it('reads the prompts once per opening, by the reader’s gesture, and never from a poll', async () => {

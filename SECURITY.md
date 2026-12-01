@@ -157,8 +157,10 @@ The posture rests on two invariants:
    in Dismissals; the other two share one file,
    `compass-annotations.json`, bounded by a session count and a revision count rather than by age,
    and by a 16 MiB read limit that every write trims to, dropping the least recently written
-   entries and never the one being written. A store file that exists and cannot be read whole is
-   never written over: every save answers `untrusted` until it can be, because a write would keep
+   entries and never the one being written. A Codex latest-prompt revision keeps the native
+   message's time, fact identity and record digest beside the saved goal excerpt. The identity
+   and digest stay in the private annotation revision. A store file that exists and cannot be read
+   whole is never written over: every save answers `untrusted` until it can be, because a write would keep
    only what this build could read, and the board says the file could not be read rather than
    showing every session as one nobody typed against. A session whose own entry this build cannot
    read is kept as it was, and a save, adoption or discard of it answers `unreadable`. Every write

@@ -16,7 +16,9 @@ import { markAndSay, say } from './cues';
 import {
   adoption,
   chosenCandidate,
+  directionExcerpt,
   directionLinesQuestion,
+  draftPrompt,
   discardKey,
   foundGoal,
   goalKey,
@@ -34,7 +36,7 @@ import {
   type Draft,
   type DraftInput,
 } from './derive';
-import { promptCandidate, sessionGoalCandidate } from '../sessions/intent';
+import { sessionGoalCandidate } from '../sessions/intent';
 import { requestFocus } from '../drift/focus';
 import { driftCtxFor } from '../drift/state';
 import { intentLogFor } from './logContext';
@@ -127,7 +129,7 @@ function candidateFor(ctx: Ctx, input: DraftInput, source: string): Draft | null
     );
   }
   if (source === 'first-prompt' || source === 'latest-prompt') {
-    return promptCandidate(input.session, source);
+    return draftPrompt(input, source);
   }
   return null;
 }
@@ -356,6 +358,10 @@ async function saveWork(
   const found = changes.goal ? foundGoal(input) : null;
   if (changes.goal) {
     body['goal'] = changes.typed;
+    const direction = input.session['harness'] === 'codex' ? directionExcerpt(input) : null;
+    if (direction && direction.at !== null) {
+      body['direction_source'] = { fact_id: direction.factId, at: direction.at };
+    }
     if (found?.receipt) {
       body['found_goal'] = {
         receipt: found.receipt,

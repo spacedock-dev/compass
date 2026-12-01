@@ -13,6 +13,44 @@ if TYPE_CHECKING:
     from .reading_source_words import MessageWords
 
 
+def adopted_prompt(
+    revision: Mapping[str, Any],
+    facts: Sequence[Mapping[str, Any]],
+    harness: str,
+    sid: str,
+    *,
+    observed: Sequence[Mapping[str, Any]] = (),
+) -> tuple[str, str] | None:
+    """A bound revision can recover only the particular native record it saved."""
+    digest = revision.get("goal_source_digest")
+    identity = revision.get("goal_source_fact_id")
+    if "goal_source_digest" not in revision:
+        return reading.adopted_prompt(
+            revision, codex_holds.eligible_facts(observed or facts), harness, sid
+        )
+    if (
+        not digest
+        or not identity
+        or any(
+            fact.get("fact_id") == identity
+            and (fact.get(codex_holds.HELD_FLAG) is True or fact.get(reading.COPIED_FLAG) is True)
+            for fact in observed
+        )
+    ):
+        return None
+    at = revision.get("goal_source_at")
+    candidates = [
+        fact for fact in facts if fact.get("fact_id") == identity and fact.get("at") == at
+    ]
+    if (
+        len(candidates) != 1
+        or candidates[0].get("request_source_digest") != digest
+        or candidates[0].get(codex_holds.HELD_FLAG) is True
+    ):
+        return None
+    return reading.adopted_prompt(revision, candidates, harness, sid)
+
+
 @dataclass(frozen=True)
 class Proof:
     saved_goal: str
@@ -97,7 +135,12 @@ def _joined(
             and type(word.total) is int
             and word.total == len(word.words or "")
         ):
-            result.append((word, {**fact, reading.WORDS_FIELD: word.words}))
+            result.append(
+                (
+                    word,
+                    {**fact, reading.WORDS_FIELD: word.words, "request_source_digest": word.digest},
+                )
+            )
     return result
 
 
@@ -124,12 +167,19 @@ def restore(
             if _whole(goal) and not goal.endswith("…")
             else None
         )
+    observed = facts
     facts = codex_holds.eligible_facts(facts)
     joined = _joined(facts, words, harness, sid)
     candidates = reading._goal_source_candidates(  # noqa: SLF001 - existing ambiguity/copied policy
         row, facts, [fact for _, fact in joined]
     )
-    selected = reading.adopted_prompt(revision, candidates, harness, sid)
+    selected = adopted_prompt(
+        revision,
+        [fact for _, fact in joined],
+        harness,
+        sid,
+        observed=[*candidates, *observed] if revision.get("goal_source_digest") else candidates,
+    )
     matches = [word for word, _ in joined if (word.fact_id, word.words) == selected]
     if selected is None or len(matches) != 1:
         return None

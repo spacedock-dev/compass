@@ -9,7 +9,15 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from . import analyze_diagnostics, codex_holds, declared_sessions, observer, reading, records
+from . import (
+    analyze_diagnostics,
+    codex_holds,
+    declared_sessions,
+    observer,
+    reading,
+    reading_goal_proof,
+    records,
+)
 from .reading import (
     _FINAL_NOTES,
     NO_OUTCOME_LINES_NOTE,
@@ -42,7 +50,6 @@ from .reading import (
     _scope_text,
     _unsent_checks_note,
     _with_ci,
-    adopted_prompt,
     asks_goal,
     baseline_at,
     build_prompt,
@@ -178,7 +185,13 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
         _goal_source_candidates(row, eligible, recovered_sources) if adopted else eligible
     )
     request_sources = listed_request_sources(eligible, recovered_sources)
-    source = adopted_prompt(latest, source_facts, harness, sid) if adopted else None
+    source = (
+        reading_goal_proof.adopted_prompt(
+            latest, recovered_sources, harness, sid, observed=source_facts
+        )
+        if adopted
+        else None
+    )
     construction_started = capture.start()
     prompt, selected = build_prompt(
         ledger,

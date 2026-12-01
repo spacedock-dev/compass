@@ -24,6 +24,7 @@ export interface ChosenPrompt {
   readonly at: number | null;
   readonly cut?: boolean;
   readonly direction?: boolean;
+  readonly excerpt?: string;
   readonly holdVersion?: string | undefined;
   /** `session-goal` for the goal the session set with /goal, which has no fact id and is checked against the
       row's own `session_goal` instead of the menu. Absent for a prompt. */
@@ -75,6 +76,8 @@ export interface PromptList {
   /** The read itself failed, as distinct from a read that found none of the reader's prompts. */
   readonly failed?: boolean;
   readonly bounded?: boolean;
+  readonly ambiguous?: boolean;
+  readonly latest?: unknown;
   readonly holdVersion?: string | undefined;
 }
 
@@ -85,6 +88,7 @@ export interface DirectionLine {
   readonly factId: string;
   readonly n: string | null;
   readonly later: boolean;
+  readonly holdVersion?: string | undefined;
   opening?: boolean;
   error?: string;
   /* The whole text as the reader edits it. Mutated in place, as a reply that lands while the reader is still

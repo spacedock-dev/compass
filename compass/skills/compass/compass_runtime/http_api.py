@@ -28,6 +28,7 @@ from compass_runtime import (
     analyze_capacity,
     board_explanations,
     ci_read,
+    codex_goal_sources,
     codex_holds,
     codex_reading,
     compass_turns,
@@ -46,6 +47,7 @@ from compass_runtime import (
     notifications,
     quota,
     reading_evidence,
+    reading_goal_proof,
     reading_long_admission,
     reading_long_coordinator,
     reading_long_history,
@@ -1421,8 +1423,14 @@ def _prompt_facts(
     harness, sid = str(row.get("harness") or ""), str(row.get("sid") or "")
     wanted = {"harness": harness, "sid": sid}
     path = runtime_observer.resolve_transcript(application.config, application.state, harness, sid)
-    source = (
-        runtime_project_context.transcript_user_facts(
+    if not path:
+        source = []
+    elif harness == "codex":
+        source = codex_goal_sources.prompt_facts(
+            application.config, application.state, path, sid, coverage
+        )
+    else:
+        source = runtime_project_context.transcript_user_facts(
             application.config,
             application.state,
             path,
@@ -1431,9 +1439,6 @@ def _prompt_facts(
             goal_choices=True,
             coverage=coverage,
         )
-        if path
-        else []
-    )
     copied_ids = {
         fact.get("fact_id")
         for fact in facts
@@ -1441,7 +1446,8 @@ def _prompt_facts(
         and fact.get(runtime_reading.COPIED_FLAG) is True
         and fact.get("source_session") == wanted
     }
-    marked = copied_corrections.mark({"semantic": {"facts": source}}, [row])
+    ambiguous = coverage.pop("ambiguous_facts", []) if coverage is not None else []
+    marked = copied_corrections.mark({"semantic": {"facts": [*source, *ambiguous]}}, [row])
     sources, versions = codex_holds.classify_facts(
         application.config,
         marked["semantic"]["facts"],
@@ -1449,14 +1455,24 @@ def _prompt_facts(
     )
     if coverage is not None and sid in versions:
         coverage["hold_version"] = versions[sid]
-    return [
-        fact
-        for fact in sources
-        if fact.get("source_session") == wanted
-        and fact.get("fact_id") not in copied_ids
-        and fact.get(codex_holds.HELD_FLAG) is not True
-        and runtime_reading.author_of(fact) == runtime_reading.AUTHOR_PERSON
-    ]
+
+    def eligible(items: list[Any]) -> list[dict[str, Any]]:
+        return [
+            fact
+            for fact in items
+            if fact.get("source_session") == wanted
+            and fact.get("fact_id") not in copied_ids
+            and fact.get(codex_holds.HELD_FLAG) is not True
+            and runtime_reading.author_of(fact) == runtime_reading.AUTHOR_PERSON
+        ]
+
+    if coverage is not None and annotation_store.prompt_choices(
+        row,
+        eligible(sources[len(source) :]),
+        application.config.annotation_goal_cap_chars,
+    ):
+        coverage["ambiguous"] = True
+    return eligible(sources[: len(source)])
 
 
 def _with_prompt_choices(
@@ -1492,12 +1508,84 @@ def _with_prompt_choices(
         if application.config.annotations_enabled and len(matching) == 1
         else []
     )
+    latest = (
+        _latest_prompt_offer(application, matching[0])
+        if application.config.annotations_enabled and len(matching) == 1
+        else None
+    )
     return {
         **context,
         "prompt_choices": sorted(choices, key=lambda choice: -choice["at"]),
-        "prompt_scan": {"state": coverage["state"], "bound": coverage["bound"]},
+        "prompt_scan": {
+            "state": coverage["state"],
+            "bound": coverage["bound"],
+            **({"ambiguous": True} if coverage.get("ambiguous") else {}),
+        },
         **({"prompt_hold_version": coverage["hold_version"]} if "hold_version" in coverage else {}),
+        **({"latest_prompt": latest} if latest is not None else {}),
     }
+
+
+def _latest_codex_source(application: Any, row: dict[str, Any]) -> dict[str, Any] | None:
+    sid = str(row["sid"])
+    path = runtime_observer.resolve_transcript(application.config, application.state, "codex", sid)
+    if path is None:
+        return None
+    fact = codex_goal_sources.latest(application.config, path, sid, row)
+    if fact is None:
+        return None
+    marked = copied_corrections.mark({"semantic": {"facts": [fact]}}, [row])
+    (source,) = marked["semantic"]["facts"]
+    return (
+        cast("dict[str, Any]", source)
+        if runtime_reading.author_of(source) == runtime_reading.AUTHOR_PERSON
+        else None
+    )
+
+
+def _latest_prompt_offer(application: Any, row: dict[str, Any]) -> dict[str, Any] | None:
+    """Verify the focused fallback when the passive row cannot name its native source."""
+    if (
+        row.get("harness") != "codex"
+        or row.get("prompt_states_work") is not True
+        or row.get("first_prompt_control") is True
+        or annotation_store.prompt_candidate(row, "first-prompt")[1] is not None
+        or annotation_store.prompt_candidate(row, "latest-prompt")[1] is not None
+    ):
+        return None
+    displayed = runtime_reading.valid_prompt_time(row.get("prompt_at"))
+    if displayed is None or not isinstance(row.get("title"), str) or not row["title"].strip():
+        return None
+    sid = str(row["sid"])
+    source = codex_holds.fact_reference(_latest_codex_source(application, row), sid)
+    if source is None:
+        return None
+    windows = codex_holds.for_session(application.config, sid)
+    displayed_ref: codex_holds.NativeReference = {**source, "at": displayed}
+    if codex_holds.held(windows, source) or codex_holds.held(windows, displayed_ref):
+        return None
+    return {
+        "text": row["title"],
+        "at": source["at"],
+        "displayed_at": displayed,
+        "hold_version": codex_holds.version(windows),
+    }
+
+
+def _adopted_goal_sources(
+    application: Any, row: dict[str, Any], path: str, revision: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    config, state = application.config, application.state
+    harness, sid = str(row["harness"]), str(row["sid"])
+    facts = (
+        codex_goal_sources.prompt_facts(config, state, path, sid)
+        if harness == "codex" and revision.get("goal_source_digest")
+        else runtime_project_context.transcript_user_facts(
+            config, state, path, harness, sid, goal_choices=True
+        )
+    )
+    marked = copied_corrections.mark({"semantic": {"facts": facts}}, [row])
+    return codex_holds.mark_facts(config, marked["semantic"]["facts"])
 
 
 def _press_content(harness: str) -> int:
@@ -1586,6 +1674,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
     # press carried none. Reset per request: a kept-alive connection reuses
     # this handler for the next one.
     _keep_outcome: str | None = None
+    _reading_adoption_receipt: dict[str, int] | None = None
 
     # Body bytes this request has already taken off the wire. Reset per request,
     # and a class default so a handler-level test that calls one method directly
@@ -2594,6 +2683,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self.send_error(400, "harness and sid are required")
             return
         # Keep board history on the server; a terminal needs only its session's row.
+        answer: dict[str, Any]
         for show_all in (False, True):
             _, body = self.server.application.collect_json(show_all=show_all)
             collection = board_explanations.expand(json.loads(body))
@@ -2602,29 +2692,32 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 for row in collection["sessions"]
                 if row.get("harness") == harness and terminal_sessions.names(row, sid)
             ]
-            if rows:
-                status, answer = (
-                    (
-                        200,
-                        {
-                            "session": rows[0],
-                            **{
-                                key: collection[key]
-                                for key in (
-                                    "generated",
-                                    "annotate",
-                                    "annotate_unreadable",
-                                    "annotate_cap",
-                                    "annotate_goal_cap",
-                                )
-                                if key in collection
-                            },
-                        },
-                    )
-                    if len(rows) == 1
-                    else (409, {"reason": "ambiguous"})
-                )
+            if not rows:
+                continue
+            if len(rows) != 1:
+                status, answer = 409, {"reason": "ambiguous"}
                 break
+            row = rows[0]
+            status = 200
+            answer = {
+                "session": row,
+                **{
+                    key: collection[key]
+                    for key in (
+                        "generated",
+                        "annotate",
+                        "annotate_unreadable",
+                        "annotate_cap",
+                        "annotate_goal_cap",
+                    )
+                    if key in collection
+                },
+            }
+            if answer.get("annotate") is True and query.get("latest_prompt") == ["1"]:
+                latest = _latest_prompt_offer(self.server.application, row)
+                if latest is not None:
+                    answer["latest_prompt"] = latest
+            break
         else:
             status, answer = 404, {"reason": "not-found"}
         self._send(
@@ -3551,11 +3644,22 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # the very save it is stored beside.
         now = application.clock()
         native_sources = None
+        direction_source = None
         if "found_goal" in payload:
             native_sources = self._found_goal_sources(
                 harness, sid, goal, payload["found_goal"], reason
             )
             if native_sources is None:
+                return annotation_store.OUTCOME_REFUSED
+        if "direction_source" in payload:
+            direction_source = codex_holds.native_reference(payload["direction_source"])
+            if (
+                harness != "codex"
+                or native_sources is not None
+                or direction_source is None
+                or not isinstance(goal, str)
+                or not goal.strip()
+            ):
                 return annotation_store.OUTCOME_REFUSED
         return annotation_store.annotate(
             config,
@@ -3575,8 +3679,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             read_from_now=payload.get("read_from_now") is True,
             receipt=receipt,
             found_sources=native_sources,
+            direction_source=direction_source,
             native_source_lookup=(lambda: self._codex_native_facts(sid))
-            if native_sources is not None
+            if native_sources is not None or direction_source is not None
             else None,
             reason=reason,
             diagnostic_sink=application.diagnostic_sink,
@@ -4075,6 +4180,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
     def _reading_press(self, harness: str, sid: str, payload: dict[str, Any]) -> None:
         """An admitted press on one session: Keep's settlement, route, permission, job."""
         self._keep_outcome = None
+        self._reading_adoption_receipt = {}
         self._keep_at: float | None = None
         self._press_revision: int | None = None
         if "settle_through" in payload:
@@ -4557,10 +4663,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         if path is None:
             return []
-        facts = runtime_project_context.transcript_user_facts(
-            application.config, application.state, path, "codex", sid, goal_choices=True
-        )
-        return [fact for fact in facts if fact.get(runtime_reading.WORDS_FIELD)]
+        return codex_goal_sources.prompt_facts(application.config, application.state, path, sid)
 
     def _guard_found_goal(self, sid: str, found: dict[str, Any]) -> dict[str, Any] | None:
         sources = [codex_holds.native_reference(cite) for cite in found["cites"]]
@@ -4718,7 +4821,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
         now = application.clock()
         self._keep_at = now
         outcome = (
-            self._adopt_prompt(harness, sid, payload, settle_through=through, now=now)
+            self._adopt_prompt(
+                harness,
+                sid,
+                payload,
+                settle_through=through,
+                now=now,
+                receipt=self._reading_adoption_receipt,
+            )
             if "adopt" in payload
             else annotation_store.settle(
                 application.config,
@@ -4759,7 +4869,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
         route: runtime_reading_route.Route,
     ) -> None:
         if "adopt" in payload and self._keep_outcome is None:
-            outcome = self._adopt_prompt(harness, sid, payload)
+            outcome = self._adopt_prompt(
+                harness, sid, payload, receipt=self._reading_adoption_receipt
+            )
             if outcome not in {annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED}:
                 self._send(
                     json.dumps({"ok": False, "produced": False, "adoption_refused": True}).encode(),
@@ -4894,6 +5006,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             reject_discarded=not standalone or settle_through is not None,
             native_source_lookup=(lambda: self._codex_native_facts(sid))
             if harness == "codex"
+            else None,
+            latest_source_lookup=(lambda: _latest_codex_source(application, rows[0]))
+            if harness == "codex" and source == "latest-prompt"
             else None,
             chosen=(
                 self._chosen_prompt(rows[0], payload.get("prompt_fact"))
@@ -5064,6 +5179,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
             diagnostic_sink=application.diagnostic_sink,
             native_source_lookup=(lambda: self._codex_native_facts(sid))
             if harness == "codex"
+            else None,
+            latest_source_lookup=(lambda: _latest_codex_source(application, row))
+            if harness == "codex" and adopt == "latest-prompt"
             else None,
             source_facts=_request_sources(application, row, self._session_facts(row)),
         )
@@ -5245,6 +5363,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 clock=clock,
                 person_at=_scan_of(context, str(harness), str(sid)).get("last_user_at"),
                 floor=annotation_store.direction_floor(entry, row),
+                bound_goal_fact=self._bound_goal_fact(row, latest, _facts_of(context)),
                 line_requests=runtime_reading.line_request_floors(
                     latest, request_sources, str(harness), str(sid)
                 )
@@ -5589,16 +5708,41 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self, entry: annotation_store.Annotation, payload: dict[str, Any]
     ) -> bool:
         latest = entry["revisions"][-1] if entry["revisions"] else None
+        saved = (self._reading_adoption_receipt or {}).get("saved_revision")
         return bool(
             latest
+            and (saved is None or saved == latest["n"])
             and latest.get("goal_source") == payload.get("adopt")
-            and latest.get("goal_source_at") == payload.get("expected_prompt_at")
+            and (
+                latest.get("goal_source_at") == payload.get("expected_prompt_at")
+                or (saved == latest["n"] and latest.get("goal_source_digest"))
+            )
             and latest["goal"]
             == records.safe_text(
                 payload.get("expected_prompt"),
                 self.server.application.config.annotation_goal_cap_chars,
             )
         )
+
+    def _bound_goal_fact(
+        self,
+        row: dict[str, Any],
+        revision: Mapping[str, Any] | None,
+        observed: list[Any],
+    ) -> str | None:
+        if row.get("harness") != "codex" or not revision or not revision.get("goal_source_digest"):
+            return None
+        if revision.get("n") != row.get("annotation_revision"):
+            return ""
+        sid = str(row["sid"])
+        marked = copied_corrections.mark(
+            {"semantic": {"facts": self._codex_native_facts(sid)}}, [row]
+        )
+        facts = codex_holds.mark_facts(self.server.application.config, marked["semantic"]["facts"])
+        selected = reading_goal_proof.adopted_prompt(
+            revision, facts, "codex", sid, observed=observed
+        )
+        return selected[0] if selected else ""
 
     def _compose_reading(
         self,
@@ -5685,16 +5829,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 command_counts_lookup=lambda: _command_counts_of(
                     context, str(row.get("harness")), str(row.get("sid"))
                 ),
-                goal_source_lookup=lambda: codex_holds.mark_facts(
-                    application.config,
-                    runtime_project_context.transcript_user_facts(
-                        application.config,
-                        application.state,
-                        transcript,
-                        str(row.get("harness")),
-                        str(row.get("sid")),
-                        goal_choices=True,
-                    ),
+                goal_source_lookup=lambda: _adopted_goal_sources(
+                    application, row, transcript, entry["revisions"][-1]
                 ),
                 person_source_lookup=(
                     (

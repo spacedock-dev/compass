@@ -1,0 +1,427 @@
+"""Native record checks for explicit Codex goal actions."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from collections import Counter
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from . import codex_holds, project_context, record_pages, records, transcripts
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
+
+    from .config import RuntimeConfig
+    from .state import RuntimeState
+
+SourceKey = tuple[str, float]
+_TURN_BOUNDARIES = frozenset(
+    {"task_started", "task_complete", "turn_aborted", "compacted", "context_compacted"}
+)
+_JSON_STRUCTURE = re.compile(rb'["{}\[\]:,]|[^\s"{}\[\]:,]+')
+_JSON_STRING_EDGE = re.compile(rb'["\\]')
+_ENVELOPE_STRING_BYTES = 256
+
+
+def _json_tokens(chunks: Iterable[bytes]) -> Iterator[bytes]:
+    """Read punctuation and short strings, skipping long values without decoding them."""
+    string: bytes | None = None
+    quoted = escaped = False
+    for chunk in chunks:
+        cursor = 0
+        while cursor < len(chunk):
+            if not quoted:
+                match = _JSON_STRUCTURE.search(chunk, cursor)
+                if match is None:
+                    break
+                cursor = match.end()
+                token = match[0]
+                if token == b'"':
+                    quoted, string = True, token
+                else:
+                    yield token
+                continue
+            edge = None if escaped else _JSON_STRING_EDGE.search(chunk, cursor)
+            end = cursor + 1 if escaped else edge.end() if edge is not None else len(chunk)
+            if string is not None:
+                string = (
+                    string + chunk[cursor:end]
+                    if len(string) + end - cursor <= _ENVELOPE_STRING_BYTES
+                    else None
+                )
+            cursor = end
+            escaped = edge is not None and edge[0] == b"\\"
+            if edge is not None and not escaped:
+                quoted = False
+                yield string or b'""'
+
+
+def _short_string(token: bytes) -> str:
+    try:
+        return str(json.loads(token)) if token.startswith(b'"') else ""
+    except ValueError:
+        return ""
+
+
+def _skipped_envelope(chunks: Iterable[bytes]) -> tuple[dict[str, str], dict[str, str]]:
+    """Project the outer record and payload fields without trusting keys inside attachments."""
+    depth = 0
+    payload = False
+    previous = b""
+    key = ""
+    outer: dict[str, str] = {}
+    inner: dict[str, str] = {}
+    for token in _json_tokens(chunks):
+        if previous == b":":
+            if depth == 1 and key == "payload":
+                inner.clear()
+                payload = token == b"{"
+            fields = outer if depth == 1 else inner if depth == 2 and payload else None
+            if fields is not None and key in {"timestamp", "type", "role"}:
+                fields[key] = _short_string(token)
+        if token == b":" and (depth == 1 or (depth == 2 and payload)):
+            key = _short_string(previous)
+        if token in {b"{", b"["}:
+            depth += 1
+        elif token in {b"}", b"]"}:
+            depth -= 1
+            if depth == 1:
+                payload = False
+        previous = token
+    return outer, inner
+
+
+def _skipped_native_time(chunks: Iterable[bytes]) -> float | None:
+    outer, inner = _skipped_envelope(chunks)
+    if (
+        outer.get("type") == "response_item"
+        and inner.get("type") == "message"
+        and inner.get("role") == "user"
+    ):
+        return records.parse_ts(outer.get("timestamp", ""))
+    return None
+
+
+def _key(ref: codex_holds.NativeReference) -> SourceKey:
+    return ref["fact_id"], ref["at"]
+
+
+def _metadata(value: dict[str, Any]) -> list[dict[str, Any]]:
+    payload = records.as_dict(value.get("payload"))
+    item = records.as_dict(payload.get("item"))
+    envelopes = [value, payload, item]
+    levels = envelopes + [
+        records.as_dict(level.get(name))
+        for level in envelopes
+        for name in ("metadata", "internal_chat_message_metadata_passthrough")
+    ]
+    levels += [records.as_dict(level.get("retained_source")) for level in levels]
+    return levels + [records.as_dict(level.get("id")) for level in levels]
+
+
+def _identities(record: dict[str, Any], *names: str) -> set[str]:
+    return {
+        text
+        for level in _metadata(record)
+        for name in names
+        if isinstance(text := level.get(name), str) and text
+    }
+
+
+def _prompt_content(record: dict[str, Any]) -> Any:
+    payload = records.as_dict(record.get("payload"))
+    if record.get("type") == "response_item":
+        return payload.get("content")
+    if payload.get("type") == "user_message":
+        return payload.get("message")
+    return records.as_dict(payload.get("item")).get("content")
+
+
+def _words(record: dict[str, Any]) -> tuple[str, bytes] | None:
+    cap = project_context.PRESS_TEXT_MAX_CHARS
+    text = records.extract_text(_prompt_content(record), cap=cap + 1)
+    if len(text) > cap:
+        return None
+    words = " ".join(records.strip_prompt_wrappers(records.strip_paste_wrapper(text)).split())
+    if not words:
+        return None
+    excerpt = project_context.READER_WORDS_CAP_CHARS
+    # The suffix still distinguishes two messages that share the whole reader-facing excerpt.
+    suffix = hashlib.sha256(words[excerpt:].encode("utf-8", "surrogatepass")).digest()
+    return words[:excerpt], suffix
+
+
+@dataclass
+class _Latest:
+    row: Mapping[str, Any]
+    mirror_at: float | None = None
+    mirror_ids: set[str] = field(default_factory=set)
+    words: tuple[str, bytes] | None = None
+    claimed_turn: set[str] = field(default_factory=set)
+    turn_ids: set[str] = field(default_factory=set)
+    pending_native: dict[str, Any] | None = None
+    done: bool = False
+    source: dict[str, Any] | None = None
+
+    def gap(self) -> None:
+        if self.mirror_at is not None and not self.done:
+            self.done, self.source = True, None
+
+    def begin(
+        self,
+        config: RuntimeConfig,
+        record: dict[str, Any],
+        fact: dict[str, Any] | None,
+        text: str,
+        at: float,
+    ) -> None:
+        title = transcripts.prompt_title(config, text.strip(), records.PROMPT_TITLE_CAP_CHARS)
+        if at != self.row.get("prompt_at") or records.safe_text(
+            title, records.PROMPT_TITLE_CAP_CHARS + 1
+        ).strip() != self.row.get("title"):
+            self.done = True
+        elif fact is not None or record.get("type") == "response_item":
+            self.done, self.source = True, fact
+        else:
+            self.mirror_at, self.words = at, _words(record)
+            self.mirror_ids = _identities(record, "id", "item_id", "message_id")
+            self.claimed_turn = _identities(record, "turn_id")
+            self.turn_ids = self.claimed_turn.copy()
+            self.done = self.words is None or len(self.turn_ids) > 1 or len(self.mirror_ids) > 1
+
+    def visit(
+        self,
+        config: RuntimeConfig,
+        record: dict[str, Any],
+        fact: dict[str, Any] | None,
+        at: float,
+    ) -> None:
+        if self.mirror_at is None:
+            kind, text, _ = transcripts._codex_scan_record(record)  # noqa: SLF001 - same displayed prompt
+            if kind == "prompt" and text.strip() and not records.injected_prompt(text, "codex"):
+                self.begin(config, record, fact, text, at)
+            return
+        self.pair(record, fact, at)
+
+    def pair(self, record: dict[str, Any], fact: dict[str, Any] | None, at: float) -> None:
+        outer = record.get("type")
+        payload = records.as_dict(record.get("payload"))
+        kind = payload.get("type")
+        item = records.as_dict(payload.get("item")).get("type")
+        turns = _identities(record, "turn_id")
+        self.turn_ids.update(turns)
+        if len(self.turn_ids) > 1:
+            self.gap()
+            return
+        if (
+            self.pending_native is not None
+            and (outer == "turn_context" or kind == "task_started")
+            and turns
+            and turns == self.claimed_turn
+        ):
+            self.source = self.pending_native
+        if kind in _TURN_BOUNDARIES or outer == "compacted" or item == "ContextCompaction":
+            self.done = True
+            return
+        user_record = (
+            outer == "response_item" and kind == "message" and payload.get("role") == "user"
+        ) or (outer == "event_msg" and (kind == "user_message" or item == "UserMessage"))
+        if not user_record:
+            return
+        same = _words(record) == self.words
+        if self.pending_native is not None:
+            if same:
+                self.gap()
+            return
+        ids = _identities(record, "id", "item_id", "message_id")
+        if (
+            fact is None
+            or not same
+            or self.mirror_at is None
+            or not 0 < at <= self.mirror_at
+            or len(ids) > 1
+            or not self.mirror_ids.issubset(ids)
+        ):
+            self.gap()
+            return
+        self.pending_native = fact
+        if self.claimed_turn.issubset(turns):
+            self.source = fact
+
+
+@dataclass
+class _Audit:
+    config: RuntimeConfig
+    sid: str
+    times: set[float]
+    latest: _Latest | None
+    counts: Counter[SourceKey] = field(default_factory=Counter)
+    skipped: set[float] = field(default_factory=set)
+    digests: dict[SourceKey, str] = field(default_factory=dict)
+    needs_words: set[SourceKey] = field(default_factory=set)
+    words: dict[SourceKey, str] = field(default_factory=dict)
+
+    def visit(self, raw: bytes) -> None:
+        latest = self.latest
+        if (latest is None or latest.done) and b"response_item" not in raw:
+            return
+        try:
+            record = records.as_dict(json.loads(raw))
+        except (ValueError, RecursionError):
+            if latest is not None:
+                latest.gap()
+            return
+        payload = records.as_dict(record.get("payload"))
+        at = records.parse_ts(record.get("timestamp") or "") or 0
+        fact = None
+        if (
+            (at in self.times or (latest is not None and not latest.done))
+            and record.get("type") == "response_item"
+            and payload.get("type") == "message"
+            and payload.get("role") == "user"
+        ):
+            fact = project_context._ordinary_word_fact(  # noqa: SLF001 - preserve frozen identity
+                self.config, record, "codex", self.sid
+            )
+            if fact is not None and (ref := codex_holds.fact_reference(fact, self.sid)):
+                key = _key(ref)
+                digest = hashlib.sha256(raw.rstrip(b"\r")).hexdigest()
+                fact["request_source_digest"] = digest
+                self.counts[key] += 1
+                self.digests[key] = digest
+                if key in self.needs_words and not self.words.get(key):
+                    excerpt = project_context._direction_words(  # noqa: SLF001 - same picker admission
+                        self.config, record, "codex"
+                    )
+                    self.words[key] = records.safe_text(
+                        " ".join(records.mask_prose(excerpt.text).split()),
+                        self.config.annotation_goal_cap_chars,
+                    )
+        if latest is not None and not latest.done:
+            latest.visit(self.config, record, fact, at)
+            if latest.source is not None:
+                self.times.add(latest.source["at"])
+
+    def skip(self, chunks: Iterable[bytes]) -> None:
+        if self.latest is not None and self.latest.mirror_at is not None:
+            self.latest.gap()
+        if (at := _skipped_native_time(chunks)) is not None:
+            self.skipped.add(at)
+
+    def ambiguous(self, key: SourceKey) -> bool:
+        return self.counts[key] > 1 or key[1] in self.skipped
+
+
+def _scan(path: str, audit: _Audit, stamp: tuple[int, int, int, int]) -> bool:
+    config = audit.config
+    deadline = time.monotonic() + config.direction_scan_max_seconds
+    tail = record_pages.scan_source(
+        config,
+        path,
+        audit.visit,
+        max_bytes=config.direction_scan_max_bytes,
+        deadline=deadline,
+        expected_stamp=stamp,
+        visit_skipped=audit.skip,
+        complete_lines=True,
+    )
+    if tail.state != "ok":
+        return False
+    if not tail.reached_start and audit.times:
+        if audit.latest is not None and not audit.latest.done:
+            audit.latest.done = True
+            audit.latest.source = None
+        opening = record_pages.scan_source(
+            config,
+            path,
+            audit.visit,
+            max_bytes=project_context.SEMANTIC_BACKFILL_MAX_BYTES,
+            deadline=deadline,
+            end=min(project_context.SEMANTIC_BACKFILL_MAX_BYTES - 1, tail.start),
+            expected_stamp=stamp,
+            visit_skipped=audit.skip,
+            complete_lines=True,
+        )
+        if opening.state != "ok":
+            return False
+    return True
+
+
+def prompt_facts(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    path: str,
+    sid: str,
+    coverage: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    measured: dict[str, Any] = coverage if coverage is not None else {}
+    facts = project_context.transcript_user_facts(
+        config, state, path, "codex", sid, goal_choices=True, coverage=measured
+    )
+    if measured.get("bound") is None and all(fact.get("request_source_digest") for fact in facts):
+        return [fact for fact in facts if fact.get(project_context.READER_WORDS_FIELD)]
+    checked = _checked(config, path, sid, facts)
+    if checked is None:
+        measured.update(state="unavailable", bound=None)
+        return []
+    verified, ambiguous = checked
+    if coverage is not None and ambiguous:
+        measured["ambiguous_facts"] = ambiguous
+    return verified
+
+
+def _checked(
+    config: RuntimeConfig, path: str, sid: str, facts: Sequence[dict[str, Any]]
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]] | None:
+    """Keep independently verified choices, even when another identity collided."""
+    if not facts:
+        return [], []
+    stamp = project_context.transcript_stamp(path)
+    if stamp is None or any(fact.get("request_source_stamp") != stamp for fact in facts):
+        return None
+    audit = _Audit(config, sid, {fact["at"] for fact in facts}, None)
+    audit.needs_words = {
+        _key(ref)
+        for fact in facts
+        if not fact.get(project_context.READER_WORDS_FIELD)
+        and (ref := codex_holds.fact_reference(fact, sid)) is not None
+    }
+    if not _scan(path, audit, stamp):
+        return None
+    ambiguous = []
+    verified = []
+    for fact in facts:
+        ref = codex_holds.fact_reference(fact, sid)
+        if ref is None:
+            continue
+        key = _key(ref)
+        if audit.ambiguous(key):
+            words = fact.get(project_context.READER_WORDS_FIELD) or audit.words.get(key)
+            if words:
+                ambiguous.append({**fact, project_context.READER_WORDS_FIELD: words})
+        elif audit.counts[key] == 1 and fact.get(project_context.READER_WORDS_FIELD):
+            digest = audit.digests[key]
+            if fact.get("request_source_digest") in {"", digest}:
+                verified.append({**fact, "request_source_digest": digest})
+    return verified, ambiguous
+
+
+def latest(
+    config: RuntimeConfig, path: str, sid: str, row: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    """Proof for the exact title a Save names, resolved while the writer holds its lock."""
+    stamp = project_context.transcript_stamp(path)
+    if stamp is None:
+        return None
+    selected = _Latest(row)
+    audit = _Audit(config, sid, set(), selected)
+    if not _scan(path, audit, stamp) or selected.source is None:
+        return None
+    ref = codex_holds.fact_reference(selected.source, sid)
+    if ref is None or audit.ambiguous(_key(ref)):
+        return None
+    return selected.source

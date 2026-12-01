@@ -1192,6 +1192,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
             "compass_runtime.records",
         },
+        "compass_runtime.codex_goal_sources": {
+            "compass_runtime.codex_holds",
+            "compass_runtime.config",
+            "compass_runtime.project_context",
+            "compass_runtime.record_pages",
+            "compass_runtime.records",
+            "compass_runtime.state",
+            "compass_runtime.transcripts",
+        },
         "compass_runtime.copied_corrections": {
             "compass_runtime.codex_holds",
             "compass_runtime.config",
@@ -1365,6 +1374,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.declared_sessions",
             "compass_runtime.observer",
             "compass_runtime.reading",
+            "compass_runtime.reading_goal_proof",
             "compass_runtime.records",
         },
         "compass_runtime.collectors": set(),
@@ -2101,9 +2111,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # question and option text it stores. The register route builds the
         # `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
+            "compass_runtime.codex_goal_sources",
             "compass_runtime.codex_holds",
             "compass_runtime.plan.publish",
             "compass_runtime.reading_evidence",
+            "compass_runtime.reading_goal_proof",
             # One derivation keeps the page and the Sessions progress memo in agreement.
             "compass_runtime.row_progress",
             "compass_runtime.board_explanations",

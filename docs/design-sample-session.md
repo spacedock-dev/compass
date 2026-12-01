@@ -487,6 +487,9 @@ Verifying Codex hold versions on each read and recovering older citations on Ref
 Retrying the newest activity read after a failed hold reread and resuming loaded pages on the next
 Refresh add 436 bytes on the same toolchain, setting the page ceiling at 2,544,247 bytes.
 
+The Codex prompt ambiguity notice, verified latest prompt draft and source checks for direction
+excerpts add 2,364 bytes on the same toolchain, setting the page ceiling at 2,546,611 bytes.
+
 ## View only
 
 Two layers hold it, and either alone is enough.

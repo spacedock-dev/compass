@@ -20,6 +20,7 @@ import {
 import {
   adoption,
   directionLinesQuestion,
+  directionSourceUnavailable,
   directionsOpen,
   directionWhy,
   editedRefusal,
@@ -89,6 +90,11 @@ export function reconcileDirection(ctx: Ctx, input: DraftInput, projectKey: stri
   const key = compat(input.session);
   const held = ctx.held.directions.get(key);
   if (!held || typeof held.text !== 'string') return;
+  if (directionSourceUnavailable(input, held)) {
+    ctx.held.directions.delete(key);
+    ctx.held.notify();
+    return;
+  }
   const source = sourceOf(ctx, input, projectKey);
   const record = ctx.shell.runtime.store
     .getSnapshot()
@@ -163,11 +169,20 @@ export async function openDirection(
       await ctx.shell.runtime.client.postDirection({ ...identity, fact_id: factId }, press.signal),
     );
     const body = reply.kind === 'answered' && reply.ok ? reply.body : null;
-    if (body && body.ok === true && typeof body.text === 'string') {
+    const holdVersion = responseHoldProof(row, body?.hold_version);
+    const current = readInput(ctx, identity, row);
+    if (
+      body &&
+      body.ok === true &&
+      typeof body.text === 'string' &&
+      current &&
+      !directionSourceUnavailable(current, { factId, holdVersion })
+    ) {
       held = {
         factId,
         n,
         later,
+        holdVersion,
         text: trimToRule(scrub(stripPasteWrapper(body.text))),
         clipped: body.clipped === true,
         replace: null,
@@ -402,21 +417,20 @@ export async function adoptDirectionAsGoal(
       return;
     }
     filled = true;
+    const text = stripPasteWrapper(record['text']);
+    const rule = trimToRule(text);
     ctx.held.chosen.set(key, {
       factId,
-      text: stripPasteWrapper(record['text']),
+      text,
       at: nextNumber(record['at']),
       cut: record['cut'] === true,
       direction: true,
       holdVersion: proof,
       linesAnswer: savedLines(first.annotation).length ? null : 'keep',
+      ...(rule && rule !== text ? { excerpt: rule } : {}),
     });
     ctx.held.cleared.delete(key);
     ctx.held.goals.delete(key);
-    /* The box starts at the rule, not the whole message. The choice keeps the whole words so Undo returns to
-       them, and the trimmed start is a typed edit over them, which Save intent saves as typed words. */
-    const rule = trimToRule(stripPasteWrapper(record['text']));
-    if (rule && rule !== stripPasteWrapper(record['text'])) ctx.held.goals.set(key, rule);
     ctx.held.drop(intentKey(row));
     ctx.held.directions.delete(compat(row));
     announce(ctx, `${key}:chosen`, INTENT_CHOSEN_SAID);
