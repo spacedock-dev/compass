@@ -1616,6 +1616,39 @@ class SessionOutlineTest(unittest.TestCase):
         self.assertEqual("ok", second["state"])
         self.assertEqual([None, kept], afters, "the next poll restarted instead of resuming")
 
+    def test_a_kept_read_is_not_resumed_once_the_record_has_changed(self) -> None:
+        self._large()
+        config = dataclasses.replace(self.config, session_outline_max_bytes=6000)
+        real = self.source._read_outline
+        afters: list[Any] = []
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            afters.append(kwargs.get("after"))
+            return real(*args, **kwargs)
+
+        with (
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(self.source, "_read_outline", side_effect=spy),
+        ):
+            real_finish = self.source._outline_finish_stamps
+
+            def outline_recheck_times_out(*args: Any, **kwargs: Any) -> Any:
+                if "remaining" in kwargs:
+                    raise ValueError("time")
+                return real_finish(*args, **kwargs)
+
+            with mock.patch.object(
+                self.source, "_outline_finish_stamps", side_effect=outline_recheck_times_out
+            ):
+                self.outline.for_session_with_plan(config, self.state, "claude", "root")
+            kept = next(iter(self.state.session_outlines.values())).extras.checkpoint
+            self.assertTrue(kept.accepted)
+            # The record grows between polls, so the kept read describes bytes that moved.
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(self.path.read_text(encoding="utf-8").splitlines(keepends=True)[-1])
+            self.outline.for_session_with_plan(config, self.state, "claude", "root")
+        self.assertIsNone(afters[1], "a read kept for an older record was resumed")
+
     def test_the_finish_recheck_gets_the_polls_remaining_time_with_a_floor(self) -> None:
         self._large(2)
         budgets: list[float] = []

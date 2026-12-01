@@ -969,7 +969,7 @@ def _claude_failure_reason(path: str, *, analyze: bool = False) -> str:
     # prints `invalid_request_error`; the capture is
     # docs/captures/claude/cli-failure-shapes-2.1.333-macos. Anchoring at the start keeps a
     # sentence that merely mentions the phrase, or any other 400, out of this label.
-    overflow = decoded.lstrip().startswith(_CLAUDE_OVERFLOW_CONSTANT)
+    overflow = decoded.lstrip("\ufeff \t\r\n").startswith(_CLAUDE_OVERFLOW_CONSTANT)
     if analyze and (
         overflow or ("invalid_request_error" in lowered and "prompt is too long" in lowered)
     ):
