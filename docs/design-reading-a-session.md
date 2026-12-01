@@ -2911,6 +2911,16 @@ in a compatible turn. The writer compares the reader's words after removing imag
 wrappers. A competing message, conflicting identity or unresolved gap prevents that adoption.
 An oversized tool result before the pair can be skipped once its envelope rules out a native
 message or turn boundary. A skipped native message at the source's time still prevents adoption.
+In the [Codex 0.172.0 capture](captures/codex/identity-turns-0.172.0-macos.jsonl), a user mirror
+has its own item ID, so it matched no native message by ID and a latest-prompt save on that shape
+was refused. The capture also showed turn IDs never repeat. Compass now pairs the mirror with the
+native message whose nested turn ID equals the mirror's, in the same session, when the item's
+start and completion times equal the mirror's own envelope time. The capture measured a gap of
+0 to 1 ms from the native message to the mirror. On 2026-12-01 the owner set a one-second bound
+so Compass can still pair the records on a loaded machine. The turn, session, matching words and
+transcript segment checks establish the pairing. Competing messages and holds can still prevent
+adoption. That proof also lets a reader save the same words sent again in a later turn, which
+supplies its own source. Two identical prompts in one turn remain ambiguous.
 Opening **Use your prompt** or reading **--goal** can verify the latest prompt when the opening
 prompt is unavailable. The terminal checks the opening prompt for a unique source before it
 offers a draft. Save checks again under the annotation lock. The revision keeps the native
