@@ -526,8 +526,9 @@ add 252 bytes on Node 26.10.0 and pnpm 12.19.0, setting the page ceiling at 2,54
 Preserving typed goals and verifying the hold version of Codex Find answers add 112 bytes on
 Node 26.10.0 and pnpm 12.19.0, bringing the page ceiling to 2,546,975 bytes.
 
-Preserving the Activity log's paging position and resuming hold recovery add 1,428 bytes on
-Node 26.10.0 and pnpm 12.19.0, bringing the measured page ceiling to 2,548,403 bytes.
+Preserving the Activity log's paging position and resuming hold recovery add 1,432 bytes to
+the 2,584,015-byte package above. On Node 26.10.0 and pnpm 12.19.0, the built page measures
+2,585,447 bytes. The page bound follows that measurement.
 
 ## View only
 
