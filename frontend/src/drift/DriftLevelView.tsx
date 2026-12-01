@@ -20,6 +20,7 @@ import { readingRoute, readingsOff, routeRefusal } from './route';
 import {
   absenceStep,
   levelStep,
+  reasonsStep,
   STEPS,
   withheldStep,
   type AbsenceCase,
@@ -304,20 +305,18 @@ function noEvidence(
   if (coverage && ['excerpt', 'unroomed'].includes(coverage.goal_source))
     return kind('excerpt-goal');
   if (!annotationLines(annotation).length) return kind('no-lines');
-  if (
+  const cut =
     shape &&
     coverage &&
     (windowPartial(shape) ||
       coverage.tail_truncated === true ||
       coverage.unread_checks > 0 ||
-      coverage.unlisted > 0)
-  ) {
-    return [`${generic} ${coverageLimits(shape)}`, absenceStep('cut-short')];
-  }
-  const named = reasons
-    .map((token) => (typeof token === 'string' ? levelStep(token) : null))
-    .find((step): step is NextStep => step !== null);
-  return [generic, named ?? absenceStep('no-check-shown')];
+      coverage.unlisted > 0);
+  const sentence = cut ? `${generic} ${coverageLimits(shape)}` : generic;
+  // Only a check that did not fit is something the Prompt size limit changes: a message tail cut short or
+  // passes left unlisted are not bound by it, so they say what was missed and leave the step to the reason.
+  if (cut && coverage.unread_checks > 0) return [sentence, absenceStep('cut-short')];
+  return [sentence, reasonsStep(reasons) ?? absenceStep('no-check-shown')];
 }
 
 /* The word, the sentence under it and the one next step, for every absence the card draws. */

@@ -32,7 +32,14 @@ import {
   PRESS_LINES,
   UNVERIFIABLE,
 } from './sentences';
-import { STEP_OF_LEVEL, STEP_OF_LINE, STEP_OF_WITHHELD, STEPS, type StepName } from './nextStep';
+import {
+  STEP_OF_LEVEL,
+  STEP_OF_LINE,
+  STEP_OF_WITHHELD,
+  withheldStepName,
+  type StepName,
+} from './nextStep';
+import { terminalStep } from './terminalNextStep';
 import type { DriftCase } from './terminalParity.corpus.test.helper';
 import { pageView } from './terminalParity.view.test.helper';
 
@@ -58,16 +65,25 @@ function terminalNextSteps() {
   line['route'] = 'noChecks';
   line[''] = 'runCheckLine';
   const level = { 'later-direction': STEP_OF_LEVEL['later-direction'] as StepName };
+  // The step of a check withheld while AI use is paused, where it differs from the unpaused one: the page's
+  // Resume AI use, which the terminal words as the board's.
+  const paused: Record<string, StepName> = {};
+  for (const token of [...Object.keys(STEP_OF_WITHHELD), '']) {
+    const name = withheldStepName(token, true);
+    if (name !== withheldStepName(token)) paused[token] = name;
+  }
   const names = new Set<StepName>([
     ...Object.values(line),
     ...Object.values(STEP_OF_WITHHELD),
+    ...Object.values(paused),
     ...Object.values(level),
     'tryAgain',
   ]);
   return {
-    steps: Object.fromEntries([...names].sort().map((name) => [name, STEPS[name].terminal])),
+    steps: Object.fromEntries([...names].sort().map((name) => [name, terminalStep(name)])),
     line,
     withheld: STEP_OF_WITHHELD,
+    withheldPaused: paused,
     level,
     fallback: 'tryAgain',
   };

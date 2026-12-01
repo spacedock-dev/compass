@@ -255,7 +255,7 @@ WHY_WORDS: Final[dict[str, str]] = {
 # limit of a harness that records no checks, and the empty token a line with no reason of its own).
 NEXT_STEP_WORDS: Final[dict[str, str]] = {
     "addGoal": (
-        "Add a goal on the session page that says what should be true when "
+        "Save a goal with the goal command that says what should be true when "
         "the work is done, then check progress again."
     ),
     "adminSettings": (
@@ -268,6 +268,8 @@ NEXT_STEP_WORDS: Final[dict[str, str]] = {
         "with a larger context window, then check progress again."
     ),
     "checkAgain": "Check progress again.",
+    "checkAiOn": "Make sure AI use is on, then check progress again.",
+    "checkWhileWorking": "Check progress while the session is working, or after it ends.",
     "finishTurn": "Check progress again once the session finishes a turn.",
     "fixCheck": "Fix the failing check and run it again, then check progress again.",
     "installCli": (
@@ -302,6 +304,11 @@ NEXT_STEP_WORDS: Final[dict[str, str]] = {
     ),
     "reconnect": "Reconnect to the network, then check progress again.",
     "rerunCheck": ("Run the check again so it covers the latest work, then check progress again."),
+    "resumeAi": "Resume AI use on the board, then check progress again.",
+    "resumeSession": (
+        "Nothing on this page changes it: these words were saved after the session ended. "
+        "Resume the session and let it do some work, then check progress again."
+    ),
     "retryRestart": ("Check progress again in a moment. If it keeps happening, restart Compass."),
     "rewriteLine": (
         "Reword the line on the session page to say what the work should "
@@ -360,13 +367,13 @@ NEXT_STEP_OF_WITHHELD: Final[dict[str, str]] = {
     "settings-refused": "adminSettings",
     "context-config-after-reserve": "adminSettings",
     "long-settings-refused": "adminSettings",
-    "turn-stop": "finishTurn",
-    "idle-unknown": "finishTurn",
+    "turn-stop": "checkWhileWorking",
+    "idle-unknown": "checkWhileWorking",
     "after-stop": "finishTurn",
     "unobservable": "noEvents",
     "settling": "waitThenCheck",
     "stop-settling": "waitThenCheck",
-    "revision-after-end": "moreWork",
+    "revision-after-end": "resumeSession",
     "window-empty": "moreWork",
     "ledger-empty": "noWorkOnRecord",
     "record-unread": "retryRestart",
@@ -391,7 +398,7 @@ NEXT_STEP_OF_WITHHELD: Final[dict[str, str]] = {
     "long-context-changed": "tryAgain",
     "long-intent-changed": "tryAgain",
     "long-fault": "tryAgain",
-    "long-permission-changed": "tryAgain",
+    "long-permission-changed": "checkAiOn",
     "claude-not-logged-in": "signIn",
     "claude-auth-rejected": "signIn",
     "claude-rate-limited": "waitLimit",
@@ -400,6 +407,38 @@ NEXT_STEP_OF_WITHHELD: Final[dict[str, str]] = {
     "claude-option-refused": "updateClaude",
     "nothing-typed": "addGoal",
     "discarded": "addGoal",
+}
+# While AI use is paused no press can run, so a plain retry is Resume AI use (the page's step too);
+# a cause the reader fixes first keeps its own step. The table is the page's, held by the fixture.
+NEXT_STEP_OF_WITHHELD_PAUSED: Final[dict[str, str]] = {
+    "turn-stop": "resumeAi",
+    "idle-unknown": "resumeAi",
+    "after-stop": "resumeAi",
+    "settling": "resumeAi",
+    "stop-settling": "resumeAi",
+    "window-empty": "resumeAi",
+    "ledger-empty": "resumeAi",
+    "record-unread": "resumeAi",
+    "record-error": "resumeAi",
+    "model-failed": "resumeAi",
+    "claude-failed": "resumeAi",
+    "codex-failed": "resumeAi",
+    "claude-timed-out": "resumeAi",
+    "interrupted": "resumeAi",
+    "job-unrecorded": "resumeAi",
+    "unstopped": "resumeAi",
+    "stopping": "resumeAi",
+    "oversized": "resumeAi",
+    "unstored": "resumeAi",
+    "cancelled": "resumeAi",
+    "cancelled-unsent": "resumeAi",
+    "long-interrupted": "resumeAi",
+    "long-incomplete": "resumeAi",
+    "long-context-changed": "resumeAi",
+    "long-intent-changed": "resumeAi",
+    "long-fault": "resumeAi",
+    "long-permission-changed": "resumeAi",
+    "": "resumeAi",
 }
 NEXT_STEP_OF_LEVEL: Final[dict[str, str]] = {
     "later-direction": "settleDirection",
@@ -1232,13 +1271,18 @@ def unsettled_line(view: View) -> str:
     )
 
 
-def withheld_step(row: Mapping[str, Any]) -> str:
-    """The step for a withheld check, by the closed token the store publishes beside its sentence. A
-    token this build does not know, or a row published before the token, is a check to try again."""
-    name = NEXT_STEP_OF_WITHHELD.get(
-        _text(row.get("annotation_reading_withheld_reason")), NEXT_STEP_FALLBACK
-    )
-    return NEXT_STEP_WORDS[name]
+def withheld_step(row: Mapping[str, Any], *, paused: bool = False) -> str:
+    """The step for a withheld check, by the closed token the store publishes beside its sentence.
+
+    A token this build does not know, or a row published before the token, is a check to try
+    again, and while AI use is paused a plain retry is to resume it.
+    """
+    token = _text(row.get("annotation_reading_withheld_reason"))
+    if paused and token in NEXT_STEP_OF_WITHHELD_PAUSED:
+        return NEXT_STEP_WORDS[NEXT_STEP_OF_WITHHELD_PAUSED[token]]
+    if paused and token not in NEXT_STEP_OF_WITHHELD:
+        return NEXT_STEP_WORDS[NEXT_STEP_OF_WITHHELD_PAUSED[""]]
+    return NEXT_STEP_WORDS[NEXT_STEP_OF_WITHHELD.get(token, NEXT_STEP_FALLBACK)]
 
 
 def _line_reason(line: LineView) -> str:
@@ -1704,7 +1748,10 @@ class _Run:
         if withheld and (started_at is None or (withheld_at or 0) >= started_at):
             if drafted:
                 _emit(self.out, self.goal_line(payload, row))
-            return self.refuse(f"{printable(withheld)} Next step: {withheld_step(row)}")
+            paused = policy_reason(payload.get("reading"), self.clock()) == READINGS_OFF
+            return self.refuse(
+                f"{printable(withheld)} Next step: {withheld_step(row, paused=paused)}"
+            )
         if _assessment(row) == seen or not _rec(row.get("annotation_assessment")):
             return self.refuse(NOTHING_PRODUCED)
         try:

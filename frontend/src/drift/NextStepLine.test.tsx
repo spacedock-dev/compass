@@ -68,7 +68,7 @@ describe('Can’t tell says its next step', () => {
     );
     expect(controlOf()).toBe('check-progress');
     expect(within(step() as HTMLElement).getByRole('button').textContent).toBe(
-      'Check progress again',
+      'Go to Check progress',
     );
   });
 
@@ -160,6 +160,19 @@ describe('a withheld check says its next step by the reason', () => {
       withheld('claude-failed', 'The progress check failed: Claude Code returned an error.'),
     );
     expect(stepText()).toBe('Next step · Check progress again to try once more.');
+    expect(controlOf()).toBe('check-progress');
+  });
+
+  it('a login failure names the sign-in, then the press', async () => {
+    await open(
+      withheld(
+        'claude-not-logged-in',
+        'The progress check failed: Claude Code is not signed in on this machine.',
+      ),
+    );
+    expect(stepText()).toBe(
+      'Next step · Sign in to Claude Code on this machine, then check progress again.',
+    );
     expect(controlOf()).toBe('check-progress');
   });
 
@@ -275,5 +288,74 @@ describe('a check withheld while AI use is paused', () => {
     );
     expect(stepText()).toBe('Next step · Resume AI use, then check progress again.');
     expect(controlOf()).toBe('resume-ai');
+  });
+});
+
+describe('a harness whose work Compass cannot read', () => {
+  it('says that nothing on this page changes it, and offers no control', async () => {
+    await open(
+      mountDrift({
+        hash: '#n=session:alpha%2Fapp:antigravity:s1',
+        session: { harness: 'antigravity' },
+      }),
+    );
+    await openSessionTechnicalTab('Evidence');
+    expect(textOf('[data-next-drift-limit]')).toContain("can't read work");
+    const line = document
+      .querySelector<HTMLElement>('[data-next-drift-limit]')
+      ?.parentElement?.querySelector<HTMLElement>('[data-next-step-line]');
+    expect(line?.textContent).toContain(
+      'Next step · Nothing on this page changes it: this harness gives Compass no checks to read.',
+    );
+    expect(line?.getAttribute('data-next-step-control')).toBe('none');
+  });
+});
+
+describe('the reason chooses the step, not the order the producer listed reasons in', () => {
+  const rowOf = (reasons: string[]) => ({
+    harness: 'claude',
+    sid: 's1',
+    revision_read: 3,
+    read_at: 1000,
+    computed_at: 1000,
+    level: 'not_enough',
+    reasons,
+    cites: [],
+  });
+  const withReasons = (reasons: string[], coverage: Record<string, unknown> = COVERED) =>
+    mountDrift({
+      session: {
+        annotation_assessment: { ...ASSESSMENT, coverage },
+      },
+      facts: FACTS,
+      routes: {
+        '/api/project-context': contextRoute(FACTS, { analysis_levels: [rowOf(reasons)] }),
+      },
+    });
+
+  it('R2: a note that only limits where files were placed does not stand in for the blocker', async () => {
+    await open(withReasons(['entries-not-listed', 'command-after-pass']));
+    expect(stepText()).toBe(
+      'Next step · Run the check again so it covers the latest work, then check progress again.',
+    );
+  });
+
+  it('R2: nor does a note that no folder was named', async () => {
+    await open(withReasons(['intent-names-no-folder', 'no-passing-check']));
+    expect(stepText()).toMatch(/^Next step · Run a check that shows your goal is done/);
+  });
+
+  it('R2: when the note is the only reason it is still said, as it is the whole answer', async () => {
+    await open(withReasons(['entries-not-listed']));
+    expect(stepText()).toMatch(/^Next step · Nothing on this page changes it/);
+  });
+
+  it('R2: raising the Prompt size limit is offered only when checks did not fit', async () => {
+    await open(withReasons([], { ...COVERED, unlisted: 3 }));
+    expect(textOf('[data-next-progress-absence]')).toMatch(/3 passes or writes/);
+    expect(stepText()).not.toMatch(/Prompt size limit/);
+    expect(controlOf()).not.toBe('prompt-size');
+    await open(withReasons([], { ...COVERED, tail_truncated: true, tail_start: null }));
+    expect(controlOf()).not.toBe('prompt-size');
   });
 });

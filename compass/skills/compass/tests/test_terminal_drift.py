@@ -356,6 +356,7 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(steps["steps"], terminal_drift.NEXT_STEP_WORDS)
         self.assertEqual(steps["line"], terminal_drift.NEXT_STEP_OF_LINE)
         self.assertEqual(steps["withheld"], terminal_drift.NEXT_STEP_OF_WITHHELD)
+        self.assertEqual(steps["withheldPaused"], terminal_drift.NEXT_STEP_OF_WITHHELD_PAUSED)
         self.assertEqual(steps["level"], terminal_drift.NEXT_STEP_OF_LEVEL)
         self.assertEqual(steps["fallback"], terminal_drift.NEXT_STEP_FALLBACK)
         self.assertEqual(expected["clause"], terminal_drift.CLAUSE_UNRETAINED)
@@ -438,6 +439,32 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
                 self.assertEqual(1, code)
                 self.assertEqual(
                     f"The check was withheld. Next step: {self.step(name)}",
+                    err.strip().splitlines()[-1],
+                )
+
+    def test_a_person_whose_long_check_stopped_while_ai_use_was_paused_reads_to_resume(
+        self,
+    ) -> None:
+        for token in ("long-permission-changed", "claude-failed", "a-reason-never-heard-of"):
+            with self.subTest(token=token):
+                board = FakeBoard()
+                original = board._finish
+
+                def withheld(
+                    board: FakeBoard = board, original: Any = original, token: str = token
+                ) -> None:
+                    original()
+                    board.payload["reading"] = {**board.payload["reading"], "off": True}
+                    row = board.payload["sessions"][0]
+                    row["annotation_assessment"] = None
+                    row["annotation_reading_withheld"] = "The check was withheld."
+                    row["annotation_reading_withheld_reason"] = token
+                    row["annotation_reading_withheld_at"] = NOW + 5
+
+                board._finish = withheld  # type: ignore[method-assign]
+                _code, _out, err = drift(board)
+                self.assertEqual(
+                    f"The check was withheld. Next step: {self.step('resumeAi')}",
                     err.strip().splitlines()[-1],
                 )
 

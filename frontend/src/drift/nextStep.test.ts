@@ -20,6 +20,7 @@ import {
   type NextControl,
   type NextStep,
 } from './nextStep';
+import { TERMINAL_OVERRIDES, terminalStep } from './terminalNextStep';
 import {
   BASELINE_OPEN,
   BLOCKER_LINES,
@@ -45,7 +46,6 @@ function expectAStep(step: NextStep | null, name: string) {
   expect(step, name).not.toBeNull();
   if (!step) return;
   expect(step.sentence.trim(), name).not.toBe('');
-  expect(step.terminal.trim(), name).not.toBe('');
   if (step.control) {
     expect(step.sentence, name).toMatch(CUES[step.control]);
   } else {
@@ -53,7 +53,7 @@ function expectAStep(step: NextStep | null, name: string) {
     expect(step.sentence, name).toMatch(/^(Nothing on this page|Use |Reload)/);
   }
   // The first layer's own words: no code font, flag or raw token.
-  expect(`${step.sentence} ${step.terminal}`, name).not.toMatch(/[`_]|--|\bnot_enough\b/);
+  expect(step.sentence, name).not.toMatch(/[`_]|--|\bnot_enough\b/);
 }
 
 describe('every reason has one plain next step', () => {
@@ -127,7 +127,6 @@ describe('the control each step names', () => {
     expect(STEPS.directionSettled).toEqual({
       control: 'check-progress',
       sentence: 'You have answered it since. Check progress again.',
-      terminal: 'You have answered it since. Check progress again.',
     });
   });
 
@@ -172,5 +171,95 @@ describe('the control each step names', () => {
     expect(withheldStep('').control).toBe('check-progress');
     expect(withheldStep('a-token-this-build-never-heard-of')).toBe(STEPS.tryAgain);
     expect(withheldStep('claude-rate-limited', true).control).toBe('check-progress');
+  });
+});
+
+/* The steps each control must keep giving, held before the review fixes so a correction to one reason cannot
+   move another (regression guard of the L1 review). */
+describe('the steps that were right stay right', () => {
+  it('keeps each control on the reason that owns it', () => {
+    expect(levelStep('later-direction')).toBe(STEPS.settleDirection);
+    expect(absenceStep('excerpt-goal').control).toBe('goal-editor');
+    expect(absenceStep('no-lines').control).toBe('add-line');
+    expect(absenceStep('no-lines').sentence).toMatch(/^Add a line/);
+    expect(withheldStep('context-limit').control).toBe('prompt-size');
+    expect(withheldStep('context-limit').sentence).toMatch(
+      /^Lower the Prompt size limit in Settings/,
+    );
+    expect(withheldStep('claude-not-logged-in').sentence).toBe(
+      'Sign in to Claude Code on this machine, then check progress again.',
+    );
+    expect(withheldStep('long-permission-changed', true).sentence).toBe(
+      'Resume AI use, then check progress again.',
+    );
+    expect(withheldStep('long-permission-changed', true).control).toBe('resume-ai');
+    expect(absenceStep('harness-limit').sentence).toMatch(
+      /^Nothing on this page changes it: this harness gives Compass no checks to read/,
+    );
+  });
+});
+
+/* The L1 review's findings, each reproduced here before it was fixed. */
+describe('a withheld cause says what actually opens a reading', () => {
+  it('R1: a harness read only while a turn runs, or after the session ends, is told exactly that', () => {
+    for (const token of ['turn-stop', 'idle-unknown']) {
+      expect(withheldStep(token).sentence, token).toBe(
+        'Check progress while the session is working, or after it ends.',
+      );
+      expect(withheldStep(token).control, token).toBe('check-progress');
+    }
+  });
+
+  it('R1: words saved after the session ended cannot be read until the session works again', () => {
+    const step = withheldStep('revision-after-end');
+    expect(step.sentence).toMatch(/^Nothing on this page changes it: .*after the session ended/);
+    expect(step.sentence).toMatch(/Resume the session/);
+    expect(step.control).toBeNull();
+  });
+
+  it('R4: while AI use is paused, a plain retry is Resume AI use, which is the control the page has', () => {
+    for (const token of ['claude-failed', 'model-failed', 'settling', 'idle-unknown', 'unstored']) {
+      expect(withheldStep(token, true).control, token).toBe('resume-ai');
+    }
+    // A cause the reader has to fix first stays that fix.
+    for (const token of ['claude-not-logged-in', 'claude-rate-limited', 'context-limit']) {
+      expect(withheldStep(token, true), token).toBe(withheldStep(token, false));
+    }
+  });
+
+  it('R5: a long check stopped by a permission change, with AI use on, says to make sure it is on', () => {
+    expect(withheldStep('long-permission-changed', false).sentence).toBe(
+      'Make sure AI use is on, then check progress again.',
+    );
+    expect(withheldStep('long-permission-changed', false).control).toBe('check-progress');
+  });
+});
+
+describe('a goal written in the terminal is saved with the goal command', () => {
+  it('R6: the terminal never sends a reader to the session page for the goal', () => {
+    for (const name of ['addGoal', 'rewriteGoal', 'excerptGoal', 'checkFolders'] as const) {
+      expect(terminalStep(name), name).toMatch(/goal command/);
+      expect(terminalStep(name), name).not.toMatch(/session page/);
+    }
+    // A line has no terminal command: the session page is where it is edited.
+    expect(terminalStep('addLine')).toMatch(/session page/);
+    expect(terminalStep('rewriteLine')).toMatch(/session page/);
+  });
+});
+
+describe('the terminal words a step that names a page control for itself', () => {
+  it('D5: a step that points at a control the terminal lacks has its own terminal words', () => {
+    const named = (Object.keys(STEPS) as (keyof typeof STEPS)[]).filter((name) =>
+      ['direction', 'goal-editor', 'add-line', 'prompt-size', 'resume-ai'].includes(
+        String(STEPS[name].control),
+      ),
+    );
+    for (const name of named) expect(TERMINAL_OVERRIDES, name).toContain(name);
+    for (const name of TERMINAL_OVERRIDES) {
+      expect(terminalStep(name), name).not.toBe(STEPS[name].sentence);
+      expect(terminalStep(name), name).not.toMatch(/[`_]|--/);
+    }
+    // Every other step reads the same on both.
+    expect(terminalStep('checkAgain')).toBe(STEPS.checkAgain.sentence);
   });
 });

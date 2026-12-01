@@ -74,7 +74,7 @@ export function NextStepLine({
       ) : control === 'check-progress' ? (
         <ActionButton
           weight="quiet"
-          label={press.again ? GLOSSARY.checkProgressAgain.plain : GLOSSARY.checkProgress.plain}
+          label={`Go to ${GLOSSARY.checkProgress.plain}`}
           action="next-step-check"
           onPress={() =>
             focus(

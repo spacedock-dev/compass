@@ -10921,17 +10921,30 @@ tentative lean. Only this layer is in force.
    answered it since, the step says "You have answered it since. Check progress again." A goal
    that is only an excerpt of the first prompt, an unclear goal, and a withdrawn check for no goal
    open Edit goal; no done line opens Add a line; a record read that was cut short, a prompt
-   that did not fit, and a check that was too large link Settings at the Prompt size limit, and
-   say that a larger check uses more of the reader's AI allowance; a check that failed for a cause
+   that did not fit, and a line whose checks were not read link Settings, and the sentence says
+   to raise the Prompt size limit and that a larger check uses more of the reader's AI allowance.
+   A message tail cut short or passes left unlisted do not offer it, because the limit does not
+   bound them; only checks that had no room do. A session too large for one check (the
+   context-limit and context-admission causes) links Settings too, and says to lower the limit,
+   with no allowance clause, because a smaller check costs less. A check that failed for a cause
    the reader fixes elsewhere (signing in, a usage limit, the network, an update) names that fix
-   and points at Check progress again; a paused check offers Resume AI use. Check progress is
-   focused and never pressed from the link, because it spends one of the reader's checks. Where
+   and points at Check progress again. While AI use is paused no press can run, so every other
+   plain "try again" offers Resume AI use instead. A harness read only while a turn runs, or
+   after its session ends, says to check progress in one of those two states. Words saved after
+   the session ended say that nothing on the page changes it until the session works again. A
+   long check stopped by a permission change, with AI use on, says to make sure AI use is on.
+   When a reading lists several reasons, a reason that only limits what Compass can weigh (an
+   entry the list did not name, no folder named) never stands in for one the reader can act on.
+   Check progress is focused and never pressed from the link, because it spends one of the
+   reader's checks, so its button reads "Go to Check progress". Where
    nothing the reader can do would help (a harness that records no checks or sends no events, a
    setting only an administrator changes), the step says "Nothing on this page changes it" and
    names no control. Under a line, the press is the card's own and is not repeated on each line.
 4. **The terminal says the same, with no control.** `--drift` prints the same step, worded for a
-   place instead of a control ("on the session page"), under each reason it shows: a held level, a
-   line's reason, and a withheld press. `terminal-wording.json` holds the page's table, so a
+   place instead of a control, under each reason it shows: a level held back by a later
+   direction, a line's reason, and a withheld press. The goal has a terminal command, so its steps
+   say to use the goal command; an outcome line and the Prompt size limit are on the board, so
+   those steps say so. While AI use is paused a withheld press says to resume it, as the page does. `terminal-wording.json` holds the page's table, so a
    reason one surface can say has a step on the other. The footer and `--sessions` carry none.
 5. **The tentative lean is a separate, later ruling.** The owner's earlier lean for a low-confidence
    guess in place of an abstention is not built or in force here. It changes the rules of
@@ -10941,4 +10954,3 @@ tentative lean. Only this layer is in force.
 The reasons and their steps are `frontend/src/drift/nextStep.ts`. `nextStep.test.ts` enumerates the
 producer's own vocabulary (every withheld token, line reason and level reason) and fails until a
 reason added there has a step.
-

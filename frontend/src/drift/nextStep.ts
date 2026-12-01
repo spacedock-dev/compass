@@ -25,13 +25,12 @@ export interface NextStep {
   readonly sentence: string;
   /** The control that does it, or null where nothing on the page does. */
   readonly control: NextControl | null;
-  /** The same step for the terminal, which has no control to press. Words that name no page control are
-      the page's own. */
-  readonly terminal: string;
 }
 
-function step(control: NextControl | null, sentence: string, terminal = sentence): NextStep {
-  return { sentence, control, terminal };
+/* The terminal says the same step in words for a place instead of a control: `terminalNextStep.ts`, which
+   the page does not ship. */
+function step(control: NextControl | null, sentence: string): NextStep {
+  return { sentence, control };
 }
 
 /* What a step is, once, so a token only names which one. */
@@ -39,7 +38,6 @@ export const STEPS = {
   settleDirection: step(
     'direction',
     'Settle the direction in the question below, then check progress again.',
-    'Settle the direction on the session page, then check progress again.',
   ),
   directionSettled: step('check-progress', 'You have answered it since. Check progress again.'),
   checkFirst: step('check-progress', 'Check progress to read the record against your goal.'),
@@ -56,6 +54,15 @@ export const STEPS = {
   ),
   moreWork: step('check-progress', 'Let the session do some more work, then check progress again.'),
   finishTurn: step('check-progress', 'Check progress again once the session finishes a turn.'),
+  checkWhileWorking: step(
+    'check-progress',
+    'Check progress while the session is working, or after it ends.',
+  ),
+  resumeSession: step(
+    null,
+    'Nothing on this page changes it: these words were saved after the session ended. Resume the session and let it do some work, then check progress again.',
+  ),
+  checkAiOn: step('check-progress', 'Make sure AI use is on, then check progress again.'),
   noWorkOnRecord: step(
     'check-progress',
     'Check progress again once Compass has recorded some work from this session.',
@@ -113,58 +120,44 @@ export const STEPS = {
   raisePrompt: step(
     'prompt-size',
     'Raise the Prompt size limit in Settings so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
-    'Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
   ),
   lowerPrompt: step(
     'prompt-size',
     'Lower the Prompt size limit in Settings so the session fits in one check, then check progress again.',
-    'Lower the Prompt size limit in Settings on the board so the session fits in one check, then check progress again.',
   ),
   addGoal: step(
     'goal-editor',
     'Edit the goal to say what should be true when the work is done, then check progress again.',
-    'Add a goal on the session page that says what should be true when the work is done, then check progress again.',
   ),
   rewriteGoal: step(
     'goal-editor',
     'Edit the goal to say what should be true when the work is done, then check progress again.',
-    'Rewrite the goal on the session page to say what should be true when the work is done, then check progress again.',
   ),
   excerptGoal: step(
     'goal-editor',
     'Edit the goal to say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.',
-    'Rewrite the goal on the session page to say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.',
   ),
   rewriteLine: step(
     'goal-editor',
     'Reword the line to say what the work should show, not what the agent should tell you, then check progress again.',
-    'Reword the line on the session page to say what the work should show, not what the agent should tell you, then check progress again.',
   ),
   nameFolder: step(
     'goal-editor',
     'Name a folder in your goal or lines if you want Compass to weigh where files went.',
-    'Name a folder in your goal or lines on the session page if you want Compass to weigh where files went.',
   ),
   checkFolders: step(
     'goal-editor',
     'Look at where the files went. If that is right, name those folders in your goal, then check progress again.',
-    'Look at where the files went. If that is right, name those folders in your goal on the session page, then check progress again.',
   ),
   addLine: step(
     'add-line',
     'Add a line that says what done looks like, then check progress again.',
-    'Add a line on the session page that says what done looks like, then check progress again.',
   ),
-  resumeAi: step(
-    'resume-ai',
-    'Resume AI use, then check progress again.',
-    'Resume AI use on the board, then check progress again.',
-  ),
+  resumeAi: step('resume-ai', 'Resume AI use, then check progress again.'),
   steerBack: step(null, 'Use Steer back, below, to send the agent a correction.'),
   loadEntry: step(
     null,
     'Use Show more under the list of work to load the entry this finding cites, then look again.',
-    'Open the session page and use Show more under the list of work to load the entry this finding cites.',
   ),
   adminSettings: step(
     null,
@@ -210,13 +203,13 @@ export const STEP_OF_WITHHELD: Readonly<Record<string, StepName>> = {
   'settings-refused': 'adminSettings',
   'context-config-after-reserve': 'adminSettings',
   'long-settings-refused': 'adminSettings',
-  'turn-stop': 'finishTurn',
-  'idle-unknown': 'finishTurn',
+  'turn-stop': 'checkWhileWorking',
+  'idle-unknown': 'checkWhileWorking',
   'after-stop': 'finishTurn',
   unobservable: 'noEvents',
   settling: 'waitThenCheck',
   'stop-settling': 'waitThenCheck',
-  'revision-after-end': 'moreWork',
+  'revision-after-end': 'resumeSession',
   'window-empty': 'moreWork',
   'ledger-empty': 'noWorkOnRecord',
   'record-unread': 'retryRestart',
@@ -241,7 +234,7 @@ export const STEP_OF_WITHHELD: Readonly<Record<string, StepName>> = {
   'long-context-changed': 'tryAgain',
   'long-intent-changed': 'tryAgain',
   'long-fault': 'tryAgain',
-  'long-permission-changed': 'tryAgain',
+  'long-permission-changed': 'checkAiOn',
   'claude-not-logged-in': 'signIn',
   'claude-auth-rejected': 'signIn',
   'claude-rate-limited': 'waitLimit',
@@ -365,13 +358,50 @@ export function lineStep(why: string, limited = false): NextStep {
   return name ? STEPS[name] : STEPS.runCheckLine;
 }
 
+/* The steps that name a cause to fix before any press: paused AI use does not replace them, because
+   resuming would not make the check work. Every other withheld step is only "try again", which a paused
+   board cannot do until the reader resumes AI use. */
+const CAUSE_FIXES: readonly StepName[] = [
+  'adminSettings',
+  'biggerWindow',
+  'installCli',
+  'signIn',
+  'waitLimit',
+  'updateClaude',
+  'modelUnavailable',
+  'reconnect',
+  'lowerPrompt',
+  'titlesOnly',
+  'noEvents',
+  'resumeSession',
+  'addGoal',
+];
+
 /* Why a check was withheld, by the token the store keeps. A token this build does not know, or a check
    stored before the token was published, is still a check to try again, which is true of every unnamed
-   cause. Paused AI use is the one cause the reader undoes on this page. */
+   cause. Paused AI use is the one cause the reader undoes on this page, and while it is paused no press can
+   run, so a plain retry becomes Resume AI use. */
+export function withheldStepName(token: string, paused = false): StepName {
+  const name = known(STEP_OF_WITHHELD, token) ?? 'tryAgain';
+  if (!paused) return name;
+  if (token === 'long-permission-changed' || !token) return 'resumeAi';
+  return CAUSE_FIXES.includes(name) ? name : 'resumeAi';
+}
+
 export function withheldStep(token: string, paused = false): NextStep {
-  if (paused && (token === 'long-permission-changed' || !token)) return STEPS.resumeAi;
-  const name = known(STEP_OF_WITHHELD, token);
-  return name ? STEPS[name] : STEPS.tryAgain;
+  return STEPS[withheldStepName(token, paused)];
+}
+
+/* A level's reasons, the one step to say. A note that only limits what Compass can weigh (`noAction`,
+   `nameFolder`) is never the answer while a reason the reader can act on is listed, whatever order the
+   producer listed them in. */
+const INFORMATIONAL: readonly NextStep[] = [STEPS.noAction, STEPS.nameFolder];
+
+export function reasonsStep(reasons: readonly unknown[]): NextStep | null {
+  const steps = reasons
+    .map((token) => (typeof token === 'string' ? levelStep(token) : null))
+    .filter((step): step is NextStep => step !== null);
+  return steps.find((step) => !INFORMATIONAL.includes(step)) ?? steps[0] ?? null;
 }
 
 export function absenceStep(kind: AbsenceCase): NextStep {

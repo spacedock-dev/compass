@@ -131,7 +131,7 @@ export const ADirectionSettledSinceSaysCheckAgain: Story = {
       'Next step · You have answered it since. Check progress again.',
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
-    await userEvent.click(within(line).getByRole('button', { name: 'Check progress again' }));
+    await userEvent.click(within(line).getByRole('button', { name: 'Go to Check progress' }));
     await waitFor(() =>
       expect(document.activeElement?.getAttribute('data-next-focus')).toMatch(
         /^reading-again-card:/,
@@ -198,7 +198,7 @@ export const NoCheckShownAsksForOne: Story = {
       'Next step · Run a check that shows your goal is done (a test, lint or build), then check progress again.',
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
-    await expect(within(line).getByRole('button', { name: 'Check progress again' })).toBeVisible();
+    await expect(within(line).getByRole('button', { name: 'Go to Check progress' })).toBeVisible();
   },
 };
 
