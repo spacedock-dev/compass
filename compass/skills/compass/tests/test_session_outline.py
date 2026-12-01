@@ -1539,11 +1539,16 @@ class SessionOutlineTest(unittest.TestCase):
             if changed == "validation_time":
                 self.assertEqual("time", answer["reason"])
                 self.assertEqual([], answer["blocks"])
-                self.assertTrue(
-                    all(
-                        graph.extras.checkpoint is None
+                # The read is kept as a checkpoint so the next poll resumes from it; only
+                # its answer is withheld, because nothing confirmed the files did not move.
+                # Call 3 is the source's own re-check, which cuts the read itself and leaves
+                # nothing to keep; call 4 is the poll's, after a finished read.
+                self.assertEqual(
+                    [finish == 4],
+                    [
+                        graph.extras.checkpoint is not None
                         for graph in self.state.session_outlines.values()
-                    )
+                    ],
                 )
             else:
                 self.assertEqual("stale", answer["state"])
@@ -1558,9 +1563,11 @@ class SessionOutlineTest(unittest.TestCase):
         deadlines = []
         real = self.source._read_outline
 
-        def resolve(*_args: Any) -> str:
+        stamps = self.source._outline_stamps
+
+        def inventory(*args: Any, **kwargs: Any) -> Any:
             now[0] = 109.0
-            return str(self.path)
+            return stamps(*args, **kwargs)
 
         def read(*args: Any, **kwargs: Any) -> Any:
             deadlines.append(kwargs["deadline"])
@@ -1568,12 +1575,101 @@ class SessionOutlineTest(unittest.TestCase):
 
         config = dataclasses.replace(self.config, session_outline_max_seconds=10)
         with (
-            mock.patch.object(observer, "resolve_transcript", side_effect=resolve),
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(self.source, "_outline_stamps", side_effect=inventory),
             mock.patch.object(self.source, "_read_outline", side_effect=read),
         ):
             self.outline.for_session_with_plan(config, self.state, "claude", "root")
         self.assertEqual([110.0], deadlines)
+
+    def test_a_finish_recheck_that_runs_out_of_time_keeps_the_finished_read(self) -> None:
+        self._large()
+        config = dataclasses.replace(self.config, session_outline_max_bytes=6000)
+        real = self.source._read_outline
+        afters: list[Any] = []
+
+        def spy(*args: Any, **kwargs: Any) -> Any:
+            afters.append(kwargs.get("after"))
+            return real(*args, **kwargs)
+
+        with (
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(self.source, "_read_outline", side_effect=spy),
+        ):
+            real_finish = self.source._outline_finish_stamps
+
+            def outline_recheck_times_out(*args: Any, **kwargs: Any) -> Any:
+                # Only the poll's own re-check; the source's inner one has no `remaining`.
+                if "remaining" in kwargs:
+                    raise ValueError("time")
+                return real_finish(*args, **kwargs)
+
+            with mock.patch.object(
+                self.source, "_outline_finish_stamps", side_effect=outline_recheck_times_out
+            ):
+                first, _ = self.outline.for_session_with_plan(config, self.state, "claude", "root")
+            self.assertEqual(("unavailable", "time"), (first["state"], first["reason"]))
+            kept = next(iter(self.state.session_outlines.values())).extras.checkpoint
+            self.assertTrue(kept.accepted, "the finished read was thrown away")
+            second, _ = self.outline.for_session_with_plan(config, self.state, "claude", "root")
+        self.assertEqual("ok", second["state"])
+        self.assertEqual([None, kept], afters, "the next poll restarted instead of resuming")
+
+    def test_the_finish_recheck_gets_the_polls_remaining_time_with_a_floor(self) -> None:
+        self._large(2)
+        budgets: list[float] = []
+        real = self.source._outline_stamps
+        now = [100.0]
+
+        def spy(path: str, harness: str, *, deadline: float) -> Any:
+            budgets.append(round(deadline - now[0], 3))
+            return real(path, harness, deadline=deadline)
+
+        config = dataclasses.replace(self.config, session_outline_max_seconds=10)
+        for clock, expected in ((101.0, 9.0), (109.99, 0.1)):
+            budgets.clear()
+            state = build_runtime_state(self.config, started=1)
+
+            def read_then_advance(*args: Any, _clock: float = clock, **kwargs: Any) -> Any:
+                result = self.source_read(*args, **kwargs)
+                now[0] = _clock
+                return result
+
+            self.source_read = self.source._read_outline
+            with (
+                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
+                mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
+                mock.patch.object(self.source, "_outline_stamps", side_effect=spy),
+                mock.patch.object(self.source, "_read_outline", side_effect=read_then_advance),
+            ):
+                now[0] = 100.0
+                self.outline.for_session_with_plan(config, state, "claude", "root")
+            self.assertEqual(expected, budgets[-1], clock)
+
+    def test_the_poll_deadline_starts_after_the_transcript_is_found(self) -> None:
+        self._large(2)
+        now = [100.0]
+        stamp_deadlines: list[float] = []
+        real = self.source._outline_stamps
+
+        def resolve(*_args: Any) -> str:
+            now[0] = 109.0
+            return str(self.path)
+
+        def spy(path: str, harness: str, *, deadline: float) -> Any:
+            stamp_deadlines.append(deadline)
+            return real(path, harness, deadline=deadline)
+
+        config = dataclasses.replace(self.config, session_outline_max_seconds=10)
+        with (
+            mock.patch.object(observer, "resolve_transcript", side_effect=resolve),
+            mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(self.source, "_outline_stamps", side_effect=spy),
+        ):
+            self.outline.for_session_with_plan(config, self.state, "claude", "root")
+        self.assertEqual(119.0, stamp_deadlines[0])
 
     def test_blocked_parent_read_does_not_block_another_session(self) -> None:
         self._large(2)
@@ -2056,7 +2152,8 @@ class SessionOutlineTest(unittest.TestCase):
                 )
             self.assertEqual(("unavailable", "time"), (answer["state"], answer["reason"]))
             self.assertIsNone(answer["coverage"])
-            self.assertEqual({}, self.state.session_outlines)
+            # A cut before the read has nothing to keep; one after it keeps the finished read.
+            self.assertEqual(fail_at == 4, bool(self.state.session_outlines))
             self.assertEqual(0, self.state.session_outline_active)
 
     def test_unreadable_child_does_not_stop_healthy_sibling_progress(self) -> None:

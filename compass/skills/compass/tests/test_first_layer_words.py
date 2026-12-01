@@ -203,7 +203,7 @@ class FirstLayerWordsTest(unittest.TestCase):
 
     def test_a_binary_unit_planted_in_the_context_limit_refusal_is_caught(self) -> None:
         reason = reading.WITHHELD_CONTEXT_LIMIT
-        planted = reading.WITHHELD[reason].replace("16 KB", "16 KiB")
+        planted = reading.WITHHELD[reason] + " Lower it below 16 KiB."
         with mock.patch.dict(reading.WITHHELD, {reason: planted}):
             self.assertTrue(_binary_units(_first_layer_sizes().get(reason, "")))
 

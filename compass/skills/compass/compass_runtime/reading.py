@@ -780,11 +780,9 @@ WITHHELD_CONTEXT_LIMIT = "context-limit"
 WITHHELD_SETTINGS_REFUSED = "settings-refused"
 WITHHELD = {
     WITHHELD_CONTEXT_LIMIT: (
-        "The Claude CLI reported a context limit: the prompt was too long. This progress check "
-        "was counted, and no new reading was saved. Reduce the Prompt size limit if it is "
-        "above 16 KB, or choose a route with a larger context window, before trying again. "
-        "Compass did not retry, shrink the prompt or switch "
-        "providers."
+        "This session is too large for Claude Code to read in one check. The check was counted "
+        "and nothing was saved. Lower the Prompt size limit in Settings, then press Check "
+        "progress again."
     ),
     WITHHELD_CONTEXT_SMALL_WINDOW: (
         "Nothing was sent to the model, and no progress check was counted. "
@@ -1079,6 +1077,12 @@ WITHHELD = {
 # the current sentence on read rather than kept or dropped: kept, it renders a
 # false claim; dropped, the row reads as a press with nothing to show.
 LEGACY_WITHHELD = {
+    # The sentence before the plain-words rewrite of the context-limit refusal.
+    "The Claude CLI reported a context limit: the prompt was too long. This progress check "
+    "was counted, and no new reading was saved. Reduce the Prompt size limit if it is "
+    "above 16 KB, or choose a route with a larger context window, before trying again. "
+    "Compass did not retry, shrink the prompt or switch "
+    "providers.": WITHHELD_CONTEXT_LIMIT,
     # Reader copy written by earlier builds, before the Check progress control.
     "The Claude CLI reported a context limit: the prompt was too long. This Analyze attempt "
     "was counted, and no new analysis was saved. Reduce Prompt size in Settings if it is "
