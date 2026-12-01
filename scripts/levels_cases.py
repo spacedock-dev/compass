@@ -1762,19 +1762,20 @@ def _attached_charges(
     return anchor, charges
 
 
-class _SelectionObject(dict[str, Any]):
-    def __init__(self, pairs: list[tuple[str, Any]]) -> None:
-        super().__init__(pairs)
-        self.has_duplicate_keys = len(self) != len(pairs)
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    # json keeps the last of a repeated key silently, at any depth: a second `qualification` or
+    # `readings` map would hide the first, so a repeat anywhere refuses rather than picking one.
+    body: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in body:
+            msg = f"the attachment spec names {json.dumps(key)} more than once"
+            raise ReplayLedgerError(msg)
+        body[key] = value
+    return body
 
 
 def _load_attachment_spec(path: str) -> dict[str, Any]:
-    raw = _load(path, object_pairs_hook=_SelectionObject)
-    selected = raw.get("qualification")
-    if raw.get("v") == 1 and isinstance(selected, _SelectionObject) and selected.has_duplicate_keys:
-        msg = "qualification lists a case more than once"
-        raise ReplayLedgerError(msg)
-    return raw
+    return _load(path, object_pairs_hook=_unique_keys)
 
 
 def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding

@@ -29,7 +29,7 @@ import mark_abstention as marker
 import score_abstention as scorer
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from typing import BinaryIO
 
     from tests.codex_source_support import AT, config, entry, review_receipt, rollout
@@ -2131,7 +2131,10 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertIn("no verified qualification reading", out.getvalue())
         self.assertFalse(self.levels_attached(root).exists())
 
-    def test_levels_refuses_duplicate_qualification_case_keys_before_lookup(self) -> None:
+    def assert_levels_refuses_repeated_key_before_lookup(
+        self, spec: Callable[[str, str, str], str], repeated: Callable[[str], str]
+    ) -> None:
+        """A repeated key at any level of the owner's spec refuses by name, before any read."""
         root, case = self.levels_packet(3)
         self.levels_allow_zero(root)
         charge = self.first_qualification_charge()
@@ -2142,10 +2145,8 @@ class CodexQualificationTest(_CodexInstallationFixture):
             )
         attached = self.levels_attached(root)
         original = attached.read_bytes()
-        case_key = json.dumps(case["id"])
-        wrong_charge = json.dumps(self.launches[1]["charge"])
         selection.write_text(
-            f'{{"v":1,"qualification":{{{case_key}:{wrong_charge},{case_key}:{json.dumps(charge)}}}}}'
+            spec(json.dumps(case["id"]), json.dumps(self.launches[1]["charge"]), json.dumps(charge))
         )
         with (
             mock.patch.object(
@@ -2159,10 +2160,48 @@ class CodexQualificationTest(_CodexInstallationFixture):
             self.assertEqual(
                 1, self.levels_command(root, "--attach-readings", str(selection)), out.getvalue()
             )
-        self.assertIn("qualification lists a case more than once", out.getvalue())
+        self.assertIn(
+            f"the attachment spec names {json.dumps(repeated(case['id']))} more than once",
+            out.getvalue(),
+        )
+        self.assertIn("Nothing was attached.", out.getvalue())
         allowance.assert_not_called()
         qualification.assert_not_called()
         self.assertEqual(original, attached.read_bytes())
+
+    def test_levels_refuses_duplicate_qualification_case_keys_before_lookup(self) -> None:
+        self.assert_levels_refuses_repeated_key_before_lookup(
+            lambda key, wrong, good: f'{{"v":1,"qualification":{{{key}:{wrong},{key}:{good}}}}}',
+            lambda case_id: case_id,
+        )
+
+    def test_levels_refuses_repeated_qualification_maps_before_lookup(self) -> None:
+        # The first map selects the wrong charge; json would keep only the second.
+        self.assert_levels_refuses_repeated_key_before_lookup(
+            lambda key, wrong, good: (
+                f'{{"v":1,"qualification":{{{key}:{wrong}}},"qualification":{{{key}:{good}}}}}'
+            ),
+            lambda _case_id: "qualification",
+        )
+
+    def test_levels_refuses_duplicate_case_keys_in_a_shadowed_qualification_map(self) -> None:
+        self.assert_levels_refuses_repeated_key_before_lookup(
+            lambda key, wrong, good: (
+                f'{{"v":1,"qualification":{{{key}:{wrong},{key}:{good}}},'
+                f'"qualification":{{{key}:{good}}}}}'
+            ),
+            lambda case_id: case_id,
+        )
+
+    def test_levels_refuses_repeated_readings_map_hiding_an_overlap(self) -> None:
+        # The first readings map names the case the qualification map also selects.
+        self.assert_levels_refuses_repeated_key_before_lookup(
+            lambda key, _wrong, good: (
+                f'{{"v":1,"readings":{{{key}:null}},"readings":{{}},'
+                f'"qualification":{{{key}:{good}}}}}'
+            ),
+            lambda _case_id: "readings",
+        )
 
     def test_levels_checks_allowance_before_qualification_lookup_or_attachment(self) -> None:
         root, case = self.levels_packet(3)
