@@ -423,7 +423,8 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
     model.liveOn
       ? 'The Live monitor has not completed a check yet.'
       : 'Compass has no saved progress check for this goal.',
-    absenceStep('not-checked'),
+    // With no CLI to run it, the press is not offered, so the step cannot point at it.
+    absenceStep(routeRefusal(model.payload, model.session) ? 'no-reader' : 'not-checked'),
   ];
 }
 

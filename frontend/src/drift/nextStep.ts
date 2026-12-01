@@ -183,6 +183,10 @@ export const STEPS = {
     null,
     'Nothing on this page changes it: this harness gives Compass no checks to read.',
   ),
+  noReader: step(
+    null,
+    'Nothing on this page changes it: a progress check needs the Claude Code or Codex CLI working on this machine.',
+  ),
   reloadUpdate: step(null, 'Reload the page. If it still shows this, update Compass.'),
   noSavedGoalState: step(null, 'Reload the page. If Compass still cannot tell, restart it.'),
 } as const satisfies Readonly<Record<string, NextStep>>;
@@ -313,6 +317,7 @@ const ABSENCE = {
   'no-goal': 'addGoal',
   'not-checked': 'checkFirst',
   'harness-limit': 'noChecks',
+  'no-reader': 'noReader',
 } as const satisfies Readonly<Record<string, StepName>>;
 
 export type AbsenceCase = keyof typeof ABSENCE;

@@ -112,6 +112,7 @@ describe('every reason has one plain next step', () => {
       'no-goal',
       'not-checked',
       'harness-limit',
+      'no-reader',
     ]);
     for (const kind of ABSENCE_CASES) expectAStep(absenceStep(kind), `absence ${kind}`);
   });
