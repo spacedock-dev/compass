@@ -165,7 +165,7 @@ def _diagram(diagram: model.Diagram) -> dict[str, Any]:
 
 def _published_folders(
     config: RuntimeConfig, state: RuntimeState
-) -> tuple[tuple[str, str, str], ...] | None:
+) -> tuple[tuple[str, str, str, bool], ...] | None:
     # The folder sidecar is bound to the same snapshot as the board rows.
     published = state.snapshot.session_folders((config.window_hours, False))
     if published is None:
@@ -185,42 +185,45 @@ def _session_key(harness: str, sid: str) -> str | None:
     return key if len(key) <= _TEXT_CHARS else None
 
 
-def _branch_lane(
+def _branch_lanes(
     found: io.PlanCheckout, issues: dict[str, model.IssueRef], evidence: dict[str, bool]
-) -> str | None:
+) -> set[str]:
     for slug, issue in issues.items():
         evidence[slug] = evidence[slug] or session_join.has_evidence(found, issue)
-    named = session_join.named_lanes(found, issues)
-    return named.pop() if len(named) == 1 else None
+    return session_join.named_lanes(found, issues)
 
 
 def _settled(
-    matched: dict[str, list[str]], evidence: dict[str, bool], unread: set[str]
+    matched: dict[str, list[str]], evidence: dict[str, bool], unsure: set[str]
 ) -> dict[str, _Join]:
     joins: dict[str, _Join] = {}
     for slug, keys in matched.items():
         if keys:
             joins[slug] = (keys, None)
-        elif evidence[slug] and slug not in unread:
+        elif evidence[slug] and slug not in unsure:
             joins[slug] = ([], session_join.NONE_FOUND)
         else:
-            # Nothing could have named this lane, or an unreadable checkout might have.
+            # Nothing could have named this lane, or a session Compass could not place might
+            # belong to it.
             joins[slug] = (None, session_join.CANNOT_MATCH)
     return joins
 
 
 def _lane_sessions(
     lanes: tuple[model.Lane, ...],
-    published: tuple[tuple[str, str, str], ...] | None,
+    published: tuple[tuple[str, str, str, bool], ...] | None,
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
     checkout: _Checkout | None = None,
 ) -> dict[str, _Join]:
     """Each lane's session keys and, when none is listed, why (`session_join.REASONS`).
 
     Folder first: a session below exactly one lane folder joins that lane, and below two joins
-    none, with no branch fallback. Otherwise its checkout's branch may name exactly one tracker
-    lane (owner ruling, 2026-12-01). An empty list is published only when the lane could have
-    been matched and every session was examined (AGENTS.md "Measured Invariants").
+    none, with no branch fallback. Otherwise a session that has not ended may join the one
+    tracker lane its checkout's branch names (owner ruling, 2026-12-01): a shared checkout's
+    branch says nothing about what an ended session worked on. An empty list is published only
+    when the lane could have been matched and every session was placed (AGENTS.md "Measured
+    Invariants"), so a lane whose folder was refused, or that a session named alongside another
+    lane, cannot say none was found.
     """
     folders: dict[tuple[int, int], list[str]] = defaultdict(list)
     for lane in lanes:
@@ -242,25 +245,29 @@ def _lane_sessions(
     # A folder settles its lanes once every session is examined. A branch settles a tracker
     # lane only when some checkout could have named it.
     evidence = {slug: slug in with_folder for slug in joinable}
-    unread: set[str] = set()
-    for harness, sid, cwd in published if joinable else ():
+    # A refused folder might hold a session Compass cannot see.
+    unsure = {lane.slug for lane in lanes if lane.slug in joinable and lane.folder_reason}
+    for harness, sid, cwd, ended in published if joinable else ():
         key = _session_key(harness, sid)
         identities = ancestry(cwd) if key is not None else frozenset()
         if identities is None:
             # An unexamined folder could sit below any lane folder, so no lane's list is complete.
             return joins | unchecked
         # A private or gone folder joins no lane, and its checkout is never read.
-        in_folders = [slug for identity in identities for slug in folders.get(identity, ())]
-        slug = in_folders[0] if len(in_folders) == 1 else None
-        if identities and not in_folders and issues and checkout is not None:
+        named = {slug for identity in identities for slug in folders.get(identity, ())}
+        if identities and not named and issues and checkout is not None and not ended:
             found = checkout(cwd)
             if found is None:
-                unread = set(issues)
+                # An unreadable checkout might name any tracker lane.
+                unsure.update(issues)
                 continue
-            slug = _branch_lane(found, issues, evidence)
-        if slug is not None and key is not None:
-            matched[slug].append(key)
-    return joins | _settled(matched, evidence, unread)
+            named = _branch_lanes(found, issues, evidence)
+        if len(named) > 1:
+            # The session may be working on any of them.
+            unsure.update(named)
+        elif named and key is not None:
+            matched[named.pop()].append(key)
+    return joins | _settled(matched, evidence, unsure)
 
 
 def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list[dict[str, Any]]:
@@ -690,7 +697,12 @@ def payload(config: RuntimeConfig, state: RuntimeState) -> dict[str, Any]:
     published = _published_folders(config, state)
     ancestry = cache(lambda cwd: io.plan_session_ancestry(cwd, policy))
     # Read once per folder per reply, and only for a folder whose ancestry was admitted.
-    checkout = cache(lambda cwd: io.plan_session_checkout(cwd, policy))
+    # `--no-git` stops the read, so tracker lanes without a folder cannot be matched.
+    checkout = (
+        cache(lambda cwd: io.plan_session_checkout(cwd, policy))
+        if config.git_probe_enabled
+        else None
+    )
     projected = _project(plan, _lane_sessions(plan.lanes, published, ancestry), policy.marked_name)
     if not loaded.settings.summary_enabled:
         # A file left from before the summary was turned off would describe a tracker no board
@@ -715,9 +727,9 @@ def _with_tracker_reads(
     settings: settings.Settings,
     observations: tuple[Observation, ...],
     trackers: TrackerRefresh,
-    published: tuple[tuple[str, str, str], ...] | None,
+    published: tuple[tuple[str, str, str, bool], ...] | None,
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
-    checkout: _Checkout,
+    checkout: _Checkout | None,
 ) -> dict[str, Any]:
     admitted_folder = cache(settings.sources.lane_folder)
     marked = settings.sources.policy.marked_name

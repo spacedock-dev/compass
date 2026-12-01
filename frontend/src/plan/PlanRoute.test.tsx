@@ -18,6 +18,7 @@ import {
   readyPlan,
   refusedPlanSettings,
   unconfiguredPlan,
+  unlistedSessionPlan,
 } from '../../test/plan-fixtures';
 import { mountShell } from '../shell/testing';
 import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from './setupPrompt';
@@ -1138,12 +1139,12 @@ describe('tracker links and lane absences', () => {
       expect(screen.getByText(name)).toBeVisible();
       expect(screen.queryByRole('link', { name: new RegExp(`^${name}`) })).toBeNull();
     }
-    expect(screen.getByText('No session is working on this')).toBeVisible();
+    expect(screen.getByText('Compass found no session for this')).toBeVisible();
     expect(screen.getByText("Compass can't tell which sessions work on this")).toBeVisible();
   });
 
   it.each([
-    ['none-found', 'No session is working on this'],
+    ['none-found', 'Compass found no session for this'],
     ['cannot-match', "Compass can't tell which sessions work on this"],
     ['not-checked', 'Sessions not checked yet'],
   ] as const)('says which absence applies (%s)', async (reason, words) => {
@@ -1151,11 +1152,31 @@ describe('tracker links and lane absences', () => {
     await page.settle();
     expect(screen.getByText(words)).toBeVisible();
     for (const other of [
-      'No session is working on this',
+      'Compass found no session for this',
       "Compass can't tell which sessions work on this",
       'Sessions not checked yet',
     ].filter((absence) => absence !== words)) {
       expect(screen.queryByText(other)).toBeNull();
     }
+  });
+
+  it.each(['done', 'dropped'] as const)('says no absence on a %s lane', async (state) => {
+    const page = mountPlan(laneAbsencePlan('none-found', state));
+    await page.settle();
+    expect(screen.getByText('Put up the welcome sign')).toBeVisible();
+    for (const words of [
+      'Compass found no session for this',
+      "Compass can't tell which sessions work on this",
+      'Sessions not checked yet',
+    ]) {
+      expect(screen.queryByText(words)).toBeNull();
+    }
+  });
+
+  it('says sessions were not checked when the board does not list a joined session', async () => {
+    const page = mountPlan(unlistedSessionPlan());
+    await page.settle();
+    expect(screen.getByText('Put up the welcome sign')).toBeVisible();
+    expect(screen.getByText('Sessions not checked yet')).toBeVisible();
   });
 });

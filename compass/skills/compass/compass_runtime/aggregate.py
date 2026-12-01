@@ -1826,7 +1826,12 @@ class Application:
                 generation=generation,
                 validate=snapshot_check,
                 folders=tuple(
-                    (row["harness"], row["sid"], captured[id(row)][1])
+                    (
+                        row["harness"],
+                        row["sid"],
+                        captured[id(row)][1],
+                        row.get("ended_at") is not None,
+                    )
                     for row in collection.get("sessions", ())
                     if id(row) in captured
                 ),

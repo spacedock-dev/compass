@@ -544,15 +544,53 @@ export const linkedTrackerPlan = {
 } as const;
 
 /* One tracker lane with no session, saying which absence applies. */
-export function laneAbsencePlan(reason: 'none-found' | 'cannot-match' | 'not-checked') {
+export function laneAbsencePlan(
+  reason: 'none-found' | 'cannot-match' | 'not-checked',
+  state: 'not_started' | 'done' | 'dropped' = 'not_started',
+) {
+  const plan = githubPlan('ok');
+  return {
+    ...plan,
+    lanes: plan.lanes.map((lane) => ({
+      ...lane,
+      state,
+      sessions: reason === 'none-found' ? [] : null,
+      sessionsReason: reason,
+    })),
+  } as const;
+}
+
+/* A Done lane with no session beside an open one, each published with its absence. */
+export function closedBesideOpenPlan() {
+  const plan = laneAbsencePlan('none-found');
+  return {
+    ...plan,
+    goals: plan.goals.map((goal) => ({ ...goal, lanes: ['done-lane', ...goal.lanes] })),
+    lanes: [
+      {
+        id: 'done-lane',
+        title: 'Hang the old map',
+        doneWhen: null,
+        state: 'done' as const,
+        date: null,
+        sessions: [],
+        sessionsReason: 'none-found' as const,
+      },
+      ...plan.lanes,
+    ],
+  } as const;
+}
+
+/* A lane the server joined to a session the board's rows do not list yet. */
+export function unlistedSessionPlan() {
   const plan = githubPlan('ok');
   return {
     ...plan,
     lanes: plan.lanes.map((lane) => ({
       ...lane,
       state: 'not_started' as const,
-      sessions: reason === 'none-found' ? [] : null,
-      sessionsReason: reason,
+      sessions: ['session:["codex","not-on-the-board"]'],
+      sessionsReason: null,
     })),
   } as const;
 }

@@ -1453,17 +1453,23 @@ _CHECKOUT_DEPTH = 64
 _HEAD_REF = b"ref: refs/heads/"
 _DETACHED = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n?")
 _CONFIG_SECTION = re.compile(rb"\s*\[([^\]\n]*)\]\s*(?:[#;].*)?")
-_ORIGIN_SECTION = re.compile(rb'remote\s+"origin"', re.IGNORECASE)
+# Git reads a section name in any case and a subsection, the remote's name, exactly.
+_ORIGIN_SECTION = re.compile(rb'(?i:remote)\s+"origin"')
 _INCLUDE_SECTION = re.compile(rb"include(?:if)?(?:\s.*)?", re.IGNORECASE)
 _CONFIG_URL = re.compile(rb"\s*url\s*=\s*(.*?)\s*", re.IGNORECASE)
 _PLAIN_URL = re.compile(rb'"?([^\s"#;\\]+)"?')
+# What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
+# names `.invalid`, so a refused name says the real branch lives where this read cannot see.
+_REFUSED_REF = re.compile(
+    r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^/|/$|\.$|^@$|(?:^|/)\.|\.lock(?:/|$)"
+)
 
 
 @dataclass(frozen=True)
 class PlanCheckout:
     """A session checkout's branch and its `origin` host and repository, for the lane join.
 
-    Neither is published, logged or sent (SECURITY.md, "Plan session join"), so neither shows
+    Neither is published, logged or sent (SECURITY.md#plan-session-join), so neither shows
     in a repr. A None branch is a detached HEAD or no checkout: no evidence either way.
     """
 
@@ -1477,7 +1483,7 @@ def _head_branch(data: bytes) -> str | None:
     if not data.startswith(_HEAD_REF):
         raise PlanReadError(PlanRefusal.UNREADABLE)
     name = data[len(_HEAD_REF) :].removesuffix(b"\n").decode("utf-8")
-    if not name or not name.isprintable():
+    if not name or not name.isprintable() or _REFUSED_REF.search(name):
         raise PlanReadError(PlanRefusal.UNREADABLE)
     return name
 
@@ -1505,8 +1511,12 @@ def _config_origin(data: bytes) -> tuple[str, str] | None:
     return (host, repository.lower()) if host and repository else None
 
 
-def _checkout_root(start: int) -> int | None:
-    """The nearest folder at or above a held folder with a .git entry, or None at the top."""
+def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None:
+    """The nearest folder at or above a held folder with a .git entry, or None at the top.
+
+    Each parent must be one the privacy walk to the folder admitted: a folder moved after that
+    walk could otherwise climb into a private one.
+    """
     current = os.dup(start)
     try:
         for _ in range(_CHECKOUT_DEPTH):
@@ -1515,9 +1525,13 @@ def _checkout_root(start: int) -> int | None:
                 return found
             flags = os.O_RDONLY | (getattr(os, "O_DIRECTORY", 0) or 0) | os.O_NOFOLLOW
             parent = os.open("..", flags, dir_fd=current)
-            if _identity(os.fstat(parent)) == _identity(os.fstat(current)):
+            identity = _identity(os.fstat(parent))
+            if identity == _identity(os.fstat(current)):
                 os.close(parent)
                 return None
+            if identity not in walked:
+                os.close(parent)
+                raise PlanReadError(PlanRefusal.CHANGED)
             os.close(current)
             current = parent
         raise PlanReadError(PlanRefusal.TOO_MANY)
@@ -1543,12 +1557,16 @@ def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | N
 
 
 def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
+    walked: set[tuple[int, int]] = set()
+
+    def check(directory: int | None, name: str, info: os.stat_result) -> None:
+        policy.check(directory, name, info)
+        walked.add(_identity(info))
+
     with contextlib.ExitStack() as held:
-        folder = _directory_fd(
-            real, follow_links=False, directory_check=policy.check, require_owner=False
-        )
+        folder = _directory_fd(real, follow_links=False, directory_check=check, require_owner=False)
         held.callback(os.close, folder)
-        root = _checkout_root(folder)
+        root = _checkout_root(folder, frozenset(walked))
         if root is None:
             return PlanCheckout(None)
         held.callback(os.close, root)

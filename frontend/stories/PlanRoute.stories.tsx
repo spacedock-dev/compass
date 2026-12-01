@@ -9,6 +9,7 @@ import { fakeRouterEnvironment } from '../src/router/testing';
 import { createShell } from '../src/shell/createShell';
 import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
 import {
+  closedBesideOpenPlan,
   crowdedSourceRows,
   crowdedSources,
   githubAsksPlan,
@@ -212,7 +213,7 @@ export const TrackerAsksPresent: Story = {
 };
 
 const LANE_ABSENCES = [
-  'No session is working on this',
+  'Compass found no session for this',
   "Compass can't tell which sessions work on this",
   'Sessions not checked yet',
 ] as const;
@@ -317,6 +318,22 @@ function laneAbsenceStory(
 export const LaneNoSessionFound = laneAbsenceStory('none-found', LANE_ABSENCES[0]);
 export const LaneCannotTellSessions = laneAbsenceStory('cannot-match', LANE_ABSENCES[1]);
 export const LaneSessionsNotChecked = laneAbsenceStory('not-checked', LANE_ABSENCES[2]);
+
+/* A Done lane says nothing about sessions; an open lane beside it still says which absence. */
+export const LaneAbsenceHiddenWhenDone: Story = {
+  args: { plan: closedBesideOpenPlan() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
+    const done = within(goal.getByRole('list', { name: 'Done' }));
+    await expect(done.getByText('Hang the old map')).toBeVisible();
+    for (const absence of LANE_ABSENCES) {
+      await expect(done.queryByText(absence)).toBeNull();
+    }
+    const planned = within(goal.getByRole('list', { name: 'Planned' }));
+    await expect(planned.getByText(LANE_ABSENCES[0])).toBeVisible();
+  },
+};
 
 export const LinearTrackerAsksPresent: Story = {
   args: { plan: linearAsksPlan },

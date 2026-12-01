@@ -25,7 +25,8 @@ CANNOT_MATCH: Final = "cannot-match"
 NOT_CHECKED: Final = "not-checked"
 REASONS: Final = (NONE_FOUND, CANNOT_MATCH, NOT_CHECKED)
 
-_LINEAR = re.compile(r"(?<![a-z0-9])([a-z][a-z0-9]{0,9}-[1-9][0-9]{0,8})(?![0-9])")
+# A key counts as a separate word: `drc-5675-fix` names DRC-5675, `drc-5675abc` names nothing.
+_LINEAR = re.compile(r"(?<![a-z0-9])([a-z][a-z0-9]{0,9}-[1-9][0-9]{0,8})(?![a-z0-9])")
 _NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 _DIGITS = re.compile(r"[0-9]+")
 _HASH = re.compile(r"(?<![0-9a-z])#([1-9][0-9]{0,8})(?![0-9])")

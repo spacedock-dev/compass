@@ -50,12 +50,17 @@ const sessionStates = {
   unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
 } as const;
 
-/* A lane with no session says which absence applies, never a silence that reads as nobody. */
+/* A lane with no session says which absence applies, never a silence that reads as nobody.
+   A Done or Dropped lane says nothing: nobody is expected to be working on it. */
 const laneAbsences = {
-  'none-found': PLAN_WORDS.noSessionFound,
+  'none-found': PLAN_WORDS.foundNoSession,
   'cannot-match': PLAN_WORDS.cannotTellSessions,
   'not-checked': PLAN_WORDS.sessionsNotChecked,
 } as const satisfies Record<LaneSessionsReason, string>;
+
+function laneClosed(state: PlanLaneState) {
+  return state === 'done' || state === 'dropped';
+}
 
 /* A tracker page opens in a new tab; its accessible name says where it goes. */
 function TrackerLink({
@@ -436,37 +441,39 @@ function GoalCard({ goal }: { readonly goal: PlanGoal }) {
               >
                 <h4 className="m-0 text-label font-semibold text-muted-foreground">{label}</h4>
                 <ul role="list" aria-label={label} className="m-0 list-none p-0">
-                  {lanes.map(({ id, title, sessions, sessionsReason, link, additionalDates }) => (
-                    <li
-                      key={id}
-                      className={cn(
-                        rowLayout,
-                        'border-0 border-solid border-[var(--rule)] py-3 first:pt-0 last:pb-0 not-first:border-t',
-                      )}
-                    >
-                      <div
+                  {lanes.map(
+                    ({ id, title, state, sessions, sessionsReason, link, additionalDates }) => (
+                      <li
+                        key={id}
                         className={cn(
-                          'min-w-0 flex-1 text-body',
-                          !!sessions?.length && 'sm:mt-2.5',
+                          rowLayout,
+                          'border-0 border-solid border-[var(--rule)] py-3 first:pt-0 last:pb-0 not-first:border-t',
                         )}
                       >
-                        {link ? (
-                          <TrackerLink link={link}>{title}</TrackerLink>
-                        ) : (
-                          <span data-authored>{title}</span>
-                        )}
-                        {additionalDates?.map((date) => (
-                          <RepoDate key={date.kind} date={date} />
-                        ))}
-                        {!sessions?.length && sessionsReason && (
-                          <p className="m-0 text-label text-muted-foreground">
-                            {laneAbsences[sessionsReason]}
-                          </p>
-                        )}
-                      </div>
-                      <SessionReferences sessions={sessions} />
-                    </li>
-                  ))}
+                        <div
+                          className={cn(
+                            'min-w-0 flex-1 text-body',
+                            !!sessions?.length && 'sm:mt-2.5',
+                          )}
+                        >
+                          {link ? (
+                            <TrackerLink link={link}>{title}</TrackerLink>
+                          ) : (
+                            <span data-authored>{title}</span>
+                          )}
+                          {additionalDates?.map((date) => (
+                            <RepoDate key={date.kind} date={date} />
+                          ))}
+                          {!sessions?.length && sessionsReason && !laneClosed(state) && (
+                            <p className="m-0 text-label text-muted-foreground">
+                              {laneAbsences[sessionsReason]}
+                            </p>
+                          )}
+                        </div>
+                        <SessionReferences sessions={sessions} />
+                      </li>
+                    ),
+                  )}
                 </ul>
               </div>
             ))}

@@ -414,7 +414,12 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
       state: laneState(lane.state),
       additionalDates: repoDates(lane.additionalDates),
       sessions,
-      sessionsReason: lane.sessionsReason ?? null,
+      // Keys from a newer collection than the board's rows name no session yet: say so rather
+      // than leave a lane the server joined looking empty.
+      sessionsReason:
+        lane.sessions?.length && sessions?.length === 0
+          ? 'not-checked'
+          : (lane.sessionsReason ?? null),
       link: planLink(lane.link, lane.title, issueOpens(lane.link)),
     });
   }

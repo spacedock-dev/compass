@@ -143,13 +143,13 @@ export const PLAN_WORDS = {
   askWithoutText: 'An open ask with no text',
   blocked: 'Blocked',
   cannotTellSessions: "Compass can't tell which sessions work on this",
+  foundNoSession: 'Compass found no session for this',
   completed: 'Completed',
   done: 'Done',
   dropped: 'Dropped',
   inProgress: 'In progress',
   lane: 'Lane',
   noLanesFound: 'No lanes found',
-  noSessionFound: 'No session is working on this',
   noTrackerAsks: 'No tracker asks.',
   notDecidedYet: 'Not decided yet',
   notMeasured: 'Not measured',
@@ -1110,8 +1110,15 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
     planCannotTellSessions: kept([
       PLAN_WORDS.cannotTellSessions,
       'New label',
-      'A lane with no lane folder and no branch Compass could read that names its issue',
-      'No session is working on this',
+      'A lane with no usable lane folder and no readable branch that could name its issue, or a session that could be working on it or another lane',
+      'Compass found no session for this',
+      'Plan lane',
+    ]),
+    planFoundNoSession: kept([
+      PLAN_WORDS.foundNoSession,
+      'New label',
+      "Compass checked each session's folder and branch and found none in the lane folder or on a branch naming its issue",
+      "Compass can't tell which sessions work on this",
       'Plan lane',
     ]),
     planCompleted: kept([
@@ -1155,13 +1162,6 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'A complete tracker read with no issues to show',
       'Not measured',
       'Tracker source on Plan',
-    ]),
-    planNoSessionFound: kept([
-      PLAN_WORDS.noSessionFound,
-      'New label',
-      'Every session was checked and none is in the lane folder or on a branch naming its issue',
-      "Compass can't tell which sessions work on this",
-      'Plan lane',
     ]),
     planNoTrackerAsks: kept([
       PLAN_WORDS.noTrackerAsks,
@@ -1222,8 +1222,8 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
     planSessionsNotChecked: kept([
       PLAN_WORDS.sessionsNotChecked,
       'New label',
-      'The board has not listed sessions yet, or a session folder could not be looked at',
-      'No session is working on this',
+      'The board has not listed sessions yet, a session folder could not be looked at, or the board does not list a matched session yet',
+      'Compass found no session for this',
       'Plan lane',
     ]),
     planSetUpPlanBoard: kept([

@@ -136,6 +136,11 @@ class BranchEvidenceTest(unittest.TestCase):
             ("jared/orc-3-and-orc-4", {"orc-3", "orc-4"}),
             ("orc-30", {"orc-30"}),
             ("xorc3-3", {"xorc3-3"}),
+            ("DRC-5675-Fix", {"drc-5675"}),
+            ("feature/orc-3-map-plots", {"orc-3"}),
+            ("orc-3_notes", {"orc-3"}),
+            ("drc-5675abc", set()),
+            ("feature/orc-3x", set()),
             ("1180-foo", set()),
             ("orc-03", set()),
             ("toolongteamkey-3", set()),
@@ -248,6 +253,59 @@ class SessionCheckoutTest(unittest.TestCase):
         head.write_bytes(original)
         self.assertIsNotNone(self.checkout(self.repo))
 
+    def test_a_head_branch_git_would_refuse_is_unreadable(self) -> None:
+        head = self.repo / ".git" / "HEAD"
+        original = head.read_bytes()
+        # A reftable repository's HEAD always names `.invalid`; the real branch is elsewhere.
+        for name in (
+            b".invalid",
+            b"feature/.hidden",
+            b"a..b",
+            b"topic.lock",
+            b"feature/x.lock/y",
+            b"a b",
+            b"a~1",
+            b"a^2",
+            b"a:b",
+            b"a?",
+            b"a*",
+            b"a[x",
+            b"a\\b",
+            b"end/",
+            b"end.",
+            b"@",
+            b"a@{1}",
+            b"a//b",
+            b"/lead",
+            b"a\x7fb",
+        ):
+            with self.subTest(name=name):
+                head.write_bytes(b"ref: refs/heads/" + name + b"\n")
+                self.assertIsNone(self.checkout(self.repo))
+        head.write_bytes(b"ref: refs/heads/feature/drc-5675-codex.v2@x\n")
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual("feature/drc-5675-codex.v2@x", found.branch)
+        head.write_bytes(original)
+
+    def test_a_folder_moved_into_a_private_one_after_its_walk_is_not_read(self) -> None:
+        secret = self.root / "secret-x"
+        git(secret.parent, "init", "-q", "-b", "private-1180", str(secret))
+        public = self.root / "pub" / "sub"
+        public.mkdir(parents=True)
+        policy = runtime_io.PlanPathPolicy(marked_name=lambda name: "secret" in name.casefold())
+        self.assertTrue(runtime_io.plan_session_ancestry(str(public), policy))
+        climb = runtime_io._checkout_root
+
+        def racing(*args: Any) -> Any:
+            # The folder moves after the privacy walk held it and before the climb.
+            public.rename(secret / "sub")
+            return climb(*args)
+
+        with mock.patch.object(runtime_io, "_checkout_root", side_effect=racing):
+            self.assertIsNone(runtime_io.plan_session_checkout(str(public), policy))
+        self.assertIsNone(runtime_io.plan_session_checkout(str(secret / "sub"), policy))
+
     def test_a_private_ancestor_or_marked_git_directory_is_not_read(self) -> None:
         worktree = self.root / "wt"
         git(self.repo, "worktree", "add", "-q", "-b", "1180-links", str(worktree))
@@ -274,6 +332,9 @@ class SessionCheckoutTest(unittest.TestCase):
                 ("github.com", "paper-kite/atlas"),
             ),
             ('[remote "upstream"]\n\turl = https://github.com/paper-kite/atlas\n', None),
+            # Git reads the section name in any case, the remote's name exactly.
+            ('[remote "Origin"]\n\turl = https://github.com/paper-kite/atlas\n', None),
+            ('[remote "ORIGIN"]\n\turl = https://github.com/paper-kite/atlas\n', None),
             (
                 '[remote "origin"]\n\turl = https://github.com/a/b\n\turl = https://github.com/c/d\n',
                 None,
@@ -395,15 +456,24 @@ class LaneJoinPublicationTest(unittest.TestCase):
             ),
         )
 
-    def payload(self, folders: tuple[tuple[str, Path], ...] | None, **extra: Any) -> dict[str, Any]:
+    def payload(
+        self,
+        folders: tuple[tuple[str, Path], ...] | None,
+        *,
+        ended: frozenset[str] = frozenset(),
+        git_probe_enabled: bool = True,
+        **extra: Any,
+    ) -> dict[str, Any]:
         self.settings(**extra)
-        config = make_config(state_home=str(self.home), state_dir=self.home)
+        config = make_config(
+            state_home=str(self.home), state_dir=self.home, git_probe_enabled=git_probe_enabled
+        )
         app = stub_application(config, [], [])
         if folders is not None:
             app.snapshot.publish(
                 (app.config.window_hours, False),
                 b"{}",
-                folders=tuple(("claude", sid, str(path)) for sid, path in folders),
+                folders=tuple(("claude", sid, str(path), sid in ended) for sid, path in folders),
             )
         with mock.patch.object(app.state.plan_trackers, "observe", return_value=self.reads()):
             status, _, body = request(app)
@@ -412,10 +482,19 @@ class LaneJoinPublicationTest(unittest.TestCase):
         payload: dict[str, Any] = json.loads(body)
         return payload
 
-    def lanes(self, folders: tuple[tuple[str, Path], ...] | None, **extra: Any) -> dict[str, Any]:
+    def lanes(
+        self,
+        folders: tuple[tuple[str, Path], ...] | None,
+        *,
+        ended: frozenset[str] = frozenset(),
+        git_probe_enabled: bool = True,
+        **extra: Any,
+    ) -> dict[str, Any]:
         return {
             row["id"]: (row["sessions"], row["sessionsReason"])
-            for row in self.payload(folders, **extra)["lanes"]
+            for row in self.payload(
+                folders, ended=ended, git_probe_enabled=git_probe_enabled, **extra
+            )["lanes"]
         }
 
     def test_a_branch_naming_one_lane_joins_it_without_lane_folders(self) -> None:
@@ -432,8 +511,17 @@ class LaneJoinPublicationTest(unittest.TestCase):
     def test_a_branch_naming_two_lanes_or_none_joins_neither(self) -> None:
         both = self.worktree("1180-and-orc-3")
         lanes = self.lanes((("s1", both), ("s2", self.repo)))
-        self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
-        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+        # That session may be working on either lane, so neither can say none was found.
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        none = self.lanes((("s2", self.repo),))
+        self.assertEqual(([], session_join.NONE_FOUND), none[GH_LANE])
+        self.assertEqual(([], session_join.NONE_FOUND), none[ORC_LANE])
+        # A lane another session joined keeps that session.
+        github = self.worktree("1180-links")
+        joined = self.lanes((("s1", both), ("s3", github)))
+        self.assertEqual(([key("s3")], None), joined[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), joined[ORC_LANE])
 
     def test_a_github_number_from_another_repository_is_not_evidence(self) -> None:
         elsewhere = self.worktree("1180-links", self.other)
@@ -461,9 +549,62 @@ class LaneJoinPublicationTest(unittest.TestCase):
             (("s1", github),),
             lane_folders={ORC_LANE: str(self.root), LOCAL_LANE: str(github)},
         )
-        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
-        self.assertEqual(([], session_join.NONE_FOUND), lanes[LOCAL_LANE])
+        # The session sits in both lanes' folders, so neither can say none was found.
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[LOCAL_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_a_refused_lane_folder_never_says_none_was_found(self) -> None:
+        alias = self.root / "atlas-alias"
+        alias.symlink_to(self.repo, target_is_directory=True)
+        # The main checkout gives branch evidence for the GitHub lane, but its refused folder
+        # might hold a session Compass cannot see.
+        for cwd in (self.repo, alias):
+            with self.subTest(cwd=cwd):
+                lanes = self.lanes((("s1", cwd),), lane_folders={GH_LANE: str(alias)})
+                self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+        github = self.worktree("1180-links")
+        lanes = self.lanes((("s2", github),), lane_folders={GH_LANE: str(alias)})
+        self.assertEqual(([key("s2")], None), lanes[GH_LANE])
+
+    def test_a_head_branch_git_would_refuse_cannot_tell(self) -> None:
+        linked = self.worktree("1180-links")
+        gitdir = Path((linked / ".git").read_text().removeprefix("gitdir: ").strip())
+        (gitdir / "HEAD").write_bytes(b"ref: refs/heads/.invalid\n")
+        lanes = self.lanes((("s1", linked), ("s2", self.repo)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_an_ended_session_joins_by_folder_and_never_by_branch(self) -> None:
+        github = self.worktree("1180-links")
+        ended = frozenset({"s1"})
+        # A shared checkout's branch now says nothing about what an ended session worked on.
+        lanes = self.lanes((("s1", github),), ended=ended)
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        with mock.patch.object(
+            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+        ) as read:
+            self.lanes((("s1", github),), ended=ended)
+        read.assert_not_called()
+        live = self.lanes((("s1", github), ("s2", github)), ended=ended)
+        self.assertEqual(([key("s2")], None), live[GH_LANE])
+        folder = self.lanes((("s1", github),), ended=ended, lane_folders={LOCAL_LANE: str(github)})
+        self.assertEqual(([key("s1")], None), folder[LOCAL_LANE])
+
+    def test_no_git_reads_no_checkout_and_cannot_tell(self) -> None:
+        github = self.worktree("1180-links")
+        with mock.patch.object(
+            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+        ) as read:
+            lanes = self.lanes((("s1", github), ("s2", self.repo)), git_probe_enabled=False)
+        read.assert_not_called()
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        folder = self.lanes(
+            (("s1", github),), git_probe_enabled=False, lane_folders={ORC_LANE: str(github)}
+        )
+        self.assertEqual(([key("s1")], None), folder[ORC_LANE])
 
     def test_each_absence_says_which_one_applies(self) -> None:
         cold = self.lanes(None)
