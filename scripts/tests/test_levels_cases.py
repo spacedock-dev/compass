@@ -2656,39 +2656,40 @@ class CodexAttachTest(CodexReplayTestCase):
         return case_id
 
     def replay_at_marks_boundary(
-        self, offset: float, *, returns_later: bool = False
+        self, offset: float, *, charge_offset: float | None = None
     ) -> tuple[str, levels_cases.Committed]:
         (case_id,) = self.marked("n")
         self.assertEqual(0, self.allow(), self.out)
         committed = levels_cases.committed_digest(str(self.repo), str(self.digest_path))
         assert isinstance(committed, levels_cases.Committed)
         reading_at = committed.committed_at + offset
-        finished_at = committed.committed_at + 2
-        model = self.model
+        charged_at = committed.committed_at + (offset if charge_offset is None else charge_offset)
+        reserve = levels_cases.ReplayLedger.charge
         with unittest.mock.patch.object(time, "time", return_value=reading_at - 60) as clock:
-            if returns_later:
 
-                class SlowModel(FakeModel):
-                    def __call__(self, prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
-                        clock.return_value = finished_at - 60
-                        return model(prompt, output_cap_bytes=output_cap_bytes)
+            def charge(ledger: levels_cases.ReplayLedger, **kwargs: Any) -> str:
+                clock.return_value = max(reading_at, charged_at) - 60
+                return reserve(ledger, **{**kwargs, "now": charged_at})
 
-                self.model = SlowModel()
-            self.assertEqual(0, self.read(case_id), self.out)
-        self.model = model
-        self.assertEqual(1, len(model.prompts))
+            with unittest.mock.patch.object(levels_cases.ReplayLedger, "charge", new=charge):
+                self.assertEqual(0, self.read(case_id), self.out)
+        self.assertEqual(1, len(self.model.prompts))
         self.assertEqual(reading_at, self.replayed()["readings"][case_id]["read_at"])
+        self.assertEqual([charged_at], [charge["at"] for charge in self.charges()])
         return case_id, committed
 
     def test_an_ordinary_replay_in_the_marks_second_refuses_attachment(self) -> None:
-        self.replay_at_marks_boundary(0.25, returns_later=True)
+        case_id, _ = self.replay_at_marks_boundary(0.25, charge_offset=1.25)
         before = self.allowance_path.read_bytes()
         self.assertEqual(1, self.attach_replayed(), self.out)
+        self.assertIn("made before or in the same second", "\n".join(self.out))
         self.assertFalse(Path(self.files()["readings"]).exists())
+        self.assertEqual(0, self.read(case_id), self.out)
         self.assertEqual(before, self.allowance_path.read_bytes())
+        self.assertEqual(1, len(self.model.prompts))
 
     def test_an_existing_ordinary_attachment_in_the_marks_second_refuses_scoring(self) -> None:
-        case_id, committed = self.replay_at_marks_boundary(0.25)
+        case_id, committed = self.replay_at_marks_boundary(0.25, charge_offset=1.25)
         levels_cases._write(
             self.files()["readings"],
             {
@@ -2701,8 +2702,16 @@ class CodexAttachTest(CodexReplayTestCase):
             },
         )
         self.assertEqual(1, self.score(), self.out)
-        self.assertEqual("refused:unbound", self.results()["cases"][case_id]["analysis"]["outcome"])
+        self.assertEqual(
+            "refused:predates-marks", self.results()["cases"][case_id]["analysis"]["outcome"]
+        )
         self.assertEqual(1, len(self.model.prompts))
+
+    def test_a_same_second_charge_refuses_attachment_even_with_a_later_reading(self) -> None:
+        self.replay_at_marks_boundary(1.25, charge_offset=0.25)
+        self.assertEqual(1, self.attach_replayed(), self.out)
+        self.assertIn("its charge predates the committed marks digest", "\n".join(self.out))
+        self.assertFalse(Path(self.files()["readings"]).exists())
 
     def test_an_ordinary_replay_in_a_later_second_attaches_without_another_launch(self) -> None:
         self.replay_at_marks_boundary(1.0)

@@ -225,6 +225,7 @@ def _refusals(
     from compass_runtime import project_context as context
 
     result: list[dict[str, Any]] = []
+    seen_directions: set[tuple[object, ...]] = set()
     with open(path, "rb") as handle:
         for index, raw in enumerate(handle):
             record = json.loads(raw)
@@ -246,6 +247,13 @@ def _refusals(
                 )
             if native_user:
                 event = context._instruction_event(config, record, "codex", sid)
+                if event is not None:
+                    # Analyze keeps the first copy. A later wrapper can change its fact ID.
+                    # Shared display titles can also belong to different directions.
+                    key = (*context._message_key(event), event[context.READER_WORDS_FIELD])
+                    if key in seen_directions:
+                        continue
+                    seen_directions.add(key)
                 # The warm board can evict a history direction even when the sealed
                 # parent still has it. Only the focused timeline supplies it directly.
                 if (
