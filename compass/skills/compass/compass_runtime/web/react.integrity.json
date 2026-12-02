@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2573783,
+    "bytes": 2579267,
     "file": "react.html",
-    "sha256": "3a0ff874fb00292bcca95f3ead8ef3c4b89366fc82ef6ca44f984d8c2206d78a"
+    "sha256": "3fdba01dceb73f562ff197d4dfa829228cfb9f1bf17b19525bd3be0fad7d3c92"
   },
   "format": 1,
   "frontend": "react",
@@ -252,6 +252,10 @@
       {
         "file": "frontend/src/api/promptCapacity.ts",
         "sha256": "7b12f2053d7498c144a988799180ca5ec99d19c111c59e68f71b9dfbff12bc03"
+      },
+      {
+        "file": "frontend/src/api/readingDiagnostic.ts",
+        "sha256": "111233a4cc403f719fb826f8c04cd8a6f55d52b6c4b7a15bbf84afdbd530ae12"
       },
       {
         "file": "frontend/src/api/readings.ts",
@@ -514,6 +518,10 @@
         "sha256": "877a87f0db6854bd4297a08228ddcc8f879fb73e93a9d7145d62da7f56296acb"
       },
       {
+        "file": "frontend/src/drift/CheckFailureDetails.tsx",
+        "sha256": "ec74d130195f70031664acee88f09d908a398a0f772e4b1a5fe6444e632e4a9d"
+      },
+      {
         "file": "frontend/src/drift/CheckRun.tsx",
         "sha256": "7dcf99e6dbb24fee32060e3f467a44806e07e9998da8399c61be4690769838d0"
       },
@@ -619,7 +627,7 @@
       },
       {
         "file": "frontend/src/drift/ReadingResult.tsx",
-        "sha256": "8cae16bdbda03250c8c34fa5743903503079cceb5438373102f9cbc373dd828c"
+        "sha256": "856880cdffdbde1d7dbdb04f32cb0d8b92ae7b4ee38c4d0c57212ad6852dfb86"
       },
       {
         "file": "frontend/src/drift/ShowMore.tsx",
@@ -715,7 +723,7 @@
       },
       {
         "file": "frontend/src/drift/nextStep.ts",
-        "sha256": "a3ba1f803d37da5385acc9b11f77cdb5500d191311e6dd3838d68898dc48c126"
+        "sha256": "631bdc9a6c56bda0503015c7a42ec07b452bfc0d8526ccc975ff141f462d6ec4"
       },
       {
         "file": "frontend/src/drift/notice.ts",
@@ -743,7 +751,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "4f6324286b9ff1bdfa8184fde1bbb135ab9ab2223361b3c303ed96666d8ce9d9"
+        "sha256": "fff4728d3f22137d513cd58761587a615564b107601c781aad4f0fe4446a1d04"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -935,7 +943,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "7c327f52e021f608203a177f211cf9dd5c5f307d6e368ef4a9f1fb9900ad1637"
+        "sha256": "62d7501c6e4ae84b5730722535a725522bedb21a08bfd0dc3a6f66cb4c5cac5d"
       },
       {
         "file": "frontend/src/lib/utils.ts",
