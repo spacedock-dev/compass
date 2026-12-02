@@ -1,6 +1,6 @@
-/* The closed copy of a failed Claude Code call, a sized-down press and the active smaller budget.
-   The server's validator owns the contract. This projection admits only the same closed fields,
-   so no word reaches the page.
+/* The closed copy of a failed Claude Code call and a sized-down press, from the published
+   `annotation_reading_diagnostic`. The server's validator owns the contract; this projection admits
+   only the same closed fields and drops anything else, so no word reaches the page.
    [The ruling](../../../docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less) */
 
 export const CLI_FAILURE_REASONS = [
@@ -27,6 +27,7 @@ export interface PromptSizing {
   readonly configured_prompt_bytes: number;
   readonly sized_prompt_bytes: number;
   readonly reported_limit: number;
+  readonly learned_at?: number;
 }
 
 export const CLI_FAILURE_SOURCES = ['stdout', 'stderr', 'none'] as const;
@@ -107,19 +108,32 @@ export function modelInvoked(diagnostic: unknown): boolean {
   );
 }
 
-export function promptSizing(diagnostic: unknown): PromptSizing | null {
-  return parsePromptSizing(section(diagnostic, 'sizing'));
+/** UTC time of an observation, over the same closed range as the server. */
+export function learnedDate(at: unknown): string | null {
+  if (!whole(at, 1, 253_402_300_799)) return null;
+  return `${new Date(at * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 }
 
-export function parsePromptSizing(value: unknown): PromptSizing | null {
-  if (!record(value, ['configured_prompt_bytes', 'sized_prompt_bytes', 'reported_limit']))
+export function promptSizing(diagnostic: unknown): PromptSizing | null {
+  return parsePromptSizing(section(diagnostic, 'sizing'), true);
+}
+
+export function parsePromptSizing(value: unknown, allowLearnedDate = false): PromptSizing | null {
+  const keys = ['configured_prompt_bytes', 'sized_prompt_bytes', 'reported_limit'];
+  if (!record(value, keys) && !(allowLearnedDate && record(value, [...keys, 'learned_at'])))
     return null;
-  const { configured_prompt_bytes, sized_prompt_bytes, reported_limit } = value;
+  const { configured_prompt_bytes, sized_prompt_bytes, reported_limit, learned_at } = value;
   if (
     !whole(configured_prompt_bytes, sizingFloor + 1, sizingCeiling) ||
     !whole(sized_prompt_bytes, sizingFloor, configured_prompt_bytes - 1) ||
-    !whole(reported_limit, 1, reportedMax)
+    !whole(reported_limit, 1, reportedMax) ||
+    ('learned_at' in value && learnedDate(learned_at) === null)
   )
     return null;
-  return { configured_prompt_bytes, sized_prompt_bytes, reported_limit };
+  return {
+    configured_prompt_bytes,
+    sized_prompt_bytes,
+    reported_limit,
+    ...(typeof learned_at === 'number' ? { learned_at } : {}),
+  };
 }

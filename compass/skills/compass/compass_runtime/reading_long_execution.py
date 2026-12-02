@@ -185,6 +185,8 @@ def guard(  # noqa: C901, PLR0913 - bounded per-slot callbacks share the fresh p
             route.model,
             observer.CLAUDE_READING_SYSTEM_PROMPT if route.provider == "claude" else "",
             requested_maximum=route.preferences.analyze_prompt_bytes,
+            config=config,
+            destination=route.destination,
         ),
         reserve_prompt=reserve,
         before_invoke=before_invoke,

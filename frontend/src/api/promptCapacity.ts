@@ -60,7 +60,7 @@ export function capacityPreview(value: unknown): PromptCapacityPreview | null {
       'estimated_system_tokens',
     ].every((key) => nonnegativeCount(preview[key])) ||
     !(preview['window_tokens'] === null || nonnegativeCount(preview['window_tokens'])) ||
-    !oneOf(preview['window_source'], ['documented', 'configured', 'unknown']) ||
+    !oneOf(preview['window_source'], ['documented', 'configured', 'learned', 'unknown']) ||
     !oneOf(preview['estimate_method'], ['utf8-bytes-div-3', 'legacy-byte-cap']) ||
     !oneOf(preview['reason'], CAPACITY_REASONS) ||
     !oneOf(preview['configuration_reason'], CONFIGURATION_REASONS) ||

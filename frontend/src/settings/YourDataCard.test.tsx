@@ -62,6 +62,7 @@ describe('Forget everything in Settings', () => {
       ['Copied-correction digests', 'copied_corrections.forget(config)'],
       ['Discard records', 'annotation_store.forget(config)'],
       ['Reading permission', 'reading_policy.forget(config)'],
+      ['Learned context limits', 'context_windows.forget(config)'],
     ];
     for (const [, source] of contract) expect(forget).toContain(source);
     expect(forget).toContain('unexpired spend timestamps remain');

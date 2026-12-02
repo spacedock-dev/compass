@@ -10818,6 +10818,30 @@ Saved long-analysis observations retain validated failure details when a reader 
 Recovery markers keep the diagnostic sections that v3.4.0 accepts so a downgrade can still
 recover a settled pass.
 
+### Owner ruling 2026-12-02: learn from the first overflow
+
+The owner chose to learn from the first overflow. A known direct Claude Code model starts with
+its documented context window. When a finished progress check's closed CLI failure copy reports
+a smaller limit, Compass saves the limit, date and smaller prompt budget in the Compass home for
+the same model and named destination. For an older record without a saved setting, Compass
+uses the default as the last tried setting and estimates the budget from the reserve allowance.
+Compass derives the shared budget from the refused check
+using the same byte-to-token ratio and three-quarter margin as the session's smaller-size rule.
+Later checks use the smaller of the saved Prompt size limit, the session's smaller budget and
+the learned route budget. Generation, CLI and system reserves can reduce the learned budget to
+the 16 KiB floor. The final admission check still applies to the assembled prompt and respects
+independent Claude Code settings. Long analysis also uses the learned route allowance when it
+plans its passes and checks the current allowance before sending each one.
+
+Changing the Prompt size limit lets the next progress check try the new budget under the
+route's regular controls. A completed check that reaches Claude Code reapplies the shared
+limit at the new setting unless the result replaces or clears it. Compass clears the limit
+when the estimated input and system prompt alone exceed it and the check succeeds. The estimate
+remains approximate. Forget everything also clears the observation. Show technical details
+gives the limit and UTC date in Check settings and identifies when shared learning sized the
+last check in Evidence. The terminal allowance gives the reported limit and UTC date.
+The [security contract](../SECURITY.md#observer-model-calls) owns what is stored.
+
 ### Owner ruling 2026-11-06: a remote settings cache is dynamic only when it can change the model
 
 Claude Code's server-managed cache (`~/.claude/remote-settings.json`, or under `CLAUDE_CONFIG_DIR`)

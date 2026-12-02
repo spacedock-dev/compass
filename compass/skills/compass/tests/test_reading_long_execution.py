@@ -18,6 +18,7 @@ from unittest import mock
 
 from compass_runtime import (
     analyze_diagnostics,
+    context_windows,
     observer,
     reading,
     reading_route,
@@ -44,6 +45,7 @@ class LongExecutionTest(unittest.TestCase):
         self.assertIsNotNone(importlib.util.find_spec("compass_runtime.reading_long_execution"))
         self.module = importlib.import_module("compass_runtime.reading_long_execution")
         self.fixture = context_tests.ActiveContextTest()
+        self.fixture.prompt_limit = 32_768
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
         self.config, self.active = self.fixture.config, self.fixture.active
@@ -97,6 +99,18 @@ class LongExecutionTest(unittest.TestCase):
         self.assertEqual(bool(calls), self.last["input"]["attempt_reserved"])
         self.assertEqual(invoked, self.last["input"]["model_invoked"])
         self.assertEqual([True] if calls else [], self.reserved)
+
+    def test_a_reader_uses_the_latest_limit_before_sending_a_planned_pass(self) -> None:
+        guard = self.guard()
+        route = self.fixture.route
+        key = context_windows.route_key(route.provider, route.model, route.destination)
+        assert key is not None
+        context_windows.observe(self.config, key, at=100, limit=128_000, successful_estimate=None)
+        self.assertEqual(("", "context-admission"), self.call(guard, "x" * 16_385))
+        self.assertEqual("context-admission", self.last["input"]["outcome"])
+        self.assertEqual(16_384, self.last["capacity"]["maximum_prompt_bytes"])
+        self.assertEqual([], self.calls)
+        self.proof(0, invoked=False)
 
     def test_blocked_owner_refuses_existing_and_new_guards_and_preserves_uncertain_group(
         self,

@@ -271,7 +271,8 @@ The posture rests on two invariants:
    limit changes how much of a session the next press sends, never where it goes or who it goes to,
    which the press's own disclosure still names. After Claude Code reported a context limit, a
    session's presses send less than the limit until it is changed, and any change, raised or
-   lowered, reads at the new limit (see `prompt_sizing` below).
+   lowered, uses the new setting for assembly (see `prompt_sizing` below). Admission still
+   uses the route estimate, including any learned context limit.
    `POST /api/reading-long-discard` retires a verified-dead terminal job's superseded recovery marker without stopping a model or refunding calls.
    It requires exact accounting and positive target-supersession proof; the
    [long-analysis contract](#long-analysis) owns its uncertainty and retirement checks. The separate
@@ -2578,9 +2579,10 @@ closed label below), `source` (`stdout`, `stderr` or `none`), `returncode` (an i
 `context-limit` label). The exit code range assumes POSIX: a negative code, which is a signal, and
 a Windows exit code above 255 leave the section out rather than widen it. A press that a Cancel, a
 stop or a kill ended keeps no `cli_failure` either. An overflow reported before Cancel reached
-the job can still set the smaller budget. A press sized
-down after a context limit adds a `sizing` section of three integers: the
-Prompt size limit, the smaller budget the press used, and the reported limit it was sized from
+the job can still set the smaller budget. A press sized down after a context limit adds
+a `sizing` section with three required integers giving the Prompt size limit, the smaller budget
+the press used, and the reported limit it was sized from. Cross-session sizing also records
+when Claude Code reported the limit, in UTC epoch seconds
 ([the 2026-12-01 ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less)).
 The same validator checks both on write, load and publication; a record with any other field or
 value is dropped whole. The smaller size itself is kept apart from the press record, as
@@ -2589,6 +2591,20 @@ value is dropped whole. The smaller size itself is kept apart from the press rec
 three integers in the same bounds as `sizing` and the route label `claude`, validated on write, load
 and every rebuild of the entry. The board publishes the three integers while the saved Prompt
 size limit matches the one recorded there. They stay out of session history and model prompts.
+
+The owner-only `compass-context-windows.json` in the Compass home stores only integers. Every record
+has a route digest, reported token limit and observation time in UTC epoch seconds. Current records
+also hold the last tried Prompt size limit and the smaller prompt budget, both in bytes. The digest
+identifies the Claude Code provider, requested model and named destination. The store keeps up to 32 records
+and reads at most 4 KiB plus one byte through the guarded owned-file reader. It refuses symbolic
+links, hard links and malformed records. A process lock and the owner-only
+`compass-context-windows.json.lock` serialize atomic replacements. Only a completed progress
+check's closed Claude Code context-limit diagnostic can lower the estimate across sessions. A
+successful check with an estimated input and system prompt above the learned limit clears that
+entry. Changing the Prompt size limit lets a subsequent progress check try the new budget.
+Technical details and the terminal display the reported limit and its time. The file holds no
+session IDs, words, destination names or credentials, and the learned context windows never go to a model.
+`--forget` deletes the observations while the dashboards using that Compass home are stopped.
 
 A stored assessment also carries `reading_evidence`, the record of what that check read
 ([the amendment](docs/design-reading-a-session.md#amended-2026-11-24-a-stored-check-keeps-the-record-of-what-it-read)).
@@ -5933,7 +5949,8 @@ The prototype has no additional switch that disables just these dispatch reads.
 
 The inventory also counts unrelated keys with the same spelling so new reads cannot hide behind
 them. Long coordinator, worker, reconciliation and diagnostic `input` fields are closed call
-measurements, not tool payloads. `reading_final_call` reads the saved revision's legacy `output`
+measurements, not tool payloads. `analyze_capacity.observe` checks model invocation on that same
+closed progress check measurement. `reading_final_call` reads the saved revision's legacy `output`
 line. `reading_ci_acquire` handles stdout/stderr streams of Compass's supervised CI commands;
 the existing `ci_read` owner parses those responses. None is an additional native tool-input
 or tool-output interpretation.

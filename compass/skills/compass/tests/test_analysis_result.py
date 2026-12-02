@@ -52,7 +52,7 @@ from compass_runtime import reading as runtime_reading
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.state import build_runtime_state
 
-from .support import captured_evidence, make_server, serve_until_closed
+from .support import captured_evidence, make_server, press_route, serve_until_closed
 from .test_claude_checks import SHORT, START, Transcript
 from .test_copied_corrections import _row
 from .test_live_estimate import GOAL, LINE, _Replay
@@ -1898,7 +1898,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
                 for name, value in patches.items():
                     stack.enter_context(patch.object(http_api, name, value))
                 compose_reading: Any = http_api._RequestHandler._compose_reading
-                return compose_reading(handler, row, entry, {}, hooks)
+                return compose_reading(handler, row, entry, press_route(), hooks)
 
         thread = reading_jobs.launch(app, job, compose)
         thread.join(timeout=30)

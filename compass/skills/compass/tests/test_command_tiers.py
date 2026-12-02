@@ -1247,7 +1247,12 @@ class TheVendorRuleDecidesWhatOutputLeaves(ClaudeChecksTestCase):
             "model": "synthetic-model",
         }
         hooks = SimpleNamespace(
-            spawned=None, reserved=None, before_reserve=None, cancelled=None, phase=None
+            spawned=None,
+            reserved=None,
+            before_reserve=None,
+            cancelled=None,
+            phase=None,
+            admission=None,
         )
         with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
             arguments = http_api._RequestHandler._reading_arguments(

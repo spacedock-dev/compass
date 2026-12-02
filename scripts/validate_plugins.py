@@ -517,6 +517,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/reading.py",
     "skills/compass/compass_runtime/reading_capacity.py",
     "skills/compass/compass_runtime/analyze_capacity.py",
+    "skills/compass/compass_runtime/context_windows.py",
     "skills/compass/compass_runtime/analyze_diagnostics.py",
     "skills/compass/compass_runtime/reading_pass_types.py",
     "skills/compass/compass_runtime/reading_passes.py",

@@ -64,7 +64,7 @@ _CAPACITY_LABELS = {
         "no-route",
         "settings-refused",
     },
-    "window_source": {"documented", "configured", "unknown"},
+    "window_source": {"documented", "configured", "learned", "unknown"},
     "estimate_method": {"utf8-bytes-div-3", "legacy-byte-cap"},
     "policy": {"analyze-context-v1"},
     "configuration_reason": {
@@ -114,6 +114,7 @@ CLI_FAILURE_STATUSES = (400, 599)
 # module imports nothing; `CliFailureSchemaTest` holds them equal.
 SIZING_FLOOR_BYTES = 16_384
 SIZING_CEILING_BYTES = 2_097_152
+MAX_LEARNED_EPOCH = 253_402_300_799
 # The share of Claude Code's reported limit the next press aims at. See `sized_prompt_bytes`.
 _SIZING_SHARE = (3, 4)
 # The one route whose CLI reports a count and limit; another route neither reads nor clears it.
@@ -185,8 +186,12 @@ def _sized_below(value: dict[str, Any]) -> bool:
 def _sizing(value: Any) -> bool:
     return (
         isinstance(value, dict)
-        and set(value) == _PROMPT_SIZING_KEYS - {"provider"}
+        and set(value) - {"learned_at"} == _PROMPT_SIZING_KEYS - {"provider"}
         and _sized_below(value)
+        and (
+            "learned_at" not in value
+            or (type(value["learned_at"]) is int and 0 < value["learned_at"] <= MAX_LEARNED_EPOCH)
+        )
     )
 
 

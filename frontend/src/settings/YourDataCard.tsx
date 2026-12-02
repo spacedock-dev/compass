@@ -14,6 +14,7 @@ const DELETES = [
   'Copied-correction digests',
   'Discard records',
   'Reading permission',
+  'Learned context limits',
 ];
 
 const KEEPS = [

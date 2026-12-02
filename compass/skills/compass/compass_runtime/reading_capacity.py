@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
+from .analyze_diagnostics import SIZING_FLOOR_BYTES
+
 LEGACY_BYTES: Final = 524_288
 EXTENDED_BYTES: Final = 2_097_152
 GENERATION_RESERVE: Final = 128_000
@@ -34,7 +36,7 @@ class Capacity:
     system_prompt_bytes: int
     maximum_prompt_bytes: int
     window_tokens: int | None
-    window_source: Literal["documented", "configured", "unknown"]
+    window_source: Literal["documented", "configured", "learned", "unknown"]
     estimated_input_tokens: int
     estimated_system_tokens: int
     estimated_total_tokens: int | None
@@ -45,7 +47,7 @@ class Capacity:
     fit_verified: Literal[False] = field(default=False, init=False)
 
 
-def assess(
+def assess(  # noqa: PLR0913 - independent controls and observed sizing inputs
     prompt: str,
     *,
     system_prompt: str,
@@ -54,6 +56,8 @@ def assess(
     deployment: str = "unknown",
     window_limits: tuple[int, ...] | list[int] = (),
     configuration_ambiguous: bool = False,
+    learned_window_tokens: int | None = None,
+    learned_prompt_bytes: int | None = None,
 ) -> Capacity:
     """Apply limits already decoded by the caller, without changing preference.
 
@@ -84,17 +88,27 @@ def assess(
         not invalid and provider == "claude" and deployment == "direct" and model in _KNOWN_MODELS
     )
     window = DOCUMENTED_WINDOW if known else None
-    source: Literal["documented", "configured", "unknown"] = "documented" if known else "unknown"
+    source: Literal["documented", "configured", "learned", "unknown"] = (
+        "documented" if known else "unknown"
+    )
     if not invalid and window_limits:
         lower = min(window_limits)
         if window is None or lower < window:
             window, source = lower, "configured"
     maximum = EXTENDED_BYTES if known else LEGACY_BYTES
-    total = None
+    reserved = GENERATION_RESERVE + CLI_RESERVE + system_tokens
     if window is not None:
-        reserved = GENERATION_RESERVE + CLI_RESERVE + system_tokens
         maximum = min(maximum, 3 * max(0, window - reserved))
-        total = reserved + input_tokens
+    if (
+        not invalid
+        and learned_window_tokens is not None
+        and (window is None or learned_window_tokens < window)
+    ):
+        window, source = learned_window_tokens, "learned"
+        maximum = min(maximum, max(SIZING_FLOOR_BYTES, 3 * (window - reserved)))
+    if not invalid and learned_window_tokens is not None and learned_prompt_bytes is not None:
+        maximum = min(maximum, learned_prompt_bytes)
+    total = reserved + input_tokens if window is not None else None
     reason: Literal["allowed", "prompt-too-large", "context-no-room", "context-config", "no-route"]
     if invalid:
         maximum, reason = 0, "context-config"

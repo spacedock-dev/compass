@@ -24,6 +24,7 @@ from compass_runtime import (
 
 from . import test_copied_corrections as copied_cases
 from . import test_window_words as window_cases
+from .support import press_route
 from .test_claude_checks import SHORT, START, Transcript
 from .test_slash_command_direction import NOW, _SlashSession, local_command, prompt_command
 
@@ -370,7 +371,7 @@ class RestoredCommandsKeepTheirOriginalFraming(window_cases.ThePressRecoversOnly
                         handler,
                         row,
                         {"revisions": revisions},
-                        {},
+                        press_route(),
                         SimpleNamespace(phase=None, capture=lambda _value: None),
                     )
                 reading.produce(

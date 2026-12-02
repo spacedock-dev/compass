@@ -46,6 +46,9 @@ describe('the closed copy of a failed Claude Code call', () => {
       { sized_prompt_bytes: 16_383 },
       { configured_prompt_bytes: 2_097_153 },
       { reported_limit: 0 },
+      { learned_at: 'PRIVATE' },
+      { learned_at: 0 },
+      { learned_at: 253_402_300_800 },
     ]) {
       expect(promptSizing({ sizing: { ...SIZED_DIAGNOSTIC.sizing, ...change } })).toBeNull();
     }

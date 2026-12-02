@@ -22,7 +22,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import analyze_diagnostics, reading, reading_jobs, reading_policy, supervise
+from compass_runtime import (
+    analyze_capacity,
+    analyze_diagnostics,
+    context_windows,
+    reading,
+    reading_jobs,
+    reading_policy,
+    supervise,
+)
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
 
@@ -162,6 +170,14 @@ class ReadingJobTest(unittest.TestCase):
         self,
     ) -> None:
         setting = analyze_diagnostics.PressSetting(524_288, "claude")
+        admission = analyze_capacity.Admission(
+            "claude",
+            "sonnet",
+            "",
+            requested_maximum=524_288,
+            config=self.config,
+            destination="Anthropic",
+        )
         overflow = {
             "version": 1,
             "input": {
@@ -187,6 +203,7 @@ class ReadingJobTest(unittest.TestCase):
             hooks.before_reserve()
             hooks.reserved()
             hooks.prompt_setting = setting
+            hooks.admission = admission
             hooks.capture(overflow)
             job = reading.job(self.config, KEY)
             assert job is not None
@@ -205,6 +222,7 @@ class ReadingJobTest(unittest.TestCase):
             279_069,
             analyze_diagnostics.next_prompt_bytes(entry.get("prompt_sizing"), *setting)[0],
         )
+        self.assertIsNone(context_windows.lookup(self.config, admission.key))
         # A following check interrupted by shutdown must leave the known smaller budget in place.
         measurement = overflow["input"]
         assert isinstance(measurement, dict)

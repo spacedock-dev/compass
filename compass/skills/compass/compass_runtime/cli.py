@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Final
 
 from compass_runtime import (
     aggregate,
+    context_windows,
     copied_corrections,
     declared_parent_store,
     deliveries,
@@ -1078,8 +1079,16 @@ def _forget_stores(config: RuntimeConfig) -> int:
         else "Compass: could not forget reading permission; the store is unavailable",
         print,
     )
-    return (
-        0 if permission_forgotten and parents_forgotten and summary_outcome != "unwritable" else 1
+    context_forgotten = context_windows.forget(config)
+    runtime_io.diag(
+        "Compass: forgot learned context limits"
+        if context_forgotten
+        else "Compass: could not forget learned context limits; the store is unavailable",
+        print,
+    )
+    return int(
+        not (permission_forgotten and parents_forgotten and context_forgotten)
+        or summary_outcome == "unwritable"
     )
 
 

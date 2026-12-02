@@ -22,7 +22,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from urllib.parse import urlsplit
 
-from . import analyze_capacity, ci_read, claude_settings, observer, records
+from . import (
+    analyze_capacity,
+    ci_read,
+    claude_settings,
+    context_windows,
+    observer,
+    records,
+    settings,
+)
 from . import annotations as annotation_store
 from . import config as runtime_config
 
@@ -108,6 +116,7 @@ class Route(TypedDict):
     ci_read: str
     # Requested Analyze only: a policy preview, never a measured prompt or fit receipt.
     capacity: NotRequired[dict[str, Any]]
+    learned_context: NotRequired[dict[str, int]]
 
 
 # The harnesses whose observed record lists checks (`project_context.
@@ -694,12 +703,26 @@ def resolve(
         unasked=unasked,
     )
     if not unasked:
+        key = context_windows.route_key(
+            route["provider"], route["model"], route["words_destination"]
+        )
+        learned = context_windows.lookup(config, key)
+        if learned is not None:
+            route["learned_context"] = {
+                "limit_tokens": learned.limit_tokens,
+                "learned_at": learned.learned_at,
+            }
+            if config is not None and not learned.applies(
+                settings.load(config).analyze_prompt_bytes
+            ):
+                learned = None
         route["capacity"] = analyze_capacity.preview(
             route["provider"],
             route["model"],
             observer.CLAUDE_READING_SYSTEM_PROMPT if route["provider"] == CLAUDE else "",
             environ=environ,
             root=root,
+            learned=learned,
         )
     return route
 

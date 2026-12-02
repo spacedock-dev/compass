@@ -34,6 +34,7 @@ from compass_runtime import (
     codex_holds,
     codex_reading,
     compass_turns,
+    context_windows,
     copied_corrections,
     correction,
     departures,
@@ -688,6 +689,13 @@ CLAUDE_USAGE_BODY_CAP_BYTES = 2048
 def published_settings(config: RuntimeConfig) -> dict[str, Any]:
     """Stored preferences and separate route estimates, identical on GET and POST."""
     value, updates_off, readable = settings.preferences(config)
+    model = config.claude_reading_model
+    learned = context_windows.lookup(
+        config,
+        context_windows.route_key("claude", model, runtime_reading_route.destination("claude")),
+    )
+    if learned is not None and not learned.applies(value.analyze_prompt_bytes):
+        learned = None
     return {
         "store_readable": readable,
         **settings.published(value),
@@ -698,7 +706,7 @@ def published_settings(config: RuntimeConfig) -> dict[str, Any]:
         },
         "capacities": {
             "claude": analyze_capacity.preview(
-                "claude", config.claude_reading_model, runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
+                "claude", model, runtime_observer.CLAUDE_READING_SYSTEM_PROMPT, learned=learned
             ),
             "codex": analyze_capacity.preview("codex", runtime_observer.OBSERVER_MODEL, ""),
         },
@@ -5856,6 +5864,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
             budget, hooks.sizing = analyze_diagnostics.next_prompt_bytes(
                 entry.get("prompt_sizing"), *hooks.prompt_setting
             )
+            hooks.admission = analyze_capacity.Admission(
+                route["provider"],
+                route["model"],
+                runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
+                if route["provider"] == runtime_reading_route.CLAUDE
+                else "",
+                requested_maximum=limits.analyze_prompt_bytes,
+                config=application.config,
+                destination=route["words_destination"],
+            )
+            budget, hooks.sizing = hooks.admission.size(budget, hooks.sizing)
             transcript = (
                 runtime_observer.resolve_transcript(
                     application.config,
@@ -6000,7 +6019,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     route,
                     hooks,
                     limits.analyze_scan_megabytes * 1024 * 1024,
-                    budget,
                 ),
             )
             assessment = outcome[0]
@@ -6036,7 +6054,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
         route: runtime_reading_route.Route,
         hooks: runtime_reading_jobs.Hooks,
         scan_bytes: int | None = None,
-        prompt_bytes: int | None = None,
     ) -> dict[str, Any]:
         """Everything `produce` takes beyond the record, from the route that ran."""
         application = self.server.application
@@ -6121,16 +6138,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 before_reserve=hooks.before_reserve,
                 cancelled=hooks.cancelled,
                 content=_press_content(route["harness"]),
-                admit_prompt=analyze_capacity.Admission(
-                    route["provider"],
-                    route["model"],
-                    runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
-                    if route["provider"] == runtime_reading_route.CLAUDE
-                    else "",
-                    requested_maximum=prompt_bytes
-                    if prompt_bytes is not None
-                    else settings.DEFAULTS.analyze_prompt_bytes,
-                ),
+                admit_prompt=hooks.admission,
             ),
         }
 

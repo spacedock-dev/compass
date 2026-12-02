@@ -672,7 +672,7 @@ def capacity_preview(value: object) -> Mapping[str, Any] | None:
         and isinstance(value["can_lower_prompt_setting"], bool)
         and all(_count(value[key]) for key in counts)
         and (value["window_tokens"] is None or _count(value["window_tokens"]))
-        and value["window_source"] in ("documented", "configured", "unknown")
+        and value["window_source"] in ("documented", "configured", "learned", "unknown")
         and value["estimate_method"] in ("utf8-bytes-div-3", "legacy-byte-cap")
         and isinstance(reason, str)
         and reason in _CAPACITY_REASONS
@@ -711,6 +711,19 @@ def allowance_lines(route: Mapping[str, Any] | None) -> list[str]:
         lines.append(_ALLOWANCE_ESTIMATED)
         if preview["window_source"] == "unknown":
             lines.append(_ALLOWANCE_CONSERVATIVE)
+    learned = route.get("learned_context") if _rec(route) else None
+    if preview is not None and isinstance(learned, dict):
+        limit, learned_at = learned.get("limit_tokens"), learned.get("learned_at")
+        if (
+            type(limit) is int
+            and 0 < limit <= 999_999_999
+            and type(learned_at) is int
+            and 0 < learned_at <= 253_402_300_799
+        ):
+            at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(learned_at))
+            lines.append(
+                f"Learned context limit: {limit:,} tokens (reported by Claude Code on {at} UTC)."
+            )
     return lines
 
 

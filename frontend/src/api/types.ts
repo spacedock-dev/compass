@@ -378,7 +378,7 @@ export interface PromptCapacityPreview {
   readonly policy: 'analyze-context-v1';
   readonly maximum_prompt_bytes: number;
   readonly window_tokens: number | null;
-  readonly window_source: 'documented' | 'configured' | 'unknown';
+  readonly window_source: 'documented' | 'configured' | 'learned' | 'unknown';
   readonly generation_reserve_tokens: number;
   readonly cli_reserve_tokens: number;
   readonly estimated_system_tokens: number;

@@ -1,5 +1,6 @@
 import {
   cliFailure,
+  learnedDate,
   modelInvoked,
   parsePromptSizing,
   promptSizing,
@@ -16,15 +17,18 @@ export function CheckFailureDetails() {
   const sizing = modelInvoked(diagnostic) ? promptSizing(diagnostic) : null;
   const activeSizing = parsePromptSizing(model.session['annotation_prompt_sizing']);
   if (!failure && !sizing && !activeSizing) return null;
+  const when = learnedDate(sizing?.learned_at);
   return (
     <section className="flex flex-col gap-1" data-next-check-failure="">
       {sizing ? (
         <p className="next-cockpit-reading-why" data-next-check-sizing="">
-          {CHECK_FAILURE.sized(
-            sizing.sized_prompt_bytes,
-            sizing.configured_prompt_bytes,
-            sizing.reported_limit,
-          )}
+          {when
+            ? CHECK_FAILURE.learnedSizing(sizing.sized_prompt_bytes, sizing.reported_limit, when)
+            : CHECK_FAILURE.sized(
+                sizing.sized_prompt_bytes,
+                sizing.configured_prompt_bytes,
+                sizing.reported_limit,
+              )}
         </p>
       ) : null}
       {activeSizing ? (

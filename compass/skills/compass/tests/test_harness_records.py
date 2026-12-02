@@ -39,6 +39,8 @@ from compass_runtime.collectors import antigravity
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
+from .support import press_route
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -1112,7 +1114,7 @@ class APressOnAHarnessWithNoRecordSaysSo(AntigravityHome):
                 handler,
                 row,
                 {"revisions": list(self.REVISIONS)},
-                {},
+                press_route("copilot"),
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         self.assertEqual(

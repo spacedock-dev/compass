@@ -295,9 +295,11 @@ and limit, the check is counted and nothing is retried. Check progress with Clau
 smaller prompt for that session until you change the Prompt size limit. Evidence,
 under Show technical details, says why the last check failed in fixed labels and numbers (the exit
 code, an HTTP status, the reported size and limit), never Claude Code's own words. It shows the
-smaller budget in force even if the last check was refused or cancelled. Saving a different limit
-updates Evidence and the next press uses the new limit. Long analysis, the outline, and summary
-have their own limits. In Settings,
+smaller budget in force even if the last check was refused or cancelled. Compass can also use a
+limit learned in another session for the same Claude Code model and named destination. When that
+limit sized the last check, Evidence shows the reported limit and date. Saving a different Prompt
+size limit updates Evidence and lets the next check try the new size. Long analysis, the outline,
+and summary have their own limits. In Settings,
 How much a progress check reads shows each route's estimated prompt ceiling separately from
 the saved limit. The session page also shows the current route's ceiling for the next check.
 The model's availability and whether the assembled prompt fits are checked separately. An assembled prompt above that ceiling is refused before a model call,

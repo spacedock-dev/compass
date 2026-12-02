@@ -219,6 +219,8 @@ export const CHECK_FAILURE = {
       : `Claude Code exited with code ${String(code)}. Compass read these details from its ${source === 'stdout' ? 'standard output' : 'standard error'}.`,
   recognised: 'Recognised message:',
   noWords: "Compass keeps none of Claude Code's own words, because they can repeat what was sent.",
+  learnedSizing: (sized: number, limit: number, when: string) =>
+    `This check read at most ${thousands(sized)} bytes of the session because Claude Code reported a limit of ${thousands(limit)} tokens on ${when}. Change the Prompt size limit to try a different size.`,
   sized: (sized: number, configured: number, limit: number) =>
     `This check read at most ${thousands(sized)} bytes of the session. The Prompt size limit at the time was ${thousands(configured)} bytes, and an earlier check went over Claude Code's limit of ${thousands(limit)} tokens.`,
   activeSizing: (sized: number, configured: number, limit: number) =>
