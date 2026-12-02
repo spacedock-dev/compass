@@ -233,7 +233,9 @@ before pressing Check progress to see what the check sends. If you gave a later 
 Codex sessions keep the evidence without a progress level.
 
 What's happened so far starts with an outline grouped by your messages, made without a model call.
-Codex outlines only your messages. The page explains when a record is unavailable. A stored
+Codex outlines only your messages. When a Claude Code outline is incomplete and the helper
+inventory is available, the card gives the count of helper records it read in full and says
+whether it finished the main record. The page explains when a record is unavailable. A stored
 Claude Code summary opens without a call, with an opening paragraph and short phases. Open one
 phase at a time. A phase time appears when the cited timestamps establish it. Off course here
 opens matching evidence from a progress check. Tool-reported failures use a separate legend.
@@ -250,8 +252,8 @@ With no outcome line, Compass reads your goal's end state. A goal too vague to r
 the board no longer holds names that session and says it is not in the current payload.
 
 Plan shows goals and lanes from configured files, GitHub and Linear. Linear reads use the
-`linear` CLI for projects and project milestones. Each tracker source and tracker lane links to
-the GitHub or Linear page it came from. A session joins a lane through a declared lane folder, or
+`linear` CLI for projects and project milestones. Tracker sources and lanes link to the GitHub
+or Linear pages Compass can identify and publish. A session joins a lane through a declared lane folder, or
 through its checkout's branch when the session has not ended and that branch names exactly one
 lane's issue; a lane with no session says whether none was found, Compass can't tell, or sessions
 are not checked yet.

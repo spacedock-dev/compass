@@ -316,4 +316,4 @@ agy plugin validate ./compass
      refresh, Codex corrections and hold windows, fork inventory and Activity paging, qualification
      accounting, marking and redaction, and the flaky-test ledger. -->
 
-<!-- docs-synced-through: 22b9747d (2026-11-30) -->
+<!-- docs-synced-through: 886994137 (2026-12-02) -->

@@ -72,6 +72,8 @@ carries their length and a keyed digest. The next page checks them in its first
 ordinary chunk read. A mismatch answers stale even when the file has grown.
 The cursor can attest up to one chunk of overlap. Bytes outside that overlap
 and cursors issued without a digest rely on the harness's append-only contract.
+A retry at the same offset and with the same discard flag retains that proof
+if the read already verified the overlap.
 
 After scanning a Codex page, Compass reopens the named source under the same
 admission rules. This catches a replacement behind an unchanged symbolic link.

@@ -8,7 +8,8 @@ You write one settings file, `compass-plan.json`. Most people have their coding 
 
 ## Let your agent set it up
 
-Paste this into a Claude Code or Codex session:
+On the Compass computer, open Plan and choose Copy under Set up the plan board. Paste the
+prompt into a Claude Code or Codex session. You can also copy it here.
 
 ```text
 Please set up the Compass plan board for me.
@@ -253,10 +254,10 @@ When a lane has no session, it says why:
 
 A Done or Dropped lane shows none of these, since nobody is expected to be working on it.
 
-Each tracker source's name and each tracker lane's title opens the milestone, issue or project
-on GitHub or Linear in a new tab. A Linear project milestone opens its project. A file source, and
-a tracker whose owner, repository or workspace matches one of your privacy markers, stays plain
-text.
+When Compass can verify the address, the source name or lane title opens the milestone, issue
+or project on GitHub or Linear in a new tab. A Linear project milestone opens its project.
+File sources stay plain text. So do tracker entries whose address is unavailable or whose
+owner, repository or workspace matches a privacy marker.
 
 ### Private folders
 

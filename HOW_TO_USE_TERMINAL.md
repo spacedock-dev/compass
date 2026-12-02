@@ -265,10 +265,12 @@ Session page: http://127.0.0.1:4553/#n=session:compass:claude:abc
   nothing to `--sessions` or the footer, and offers no Steer back. The session page shows the same
   words beside that line.
 - Use Copy message on the session page before pasting. On Codex, that press holds the messages
-  you send through the next completed progress check. They stay in Activity log as your words
+  you send until the next progress check saves a reading. They stay in Activity log as your words
   and cannot be adopted as a goal or outcome line. A paste from terminal output is an ordinary
   message unless the session already has an open hold.
 - Before a new check starts, the command prints an estimate of how much session text may be sent.
+  When the route has a learned context limit, it prints the token limit and when Claude Code
+  reported it.
 - Without `--session`, or through a pipe, it prints no correction and stops waiting after about 100
   seconds. Run plain `--drift` later to collect the reading for free.
 - Ctrl+C stops waiting. If this command started the reading, Ctrl+C cancels it, and the attempt still
@@ -420,8 +422,8 @@ board to do these things:
 - see token rate, ETAs and every harness's quota
 - edit a correction or your outcome lines
 - use Check progress for harnesses other than Claude Code and Codex
-- see why the last progress check failed, and how much less a check reads after one was too
-  large: Evidence under Show technical details. The terminal shows the check's sentence only
+- see the last Claude Code failure's recorded details and the smaller prompt size in Evidence
+  under Show technical details
 - summarize a Codex goal: choose `Summarize this session` in the project's technical details. The cited session summary is Claude Code only
 - choose Resume AI use, or turn summaries back on
 - read Plan goals and lanes from declared files and trackers. Waiting on you shows open asks from
