@@ -1339,8 +1339,9 @@ class TheEdgesOfTheCommandTiers(ClaudeChecksTestCase):
             )
         )
         ledger = reading.build_ledger(facts, "claude", "s1", tool_output={})
+        # 100 bytes more than before: the header's lean rule (owner, 2026-12-01; 2026-11-17 precedent).
         _text, small = reading.build_prompt(
-            ledger, goal="deploy", lines=("deployed",), max_bytes=2_600
+            ledger, goal="deploy", lines=("deployed",), max_bytes=2_700
         )
         self.assertGreater(len(ledger), len(small.entries))
         titles = [e["summary"] for e in small.entries]
