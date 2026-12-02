@@ -636,7 +636,30 @@ def _project_parent(
         checkpoint
         and (checkpoint.parent_complete or (checkpoint.accepted and checkpoint.accepted[0][0] == 0))
     )
-    return build(page, config, opening, breaks=frozenset(breaks), opening_known=known)
+    answer = build(page, config, opening, breaks=frozenset(breaks), opening_known=known)
+    if checkpoint and coverage and not coverage.complete:
+        _report_records(answer["coverage"], checkpoint, checkpoint.inventory)
+    return answer
+
+
+def _report_records(
+    coverage: dict[str, Any],
+    checkpoint: session_source.OutlineCheckpoint | None,
+    stamps: tuple[tuple[str, session_source.Stamp | None], ...],
+) -> None:
+    if len(stamps) < 2:
+        return
+    current_stamps = dict(stamps)
+    coverage["records"] = {
+        "main_complete": bool(
+            checkpoint and checkpoint.parent_complete and checkpoint.stamp == stamps[0][1]
+        ),
+        "helpers_complete": sum(
+            child.parent_complete and child.stamp == current_stamps.get(path)
+            for path, child in (checkpoint.children if checkpoint else ())
+        ),
+        "helpers_total": len(stamps) - 1,
+    }
 
 
 def _limit_parent(
@@ -647,6 +670,7 @@ def _limit_parent(
     sid: str,
     *,
     reason: str = "outline_state_limit",
+    stamps: tuple[tuple[str, session_source.Stamp | None], ...],
 ) -> tuple[tuple[dict[str, Any], dict[str, Any] | None], _FactGraph | None]:
     old = previous.extras if previous and isinstance(previous.extras, _Progress) else None
     coverage = old.coverage if old else None
@@ -681,6 +705,7 @@ def _limit_parent(
     public_coverage = asdict(coverage)
     public_coverage["unread"] = list(public_coverage["unread"])
     public_coverage["notes"] = list(public_coverage["notes"])
+    _report_records(public_coverage, old.checkpoint if old else None, stamps)
     answer.update(reason=reason, coverage=public_coverage)
     result = (answer, old.result[1] if old else None)
     progress = _Progress(
@@ -692,20 +717,18 @@ def _limit_parent(
 
 def _advance_parent(
     config: RuntimeConfig,
-    path: str,
-    harness: str,
-    sid: str,
-    identity: tuple[object, ...],
+    request: _Request,
     previous: _FactGraph | None,
-    deadline: float,
 ) -> tuple[tuple[dict[str, Any], dict[str, Any] | None], _FactGraph | None]:
+    harness, sid = request.harness, request.sid
+    identity, stamps, deadline = request.identity, request.stamps, request.deadline
     old = previous.extras if previous and isinstance(previous.extras, _Progress) else None
-    refusal, refusal_graph = _limit_parent(previous, identity, config, harness, sid)
+    refusal, refusal_graph = _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
     if refusal_graph is None:
         return refusal, None
     page, checkpoint = session_source._read_outline(  # noqa: SLF001
         config,
-        path,
+        request.path,
         harness,
         sid,
         after=old.checkpoint if old else None,
@@ -718,9 +741,12 @@ def _advance_parent(
             if page.coverage and page.coverage.unread
             else "outline_state_limit"
         )
-        return _limit_parent(previous, identity, config, harness, sid, reason=reason)
+        return _limit_parent(previous, identity, config, harness, sid, reason=reason, stamps=stamps)
     if page.state not in {"ok", "limited"} or checkpoint is None:
-        return (build(page, config), _plan(page, config)), None
+        answer = build(page, config)
+        if page.notes == ("outline_finish_stream_limit",):
+            answer["reason"] = page.notes[0]
+        return (answer, _plan(page, config)), None
     plan = _plan(page, config, deadline=deadline)  # Exact plans need the transient complete page.
     if (
         old
@@ -737,12 +763,12 @@ def _advance_parent(
     )
     admitted = _merge_facts(previous, _observations(page), extras=progress, limits=working)
     if admitted.limited or admitted.graph is None:
-        return _limit_parent(previous, identity, config, harness, sid)
+        return _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
     answer = _project_parent(admitted.graph, progress, config, harness, sid)
     progress = replace(progress, result=(answer, plan))
     published = _merge_facts(admitted.graph, (), extras=progress, limits=working)
     if published.limited or published.graph is None:
-        return _limit_parent(previous, identity, config, harness, sid)
+        return _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
     # Do not cache an evidence-free time cut; retain an accepted prefix across time cuts.
     empty = (
         not previous
@@ -872,15 +898,7 @@ def _read_candidate(
     )
     if previous and isinstance(previous.extras, _Progress) and previous.extras.terminal:
         return previous.extras.result, previous
-    return _advance_parent(
-        config,
-        request.path,
-        request.harness,
-        request.sid,
-        request.identity,
-        previous,
-        request.deadline,
-    )
+    return _advance_parent(config, request, previous)
 
 
 def _bounds(config: RuntimeConfig) -> tuple[object, ...]:
@@ -932,7 +950,10 @@ def _owned_poll(
                 # same stamps resumes from this checkpoint, and any other stamps drop it in
                 # `_claim`. Discarding it made every busy poll start over from zero.
                 _publish(state, request, lease, candidate)
-            return _status(config, request.harness, request.sid, "unavailable", str(error))
+            reason = (
+                "outline_finish_stream_limit" if str(error) == "outline_stream_limit" else "time"
+            )
+            return _status(config, request.harness, request.sid, "unavailable", reason)
         if not unchanged or not _publish(state, request, lease, candidate):
             return _status(config, request.harness, request.sid, "stale")
         return result
@@ -960,7 +981,9 @@ def for_session_with_plan(
     except OSError:
         return _status(config, harness, sid, "unavailable")
     key = f"{os.path.abspath(path)}\0{harness}\0{sid}"
-    identity = (key, stamps, _bounds(config))
+    # The full ordered inventory still defines the generation, even when its tuple
+    # would exceed the slot's object allowance.
+    identity = (key, hashlib.sha256(repr(stamps).encode()).hexdigest(), _bounds(config))
     if _measure_facts(identity, _SLOT_LIMITS) is None:
         return _status(config, harness, sid, "unavailable", "outline_state_limit")
     request = _Request(path, harness, sid, key, identity, stamps, deadline)

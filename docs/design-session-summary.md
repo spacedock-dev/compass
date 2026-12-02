@@ -1646,10 +1646,14 @@ refused work for the same generation. Skipped input or line regions remain perma
 unreadable child leaves its gap while healthy streams continue. Once `done`
 is true, an unchanged generation reuses the answer after bounded inventory and stat checks.
 
-The key includes the resolved session identity, outline and summary-plan bounds, and parent and
-admitted child stamps. Parent or child appends and rewrites invalidate that generation. Inventory
-is checked before and after each update. A failed inventory cannot establish currentness and
-returns an unavailable result with its reason, without presenting prior storage as current.
+The slot identity combines the resolved session, outline and summary-plan bounds, and a
+fixed-size digest of the ordered inventory. Each record's stamp includes device, inode, size
+and modification time. A changed stamp or inventory starts the outline and its summary plan
+over. This also lets Compass try a previously unreadable helper again after its stamp changes.
+Continuation as a session grows is deferred to #1228.
+
+Compass checks the inventory before and after each update and withholds the answer from an
+update whose inventory check fails.
 Per-session locks admit one update at a time. A busy caller receives a matching accepted answer
 when one exists, otherwise `outline_busy`; the next refresh can try again. The registry lock covers
 admission and publication only. Slot identity and generation checks prevent an evicted or replaced
@@ -1658,12 +1662,15 @@ worker from publishing into a newer slot, and active work remains bounded after 
 The combined retained graph has allowances of 8 MiB, 131,072 object-accounting units and 32,768
 fact or retirement identities. Normal admission uses half the byte and object allowances to
 reserve room for a refusal carrying the previous answer. Candidate admission and projection also
-account for their bounded scratch. Source checkpoints separately allow 128 streams including the
+account for their bounded scratch. Source checkpoints separately allow 512 streams including the
 parent, 4,096 visited inventory entries, 256 pending calls per stream, 4,096 conditional calls
 across streams, 512 withdrawal identities and 8 MiB of serialized checkpoint metadata. Slot
-identities have their own 64 KiB and 1,024-unit allowance. These are implementation accounting
-limits, not process RSS limits or response-time guarantees; filesystem, parse and masking work
-must return before a cooperative deadline check can run.
+identities have their own 64 KiB and 1,024-unit allowance. An incomplete outline with an
+admitted helper inventory says whether Compass read the main record in full and how many
+helpers it read in full out of the total admitted. If the inventory exceeds its cap, the card
+says whether the limit stopped the read before it began or interrupted the finish check.
+These are internal accounting limits. Actual memory use and response times can vary.
+Filesystem, parse and masking work must return before a cooperative deadline check can run.
 
 Only a focused project/session answer gains `sources.outline`, before `for_page`. When the focus
 matches no single row, `session_outline.unmatched` returns the same labelled shape with

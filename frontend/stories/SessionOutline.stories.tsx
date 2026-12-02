@@ -32,6 +32,68 @@ type Story = StoryObj<typeof meta>;
 const card = async (root: HTMLElement) =>
   within(root).findByRole('region', { name: "What's happened so far" });
 
+export const NamesTheRecordsReadAtTheLimit: Story = {
+  render: () => {
+    const outline = claudeOutline();
+    return (
+      <OutlinePage
+        outline={{
+          ...outline,
+          reason: 'outline_state_limit',
+          coverage: {
+            ...outline.coverage,
+            complete: false,
+            unread: [{ start_offset: 0, end_offset: 0, reason: 'outline_state_limit' }],
+            records: { main_complete: true, helpers_complete: 40, helpers_total: 57 },
+          },
+        }}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const box = within(await card(canvasElement));
+    await box.findByText('Compass read the main record and 40 of 57 helper records in full.');
+    await box.findByText('Compass reached an outline limit. Some recorded work is not included.');
+  },
+};
+
+export const SaysWhenTheRecordLimitPreventsAnyReading: Story = {
+  render: () => (
+    <OutlinePage
+      outline={{
+        ...unsupportedOutline('claude'),
+        state: 'unavailable',
+        reason: 'outline_stream_limit',
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const box = within(await card(canvasElement));
+    await box.findByText(
+      'Compass reached an outline limit before it could read the main record or any helper records.',
+    );
+  },
+};
+
+export const SaysWhenTheRecordLimitInterruptsTheFinalCheck: Story = {
+  render: () => (
+    <OutlinePage
+      outline={{
+        ...unsupportedOutline('claude'),
+        state: 'unavailable',
+        reason: 'outline_finish_stream_limit',
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const box = within(await card(canvasElement));
+    await box.findByText(
+      'Compass reached an outline limit while checking the records. A complete outline is not available.',
+      { exact: true },
+    );
+  },
+};
+
 async function atWidth(width: number, check: () => Promise<void>) {
   const browserPage =
     '__vitest_browser_runner__' in window ? (await import('vitest/browser')).page : null;

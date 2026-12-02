@@ -499,6 +499,8 @@ same toolchain, up 648 bytes. The page bound follows that measurement.
 
 On 2026-12-02, learning Claude Code's context limit across sessions and reading less at it, packages at 2,582,947 bytes on the same toolchain, up 1,276 bytes. The page bound follows that measurement.
 
+On 2026-12-02, outlining sessions with many helper files and stating helper coverage, packages at 2,583,963 bytes on the same toolchain, up 1,016 bytes. The page bound follows that measurement.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 

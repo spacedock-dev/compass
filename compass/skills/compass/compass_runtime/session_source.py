@@ -282,7 +282,7 @@ class OutlineCheckpoint:
 
 _OUTLINE_PENDING_LIMIT = 256
 _OUTLINE_CHECKPOINT_BYTES = 8 * 1024 * 1024
-_OUTLINE_STREAM_LIMIT = 128
+_OUTLINE_STREAM_LIMIT = 512
 _OUTLINE_INVENTORY_ENTRIES = 4096
 _OUTLINE_DEPENDENCY_LIMIT = 4096
 _OUTLINE_WITHDRAWAL_LIMIT = 512
@@ -1398,8 +1398,13 @@ def _outline_streams(
         initial_complete=bool(after is None and page.coverage and page.coverage.complete),
     )
     _outline_bound(checkpoint)
-    if _outline_finish_stamps(path, harness) != inventory:
-        raise _SourceChangedError
+    try:
+        if _outline_finish_stamps(path, harness) != inventory:
+            raise _SourceChangedError
+    except ValueError as error:
+        if str(error) != "outline_stream_limit":
+            raise
+        return _outline_finish_refusal(harness, sid, budget.used), None
     previous = page.coverage
     coverage = SourceCoverage(
         bool(after is None and checkpoint.complete and previous and previous.complete),
@@ -1512,6 +1517,8 @@ def _outline_refusal(
         except ValueError as error:
             if str(error) not in {"time", "outline_stream_limit"}:
                 raise
+            if str(error) == "outline_stream_limit":
+                return _outline_finish_refusal(harness, sid, bytes_read), None
             reason = str(error)
     coverage = SourceCoverage(
         False,
@@ -1526,6 +1533,12 @@ def _outline_refusal(
     return SourcePage(
         "limited", harness, sid, notes=(reason,), bytes_read=bytes_read, coverage=coverage
     ), stopped
+
+
+def _outline_finish_refusal(harness: str, sid: str, bytes_read: int) -> SourcePage:
+    return SourcePage(
+        "unavailable", harness, sid, notes=("outline_finish_stream_limit",), bytes_read=bytes_read
+    )
 
 
 class _SourceChangedError(ValueError):

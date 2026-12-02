@@ -8,6 +8,7 @@ import http.client
 import importlib
 import json
 import math
+import os
 import tempfile
 import threading
 import unittest
@@ -715,6 +716,161 @@ class SessionOutlineTest(unittest.TestCase):
             later = self.outline.for_session(self.config, self.state, "claude", "root")
         self.assertIsNot(first, later)
         self.assertEqual(2, len(later["blocks"]))
+
+    def test_a_reader_sees_a_rewritten_helper_after_the_main_record_grows(self) -> None:
+        main = Transcript(self.root)
+        main.prompt("Start the work.")
+        main.save(self.path)
+        child = Transcript(self.root)
+        child.bash("pytest tests/old.py", "1 passed")
+        for row in child.rows:
+            row["isSidechain"] = True
+        path = self.path.with_suffix("") / "subagents" / "agent-0001.jsonl"
+        child.save(path)
+
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            self.outline.for_session(self.config, self.state, "claude", "root")
+            first = self.outline.for_session(self.config, self.state, "claude", "root")
+            self.assertTrue(first["coverage"]["complete"])
+
+            stamp = path.stat()
+            path.write_bytes(path.read_bytes().replace(b"old.py", b"new.py"))
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(self.source._stamp(stamp), self.source._stamp(path.stat()))
+
+            main_stamp = self.path.stat()
+            main.prompt("Continue the work.")
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(main.rows[-1]) + "\n")
+            os.utime(self.path, ns=(main_stamp.st_atime_ns, main_stamp.st_mtime_ns))
+
+            for _ in range(4):
+                updated = self.outline.for_session(self.config, self.state, "claude", "root")
+                if updated["coverage"]["complete"]:
+                    break
+
+        self.assertTrue(updated["coverage"]["complete"])
+        self.assertEqual(
+            ["pytest tests/new.py"],
+            [check["title"] for block in updated["blocks"] for check in block["checks"]],
+        )
+
+    def test_a_reader_sees_a_rewrite_that_keeps_the_record_the_same_size(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Original request.")
+        transcript.save(self.path)
+
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            first = self.outline.for_session(self.config, self.state, "claude", "root")
+            self.assertTrue(first["coverage"]["complete"])
+
+            stamp = self.path.stat()
+            self.path.write_bytes(
+                self.path.read_bytes().replace(b"Original request.", b"Adjusted request.")
+            )
+            os.utime(self.path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+            updated = self.outline.for_session(self.config, self.state, "claude", "root")
+
+        self.assertTrue(updated["coverage"]["complete"])
+        self.assertEqual(
+            ["Adjusted request."], [block["prompt"]["title"] for block in updated["blocks"]]
+        )
+
+    def test_a_reader_can_read_a_changed_helper_after_an_earlier_refusal(self) -> None:
+        self._large(1)
+        child = Transcript(self.root)
+        child.write(str(self.root / "recovered.py"))
+        for row in child.rows:
+            row["isSidechain"] = True
+        path = self.path.with_suffix("") / "subagents" / "agent-aaaa.jsonl"
+        child.save(path)
+        open_binary = self.source.runtime_io._open_binary
+
+        def temporarily_unreadable(name: str, **kwargs: Any) -> Any:
+            if name == str(path):
+                raise PermissionError(name)
+            return open_binary(name, **kwargs)
+
+        for refusal in ("unreadable_subagent", "outline_dependency_limit"):
+            with (
+                self.subTest(refusal=refusal),
+                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            ):
+                state = build_runtime_state(self.config, started=1)
+                if refusal == "unreadable_subagent":
+                    self.outline.for_session(self.config, state, "claude", "root")
+                    with mock.patch.object(
+                        self.source.runtime_io, "_open_binary", temporarily_unreadable
+                    ):
+                        rejected = self.outline.for_session(self.config, state, "claude", "root")
+                    self.assertEqual(
+                        {"main_complete": True, "helpers_complete": 0, "helpers_total": 1},
+                        rejected["coverage"]["records"],
+                    )
+                    with path.open("ab") as handle:
+                        handle.write(b"{}\n")
+                else:
+                    with mock.patch.object(
+                        self.source, "_outline_reconcile", side_effect=ValueError(refusal)
+                    ):
+                        rejected = self.outline.for_session(self.config, state, "claude", "root")
+                    replacement = path.with_suffix(".replacement")
+                    child.save(replacement)
+                    replacement.replace(path)
+                self.assertIn(refusal, [gap["reason"] for gap in rejected["coverage"]["unread"]])
+                for _ in range(4):
+                    recovered = self.outline.for_session(self.config, state, "claude", "root")
+                    if recovered["coverage"]["complete"]:
+                        break
+                self.assertTrue(recovered["coverage"]["complete"])
+                self.assertEqual(
+                    1, sum(b["counts"]["subagent_entries"] for b in recovered["blocks"])
+                )
+
+    def test_a_reader_can_finish_an_outline_with_40_helpers(self) -> None:
+        self._large(1)
+        directory = self.path.with_suffix("") / "subagents"
+        for index in range(40):
+            child = Transcript(self.root)
+            child.calls = index
+            child.write(str(self.root / f"helper_{index}.py"))
+            for row in child.rows:
+                row["isSidechain"] = True
+            child.save(directory / f"agent-{index:04x}.jsonl")
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            for _poll in range(44):
+                answer = self.outline.for_session(self.config, self.state, "claude", "root")
+                if answer["reason"] or answer["coverage"]["complete"]:
+                    break
+        self.assertIsNone(answer["reason"])
+        self.assertTrue(answer["coverage"]["complete"])
+        self.assertEqual(40, sum(block["counts"]["subagent_entries"] for block in answer["blocks"]))
+        retained = next(iter(self.state.session_outlines.values()))
+        self.assertIsNotNone(self.outline._measure_facts(retained, self.outline._FACT_LIMITS))
+
+    def test_a_reader_sees_how_many_of_327_helpers_fit_before_a_state_limit(self) -> None:
+        self._large(1)
+        directory = self.path.with_suffix("") / "subagents"
+        for index in range(327):
+            child = Transcript(self.root)
+            child.calls = index
+            child.write(str(self.root / f"helper_{index}.py"))
+            for row in child.rows:
+                row["isSidechain"] = True
+            child.save(directory / f"agent-{index:04x}.jsonl")
+        with (
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(self.outline, "_FACT_LIMITS", self.outline._FactLimits(facts=3)),
+        ):
+            for _poll in range(6):
+                result = self.outline.for_session(self.config, self.state, "claude", "root")
+                if result["reason"]:
+                    break
+        self.assertEqual("outline_state_limit", result["reason"])
+        self.assertEqual(
+            {"main_complete": True, "helpers_complete": 1, "helpers_total": 327},
+            result["coverage"]["records"],
+        )
 
     def test_unchanged_bounded_polls_keep_opening_and_fill_missing_middle(self) -> None:
         transcript = Transcript(self.root)
@@ -2079,6 +2235,32 @@ class SessionOutlineTest(unittest.TestCase):
         self.assertIsNone(result["coverage"])
         self.assertIsNone(plan)
         self.assertEqual(0, self.state.session_outline_active)
+
+    def test_a_reader_distinguishes_the_record_limit_at_finish_from_before_reading(self) -> None:
+        self._large(1)
+        finish = self.source._outline_finish_stamps
+        for fail_at in (1, 2):
+            calls = 0
+
+            def too_many_helpers(*args: Any, fail_at: int = fail_at, **kwargs: Any) -> Any:
+                nonlocal calls
+                calls += 1
+                if calls == fail_at:
+                    raise ValueError("outline_stream_limit")
+                return finish(*args, **kwargs)
+
+            with (
+                self.subTest(fail_at=fail_at),
+                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(self.source, "_outline_finish_stamps", too_many_helpers),
+            ):
+                state = build_runtime_state(self.config, started=1)
+                answer = self.outline.for_session(self.config, state, "claude", "root")
+                self.assertEqual(
+                    ("unavailable", "outline_finish_stream_limit"),
+                    (answer["state"], answer["reason"]),
+                )
+                self.assertIsNone(answer["coverage"])
 
     def test_child_inventory_time_cut_keeps_frontier_retryable(self) -> None:
         self._large(1)

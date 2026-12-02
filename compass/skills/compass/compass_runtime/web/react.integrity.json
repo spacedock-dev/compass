@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2582947,
+    "bytes": 2583963,
     "file": "react.html",
-    "sha256": "61d39715c1cf4903f98a708d239e3f8c6f334d143e9ef3919bb75dd0ea19e78b"
+    "sha256": "3f8c286296fb0aedff8a6645d204682f7b1764acab7720b4b0de691effb0f0d2"
   },
   "format": 1,
   "frontend": "react",
@@ -239,7 +239,7 @@
       },
       {
         "file": "frontend/src/api/outline.ts",
-        "sha256": "d71094d7faf3edc8ffa7dceb8b0e09e832df736997ddc87cc65948da953c7d85"
+        "sha256": "0618cd5d2704f551248672c6dccb2ff635568aa33903ff19e20bf2e2ade9bdb7"
       },
       {
         "file": "frontend/src/api/paste.ts",
@@ -1331,7 +1331,7 @@
       },
       {
         "file": "frontend/src/sessions/outline.ts",
-        "sha256": "a4b51c144caa20cb5d4ef720ca51499476560f5d89bcdd828c36c3704cdd4bfd"
+        "sha256": "6195fb8740d97439ba4e4e28504b6e7ff752295487aa9fbc5ddfcb05a8de0ec3"
       },
       {
         "file": "frontend/src/sessions/rows.ts",
