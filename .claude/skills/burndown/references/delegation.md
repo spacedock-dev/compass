@@ -158,6 +158,8 @@ nobody needed was not worth it. These overlaps cut the remaining estimate from a
   2026-11-16 that check found that Claude Code exports `CLAUDE_CODE_SESSION_ID` to its Bash
   commands and Codex exports `CODEX_THREAD_ID` to its shell commands, which replaced a documented
   procedure that only worked if the reader looked the id up by hand.
+- **Use one watcher for several events.** One Monitor loop can report a PR's CI, a queue entry and
+  a delegate's hand-back file together, and stops when all have reported.
 - **Use one watcher per landing.** Use the [delivery waiter](delivery.md#5-stack-submit-and-land)
   or `gh pr checks <n> --watch --interval 90` if watching CI alone. Overlapping polling loops
   exhausted the 5,000-per-hour API limit and blocked a closeout for an hour.

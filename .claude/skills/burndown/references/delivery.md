@@ -16,7 +16,9 @@ round's final head.
    `pnpm test:stories` (in the suite) proves it. If the layer touches the web surface, run
    `pnpm build` before the gate: the gate includes `pnpm build:check`, which fails on a stale
    bundle, and the Mode 2 walk serves whatever `react.html` is in the worktree, so without the build
-   it reviews the old page. Run touched modules while building. Keep test probes and fixtures in
+   it reviews the old page. Run touched modules while building. While iterating on stories, run only the touched file in Chromium
+   (`node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <StoryFile>`,
+   about a minute) and keep the full `pnpm test:stories` for once per layer. Keep test probes and fixtures in
    a temporary directory outside the checkout, with copies of the config they need. A probe under
    `frontend/` raced the package test's directory copy and ejected #1035 with `ENOENT`.
    For each card or row that publishes an answer, give every answer and absence state its own
@@ -80,6 +82,11 @@ round's final head.
    another lane reads. One builder spent about 20 minutes per pass and hit a two-hour cap.
    For a **standalone PR off main in this burndown**, run focused tests and let CI run the full gate.
    Three builders waiting on the shared lock cost up to two gate runs of idle time.
+   Either way, every builder and fix round also runs the **full dashboard suite once** before it
+   hands back (`python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j 3`, about nine
+   minutes, no lock). Measured 2026-12-02: with focused modules only, CI found tests nobody had run
+   three times in one run (a fake route object, tests sized at the edge of the prompt's room after the
+   header grew 100 bytes, and 23 incomplete fixtures), each costing a push and a CI cycle.
    **AGENTS.md, "Pre-PR Checks"** owns the commands and the runner's lane selection.
    When a standalone docs branch takes a base containing a newly landed page layer, use
    `scripts/ci_scope.py`'s `frontend_docs_tests` output to rerun the affected Vitest files before
@@ -150,6 +157,10 @@ generated conflicts, rebuilds from source, checks the result and stops on a sour
 Set `RESTACK_COMMIT_GIT=/usr/bin/git` for Compass's sign-off path.
 Six agent restacks in slice 1 prompted the helper. Its first live run preserved the fix without
 a new bundle commit.
+
+A restack that leaves the tree byte-identical to a verified head (`git diff <verified head> HEAD`
+prints nothing) carries that verification over: do not re-run the suites. This held for three
+restacks on 2026-12-02 once only the base's own squash commit differed.
 
 Resolve source conflicts before continuing the restack. After a delegated resolution, compare
 every affected file against both sides for unexpected shrinkage. One rebase truncated three
