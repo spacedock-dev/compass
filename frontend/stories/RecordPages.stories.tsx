@@ -610,7 +610,6 @@ function emptyPagesWorld() {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       clock.advance(500);
       await read;
-      await shell.runtime.refreshRecord({ projectKey: '/demo', focus: codex }, stamp);
     },
   };
 }
@@ -639,7 +638,9 @@ export const ShowMoreKeepsItsPlaceAcrossEmptyPages: Story = {
     for (let offset = 700; offset >= 300; offset -= 100) {
       await userEvent.click(await more());
       await expect(emptyPages.pages.at(-1)).toBe(offset);
+      const beforeRefresh = emptyPages.pages.length;
       await emptyPages.refresh();
+      await waitFor(() => expect(emptyPages.pages.slice(beforeRefresh)).toHaveLength(2));
       await expect(log.getByText(boundary)).toBeVisible();
     }
     await userEvent.click(await more());

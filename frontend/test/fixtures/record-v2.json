@@ -1,0 +1,138 @@
+{
+  "opened": [
+    {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyI1ZTU4MjM2NDcyZTNlNWE2ZjJlZmY2OTE5M2JmYmNmNTNjYjQwMzljNjRkYWZhNTcxZTUxY2YwZDEyMzVmMTEwIiwxNjc3NzIzNCw5MjcwODI2NzcsMTQ4NywxNzk2MjA3MzAxMzQzODIxNjI4LDEyNjIsMixmYWxzZSwzMSwiMDZiOTBiN2U5M2Q3Njg5MzhhYThhYzhjOTVhM2YzMzI5NTA3N2JlNGIzOTE3MjExZmQ1OTVkMjk1Y2NiMTM3MCJdMnJlyyaWtZHdLPZSdXNi8f5JMjRFP2IAIlIoFQAYgwE",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyI1ZTU4MjM2NDcyZTNlNWE2ZjJlZmY2OTE5M2JmYmNmNTNjYjQwMzljNjRkYWZhNTcxZTUxY2YwZDEyMzVmMTEwIiwxNjc3NzIzNCw5MjcwODI2NzcsMTQ4NywxNzk2MjA3MzAxMzQzODIxNjI4LDEwMzcsMixmYWxzZSwzMSwiMDZiOTBiN2U5M2Q3Njg5MzhhYThhYzhjOTVhM2YzMzI5NTA3N2JlNGIzOTE3MjExZmQ1OTVkMjk1Y2NiMTM3MCJdRyQccJ35L8V_JkQvR_GLFQTQFl9CNM-PMCohQHCxCig",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    }
+  ],
+  "appended": [
+    {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyI1ZTU4MjM2NDcyZTNlNWE2ZjJlZmY2OTE5M2JmYmNmNTNjYjQwMzljNjRkYWZhNTcxZTUxY2YwZDEyMzVmMTEwIiwxNjc3NzIzNCw5MjcwODI2NzcsMjI5OSwxNzk2MjA3MzAxMzQ4MDU2NTIwLDIwNzQsMixmYWxzZSwzMSwiMDZiOTBiN2U5M2Q3Njg5MzhhYThhYzhjOTVhM2YzMzI5NTA3N2JlNGIzOTE3MjExZmQ1OTVkMjk1Y2NiMTM3MCJdCbZjpRkWHJJ4sgmZTKq0Ykj6E8kdTNPwM6pT5g2tQQ0",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyI1ZTU4MjM2NDcyZTNlNWE2ZjJlZmY2OTE5M2JmYmNmNTNjYjQwMzljNjRkYWZhNTcxZTUxY2YwZDEyMzVmMTEwIiwxNjc3NzIzNCw5MjcwODI2NzcsMjI5OSwxNzk2MjA3MzAxMzQ4MDU2NTIwLDE4NDksMixmYWxzZSwzMSwiMDZiOTBiN2U5M2Q3Njg5MzhhYThhYzhjOTVhM2YzMzI5NTA3N2JlNGIzOTE3MjExZmQ1OTVkMjk1Y2NiMTM3MCJdtvEZMuREpR9iZYxR5BlamRypkUZyCy4Vv_RWheurwFU",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyI1ZTU4MjM2NDcyZTNlNWE2ZjJlZmY2OTE5M2JmYmNmNTNjYjQwMzljNjRkYWZhNTcxZTUxY2YwZDEyMzVmMTEwIiwxNjc3NzIzNCw5MjcwODI2NzcsMjI5OSwxNzk2MjA3MzAxMzQ4MDU2NTIwLDE2MjQsMixmYWxzZSwzMSwiMjYxZGY3N2MwMDMxMjgyNTk0M2YzMGE5MGZlYmIwNWI2Yjc5ODViMjgxNzBlYWQwZWFhZmI2OTYxODI1MDBkNSJd7lO2BnErX1IGIN0zCQoRXkp5dV5QKpKujhFzsS1DIuQ",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [
+        {
+          "fact_id": "fact:c69be167d9e327fb",
+          "at": 1790812814.0,
+          "type": "user_message",
+          "source_kind": "steer",
+          "summary": "Message 14.",
+          "scope": "session",
+          "actor_claim": "timestamped non-meta user-role record",
+          "work_item_id": null,
+          "evidence": {
+            "source": "timestamped non-meta user-role record",
+            "confidence": "exact"
+          },
+          "intent_promoted": false,
+          "source_session": {
+            "harness": "codex",
+            "sid": "fixture"
+          }
+        }
+      ],
+      "next": "WyI1ZTU4MjM2NDcyZTNlNWE2ZjJlZmY2OTE5M2JmYmNmNTNjYjQwMzljNjRkYWZhNTcxZTUxY2YwZDEyMzVmMTEwIiwxNjc3NzIzNCw5MjcwODI2NzcsMjI5OSwxNzk2MjA3MzAxMzQ4MDU2NTIwLDE0MTIsMixmYWxzZSw0NCwiODEyZmQ1Mzc1MjBlMjFkNjI2ZjllMGI5OWQ1NTE0YTg1MGNjN2RkOGQxNmI1MzhkNzEyZmNmZjJmZGExZWIwNyJdEyK-3wljDuO01asACv9m2txBH6nPgwT6p4VFxQDb4mM",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyI1ZTU4MjM2NDcyZTNlNWE2ZjJlZmY2OTE5M2JmYmNmNTNjYjQwMzljNjRkYWZhNTcxZTUxY2YwZDEyMzVmMTEwIiwxNjc3NzIzNCw5MjcwODI2NzcsMjI5OSwxNzk2MjA3MzAxMzQ4MDU2NTIwLDExODcsMixmYWxzZSwzMSwiMDZiOTBiN2U5M2Q3Njg5MzhhYThhYzhjOTVhM2YzMzI5NTA3N2JlNGIzOTE3MjExZmQ1OTVkMjk1Y2NiMTM3MCJdDpG-WhMPp4C99ch5QxjOTQ-G52XsLN-4g7YJIojRbUM",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    }
+  ]
+}

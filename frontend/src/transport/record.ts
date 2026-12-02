@@ -251,6 +251,9 @@ export function createRecordLoader({
     let last: SessionRecord | null = null;
     const heldBoundary = opening.newestBoundary;
     const boundary = scope.focus.harness === 'codex' ? codexBoundary(heldBoundary) : null;
+    // A press can start after refresh dispatches, before the record counts its older page.
+    const keepsOlderCursor = (held: RecordEntry) =>
+      scope.focus.harness === 'codex' && (held.pages > 1 || opening.pending !== null);
     let newestBoundary = heldBoundary;
     const resume =
       target && opening.holdResume?.proof === target ? opening.holdResume.before : null;
@@ -281,7 +284,9 @@ export function createRecordLoader({
         body.state !== 'ok' ||
         !Array.isArray(body.entries) ||
         body.session?.harness !== scope.focus.harness ||
-        body.session.sid !== scope.focus.sid
+        body.session.sid !== scope.focus.sid ||
+        // A bounded continuation can answer ok without covering any new bytes.
+        (before !== null && before === body.next)
       ) {
         failed = true;
         break;
@@ -301,9 +306,7 @@ export function createRecordLoader({
           body.reached_start ||
           (heldIds.size
             ? body.entries.some((fact) => heldIds.has(fact.fact_id))
-            : held.pages <= 1 ||
-              scope.focus.harness !== 'codex' ||
-              reachesBoundary(body.next, heldBoundary, boundary));
+            : !keepsOlderCursor(held) || reachesBoundary(body.next, heldBoundary, boundary));
       }
       if (met) {
         if (proof && stale) nextHold = stale.size ? (afterActivity ?? body.next) : null;
@@ -313,7 +316,7 @@ export function createRecordLoader({
         before = nextHold;
         afterActivity = null;
       } else {
-        if (!body.next || before === body.next) break;
+        if (!body.next) break;
         before = body.next;
       }
     }
@@ -341,16 +344,20 @@ export function createRecordLoader({
     const merged = new Map(held.entries.map((fact) => [fact.fact_id, fact]));
     for (const [id, fact] of fresh) merged.set(id, fact);
     if (target) opening.holdResume = nextHold ? { proof: target, before: nextHold } : null;
+    const replaceContinuation =
+      held.entries.length === 0 && (!keepsOlderCursor(held) || last.reached_start);
+    if (replaceContinuation) opening.request?.abort();
     store.setRecord(key, {
       ...held,
       entries: [...merged.values()].sort(newestFirst),
-      ...(held.entries.length === 0 &&
-      (held.pages <= 1 || scope.focus.harness !== 'codex' || last.reached_start)
+      ...(replaceContinuation
         ? {
             next: last.next,
             reachedStart: last.reached_start,
             bound: last.bound,
             scannedBytes: last.scanned_bytes,
+            status: 'loaded',
+            error: null,
           }
         : {}),
     });
