@@ -4856,7 +4856,7 @@ class ReadingRouteTest(unittest.TestCase):
         )
 
     def test_a_reader_checks_both_sessions_again_at_the_learned_limit(self) -> None:
-        for limit, budget in ((151_000, 19_674), (128_000, 16_384), (300_000, 53_377)):
+        for limit, reserve_budget in ((151_000, 19_674), (128_000, 16_384), (300_000, None)):
             with self.subTest(limit=limit):
                 calls: list[int] = []
 
@@ -4877,6 +4877,9 @@ class ReadingRouteTest(unittest.TestCase):
                 press = self._claude_press(provider="claude", words_destination="Anthropic")
                 with self._claude_route_with_two_sessions(runner) as (config, application, port):
                     self.assertEqual(202, self._post(port, press)[0])
+                    # At 300,000 tokens, the reported limit exceeds the reported count.
+                    # The three-quarter margin on the refused prompt caps both sessions.
+                    budget = reserve_budget if reserve_budget is not None else calls[0] * 3 // 4
                     for sid in ("s1", "s2"):
                         self.assertEqual(202, self._post(port, {**press, "sid": sid})[0])
                         self.assertEqual({"produced": True, "reason": ""}, self.outcomes[-1])
