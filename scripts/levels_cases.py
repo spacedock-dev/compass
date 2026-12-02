@@ -1639,8 +1639,7 @@ def _qualification_charges(ids: set[str]) -> dict[str, dict[str, Any]]:
         _QUALIFICATION_CHARGE + charge_id: {
             **proof,
             "request": proof["prompt"],
-            # Git only records a whole second. Within it, the order is ambiguous.
-            "at": int(proof["output_not_before"]),
+            "at": proof["output_not_before"],
         }
         for charge_id, proof in proofs.items()
     }
@@ -1679,6 +1678,12 @@ def _qualification_attachments(
     return attachments
 
 
+def _after_marks(at: Any, committed_at: float) -> bool:
+    # Git's %ct has whole-second precision, so a fractional timestamp in that second
+    # cannot establish that the reading came after the commit.
+    return _valid_started_at(at) and at >= committed_at + 1
+
+
 def _binding_problem(
     case: Mapping[str, Any] | None,
     binding: Any,
@@ -1692,7 +1697,6 @@ def _binding_problem(
     if not isinstance(binding, dict) or set(binding) != _BINDING_KEYS:
         return "no binding to its producer, request, inputs and charge"
     charge = charges.get(str(binding["charge"]))
-    at = _number((charge or {}).get("at"))
     problems = (
         (binding["inputs"] == _inputs(case), "its inputs differ from the case's"),
         (
@@ -1714,7 +1718,10 @@ def _binding_problem(
             charge is None or charge.get("producer", binding["producer"]) == binding["producer"],
             "its charge used another producer",
         ),
-        (at is not None and at > committed_at, "its charge predates the committed marks digest"),
+        (
+            _after_marks((charge or {}).get("at"), committed_at),
+            "its charge predates the committed marks digest",
+        ),
         (
             binding["reading"] == reading_digest(reading),
             "its contents differ from the reading the call returned",
@@ -1838,15 +1845,15 @@ def attach_readings(  # noqa: C901, PLR0912 - one refusal per binding
     config = _config()
     problems = []
     for key, value in readings.items():
-        read_at = _number(value.get("read_at")) if isinstance(value, dict) else None
+        read_at = value.get("read_at") if isinstance(value, dict) else None
         if key not in cases:
             problems.append(f"{key}: not a case in the committed marks")
         elif _admit(config, value) is None:
             problems.append(f"{key}: the annotation store would refuse this reading")
-        elif (not codex or not _qualification_id(bindings.get(key))) and (
-            read_at is None or read_at <= committed.committed_at
+        elif (not codex or not _qualification_id(bindings.get(key))) and not _after_marks(
+            read_at, committed.committed_at
         ):
-            problems.append(f"{key}: made before the marks digest was committed")
+            problems.append(f"{key}: made before or in the same second as the marks digest commit")
         elif codex and (
             why := _binding_problem(
                 by_id.get(key), bindings.get(key), charges, committed.committed_at, value
@@ -1919,9 +1926,9 @@ def _reading_for(  # noqa: PLR0911 - keep each distinct refusal token
         or attached.get("digest_commit") != committed.commit
     ):
         return None, "other-digest"
-    read_at = _number(value.get("read_at")) if isinstance(value, dict) else None
-    if (charges is None or not _qualification_id(binding)) and (
-        read_at is None or read_at <= committed.committed_at
+    read_at = value.get("read_at") if isinstance(value, dict) else None
+    if (charges is None or not _qualification_id(binding)) and not _after_marks(
+        read_at, committed.committed_at
     ):
         return None, "predates-marks"
     if witness is not None and not witness.matches(str(case["id"]), value):
@@ -3022,6 +3029,7 @@ def _read_group_assessments(
             masked_values_partial=any(output.masked_values_partial for output in outputs.values()),
         )
     reply = _SharedReply(guarded)
+    # Preserve the pre-producer lower bound, including when sharing the original reply.
     now = clock()
     assessment, why, spent = _produce(press.config, case, reply, first_output, now)
     if assessment is None:

@@ -724,10 +724,12 @@ class AReadingNeverSearchesAnotherAccountsProjectFiles(unittest.TestCase):
             self.assertIsNone(observer.reading_workdir_root(self.state))
 
     def test_an_existing_open_state_work_folder_is_refused_without_changing_it(self) -> None:
-        (self.state / "reading-workdirs").mkdir(mode=0o755)
+        workdirs = self.state / "reading-workdirs"
+        workdirs.mkdir()
+        workdirs.chmod(0o755)
         with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "relative"}):
             self.assertIsNone(observer.reading_workdir_root(self.state))
-        self.assertEqual(0o755, stat.S_IMODE((self.state / "reading-workdirs").stat().st_mode))
+        self.assertEqual(0o755, stat.S_IMODE(workdirs.stat().st_mode))
 
 
 @POSIX_ONLY

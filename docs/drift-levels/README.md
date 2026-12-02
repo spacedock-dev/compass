@@ -93,18 +93,19 @@ A mark written after seeing an output is agreement, not a mark, so the tool enfo
 4. Attach readings. `--attach-readings` takes `{"v": 1, "readings": {"<case id>": <reading>}}`,
    where each reading is a stored reading in the annotation store's own shape. It refuses every one
    unless the digest is committed and the local marks still hash to it, each case id is in those
-   committed marks, the
-   store's own validator (`annotations._assessment`) admits the reading, and its `read_at` is after
-   the digest's commit. It writes `readings.json` stamped with that digest and its commit.
+   committed marks, the store's own validator (`annotations._assessment`) admits the reading,
+   and its `read_at` falls in a later whole second than the digest's Git commit. It writes
+   `readings.json` stamped with that digest and its commit.
 
    This check trusts two times it cannot verify: the reading's own `read_at` and the digest
-   commit's committer date. It catches a reading made before the marks by mistake. It does not prove
-   the order against someone who edits `read_at` forward or rewrites the commit's date.
+   commit's committer date. Replay samples `read_at` before invoking the producer. The check
+   catches those earlier timestamps and refuses the ambiguous second shared with the commit.
+   The check assumes the recorded times are genuine.
 
 5. Score. `--score` writes nothing when the digest is not committed, when the working copy differs
    from `HEAD`, when the marks no longer hash to it, or when any case is unmarked. A reading found in
-   the case file, attached under another digest or commit, made before the digest's commit, or
-   refused by the store reads `refused:<why>`, and the verdict is `refused`.
+   the case file, attached under another digest or commit, made before or in the same second as
+   the digest's commit, or refused by the store reads `refused:<why>`, and the verdict is `refused`.
 
 ```bash
 python3 scripts/levels_cases.py --build ~/.compass/drift-levels/spec.json
@@ -329,10 +330,12 @@ state. If the witness advanced and the sole extra receipt reproduces it, reopeni
 the index and retains the charge. A restored index and receipt folder still fail if they
 conflict with the witness or the committed checkpoint.
 Windows or a moved `HOME` refuses the account ledger. A reading attaches only with its
-producer, frozen prompt digest, exact inputs, approved charge and content digest. The scorer checks
-those bindings again, including for readings attached by an earlier version. Those calls keep
-their charges. If the scorer cannot verify the replay ledger, it names the ledger and writes no
-score. The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
+producer, frozen prompt digest, exact inputs, approved charge and content digest. For an ordinary
+replay, both its pre-producer timestamp and charge must fall in a later whole second than the
+marks commit. The scorer checks chronology and bindings again, including for readings attached
+by an earlier version. Those calls keep their charges. If the scorer cannot verify the replay
+ledger, it names the ledger and writes no score.
+The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
 owns the accounting and refusal rules.
 
 ### Reuse a Codex qualification reading

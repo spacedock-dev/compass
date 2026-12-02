@@ -4413,8 +4413,9 @@ def _codex_check_attempts(
         or resume.get("binding") != dict(binding)
         or resume.get("inputs_digest") != _inputs_digest(corpus)
         or resume.get("marks_digest") != marks_digest(corpus)
-        or resume.get("pending")
-        or resume.get("calls") != calls
+        or resume.get("pending") != ""
+        # Python equality treats a copied numeric zero as the witnessed False.
+        or abstention_ledger.digest(resume.get("calls")) != abstention_ledger.digest(calls)
         or not isinstance(attempts, list)
         or len(attempts) != len(calls)
         or resume.get("records_digest") != _run_digest({"attempts": attempts}, binding)
@@ -4423,7 +4424,9 @@ def _codex_check_attempts(
             "Codex resume changed or an interrupted charge needs owner reconciliation"
         )
     for attempt, call in zip(attempts, calls, strict=True):
-        if call["status"] == "charged" or attempt != _codex_read_attempt(ledger, call):
+        if call["status"] == "charged" or abstention_ledger.digest(
+            attempt
+        ) != abstention_ledger.digest(_codex_read_attempt(ledger, call)):
             raise abstention_ledger.LedgerError("an earlier Codex result was removed or rewritten")
     return list(attempts)
 
@@ -4650,7 +4653,8 @@ def _reconcile_prior(
     calls: list[dict[str, Any]],
     *,
     settled_target: bool,
-) -> list[dict[str, Any]]:
+    confirm_refund: bool,
+) -> list[dict[str, Any]] | None:
     """Verify the earlier attempts and publish a settled prefix if the checkpoint lags."""
     resume = abstention_ledger._review_json(  # noqa: SLF001
         results_path, "Codex result checkpoint", cap=20_000_000, optional=True
@@ -4659,6 +4663,10 @@ def _reconcile_prior(
         resume = None
     elif not isinstance(resume, dict):
         raise abstention_ledger.LedgerError("the Codex result checkpoint is invalid")
+    if confirm_refund and resume is not None and resume.get("calls") == calls:
+        # Only an intact checkpoint and its independently witnessed attempts prove completion.
+        _codex_check_attempts(ledger, resume, corpus, binding, calls)
+        return None
     if settled_target:
         return _codex_check_settled_prefix(ledger, resume, corpus, binding, calls)[:-1]
     if resume is not None and resume.get("pending") == calls[-1]["id"]:
@@ -4683,7 +4691,7 @@ def _missing_codex_classification(call: Mapping[str, Any]) -> str:
     return classification
 
 
-def _reconcile_codex(
+def _reconcile_codex(  # noqa: C901 - distinguish confirmation, recovery and settlement
     corpus: Corpus,
     config: Any,
     transport: Mapping[str, Any],
@@ -4721,8 +4729,17 @@ def _reconcile_codex(
                 "an unarmed Codex charge is eligible only for refund"
             )
         prior = _reconcile_prior(
-            ledger, results_path, corpus, binding, calls, settled_target=settled_target
+            ledger,
+            results_path,
+            corpus,
+            binding,
+            calls,
+            settled_target=settled_target,
+            confirm_refund=choice == "refunded" and call["status"] == "refunded",
         )
+        if prior is None:
+            print(f"Refund for Codex charge {charge} is already confirmed.")
+            return 0
         if os.path.lexists(_codex_attempt_path(ledger, charge)):
             record = _codex_read_attempt(ledger, call)
             classification = record["classification"]

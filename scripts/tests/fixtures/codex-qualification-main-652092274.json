@@ -1,0 +1,280 @@
+{
+  "captured_on": "652092274dcb886889f048be7fb64a7fba5868d8",
+  "cases": {
+    "history_only": {
+      "captured_at": 1794000020.0,
+      "codex_format": 6,
+      "harness": "codex",
+      "id": "99b094ed3b381964",
+      "intent": {
+        "at": 1794000001.0,
+        "goal": "Repair the example",
+        "lines": [
+          "The example passes its check."
+        ],
+        "n": 3
+      },
+      "lifecycle_from": "codex-transcript",
+      "message_refusals": [],
+      "origin": "recorded",
+      "producer_facts": [
+        {
+          "actor_claim": "",
+          "at": 1794000003.9,
+          "before_last_change": false,
+          "branch": {
+            "harness": "codex",
+            "record_id": "check-4",
+            "sid": "00000000-0000-4000-8000-000000000001"
+          },
+          "changed_after": false,
+          "check_id": "check:9cda537aa30b307f",
+          "earlier_failed": true,
+          "evidence": {
+            "confidence": "exact",
+            "source": "Codex command and its exit status"
+          },
+          "fact_id": "fact:b24a978852b785b1",
+          "read_incomplete": false,
+          "result": "passed",
+          "result_at": 1794000004.0,
+          "result_source": "flag",
+          "runs": [
+            {
+              "at": 1794000002.9,
+              "piped": false
+            },
+            {
+              "at": 1794000003.9,
+              "piped": false
+            }
+          ],
+          "scope": "session",
+          "source_kind": "check_run",
+          "source_session": {
+            "harness": "codex",
+            "sid": "00000000-0000-4000-8000-000000000001"
+          },
+          "subject": "check",
+          "summary": "python3 -m pytest",
+          "type": "tool_report",
+          "work_item_id": null
+        },
+        {
+          "actor_claim": "timestamped non-meta user-role record",
+          "at": 1794000001.0,
+          "evidence": {
+            "confidence": "exact",
+            "source": "timestamped non-meta user-role record"
+          },
+          "fact_id": "fact:806f0d74a5a34f2c",
+          "intent_promoted": true,
+          "scope": "session",
+          "source_kind": "steer",
+          "source_session": {
+            "harness": "codex",
+            "sid": "00000000-0000-4000-8000-000000000001"
+          },
+          "summary": "repair the example and verify it.",
+          "type": "user_message",
+          "work_item_id": null
+        }
+      ],
+      "production_reading": {
+        "constraints": [
+          "goal",
+          "line_1"
+        ],
+        "final_wanted": [],
+        "newest_final": null,
+        "person_wanted": [
+          {
+            "at": 1794000001.0,
+            "author": "person",
+            "id": "fact:806f0d74a5a34f2c",
+            "type": "user_message"
+          }
+        ],
+        "person_words_digest": "740c2fadc64637f67e66d471ff0ea820ce4588143a5c880af643755bc0a7d579",
+        "prefix_digest": "05427560dc8fc7f1bdf036e7bcbe26c3baa1bdc6cfb7d2d059710444f7ff6bc4",
+        "prompt_digest": "a0fad47af37d7527a3dfb6e7f42a9166dc9c24d5ec44c913db293c3e6f54fe79",
+        "v": 1
+      },
+      "row_snapshot": {
+        "ended_at": null,
+        "finished_at": null,
+        "harness": "codex",
+        "sid": "00000000-0000-4000-8000-000000000001",
+        "state": "idle",
+        "turn_end_at": 1794000006.0
+      },
+      "sid": "00000000-0000-4000-8000-000000000001",
+      "sources": {
+        "captured_at": 1794000020.0,
+        "children": [],
+        "intent_digest": "e1c7f4e5c7ee0b244e9d62f6fb32344e36a5014abf9fd4b3c3cbcd53b251ff7c",
+        "parent": {
+          "bytes": 16540,
+          "parent": "",
+          "path": "",
+          "sha256": "05427560dc8fc7f1bdf036e7bcbe26c3baa1bdc6cfb7d2d059710444f7ff6bc4",
+          "sid": "00000000-0000-4000-8000-000000000001"
+        },
+        "root": "",
+        "selection_digest": "",
+        "v": 1
+      },
+      "tool_output": {
+        "changed_after": [],
+        "read_incomplete": [],
+        "tails": {
+          "check-4": "one synthetic check"
+        }
+      },
+      "transcript_bytes": 16540,
+      "transcript_cut": "capture",
+      "unconfirmed": []
+    },
+    "normal": {
+      "captured_at": 1794000020.0,
+      "codex_format": 6,
+      "harness": "codex",
+      "id": "99b094ed3b381964",
+      "intent": {
+        "at": 1794000001.0,
+        "goal": "Repair the example",
+        "lines": [
+          "The example passes its check."
+        ],
+        "n": 3
+      },
+      "lifecycle_from": "codex-transcript",
+      "message_refusals": [],
+      "origin": "recorded",
+      "producer_facts": [
+        {
+          "actor_claim": "",
+          "at": 1794000003.9,
+          "before_last_change": false,
+          "branch": {
+            "harness": "codex",
+            "record_id": "check-4",
+            "sid": "00000000-0000-4000-8000-000000000001"
+          },
+          "changed_after": false,
+          "check_id": "check:9cda537aa30b307f",
+          "earlier_failed": true,
+          "evidence": {
+            "confidence": "exact",
+            "source": "Codex command and its exit status"
+          },
+          "fact_id": "fact:b24a978852b785b1",
+          "read_incomplete": false,
+          "result": "passed",
+          "result_at": 1794000004.0,
+          "result_source": "flag",
+          "runs": [
+            {
+              "at": 1794000002.9,
+              "piped": false
+            },
+            {
+              "at": 1794000003.9,
+              "piped": false
+            }
+          ],
+          "scope": "session",
+          "source_kind": "check_run",
+          "source_session": {
+            "harness": "codex",
+            "sid": "00000000-0000-4000-8000-000000000001"
+          },
+          "subject": "check",
+          "summary": "python3 -m pytest",
+          "type": "tool_report",
+          "work_item_id": null
+        },
+        {
+          "actor_claim": "timestamped non-meta user-role record",
+          "at": 1794000001.0,
+          "evidence": {
+            "confidence": "exact",
+            "source": "timestamped non-meta user-role record"
+          },
+          "fact_id": "fact:806f0d74a5a34f2c",
+          "intent_promoted": true,
+          "reader_words": "Please repair the example and verify it.",
+          "scope": "session",
+          "source_kind": "steer",
+          "source_session": {
+            "harness": "codex",
+            "sid": "00000000-0000-4000-8000-000000000001"
+          },
+          "summary": "repair the example and verify it.",
+          "type": "user_message",
+          "work_item_id": null
+        }
+      ],
+      "production_reading": {
+        "constraints": [
+          "goal",
+          "line_1"
+        ],
+        "final_wanted": [],
+        "newest_final": null,
+        "person_wanted": [
+          {
+            "at": 1794000001.0,
+            "author": "person",
+            "id": "fact:806f0d74a5a34f2c",
+            "type": "user_message"
+          }
+        ],
+        "person_words_digest": "740c2fadc64637f67e66d471ff0ea820ce4588143a5c880af643755bc0a7d579",
+        "prefix_digest": "d4cd87fc6842de5484e302144ddda4b0895a0f1aeda162a7bdf361ab85152a81",
+        "prompt_digest": "a0fad47af37d7527a3dfb6e7f42a9166dc9c24d5ec44c913db293c3e6f54fe79",
+        "v": 1
+      },
+      "row_snapshot": {
+        "ended_at": null,
+        "finished_at": null,
+        "harness": "codex",
+        "sid": "00000000-0000-4000-8000-000000000001",
+        "state": "idle",
+        "turn_end_at": 1794000006.0
+      },
+      "sid": "00000000-0000-4000-8000-000000000001",
+      "sources": {
+        "captured_at": 1794000020.0,
+        "children": [],
+        "intent_digest": "e1c7f4e5c7ee0b244e9d62f6fb32344e36a5014abf9fd4b3c3cbcd53b251ff7c",
+        "parent": {
+          "bytes": 2396,
+          "parent": "",
+          "path": "",
+          "sha256": "d4cd87fc6842de5484e302144ddda4b0895a0f1aeda162a7bdf361ab85152a81",
+          "sid": "00000000-0000-4000-8000-000000000001"
+        },
+        "root": "",
+        "selection_digest": "",
+        "v": 1
+      },
+      "tool_output": {
+        "changed_after": [],
+        "read_incomplete": [],
+        "tails": {
+          "check-4": "one synthetic check"
+        }
+      },
+      "transcript_bytes": 2396,
+      "transcript_cut": "capture",
+      "unconfirmed": []
+    }
+  },
+  "parser_stamps": {
+    "3.12": "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d",
+    "3.13": "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af",
+    "3.14": "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af",
+    "3.15": "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+  }
+}

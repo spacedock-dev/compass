@@ -810,7 +810,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
                 resume=prior,
             )
 
-    def reconcile(self, charge: str | None, status: str) -> int:
+    def reconcile(self, charge: str | None, status: str, *, out: io.StringIO | None = None) -> int:
         with (
             mock.patch.object(scorer, "verify_codex_binary", return_value=self.verified),
             mock.patch.object(scorer, "_load_corpus", return_value=self.corpus),
@@ -818,7 +818,7 @@ class CodexQualificationTest(_CodexInstallationFixture):
             mock.patch.object(
                 scorer._runtime()[0], "build_runtime_config", return_value=self.config
             ),
-            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stdout(out if out is not None else io.StringIO()),
             mock.patch.object(sys, "stdin", io.StringIO()),
         ):
             args = ["reconcile-codex", status, "--out", self.summary]
@@ -1630,6 +1630,99 @@ class CodexQualificationTest(_CodexInstallationFixture):
         self.assertEqual(10, len(checkpoint["calls"]))
         self.assertEqual(["refunded", "charged"], [c["status"] for c in study._state()[2][-2:]])
         return refunded, reopened[0]
+
+    def checkpoint_refunded_charge(self) -> str:
+        save = scorer._codex_checkpoint
+
+        def stop_before_launch(*args: Any, **kwargs: Any) -> dict[str, Any]:
+            checkpoint = save(*args, **kwargs)
+            if kwargs.get("pending"):
+                raise KeyboardInterrupt
+            return checkpoint
+
+        with (
+            mock.patch.object(scorer, "_codex_checkpoint", new=stop_before_launch),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.run_one()
+        study = self.study()
+        charge = str(study._state()[2][-1]["id"])
+        self.assertEqual(0, self.reconcile(charge, "refunded"))
+        return charge
+
+    def test_repeating_a_checkpointed_refund_confirms_without_writing(self) -> None:
+        charge = self.checkpoint_refunded_charge()
+        study = self.study()
+        paths = [Path(self.results), Path(self.summary), Path(study.path)]
+        snapshot = [(path.read_bytes(), path.stat().st_ino) for path in paths]
+
+        printed = io.StringIO()
+        self.assertEqual(0, self.reconcile(charge, "refunded", out=printed), printed.getvalue())
+        self.assertIn("already confirmed", printed.getvalue())
+        self.assertEqual(snapshot, [(path.read_bytes(), path.stat().st_ino) for path in paths])
+        self.assertEqual(0, study.used())
+        self.assertEqual([], self.launches)
+
+    def test_repeating_a_refund_refuses_changed_checkpoint_or_receipt(self) -> None:
+        charge = self.checkpoint_refunded_charge()
+        study = self.study()
+        checkpoint = Path(self.results)
+        receipt = Path(scorer._codex_attempt_path(study, charge))
+        paths = [
+            checkpoint,
+            receipt,
+            Path(self.summary),
+            Path(study.path),
+            Path(study.progress_path),
+        ]
+        clean_checkpoint, clean_receipt = checkpoint.read_bytes(), receipt.read_bytes()
+
+        def snapshot() -> list[tuple[bytes, int] | None]:
+            return [
+                (path.read_bytes(), path.stat().st_ino) if path.exists() else None for path in paths
+            ]
+
+        pending_values = {"null pending": None, "false pending": False}
+        for edit in (
+            *pending_values,
+            "missing pending",
+            "numeric launch fence",
+            "numeric attempt retry",
+            "changed records digest",
+            "removed receipt",
+            "modified receipt",
+        ):
+            with self.subTest(edit=edit):
+                changed = json.loads(clean_checkpoint)
+                receipt.write_bytes(clean_receipt)
+                if edit in pending_values:
+                    changed["pending"] = pending_values[edit]
+                elif edit == "missing pending":
+                    del changed["pending"]
+                elif edit == "numeric launch fence":
+                    changed["calls"][-1]["launch_armed"] = 0
+                elif edit == "numeric attempt retry":
+                    changed["records"]["attempts"][-1]["retry"] = 0
+                    changed["records_digest"] = scorer._run_digest(
+                        changed["records"], changed["binding"]
+                    )
+                elif edit == "changed records digest":
+                    changed["records_digest"] = "0" * 64
+                elif edit == "removed receipt":
+                    receipt.unlink()
+                elif edit == "modified receipt":
+                    record = json.loads(clean_receipt)
+                    receipt.write_text(json.dumps(dict(record, scored_at=record["scored_at"] + 1)))
+                checkpoint.write_text(json.dumps(changed))
+                before = snapshot()
+                printed = io.StringIO()
+                self.assertEqual(
+                    2, self.reconcile(charge, "refunded", out=printed), printed.getvalue()
+                )
+                self.assertNotIn("already confirmed", printed.getvalue())
+                self.assertEqual(before, snapshot())
+        self.assertEqual(0, study.used())
+        self.assertEqual([], self.launches)
 
     def test_resume_publishes_the_settled_refund_before_the_open_reservation(self) -> None:
         refunded, tail = self._reserve_after_interrupted_refund(pending_tenth=False)

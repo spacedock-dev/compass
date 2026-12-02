@@ -919,7 +919,9 @@ class CodexPacketSourceTest(unittest.TestCase):
         for index, body in enumerate(bodies):
             with self.subTest(shape=index):
                 self.support.rollout(self.root)
-                row = self.support.message(body, tagged=False, delta=2)
+                # Live Analyze can treat some of these shapes as directions.
+                # Before the Intent window, their attribution can be tested on a frozen case.
+                row = self.support.message(body, tagged=False, delta=0.75)
                 if index == 2:
                     row["payload"]["content"].append(
                         {
@@ -928,12 +930,20 @@ class CodexPacketSourceTest(unittest.TestCase):
                         }
                     )
                 rows = [json.loads(line) for line in self.path.read_text().splitlines()]
-                rows.insert(3, row)
+                rows.insert(2, row)
                 self.support.write(self.path, rows)
                 case = self.freeze()
                 self.assertEqual(
                     [refusal["reason"] for refusal in case["message_refusals"]],
                     ["person-authorship-unconfirmed"],
+                )
+                self.assertEqual(
+                    [self.support.AT + 1],
+                    [
+                        fact["at"]
+                        for fact in case["producer_facts"]
+                        if fact["type"] == "user_message"
+                    ],
                 )
                 self.assertNotIn("PRIVATE-INJECTED", json.dumps(case))
                 self.assertEqual(self.reasons(case), [])

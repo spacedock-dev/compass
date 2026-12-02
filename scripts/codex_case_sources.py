@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import mark_abstention as marker
 from codex_case_candidates import MAX_FILES, outside_repository
+from codex_case_source_compat import COMPATIBLE_PARSER_STAMPS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -95,7 +96,8 @@ def parser_digest() -> str:
         digest.update(
             ast.dump(ast.parse(path.read_bytes()), include_attributes=False).encode() + b"\0"
         )
-    return digest.hexdigest()
+    stamp = digest.hexdigest()
+    return COMPATIBLE_PARSER_STAMPS.get(stamp, stamp)
 
 
 def packet_parser_changed(cases: Iterable[dict[str, Any]]) -> bool:
@@ -217,19 +219,15 @@ def _refusals(
     path: str,
     sid: str,
     since: float,
-    timeline_people: set[tuple[object, ...]],
+    timeline_people: set[str],
 ) -> list[dict[str, Any]]:
     from compass_runtime import observer, records
     from compass_runtime import project_context as context
 
     result: list[dict[str, Any]] = []
+    seen_directions: set[tuple[object, ...]] = set()
     with open(path, "rb") as handle:
-        floor = Path(path).stat().st_size - context.SEMANTIC_BACKFILL_MAX_BYTES
-        offset = 0
         for index, raw in enumerate(handle):
-            # The reverse reader needs the preceding newline to include this line.
-            outside_history = floor > 0 and offset <= floor
-            offset += len(raw)
             record = json.loads(raw)
             payload = records.as_dict(record.get("payload"))
             native_user = (
@@ -247,16 +245,31 @@ def _refusals(
                         "reason": "person-authorship-unconfirmed",
                     }
                 )
-            if native_user and outside_history:
+            if native_user:
                 event = context._instruction_event(config, record, "codex", sid)
-                # A warm board can retain directions outside the bounded backfill.
+                if event is not None:
+                    # Analyze keeps the first copy. A later wrapper can change its fact ID.
+                    # Shared display titles can also belong to different directions.
+                    key = (*context._message_key(event), event[context.READER_WORDS_FIELD])
+                    if key in seen_directions:
+                        continue
+                    seen_directions.add(key)
+                # The warm board can evict a history direction even when the sealed
+                # parent still has it. Only the focused timeline supplies it directly.
                 if (
                     event is not None
                     and event["at"] >= since
-                    and context._message_key(event) not in timeline_people
+                    and _direction_fact_id(event) not in timeline_people
                 ):
                     raise marker.FreezeError("codex-person-history-unconfirmed")
     return result
+
+
+def _direction_fact_id(event: dict[str, Any]) -> str:
+    from compass_runtime import project_context as context
+
+    # Same-second directions can share a display title but have different fact IDs.
+    return str(context._semantic_fact_from_event(event, "steer", "user_message", "")["fact_id"])
 
 
 def _verify_cuts(paths: tuple[str, ...], sources: dict[str, Any]) -> None:
@@ -321,7 +334,7 @@ def _check_tally(config: Any, cut: str, child_cuts: tuple[str, ...]) -> Any:
 
 def _focused_facts(
     config: Any, cut: str, child_cuts: tuple[str, ...], sid: str, now: float
-) -> tuple[list[dict[str, Any]], Any, set[tuple[object, ...]]]:
+) -> tuple[list[dict[str, Any]], Any, set[str]]:
     from compass_runtime import io as runtime_io
     from compass_runtime import project_context as context
 
@@ -334,16 +347,14 @@ def _focused_facts(
     timeline = context._project_timeline(
         [*people, *checks], ("codex", sid), cap=limits.analyze_record_events
     )
-    # Analyze can recover a reader instruction even when checks fill every timeline slot.
-    # The sealed parent supplies that history so the qualification needs no observer store.
+    # Keep the sealed case's historical facts. _refusals separately requires each in-window
+    # direction to survive the focused timeline because a warm board can evict its history.
     semantic = context._merge_semantic_history(
         context._semantic_model(timeline, [], now=now),
         _person_history(config, cut, sid, now),
         now=now,
     )
-    timeline_people = {
-        context._message_key(event) for event in timeline if event["kind"] == "steer"
-    }
+    timeline_people = {_direction_fact_id(event) for event in timeline if event["kind"] == "steer"}
     return semantic["facts"], context._press(tally), timeline_people
 
 

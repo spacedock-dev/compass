@@ -459,7 +459,66 @@ class CodexQualificationSourceTest(unittest.TestCase):
         self.assertNotIn("src/example.py", production)
         self.assert_prompt_equal(production, frozen)
 
-    def test_a_persons_in_window_message_survives_a_timeline_full_of_checks(self) -> None:
+    def wrapped_directions(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        return (
+            message("Please <pasted_content>preserve the appendix.</pasted_content>"),
+            message("Please <pasted_content id='second'>preserve the appendix.</pasted_content>"),
+        )
+
+    def test_equivalent_wrapped_directions_inside_the_tail_freeze_and_revalidate(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        rows = list(map(json.loads, path.read_text().splitlines()))
+        spec = entry(root, path)
+        first, second = self.wrapped_directions()
+        write(path, [*rows[:2], first, second, *rows[3:]])
+        case, analyze, frozen = self.analyze_and_freeze(spec)
+        self.assert_prompt_equal(analyze, frozen)
+        self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
+
+        write(path, [*rows[:2], first, *rows[3:]])
+        single, single_analyze, single_frozen = self.analyze_and_freeze(spec)
+        self.assert_prompt_equal(analyze, single_analyze)
+        self.assert_prompt_equal(frozen, single_frozen)
+        self.assertEqual(
+            single["production_reading"]["person_wanted"],
+            case["production_reading"]["person_wanted"],
+        )
+
+    def test_equivalent_wrapped_directions_split_across_the_tail_still_refuse(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        rows = list(map(json.loads, path.read_text().splitlines()))
+        first, second = self.wrapped_directions()
+        padding = event("thread_settings_applied", 2, pad="x" * 14_000)
+        write(path, [*rows[:2], first, padding, second, *rows[3:]])
+        self.config = replace(self.config, tail_bytes=4000)
+        spec = entry(root, path)
+        cold = self.analyze_prompt(spec)
+
+        peer = rollout(path.parent, sid=CHILD)
+        head = json.loads(peer.read_text().splitlines()[0])
+        write(
+            peer,
+            [head, *[message(f"Review peer item {n}.", delta=7 + n / 100) for n in range(512)]],
+        )
+        board = state.RuntimeState(self.config, AT)
+        context.collect(
+            self.config,
+            board,
+            [{**self.analyze_row(spec), "sid": CHILD}],
+            "synthetic",
+            now=AT + 15,
+            focus=("codex", CHILD),
+        )
+        warm = self.analyze_prompt(spec, board)
+        self.assertNotEqual(
+            marker.production_prompt_digest(cold), marker.production_prompt_digest(warm)
+        )
+        with self.assertRaisesRegex(marker.FreezeError, "^codex-person-history-unconfirmed$"):
+            sources.freeze_case(self.config, spec)
+
+    def test_freeze_refuses_when_checks_leave_a_direction_only_in_history(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
         rows = [json.loads(line) for line in path.read_text().splitlines()]
@@ -471,13 +530,63 @@ class CodexQualificationSourceTest(unittest.TestCase):
             for number in range(99)
         ]
         write(path, rows)
-        case, production, frozen = self.analyze_and_freeze(entry(root, path))
-        self.assertEqual(100, sum(fact["type"] == "tool_report" for fact in case["producer_facts"]))
-        scored, leveled = self.replay_prompts(case)
-        self.assertIn(instruction, production)
-        for name, prompt in (("frozen", frozen), ("scored", scored), ("levels", leveled)):
-            with self.subTest(prompt=name):
-                self.assert_prompt_equal(production, prompt)
+        spec = entry(root, path)
+        self.assertIn(instruction, self.analyze_prompt(spec))
+        with self.assertRaisesRegex(marker.FreezeError, "^codex-person-history-unconfirmed$"):
+            sources.freeze_case(self.config, spec)
+
+    def main_frozen_case(self, label: str, root: Path, transcript: Path) -> dict[str, Any]:
+        # These synthetic cases were frozen on 652092274. Rebind only the
+        # absolute fixture paths, which differ on each test machine.
+        fixture = Path(__file__).with_name("fixtures") / "codex-qualification-main-652092274.json"
+        captured = json.loads(fixture.read_bytes())
+        version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        if version not in captured["parser_stamps"]:
+            self.skipTest("No historical parser stamp was recorded for this Python AST family")
+        case: dict[str, Any] = captured["cases"][label]
+        case["parser"] = captured["parser_stamps"][version]
+        case["sources"].update(
+            root=str(root), selection_digest=marker._source_digest([str(root), str(transcript), []])
+        )
+        case["sources"]["parent"]["path"] = str(transcript)
+        return case
+
+    def test_revalidation_refuses_a_packet_frozen_with_a_history_only_direction(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        rows = list(map(json.loads, path.read_text().splitlines()))
+        rows.insert(3, event("thread_settings_applied", 2, pad="x" * 14_000))
+        path.write_bytes("".join(json.dumps(row) + "\n" for row in rows).encode())
+        self.config = replace(self.config, tail_bytes=4000)
+        case = self.main_frozen_case("history_only", root, path)
+
+        # Isolate the source admission check from the compatibility lookup.
+        with mock.patch.object(sources, "parser_digest", return_value=case["parser"]):
+            self.assertEqual(
+                ["codex-source-unconfirmed"], sources.content_refusal(self.config, case, str(path))
+            )
+
+    def test_revalidation_accepts_the_compatible_packet_frozen_on_main(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        path.write_bytes(path.read_text().encode())
+        case = self.main_frozen_case("normal", root, path)
+        self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
+
+        runtime_file = Path(marker._SKILL) / "compass_runtime/reading.py"
+        read_bytes = Path.read_bytes
+        for suffix, reasons in (
+            (b"\n# A comment leaves the parser fingerprint intact.\n", []),
+            (b"\n_fingerprint_probe = 1\n", ["frozen-on-another-parser"]),
+        ):
+            with self.subTest(suffix=suffix):
+
+                def read(path: Path, suffix: bytes = suffix) -> bytes:
+                    data = read_bytes(path)
+                    return data + suffix if path == runtime_file else data
+
+                with mock.patch.object(Path, "read_bytes", new=read):
+                    self.assertEqual(reasons, sources.content_refusal(self.config, case, str(path)))
 
     def test_a_persons_long_message_survives_freeze_and_both_replays(self) -> None:
         root = self.home / "codex/sessions"
@@ -550,6 +659,60 @@ class CodexQualificationSourceTest(unittest.TestCase):
                 self.assertNotIn(instruction, self.analyze_prompt(spec))
             with self.assertRaisesRegex(marker.FreezeError, "codex-person-history-unconfirmed"):
                 sources.freeze_case(self.config, spec)
+
+    def test_freeze_refuses_a_one_megabyte_cut_that_differs_from_warm_analyze(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        peer = rollout(path.parent, sid=CHILD)
+        peer_head = json.loads(peer.read_text().splitlines()[0])
+        write(
+            peer,
+            [
+                peer_head,
+                *[
+                    message(f"Review synthetic peer item {n}.", delta=7 + n / 100)
+                    for n in range(512)
+                ],
+            ],
+        )
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        instruction = "Please preserve the evidence index."
+        write(
+            path,
+            [
+                *rows[:2],
+                message(instruction),
+                *[event("thread_settings_applied", 2, pad="x" * 100_000) for _ in range(10)],
+                *rows[3:],
+            ],
+        )
+        self.assertEqual(1_003_831, path.stat().st_size)
+        self.assertLess(path.stat().st_size, self.config.turn_scan_max_bytes)
+        spec = entry(root, path)
+        warm = state.RuntimeState(self.config, AT)
+        context.collect(
+            self.config,
+            warm,
+            [{**self.analyze_row(spec), "sid": CHILD}],
+            "synthetic",
+            now=AT + 15,
+            focus=("codex", CHILD),
+        )
+        warm_prompt = self.analyze_prompt(spec, warm)
+        self.assertNotIn(instruction, warm_prompt)
+        cold_config = replace(self.config, state_home=str(self.home / "cold"))
+        with mock.patch.object(self, "config", cold_config):
+            self.assertIn(instruction, self.analyze_prompt(spec))
+
+        try:
+            case = sources.freeze_case(self.config, spec)
+        except marker.FreezeError as error:
+            self.assertEqual("codex-person-history-unconfirmed", str(error))
+        else:
+            self.assertEqual(
+                marker.production_prompt_digest(warm_prompt),
+                case["production_reading"]["prompt_digest"],
+            )
 
     def test_large_rollout_refuses_when_warm_history_can_change_analyze(self) -> None:
         root = self.home / "codex/sessions"
@@ -634,6 +797,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
 
     def test_a_person_freezes_with_a_stop_beyond_the_collector_tail(self) -> None:
         spec = self.authored_spec()
+        spec["intent"].update(at=AT + 2.5, window_start=AT + 2)
         path = Path(spec["transcript"])
         self.config = replace(self.config, tail_bytes=2_048)
         with path.open("a") as handle:

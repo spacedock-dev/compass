@@ -1325,10 +1325,13 @@ non-whitespace invisible characters, such as a soft hyphen or word joiner, retai
 when the production field accepts it.
 Freeze and revalidation use the ordinary turn scan budget for the rollout cuts. The read of
 the first record after capture counts against the budget even though the sealed prefix ends
-before it. Freeze applies the Analyze limits to the check listing and focused timeline. If
-checks fill the timeline, freeze can recover eligible directions from the sealed parent through
-a bounded history merge in memory. If an in-window direction falls outside both the bounded
-backfill and the timeline, freeze refuses with `codex-person-history-unconfirmed`.
+before it. Freeze applies the Analyze limits to the check listing and focused timeline.
+An in-window direction missing from that timeline makes the prompt depend on retained history.
+Newer directions can evict it from a warm board even when the sealed parent still contains it.
+Freeze and revalidation refuse that case with `codex-person-history-unconfirmed`.
+For equivalent copies of a direction, the first source occurrence supplies the fact ID that
+must appear in the focused timeline. Equivalence requires the same time, displayed title,
+record identity and reader words.
 Freeze and replay use the configured Analyze prompt byte limit and recover the selected
 person message text from the sealed prefix.
 The Codex Analyze prompt carries no assistant messages or final reply.
@@ -1358,8 +1361,10 @@ approval, spend authority or qualification result.
 Run `mark_abstention.py` with the frozen format 6 packet in its private `COMPASS_HOME` to
 write the local answer key. Codex marking uses its own qualification authority and can run
 alongside the committed Claude history. A different parser stamp requires a fresh freeze before
-marking. An existing key must be readable and bound to this packet, and it must still match the
-bytes read before the questions. A wholly withheld screen is skipped. Marks for such a
+marking. An exact, verified parser alias preserves the earlier stamp for compatible packets.
+Revalidation still applies the current source checks. An existing key must be readable and bound
+to this packet, and it must still match the bytes read before the questions.
+A wholly withheld screen is skipped. Marks for such a
 screen invalidate an imported or resumed key and cannot enter scoring.
 A grant, ledger, receipts, immutable attempt records, public results, the packet's private
 checkpoint, the independent progress witness or committed Codex reviews freeze the key.
@@ -1417,7 +1422,10 @@ reservation. Choose `refunded` for a reservation that never crossed the durable 
 The command asks for the exact charge ID. In a non-interactive
 invocation pass `--confirm-charge ID`. Reconciliation records the attempt and advances the
 checkpoint without a producer call. A refund retains its audit record and restores the
-same approved slot.
+same approved slot. Repeating confirmation of an already checkpointed refund verifies the
+completed checkpoint, including an empty-string `pending` field, against the ledger and
+immutable attempt receipts. Copied values must match, including their JSON types. A verified
+repeat reports that the refund is already confirmed without rewriting the checkpoint or summary.
 
 The local results use `abstention-codex-results.json` in the packet home. The committable
 half uses `docs/abstention/codex-results.json`. Every resume verifies the local checkpoint
