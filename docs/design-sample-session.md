@@ -493,9 +493,9 @@ On 2026-12-02, showing a tentative lean beside a Can't tell, with its low-confid
 summary when every line is Can't tell and leans the same way, packages at 2,581,023 bytes on the same
 toolchain, up 1,756 bytes. The page bound follows that measurement.
 
-On 2026-12-02, naming Check progress in Evidence and refreshing the board after a limits save
-packages at 2,579,915 bytes on the same toolchain, up 112 bytes.
-The page bound follows that measurement.
+On 2026-12-02, keeping the smaller check size through a cancel that races an overflow, saying in Evidence
+when it is still in force, and refreshing the board after a limits save packages at 2,581,671 bytes on the
+same toolchain, up 648 bytes. The page bound follows that measurement.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
