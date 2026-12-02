@@ -1091,6 +1091,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.codex_holds",
             # Board polls revalidate the progress words from the focused view.
             "compass_runtime.row_progress",
+            # Evidence reports the smaller budget only at the saved prompt limit.
+            "compass_runtime.settings",
             "compass_runtime.declared_sessions",
             "compass_runtime.update_check",
             "compass_runtime.board_explanations",

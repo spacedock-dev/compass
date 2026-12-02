@@ -379,10 +379,10 @@ def prompt_sizing_after(
 
     Owner, 2026-12-02: the size lasts until the reader changes the Prompt size limit. Only an
     overflow Claude Code reported with both figures sets or shrinks it, from the bytes that press
-    actually sent; every other outcome (success, any other failure, a Cancel, a stop, a refusal
-    before any call) keeps it. One at the floor, which cannot read less, keeps it too. A size set
-    at another setting is no longer in force, so it is dropped here. Another route's press neither
-    reads nor changes it, since only Claude Code reported the figures.
+    actually sent. A Cancel that arrives after the overflow was reported can still set the size.
+    Every other outcome keeps it, including an overflow at the floor. A size set at another
+    setting is no longer in force, so it is dropped here. Another route's press neither reads
+    nor changes it, since only Claude Code reported the figures.
     """
     current = prompt_sizing(existing)
     if provider != _SIZING_PROVIDER:

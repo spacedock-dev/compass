@@ -61,25 +61,21 @@ describe('why the last check failed, under Show technical details', () => {
     expect(text).toContain(NO_WORDS);
   });
 
-  it('says a sized press read less, why, and that the size lasts until the setting changes', async () => {
+  it('a reader can see the budget the last check used after changing the setting', async () => {
     const text = await details({ annotation_reading_diagnostic: SIZED_DIAGNOSTIC });
     expect(text).toBe(
-      "This check read at most 279,069 bytes of the session, less than your Prompt size limit of 524,288 bytes, because an earlier check went over Claude Code's limit of 200,000 tokens. Checks read this much until you change the Prompt size limit.",
+      "This check read at most 279,069 bytes of the session. The Prompt size limit at the time was 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
     );
   });
 
-  it('claims no read for a sized press that never reached the model', async () => {
-    const page = mountDrift({
-      session: {
-        annotation_reading_diagnostic: REFUSED_SIZED_DIAGNOSTIC,
-        annotation_reading_count: 1,
-      },
+  it('a reader sees the smaller budget after a refused check', async () => {
+    const text = await details({
+      annotation_reading_diagnostic: REFUSED_SIZED_DIAGNOSTIC,
+      annotation_prompt_sizing: SIZED_DIAGNOSTIC.sizing,
     });
-    await page.settle();
-    await openSessionTechnicalTab('Evidence');
-    expect(document.body.textContent).toContain('1 drift check requested');
-    expect(document.querySelector('[data-next-check-failure]')).toBeNull();
-    expect(document.body.textContent).not.toContain('read at most');
+    expect(text).toBe(
+      "Future Claude Code checks will read at most 279,069 bytes of this session until you change the Prompt size limit. The current limit is 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
+    );
   });
 
   it('shows no failure details for a press a Cancel ended', async () => {

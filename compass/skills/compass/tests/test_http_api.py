@@ -4837,7 +4837,22 @@ class ReadingRouteTest(unittest.TestCase):
         sized = annotation_store.find(annotation_store.load(config), "claude", "s1")
         assert sized is not None
         self.assertEqual(279_069, (sized.get("prompt_sizing") or {}).get("sized_prompt_bytes"))
+        annotation_store.record_withheld(
+            config, state, "claude", "s1", reason=runtime_reading.WITHHELD_STOPPING, spent=False
+        )
+        row = application.collect(show_all=True)["sessions"][0]
+        self.assertNotIn("annotation_reading_diagnostic", row)
+        self.assertEqual(
+            {
+                "configured_prompt_bytes": 524_288,
+                "sized_prompt_bytes": 279_069,
+                "reported_limit": 200_000,
+            },
+            row["annotation_prompt_sizing"],
+        )
         runtime_settings.save(config, {"analyze_prompt_bytes": 65_536})
+        row = application.collect(show_all=True)["sessions"][0]
+        self.assertIsNone(row["annotation_prompt_sizing"])
         with (
             self._counting_model(installed=("claude",), harness="claude"),
             mock.patch.object(

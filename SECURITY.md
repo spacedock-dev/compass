@@ -2577,8 +2577,9 @@ closed label below), `source` (`stdout`, `stderr` or `none`), `returncode` (an i
 `reported_limit` (integers from 1 to 999,999,999, both or neither, and only beside the
 `context-limit` label). The exit code range assumes POSIX: a negative code, which is a signal, and
 a Windows exit code above 255 leave the section out rather than widen it. A press that a Cancel, a
-stop or a kill ended keeps no `cli_failure` either, because what a killed CLI printed is not its own
-failure. A press sized down after a context limit adds a `sizing` section of three integers: the
+stop or a kill ended keeps no `cli_failure` either. An overflow reported before Cancel reached
+the job can still set the smaller budget. A press sized
+down after a context limit adds a `sizing` section of three integers: the
 Prompt size limit, the smaller budget the press used, and the reported limit it was sized from
 ([the 2026-12-01 ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less)).
 The same validator checks both on write, load and publication; a record with any other field or
@@ -2586,7 +2587,8 @@ value is dropped whole. The smaller size itself is kept apart from the press rec
 `prompt_sizing` on the annotation entry, until the reader changes the Prompt size limit
 ([the 2026-12-02 ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-02-the-smaller-size-lasts)):
 three integers in the same bounds as `sizing` and the route label `claude`, validated on write, load
-and every rebuild of the entry, and never published.
+and every rebuild of the entry. The board publishes the three integers while the saved Prompt
+size limit matches the one recorded there. They stay out of session history and model prompts.
 
 A stored assessment also carries `reading_evidence`, the record of what that check read
 ([the amendment](docs/design-reading-a-session.md#amended-2026-11-24-a-stored-check-keeps-the-record-of-what-it-read)).

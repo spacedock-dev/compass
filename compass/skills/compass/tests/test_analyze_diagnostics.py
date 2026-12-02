@@ -744,7 +744,7 @@ class PromptSizingStoreTest(unittest.TestCase):
         self.withheld(None, reading.WITHHELD_INTERRUPTED)
         annotation_store.annotate(self.config, self.state, "claude", "s1", goal="edited", now=20)
         self.assertEqual(sizing_state(), self.reopened()["prompt_sizing"])
-        # Not published: each press's own record says what it read, the setting it was sized from.
+        # Publication without the current setting cannot say what budget is active.
         public = annotation_store.published(self.reopened())
         self.assertNotIn("prompt_sizing", public)
         self.assertNotIn("prompt_sizing", json.dumps(public))
@@ -1032,10 +1032,9 @@ class SizedPromiseWriteTest(unittest.TestCase):
         assert entry is not None
         return entry
 
-    def test_a_press_compass_ended_keeps_no_failure_copy_and_sets_no_size(self) -> None:
+    def test_a_reader_whose_check_is_stopped_sees_no_failure_copy_or_smaller_budget(self) -> None:
         setting = analyze_diagnostics.PressSetting(524_288, "claude")
         for why in (
-            reading.WITHHELD_CANCELLED,
             reading.WITHHELD_INTERRUPTED,
             reading.WITHHELD_UNSTOPPED,
             reading.WITHHELD_OVERSIZED,
