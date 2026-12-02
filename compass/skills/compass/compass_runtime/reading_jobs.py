@@ -73,6 +73,18 @@ _KEPT_REASONS = (
     reading.WITHHELD_CANCELLED,
     reading.WITHHELD_OVERSIZED,
 )
+# An overflow can survive a Cancel in its session. Cross-session learning requires a check
+# that finished before Compass stopped it.
+_ENDED_BY_COMPASS = frozenset(
+    {
+        reading.WITHHELD_CANCELLED,
+        reading.WITHHELD_CANCELLED_UNSENT,
+        reading.WITHHELD_INTERRUPTED,
+        reading.WITHHELD_STOPPING,
+        reading.WITHHELD_UNSTOPPED,
+        reading.WITHHELD_OVERSIZED,
+    }
+)
 # Held across every read-and-rewrite and removal of a marker, because a Cancel
 # rewrites one from a request thread while the job's own thread may remove it:
 # unheld, a rewrite could land after the removal and leave a marker behind.
