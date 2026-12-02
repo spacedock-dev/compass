@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { steerTrigger } from './correction';
-import { cantTellReason, claimHeading, claimReason } from './result';
+import { cantTellReason, claimHeading, claimReason, resultState, resultStatus } from './result';
 import { criterion } from './shape';
 import {
   CHECK_DOES_NOT_SHOW_IT,
   CLAIMS,
   CONSISTENT,
   DEPARTURE,
+  RESULT_NOTHING_SHOWS,
   RESULT_NOTHING_SHOWS_REASON,
   UNCITED,
   UNSUPPORTED,
@@ -167,6 +168,18 @@ describe('the reason a line reads Can’t tell', () => {
 
   it('says nothing recorded speaks to a line that cites nothing', () => {
     expect(cantTellReason(row({}), numbers)).toBe(RESULT_NOTHING_SHOWS_REASON);
+  });
+
+  it('never says nothing was recorded when the line cites entries this page has not loaded', () => {
+    const unloaded = row({ unloaded: 2, key: 'line_1', result: UNVERIFIABLE });
+    expect(cantTellReason(unloaded, numbers)).toBe(
+      'What it read neither shows nor contradicts this.',
+    );
+    expect(resultState(unloaded)).toBe('cant-tell');
+    expect(resultStatus(unloaded, numbers, new Map())).toBe(
+      "Can't tell: what was read does not settle this",
+    );
+    expect(resultStatus(unloaded, numbers, new Map(), true)).not.toBe(RESULT_NOTHING_SHOWS);
   });
 });
 

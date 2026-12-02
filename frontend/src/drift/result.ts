@@ -119,7 +119,7 @@ export function resultStatus(
      nothing shown. */
   return row.why || row.limit
     ? RESULT_CANT_TELL
-    : row.citedIds.length
+    : citesAny(row)
       ? "Can't tell: what was read does not settle this"
       : RESULT_NOTHING_SHOWS;
 }
@@ -164,9 +164,15 @@ export function cantTellReason(row: Criterion, numbers: Numbers): string {
   if (cited.length) {
     return `What it read, ${[...new Set(cited)].join(', ')}, neither shows nor contradicts this.`;
   }
-  return row.citedIds.length
+  return citesAny(row)
     ? 'What it read neither shows nor contradicts this.'
     : RESULT_NOTHING_SHOWS_REASON;
+}
+
+/* Whether the row cites anything, counting entries this page has not loaded: `citedIds` keeps only loaded
+   ones, so a row whose cites all sit in older, unloaded pages must not read as citing nothing. */
+function citesAny(row: Criterion): boolean {
+  return row.citedIds.length > 0 || (row.unloaded ?? 0) > 0;
 }
 
 /* The words beside a Can't tell row the model leaned on, or '' for none. The lean qualifies the Can't tell and
