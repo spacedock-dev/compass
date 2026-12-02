@@ -1085,7 +1085,7 @@ class SessionSourceTest(unittest.TestCase):
         self.assertEqual(whole.entries, tuple(heapq.merge(*groups, key=lambda entry: entry.at)))
         self.assertEqual(self.source.source_stamps(str(self.path), "claude"), checkpoint.inventory)
 
-    def test_outline_child_changes_and_inventory_changes_reject_the_generation(self) -> None:
+    def test_a_reader_keeps_the_opening_when_helper_records_grow_or_appear(self) -> None:
         self.session.prompt("Owned parent request.")
         self.save()
         child = Transcript(self.root)
@@ -1113,9 +1113,11 @@ class SessionSourceTest(unittest.TestCase):
                     after=checkpoint,
                     max_bytes=3000,
                 )
-                self.assertEqual("stale", page.state)
-                self.assertIsNone(refused)
-                self.assertEqual(0, page.bytes_read)
+                self.assertEqual("ok", page.state)
+                self.assertFalse(page.reset)
+                assert refused is not None
+                self.assertEqual(checkpoint.accepted, refused.accepted)
+                self.assertIn("pytest tests/child.py", {entry.title for entry in page.entries})
         self.assertTrue(child_path.is_file())
 
     def test_outline_child_inventory_refuses_links_and_has_a_finite_cap(self) -> None:

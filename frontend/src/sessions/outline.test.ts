@@ -19,6 +19,19 @@ const CLAUDE: OutlineCoverage = {
   checksAndFiles: 'read',
   unread: [],
 };
+
+it('tells the reader how many helper records the outline read before it reached its limit', () => {
+  const notes = coverageNotes(
+    {
+      ...CLAUDE,
+      complete: false,
+      unread: [{ reason: 'outline_state_limit' }],
+      records: { mainComplete: true, helpersComplete: 40, helpersTotal: 57 },
+    },
+    0,
+  );
+  expect(notes).toContain('Compass read the main record and 40 of 57 helper records in full.');
+});
 const CODEX: OutlineCoverage = {
   ...CLAUDE,
   agentReplies: 'not_read',
@@ -236,6 +249,9 @@ describe('the outline card model', () => {
   });
 
   it('names busy reads and resource refusals instead of saying the record is missing', () => {
+    expect(noOutline(outline({ state: 'unavailable', reason: 'outline_stream_limit' }), 'x')).toBe(
+      'Compass reached an outline limit before it could read the main record or any helper records.',
+    );
     expect(noOutline(outline({ state: 'unavailable', reason: 'outline_busy' }), 'x')).toBe(
       'Compass is updating this outline. It will be checked again on the next update.',
     );

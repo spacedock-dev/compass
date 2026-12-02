@@ -71,11 +71,11 @@ export function noOutline(outline: Outline, harness: string): string {
     return 'Compass is updating this outline. It will be checked again on the next update.';
   if (outline.reason === 'time')
     return 'Compass ran out of time while reading the outline. It will try again on the next update.';
+  if (outline.reason === 'outline_stream_limit')
+    return 'Compass reached an outline limit before it could read the main record or any helper records.';
   if (
     outline.reason !== null &&
-    ['outline_state_limit', 'outline_stream_limit', 'outline_dependency_limit'].includes(
-      outline.reason,
-    )
+    ['outline_state_limit', 'outline_dependency_limit'].includes(outline.reason)
   )
     return 'Compass reached an outline limit. A complete outline is not available for this record.';
   if (outline.reason === 'session_not_matched')
@@ -113,6 +113,15 @@ export function coverageNotes(coverage: OutlineCoverage | null, more: number): s
   const classification = reasons.has('classification_pending');
   const unfinished = reasons.has('partial_line');
   const unreadable = reasons.has('unreadable_subagent');
+  if (coverage?.complete === false && coverage.records) {
+    const { mainComplete, helpersComplete, helpersTotal } = coverage.records;
+    const helpers = `${String(helpersComplete)} of ${plural(helpersTotal, 'helper record', 'helper records')}`;
+    notes.push(
+      mainComplete
+        ? `Compass read the main record and ${helpers} in full.`
+        : `Compass read ${helpers} in full. The main record is incomplete.`,
+    );
+  }
   if (resourceLimit)
     notes.push('Compass reached an outline limit. Some recorded work is not included.');
   if (readLimit)

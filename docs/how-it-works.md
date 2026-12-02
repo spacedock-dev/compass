@@ -89,6 +89,8 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
 - Project links to the project and counts its other sessions that were active today, as in
   "2 other sessions today · 1 working".
 - What's happened so far starts with Compass's outline, made from the record without a model.
+  The outline can keep reading as the record grows. If a Claude Code outline is incomplete and
+  Compass found helper records, the card says how many it read in full.
   Codex outlines only your messages. A Claude Code summary adds an opening paragraph and short
   phases. Open one phase at a time. Off course here opens the matching evidence. A flag from an
   earlier check that predates new work says so. A phase shows its earliest cited time once the

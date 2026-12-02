@@ -57,6 +57,11 @@ export interface OutlineCoverage {
   /** `read`, or `not_admitted` where the harness's checks and files are not admitted. */
   readonly checksAndFiles: string;
   readonly unread: readonly { readonly reason: string }[];
+  readonly records?: {
+    readonly mainComplete: boolean;
+    readonly helpersComplete: number;
+    readonly helpersTotal: number;
+  };
 }
 
 export interface Outline {
@@ -127,12 +132,24 @@ function block(row: Raw): OutlineBlock | null {
 function coverage(value: unknown): OutlineCoverage | null {
   const row = record(value);
   if (!row) return null;
+  const records = record(row['records']);
+  const mainComplete = records?.['main_complete'];
+  const helpersComplete = records?.['helpers_complete'];
+  const helpersTotal = count(records?.['helpers_total']);
   return {
     complete: typeof row['complete'] === 'boolean' ? row['complete'] : null,
     startOffset: count(row['start_offset']),
     agentReplies: text(row['agent_replies']),
     checksAndFiles: text(row['checks_and_files']),
     unread: list(row['unread']).map((region) => ({ reason: text(region['reason']) })),
+    ...(typeof mainComplete === 'boolean' &&
+    typeof helpersComplete === 'number' &&
+    Number.isInteger(helpersComplete) &&
+    helpersComplete >= 0 &&
+    helpersTotal > 0 &&
+    helpersComplete <= helpersTotal
+      ? { records: { mainComplete, helpersComplete, helpersTotal } }
+      : {}),
   };
 }
 

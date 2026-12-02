@@ -53,6 +53,37 @@ describe('parseOutline', () => {
     expect(outline).toMatchObject({ state: 'unavailable', reason: 'unavailable', blocks: [] });
   });
 
+  it('keeps confirmed helper coverage and leaves inconsistent counts unknown for a reader', () => {
+    const parse = (records: unknown) =>
+      parseOutline({
+        sources: {
+          outline: {
+            state: 'ok',
+            made_by: 'compass',
+            basis: 'grouping',
+            coverage: { complete: false, records },
+          },
+        },
+      })?.coverage?.records;
+    expect(parse({ main_complete: false, helpers_complete: 2, helpers_total: 40 })).toEqual({
+      mainComplete: false,
+      helpersComplete: 2,
+      helpersTotal: 40,
+    });
+    for (const invalid of [
+      { main_complete: 'false' },
+      { helpers_complete: undefined },
+      { helpers_complete: -1 },
+      { helpers_complete: 1.5 },
+      { helpers_complete: 41 },
+      { helpers_total: 0 },
+    ]) {
+      expect(
+        parse({ main_complete: true, helpers_complete: 40, helpers_total: 40, ...invalid }),
+      ).toBeUndefined();
+    }
+  });
+
   it('is no outline when the answer carries none or one not labelled as Compass grouping', () => {
     expect(parseOutline({ sources: { work: {} } })).toBeNull();
     expect(parseOutline(null)).toBeNull();

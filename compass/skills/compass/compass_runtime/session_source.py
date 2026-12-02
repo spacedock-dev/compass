@@ -123,6 +123,8 @@ class StreamCursor:
     prefix_start: int = 0
     verify_offset: int = 0
     verify_hash: _LineHash | None = field(default=None, repr=False, compare=False)
+    first_probe: _OutlineLine | None = None
+    last_probe: _OutlineLine | None = None
 
 
 @dataclass(frozen=True)
@@ -222,6 +224,8 @@ class _OutlineFrontier:
     line_start: int
     line_hash: _LineHash = field(default_factory=_LineHash)
     discarding: bool = False
+    first_probe: _OutlineLine | None = None
+    last_probe: _OutlineLine | None = None
 
 
 @dataclass(frozen=True)
@@ -250,6 +254,7 @@ class OutlineCheckpoint:
     replay: tuple[tuple[str, str], ...] = ()
     classification_revision: int = 0
     dependency_limited: bool = False
+    tail_probes: tuple[_OutlineLine, ...] = ()
 
     @property
     def parent_complete(self) -> bool:
@@ -282,8 +287,9 @@ class OutlineCheckpoint:
 
 _OUTLINE_PENDING_LIMIT = 256
 _OUTLINE_CHECKPOINT_BYTES = 8 * 1024 * 1024
-_OUTLINE_STREAM_LIMIT = 128
+_OUTLINE_STREAM_LIMIT = 512
 _OUTLINE_INVENTORY_ENTRIES = 4096
+_OUTLINE_PROBE_BYTES = 512
 _OUTLINE_DEPENDENCY_LIMIT = 4096
 _OUTLINE_WITHDRAWAL_LIMIT = 512
 
@@ -437,6 +443,8 @@ def _outline_metadata(checkpoint: OutlineCheckpoint) -> dict[str, Any]:
             "line_start": frontier.line_start,
             "line_hash": frontier.line_hash.digest(),
             "discarding": frontier.discarding,
+            "first_probe": asdict(frontier.first_probe) if frontier.first_probe else None,
+            "last_probe": asdict(frontier.last_probe) if frontier.last_probe else None,
         }
     return metadata
 
@@ -663,10 +671,13 @@ def _outline_parent_page(
             line_start=frontier.line_start,
             line_hash=frontier.line_hash,
             skipping=frontier.discarding,
+            first_probe=frontier.first_probe,
+            last_probe=frontier.last_probe,
         )
     )
     with runtime_io._open_binary(path, follow_links=checkpoint.stream == "parent") as source:  # noqa: SLF001
-        if _stamp(os.fstat(source.fileno())) != checkpoint.stamp:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or _stamp(info) != checkpoint.stamp:
             raise _SourceChangedError
         verified: str | None
         if newest:
@@ -774,6 +785,8 @@ def _outline_parent_page(
             read.cursor.line_start,
             read.cursor.line_hash,
             read.cursor.skipping,
+            read.cursor.first_probe,
+            read.cursor.last_probe,
         ),
         gaps=(
             *checkpoint.gaps,
@@ -783,6 +796,9 @@ def _outline_parent_page(
         listing_writes=tuple(sorted(snapshot.cursor.listing_writes)),
         stopped=stopped,
         head_unknown=head_unknown if harness == "claude" else False,
+        tail_probes=tuple(
+            probe for probe in checkpoint.tail_probes if read.cursor.end_offset < probe.end
+        ),
     )
     _outline_bound(next_checkpoint)
     unread = list(next_checkpoint.gaps)
@@ -1020,6 +1036,7 @@ def _outline_bootstrap(
         pages.append(tail)
         checkpoint = replace(
             checkpoint,
+            tail_probes=_outline_probes(tail_checkpoint.frontier),
             dependencies=_outline_merge_dependencies(
                 checkpoint.dependencies, tail_checkpoint.dependencies
             ),
@@ -1106,6 +1123,82 @@ def _outline_child(path: str, child: str, stamp: Stamp | None, sid: str) -> Outl
         stream=stream,
         gaps=() if stamp else (UnreadRegion(0, 0, "unreadable_subagent", stream),),
         stopped=stamp is None,
+    )
+
+
+def _outline_probes(frontier: _OutlineFrontier | None) -> tuple[_OutlineLine, ...]:
+    return (
+        tuple(probe for probe in (frontier.first_probe, frontier.last_probe) if probe is not None)
+        if frontier
+        else ()
+    )
+
+
+def _outline_probe_matches(
+    path: str, stamp: Stamp, current: OutlineCheckpoint, budget: _Budget
+) -> bool:
+    probes = dict.fromkeys((*_outline_probes(current.frontier), *current.tail_probes))
+    if not probes:
+        return True
+    with runtime_io._open_binary(path, follow_links=current.stream == "parent") as source:  # noqa: SLF001
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or _stamp(info) != stamp:
+            raise _SourceChangedError
+        for probe in probes:
+            if budget.reason or probe.end - probe.start > budget.available:
+                raise TimeoutError
+            source.seek(probe.start)
+            # A probe can cross a newline. Use the same byte meter as forward reads.
+            raw = budget.block(source, probe.end - probe.start)
+            if len(raw) != probe.end - probe.start:
+                raise _SourceChangedError
+            if hashlib.sha256(raw).hexdigest() != probe.digest:
+                return False
+    return True
+
+
+def _outline_rebase(
+    path: str,
+    sid: str,
+    after: OutlineCheckpoint,
+    inventory: tuple[tuple[str, Stamp | None], ...],
+    budget: _Budget,
+) -> OutlineCheckpoint | None:
+    """Carry accepted work across growth only after checking every changed stream."""
+    old = dict(after.inventory)
+    if old.keys() - dict(inventory).keys():
+        return None
+    streams = {path: after, **dict(after.children)}
+    updated = []
+    for name, stamp in inventory:
+        current = streams.get(name)
+        if current is None:
+            updated.append((name, _outline_child(path, name, stamp, sid)))
+            continue
+        if stamp != old[name]:
+            prior = old[name]
+            if (
+                stamp is None
+                or prior is None
+                or stamp[:2] != prior[:2]
+                or stamp[2] <= prior[2]
+                or not _outline_probe_matches(name, stamp, current, budget)
+            ):
+                return None
+            frontier = current.frontier
+            if frontier and frontier.offset > frontier.end_offset and not frontier.discarding:
+                # The unfinished row's raw fragment was deliberately never retained.
+                frontier = replace(
+                    frontier,
+                    offset=frontier.end_offset,
+                    line_hash=_LineHash(),
+                )
+            current = replace(current, stamp=stamp, frontier=frontier)
+        updated.append((name, current))
+    next_path = after.inventory[after.next_stream][0]
+    next_stream = next(index for index, (name, _) in enumerate(updated) if name == next_path)
+    return replace(
+        updated[0][1], inventory=inventory, children=tuple(updated[1:]), next_stream=next_stream
     )
 
 
@@ -1442,9 +1535,18 @@ def _read_outline(
         now + max(0.0, end - now) * (1 - config.session_source_classify_share),
     )
     inventory: tuple[tuple[str, Stamp | None], ...] = ()
+    previous = after
     try:
         inventory = _outline_stamps(path, harness, deadline=budget.deadline)
-        return _outline_streams(
+        if (
+            after is not None
+            and after.inventory
+            and after.inventory != inventory
+            and after.identity == record_pages._identity(path, harness, sid)  # noqa: SLF001
+            and after.stream == "parent"
+        ):
+            after = _outline_rebase(path, sid, after, inventory, budget)
+        page, checkpoint = _outline_streams(
             config,
             path,
             harness,
@@ -1454,6 +1556,11 @@ def _read_outline(
             config.session_outline_head_bytes if opening_bytes is None else opening_bytes,
             inventory,
         )
+        return replace(page, reset=previous is not None and after is None), checkpoint
+    except TimeoutError:
+        return SourcePage(
+            "unavailable", harness, sid, notes=("time",), bytes_read=budget.used
+        ), None
     except _SourceChangedError:
         return SourcePage("stale", harness, sid, bytes_read=budget.used), None
     except OSError:
@@ -1468,7 +1575,10 @@ def _read_outline(
             "time",
         }:
             raise
-        return _outline_refusal(path, harness, sid, after, inventory, budget.used, str(error))
+        page, checkpoint = _outline_refusal(
+            path, harness, sid, after, inventory, budget.used, str(error)
+        )
+        return replace(page, reset=previous is not None and after is None), checkpoint
 
 
 def _outline_refusal(
@@ -1589,6 +1699,12 @@ class _Budget:
 
     def line(self, source: BinaryIO, count: int) -> bytes:
         raw = source.readline(min(count, max(0, self.available)))
+        self.remaining -= len(raw)
+        self.used += len(raw)
+        return raw
+
+    def block(self, source: BinaryIO, count: int) -> bytes:
+        raw = source.read(min(count, self.available))
         self.remaining -= len(raw)
         self.used += len(raw)
         return raw
@@ -1791,11 +1907,24 @@ def _consume(
         )
         if not raw:
             raise OSError("source shortened while reading")
+        first_probe, last_probe = cursor.first_probe, cursor.last_probe
+        if one_line:
+            size = min(len(raw), _OUTLINE_PROBE_BYTES)
+            first_probe = first_probe or _OutlineLine(
+                cursor.offset, cursor.offset + size, hashlib.sha256(raw[:size]).hexdigest()
+            )
+            last_probe = _OutlineLine(
+                cursor.offset + len(raw) - size,
+                cursor.offset + len(raw),
+                hashlib.sha256(raw[-size:]).hexdigest(),
+            )
         cursor = replace(
             cursor,
             offset=cursor.offset + len(raw),
             line_hash=cursor.line_hash.add(raw),
             prefix_hash=cursor.prefix_hash.add(raw) if cursor.prefix_hash is not None else None,
+            first_probe=first_probe,
+            last_probe=last_probe,
         )
         length += len(raw)
         skipping = cursor.skipping or length > config.session_source_line_max_bytes
