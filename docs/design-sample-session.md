@@ -497,6 +497,8 @@ On 2026-12-02, keeping the smaller check size through a cancel that races an ove
 when it is still in force, and refreshing the board after a limits save packages at 2,581,671 bytes on the
 same toolchain, up 648 bytes. The page bound follows that measurement.
 
+On 2026-12-02, learning Claude Code's context limit across sessions and reading less at it, packages at 2,582,947 bytes on the same toolchain, up 1,276 bytes. The page bound follows that measurement.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 
