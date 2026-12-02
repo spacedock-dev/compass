@@ -25,20 +25,23 @@ CANNOT_MATCH: Final = "cannot-match"
 NOT_CHECKED: Final = "not-checked"
 REASONS: Final = (NONE_FOUND, CANNOT_MATCH, NOT_CHECKED)
 
-# A key counts as a separate word: `drc-5675-fix` names DRC-5675, `drc-5675abc` names nothing.
-_LINEAR = re.compile(r"(?<![a-z0-9])([a-z][a-z0-9]{0,9}-[1-9][0-9]{0,8})(?![a-z0-9])")
+# A key counts as a separate word: `drc-5675-fix` names DRC-5675, `drc-5675abc` names nothing,
+# and `py-3.12` is a version, not PY-3.
+_LINEAR = re.compile(r"(?<![a-z0-9])([a-z][a-z0-9]{0,9}-[1-9][0-9]{0,8})(?![a-z0-9.])")
 _NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 _DIGITS = re.compile(r"[0-9]+")
 _HASH = re.compile(r"(?<![0-9a-z])#([1-9][0-9]{0,8})(?![0-9])")
-_TOKEN = re.compile(r"[-_.]")
+_TOKEN = re.compile(r"([-_.])")
 _ISSUE_WORDS = frozenset({"issue", "issues", "gh"})
 
 
-def _number(tokens: list[str], index: int) -> int | None:
-    # A run of numbers is a date or a version, not an issue: 2026-12-01, 1.2.
+def _number(tokens: list[str], separators: list[str], index: int) -> int | None:
+    # A run of numbers is a date or a version, not an issue: 2026-12-01, 1.2. A number
+    # followed by `.` is a version too: release/2.x.
     token = tokens[index]
     following = tokens[index + 1] if index + 1 < len(tokens) else ""
-    if _NUMBER.fullmatch(token) and not _DIGITS.fullmatch(following):
+    separator = separators[index] if index < len(separators) else ""
+    if _NUMBER.fullmatch(token) and separator != "." and not _DIGITS.fullmatch(following):
         return int(token)
     return None
 
@@ -48,26 +51,35 @@ def issue_keys(branch: str) -> tuple[set[str], set[int]]:
 
     A number counts when it opens a path segment (`1180-x`, `jared/1180-x`), follows `issue`,
     `issues` or `gh`, or is written `#1180`. `fix-1180` and `drc-1180` name no GitHub issue:
-    a word before the number could be anything, including another tracker's key.
+    a word before the number could be anything, including another tracker's key. A number or
+    key followed by `.` is a version and names nothing.
     """
     folded = branch.casefold()
     keys = set(_LINEAR.findall(folded))
     numbers = {int(found) for found in _HASH.findall(folded)}
     for segment in folded.split("/"):
-        tokens = _TOKEN.split(segment)
-        if (first := _number(tokens, 0)) is not None:
+        parts = _TOKEN.split(segment)
+        tokens, separators = parts[0::2], parts[1::2]
+        if (first := _number(tokens, separators, 0)) is not None:
             numbers.add(first)
         for index, (before, _) in enumerate(pairwise(tokens), start=1):
-            if before in _ISSUE_WORDS and (found := _number(tokens, index)) is not None:
+            if before in _ISSUE_WORDS and (found := _number(tokens, separators, index)) is not None:
                 numbers.add(found)
     return keys, numbers
 
 
+def could_name(checkout: PlanCheckout, issue: IssueRef) -> bool:
+    """Whether a branch of this checkout, read or not, could name the issue.
+
+    Any branch could name a Linear issue; a GitHub one only in its own repository's checkout,
+    so a checkout with no known origin names no GitHub issue.
+    """
+    return issue.provider == "linear" or checkout.origin == ("github.com", issue.scope)
+
+
 def has_evidence(checkout: PlanCheckout, issue: IssueRef) -> bool:
     """Whether this checkout could have named the issue: a branch, and for GitHub its repository."""
-    if checkout.branch is None:
-        return False
-    return issue.provider == "linear" or checkout.origin == ("github.com", issue.scope)
+    return checkout.branch is not None and could_name(checkout, issue)
 
 
 def named_lanes(checkout: PlanCheckout, issues: Mapping[str, IssueRef]) -> set[str]:

@@ -90,6 +90,37 @@ def request(
     return int(head.split()[1]), head, body
 
 
+class EndsSource:
+    """An overlay source that knows one session's end, and its overlays."""
+
+    def __init__(self, ended: float, overlays: list[events.Overlay]) -> None:
+        self.ended, self.listed = ended, overlays
+
+    def overlays_for(self, *_: str) -> list[events.Overlay]:
+        return self.listed
+
+    def ended_at(self, *_: str) -> float:
+        return self.ended
+
+    def finished_at(self, *_: str) -> float:
+        return 0.0
+
+    def git_for(self, *_: str) -> None:
+        return None
+
+    def focusable(self, *_: str) -> bool:
+        return False
+
+    def note_rows(self, keys: set[tuple[str, str]]) -> None:
+        del keys
+
+    def drop_counters(self) -> dict[str, int]:
+        return {}
+
+    def command_reports(self) -> list[dict[str, Any]]:
+        return []
+
+
 class PlanAdmissionTest(unittest.TestCase):
     def test_denied_calls_do_not_check_settings(self) -> None:
         cases = (
@@ -1763,6 +1794,8 @@ class PlanPublicationTest(PlanRepoTestCase):
         policy = self.configure(private={"roots": [str(sealed)]}).sources.policy
         app = self.application()
 
+        reasons: list[str | None] = []
+
         def lanes(*folders: Path) -> Any:
             app.snapshot.publish(
                 (app.config.window_hours, False),
@@ -1775,15 +1808,19 @@ class PlanPublicationTest(PlanRepoTestCase):
                     ),
                 ),
             )
-            return self.payload(app)[0]["lanes"][0]["sessions"]
+            row = self.payload(app)[0]["lanes"][0]
+            reasons.append(row["sessionsReason"])
+            return row["sessions"]
 
         public = ['session:["claude","public"]']
         self.assertEqual(lanes(locked / "inner", self.root / "gone"), public)
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o700)
         # The locked folder might sit below the lane folder, so neither a full nor an empty
-        # list would be true.
+        # list would be true. It may refuse at every refresh, so the lane says Compass can't
+        # tell rather than that it has not checked yet.
         self.assertIsNone(lanes(locked / "inner"))
+        self.assertEqual("cannot-match", reasons[-1])
         self.assertIsNone(runtime_io.plan_session_ancestry(str(locked / "inner"), policy))
         # A private folder is excluded rather than unexamined, even when it cannot be listed.
         sealed.chmod(0o111)
@@ -2070,6 +2107,42 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(
             captured_folders(True, ended_at=4_950.0), (("claude", "one", str(self.hull), True),)
         )
+
+    def test_a_person_s_ended_session_is_marked_ended_from_what_only_the_overlay_pass_knows(
+        self,
+    ) -> None:
+        from compass_runtime import aggregate  # noqa: PLC0415
+
+        hull = str(self.hull)
+
+        def collect(config: Any, *_: Any) -> list[dict[str, Any]]:
+            # No collector writes `ended_at`: only `_apply_overlays` does (AGENTS.md
+            # "Measured Invariants").
+            row = sessions.base_session("claude", "one", "recce/compass")
+            row.update({"state": "idle", "last_activity": 4_900.0})
+            sessions.apply_project_identity(config, row, hull)
+            return [row]
+
+        def captured(source: EndsSource | None) -> Any:
+            app = self.application(plan_enabled=True)
+            app.harnesses = (
+                aggregate.HarnessSpec(
+                    key="claude", label="Claude", discover=lambda *_: True, collect=collect
+                ),
+            )
+            app.overlays = source
+            app.collect_json(show_all=False)
+            return app.snapshot.session_folders((app.config.window_hours, False))
+
+        self.assertEqual(captured(EndsSource(4_950.0, [])), (("claude", "one", hull, True),))
+        # Working again after the end: the overlay pass clears the end, and so does the join.
+        working = events.Overlay("claude", "one", 1, events.OVERLAY_WORKING, 4_990.0)
+        self.assertEqual(
+            captured(EndsSource(4_950.0, [working])), (("claude", "one", hull, False),)
+        )
+        self.assertEqual(captured(EndsSource(0.0, [])), (("claude", "one", hull, False),))
+        # With no event ledger (`--no-events`) no end is known, so the session counts as live.
+        self.assertEqual(captured(None), (("claude", "one", hull, False),))
 
     def test_diagram_body_source_labels_and_links_are_filtered_before_the_cap(self) -> None:
         from compass_runtime import records  # noqa: PLC0415

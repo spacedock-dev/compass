@@ -193,12 +193,35 @@ def _branch_lanes(
     return session_join.named_lanes(found, issues)
 
 
+def _checkout_lanes(
+    found: io.PlanCheckout | None,
+    issues: dict[str, model.IssueRef],
+    evidence: dict[str, bool],
+    unsure: set[str],
+) -> set[str]:
+    if found is None:
+        # An unreadable checkout might name any tracker lane.
+        unsure.update(issues)
+        return set()
+    if not found.branch_read:
+        # An unread branch might name any lane its repository allows, and no other.
+        unsure.update(
+            slug for slug, issue in issues.items() if session_join.could_name(found, issue)
+        )
+        return set()
+    return _branch_lanes(found, issues, evidence)
+
+
 def _settled(
-    matched: dict[str, list[str]], evidence: dict[str, bool], unsure: set[str]
+    matched: dict[str, list[str]], evidence: dict[str, bool], unsure: set[str], blocked: set[str]
 ) -> dict[str, _Join]:
     joins: dict[str, _Join] = {}
     for slug, keys in matched.items():
-        if keys:
+        if slug in blocked:
+            # A session folder Compass could not look up might sit in this lane, so neither a
+            # full nor an empty list would be true.
+            joins[slug] = (None, session_join.CANNOT_MATCH)
+        elif keys:
             joins[slug] = (keys, None)
         elif evidence[slug] and slug not in unsure:
             joins[slug] = ([], session_join.NONE_FOUND)
@@ -223,7 +246,8 @@ def _lane_sessions(
     branch says nothing about what an ended session worked on. An empty list is published only
     when the lane could have been matched and every session was placed (AGENTS.md "Measured
     Invariants"), so a lane whose folder was refused, or that a session named alongside another
-    lane, cannot say none was found.
+    lane, cannot say none was found. `not-checked` is only a snapshot with no sessions yet: a
+    session folder that refuses its lookup may refuse every time.
     """
     folders: dict[tuple[int, int], list[str]] = defaultdict(list)
     for lane in lanes:
@@ -247,27 +271,25 @@ def _lane_sessions(
     evidence = {slug: slug in with_folder for slug in joinable}
     # A refused folder might hold a session Compass cannot see.
     unsure = {lane.slug for lane in lanes if lane.slug in joinable and lane.folder_reason}
+    blocked: set[str] = set()
     for harness, sid, cwd, ended in published if joinable else ():
         key = _session_key(harness, sid)
         identities = ancestry(cwd) if key is not None else frozenset()
         if identities is None:
-            # An unexamined folder could sit below any lane folder, so no lane's list is complete.
-            return joins | unchecked
+            # An unexamined folder could sit below any lane folder, and a running session's
+            # checkout could name any tracker lane. An ended one joins by folder alone.
+            blocked.update(with_folder if ended else joinable)
+            continue
         # A private or gone folder joins no lane, and its checkout is never read.
         named = {slug for identity in identities for slug in folders.get(identity, ())}
         if identities and not named and issues and checkout is not None and not ended:
-            found = checkout(cwd)
-            if found is None:
-                # An unreadable checkout might name any tracker lane.
-                unsure.update(issues)
-                continue
-            named = _branch_lanes(found, issues, evidence)
+            named = _checkout_lanes(checkout(cwd), issues, evidence, unsure)
         if len(named) > 1:
             # The session may be working on any of them.
             unsure.update(named)
         elif named and key is not None:
             matched[named.pop()].append(key)
-    return joins | _settled(matched, evidence, unsure)
+    return joins | _settled(matched, evidence, unsure, blocked)
 
 
 def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list[dict[str, Any]]:
