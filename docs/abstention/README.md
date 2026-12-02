@@ -1109,6 +1109,11 @@ departure, level or claim from it, so on an abstain mark it is correct and on a 
 held, as `abstained` is. The rubric grades it as the abstention the page renders. Before
 2026-10-30 the scorer let it fall through to `judged:departure`; no committed result holds one.
 
+A row's optional `lean`, which a reading may carry beside its own "not verifiable" since 2026-12-01
+([the owner ruling](../design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell)),
+changes nothing here. The gate reads the result token alone, so a leaning row is `abstained` like
+any other, and the rubric grades it as the abstention it is.
+
 The verdict is `failed` when a case marked should-abstain judged or the rubric records a false
 reassurance (a mark of `abstain` on that line is not enough on its own), `blocked` when a rubric
 entry left a required judgement unscored, `short` when no case failed but

@@ -248,6 +248,13 @@ WHY_WORDS: Final[dict[str, str]] = {
         "a baseline that may not be the one you want."
     ),
 }
+# `drift/sentences.ts` LEAN_WORDS: which way a "Can't tell" line leans, printed under it only.
+# Never a level word, never on `--sessions` or the footer, and never read by anything that acts
+# (owner ruling, 2026-12-01).
+LEAN_WORDS: Final[dict[str, str]] = {
+    "departure": "Leaning: away from your goal · low confidence",
+    "consistent": "Leaning: in line with your goal · low confidence",
+}
 # The one plain next step the page gives under each reason it cannot tell (`drift/nextStep.ts`), in
 # the terminal's words: where the page's step names a control, the terminal names the place it
 # is. `terminal-wording.json` holds the page's table, so a reason the page can say has one here.
@@ -573,6 +580,7 @@ class LineView(NamedTuple):
     clause: str
     detail: str
     limit: str = ""
+    lean: str = ""
 
 
 class PriorView(NamedTuple):
@@ -1138,6 +1146,7 @@ def adapt(view: Mapping[str, Any]) -> View:
                 clause=_text(line.get("clause")),
                 detail=_text(line.get("detail")),
                 limit=_text(line.get("limit")),
+                lean=_text(line.get("lean")),
             )
             for line in view.get("lines") or []
         )
@@ -1168,6 +1177,11 @@ def adapt(view: Mapping[str, Any]) -> View:
     lines = tuple(line for line in lines if line.key != "claims" or line.result != UNVERIFIABLE)
     unknown = (
         any(line.state not in STATE_WORDS for line in lines)
+        # A lean beside anything but "Can't tell" is a view this build does not know.
+        or any(
+            line.lean and (line.lean not in LEAN_WORDS or line.state != "cant-tell")
+            for line in lines
+        )
         or (level is not None and level not in LEVEL_NAMES)
         or (stale is not None and stale.kind not in ("intent", "work", "withdrawn"))
     )
@@ -1320,6 +1334,14 @@ def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     return f"{text} — {why} {step}" if why else f"{text} — {step}"
 
 
+def _outcome_rows(row: Mapping[str, Any], line: LineView) -> list[str]:
+    """A line, and under a "Can't tell" the page's words for its lean, and nowhere else."""
+    rows = [_outcome_line(row, line)]
+    if line.state == "cant-tell" and line.lean in LEAN_WORDS:
+        rows.append(f"  {LEAN_WORDS[line.lean]}")
+    return rows
+
+
 def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed
     row: Mapping[str, Any],
     payload: Mapping[str, Any],
@@ -1367,7 +1389,7 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
         lines.append(f"Level: {LEVEL_NAMES[view.level]}{' so far' if view.level_so_far else ''}")
     if view.lines:
         lines.append("Outcome lines:")
-        lines.extend(_outcome_line(row, line) for line in view.lines)
+        lines.extend(text for line in view.lines for text in _outcome_rows(row, line))
     by_key = {line.key: line for line in view.lines}
     departed = [by_key[key] for key in view.departures if key in by_key]
     if departed:

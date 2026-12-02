@@ -208,6 +208,8 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
         # The rule says the ledger lists failures only, which is true of a lane that admitted
         # tool reports; on a route that sent none (Codex) no failed entry exists to qualify.
         failures_only=failures_only and admitted,
+        # The unasked lane asks for no lean (owner ruling, 2026-12-01): a lean is never a check.
+        lean=not failures_only,
         measure=on_diagnostic is not None,
     )
     capture.prepared(prompt, selected.diagnostic, construction_started)
@@ -293,6 +295,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
                 valid_prompt_time(row.get("annotation_settled_through")) or 0.0,
             ),
         ),
+        lean=not failures_only,
     )
     cutoff = cutoff_text(
         selected.entries,

@@ -19,6 +19,7 @@ import {
   CI_SOURCES,
   CRITERION_KEYS,
   DEPARTURE,
+  LEAN_TOKENS,
   DERIVED_ONLY,
   FAILED_CHECK_ON_RECORD,
   FAILED_CHECK_UNREAD,
@@ -323,6 +324,21 @@ export interface Criterion {
      this is what a reader's Show more may resolve; it is a count, never a reason to change the result. */
   readonly unloaded: number;
   readonly coverage?: string;
+  /* `LEAN_TOKENS`, or '': which way a Can't tell row leans. Never a verdict, and never read by a level, a pill,
+     an answer or Steer back. */
+  readonly lean?: string;
+}
+
+/* A lean the producer keeps (`reading._lean_kept`): one of its two tokens, beside a `not verifiable` the model
+   gave itself with no stored reason, on the goal or an outcome line. */
+function leanAllowed(key: string, declared: string, stored: string, lean: unknown): boolean {
+  return (
+    typeof lean === 'string' &&
+    LEAN_TOKENS.includes(lean) &&
+    declared === UNVERIFIABLE &&
+    !stored &&
+    (key === 'goal' || isOutcomeLine(key))
+  );
 }
 
 function hasOwn(table: object, key: string): boolean {
@@ -386,6 +402,12 @@ export function criterion(
     why = BASELINE_OPEN;
   }
   if (object && Object.keys(raw).some((name) => !CRITERION_KEYS.includes(name))) {
+    result = UNVERIFIABLE;
+    why = MALFORMED;
+  }
+  /* A lean the producer could not have kept is a row this build cannot read, as the store says. */
+  const rawLean = object && hasOwn(raw, 'lean') ? raw['lean'] : undefined;
+  if (object && hasOwn(raw, 'lean') && !leanAllowed(key, declared, stored, rawLean)) {
     result = UNVERIFIABLE;
     why = MALFORMED;
   }
@@ -552,9 +574,20 @@ export function criterion(
         ? 'agent'
         : '';
   const restsOnEntry = tool || said || null;
+  /* Only beside the model's own Can't tell that no rule here qualified: no reason of the page's, no limit and no
+     unsettled later direction. */
+  const lean =
+    result === UNVERIFIABLE &&
+    !why &&
+    !limitText &&
+    !unsettled &&
+    leanAllowed(key, declared, stored, rawLean)
+      ? String(rawLean)
+      : '';
   return {
     key,
     label,
+    ...(lean ? { lean } : {}),
     /* The claims question carries no words of the reader's, and its heading names it, so it has no clause. */
     clause: claims ? '' : clause || CLAUSE_UNRETAINED,
     clauseKnown: !claims && Boolean(clause),

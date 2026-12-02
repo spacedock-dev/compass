@@ -288,6 +288,7 @@ def _protocol(lines: tuple[str, ...], *, claims: bool, scope: str) -> str:
         "Each clause needs its own evidence. detail is one plain sentence for departure or "
         "unfinished work, empty otherwise; never declare work complete or verified.\n"
         + reading.GOAL_UNCLEAR_RULE
+        + reading.LEAN_RULE
         + (reading.NO_LINES_RULE if not lines else "")
         + reading.EVIDENCE_RULES
         + reading.TOOL_OUTPUT_NOTE

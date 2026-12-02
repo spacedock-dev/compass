@@ -1096,7 +1096,11 @@ class DocumentVocabularyTest(unittest.TestCase):
                 "unreadable saved check, a failed check or too little evidence, and one next "
                 "step with the control that does it: answer a later direction, edit the goal, "
                 "add a line, change the Prompt size limit, run a check or check progress again. "
-                "Where nothing you can do would help, it says so."
+                "Where nothing you can do would help, it says so. Where the model leans one way "
+                'on a line it could not settle, the line also says "Leaning: in line with your '
+                'goal · low confidence" or "Leaning: away from your goal · low confidence", '
+                "and the card repeats it only when every line leans the same way. A lean sets no "
+                "level and offers no Steer back."
             ),
             "Goal too vague to check": (
                 "Say what should be true when the work is done. Edit goal is beside it."

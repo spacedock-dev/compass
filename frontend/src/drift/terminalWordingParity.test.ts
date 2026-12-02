@@ -28,6 +28,7 @@ import {
 import {
   BASELINE_OPEN,
   CLAUSE_UNRETAINED,
+  LEAN_WORDS,
   PRESS_EVENTS,
   PRESS_LINES,
   UNVERIFIABLE,
@@ -243,6 +244,7 @@ it('a person reads the page wording and derived reading in their terminal', () =
           not_enough: GLOSSARY.tooEarlyToTell.plain,
         },
         why: { 'baseline-open': BASELINE_OPEN },
+        lean: LEAN_WORDS,
         nextSteps: terminalNextSteps(),
         clause: CLAUSE_UNRETAINED,
         unverifiable: UNVERIFIABLE,

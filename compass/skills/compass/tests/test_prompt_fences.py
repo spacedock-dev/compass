@@ -253,7 +253,7 @@ class EachPromptValueKeepsItsBoundaryTest(unittest.TestCase):
 
     def test_one_nonce_keeps_all_intent_fields_inside_both_header_byte_caps(self) -> None:
         emoji = "\U0001f600"
-        for goal_size, cap, measured in ((1_000, 12_800, 12_696), (240, 9_728, 9_656)):
+        for goal_size, cap, measured in ((1_000, 12_800, 12_794), (240, 9_856, 9_754)):
             with self.subTest(cap=cap):
                 header = reading._header(
                     emoji * goal_size, [emoji * 240] * 6, tool_note=True, claims=True

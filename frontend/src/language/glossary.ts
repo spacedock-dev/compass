@@ -729,6 +729,16 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       ],
       null,
     ),
+    leaning: ruled(
+      [
+        'Leaning',
+        'A verdict on a line the record could not settle',
+        "The reading's `lean` token, departure or consistent, beside its own not verifiable",
+        'Departs, Consistent and every progress level',
+        "Always with low confidence, beside Can't tell on the goal or an outcome line. The card says it only when every line leans the same way",
+      ],
+      null,
+    ),
     pauseAi: ruled(
       [
         'Pause all AI use',

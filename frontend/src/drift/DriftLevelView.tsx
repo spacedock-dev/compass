@@ -13,6 +13,7 @@ import {
   coverageLimits,
   driftAnswer,
   earlyReadingSeconds,
+  leanSummary,
   verdictNamesLevel,
   verdictShape,
 } from './result';
@@ -319,8 +320,9 @@ function noEvidence(
   return [sentence, reasonsStep(reasons) ?? absenceStep('no-check-shown')];
 }
 
-/* The word, the sentence under it and the one next step, for every absence the card draws. */
-type Absence = readonly [word: string, sentence: string, step: NextStep | null];
+/* The word, the sentence under it and the one next step, for every absence the card draws, and the lean that
+   qualifies a Can't tell the reading's rows found nothing for, or ''. */
+type Absence = readonly [word: string, sentence: string, step: NextStep | null, lean?: string];
 
 function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
   const { annotation, raw, shape, entries, source, analysis, estimate, stale } = model;
@@ -380,7 +382,13 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
         absenceStep('too-early'),
       ];
     const [sentence, step] = noEvidence(model, reasons);
-    return [GLOSSARY.cantTell.plain, sentence, step];
+    // Only here, where the rows themselves found nothing: a lean qualifies that Can't tell and sets nothing.
+    return [
+      GLOSSARY.cantTell.plain,
+      sentence,
+      step,
+      answer.kind === 'cant-tell' ? leanSummary(shape) : '',
+    ];
   }
   // Words that exist and cannot be read are neither a goal to check nor none: say nothing, as the row does.
   if (goalUnavailable(model.session)) return null;
@@ -517,6 +525,11 @@ export function ProgressAnswer({ focus }: { readonly focus: boolean }) {
           >
             {missing[0]}
           </p>
+          {missing[3] ? (
+            <p className="m-0 text-label" data-next-progress-lean>
+              {missing[3]}
+            </p>
+          ) : null}
           <p className="m-0 text-label">
             <span className="font-semibold">How this works</span> · {missing[1]}
           </p>

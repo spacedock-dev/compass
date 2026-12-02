@@ -40,7 +40,26 @@ export const CLAIMS = 'claims';
 
 /* The published shape, spelt once on each side: a producer and a renderer disagreeing about a key name
    without either noticing is the measured failure. */
-export const CRITERION_KEYS: readonly string[] = ['result', 'cites', 'detail', 'clause', 'why'];
+export const CRITERION_KEYS: readonly string[] = [
+  'result',
+  'cites',
+  'detail',
+  'clause',
+  'why',
+  'lean',
+];
+
+/* Which way a Can't tell row leans, when the model said so beside its own `unverifiable`: the producer's
+   `reading.LEAN_TOKENS`. Never a verdict: no level, pill, footer, Steer back or earlier departure reads it, and
+   the words always say low confidence and never the progress words
+   ([owner ruling, 2026-12-01](../../../docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell)). */
+export const LEAN_TOKENS: readonly string[] = ['departure', 'consistent'];
+export const LEAN_WORDS: Readonly<Record<string, string>> = {
+  departure: 'Leaning: away from your goal · low confidence',
+  consistent: 'Leaning: in line with your goal · low confidence',
+};
+/* The card's line where the rows do not all lean the same way: it summarises a lean only when they do. */
+export const LEANS_DIFFER = 'Lines lean different ways; see each line below.';
 
 export const ASSISTANT_ONLY =
   'Nothing cited here demonstrates that the requested output exists; each entry describes or asks for the work rather than showing it.';

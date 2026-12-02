@@ -192,7 +192,10 @@ The posture rests on two invariants:
    model-authored string, `detail` under a cited departure or unfinished-work result, and it goes through the same
    redact-before-clip scrub the two prose fields do, on the way in and again on the way out,
    because any local process can rewrite the file. Everything else a reading holds is a value the
-   code selected from a closed set or composed from counts it measured.
+   code selected from a closed set or composed from counts it measured. That includes a row's
+   optional `lean`, the closed token `departure` or `consistent` the model may add beside its own
+   `not verifiable` since 2026-12-01: the store refuses any other value, and the words shown for it
+   are Compass's own.
 
    Since 2026-10-30 the entry can also hold up to seven **earlier departures**, one per Goal or
    outcome line: a departure a reading found that the reading replacing it no longer finds, kept

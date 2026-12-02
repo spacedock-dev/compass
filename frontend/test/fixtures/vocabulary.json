@@ -197,7 +197,8 @@
     "cites",
     "detail",
     "clause",
-    "why"
+    "why",
+    "lean"
   ],
   "cueWindowSeconds": 30,
   "format": 1,
@@ -238,6 +239,10 @@
     "quoted-in-check",
     "not-found",
     "nothing-checkable"
+  ],
+  "leanTokens": [
+    "departure",
+    "consistent"
   ],
   "levelReasons": [
     "draft-unsaved",

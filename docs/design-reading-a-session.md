@@ -486,6 +486,9 @@ are read more strictly, and
 carries the departure a reading gives that line when the reading cites it. Rules 1 and 6 gain a
 constraint about what the agent claims, with a fourth result of its own, by
 [the amendment of 2026-10-04](#amended-2026-10-04-owner-what-the-agent-claims-is-its-own-constraint).
+Rules 1, 2 and 4 are amended for a tentative lean beside the model's own `not verifiable` by
+[the owner ruling of 2026-12-01](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell): one
+optional token that is never a result and never a verdict.
 
 Rules 3 and 7 are load bearing: they make an uncited departure and a deliverable claim resting on
 nothing that shows work unrenderable rather than rare. Rule 4 is weaker than it reads, and the
@@ -1585,7 +1588,10 @@ no longer takes a pass of another set of checks, under
    inside Evidence: the reader found it by opening a disclosure on each line, and Evidence now keeps
    the entries and not the reason. Opening Evidence does not say it twice. (Amended 2026-12-01: the
    reason is now followed by one plain next step; see
-   [Every Can't tell says one plain next step](#amended-2026-12-01-owner-every-cant-tell-says-one-plain-next-step).)
+   [Every Can't tell says one plain next step](#amended-2026-12-01-owner-every-cant-tell-says-one-plain-next-step).
+   Amended the same day: a goal or outcome line the model itself left unsettled may also say which
+   way it leans, with low confidence; see
+   [a tentative lean beside Can't tell](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).)
 6. **The claims row quotes the claim.** `What the agent claimed · "<claim>" is not shown by the
    record`, as the design has it, where the claim is the title of the cited agent message, the way a
    correction quotes it (`reading.claim_title`, its closing stop dropped). Under a claim the record
@@ -8298,7 +8304,9 @@ says what would let a level be drawn: "Nothing departs from your goal, but no ch
 level is drawn. Run a check that shows the goal is done (a test, lint or build), then analyze again."
 The sentence is the verdict line's own for the goal-only blocker; where outcome lines exist the existing
 wording ("Nothing found against what it read, but no level is drawn: a line of your intent is not shown
-by any check.") is unchanged.
+by any check.") is unchanged. A tentative lean beside Can't tell
+([owner ruling, 2026-12-01](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell)) leaves the
+floor where it is: a lean draws no level.
 
 ### Amended 2026-10-23 (owner): the live level comes from a Haiku check
 
@@ -9043,7 +9051,9 @@ behind Evidence. Nothing about the reading changes; these are placement and word
   and when they rest on ("Medium: 2 departures, both at the agent's message at 09:15."), derived
   from the stored reading and the entries it cites. "Can't tell" and "Not reached" carry no level
   word, so the sentence never reassures where the reading could not settle. It is not drawn over a
-  running analysis, an unreadable reading or one marked inaccurate.
+  running analysis, an unreadable reading or one marked inaccurate. A tentative lean
+  ([owner ruling, 2026-12-01](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell)) leaves
+  this sentence as it is and is said beside the Can't tell it qualifies instead.
 - The level meter follows it in every state, including while a later direction's question stands.
 - What on a departure card gives each cited entry's own words, attributed and quoted ('Agent said:
   "…"', 'You said: "…"', "Failed check: …"), bounded and on one line, with a check glyph said as
@@ -11023,10 +11033,60 @@ tentative lean. Only this layer is in force.
    those steps say so. While AI use is paused a withheld press says to resume it, as the page does. `terminal-wording.json` holds the page's table, so a
    reason one surface can say has a step on the other. The footer and `--sessions` carry none.
 5. **The tentative lean is a separate, later ruling.** The owner's earlier lean for a low-confidence
-   guess in place of an abstention is not built or in force here. It changes the rules of
-   [DEC-17](#dec-17-the-shape-contract) and needs its own paragraph; until
-   it lands, an abstention gives no direction at all.
+   guess in place of an abstention was not built in this layer. It changes the rules of
+   [DEC-17](#dec-17-the-shape-contract) and has its own paragraph, now in force:
+   [a tentative lean beside Can't tell](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
 
 The reasons and their steps are `frontend/src/drift/nextStep.ts`. `nextStep.test.ts` enumerates the
 producer's own vocabulary (every withheld token, line reason and level reason) and fails until a
 reason added there has a step.
+
+## Owner ruling 2026-12-01: a tentative lean beside Can't tell
+
+When the evidence is thin, the owner ruled that a reading gives "next steps and a tentative lean":
+it keeps saying what was missing and the one action that would let it judge, and "shows a clearly
+marked low-confidence lean when the model has one". The next steps are
+[the layer before this one](#amended-2026-12-01-owner-every-cant-tell-says-one-plain-next-step).
+This ruling adds the lean. It amends rules 1, 2 and 4 of [DEC-17](#dec-17-the-shape-contract) and
+item 5 of [the record settles a line](#amended-2026-10-21-the-record-settles-a-line) for the lean
+alone. The evidence floor of 2026-10-23 under
+[DEC-26](#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn) stands: a lean never
+draws a level.
+
+1. **One optional token, not a fourth result.** Rule 1's closed set of results is unchanged. Beside
+   its own `unverifiable` on the goal or an outcome line, the model may add `lean`, either
+   `departure` or `consistent`, as one optional key of the shared answer. The trusted header and the
+   long path's reconciliation ask for it in one sentence (`reading.LEAN_RULE`): `With
+   "unverifiable" only, "lean" may be "departure" or "consistent" if the entries tilt that way.` The
+   unasked lane never sends it and keeps no lean a reply volunteers. The Live monitor's reply has no
+   such key and refuses one.
+2. **Kept only where the model itself was unsettled.** The resolver keeps a lean only where the
+   model's own token was `unverifiable`, the published result is still `not verifiable` with no
+   stored reason, and the row is the goal or an outcome line (`reading._lean_kept`). A row a guard
+   demoted, the claims row, a line not reached and a refused goal keep none, and a later guard that
+   moves a row off `not verifiable` takes its lean with it. The store refuses a reading with a lean
+   anywhere else, and the page and the terminal read such a row as one they cannot read. Rule 2
+   still holds: an absent or unparseable answer falls back to `not verifiable`, and it never carries
+   a lean, because it has no token of the model's own. The page also draws no lean where its own
+   rules qualify the row: a limit of the harness, or a later direction still unsettled.
+3. **A lean is never a verdict.** It sets no level, pill, footer, Sessions or Plan row, Steer back,
+   earlier departure (it neither makes nor clears one), notification or unasked check. The level,
+   the card's answer ("Can't tell from what was read."), the record gate, the Live monitor and the
+   abstention scorer read the result token alone, and a test holds each to that.
+4. **The words are fixed and say low confidence.** "Leaning: in line with your goal · low
+   confidence" and "Leaning: away from your goal · low confidence", never the progress words. Rule 4
+   is amended for these two sentences only. They render beside a `not verifiable`, under the same
+   Can't tell icon and in the same quiet text as its reason, never in green, and Compass chooses
+   them from the token, so no model prose reaches them. The card repeats the lean only when every
+   goal or outcome line that reads Can't tell leans the same way; otherwise it says "Lines lean
+   different ways; see each line below." A line with no lean counts as leaning a different way.
+5. **The terminal says it per line.** `--drift` prints the lean under its line in the page's words.
+   The footer and `--sessions` never carry it.
+6. **Codex gets it too.** It shares the prompt and the resolver, so a Codex reading stores a lean
+   under the same rules.
+7. **What it cost the prompt.** The sentence is 98 bytes. The widest header the suite pins, a
+   1,000-character emoji goal with six 240-character emoji lines, measures 12,794 of the
+   12,800-byte intent share, which stays the real ceiling. The same header with a 240-character
+   goal measures 9,754, so its test bound rises from 9,728 to 9,856 rather than shaving a rule, and
+   the two header digests were re-recorded, as on 2026-11-17. Three selection-priority tests gain
+   the same 98 bytes of budget, so they keep the same room for entries.

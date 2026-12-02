@@ -171,6 +171,7 @@ export function pageView(item: DriftCase): unknown {
       state: resultState(row),
       result: row.result,
       why: whyToken(row.why),
+      lean: row.lean ?? '',
       rests_on: row.restsOn,
       limit: limitToken(row.limit),
       clause: row.clauseKnown ? row.clause : '',

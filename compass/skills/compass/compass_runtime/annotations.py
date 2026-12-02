@@ -1004,6 +1004,13 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     whole, like any other bad value here, because the page maps the token to
     one of its own sentences and a token invented by a rewrite of the file
     would otherwise render as the board's own words.
+
+    `lean` absent is a row with no lean. Present, it must be one of `reading.LEAN_TOKENS` beside
+    a `not verifiable` result standing as the model gave it, or the reading is refused whole: a
+    lean beside any other result would read as a verdict the producer never kept (owner ruling,
+    2026-12-01):
+    docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
+    `_criteria` refuses one on the claims row.
     """
     if not isinstance(value, dict) or set(value) - set(reading.CRITERION_KEYS):
         return None
@@ -1016,6 +1023,13 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     why = value.get("why", reading.WHY_STANDS)
     if not isinstance(why, str) or why not in reading.WHY_TOKENS:
         return None
+    lean = value.get("lean")
+    if "lean" in value and (
+        lean not in reading.LEAN_TOKENS
+        or result != reading.RESULT_UNVERIFIABLE
+        or why != reading.WHY_STANDS
+    ):
+        return None
     criterion: reading.Criterion = {
         "cites": tuple(records.safe_text(c, KEY_CAP_CHARS) for c in cites),
         # One over the cap: the producer marks a cut detail by appending "…" to `cap` characters,
@@ -1026,6 +1040,8 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     }
     if result is not None:
         criterion["result"] = result
+    if isinstance(lean, str) and lean in reading.LEAN_TOKENS:
+        criterion["lean"] = lean
     return criterion
 
 
@@ -1241,7 +1257,9 @@ def _criteria(
     # result alone, so a Goal or a line carrying it is refused whole
     # (owner, 2026-10-04).
     claims = parsed.pop(reading.CONSTRAINT_CLAIMS, None)
-    if claims is not None and claims.get("result") == reading.RESULT_NOT_REACHED:
+    if claims is not None and (
+        claims.get("result") == reading.RESULT_NOT_REACHED or "lean" in claims
+    ):
         return None
     if any(
         row.get("result") == reading.RESULT_UNSUPPORTED for row in parsed.values()
