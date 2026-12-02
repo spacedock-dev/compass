@@ -168,6 +168,7 @@ DECLARED_SESSION_FIELDS = frozenset(
         "annotation_settled_through",
         "annotation_settled_revision",
         "annotation_assessment",
+        "annotation_prompt_sizing",
         "stored_progress",
         "annotation_reading_count",
         "annotation_reading_withheld",

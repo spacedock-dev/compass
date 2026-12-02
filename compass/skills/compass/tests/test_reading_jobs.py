@@ -22,9 +22,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
+from compass_runtime import analyze_diagnostics, reading, reading_jobs, reading_policy, supervise
 from compass_runtime import annotations as annotation_store
 from compass_runtime import io as runtime_io
-from compass_runtime import reading, reading_jobs, reading_policy, supervise
 
 from .support import make_runtime, process_alive
 
@@ -157,6 +157,77 @@ class ReadingJobTest(unittest.TestCase):
 
     def _markers(self) -> list[Path]:
         return sorted((Path(self.config.state_dir) / reading_jobs.MARKER_DIR).glob("*.json"))
+
+    def test_a_reader_who_cancels_as_a_check_overflows_still_gets_a_smaller_next_check(
+        self,
+    ) -> None:
+        setting = analyze_diagnostics.PressSetting(524_288, "claude")
+        overflow = {
+            "version": 1,
+            "input": {
+                "kind": "actual-input",
+                "prompt_bytes": 400_000,
+                "elapsed_ms": 1,
+                "outcome": "context-limit",
+                "attempt_reserved": True,
+                "model_invoked": True,
+            },
+            "capacity": None,
+            "cli_failure": {
+                "reason": "context-limit",
+                "source": "stdout",
+                "returncode": 1,
+                "api_status": None,
+                "reported_tokens": 215_000,
+                "reported_limit": 200_000,
+            },
+        }
+
+        def compose(hooks: reading_jobs.Hooks) -> Any:
+            hooks.before_reserve()
+            hooks.reserved()
+            hooks.prompt_setting = setting
+            hooks.capture(overflow)
+            job = reading.job(self.config, KEY)
+            assert job is not None
+            self.assertTrue(reading_jobs.cancel(self.application, KEY, job.id))
+            return None, reading.WITHHELD_CONTEXT_LIMIT_SIZED, True
+
+        self._run(compose)
+        entry = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        assert entry is not None
+        self.assertEqual(reading.WITHHELD[reading.WITHHELD_CANCELLED], entry["withheld"])
+        self.assertEqual(1, entry["readings"])
+        cancelled_diagnostic = entry["reading_diagnostic"]
+        assert cancelled_diagnostic is not None
+        self.assertNotIn("cli_failure", cancelled_diagnostic)
+        self.assertEqual(
+            279_069,
+            analyze_diagnostics.next_prompt_bytes(entry.get("prompt_sizing"), *setting)[0],
+        )
+        # A following check interrupted by shutdown must leave the known smaller budget in place.
+        measurement = overflow["input"]
+        assert isinstance(measurement, dict)
+        diagnostic = {**overflow, "input": {**measurement, "prompt_bytes": 250_000}}
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            annotation_store.record_withheld(
+                self.config,
+                self.state,
+                "claude",
+                "s1",
+                reason=reading.WITHHELD_INTERRUPTED,
+                spent=True,
+                analyze_diagnostic=diagnostic,
+                prompt_setting=setting,
+            ),
+        )
+        after_stop = annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+        assert after_stop is not None
+        self.assertEqual(entry["prompt_sizing"], after_stop["prompt_sizing"])
+        stopped_diagnostic = after_stop["reading_diagnostic"]
+        assert stopped_diagnostic is not None
+        self.assertNotIn("cli_failure", stopped_diagnostic)
 
     def test_each_real_phase_is_published_once_and_in_order(self) -> None:
         def compose(hooks: reading_jobs.Hooks) -> Any:

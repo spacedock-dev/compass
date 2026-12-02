@@ -24,6 +24,8 @@ type Story = StoryObj<typeof meta>;
 
 const NO_WORDS =
   "Compass keeps none of Claude Code's own words, because they can repeat what was sent.";
+const ACTIVE_SIZING =
+  "When you use Check progress with Claude Code, its prompt will be at most 279,069 bytes until you change the Prompt size limit. The current limit is 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.";
 
 export const ContextLimitWithReportedSize: Story = {
   args: {
@@ -101,7 +103,7 @@ export const FailureWithNoClosedDetails: Story = {
   },
 };
 
-/* The smaller size lasts: every check after the overflow reads it, until the setting changes. */
+/* A reader can still see the budget the last check used after changing the setting. */
 export const NextCheckReadLess: Story = {
   args: {
     scenario: {
@@ -113,20 +115,26 @@ export const NextCheckReadLess: Story = {
     const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
     await expect(
       await evidence.findByText(
-        "This check read at most 279,069 bytes of the session, less than your Prompt size limit of 524,288 bytes, because an earlier check went over Claude Code's limit of 200,000 tokens. Checks read this much until you change the Prompt size limit.",
+        "This check read at most 279,069 bytes of the session. The Prompt size limit at the time was 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
       ),
     ).toBeVisible();
+    await expect(evidence.queryByText(/When you use Check progress/)).toBeNull();
     await expect(evidence.queryByText('Why the last check failed')).toBeNull();
   },
 };
 
 /* A sized press refused before any call read nothing, so nothing claims it read at most N bytes. */
 export const RefusedSizedPress: Story = {
+  name: 'A reader sees the smaller budget after a refused check',
   args: {
     scenario: {
       reading: readingScenario([]),
       session: {
-        annotation_reading_diagnostic: REFUSED_SIZED_DIAGNOSTIC,
+        annotation_reading_diagnostic: {
+          ...REFUSED_SIZED_DIAGNOSTIC,
+          cli_failure: { message: 'PRIVATE CLI OUTPUT' },
+        },
+        annotation_prompt_sizing: SIZED_DIAGNOSTIC.sizing,
         annotation_reading_count: 1,
       },
     },
@@ -134,18 +142,21 @@ export const RefusedSizedPress: Story = {
   play: async ({ canvasElement }) => {
     const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
     await expect(await evidence.findByText('1 drift check requested')).toBeVisible();
-    await expect(evidence.queryByText(/read at most/)).toBeNull();
+    await expect(evidence.getByText(ACTIVE_SIZING)).toBeVisible();
+    await expect(evidence.queryByText(/This check read/)).toBeNull();
     await expect(evidence.queryByText('Why the last check failed')).toBeNull();
+    await expect(evidence.queryByText('PRIVATE CLI OUTPUT')).toBeNull();
   },
 };
 
-/* A Cancel ended the press: Compass keeps no failure copy for it, so no details are shown. */
+/* A reader who cancels sees the smaller budget when the CLI finished reporting an overflow. */
 export const CancelledPress: Story = {
   args: {
     scenario: {
       reading: readingScenario([]),
       session: {
         annotation_reading_diagnostic: CANCELLED_DIAGNOSTIC,
+        annotation_prompt_sizing: SIZED_DIAGNOSTIC.sizing,
         annotation_reading_withheld: CANCELLED_SENTENCE,
         annotation_reading_withheld_at: 1100,
         annotation_reading_count: 1,
@@ -159,6 +170,7 @@ export const CancelledPress: Story = {
     await expect(await progress.findByText(CANCELLED_SENTENCE, { exact: false })).toBeVisible();
     const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
     await expect(await evidence.findByText('1 drift check requested')).toBeVisible();
+    await expect(evidence.getByText(ACTIVE_SIZING)).toBeVisible();
     await expect(evidence.queryByText('Why the last check failed')).toBeNull();
     await expect(evidence.queryByText(/Claude Code exited with code/)).toBeNull();
   },

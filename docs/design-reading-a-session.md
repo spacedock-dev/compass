@@ -10788,13 +10788,16 @@ The size is a separate stored record, `prompt_sizing` on the session's annotatio
 stop or a success would otherwise have put the full size back. It holds four closed fields: the
 Prompt size limit it was set at, the smaller budget, the limit Claude Code reported, and the route
 (`claude`, the only one whose CLI reports those figures). The validator checks it on write, load
-and every rebuild of the entry, and drops anything else. It is not published: each press it sizes
-records its own `sizing` section, which is what the board shows.
+and every rebuild of the entry, and drops anything else. The board publishes the three integers
+as `annotation_prompt_sizing` while the saved setting matches, independently of the last check's
+diagnostic.
 
 - **Set or shrunk** only by an outcome whose closed failure copy names a context limit with both
   reported figures, from the bytes that press actually sent (`analyze_diagnostics.prompt_sizing_after`).
   A second overflow at the smaller size shrinks it again. An overflow already at the 16 KiB floor,
-  which cannot read less, keeps the size in force.
+  which cannot read less, keeps the size in force. If a Cancel wins the final job seal after the
+  CLI reported the overflow, the annotation write uses the figures for sizing and drops the
+  failure copy from the cancelled outcome.
 - **Used** by a press on the Claude Code route while the saved Prompt size limit equals the one it
   was set at (`analyze_diagnostics.next_prompt_bytes`). A Codex press neither uses nor clears it,
   because Codex reported nothing and its window is its own.
@@ -10805,10 +10808,15 @@ records its own `sizing` section, which is what the board shows.
   and the next Claude Code outcome at that setting removes the old record. Setting the limit back
   before pressing finds the size where it was.
 
-A sized press's technical details say it read at most that many bytes, less than the Prompt size
-limit, because an earlier check went over Claude Code's limit, and that checks read this much until
-the setting changes. They say it only of a press that reached the model: one refused or stopped
-before any call read nothing.
+Evidence shows the last check's budget when it reached the model. Even after a refusal without a
+diagnostic, Evidence shows the active prompt limit for Check progress on the Claude Code route.
+Long analysis uses its own pass budgets. Saving a new Prompt size limit invalidates the server's
+board snapshot, and Settings refreshes the board after confirming the save. Evidence then drops
+the earlier limit for future prompts and keeps the last check's evidence available.
+
+Saved long-analysis observations retain validated failure details when a reader edits the goal.
+Recovery markers keep the diagnostic sections that v3.4.0 accepts so a downgrade can still
+recover a settled pass.
 
 ### Owner ruling 2026-11-06: a remote settings cache is dynamic only when it can change the model
 

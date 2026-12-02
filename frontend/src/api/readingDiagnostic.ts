@@ -1,6 +1,6 @@
-/* The closed copy of a failed Claude Code call and a sized-down press, from the published
-   `annotation_reading_diagnostic`. The server's validator owns the contract; this projection admits
-   only the same closed fields and drops anything else, so no word reaches the page.
+/* The closed copy of a failed Claude Code call, a sized-down press and the active smaller budget.
+   The server's validator owns the contract. This projection admits only the same closed fields,
+   so no word reaches the page.
    [The ruling](../../../docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less) */
 
 export const CLI_FAILURE_REASONS = [
@@ -108,7 +108,10 @@ export function modelInvoked(diagnostic: unknown): boolean {
 }
 
 export function promptSizing(diagnostic: unknown): PromptSizing | null {
-  const value = section(diagnostic, 'sizing');
+  return parsePromptSizing(section(diagnostic, 'sizing'));
+}
+
+export function parsePromptSizing(value: unknown): PromptSizing | null {
   if (!record(value, ['configured_prompt_bytes', 'sized_prompt_bytes', 'reported_limit']))
     return null;
   const { configured_prompt_bytes, sized_prompt_bytes, reported_limit } = value;

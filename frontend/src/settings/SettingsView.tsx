@@ -49,12 +49,14 @@ function updateStatus(load: Load) {
 
 export function SettingsScreen({
   client,
+  onLimitsSaved,
   aiUse,
   pullRequestRead,
   browserSettings,
   yourData,
 }: {
   readonly client: SettingsClient;
+  readonly onLimitsSaved?: () => void;
   readonly aiUse?: (body: SettingsBody | null) => ReactNode;
   readonly pullRequestRead?: ReactNode;
   readonly browserSettings?: ReactNode;
@@ -114,6 +116,7 @@ export function SettingsScreen({
       kind,
       text: kind === 'limits' ? 'Limits saved.' : 'Update check preference saved.',
     });
+    if (kind === 'limits') onLimitsSaved?.();
   }
 
   const body = load.state === 'ready' ? load.body : null;
@@ -210,6 +213,7 @@ export function SettingsView() {
   return (
     <SettingsScreen
       client={runtime.client}
+      onLimitsSaved={() => void runtime.refresh()}
       aiUse={(body) => <AiUseSettings settings={body} />}
       pullRequestRead={<PullRequestReadSetting />}
       browserSettings={

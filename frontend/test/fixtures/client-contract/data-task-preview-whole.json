@@ -183,6 +183,7 @@
           "annotation_lines_why": "why:lines-absent",
           "annotation_not_accurate": false,
           "annotation_prior_departures": [],
+          "annotation_prompt_sizing": null,
           "annotation_reading_count": 0,
           "annotation_reading_refused": false,
           "annotation_reading_withheld": "",
@@ -351,7 +352,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "14749",
+      "Content-Length": "14783",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

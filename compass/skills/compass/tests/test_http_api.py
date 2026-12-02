@@ -4798,7 +4798,7 @@ class ReadingRouteTest(unittest.TestCase):
             for surface in surfaces:
                 self.assertNotIn(word, surface)
 
-    def test_lowering_the_setting_still_wins_over_a_sized_next_press(self) -> None:
+    def test_a_reader_who_lowers_the_prompt_limit_immediately_sees_the_old_size_go(self) -> None:
         config, state = self._runtime()
         stored = {
             "version": 1,
@@ -4837,7 +4837,9 @@ class ReadingRouteTest(unittest.TestCase):
         sized = annotation_store.find(annotation_store.load(config), "claude", "s1")
         assert sized is not None
         self.assertEqual(279_069, (sized.get("prompt_sizing") or {}).get("sized_prompt_bytes"))
-        runtime_settings.save(config, {"analyze_prompt_bytes": 65_536})
+        annotation_store.record_withheld(
+            config, state, "claude", "s1", reason=runtime_reading.WITHHELD_STOPPING, spent=False
+        )
         with (
             self._counting_model(installed=("claude",), harness="claude"),
             mock.patch.object(
@@ -4847,6 +4849,25 @@ class ReadingRouteTest(unittest.TestCase):
             ),
             self._serving(application) as port,
         ):
+            status, body = SessionListRouteTest.get(port, "/api/data?all=1")
+            self.assertEqual(200, status)
+            row = json.loads(body)["sessions"][0]
+            self.assertNotIn("annotation_reading_diagnostic", row)
+            self.assertEqual(
+                {
+                    "configured_prompt_bytes": 524_288,
+                    "sized_prompt_bytes": 279_069,
+                    "reported_limit": 200_000,
+                },
+                row["annotation_prompt_sizing"],
+            )
+            status, _ = self._post(
+                port, {"values": {"analyze_prompt_bytes": 65_536}}, path="/api/settings"
+            )
+            self.assertEqual(200, status)
+            status, body = SessionListRouteTest.get(port, "/api/data?all=1")
+            self.assertEqual(200, status)
+            self.assertIsNone(json.loads(body)["sessions"][0]["annotation_prompt_sizing"])
             self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
         entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
         assert entry is not None

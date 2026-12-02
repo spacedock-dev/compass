@@ -103,6 +103,40 @@ class LongMarkerTest(unittest.TestCase):
             )
         )
 
+    def test_a_reader_who_downgrades_keeps_the_finished_pass_marker(self) -> None:
+        owner = self.begin()
+        self.assertTrue(self.reserve(owner).launch)
+        measured = diagnostic()
+        measured["input"]["outcome"] = "context-limit"
+        overflow = {
+            **measured,
+            "cli_failure": {
+                "reason": "context-limit",
+                "source": "stdout",
+                "returncode": 1,
+                "api_status": None,
+                "reported_tokens": 215_000,
+                "reported_limit": 200_000,
+            },
+            "sizing": {
+                "sized_prompt_bytes": 279_069,
+                "configured_prompt_bytes": 524_288,
+                "reported_limit": 200_000,
+            },
+        }
+        self.assertTrue(self.settle(owner, value=overflow))
+        self.assertTrue(self.reserve(owner, ordinal=2).launch)
+        compact = {key: measured[key] for key in ("version", "input", "capacity")}
+        self.assertTrue(
+            self.settle(owner, ordinal=2, value={**compact, "cli_failure": overflow["cli_failure"]})
+        )
+        marker = json.loads(self.path(owner).read_text())
+        for slot, expected in zip(marker["passes"], (measured, compact), strict=True):
+            self.assertEqual("settled", slot["state"])
+            self.assertIs(True, slot["charged"])
+            # v3.4.0 admits either the three- or five-section diagnostic.
+            self.assertEqual(expected, slot["observation"]["diagnostic"])
+
     def test_pending_precedes_sql_charge_and_charged_write_precedes_one_execution_permission(
         self,
     ) -> None:

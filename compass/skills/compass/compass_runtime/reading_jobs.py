@@ -72,18 +72,6 @@ _KEPT_REASONS = (
     reading.WITHHELD_CANCELLED,
     reading.WITHHELD_OVERSIZED,
 )
-# Outcomes Compass itself ended, by a Cancel, a stop or a kill: whatever the CLI printed after it
-# was killed is not its own failure, so the stored record keeps no failure copy and sets no size.
-_ENDED_BY_COMPASS = frozenset(
-    {
-        reading.WITHHELD_CANCELLED,
-        reading.WITHHELD_CANCELLED_UNSENT,
-        reading.WITHHELD_INTERRUPTED,
-        reading.WITHHELD_STOPPING,
-        reading.WITHHELD_UNSTOPPED,
-        reading.WITHHELD_OVERSIZED,
-    }
-)
 # Held across every read-and-rewrite and removal of a marker, because a Cancel
 # rewrites one from a request thread while the job's own thread may remove it:
 # unheld, a rewrite could land after the removal and leave a marker behind.
@@ -523,8 +511,6 @@ def _write_outcome(
     assessment, why, spent = outcome
     config, state = application.config, application.state
     checked = analyze_diagnostics.validate(analyze_diagnostic, spent=spent)
-    if checked is not None and assessment is None and why in _ENDED_BY_COMPASS:
-        checked.pop("cli_failure", None)
     if why == reading.WITHHELD_CONTEXT_LIMIT_SIZED and not analyze_diagnostics.reads_less(checked):
         # The promise rests on the record the next press is sized from; without it, say the other.
         why = reading.WITHHELD_CONTEXT_LIMIT

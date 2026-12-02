@@ -19,6 +19,7 @@ from compass_runtime import (
 
 from . import test_annotations_long_receipts as receipt_tests
 from . import test_reading_long_finalize as final_tests
+from .test_analyze_diagnostics import overflow_diagnostic
 from .test_reading_pass_types import observation, plan
 
 
@@ -146,6 +147,19 @@ class LongDiagnosticStorageTest(unittest.TestCase):
             ),
         )
         self.assertNotIn("long_diagnostic", self.entry())
+
+    def test_a_reader_editing_their_goal_keeps_the_saved_long_analysis_failure(self) -> None:
+        value = measured(1)
+        slot = observation()
+        failure = overflow_diagnostic()["cli_failure"]
+        slot["diagnostic"]["input"]["outcome"] = "context-limit"
+        slot["diagnostic"]["cli_failure"] = failure
+        value["observations"] = [{"observation": slot, "ended": True}]
+        self.assertEqual(store.OUTCOME_STORED, self.publish(value))
+        self.fixture.fixture.seed("Revised goal")
+        saved = json.loads(self.fixture.fixture.path.read_bytes())["entries"][0]
+        self.assertEqual(value, saved["long_diagnostic"])
+        self.assertEqual(value, store.published(self.entry())["long_diagnostic"])
 
     def test_replay_after_thirty_three_ordinary_jobs_does_not_restore_old_metrics(self) -> None:
         value = measured(3)

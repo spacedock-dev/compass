@@ -619,8 +619,8 @@ class Annotation(TypedDict):
     reading_diagnostic: NotRequired[dict[str, Any] | None]
     # The smaller prompt budget a Claude Code overflow set (`analyze_diagnostics.prompt_sizing`),
     # kept across every later outcome until the reader changes the Prompt size limit. Apart from
-    # `reading_diagnostic` because each outcome replaces that one. Never published: each sized
-    # press's own record says what it read.
+    # `reading_diagnostic` because each outcome replaces that one. The board projects the three
+    # numbers only when the current setting matches.
     prompt_sizing: NotRequired[dict[str, Any] | None]
     # What the stored reading read (`reading_evidence`), written with it and removed with it.
     # Missing is a reading stored without one, by an older build or a producer that could not
@@ -1642,6 +1642,16 @@ def _published_withheld(entry: Annotation | None) -> str:
 # for a withheld check, without interpreting display copy. Every sentence is one token's
 # alone (a test holds it), so the inverse is exact.
 _WITHHELD_REASON = {sentence: reason for reason, sentence in reading.WITHHELD.items()}
+_ENDED_BY_COMPASS = frozenset(
+    {
+        reading.WITHHELD_CANCELLED,
+        reading.WITHHELD_CANCELLED_UNSENT,
+        reading.WITHHELD_INTERRUPTED,
+        reading.WITHHELD_STOPPING,
+        reading.WITHHELD_UNSTOPPED,
+        reading.WITHHELD_OVERSIZED,
+    }
+)
 
 
 def _last_written(entry: Annotation) -> float:
@@ -2260,7 +2270,11 @@ def discarded_revision(entry: Annotation | None) -> int:
 
 
 def published(
-    entry: Annotation | None, *, binding_why: str = BINDING_EXACT, held: bool = False
+    entry: Annotation | None,
+    *,
+    binding_why: str = BINDING_EXACT,
+    held: bool = False,
+    configured_prompt_bytes: int | None = None,
 ) -> dict[str, Any]:
     """The latest revision as the board renders it, absences named.
 
@@ -2329,6 +2343,15 @@ def published(
         # who has not pressed: the count and the reason say different things
         # and an absent reading says neither.
         "assessment": entry.get("assessment") if entry else None,
+        **(
+            {
+                "prompt_sizing": analyze_diagnostics.next_prompt_bytes(
+                    entry.get("prompt_sizing"), configured_prompt_bytes, "claude"
+                )[1]
+            }
+            if entry and configured_prompt_bytes is not None
+            else {}
+        ),
         **(
             {"reading_diagnostic": diagnostic}
             if entry
@@ -2995,6 +3018,20 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
             stored = _with_reading(
                 updated, existing, assessment, on_a_check, evidence, completed_at
             )
+        # A Cancel can win the final seal after the CLI reported a real overflow. Keep its
+        # budget, while the cancelled check itself keeps no failure copy.
+        reason = _WITHHELD_REASON.get(withheld)
+        ended_by_compass = reason in _ENDED_BY_COMPASS
+        if prompt_setting is not None:
+            updated["prompt_sizing"] = analyze_diagnostics.prompt_sizing_after(
+                existing.get("prompt_sizing"),
+                None
+                if ended_by_compass and reason != reading.WITHHELD_CANCELLED
+                else checked_diagnostic,
+                *prompt_setting,
+            )
+        if ended_by_compass and checked_diagnostic is not None:
+            checked_diagnostic.pop("cli_failure", None)
         # Explicit None clears a previous attempt's measurement. A late
         # assessment that was not kept cannot replace its diagnostic either.
         updated["reading_diagnostic"] = (
@@ -3005,10 +3042,6 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
             if stored
             else reading_long_diagnostics.validate(existing.get("long_diagnostic"))
         )
-        if prompt_setting is not None:
-            updated["prompt_sizing"] = analyze_diagnostics.prompt_sizing_after(
-                existing.get("prompt_sizing"), checked_diagnostic, *prompt_setting
-            )
         written = time.time()
         if withheld:
             updated["withheld"] = withheld

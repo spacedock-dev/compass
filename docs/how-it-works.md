@@ -101,9 +101,10 @@ At the foot of the page, Show technical details opens the Activity log. Evidence
 check's findings, numbered sources, and reading limits. When a check failed in Claude Code,
 Evidence also says why the last check failed, using only fixed labels and numbers such as the exit
 code, an HTTP status, or the size and limit Claude Code reported. None of Claude Code's own words
-are kept. After a check that was too large, checks read less of the session until you change the
-Prompt size limit, and Evidence says how much less and why. Changing the limit tries the full size
-again. A citation opens Activity log
+are kept. After a check that was too large, Check progress with Claude Code uses a smaller prompt
+until you change the Prompt size limit. Evidence shows the active smaller limit even if the latest
+check was refused or cancelled. Saving a different limit updates Evidence and the next press
+uses the new limit. Long analysis uses its own limits. A citation opens Activity log
 and takes you to its entry. The log keeps your filter if it includes the entry and switches
 to All if needed. Choose You, Agent, Commands, Files or Cited to narrow the loaded record.
 Cited includes entries linked from readings and summaries. The log says how many loaded entries

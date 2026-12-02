@@ -1,18 +1,21 @@
-import { cliFailure, modelInvoked, promptSizing } from '../api/readingDiagnostic';
+import {
+  cliFailure,
+  modelInvoked,
+  parsePromptSizing,
+  promptSizing,
+} from '../api/readingDiagnostic';
 import { GLOSSARY } from '../language/glossary';
 import { useDrift } from './context';
 import { CHECK_FAILURE } from './sentences';
 
-/* The last progress check's closed failure copy and its sizing, beside the check's outcome in the
-   Evidence tab. Absent when the stored record has neither; a failure with nothing recognised says so
-   rather than showing an empty section. The sizing is said only of a press that reached the model:
-   one refused or stopped before any call read nothing. */
+/* Evidence can show the budget a future check will use even when the last press read nothing. */
 export function CheckFailureDetails() {
   const { model } = useDrift();
   const diagnostic = model.session['annotation_reading_diagnostic'];
   const failure = cliFailure(diagnostic);
   const sizing = modelInvoked(diagnostic) ? promptSizing(diagnostic) : null;
-  if (!failure && !sizing) return null;
+  const activeSizing = parsePromptSizing(model.session['annotation_prompt_sizing']);
+  if (!failure && !sizing && !activeSizing) return null;
   return (
     <section className="flex flex-col gap-1" data-next-check-failure="">
       {sizing ? (
@@ -21,6 +24,15 @@ export function CheckFailureDetails() {
             sizing.sized_prompt_bytes,
             sizing.configured_prompt_bytes,
             sizing.reported_limit,
+          )}
+        </p>
+      ) : null}
+      {activeSizing ? (
+        <p className="next-cockpit-reading-why">
+          {CHECK_FAILURE.activeSizing(
+            activeSizing.sized_prompt_bytes,
+            activeSizing.configured_prompt_bytes,
+            activeSizing.reported_limit,
           )}
         </p>
       ) : null}

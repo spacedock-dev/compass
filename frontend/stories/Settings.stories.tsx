@@ -197,6 +197,11 @@ function SettingsExample(props: Scenario) {
         }
         if (url === '/api/settings') {
           if (props.update === 'refused') return new Response('', { status: 503 });
+          for (const limit of LIMITS) {
+            const value = body.values?.[limit.key];
+            if (value === null || typeof value === 'number')
+              values[limit.key] = value ?? limit.default;
+          }
           if (typeof body.values?.['no_update_check'] === 'boolean' && props.update !== 'holds-off')
             updateOff = body.values['no_update_check'];
           return Response.json(settings());
@@ -310,6 +315,28 @@ export const SavesChangesWithoutSave: Story = {
     await expect(posted).toEqual([
       { url: '/api/settings', body: { values: { no_update_check: true } } },
     ]);
+  },
+};
+
+export const ReaderWhoLowersThePromptLimitGetsFreshBoardData: Story = {
+  args: { hold: 'post' },
+  play: async ({ canvas }) => {
+    const limits = within(
+      await canvas.findByRole('region', { name: 'How much a progress check reads' }),
+    );
+    await userEvent.click(limits.getByRole('button', { name: 'Customize' }));
+    const prompt = limits.getByRole('slider', { name: 'Prompt size' });
+    await expect(prompt).toHaveAttribute('aria-valuetext', '512 KB');
+    await waitFor(() => expect(dataRequests.length).toBeGreaterThan(0));
+    const before = dataRequests.length;
+    prompt.focus();
+    await userEvent.keyboard('{Home}');
+    await waitFor(() => expect(limits.getByText('Saving prompt size…')).toBeVisible());
+    await expect(dataRequests).toHaveLength(before);
+    finishPost?.();
+    await expect(await limits.findByText('Limits saved.')).toBeVisible();
+    await expect(prompt).toHaveAttribute('aria-valuetext', '16 KB');
+    await waitFor(() => expect(dataRequests).toHaveLength(before + 1));
   },
 };
 
