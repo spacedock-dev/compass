@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -115,11 +116,11 @@ class CodexHoldTest(unittest.TestCase):
         self.write_rollout()
         self.now = max(self.now, at + 1)
 
-    def write_rollout(self, *, partial: str = "") -> None:
+    def write_rollout(self, *, partial: str = "", mtime: float = START + 5) -> None:
         self.path.write_text(
             "".join(json.dumps(record) + "\n" for record in self.records) + partial
         )
-        os.utime(self.path, (time.time(), START + 5))
+        os.utime(self.path, (time.time(), mtime))
 
     def start_server(self) -> int:
         httpd = make_server(application=self.app)
@@ -894,6 +895,359 @@ class CodexHoldTest(unittest.TestCase):
             }
         )
         self.write_rollout()
+
+    def captured_turn(
+        self, index: int, *, mirror_delta_ms: int, repeats: bool = False
+    ) -> tuple[float, float]:
+        """Replay the identity and timestamp fields of the Codex 0.172.0 capture."""
+        turn = f"01a23456-7890-7000-8000-{index:012d}"
+        start_ms = int(START * 1000) + index * 6000 - 45
+        native_ms = start_ms + 1709
+        mirror_ms = native_ms + mirror_delta_ms
+
+        def add(ms: int, outer: str, payload: dict[str, Any], **fields: Any) -> None:
+            timestamp = datetime.fromtimestamp(ms / 1000, UTC).isoformat(timespec="milliseconds")
+            self.records.append(
+                {
+                    "ordinal": len(self.records),
+                    "timestamp": timestamp.replace("+00:00", "Z"),
+                    "type": outer,
+                    "payload": payload,
+                    **fields,
+                }
+            )
+
+        ids = {"turn_id": turn, "root_turn_id": turn}
+        add(
+            start_ms,
+            "event_msg",
+            {"type": "task_started", "started_at": start_ms // 1000, **ids},
+        )
+        add(native_ms - 300, "turn_context", ids)
+        for offset in (-200, 0) if repeats else (0,):
+            message_id = f"msg_01a23456-7890-7001-8000-{native_ms + offset:012x}"
+            item_id = f"01a23456-7890-7002-8000-{native_ms + offset:012x}"
+            add(
+                native_ms + offset,
+                "response_item",
+                {
+                    "type": "message",
+                    "role": "user",
+                    "id": message_id,
+                    "content": [{"type": "input_text", "text": OTHER}],
+                    "internal_chat_message_metadata_passthrough": {
+                        "turn_id": turn,
+                        "create_time": (
+                            (native_ms + offset) * 1000 + (893 if mirror_delta_ms else 267)
+                        )
+                        / 1_000_000,
+                    },
+                },
+                metadata={
+                    "retained_source": {
+                        "complete": True,
+                        "id": {"turn_id": turn, "message_id": message_id, "role": "user"},
+                    }
+                },
+            )
+            add(
+                mirror_ms + offset,
+                "event_msg",
+                {
+                    "type": "item_completed",
+                    "thread_id": SID,
+                    "turn_id": turn,
+                    "started_at_ms": mirror_ms + offset,
+                    "completed_at_ms": mirror_ms + offset,
+                    "item": {
+                        "id": item_id,
+                        "type": "UserMessage",
+                        "content": [{"type": "text", "text": OTHER, "text_elements": []}],
+                    },
+                },
+            )
+        end_ms = mirror_ms + 1193
+        add(
+            end_ms,
+            "event_msg",
+            {
+                "type": "task_complete",
+                "started_at": start_ms // 1000,
+                "completed_at": end_ms // 1000,
+                **ids,
+            },
+        )
+        self.write_rollout(mtime=end_ms / 1000)
+        self.now = end_ms / 1000 + 2
+        return native_ms / 1000, mirror_ms / 1000
+
+    def adopt_captured_latest(self, port: int, displayed: float, revision: int = 0) -> str:
+        row = self.row()
+        self.assertEqual(displayed, row["prompt_at"])
+        _, reply = self.request(
+            port,
+            "/api/annotate",
+            {
+                "adopt": "latest-prompt",
+                "expected_prompt": row["title"],
+                "expected_prompt_at": displayed,
+                "expected_revision": revision,
+            },
+        )
+        return str(reply["outcome"])
+
+    def test_captured_mirror_adopts_native_time_with_independent_item_identity(self) -> None:
+        port = self.start_server()
+        opening = self.records.copy()
+        # Pin the one-second boundary independently of the runtime constant.
+        for index, delta in enumerate((0, 1, 1000), start=1):
+            with self.subTest(mirror_delta_ms=delta):
+                self.records = opening.copy()
+                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                native, displayed = self.captured_turn(index, mirror_delta_ms=delta)
+                self.assertEqual("stored", self.adopt_captured_latest(port, displayed))
+                (saved,) = annotation_store.load(self.config)
+                revision = saved["revisions"][-1]
+                self.assertEqual(native, revision["goal_source_at"])
+                self.assertEqual(self.fact_at(native), revision["goal_source_fact_id"])
+                self.assertTrue(revision["goal_source_digest"])
+
+    def test_captured_repeat_adopts_the_later_turn_even_if_the_earlier_turn_was_held(self) -> None:
+        port = self.start_server()
+        prior, _ = self.captured_turn(1, mirror_delta_ms=0)
+        opening = self.records.copy()
+        self.assertTrue(codex_holds.register(self.config, SID, prior - 1))
+        codex_holds.close_locked(self.config, {SID: ("check", prior + 1)})
+        for delta in (0, 1):
+            with self.subTest(mirror_delta_ms=delta):
+                self.records = opening.copy()
+                native, displayed = self.captured_turn(2 + delta, mirror_delta_ms=delta)
+                facts = {fact["at"]: fact for fact in self.held_facts()}
+                self.assertTrue(codex_holds.marked_held(facts[prior]))
+                self.assertFalse(codex_holds.marked_held(facts[native]))
+                self.assertEqual("stored", self.adopt_captured_latest(port, displayed, delta))
+                (saved,) = annotation_store.load(self.config)
+                revision = saved["revisions"][-1]
+                self.assertEqual(native, revision["goal_source_at"])
+                self.assertEqual(self.fact_at(native), revision["goal_source_fact_id"])
+
+    def test_captured_mirror_refuses_an_identical_prompt_in_the_same_turn(self) -> None:
+        port = self.start_server()
+        opening = self.records.copy()
+        for delta in (0, 1):
+            with self.subTest(mirror_delta_ms=delta):
+                self.records = opening.copy()
+                _, displayed = self.captured_turn(1, mirror_delta_ms=delta, repeats=True)
+                self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
+                self.assertFalse(annotation_store.load(self.config))
+
+    def test_captured_mirror_refuses_a_turn_id_reused_across_tasks(self) -> None:
+        port = self.start_server()
+        self.captured_turn(1, mirror_delta_ms=0)
+        earlier_turn = self.records[-5]["payload"]["turn_id"]
+        self.records[-3]["payload"]["content"][0]["text"] = NEW
+        self.records[-2]["payload"]["item"]["content"][0]["text"] = NEW
+        opening = self.records.copy()
+        for intervening_task in (False, True):
+            with self.subTest(intervening_task=intervening_task):
+                self.records = opening.copy()
+                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                if intervening_task:
+                    self.captured_turn(2, mirror_delta_ms=0)
+                _, displayed = self.captured_turn(3, mirror_delta_ms=1)
+                turn = self.records[-5]["payload"]["turn_id"]
+                self.records[-5:] = json.loads(
+                    json.dumps(self.records[-5:]).replace(turn, earlier_turn)
+                )
+                self.write_rollout(mtime=self.now)
+                self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
+                self.assertFalse(annotation_store.load(self.config))
+
+    def test_captured_mirror_can_use_either_nested_turn_id(self) -> None:
+        port = self.start_server()
+        opening = self.records.copy()
+        for index, missing in enumerate(("passthrough", "retained"), start=1):
+            with self.subTest(missing=missing):
+                self.records = opening.copy()
+                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                native, displayed = self.captured_turn(index, mirror_delta_ms=1)
+                record = self.records[-3]
+                if missing == "passthrough":
+                    del record["payload"]["internal_chat_message_metadata_passthrough"]["turn_id"]
+                else:
+                    del record["metadata"]["retained_source"]["id"]["turn_id"]
+                self.write_rollout(mtime=self.now)
+                self.assertEqual("stored", self.adopt_captured_latest(port, displayed))
+                (saved,) = annotation_store.load(self.config)
+                self.assertEqual(native, saved["revisions"][-1]["goal_source_at"])
+
+    def test_captured_mirror_refuses_sub_millisecond_envelopes(self) -> None:
+        port = self.start_server()
+        opening = self.records.copy()
+        for index, envelope in enumerate(("native", "mirror"), start=1):
+            with self.subTest(envelope=envelope):
+                self.records = opening.copy()
+                native, displayed = self.captured_turn(index, mirror_delta_ms=1)
+                at = native if envelope == "native" else displayed
+                stamp = datetime.fromtimestamp(at + 0.0001, UTC)
+                self.records[-3 if envelope == "native" else -2]["timestamp"] = stamp.isoformat()
+                if envelope == "mirror":
+                    displayed = stamp.timestamp()
+                self.write_rollout(mtime=self.now)
+                self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
+                self.assertFalse(annotation_store.load(self.config))
+
+    def break_captured_turn(  # noqa: C901, PLR0912 - one arm per refused shape
+        self, conflict: str, opening: list[dict[str, Any]], prior: float
+    ) -> None:
+        """Change one fact of the last captured turn."""
+        prior_turn = opening[-1]["payload"]["turn_id"]
+        turn_records = self.records[len(opening) :]
+        # The turn is task_started, turn_context, native, mirror, task_complete.
+        native_record, mirror_record = turn_records[2], turn_records[3]
+        mirror = mirror_record["payload"]
+        nested = native_record["payload"]["internal_chat_message_metadata_passthrough"]
+        retained = native_record["metadata"]["retained_source"]["id"]
+        if conflict == "old-item-time":
+            mirror["started_at_ms"] = mirror["completed_at_ms"] = round(prior * 1000)
+        elif conflict == "item-times-differ":
+            mirror["started_at_ms"] -= 1
+        elif conflict == "completion-time-differs":
+            mirror["completed_at_ms"] -= 1
+        elif conflict == "float-start-time":
+            mirror["started_at_ms"] = float(mirror["started_at_ms"])
+        elif conflict == "float-completion-time":
+            mirror["completed_at_ms"] = float(mirror["completed_at_ms"])
+        elif conflict == "nested-turn":
+            retained["turn_id"] = prior_turn
+        elif conflict == "malformed-passthrough-turn":
+            nested["turn_id"] = ["bad"]
+        elif conflict == "malformed-retained-turn":
+            retained["turn_id"] = {"bad": True}
+        elif conflict == "native-turn-missing":
+            del nested["turn_id"], retained["turn_id"]
+        elif conflict == "mirror-turn-missing":
+            del mirror["turn_id"]
+        elif conflict == "mirror-turn-differs":
+            mirror["turn_id"] = "01a23456-7890-7000-8000-999999999999"
+        elif conflict == "other-thread":
+            mirror["thread_id"] = "another-session"
+        elif conflict == "retained-message-differs":
+            retained["message_id"] += "0"
+        elif conflict == "native-id-missing":
+            del native_record["payload"]["id"]
+        elif conflict == "intervening-prompt":
+            other = deepcopy(native_record)
+            other["payload"]["content"] = [{"type": "input_text", "text": NEW}]
+            self.records.insert(self.records.index(mirror_record), other)
+        elif conflict == "skipped-record":
+            padding = {"type": "token_count", "padding": "x" * (17 << 20)}
+            self.records.insert(
+                self.records.index(mirror_record),
+                {"timestamp": native_record["timestamp"], "type": "event_msg", "payload": padding},
+            )
+        else:
+            # Two prompts that share a turn ID with no turn boundary between them read as
+            # one turn holding the same words twice, which no capture has shown.
+            self.records.remove(opening[-1])
+            self.records.remove(turn_records[0])
+            turn = mirror["turn_id"]
+            for record in turn_records[1:]:
+                record.update(json.loads(json.dumps(record).replace(turn, prior_turn)))
+
+    def test_captured_mirror_refuses_a_replay_or_a_conflicting_nested_turn(self) -> None:
+        port = self.start_server()
+        prior, _ = self.captured_turn(1, mirror_delta_ms=0)
+        opening = self.records.copy()
+        conflicts: tuple[str | None, ...] = (
+            "old-item-time",
+            "item-times-differ",
+            "completion-time-differs",
+            "float-start-time",
+            "float-completion-time",
+            "nested-turn",
+            "malformed-passthrough-turn",
+            "malformed-retained-turn",
+            "native-turn-missing",
+            "mirror-turn-missing",
+            "mirror-turn-differs",
+            "other-thread",
+            "retained-message-differs",
+            "native-id-missing",
+            "later-than-the-bound",
+            "intervening-prompt",
+            "skipped-record",
+            "reused-turn-without-a-boundary",
+            None,
+        )
+        for index, conflict in enumerate(conflicts, start=2):
+            with self.subTest(conflict=conflict):
+                self.records = opening.copy()
+                # Build the late mirror and the rest of its turn together, including
+                # task completion and the Save clock. Keep the lag fixed for mutation tests.
+                late_mirror = conflict == "later-than-the-bound"
+                _, displayed = self.captured_turn(index, mirror_delta_ms=1001 if late_mirror else 1)
+                if conflict is not None and not late_mirror:
+                    self.break_captured_turn(conflict, opening, prior)
+                self.write_rollout(mtime=self.now)
+                self.assertEqual(displayed, self.row()["prompt_at"])
+                # Each case names the store's current revision, so one wrong save cannot
+                # make the cases after it refuse for the wrong reason.
+                saved = annotation_store.load(self.config)
+                revision = len(saved[0]["revisions"]) if saved else 0
+                # The same turn with nothing changed is the control: it saves.
+                outcome = "stored" if conflict is None else "refused"
+                self.assertEqual(outcome, self.adopt_captured_latest(port, displayed, revision))
+
+    def test_captured_latest_prompt_is_offered_and_saved_from_the_terminal(self) -> None:
+        port = self.start_server()
+        # Hold the opening prompt, so the focused offer is what names the latest one.
+        self.assertTrue(codex_holds.register(self.config, SID, START))
+        codex_holds.close_locked(self.config, {SID: ("check", START + 3)})
+        opening = self.records.copy()
+        for turns in (1, 2):
+            for delta in (0, 1):
+                with self.subTest(turns=turns, mirror_delta_ms=delta):
+                    self.records = opening.copy()
+                    # Each case saves; the same words already saved would offer nothing.
+                    Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                    for index in range(1, turns + 1):
+                        native, _ = self.captured_turn(
+                            index + delta * 2, mirror_delta_ms=delta if index == turns else 0
+                        )
+                    row = self.row()
+                    # A same-instant mirror is paired on the row itself; a later one is
+                    # verified when the reader asks.
+                    passive = annotation_store.prompt_candidate(row, "latest-prompt")[1]
+                    offered = self.context(port, prompts=True).get("latest_prompt", {}).get("at")
+                    self.assertEqual(native, passive if delta == 0 else offered)
+                    out, err = io.StringIO(), io.StringIO()
+                    code = terminal_goal.run(
+                        GoalRequest(adopt=True),
+                        named=terminal_client.Session("codex", SID, "explicit"),
+                        board=terminal_client.LoopbackBoard(port),
+                        out=out,
+                        err=err,
+                    )
+                    self.assertEqual(0, code, err.getvalue())
+                    (saved,) = annotation_store.load(self.config)
+                    self.assertEqual(native, saved["revisions"][-1]["goal_source_at"])
+
+    def test_captured_mirror_refuses_when_copy_holds_either_record(self) -> None:
+        port = self.start_server()
+        self.assertTrue(codex_holds.register(self.config, SID, START))
+        codex_holds.close_locked(self.config, {SID: ("check", START + 3)})
+        for index, hold_mirror in enumerate((False, True), start=1):
+            with self.subTest(hold_mirror=hold_mirror):
+                native, displayed = self.captured_turn(index, mirror_delta_ms=1)
+                offer = self.context(port, prompts=True).get("latest_prompt", {})
+                self.assertEqual(native, offer.get("at"))
+                held_at = displayed if hold_mirror else native
+                self.assertTrue(codex_holds.register(self.config, SID, held_at))
+                codex_holds.close_locked(self.config, {SID: ("check", held_at)})
+                self.assertNotIn("latest_prompt", self.context(port, prompts=True))
+                self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
+                self.assertFalse(annotation_store.load(self.config))
 
     def test_latest_prompt_adopts_native_time_and_identity_from_later_mirror(self) -> None:
         port = self.start_server()

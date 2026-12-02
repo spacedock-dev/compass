@@ -25,6 +25,11 @@ _TURN_BOUNDARIES = frozenset(
 _JSON_STRUCTURE = re.compile(rb'["{}\[\]:,]|[^\s"{}\[\]:,]+')
 _JSON_STRING_EDGE = re.compile(rb'["\\]')
 _ENVELOPE_STRING_BYTES = 256
+# The Codex 0.172.0 capture (docs/captures/codex/identity-turns-0.172.0-macos.jsonl) wrote each
+# user mirror 0 or 1 ms after its native message's envelope. The owner chose a 1 s bound on
+# 2026-12-01 so a loaded machine still pairs; the turn, session, words and segment checks carry
+# the safety, not the gap.
+_MIRROR_LAG_MS = 1000
 
 
 def _json_tokens(chunks: Iterable[bytes]) -> Iterator[bytes]:
@@ -127,6 +132,38 @@ def _identities(record: dict[str, Any], *names: str) -> set[str]:
     }
 
 
+def _whole_ms(at: float) -> int | None:
+    ms = round(at * 1000)
+    return ms if ms > 0 and at == ms / 1000 else None
+
+
+def _completed_mirror_ms(record: dict[str, Any], sid: Any, at: float) -> int | None:
+    """The time of a user mirror whose item says it completed when its envelope was written."""
+    payload = records.as_dict(record.get("payload"))
+    item = records.as_dict(payload.get("item"))
+    turn, item_id = payload.get("turn_id"), item.get("id")
+    started, completed = payload.get("started_at_ms"), payload.get("completed_at_ms")
+    ms = _whole_ms(at)
+    if (
+        ms is not None
+        and record.get("type") == "event_msg"
+        and payload.get("type") == "item_completed"
+        and item.get("type") == "UserMessage"
+        and isinstance(sid, str)
+        and sid
+        and payload.get("thread_id") == sid
+        and isinstance(turn, str)
+        and turn
+        and isinstance(item_id, str)
+        and item_id
+        and type(started) is int
+        and type(completed) is int
+        and started == completed == ms
+    ):
+        return ms
+    return None
+
+
 def _prompt_content(record: dict[str, Any]) -> Any:
     payload = records.as_dict(record.get("payload"))
     if record.get("type") == "response_item":
@@ -154,11 +191,13 @@ def _words(record: dict[str, Any]) -> tuple[str, bytes] | None:
 class _Latest:
     row: Mapping[str, Any]
     mirror_at: float | None = None
+    completed_mirror_ms: int | None = None
     mirror_ids: set[str] = field(default_factory=set)
     words: tuple[str, bytes] | None = None
     claimed_turn: set[str] = field(default_factory=set)
     turn_ids: set[str] = field(default_factory=set)
     pending_native: dict[str, Any] | None = None
+    paired_by_turn: bool = False
     done: bool = False
     source: dict[str, Any] | None = None
 
@@ -183,6 +222,7 @@ class _Latest:
             self.done, self.source = True, fact
         else:
             self.mirror_at, self.words = at, _words(record)
+            self.completed_mirror_ms = _completed_mirror_ms(record, self.row.get("sid"), at)
             self.mirror_ids = _identities(record, "id", "item_id", "message_id")
             self.claimed_turn = _identities(record, "turn_id")
             self.turn_ids = self.claimed_turn.copy()
@@ -201,6 +241,32 @@ class _Latest:
                 self.begin(config, record, fact, text, at)
             return
         self.pair(record, fact, at)
+
+    def matches_captured_turn(self, record: dict[str, Any], ids: set[str], at: float) -> bool:
+        # Codex 0.172.0 gives a user mirror its own item ID, so only the turn ID ties it to
+        # the native message, which carries that ID nested rather than at the top level.
+        # The item's own completion time rules out a delayed completion restamped later.
+        # Whole-second task times cannot supply this proof.
+        mirror_ms, native_ms = self.completed_mirror_ms, _whole_ms(at)
+        if (
+            mirror_ms is None
+            or native_ms is None
+            or not 0 <= mirror_ms - native_ms <= _MIRROR_LAG_MS
+            or len(self.claimed_turn) != 1
+        ):
+            return False
+        (turn,) = self.claimed_turn
+        payload = records.as_dict(record.get("payload"))
+        passthrough = records.as_dict(payload.get("internal_chat_message_metadata_passthrough"))
+        retained = records.as_dict(records.as_dict(record.get("metadata")).get("retained_source"))
+        nested = (passthrough.get("turn_id"), records.as_dict(retained.get("id")).get("turn_id"))
+        message_id = payload.get("id")
+        return (
+            isinstance(message_id, str)
+            and ids == {message_id}
+            and turn in nested
+            and all(value is None or value == turn for value in nested)
+        )
 
     def pair(self, record: dict[str, Any], fact: dict[str, Any] | None, at: float) -> None:
         outer = record.get("type")
@@ -233,17 +299,19 @@ class _Latest:
                 self.gap()
             return
         ids = _identities(record, "id", "item_id", "message_id")
+        shared_item_id = self.mirror_ids.issubset(ids)
         if (
             fact is None
             or not same
             or self.mirror_at is None
             or not 0 < at <= self.mirror_at
             or len(ids) > 1
-            or not self.mirror_ids.issubset(ids)
+            or not (shared_item_id or self.matches_captured_turn(record, ids, at))
         ):
             self.gap()
             return
         self.pending_native = fact
+        self.paired_by_turn = not shared_item_id
         if self.claimed_turn.issubset(turns):
             self.source = fact
 
@@ -254,6 +322,7 @@ class _Audit:
     sid: str
     times: set[float]
     latest: _Latest | None
+    task_starts: int = 0
     counts: Counter[SourceKey] = field(default_factory=Counter)
     skipped: set[float] = field(default_factory=set)
     digests: dict[SourceKey, str] = field(default_factory=dict)
@@ -262,9 +331,14 @@ class _Audit:
     review_key: SourceKey | None = None
     review_words: project_context.DirectionText | None = None
 
-    def visit(self, raw: bytes) -> None:
+    def visit(self, raw: bytes) -> None:  # noqa: C901 - audit turn and fact identities in one scan
         latest = self.latest
-        if (latest is None or latest.done) and b"response_item" not in raw and b"\\u" not in raw:
+        if (
+            (latest is None or latest.done)
+            and b"response_item" not in raw
+            and b"\\u" not in raw
+            and (latest is None or not latest.paired_by_turn or b"task_started" not in raw)
+        ):
             return
         try:
             record = records.as_dict(json.loads(raw))
@@ -273,6 +347,16 @@ class _Audit:
                 latest.gap()
             return
         payload = records.as_dict(record.get("payload"))
+        # The nearest boundary closes the prompt search. The rest of the bounded read can
+        # still show that an older task used the same turn ID.
+        if (
+            latest is not None
+            and latest.paired_by_turn
+            and record.get("type") == "event_msg"
+            and payload.get("type") == "task_started"
+            and latest.claimed_turn.issubset(_identities(record, "turn_id"))
+        ):
+            self.task_starts += 1
         at = records.parse_ts(record.get("timestamp") or "") or 0
         fact = None
         if (
@@ -455,7 +539,7 @@ def latest(
         return None
     selected = _Latest(row)
     audit = _Audit(config, sid, set(), selected)
-    if not _scan(path, audit, stamp) or selected.source is None:
+    if not _scan(path, audit, stamp) or selected.source is None or audit.task_starts > 1:
         return None
     ref = codex_holds.fact_reference(selected.source, sid)
     if ref is None or audit.ambiguous(_key(ref)):
