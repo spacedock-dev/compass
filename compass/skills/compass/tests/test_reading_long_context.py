@@ -34,6 +34,8 @@ from .test_reading_long_reservation import request
 
 
 class ActiveContextTest(unittest.TestCase):
+    prompt_limit = 100
+
     def test_post_call_check_does_not_reserve_another_full_timeout(self) -> None:
         self.clock[0] = 190
         self.assertEqual("job-deadline", self.module.check(self.config, self.context))
@@ -103,7 +105,9 @@ class ActiveContextTest(unittest.TestCase):
             scope_sha256=self.module.scope_digest(self.route, self.scope),
             destination_sha256=self.module.destination_digest(self.route),
         )
-        declared["plan"]["limits"]["job_ms"] = 200_000
+        declared["plan"]["limits"].update(
+            job_ms=200_000, prompt_bytes=self.prompt_limit, input_bytes=3 * self.prompt_limit
+        )
         prepared = policy.prepare_long_job(
             permission=self.permission,
             binding=declared,

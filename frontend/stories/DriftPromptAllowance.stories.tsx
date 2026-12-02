@@ -39,13 +39,21 @@ export const AReaderSeesWhatClaudeCodeReported: Story = {
     scenario: {
       route: {
         ...ROUTE,
-        capacity: { ...PREVIEW, window_source: 'learned', window_tokens: 151_000 },
+        capacity: {
+          ...PREVIEW,
+          maximum_prompt_bytes: 19_674,
+          estimated_system_tokens: 58,
+          estimate_method: 'utf8-bytes-div-3',
+          window_source: 'learned',
+          window_tokens: 151_000,
+        },
         learned_context: { limit_tokens: 151_000, learned_at: 1_700_000_100 },
       },
     },
   },
   play: async ({ canvasElement }) => {
     const checks = await openSessionTechnicalTab('Check settings', canvasElement);
+    await expect(checks.getByText('Estimated allowance: 19.213 KB.')).toBeVisible();
     await expect(
       checks.getByText(
         'Learned context limit: 151,000 tokens (reported by Claude Code on 2023-11-14 22:15:00 UTC).',

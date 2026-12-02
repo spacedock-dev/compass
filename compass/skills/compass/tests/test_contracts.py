@@ -1599,7 +1599,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         # Pure byte/estimated-context policy; no route discovery or execution.
-        "compass_runtime.reading_capacity": set(),
+        "compass_runtime.reading_capacity": {"compass_runtime.analyze_diagnostics"},
         "compass_runtime.analyze_diagnostics": set(),
         "compass_runtime.reading_pass_types": {"compass_runtime.analyze_diagnostics"},
         "compass_runtime.reading_pass_context": {
@@ -1946,6 +1946,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.supervise",
         },
         "compass_runtime.context_windows": {
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.settings",
             "compass_runtime.config",
             "compass_runtime.io",
         },
@@ -2024,6 +2026,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # a producer, and uses credential shapes in `records` so no key names a host.
         "compass_runtime.claude_settings": set(),
         "compass_runtime.reading_route": {
+            "compass_runtime.settings",
             "compass_runtime.context_windows",
             "compass_runtime.analyze_capacity",
             "compass_runtime.claude_settings",

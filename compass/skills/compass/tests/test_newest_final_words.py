@@ -31,7 +31,7 @@ from compass_runtime import (
 from compass_runtime import io as runtime_io
 from compass_runtime.collectors import claude as claude_collector
 
-from .support import make_runtime
+from .support import make_runtime, press_route
 from .test_agent_words import BUDGET, _agent, _check, _person
 
 SID = "s1"
@@ -942,7 +942,7 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
                 handler,
                 row,
                 {"revisions": revisions},
-                {},
+                press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         stamp = project_context.transcript_stamp(str(path))
@@ -1008,7 +1008,7 @@ class OnlyTheRequestedPressReadsIt(unittest.TestCase):
             handler,
             row,
             {"revisions": [{"n": 1, "at": epoch(5), "goal": "Fix the queue"}]},
-            {},
+            press_route(),
             SimpleNamespace(phase=None, capture=lambda _value: None),
         )
         self.assertEqual(1, len(self.prompts), why)
@@ -1139,7 +1139,11 @@ class TheHttpPressStampsBeforeItReadsTheContext(unittest.TestCase):
         ):
             compose: Any = http_api._RequestHandler._compose_reading
             return compose(
-                handler, row, entry, {}, SimpleNamespace(phase=None, capture=lambda _value: None)
+                handler,
+                row,
+                entry,
+                press_route(),
+                SimpleNamespace(phase=None, capture=lambda _value: None),
             )
 
     def test_a_file_that_moves_while_the_context_is_read_keeps_the_excerpt(self) -> None:

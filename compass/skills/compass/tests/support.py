@@ -42,6 +42,7 @@ from compass_runtime import (
     observer,
     project_context,
     reading_evidence,
+    reading_route,
     terminal_client,
     update_check,
 )
@@ -65,6 +66,21 @@ PAGE_BYTES = frontend_page.load_frontend_page()
 # fails rather than passing vacuously if the injection ever ships a token outside its
 # own grammar.
 FOCUS_META_RE = re.compile(rb'<meta name="compass-focus" content="[0-9a-fA-F]{1,128}">')
+
+
+def press_route(harness: str = "claude") -> reading_route.Route:
+    """A synthetic requested route for composition tests that supply their own model."""
+    return reading_route._route(
+        harness,
+        reading_route.CLAUDE,
+        reading_route.REASON_OWN_HARNESS
+        if harness == "claude"
+        else reading_route.REASON_NO_OWN_PRODUCER,
+        "Synthetic reading route",
+        fallback=harness != "claude",
+        where=lambda _provider: "",
+        claude_model="claude-sonnet-5-5",
+    )
 
 
 def without_focus_meta(page: bytes) -> bytes:

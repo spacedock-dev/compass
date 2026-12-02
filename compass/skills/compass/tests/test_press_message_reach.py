@@ -20,6 +20,7 @@ from compass_runtime.state import build_runtime_state
 
 from . import test_claude_checks as checks
 from . import test_reading as producer
+from .support import press_route
 
 NOW = checks.START.timestamp() + 3600
 EARLY = "The connection to the remote works."
@@ -362,7 +363,7 @@ class TheHttpPressAsksForItsOwnWindow(PressReachTestCase):
                 handler,
                 {"harness": "claude", "sid": checks.SHORT, "state": "working"},
                 {"revisions": [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Done"}]},
-                {},
+                press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         return got, asked

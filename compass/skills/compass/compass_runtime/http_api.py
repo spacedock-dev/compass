@@ -694,6 +694,8 @@ def published_settings(config: RuntimeConfig) -> dict[str, Any]:
         config,
         context_windows.route_key("claude", model, runtime_reading_route.destination("claude")),
     )
+    if learned is not None and not learned.applies(value.analyze_prompt_bytes):
+        learned = None
     return {
         "store_readable": readable,
         **settings.published(value),
@@ -5862,6 +5864,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
             budget, hooks.sizing = analyze_diagnostics.next_prompt_bytes(
                 entry.get("prompt_sizing"), *hooks.prompt_setting
             )
+            hooks.admission = analyze_capacity.Admission(
+                route["provider"],
+                route["model"],
+                runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
+                if route["provider"] == runtime_reading_route.CLAUDE
+                else "",
+                requested_maximum=limits.analyze_prompt_bytes,
+                config=application.config,
+                destination=route["words_destination"],
+            )
+            budget, hooks.sizing = hooks.admission.size(budget, hooks.sizing)
             transcript = (
                 runtime_observer.resolve_transcript(
                     application.config,
@@ -6006,7 +6019,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     route,
                     hooks,
                     limits.analyze_scan_megabytes * 1024 * 1024,
-                    budget,
                 ),
             )
             assessment = outcome[0]
@@ -6042,7 +6054,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
         route: runtime_reading_route.Route,
         hooks: runtime_reading_jobs.Hooks,
         scan_bytes: int | None = None,
-        prompt_bytes: int | None = None,
     ) -> dict[str, Any]:
         """Everything `produce` takes beyond the record, from the route that ran."""
         application = self.server.application
@@ -6094,18 +6105,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 masked_values_partial=press.masked_values_partial,
                 quotable=press.quotable,
             )
-        hooks.admission = analyze_capacity.Admission(
-            route["provider"],
-            route["model"],
-            runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
-            if route["provider"] == runtime_reading_route.CLAUDE
-            else "",
-            requested_maximum=prompt_bytes
-            if prompt_bytes is not None
-            else settings.DEFAULTS.analyze_prompt_bytes,
-            config=application.config,
-            destination=route["words_destination"],
-        )
         return {
             "tool_output": tool_output,
             "now": application.clock(),

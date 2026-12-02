@@ -22,7 +22,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from urllib.parse import urlsplit
 
-from . import analyze_capacity, ci_read, claude_settings, context_windows, observer, records
+from . import (
+    analyze_capacity,
+    ci_read,
+    claude_settings,
+    context_windows,
+    observer,
+    records,
+    settings,
+)
 from . import annotations as annotation_store
 from . import config as runtime_config
 
@@ -700,7 +708,14 @@ def resolve(
         )
         learned = context_windows.lookup(config, key)
         if learned is not None:
-            route["learned_context"] = learned._asdict()
+            route["learned_context"] = {
+                "limit_tokens": learned.limit_tokens,
+                "learned_at": learned.learned_at,
+            }
+            if config is not None and not learned.applies(
+                settings.load(config).analyze_prompt_bytes
+            ):
+                learned = None
         route["capacity"] = analyze_capacity.preview(
             route["provider"],
             route["model"],

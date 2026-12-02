@@ -55,7 +55,14 @@ describe('the next Analyze prompt allowance', () => {
         reading_routes: {
           claude: {
             ...ROUTE,
-            capacity: { ...PREVIEW, window_source: 'learned', window_tokens: 151_000 },
+            capacity: {
+              ...PREVIEW,
+              maximum_prompt_bytes: 19_674,
+              estimated_system_tokens: 58,
+              estimate_method: 'utf8-bytes-div-3',
+              window_source: 'learned',
+              window_tokens: 151_000,
+            },
             learned_context: { limit_tokens: 151_000, learned_at: 1_700_000_100 },
           },
         },
@@ -64,6 +71,7 @@ describe('the next Analyze prompt allowance', () => {
     await page.settle();
     await openSessionTechnicalTab('Check settings');
     await page.settle();
+    expect(allowance()).toContain('Estimated allowance: 19.213 KB.');
     expect(allowance()).toContain(
       'Learned context limit: 151,000 tokens (reported by Claude Code on 2023-11-14 22:15:00 UTC).',
     );

@@ -39,12 +39,53 @@ class LearnedContextWindowsTest(unittest.TestCase):
     def test_a_reader_keeps_the_lower_observation_until_a_larger_input_succeeds(self) -> None:
         self.report(200_000)
         self.report(300_000, at=300)
-        self.assertEqual((200_000, 100), context_windows.lookup(self.config, self.key))
+        self.assertEqual(
+            context_windows.Window(200_000, 100), context_windows.lookup(self.config, self.key)
+        )
         self.report(180_000, at=400)
         context_windows.observe(
             self.config, self.key, at=500, limit=None, successful_estimate=180_000
         )
-        self.assertEqual((180_000, 400), context_windows.lookup(self.config, self.key))
+        self.assertEqual(
+            context_windows.Window(180_000, 400), context_windows.lookup(self.config, self.key)
+        )
+
+    def test_a_reader_can_retry_after_a_limit_saved_by_the_earlier_store(self) -> None:
+        self.report(200_000)
+        previous = context_windows.lookup(self.config, self.key)
+        assert previous is not None
+        self.assertTrue(previous.applies(524_288))
+        self.assertFalse(previous.applies(1_048_576))
+        context_windows.observe(
+            self.config,
+            self.key,
+            at=200,
+            limit=None,
+            successful_estimate=100_000,
+            configured_bytes=1_048_576,
+            retried=previous,
+        )
+        current = context_windows.lookup(self.config, self.key)
+        assert current is not None
+        self.assertEqual((200_000, 100), current[:2])
+        self.assertTrue(current.applies(1_048_576))
+
+    def test_a_reader_finishing_a_trial_does_not_change_a_newer_observation(self) -> None:
+        self.report(200_000)
+        previous = context_windows.lookup(self.config, self.key)
+        self.report(180_000, at=200)
+        context_windows.observe(
+            self.config,
+            self.key,
+            at=300,
+            limit=None,
+            successful_estimate=100_000,
+            configured_bytes=1_048_576,
+            retried=previous,
+        )
+        self.assertEqual(
+            context_windows.Window(180_000, 200), context_windows.lookup(self.config, self.key)
+        )
 
     def test_a_reader_keeps_the_saved_limit_while_another_writer_holds_the_lock(self) -> None:
         self.report(200_000)
@@ -53,7 +94,9 @@ class LearnedContextWindowsTest(unittest.TestCase):
         ) as held:
             self.assertEqual(runtime_io.LOCK_HELD, held)
             self.report(180_000)
-        self.assertEqual((200_000, 100), context_windows.lookup(self.config, self.key))
+        self.assertEqual(
+            context_windows.Window(200_000, 100), context_windows.lookup(self.config, self.key)
+        )
 
     def test_a_reader_ignores_damaged_or_oversized_state(self) -> None:
         valid = [self.key, 200_000, 100]
@@ -64,6 +107,9 @@ class LearnedContextWindowsTest(unittest.TestCase):
             [[self.key, 200_000, "100"]],
             [[self.key, 200_000, 253_402_300_800]],
             [[self.key, 200_000, 100, "private words"]],
+            [[self.key, 200_000, 100, 524_288, "private words"]],
+            [[self.key, 200_000, 100, 524_288, 16_383]],
+            [[self.key, 200_000, 100, 2_097_153, 16_384]],
             [valid, valid],
             [valid, *[[index, 200_000, 100] for index in range(32)]],
         ):

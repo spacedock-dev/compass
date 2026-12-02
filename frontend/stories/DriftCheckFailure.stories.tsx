@@ -6,6 +6,7 @@ import {
   CONTEXT_LIMIT_DIAGNOSTIC,
   CONTEXT_LIMIT_SIZED_SENTENCE,
   HTTP_STATUS_DIAGNOSTIC,
+  LEARNED_SIZING_DIAGNOSTIC,
   REFUSED_SIZED_DIAGNOSTIC,
   SIZED_DIAGNOSTIC,
   UNRECOGNISED_DIAGNOSTIC,
@@ -120,6 +121,27 @@ export const NextCheckReadLess: Story = {
     ).toBeVisible();
     await expect(evidence.queryByText(/When you use Check progress/)).toBeNull();
     await expect(evidence.queryByText('Why the last check failed')).toBeNull();
+  },
+};
+
+export const AReaderSeesWhyThisCheckReadLess: Story = {
+  args: {
+    scenario: {
+      reading: readingScenario([]),
+      session: {
+        annotation_reading_diagnostic: LEARNED_SIZING_DIAGNOSTIC,
+        annotation_prompt_sizing: SIZED_DIAGNOSTIC.sizing,
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
+    await expect(
+      evidence.getByText(
+        'This check read at most 19,674 bytes of the session because Claude Code reported a limit of 151,000 tokens on 2023-11-14 22:15:00 UTC. Change the Prompt size limit to try a different size.',
+      ),
+    ).toBeVisible();
+    await expect(evidence.getByText(ACTIVE_SIZING)).toBeVisible();
   },
 };
 

@@ -2579,9 +2579,10 @@ closed label below), `source` (`stdout`, `stderr` or `none`), `returncode` (an i
 `context-limit` label). The exit code range assumes POSIX: a negative code, which is a signal, and
 a Windows exit code above 255 leave the section out rather than widen it. A press that a Cancel, a
 stop or a kill ended keeps no `cli_failure` either. An overflow reported before Cancel reached
-the job can still set the smaller budget. A press sized
-down after a context limit adds a `sizing` section of three integers: the
-Prompt size limit, the smaller budget the press used, and the reported limit it was sized from
+the job can still set the smaller budget. A press sized down after a context limit adds
+a `sizing` section with three required integers giving the Prompt size limit, the smaller budget
+the press used, and the reported limit it was sized from. Cross-session sizing also records
+when Claude Code reported the limit, in UTC epoch seconds
 ([the 2026-12-01 ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less)).
 The same validator checks both on write, load and publication; a record with any other field or
 value is dropped whole. The smaller size itself is kept apart from the press record, as
@@ -2591,15 +2592,17 @@ three integers in the same bounds as `sizing` and the route label `claude`, vali
 and every rebuild of the entry. The board publishes the three integers while the saved Prompt
 size limit matches the one recorded there. They stay out of session history and model prompts.
 
-The owner-only `compass-context-windows.json` in the Compass home stores three integers per record:
-a route digest, reported token limit and observation time in UTC epoch seconds. The digest identifies
-the Claude Code provider, requested model and named destination. The store keeps up to 32 records
+The owner-only `compass-context-windows.json` in the Compass home stores only integers. Every record
+has a route digest, reported token limit and observation time in UTC epoch seconds. Current records
+also hold the last tried Prompt size limit and the smaller prompt budget, both in bytes. The digest
+identifies the Claude Code provider, requested model and named destination. The store keeps up to 32 records
 and reads at most 4 KiB plus one byte through the guarded owned-file reader. It refuses symbolic
 links, hard links and malformed records. A process lock and the owner-only
 `compass-context-windows.json.lock` serialize atomic replacements. Only a completed progress
 check's closed Claude Code context-limit diagnostic can lower the estimate across sessions. A
 successful check with an estimated input and system prompt above the learned limit clears that
-entry. The check settings and terminal display the reported limit and its time. The file holds no
+entry. Changing the Prompt size limit lets a subsequent progress check try the new budget.
+Technical details and the terminal display the reported limit and its time. The file holds no
 session IDs, words, destination names or credentials, and the learned context windows never go to a model.
 `--forget` deletes the observations while the dashboards using that Compass home are stopped.
 

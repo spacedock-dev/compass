@@ -61,6 +61,17 @@ export const SIZED_DIAGNOSTIC = {
   },
 };
 
+export const LEARNED_SIZING_DIAGNOSTIC = {
+  ...SIZED_DIAGNOSTIC,
+  input: input('ok', 19_370),
+  sizing: {
+    configured_prompt_bytes: 524_288,
+    sized_prompt_bytes: 19_674,
+    reported_limit: 151_000,
+    learned_at: 1_700_000_100,
+  },
+};
+
 /* A sized press the guard refused before any call: its budget is recorded, but it read nothing. */
 export const REFUSED_SIZED_DIAGNOSTIC = {
   ...SIZED_DIAGNOSTIC,

@@ -8,6 +8,7 @@ import os
 import threading
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from . import analyze_diagnostics, settings
 from . import io as runtime_io
 from .config import remove_state_file
 
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
 
 FILENAME = "compass-context-windows.json"
 MAX_LIMIT_TOKENS = 999_999_999
-MAX_EPOCH_SECONDS = 253_402_300_799
+MAX_EPOCH_SECONDS = analyze_diagnostics.MAX_LEARNED_EPOCH
 _MAX_ROWS = 32
 _MAX_BYTES = 4096
 _KEY_LIMIT = 2**128
@@ -26,6 +27,13 @@ _WRITE_LOCK = threading.Lock()
 class Window(NamedTuple):
     limit_tokens: int
     learned_at: int
+    # Older records lack the setting and calibrated cap. Start with the default setting and
+    # the reserve-based allowance until a reader tries another setting.
+    configured_bytes: int = settings.DEFAULTS.analyze_prompt_bytes
+    sized_bytes: int = 0
+
+    def applies(self, configured: int) -> bool:
+        return self.configured_bytes == configured
 
 
 def route_key(provider: str, model: str, destination: str) -> int | None:
@@ -43,11 +51,18 @@ def _path(config: RuntimeConfig) -> str:
 def _valid_row(row: Any) -> bool:
     return (
         isinstance(row, list)
-        and len(row) == 3
+        and len(row) in (3, 5)
         and all(type(value) is int for value in row)
         and 0 <= row[0] < _KEY_LIMIT
         and 0 < row[1] <= MAX_LIMIT_TOKENS
         and 0 < row[2] <= MAX_EPOCH_SECONDS
+        and (
+            len(row) == 3
+            or analyze_diagnostics.SIZING_FLOOR_BYTES
+            <= min(row[3:])
+            <= max(row[3:])
+            <= analyze_diagnostics.SIZING_CEILING_BYTES
+        )
     )
 
 
@@ -69,7 +84,7 @@ def _read(config: RuntimeConfig) -> dict[int, Window]:
         or not all(_valid_row(row) for row in rows)
     ):
         return {}
-    windows = {key: Window(limit, at) for key, limit, at in rows}
+    windows = {row[0]: Window(*row[1:]) for row in rows}
     return windows if len(windows) == len(rows) else {}
 
 
@@ -84,8 +99,11 @@ def observe(
     at: int,
     limit: int | None,
     successful_estimate: int | None,
+    configured_bytes: int = 0,
+    sized_bytes: int = 0,
+    retried: Window | None = None,
 ) -> None:
-    """Remember a smaller reported limit, or forget one contradicted by a success."""
+    """Update an observation or reapply it after a trial at a changed setting."""
     with (
         _WRITE_LOCK,
         runtime_io.held_file_lock(
@@ -97,22 +115,41 @@ def observe(
         windows = _read(config)
         current = windows.get(key)
         if limit is not None and (current is None or limit < current.limit_tokens):
-            if not _valid_row([key, limit, at]):
+            row = [key, limit, at]
+            if configured_bytes or sized_bytes:
+                row.extend((configured_bytes, sized_bytes))
+            if not _valid_row(row):
                 return
-            windows[key] = Window(limit, at)
+            windows[key] = Window(*row[1:])
         elif (
             current is not None
             and successful_estimate is not None
             and successful_estimate > current.limit_tokens
         ):
             del windows[key]
+        elif current is not None and current == retried:
+            updated = current._replace(
+                configured_bytes=configured_bytes,
+                sized_bytes=current.sized_bytes or analyze_diagnostics.SIZING_CEILING_BYTES,
+            )
+            if not _valid_row([key, *updated]):
+                return
+            windows[key] = updated
         else:
             return
         newest = sorted(windows, key=lambda key: windows[key].learned_at, reverse=True)[:_MAX_ROWS]
         try:
             runtime_io.atomic_write_owner_only(
                 _path(config),
-                json.dumps([[key, *windows[key]] for key in newest]),
+                json.dumps(
+                    [
+                        [
+                            key,
+                            *(windows[key] if windows[key].sized_bytes else windows[key][:2]),
+                        ]
+                        for key in newest
+                    ]
+                ),
                 root=config.state_home,
                 sync=True,
             )

@@ -23,8 +23,9 @@ def _assess(
     environ: Mapping[str, str] | None = None,
     root: Path | None = None,
     learned: context_windows.Window | None = None,
+    controls: claude_settings.Controls | None = None,
 ) -> tuple[reading_capacity.Capacity, claude_settings.Controls]:
-    controls = (
+    controls = controls or (
         claude_settings.resolve(model, environ=environ, root=root)
         if provider == "claude"
         else claude_settings.Controls()
@@ -38,6 +39,7 @@ def _assess(
         window_limits=controls.window_limits,
         configuration_ambiguous=bool(controls.refusal),
         learned_window_tokens=learned.limit_tokens if learned else None,
+        learned_prompt_bytes=(learned.sized_bytes or None) if learned else None,
     ), controls
 
 
@@ -115,17 +117,48 @@ class Admission:
         self.provider = provider
         self.model = model
         self.system_prompt = system_prompt
-        self.requested_maximum = requested_maximum
+        self.configured_maximum = self.requested_maximum = requested_maximum
         self.measurement: dict[str, Any] | None = None
         self.config = config
         self.key = context_windows.route_key(provider, model, destination)
+        self.retried: context_windows.Window | None = None
+
+    def size(self, budget: int, sizing: dict[str, Any] | None) -> tuple[int, dict[str, Any] | None]:
+        learned = context_windows.lookup(self.config, self.key)
+        if learned is not None and learned.applies(self.configured_maximum):
+            baseline, controls = _assess("", self.provider, self.model, self.system_prompt)
+            capacity, _ = _assess(
+                "",
+                self.provider,
+                self.model,
+                self.system_prompt,
+                learned=learned,
+                controls=controls,
+            )
+            if (
+                settings.ANALYZE_PROMPT_MIN_BYTES
+                <= capacity.maximum_prompt_bytes
+                < min(budget, baseline.maximum_prompt_bytes)
+            ):
+                budget = capacity.maximum_prompt_bytes
+                sizing = {
+                    "configured_prompt_bytes": self.configured_maximum,
+                    "sized_prompt_bytes": budget,
+                    "reported_limit": learned.limit_tokens,
+                    "learned_at": learned.learned_at,
+                }
+        self.requested_maximum = budget
+        return budget, sizing
 
     def reset(self) -> None:
         """A new invocation may stop before admission measures any capacity."""
         self.measurement = None
+        self.retried = None
 
     def __call__(self, prompt: str) -> str | None:
         learned = context_windows.lookup(self.config, self.key)
+        if learned is not None and not learned.applies(self.configured_maximum):
+            self.retried, learned = learned, None
         capacity, controls = _assess(
             prompt, self.provider, self.model, self.system_prompt, learned=learned
         )
@@ -142,7 +175,7 @@ class Admission:
     ) -> None:
         if self.config is None or self.key is None or not spent:
             return
-        checked = analyze_diagnostics.validate(diagnostic, spent=spent)
+        checked = analyze_diagnostics.validate(diagnostic)
         if checked is None:
             return
         measured = checked["input"]
@@ -156,9 +189,21 @@ class Admission:
             if succeeded and capacity
             else None
         )
-        if estimate is not None or (
-            limit is not None and limit < reading_capacity.DOCUMENTED_WINDOW
-        ):
+        sized = None
+        if failure and limit is not None and limit < reading_capacity.DOCUMENTED_WINDOW:
+            sized = analyze_diagnostics.sized_prompt_bytes(
+                measured["prompt_bytes"], failure["reported_tokens"], limit
+            )
+        else:
+            limit = None
+        if limit is not None or estimate is not None or self.retried is not None:
             context_windows.observe(
-                self.config, self.key, at=int(now), limit=limit, successful_estimate=estimate
+                self.config,
+                self.key,
+                at=int(now),
+                limit=limit,
+                successful_estimate=estimate,
+                configured_bytes=self.configured_maximum,
+                sized_bytes=sized or settings.ANALYZE_PROMPT_MIN_BYTES,
+                retried=self.retried,
             )

@@ -15,6 +15,7 @@ from compass_runtime import io as runtime_io
 
 from . import test_claude_checks as checks
 from . import test_reading as producer
+from .support import press_route
 
 
 class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
@@ -79,7 +80,7 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
                             {"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Tests pass"}
                         ]
                     },
-                    {},
+                    press_route(),
                     SimpleNamespace(phase=None, capture=lambda _value: None),
                 )
                 self.assertEqual("", why)

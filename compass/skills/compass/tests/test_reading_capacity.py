@@ -6,8 +6,14 @@ import dataclasses
 import importlib
 import importlib.util
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
+
+from compass_runtime import analyze_capacity, context_windows
+
+from .support import make_runtime
 
 
 class ReadingCapacityTest(unittest.TestCase):
@@ -89,6 +95,86 @@ class ReadingCapacityTest(unittest.TestCase):
             self.assess(window_limits=(900_000,), learned_window_tokens=200_000).window_tokens,
         )
         self.assertEqual(1_000_000, self.assess(learned_window_tokens=2_000_000).window_tokens)
+
+    def test_a_reader_can_use_the_minimum_after_a_very_small_reported_limit(self) -> None:
+        self.assertTrue(self.assess("x" * 16_384, learned_window_tokens=128_000).allowed)
+        self.assertFalse(self.assess("x" * 16_385, learned_window_tokens=128_000).allowed)
+        self.assertFalse(
+            self.assess(window_limits=(130_000,), learned_window_tokens=128_000).allowed
+        )
+
+    def test_a_reader_cannot_teach_a_million_token_limit_from_a_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            config, _ = make_runtime(state_home=home, state_dir=Path(home))
+            admit = analyze_capacity.Admission(
+                "claude",
+                "claude-sonnet-5-5",
+                "",
+                requested_maximum=524_288,
+                config=config,
+                destination="Anthropic",
+            )
+            diagnostic: dict[str, Any] = {
+                "version": 1,
+                "input": {
+                    "kind": "actual-input",
+                    "prompt_bytes": 200_000,
+                    "elapsed_ms": 0,
+                    "outcome": "context-limit",
+                    "attempt_reserved": True,
+                    "model_invoked": True,
+                },
+                "capacity": None,
+                "cli_failure": {
+                    "reason": "context-limit",
+                    "source": "stdout",
+                    "returncode": 1,
+                    "api_status": None,
+                    "reported_tokens": 1_100_000,
+                    "reported_limit": 1_000_000,
+                },
+            }
+            admit.observe(diagnostic, succeeded=False, spent=True, now=100)
+            self.assertIsNone(context_windows.lookup(config, admit.key))
+            diagnostic["cli_failure"]["reported_limit"] = 200_000
+            admit.observe(diagnostic, succeeded=False, spent=False, now=110)
+            self.assertIsNone(context_windows.lookup(config, admit.key))
+            admit.observe(diagnostic, succeeded=False, spent=True, now=120)
+            self.assertIsNotNone(context_windows.lookup(config, admit.key))
+
+    def test_a_reader_whose_model_was_never_invoked_keeps_the_learned_limit(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            config, _ = make_runtime(state_home=home, state_dir=Path(home))
+            admit = analyze_capacity.Admission(
+                "claude",
+                "claude-sonnet-5-5",
+                "",
+                requested_maximum=524_288,
+                config=config,
+                destination="Anthropic",
+            )
+            admit("x" * 100_000)
+            assert admit.key is not None
+            context_windows.observe(
+                config, admit.key, at=100, limit=20_000, successful_estimate=None
+            )
+            diagnostic: dict[str, Any] = {
+                "version": 1,
+                "input": {
+                    "kind": "actual-input",
+                    "prompt_bytes": 100_000,
+                    "elapsed_ms": 0,
+                    "outcome": "ok",
+                    "attempt_reserved": True,
+                    "model_invoked": False,
+                },
+                "capacity": admit.measurement,
+            }
+            admit.observe(diagnostic, succeeded=True, spent=True, now=200)
+            self.assertIsNotNone(context_windows.lookup(config, admit.key))
+            diagnostic["input"]["model_invoked"] = True
+            admit.observe(diagnostic, succeeded=True, spent=True, now=210)
+            self.assertIsNone(context_windows.lookup(config, admit.key))
 
     def test_positive_controls_never_enlarge_an_unknown_route(self) -> None:
         for limit in (1_000_000, 10_000_000):

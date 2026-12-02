@@ -14,7 +14,7 @@ from unittest import mock
 from compass_runtime import http_api, observer, project_context, reading, records
 from compass_runtime import io as runtime_io
 
-from .support import make_runtime
+from .support import make_runtime, press_route
 from .test_agent_words import BUDGET, _agent, _check, _person
 from .test_slash_command_direction import prompt_command
 
@@ -184,7 +184,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
                 handler,
                 row,
                 {"revisions": revisions},
-                {},
+                press_route(),
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         reading.produce(
@@ -238,7 +238,7 @@ class ThePressRecoversOnlyListedWindowWords(unittest.TestCase):
                         handler,
                         {"harness": harness, "sid": "s1", "state": "working"},
                         {"revisions": [{"n": 1, "at": 50, "goal": "Check queue"}]},
-                        {},
+                        press_route(harness),
                         SimpleNamespace(phase=None, capture=lambda _value: None),
                     )
                 self.assertEqual(1, len(prompts))

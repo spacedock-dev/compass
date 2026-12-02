@@ -34,6 +34,7 @@ from compass_runtime import (
 
 from . import test_reading as base
 from .supervise_support import controlled_reap
+from .support import press_route
 from .test_goal_verdict import goal_row
 
 if TYPE_CHECKING:
@@ -953,7 +954,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             seen.update(kwargs)
             return None, reading.WITHHELD_WINDOW_EMPTY, False
 
-        route: dict[str, Any] = {}
+        route = press_route()
         row = {"harness": "claude", "sid": "s1", "state": "working", "ended_at": None}
         entry = {"revisions": [{"n": 1, "at": 50.0, "goal": GOAL_TEXT}]}
         with (
@@ -970,7 +971,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
                 cast("Any", self.handler),
                 row,
                 cast("Any", entry),
-                cast("Any", route),
+                route,
                 cast("Any", self.hooks),
             )
             self.assertEqual(reading.WITHHELD_WINDOW_EMPTY, result[1])
@@ -1028,7 +1029,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
                 cast("Any", self.handler),
                 {"harness": "claude", "sid": "s1", "state": "working", "ended_at": None},
                 cast("Any", entry),
-                cast("Any", {}),
+                press_route(),
                 cast("Any", self.hooks),
             )
         self.assertEqual(frozenset({"line_1", "line_2"}), self.hooks.on_a_check)

@@ -6,6 +6,7 @@ import {
   CONTEXT_LIMIT_DIAGNOSTIC,
   CONTEXT_LIMIT_SIZED_SENTENCE,
   HTTP_STATUS_DIAGNOSTIC,
+  LEARNED_SIZING_DIAGNOSTIC,
   REFUSED_SIZED_DIAGNOSTIC,
   SIZED_DIAGNOSTIC,
   UNRECOGNISED_DIAGNOSTIC,
@@ -65,6 +66,42 @@ describe('why the last check failed, under Show technical details', () => {
     const text = await details({ annotation_reading_diagnostic: SIZED_DIAGNOSTIC });
     expect(text).toBe(
       "This check read at most 279,069 bytes of the session. The Prompt size limit at the time was 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
+    );
+  });
+
+  it('tells a reader when Claude Code reported the limit that made this check smaller', async () => {
+    const text = await details({
+      annotation_reading_diagnostic: LEARNED_SIZING_DIAGNOSTIC,
+    });
+    expect(text).toBe(
+      'This check read at most 19,674 bytes of the session because Claude Code reported a limit of 151,000 tokens on 2023-11-14 22:15:00 UTC. Change the Prompt size limit to try a different size.',
+    );
+  });
+
+  it('claims no read for a sized press that never reached the model', async () => {
+    const page = mountDrift({
+      session: {
+        annotation_reading_diagnostic: REFUSED_SIZED_DIAGNOSTIC,
+        annotation_reading_count: 1,
+      },
+    });
+    await page.settle();
+    await openSessionTechnicalTab('Evidence');
+    expect(document.body.textContent).toContain('1 drift check requested');
+    expect(document.querySelector('[data-next-check-failure]')).toBeNull();
+    expect(document.body.textContent).not.toContain('read at most');
+  });
+
+  it('a reader sees why the last check read less and how much a future check can use', async () => {
+    const text = await details({
+      annotation_reading_diagnostic: LEARNED_SIZING_DIAGNOSTIC,
+      annotation_prompt_sizing: SIZED_DIAGNOSTIC.sizing,
+    });
+    expect(text).toContain(
+      'This check read at most 19,674 bytes of the session because Claude Code reported a limit of 151,000 tokens on 2023-11-14 22:15:00 UTC. Change the Prompt size limit to try a different size.',
+    );
+    expect(text).toContain(
+      "When you use Check progress with Claude Code, its prompt will be at most 279,069 bytes until you change the Prompt size limit. The current limit is 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
     );
   });
 

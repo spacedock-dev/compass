@@ -480,6 +480,20 @@ class CliFailureSchemaTest(unittest.TestCase):
         numbers_without_overflow["cli_failure"]["reason"] = "rate-limited"
         self.assertIsNone(self.module.validate(numbers_without_overflow))
 
+    def test_a_reader_gets_a_learned_date_only_from_a_closed_integer_record(self) -> None:
+        value = diagnostic()
+        value["sizing"] = {
+            "configured_prompt_bytes": 524_288,
+            "sized_prompt_bytes": 19_674,
+            "reported_limit": 151_000,
+            "learned_at": 1_700_000_100,
+        }
+        self.assertEqual(value, self.module.validate(value))
+        for invalid in ("PRIVATE", 0, True, 253_402_300_800):
+            with self.subTest(invalid=invalid):
+                value["sizing"]["learned_at"] = invalid
+                self.assertIsNone(self.module.validate(value))
+
     def test_sizing_is_closed_and_never_above_the_setting_or_below_the_floor(self) -> None:
         value = diagnostic()
         value["sizing"] = {

@@ -1,4 +1,5 @@
 import { allowanceText, capacityPreview } from '../api/promptCapacity';
+import { learnedDate } from '../api/readingDiagnostic';
 import type { Row } from '../observed';
 
 const tokenCount = new Intl.NumberFormat('en-US');
@@ -6,19 +7,16 @@ const tokenCount = new Intl.NumberFormat('en-US');
 function learnedLimitText(value: unknown): string | null {
   if (!value || typeof value !== 'object') return null;
   const { limit_tokens: limit, learned_at: at } = value as Record<string, unknown>;
+  const when = learnedDate(at);
   if (
     typeof limit !== 'number' ||
     !Number.isInteger(limit) ||
     limit < 1 ||
     limit > 999_999_999 ||
-    typeof at !== 'number' ||
-    !Number.isInteger(at) ||
-    at < 1 ||
-    at > 253_402_300_799
+    !when
   )
     return null;
-  const when = new Date(at * 1000).toISOString().slice(0, 19).replace('T', ' ');
-  return `Learned context limit: ${tokenCount.format(limit)} tokens (reported by Claude Code on ${when} UTC).`;
+  return `Learned context limit: ${tokenCount.format(limit)} tokens (reported by Claude Code on ${when}).`;
 }
 
 /** The current route preview describes the next press, never a stored assessment. */

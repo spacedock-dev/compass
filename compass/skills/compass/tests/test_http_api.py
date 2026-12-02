@@ -4855,29 +4855,107 @@ class ReadingRouteTest(unittest.TestCase):
             "but this conversation is only ~2524 tokens PRIVATE\n".encode()
         )
 
-    def test_a_reader_in_another_session_is_refused_at_the_learned_limit(self) -> None:
-        calls: list[str] = []
+    def test_a_reader_checks_both_sessions_again_at_the_learned_limit(self) -> None:
+        for limit, budget in ((151_000, 19_674), (128_000, 16_384), (300_000, 53_377)):
+            with self.subTest(limit=limit):
+                calls: list[int] = []
+
+                def runner(
+                    command: list[str],
+                    *,
+                    calls: list[int] = calls,
+                    limit: int = limit,
+                    **kwargs: Any,
+                ) -> Any:
+                    calls.append(len(kwargs["input"].encode()))
+                    if len(calls) == 1:
+                        self._write_context_overflow(kwargs["stdout"], limit=limit)
+                        return subprocess.CompletedProcess(command, 1)
+                    kwargs["stdout"].write(b"{}")
+                    return subprocess.CompletedProcess(command, 0)
+
+                press = self._claude_press(provider="claude", words_destination="Anthropic")
+                with self._claude_route_with_two_sessions(runner) as (config, application, port):
+                    self.assertEqual(202, self._post(port, press)[0])
+                    for sid in ("s1", "s2"):
+                        self.assertEqual(202, self._post(port, {**press, "sid": sid})[0])
+                        self.assertEqual({"produced": True, "reason": ""}, self.outcomes[-1])
+                        entry = annotation_store.find(annotation_store.load(config), "claude", sid)
+                        assert entry is not None
+                        details = annotation_store.published(entry)["reading_diagnostic"]
+                        self.assertEqual(budget, details["capacity"]["requested_maximum"])
+                        if sid == "s2" or limit < 300_000:
+                            self.assertEqual(
+                                {
+                                    "configured_prompt_bytes": 524_288,
+                                    "sized_prompt_bytes": budget,
+                                    "reported_limit": limit,
+                                    "learned_at": 1_700_000_100,
+                                },
+                                details["sizing"],
+                            )
+                    self.assertEqual(3, len(calls))
+                    self.assertLessEqual(max(calls[1:]), budget)
+                    self.assertLess(max(calls[1:]), calls[0])
+                    self.assertEqual(
+                        3, reading_policy.status(config, now=application.clock())["used"]
+                    )
+
+    def test_a_reader_tries_a_larger_check_after_changing_the_setting(self) -> None:
+        calls: list[int] = []
 
         def runner(command: list[str], **kwargs: Any) -> Any:
-            calls.append(kwargs["input"])
-            self._write_context_overflow(kwargs["stdout"])
-            return subprocess.CompletedProcess(command, 1)
+            calls.append(len(kwargs["input"].encode()))
+            if len(calls) == 1:
+                self._write_context_overflow(kwargs["stdout"], limit=20_000)
+                return subprocess.CompletedProcess(command, 1)
+            kwargs["stdout"].write(b"{}")
+            return subprocess.CompletedProcess(command, 0)
 
         press = self._claude_press(provider="claude", words_destination="Anthropic")
-        with self._claude_route_with_two_sessions(runner) as (config, application, port):
+        with self._claude_route_with_two_sessions(runner) as (config, _, port):
+            self.assertEqual(202, self._post(port, press)[0])
+            runtime_settings.save(config, {"analyze_prompt_bytes": 1_048_576})
+            route_preview = runtime_reading_route.resolve("claude", config=config)["capacity"]
+            self.assertEqual(1_000_000, route_preview["window_tokens"])
+            self.assertEqual(
+                route_preview, http_api.published_settings(config)["capacities"]["claude"]
+            )
+            self.assertEqual(202, self._post(port, press)[0])
+            self.assertEqual({"produced": True, "reason": ""}, self.outcomes[-1])
+            self.assertEqual(2, len(calls))
+            self.assertGreater(calls[1], 60_000)
+            entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+            assert entry is not None
+            details = annotation_store.published(entry)["reading_diagnostic"]
+            self.assertNotIn("sizing", details)
+            self.assertEqual(1_048_576, details["capacity"]["requested_maximum"])
+            self.assertNotIn(
+                "learned_context", runtime_reading_route.resolve("claude", config=config)
+            )
+            self.assertEqual(202, self._post(port, {**press, "sid": "s2"})[0])
+            self.assertGreater(calls[2], 60_000)
+
+    def test_a_reader_whose_retry_proves_no_larger_window_reads_less_again(self) -> None:
+        calls: list[int] = []
+
+        def runner(command: list[str], **kwargs: Any) -> Any:
+            calls.append(len(kwargs["input"].encode()))
+            if len(calls) == 1:
+                self._write_context_overflow(kwargs["stdout"])
+                return subprocess.CompletedProcess(command, 1)
+            kwargs["stdout"].write(b"{}")
+            return subprocess.CompletedProcess(command, 0)
+
+        press = self._claude_press(provider="claude", words_destination="Anthropic")
+        with self._claude_route_with_two_sessions(runner) as (config, _, port):
+            self.assertEqual(202, self._post(port, press)[0])
+            runtime_settings.save(config, {"analyze_prompt_bytes": 1_048_576})
             self.assertEqual(202, self._post(port, press)[0])
             self.assertEqual(202, self._post(port, {**press, "sid": "s2"})[0])
-            self.assertEqual(
-                {"produced": False, "reason": "context-admission", "spent": False},
-                self.outcomes[-1],
-            )
-            self.assertEqual(1, len(calls))
-            self.assertEqual(1, reading_policy.status(config, now=application.clock())["used"])
-            entry = annotation_store.find(annotation_store.load(config), "claude", "s2")
-            self.assertIn(
-                "Nothing was sent to the model, and no progress check was counted.",
-                annotation_store.published(entry)["reading_withheld"],
-            )
+            self.assertEqual(3, len(calls))
+            self.assertEqual(calls[0], calls[1])
+            self.assertLessEqual(calls[2], 19_674)
 
     def test_a_reader_sees_the_learned_limit_and_date_in_terminal_details(self) -> None:
         def runner(command: list[str], **kwargs: Any) -> Any:
@@ -4937,9 +5015,9 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertTrue(path.is_file(), "the learning must survive the dashboard")
         rows = json.loads(path.read_bytes())
         self.assertEqual(1, len(rows))
-        self.assertEqual(3, len(rows[0]))
+        self.assertEqual(5, len(rows[0]))
         self.assertTrue(all(type(value) is int for value in rows[0]))
-        self.assertEqual([151_000, 1_700_000_100], rows[0][1:])
+        self.assertEqual([151_000, 1_700_000_100, 524_288], rows[0][1:4])
         self.assertEqual(0, cli._forget(config, 0))
         self.assertFalse(path.exists())
 
