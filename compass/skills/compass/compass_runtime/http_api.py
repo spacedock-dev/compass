@@ -3337,7 +3337,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not isinstance(values, dict):
             self._reject(400, "the body names no values")
             return
-        config = self.server.application.config
+        application = self.server.application
+        config = application.config
         try:
             settings.save(config, values)
         except settings.InvalidSettingError:
@@ -3348,6 +3349,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         except OSError:
             self._reject(503, "the settings store could not be written")
             return
+        if "analyze_prompt_bytes" in values:
+            application.snapshot.clear()
         self._send(
             json.dumps(published_settings(config), separators=(",", ":")).encode(),
             "application/json",

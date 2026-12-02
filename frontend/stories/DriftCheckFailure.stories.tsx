@@ -25,7 +25,7 @@ type Story = StoryObj<typeof meta>;
 const NO_WORDS =
   "Compass keeps none of Claude Code's own words, because they can repeat what was sent.";
 const ACTIVE_SIZING =
-  "Future Claude Code checks will read at most 279,069 bytes of this session until you change the Prompt size limit. The current limit is 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.";
+  "When you use Check progress with Claude Code, its prompt will be at most 279,069 bytes until you change the Prompt size limit. The current limit is 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.";
 
 export const ContextLimitWithReportedSize: Story = {
   args: {
@@ -118,7 +118,7 @@ export const NextCheckReadLess: Story = {
         "This check read at most 279,069 bytes of the session. The Prompt size limit at the time was 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
       ),
     ).toBeVisible();
-    await expect(evidence.queryByText(/Future Claude Code checks/)).toBeNull();
+    await expect(evidence.queryByText(/When you use Check progress/)).toBeNull();
     await expect(evidence.queryByText('Why the last check failed')).toBeNull();
   },
 };

@@ -160,6 +160,15 @@ def _write(path: Path, marker: dict[str, Any]) -> None:
     checked = validate(marker)
     if checked is None:
         raise ValueError("Invalid marker")
+    # v3.4.0 refuses the whole recovery marker if a pass has a newer diagnostic section.
+    sections = ("version", "input", "capacity", "prepared", "selection")
+    for slot in checked["passes"]:
+        observation = slot["observation"]
+        diagnostic = observation["diagnostic"]
+        if diagnostic is not None:
+            observation["diagnostic"] = {
+                name: diagnostic[name] for name in sections if name in diagnostic
+            }
     payload = reading_long_jobs.canonical(checked).encode("utf-8")
     if len(payload) > MAX_MARKER_BYTES:
         raise ValueError("Marker size bound")

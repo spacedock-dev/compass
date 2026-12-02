@@ -7,8 +7,6 @@ from typing import Any
 from . import analyze_diagnostics
 
 _PLAN_COUNTS = ("version", "max_evidence_passes", "max_reconciliation_passes", "max_calls")
-# Older dashboards refuse a whole marker on an unrecognised diagnostic section.
-_PASS_DIAGNOSTIC_SECTIONS = ("version", "input", "capacity", "prepared", "selection")
 _LIMITS = (
     "prompt_bytes",
     "input_bytes",
@@ -65,10 +63,6 @@ def validate_pass(value: Any, *, plan: Any) -> dict[str, Any] | None:
     diagnostic = analyze_diagnostics.validate(value["diagnostic"])
     if value["diagnostic"] is not None and diagnostic is None:
         return None
-    if diagnostic is not None:
-        diagnostic = {
-            name: diagnostic[name] for name in _PASS_DIAGNOSTIC_SECTIONS if name in diagnostic
-        }
     return {**value, "diagnostic": diagnostic}
 
 

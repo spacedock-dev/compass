@@ -125,12 +125,17 @@ class LongMarkerTest(unittest.TestCase):
             },
         }
         self.assertTrue(self.settle(owner, value=overflow))
+        self.assertTrue(self.reserve(owner, ordinal=2).launch)
+        compact = {key: measured[key] for key in ("version", "input", "capacity")}
+        self.assertTrue(
+            self.settle(owner, ordinal=2, value={**compact, "cli_failure": overflow["cli_failure"]})
+        )
         marker = json.loads(self.path(owner).read_text())
-        slot = marker["passes"][0]
-        self.assertEqual("settled", slot["state"])
-        self.assertIs(True, slot["charged"])
-        # The v3.4.0 diagnostic validator admits exactly these sections for a measured pass.
-        self.assertEqual(measured, slot["observation"]["diagnostic"])
+        for slot, expected in zip(marker["passes"], (measured, compact), strict=True):
+            self.assertEqual("settled", slot["state"])
+            self.assertIs(True, slot["charged"])
+            # v3.4.0 admits either the three- or five-section diagnostic.
+            self.assertEqual(expected, slot["observation"]["diagnostic"])
 
     def test_pending_precedes_sql_charge_and_charged_write_precedes_one_execution_permission(
         self,

@@ -222,7 +222,7 @@ export const CHECK_FAILURE = {
   sized: (sized: number, configured: number, limit: number) =>
     `This check read at most ${thousands(sized)} bytes of the session. The Prompt size limit at the time was ${thousands(configured)} bytes, and an earlier check went over Claude Code's limit of ${thousands(limit)} tokens.`,
   activeSizing: (sized: number, configured: number, limit: number) =>
-    `Future Claude Code checks will read at most ${thousands(sized)} bytes of this session until you change the Prompt size limit. The current limit is ${thousands(configured)} bytes, and an earlier check went over Claude Code's limit of ${thousands(limit)} tokens.`,
+    `When you use Check progress with Claude Code, its prompt will be at most ${thousands(sized)} bytes until you change the Prompt size limit. The current limit is ${thousands(configured)} bytes, and an earlier check went over Claude Code's limit of ${thousands(limit)} tokens.`,
 } as const;
 
 export const STORED_WHY: Readonly<Record<string, string>> = {

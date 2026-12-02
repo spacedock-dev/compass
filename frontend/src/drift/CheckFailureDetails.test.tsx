@@ -74,7 +74,7 @@ describe('why the last check failed, under Show technical details', () => {
       annotation_prompt_sizing: SIZED_DIAGNOSTIC.sizing,
     });
     expect(text).toBe(
-      "Future Claude Code checks will read at most 279,069 bytes of this session until you change the Prompt size limit. The current limit is 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
+      "When you use Check progress with Claude Code, its prompt will be at most 279,069 bytes until you change the Prompt size limit. The current limit is 524,288 bytes, and an earlier check went over Claude Code's limit of 200,000 tokens.",
     );
   });
 

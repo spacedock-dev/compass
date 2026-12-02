@@ -10808,9 +10808,15 @@ diagnostic.
   and the next Claude Code outcome at that setting removes the old record. Setting the limit back
   before pressing finds the size where it was.
 
-Evidence shows the last check's budget when it reached the model. It shows the active limit for
-future Claude Code checks even after a refusal without a diagnostic. Changing the setting removes
-the future-check sentence while leaving the last check's evidence available.
+Evidence shows the last check's budget when it reached the model. Even after a refusal without a
+diagnostic, Evidence shows the active prompt limit for Check progress on the Claude Code route.
+Long analysis uses its own pass budgets. Saving a new Prompt size limit invalidates the server's
+board snapshot, and Settings refreshes the board after confirming the save. Evidence then drops
+the earlier limit for future prompts and keeps the last check's evidence available.
+
+Saved long-analysis observations retain validated failure details when a reader edits the goal.
+Recovery markers keep the diagnostic sections that v3.4.0 accepts so a downgrade can still
+recover a settled pass.
 
 ### Owner ruling 2026-11-06: a remote settings cache is dynamic only when it can change the model
 
