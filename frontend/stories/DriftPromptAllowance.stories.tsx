@@ -34,6 +34,26 @@ const PREVIEW = {
   can_lower_prompt_setting: true,
 };
 
+export const AReaderSeesWhatClaudeCodeReported: Story = {
+  args: {
+    scenario: {
+      route: {
+        ...ROUTE,
+        capacity: { ...PREVIEW, window_source: 'learned', window_tokens: 151_000 },
+        learned_context: { limit_tokens: 151_000, learned_at: 1_700_000_100 },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const checks = await openSessionTechnicalTab('Check settings', canvasElement);
+    await expect(
+      checks.getByText(
+        'Learned context limit: 151,000 tokens (reported by Claude Code on 2023-11-14 22:15:00 UTC).',
+      ),
+    ).toBeVisible();
+  },
+};
+
 /* The published producer refusal, not a synchronous HTTP policy rejection. The real job can collect
    evidence before admission refuses the assembled prompt; this story starts with HTTP 202 and waits
    for that job to disappear with its stored outcome. Backend tests establish the unspent model seam. */

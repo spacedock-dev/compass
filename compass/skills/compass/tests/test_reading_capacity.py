@@ -80,6 +80,16 @@ class ReadingCapacityTest(unittest.TestCase):
         )
         self.assertTrue(self.assess("x" * 40_960, window_limits=(200_000,)).allowed)
 
+    def test_a_reader_with_a_stricter_setting_stays_within_that_window(self) -> None:
+        result = self.assess(window_limits=(180_000,), learned_window_tokens=200_000)
+        self.assertEqual(180_000, result.window_tokens)
+        self.assertEqual("configured", result.window_source)
+        self.assertEqual(
+            200_000,
+            self.assess(window_limits=(900_000,), learned_window_tokens=200_000).window_tokens,
+        )
+        self.assertEqual(1_000_000, self.assess(learned_window_tokens=2_000_000).window_tokens)
+
     def test_positive_controls_never_enlarge_an_unknown_route(self) -> None:
         for limit in (1_000_000, 10_000_000):
             with self.subTest(limit=limit):

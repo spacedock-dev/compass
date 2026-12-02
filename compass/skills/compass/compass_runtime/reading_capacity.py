@@ -34,7 +34,7 @@ class Capacity:
     system_prompt_bytes: int
     maximum_prompt_bytes: int
     window_tokens: int | None
-    window_source: Literal["documented", "configured", "unknown"]
+    window_source: Literal["documented", "configured", "learned", "unknown"]
     estimated_input_tokens: int
     estimated_system_tokens: int
     estimated_total_tokens: int | None
@@ -54,6 +54,7 @@ def assess(
     deployment: str = "unknown",
     window_limits: tuple[int, ...] | list[int] = (),
     configuration_ambiguous: bool = False,
+    learned_window_tokens: int | None = None,
 ) -> Capacity:
     """Apply limits already decoded by the caller, without changing preference.
 
@@ -84,11 +85,19 @@ def assess(
         not invalid and provider == "claude" and deployment == "direct" and model in _KNOWN_MODELS
     )
     window = DOCUMENTED_WINDOW if known else None
-    source: Literal["documented", "configured", "unknown"] = "documented" if known else "unknown"
+    source: Literal["documented", "configured", "learned", "unknown"] = (
+        "documented" if known else "unknown"
+    )
     if not invalid and window_limits:
         lower = min(window_limits)
         if window is None or lower < window:
             window, source = lower, "configured"
+    if (
+        not invalid
+        and learned_window_tokens is not None
+        and (window is None or learned_window_tokens < window)
+    ):
+        window, source = learned_window_tokens, "learned"
     maximum = EXTENDED_BYTES if known else LEGACY_BYTES
     total = None
     if window is not None:

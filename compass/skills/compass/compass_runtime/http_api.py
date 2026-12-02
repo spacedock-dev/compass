@@ -34,6 +34,7 @@ from compass_runtime import (
     codex_holds,
     codex_reading,
     compass_turns,
+    context_windows,
     copied_corrections,
     correction,
     departures,
@@ -688,6 +689,11 @@ CLAUDE_USAGE_BODY_CAP_BYTES = 2048
 def published_settings(config: RuntimeConfig) -> dict[str, Any]:
     """Stored preferences and separate route estimates, identical on GET and POST."""
     value, updates_off, readable = settings.preferences(config)
+    model = config.claude_reading_model
+    learned = context_windows.lookup(
+        config,
+        context_windows.route_key("claude", model, runtime_reading_route.destination("claude")),
+    )
     return {
         "store_readable": readable,
         **settings.published(value),
@@ -698,7 +704,7 @@ def published_settings(config: RuntimeConfig) -> dict[str, Any]:
         },
         "capacities": {
             "claude": analyze_capacity.preview(
-                "claude", config.claude_reading_model, runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
+                "claude", model, runtime_observer.CLAUDE_READING_SYSTEM_PROMPT, learned=learned
             ),
             "codex": analyze_capacity.preview("codex", runtime_observer.OBSERVER_MODEL, ""),
         },
@@ -6088,6 +6094,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 masked_values_partial=press.masked_values_partial,
                 quotable=press.quotable,
             )
+        hooks.admission = analyze_capacity.Admission(
+            route["provider"],
+            route["model"],
+            runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
+            if route["provider"] == runtime_reading_route.CLAUDE
+            else "",
+            requested_maximum=prompt_bytes
+            if prompt_bytes is not None
+            else settings.DEFAULTS.analyze_prompt_bytes,
+            config=application.config,
+            destination=route["words_destination"],
+        )
         return {
             "tool_output": tool_output,
             "now": application.clock(),
@@ -6121,16 +6139,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 before_reserve=hooks.before_reserve,
                 cancelled=hooks.cancelled,
                 content=_press_content(route["harness"]),
-                admit_prompt=analyze_capacity.Admission(
-                    route["provider"],
-                    route["model"],
-                    runtime_observer.CLAUDE_READING_SYSTEM_PROMPT
-                    if route["provider"] == runtime_reading_route.CLAUDE
-                    else "",
-                    requested_maximum=prompt_bytes
-                    if prompt_bytes is not None
-                    else settings.DEFAULTS.analyze_prompt_bytes,
-                ),
+                admit_prompt=hooks.admission,
             ),
         }
 

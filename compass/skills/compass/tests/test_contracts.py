@@ -1261,6 +1261,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # The CLI is the assembly point, so it may import any runtime module.
         "compass_runtime.cli": {
+            "compass_runtime.context_windows",
             "compass_runtime.declared_parent_store",
             "compass_runtime.update_check",
             # A starting run removes Claude reading output and stderr files that a
@@ -1944,7 +1945,14 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.reading_policy",
             "compass_runtime.supervise",
         },
+        "compass_runtime.context_windows": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+        },
         "compass_runtime.analyze_capacity": {
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.config",
+            "compass_runtime.context_windows",
             "compass_runtime.claude_settings",
             "compass_runtime.reading_capacity",
             "compass_runtime.settings",
@@ -1996,6 +2004,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # store and reads the job registry beside the slot in `reading`. The
         # application it runs over is a protocol, so it never imports upward.
         "compass_runtime.reading_jobs": {
+            "compass_runtime.analyze_capacity",
             "compass_runtime.reading_evidence",
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.annotations",
@@ -2015,6 +2024,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # a producer, and uses credential shapes in `records` so no key names a host.
         "compass_runtime.claude_settings": set(),
         "compass_runtime.reading_route": {
+            "compass_runtime.context_windows",
             "compass_runtime.analyze_capacity",
             "compass_runtime.claude_settings",
             "compass_runtime.config",
@@ -2113,6 +2123,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # question and option text it stores. The register route builds the
         # `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
+            "compass_runtime.context_windows",
             "compass_runtime.codex_goal_sources",
             "compass_runtime.codex_holds",
             "compass_runtime.plan.publish",

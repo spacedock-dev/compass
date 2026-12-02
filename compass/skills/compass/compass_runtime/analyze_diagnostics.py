@@ -64,7 +64,7 @@ _CAPACITY_LABELS = {
         "no-route",
         "settings-refused",
     },
-    "window_source": {"documented", "configured", "unknown"},
+    "window_source": {"documented", "configured", "learned", "unknown"},
     "estimate_method": {"utf8-bytes-div-3", "legacy-byte-cap"},
     "policy": {"analyze-context-v1"},
     "configuration_reason": {

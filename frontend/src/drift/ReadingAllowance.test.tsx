@@ -49,6 +49,41 @@ describe('the next Analyze prompt allowance', () => {
     expect(allowance()).not.toContain('512 KB');
   });
 
+  it('lets a reader check when Claude Code reported a smaller window', async () => {
+    const page = mountDrift({
+      payload: {
+        reading_routes: {
+          claude: {
+            ...ROUTE,
+            capacity: { ...PREVIEW, window_source: 'learned', window_tokens: 151_000 },
+            learned_context: { limit_tokens: 151_000, learned_at: 1_700_000_100 },
+          },
+        },
+      },
+    });
+    await page.settle();
+    await openSessionTechnicalTab('Check settings');
+    await page.settle();
+    expect(allowance()).toContain(
+      'Learned context limit: 151,000 tokens (reported by Claude Code on 2023-11-14 22:15:00 UTC).',
+    );
+  });
+
+  it.each([
+    { limit_tokens: 151_000, learned_at: 'unknown' },
+    { limit_tokens: 0, learned_at: 1_700_000_100 },
+    { limit_tokens: 151_000, learned_at: 253_402_300_800 },
+  ])('omits an unusable learned context detail (%#)', async (learned_context) => {
+    const page = mountDrift({
+      payload: { reading_routes: { claude: { ...ROUTE, capacity: PREVIEW, learned_context } } },
+    });
+    await page.settle();
+    await openSessionTechnicalTab('Check settings');
+    await page.settle();
+    expect(allowance()).toContain('Estimated allowance: 512 KB.');
+    expect(allowance()).not.toContain('Learned context limit');
+  });
+
   it.each([
     undefined,
     null,

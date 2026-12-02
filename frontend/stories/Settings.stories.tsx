@@ -990,6 +990,8 @@ export const ForgetEverythingInline: Story = {
     await expect(
       stop.compareDocumentPosition(forget) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    const deletes = within(card.getByRole('list', { name: 'Deletes' }));
+    await expect(deletes.getByText('Learned context limits')).toBeVisible();
     await expect(card.getByRole('list', { name: 'Deletes' })).toBeVisible();
     await expect(card.getByRole('list', { name: 'Keeps' })).toBeVisible();
     await expect(

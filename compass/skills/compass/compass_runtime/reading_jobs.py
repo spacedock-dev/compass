@@ -39,6 +39,7 @@ from . import io as runtime_io
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from .analyze_capacity import Admission
     from .config import RuntimeConfig
     from .state import RuntimeState
 
@@ -117,6 +118,7 @@ class Hooks:
         # departure on such a line for good.
         self.on_a_check: frozenset[str] = frozenset()
         self.analyze_diagnostic: dict[str, Any] | None = None
+        self.admission: Admission | None = None
         # How this press was sized down after a context limit, set by the press before it reads,
         # and kept in every snapshot so the record says why it read less.
         self.sizing: dict[str, Any] | None = None
@@ -371,6 +373,13 @@ def _run(application: Application, job: reading.Job, compose: Callable[[Hooks], 
         if reading.seal_job(job) and outcome is not None:
             outcome = _cancelled(job, outcome, spent=hooks.spent)
         if outcome is not None:
+            if hooks.admission is not None and outcome[1] not in _ENDED_BY_COMPASS:
+                hooks.admission.observe(
+                    hooks.analyze_diagnostic,
+                    succeeded=outcome[0] is not None,
+                    spent=outcome[2],
+                    now=application.clock(),
+                )
             durable = _record(
                 application,
                 job,

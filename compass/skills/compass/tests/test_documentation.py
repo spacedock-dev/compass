@@ -2907,6 +2907,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # inventory does for unrelated `output` keys, so another read still fails.
         self.assertEqual(
             {
+                "analyze_capacity.py": 1,
                 # The third reads the stored measurement a press after a context limit is sized from.
                 "analyze_diagnostics.py": 3,
                 "claude_data.py": 1,
@@ -3851,6 +3852,12 @@ class ClaudeFailureCopyDocumentationTest(unittest.TestCase):
         self.assertIn("(integers from 1 to 999,999,999, both or neither", self.FLAT)
         self.assertEqual(999_999_999, analyze_diagnostics._REPORTED_MAX)
         self.assertIn("a `sizing` section of three integers", self.FLAT)
+
+    def test_a_reader_can_find_what_the_learned_context_store_keeps(self) -> None:
+        self.assertIn("`compass-context-windows.json`", self.FLAT)
+        self.assertIn("three integers per record", self.FLAT)
+        self.assertIn("route digest, reported token limit and observation time", self.FLAT)
+        self.assertIn("the learned context windows never go to a model", self.FLAT)
 
     def test_the_no_words_promise_stands_beside_the_new_fields(self) -> None:
         self.assertIn("no word of the CLI's output is stored, served or logged", self.FLAT)

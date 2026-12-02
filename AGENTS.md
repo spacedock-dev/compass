@@ -50,6 +50,7 @@ compass/                           # plugin root: Claude Code, Codex, Antigravit
         │   ├── loopback_transport.py # whole-exchange deadlines for client and lifecycle probes
         │   ├── terminal_monitor.py # detached per-session terminal lease holder
         │   ├── monitor_store.py    # private control records and persistent OS lock paths
+        │   ├── context_windows.py # private Claude Code context limits shared by progress checks
         │   ├── terminal_drift.py   # stdlib-only: --drift, rendered from the server's drift_views, and its press
 │   ├── codex_holds.py      # durable Copy message windows and native message admission
 │   ├── codex_reading.py    # applies the hold rule to Codex readings
