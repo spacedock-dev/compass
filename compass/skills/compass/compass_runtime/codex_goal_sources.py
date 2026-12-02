@@ -197,6 +197,7 @@ class _Latest:
     claimed_turn: set[str] = field(default_factory=set)
     turn_ids: set[str] = field(default_factory=set)
     pending_native: dict[str, Any] | None = None
+    paired_by_turn: bool = False
     done: bool = False
     source: dict[str, Any] | None = None
 
@@ -258,10 +259,14 @@ class _Latest:
         payload = records.as_dict(record.get("payload"))
         passthrough = records.as_dict(payload.get("internal_chat_message_metadata_passthrough"))
         retained = records.as_dict(records.as_dict(record.get("metadata")).get("retained_source"))
-        nested = {passthrough.get("turn_id"), records.as_dict(retained.get("id")).get("turn_id")}
+        nested = (passthrough.get("turn_id"), records.as_dict(retained.get("id")).get("turn_id"))
         message_id = payload.get("id")
-        # `pair` has already refused a record whose turn IDs disagree with each other.
-        return isinstance(message_id, str) and ids == {message_id} and turn in nested
+        return (
+            isinstance(message_id, str)
+            and ids == {message_id}
+            and turn in nested
+            and all(value is None or value == turn for value in nested)
+        )
 
     def pair(self, record: dict[str, Any], fact: dict[str, Any] | None, at: float) -> None:
         outer = record.get("type")
@@ -294,17 +299,19 @@ class _Latest:
                 self.gap()
             return
         ids = _identities(record, "id", "item_id", "message_id")
+        shared_item_id = self.mirror_ids.issubset(ids)
         if (
             fact is None
             or not same
             or self.mirror_at is None
             or not 0 < at <= self.mirror_at
             or len(ids) > 1
-            or not (self.mirror_ids.issubset(ids) or self.matches_captured_turn(record, ids, at))
+            or not (shared_item_id or self.matches_captured_turn(record, ids, at))
         ):
             self.gap()
             return
         self.pending_native = fact
+        self.paired_by_turn = not shared_item_id
         if self.claimed_turn.issubset(turns):
             self.source = fact
 
@@ -315,6 +322,7 @@ class _Audit:
     sid: str
     times: set[float]
     latest: _Latest | None
+    task_starts: int = 0
     counts: Counter[SourceKey] = field(default_factory=Counter)
     skipped: set[float] = field(default_factory=set)
     digests: dict[SourceKey, str] = field(default_factory=dict)
@@ -323,9 +331,14 @@ class _Audit:
     review_key: SourceKey | None = None
     review_words: project_context.DirectionText | None = None
 
-    def visit(self, raw: bytes) -> None:
+    def visit(self, raw: bytes) -> None:  # noqa: C901 - audit turn and fact identities in one scan
         latest = self.latest
-        if (latest is None or latest.done) and b"response_item" not in raw and b"\\u" not in raw:
+        if (
+            (latest is None or latest.done)
+            and b"response_item" not in raw
+            and b"\\u" not in raw
+            and (latest is None or not latest.paired_by_turn or b"task_started" not in raw)
+        ):
             return
         try:
             record = records.as_dict(json.loads(raw))
@@ -334,6 +347,16 @@ class _Audit:
                 latest.gap()
             return
         payload = records.as_dict(record.get("payload"))
+        # The nearest boundary closes the prompt search. The rest of the bounded read can
+        # still show that an older task used the same turn ID.
+        if (
+            latest is not None
+            and latest.paired_by_turn
+            and record.get("type") == "event_msg"
+            and payload.get("type") == "task_started"
+            and latest.claimed_turn.issubset(_identities(record, "turn_id"))
+        ):
+            self.task_starts += 1
         at = records.parse_ts(record.get("timestamp") or "") or 0
         fact = None
         if (
@@ -516,7 +539,7 @@ def latest(
         return None
     selected = _Latest(row)
     audit = _Audit(config, sid, set(), selected)
-    if not _scan(path, audit, stamp) or selected.source is None:
+    if not _scan(path, audit, stamp) or selected.source is None or audit.task_starts > 1:
         return None
     ref = codex_holds.fact_reference(selected.source, sid)
     if ref is None or audit.ambiguous(_key(ref)):

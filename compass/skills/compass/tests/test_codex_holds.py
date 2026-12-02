@@ -1041,7 +1041,63 @@ class CodexHoldTest(unittest.TestCase):
                 self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
                 self.assertFalse(annotation_store.load(self.config))
 
-    def break_captured_turn(  # noqa: C901 - one arm per refused shape
+    def test_captured_mirror_refuses_a_turn_id_reused_across_tasks(self) -> None:
+        port = self.start_server()
+        self.captured_turn(1, mirror_delta_ms=0)
+        earlier_turn = self.records[-5]["payload"]["turn_id"]
+        self.records[-3]["payload"]["content"][0]["text"] = NEW
+        self.records[-2]["payload"]["item"]["content"][0]["text"] = NEW
+        opening = self.records.copy()
+        for intervening_task in (False, True):
+            with self.subTest(intervening_task=intervening_task):
+                self.records = opening.copy()
+                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                if intervening_task:
+                    self.captured_turn(2, mirror_delta_ms=0)
+                _, displayed = self.captured_turn(3, mirror_delta_ms=1)
+                turn = self.records[-5]["payload"]["turn_id"]
+                self.records[-5:] = json.loads(
+                    json.dumps(self.records[-5:]).replace(turn, earlier_turn)
+                )
+                self.write_rollout(mtime=self.now)
+                self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
+                self.assertFalse(annotation_store.load(self.config))
+
+    def test_captured_mirror_can_use_either_nested_turn_id(self) -> None:
+        port = self.start_server()
+        opening = self.records.copy()
+        for index, missing in enumerate(("passthrough", "retained"), start=1):
+            with self.subTest(missing=missing):
+                self.records = opening.copy()
+                Path(annotation_store.store_path(self.config)).unlink(missing_ok=True)
+                native, displayed = self.captured_turn(index, mirror_delta_ms=1)
+                record = self.records[-3]
+                if missing == "passthrough":
+                    del record["payload"]["internal_chat_message_metadata_passthrough"]["turn_id"]
+                else:
+                    del record["metadata"]["retained_source"]["id"]["turn_id"]
+                self.write_rollout(mtime=self.now)
+                self.assertEqual("stored", self.adopt_captured_latest(port, displayed))
+                (saved,) = annotation_store.load(self.config)
+                self.assertEqual(native, saved["revisions"][-1]["goal_source_at"])
+
+    def test_captured_mirror_refuses_sub_millisecond_envelopes(self) -> None:
+        port = self.start_server()
+        opening = self.records.copy()
+        for index, envelope in enumerate(("native", "mirror"), start=1):
+            with self.subTest(envelope=envelope):
+                self.records = opening.copy()
+                native, displayed = self.captured_turn(index, mirror_delta_ms=1)
+                at = native if envelope == "native" else displayed
+                stamp = datetime.fromtimestamp(at + 0.0001, UTC)
+                self.records[-3 if envelope == "native" else -2]["timestamp"] = stamp.isoformat()
+                if envelope == "mirror":
+                    displayed = stamp.timestamp()
+                self.write_rollout(mtime=self.now)
+                self.assertEqual("refused", self.adopt_captured_latest(port, displayed))
+                self.assertFalse(annotation_store.load(self.config))
+
+    def break_captured_turn(  # noqa: C901, PLR0912 - one arm per refused shape
         self, conflict: str, opening: list[dict[str, Any]], prior: float
     ) -> None:
         """Change one fact of the last captured turn."""
@@ -1056,8 +1112,18 @@ class CodexHoldTest(unittest.TestCase):
             mirror["started_at_ms"] = mirror["completed_at_ms"] = round(prior * 1000)
         elif conflict == "item-times-differ":
             mirror["started_at_ms"] -= 1
+        elif conflict == "completion-time-differs":
+            mirror["completed_at_ms"] -= 1
+        elif conflict == "float-start-time":
+            mirror["started_at_ms"] = float(mirror["started_at_ms"])
+        elif conflict == "float-completion-time":
+            mirror["completed_at_ms"] = float(mirror["completed_at_ms"])
         elif conflict == "nested-turn":
             retained["turn_id"] = prior_turn
+        elif conflict == "malformed-passthrough-turn":
+            nested["turn_id"] = ["bad"]
+        elif conflict == "malformed-retained-turn":
+            retained["turn_id"] = {"bad": True}
         elif conflict == "native-turn-missing":
             del nested["turn_id"], retained["turn_id"]
         elif conflict == "mirror-turn-missing":
@@ -1068,6 +1134,8 @@ class CodexHoldTest(unittest.TestCase):
             mirror["thread_id"] = "another-session"
         elif conflict == "retained-message-differs":
             retained["message_id"] += "0"
+        elif conflict == "native-id-missing":
+            del native_record["payload"]["id"]
         elif conflict == "intervening-prompt":
             other = deepcopy(native_record)
             other["payload"]["content"] = [{"type": "input_text", "text": NEW}]
@@ -1094,12 +1162,18 @@ class CodexHoldTest(unittest.TestCase):
         conflicts: tuple[str | None, ...] = (
             "old-item-time",
             "item-times-differ",
+            "completion-time-differs",
+            "float-start-time",
+            "float-completion-time",
             "nested-turn",
+            "malformed-passthrough-turn",
+            "malformed-retained-turn",
             "native-turn-missing",
             "mirror-turn-missing",
             "mirror-turn-differs",
             "other-thread",
             "retained-message-differs",
+            "native-id-missing",
             "later-than-the-bound",
             "intervening-prompt",
             "skipped-record",
