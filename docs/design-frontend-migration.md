@@ -30,6 +30,13 @@ The recorded page offered Steer back for Claude Code. The differential test comp
 recordings at that historical reach. The Codex correction stories verify the new offer, the
 delivery hints and the held-message display.
 
+Departure (2026-12-02, unloaded cites): a Can't tell line whose cited entries all sit in pages the
+session page has not loaded read as citing nothing on the recorded page ("Can't tell: nothing recorded
+shows this yet", with "Nothing recorded shows this yet" as its reason). The page now says "Can't tell:
+what was read does not settle this" and "What it read neither shows nor contradicts this.", beside the
+existing note about unloaded entries. `frontend/src/drift/result.differential.test.ts` maps the recorded
+sentence to the new one for that case only. The recorded answers stay fixed.
+
 Departure (2026-11-24, saved progress): the far-right Sessions cell shows the current saved departure pill,
 Out of date or Goal too vague to check. `frontend/test/sessionCanvasRowDeviation.ts` sets aside that cell's
 `data-next-drift-pill` or `data-next-row-absence` in the comparison. The Sessions canvas story checks the

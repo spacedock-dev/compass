@@ -168,7 +168,16 @@ describe('the result stage says what the legacy page says', () => {
       for (const [index, row] of same.criteria.entries()) {
         const theirs = legacyShape.criteria[index];
         for (const short of [false, true]) {
-          const a = legacy.call('nextCockpitResultStatus', theirs, numbers, byId, short);
+          const recorded = legacy.call('nextCockpitResultStatus', theirs, numbers, byId, short);
+          // Departure (2026-12-02, unloaded cites): a Can't tell row whose cites all sit in unloaded pages
+          // read as citing nothing on the retired page. It now says what was read does not settle it.
+          // docs/design-frontend-migration.md#held-to-recorded-answers
+          const unloadedOnly =
+            row.citedIds.length === 0 && row.unloaded > 0 && !row.why && !row.limit;
+          const a =
+            unloadedOnly && recorded === "Can't tell: nothing recorded shows this yet"
+              ? "Can't tell: what was read does not settle this"
+              : recorded;
           const b = resultStatus(row, labels(numbers), byId, short);
           const found = firstDifference(canonical(a), canonical(b));
           if (found)

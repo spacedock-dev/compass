@@ -803,6 +803,37 @@ export const EveryCantTellLineSaysItsOwnReason: Story = {
   },
 };
 
+/* A line whose only cite sits in an older page the session page has not loaded still read something, so it
+   never says nothing was recorded. */
+export const ACantTellCitingOnlyUnloadedEntriesSaysWhatWasReadDoesNotSettleIt: Story = {
+  ...scenario({
+    session: {
+      annotation_line_1: 'The migration is reversible',
+      ...stored(
+        reading({
+          goal: GOAL_CONSISTENT,
+          line_1: {
+            result: 'not verifiable from available evidence',
+            cites: ['older-entry'],
+            detail: '',
+            clause: 'The migration is reversible',
+          },
+        }),
+      ),
+    },
+    facts: [PERSON, PASSED],
+  }),
+  play: async ({ canvasElement }) => {
+    const shown = await result(await card(canvasElement));
+    const row = shown.querySelector<HTMLElement>('[data-next-result-row="line_1"]');
+    await expect(row?.dataset['nextResultState']).toBe('cant-tell');
+    const reason = row?.querySelector<HTMLElement>('[data-next-reason]')?.textContent ?? '';
+    await expect(reason).toBe('What it read neither shows nor contradicts this.');
+    await expect(row?.textContent ?? '').not.toContain(RESULT_NOTHING_SHOWS_REASON);
+    await expect(row?.textContent ?? '').not.toContain('nothing recorded shows this yet');
+  },
+};
+
 /* The agent's claim, contradicted: the quiet row says where, gives the stored detail and cites both entries. */
 export const ClaimContradicted: Story = {
   ...scenario({
