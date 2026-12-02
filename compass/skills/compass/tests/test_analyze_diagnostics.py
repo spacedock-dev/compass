@@ -760,6 +760,34 @@ class PromptSizingStoreTest(unittest.TestCase):
         )
         self.assertNotIn("prompt_sizing", self.reopened())
 
+    def succeeded(self, press: analyze_diagnostics.PressSetting) -> str:
+        criteria = {
+            name: {"result": reading.RESULT_UNVERIFIABLE, "cites": (), "detail": "", "clause": ""}
+            for name in (reading.CONSTRAINT_GOAL,)
+        }
+        assessment: Any = {
+            "revision_read": 1,
+            "stamp": "",
+            "cutoff": "",
+            "scope": reading.SCOPE_FINAL,
+            "scope_text": reading.SCOPE_TEXT[reading.SCOPE_FINAL],
+            "ended_at_read": 99.0,
+            "criteria": criteria,
+        }
+        return annotation_store.record_reading(
+            self.config, self.state, "claude", "s1", assessment=assessment, prompt_setting=press
+        )
+
+    def test_a_success_keeps_it_at_the_same_setting_and_drops_it_at_another(self) -> None:
+        self.withheld(
+            overflow_diagnostic(), reading.WITHHELD_CONTEXT_LIMIT_SIZED, prompt_setting=self.press
+        )
+        self.succeeded(self.press)
+        self.assertEqual(sizing_state(), self.reopened()["prompt_sizing"])
+        # The reader changed the limit and the check read in full: setting it back reads in full too.
+        self.succeeded(analyze_diagnostics.PressSetting(262_144, "claude"))
+        self.assertNotIn("prompt_sizing", self.reopened())
+
     def test_a_planted_word_drops_the_stored_size_on_load(self) -> None:
         self.withheld(
             overflow_diagnostic(), reading.WITHHELD_CONTEXT_LIMIT_SIZED, prompt_setting=self.press

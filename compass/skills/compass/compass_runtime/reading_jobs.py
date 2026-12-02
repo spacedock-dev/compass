@@ -542,6 +542,7 @@ def _write_outcome(
                 on_a_check=on_a_check,
                 analyze_diagnostic=checked,
                 evidence=evidence,
+                prompt_setting=prompt_setting,
             )
         else:
             answer = annotation_store.record_withheld(

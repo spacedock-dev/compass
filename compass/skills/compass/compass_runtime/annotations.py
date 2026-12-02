@@ -2693,6 +2693,7 @@ def record_reading(  # noqa: PLR0913 (independent outcome fields at the shared w
     long_publication: bool = False,
     long_publish_guard: Callable[[Annotation], bool] | None = None,
     evidence: reading_evidence.Record | None = None,
+    prompt_setting: analyze_diagnostics.PressSetting | None = None,
 ) -> str:
     """Store one reading beside the words it read. Returns an `OUTCOMES` token.
 
@@ -2739,6 +2740,7 @@ def record_reading(  # noqa: PLR0913 (independent outcome fields at the shared w
         long_publication=long_publication,
         long_publish_guard=long_publish_guard,
         evidence=evidence,
+        prompt_setting=prompt_setting,
     )
 
 
