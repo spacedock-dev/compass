@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2581671,
+    "bytes": 2582947,
     "file": "react.html",
-    "sha256": "21f2d8648d7921af13b53f42f010ca9d9546a47baa5c502b33d199079f6238ae"
+    "sha256": "61d39715c1cf4903f98a708d239e3f8c6f334d143e9ef3919bb75dd0ea19e78b"
   },
   "format": 1,
   "frontend": "react",
@@ -251,11 +251,11 @@
       },
       {
         "file": "frontend/src/api/promptCapacity.ts",
-        "sha256": "7b12f2053d7498c144a988799180ca5ec99d19c111c59e68f71b9dfbff12bc03"
+        "sha256": "a1a994f89b0864b3dd6d22c210a6697029b79031fb3d7525a5016c1c7b9c55b2"
       },
       {
         "file": "frontend/src/api/readingDiagnostic.ts",
-        "sha256": "eb651331869870c8ea47412f1242193c25843f58e740ea11c954d1897ab59c14"
+        "sha256": "f1d4e2813285638c2611dc2aeb601372099205b45157f1efc97de679e6f88eab"
       },
       {
         "file": "frontend/src/api/readings.ts",
@@ -267,7 +267,7 @@
       },
       {
         "file": "frontend/src/api/types.ts",
-        "sha256": "805f1bb5789e5894834d15e45a03ddf81a4ecdf2f7a65dcee51f0159e995e3dc"
+        "sha256": "50002b2794b6e9f50ab25111fc8c3e2f026c6bb89b838becce7fe774871dad45"
       },
       {
         "file": "frontend/src/attention/AttentionAnnouncer.tsx",
@@ -519,7 +519,7 @@
       },
       {
         "file": "frontend/src/drift/CheckFailureDetails.tsx",
-        "sha256": "8c6a58bc6e7fcd711093fa92b94a2e78f50c93f9a027b2faa626a9f94e285bd2"
+        "sha256": "787556ff6c743da9b568456397dfb55fb0523345a4bb4720984c986b67799ff9"
       },
       {
         "file": "frontend/src/drift/CheckRun.tsx",
@@ -615,7 +615,7 @@
       },
       {
         "file": "frontend/src/drift/ReadingAllowance.tsx",
-        "sha256": "83ba9e742a94694597af8759719920a71effe6b95c48d8ea6a635098eec0dc1c"
+        "sha256": "317c4296a9a54cf99493aa23541a5b03f8f27d61825ff3d76a476073aecbb8f1"
       },
       {
         "file": "frontend/src/drift/ReadingCapBanner.tsx",
@@ -751,7 +751,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "5a838fb70089f304b20d4f7bf9b26665ce9ca0a416d0019d6854835fbc4f2576"
+        "sha256": "05e3742d3d933aff4d1d319a09a1ac5a341e1a2fa9cc032cdc862219650f82a4"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -1407,7 +1407,7 @@
       },
       {
         "file": "frontend/src/settings/YourDataCard.tsx",
-        "sha256": "0c8f813bdb501f6ccf317aa9b5b3b45b8595809705b3ac9f7c29f05f47c08ef8"
+        "sha256": "442e11bdfaac21715ed542705719fecf654e531dc524a85575dcbfd080330fa1"
       },
       {
         "file": "frontend/src/settings/index.ts",
