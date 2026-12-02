@@ -79,8 +79,10 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
 
 - Goal shows your saved goal and what done looks like. How goals work explains what Compass reads.
 - Is it on track? shows the progress answer and the actions you can take. It repeats the header's
-  Check progress button, so Not checked yet always sits beside the way to check. The two buttons
-  are one control: pressing either starts one check, and both wait while it runs.
+  Check progress button, so Not checked yet always sits beside the way to check. The buttons
+  work together, so pressing either starts one check and both wait while it runs. When the answer is
+  Can't tell, Compass gives a reason and one next step. A goal or outcome line the model could
+  not settle may also show which way it leaned, marked low confidence.
 - Right now shows the latest published activity and helpers. Each helper has a small tile:
   Working while it runs, and State not known once it stops, because no agent records when a
   helper finished. Open the session to see its next step and whether it is blocked. When it
@@ -89,8 +91,9 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
 - Project links to the project and counts its other sessions that were active today, as in
   "2 other sessions today · 1 working".
 - What's happened so far starts with Compass's outline, made from the record without a model.
-  If the record grows or changes, Compass starts the outline over. If a Claude Code outline is
-  incomplete and Compass found helper records, the card says how many it read in full.
+  If the record grows or changes, Compass reads it again. When an outline is incomplete and
+  Compass could count the Claude Code helper records, the card says how many it read in full
+  and whether it finished the main record.
   Codex outlines only your messages. A Claude Code summary adds an opening paragraph and short
   phases. Open one phase at a time. Off course here opens the matching evidence. A flag from an
   earlier check that predates new work says so. A phase shows its earliest cited time once the
@@ -100,14 +103,19 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
   summaries made from excerpts offer Summarize again.
 
 At the foot of the page, Show technical details opens the Activity log. Evidence holds the
-check's findings, numbered sources, and reading limits. When a check failed in Claude Code,
-Evidence also says why the last check failed, using only fixed labels and numbers such as the exit
-code, an HTTP status, or the size and limit Claude Code reported. None of Claude Code's own words
-are kept. After a check that was too large, Check progress with Claude Code uses a smaller prompt
-until you change the Prompt size limit. Evidence shows the active smaller limit even if the latest
-check was refused or cancelled. Saving a different limit updates Evidence and the next press
-uses the new limit. Long analysis uses its own limits. A citation opens Activity log
-and takes you to its entry. The log keeps your filter if it includes the entry and switches
+check's findings, numbered sources, and reading limits. A check that Claude Code says was too
+large gives that reason on the progress card. When failure details are available, Evidence
+shows fixed labels and numbers such as the exit code, HTTP status, or the size and limit Claude
+Code reported. Compass keeps none of the error text. When Claude Code reports both token counts,
+later checks can use a smaller prompt.
+Evidence can show the smaller size for this session even after a refusal or cancellation. Other
+sessions using the same Claude Code model and named destination can also use the learned limit.
+Saving a different Prompt size limit updates Evidence and lets the next check try the new size.
+Long analysis has its own limits.
+[What Compass keeps about a check](../SECURITY.md#observer-model-calls)
+
+A citation opens Activity log and takes you to its entry. The log keeps your filter if it
+includes the entry and switches
 to All if needed. Choose You, Agent, Commands, Files or Cited to narrow the loaded record.
 Cited includes entries linked from readings and summaries. The log says how many loaded entries
 the filter hides. Entries marked "Before reading window" fall outside the progress check for

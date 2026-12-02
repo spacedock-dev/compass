@@ -358,8 +358,9 @@ correction names no Compass entry number, and a departure cited at one of the ag
 quotes that message's first sentence ("where you said …"). On the session page, Steer back
 starts with a short editable message naming your goal or, when only lines are saved, the first
 line the check found a departure from. On Claude Code and Codex, Copy message copies what you see.
-Compass never sends it for you. After you use Copy message on Codex, your messages through the
-next completed progress check stay in Activity log as your words. You cannot adopt those messages
+Compass never sends it for you. After you use Copy message on Codex, the hold lasts until the
+next progress check saves a reading. Messages you sent during the hold stay in Activity log as
+your words. You cannot adopt those messages
 as a goal or outcome line, and they neither demote nor clear a departure. Where a mark or a reading of earlier words withholds it, the card says why. The
 quotes link counts distinct stored citations for the departures and opens Evidence at the first
 available quote. What the check read includes the written files grouped by folder. The
