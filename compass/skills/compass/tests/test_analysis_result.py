@@ -1898,7 +1898,7 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
                 for name, value in patches.items():
                     stack.enter_context(patch.object(http_api, name, value))
                 compose_reading: Any = http_api._RequestHandler._compose_reading
-                return compose_reading(handler, row, entry, types.SimpleNamespace(), hooks)
+                return compose_reading(handler, row, entry, {}, hooks)
 
         thread = reading_jobs.launch(app, job, compose)
         thread.join(timeout=30)
