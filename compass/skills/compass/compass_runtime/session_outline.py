@@ -670,7 +670,7 @@ def _limit_parent(
     sid: str,
     *,
     reason: str = "outline_state_limit",
-    stamps: tuple[tuple[str, session_source.Stamp | None], ...] = (),
+    stamps: tuple[tuple[str, session_source.Stamp | None], ...],
 ) -> tuple[tuple[dict[str, Any], dict[str, Any] | None], _FactGraph | None]:
     old = previous.extras if previous and isinstance(previous.extras, _Progress) else None
     coverage = old.coverage if old else None
@@ -707,7 +707,7 @@ def _limit_parent(
     public_coverage["notes"] = list(public_coverage["notes"])
     _report_records(public_coverage, old.checkpoint if old else None, stamps)
     answer.update(reason=reason, coverage=public_coverage)
-    result = (answer, old.result[1] if old and old.identity == identity else None)
+    result = (answer, old.result[1] if old else None)
     progress = _Progress(
         identity, old.checkpoint if old else None, coverage, result, terminal=reason != "time"
     )
@@ -723,12 +723,9 @@ def _advance_parent(
     harness, sid = request.harness, request.sid
     identity, stamps, deadline = request.identity, request.stamps, request.deadline
     old = previous.extras if previous and isinstance(previous.extras, _Progress) else None
-    if old is None or old.identity == identity:
-        refusal, refusal_graph = _limit_parent(
-            previous, identity, config, harness, sid, stamps=stamps
-        )
-        if refusal_graph is None:
-            return refusal, None
+    refusal, refusal_graph = _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
+    if refusal_graph is None:
+        return refusal, None
     page, checkpoint = session_source._read_outline(  # noqa: SLF001
         config,
         request.path,
@@ -738,35 +735,21 @@ def _advance_parent(
         opening_bytes=min(config.session_outline_head_bytes, config.session_outline_max_bytes // 2),
         deadline=deadline,
     )
-    if page.reset:
-        previous, old = None, None
     if page.state == "limited" and checkpoint is None:
         reason = (
             page.coverage.unread[-1].reason
             if page.coverage and page.coverage.unread
             else "outline_state_limit"
         )
-        accepted = (
-            previous
-            if old and (old.identity == identity or reason == "outline_state_limit")
-            else None
-        )
-        return (
-            (_status(config, harness, sid, "unavailable", reason), None)
-            if reason == "time" and old and old.identity != identity
-            else _limit_parent(
-                accepted, identity, config, harness, sid, reason=reason, stamps=stamps
-            )
-        )
+        return _limit_parent(previous, identity, config, harness, sid, reason=reason, stamps=stamps)
     if page.state not in {"ok", "limited"} or checkpoint is None:
         answer = build(page, config)
-        if page.notes and page.notes[0] in {"time", "outline_finish_stream_limit"}:
+        if page.notes == ("outline_finish_stream_limit",):
             answer["reason"] = page.notes[0]
         return (answer, _plan(page, config)), None
     plan = _plan(page, config, deadline=deadline)  # Exact plans need the transient complete page.
     if (
         old
-        and old.identity == identity
         and old.result[1]
         and (plan is None or (not plan["complete"] and old.result[1]["parts"] >= plan["parts"]))
     ):
@@ -877,9 +860,8 @@ def _claim(
             state.session_outline_slots[request.key] = slot
         if slot.identity != request.identity:
             slot.generation += 1
-            if slot.identity[2] != request.identity[2]:
-                state.session_outlines.pop(request.key, None)
             slot.identity = request.identity
+            state.session_outlines.pop(request.key, None)
         cached = state.session_outlines.get(request.key)
         if state.session_outline_active >= capacity or not slot.lock.acquire(blocking=False):
             return None, _matching_result(cached, request.identity)
@@ -895,11 +877,8 @@ def _publish(state: RuntimeState, request: _Request, lease: _Lease, cached: Any)
             and current.generation == lease.generation
             and current.identity == request.identity
         )
-        if valid:
-            if cached is None:
-                state.session_outlines.pop(request.key, None)
-            else:
-                state.session_outlines[request.key] = cached
+        if valid and cached is not None:
+            state.session_outlines[request.key] = cached
         return valid
 
 
@@ -912,13 +891,12 @@ def _release(state: RuntimeState, lease: _Lease) -> None:
 def _read_candidate(
     config: RuntimeConfig, request: _Request, cached: Any
 ) -> tuple[tuple[dict[str, Any], dict[str, Any] | None], Any]:
-    previous = cached if isinstance(cached, _FactGraph) else None
-    if (
-        previous
-        and isinstance(previous.extras, _Progress)
-        and previous.extras.terminal
-        and previous.extras.identity == request.identity
-    ):
+    previous = (
+        cached
+        if isinstance(cached, _FactGraph) and _matching_result(cached, request.identity) is not None
+        else None
+    )
+    if previous and isinstance(previous.extras, _Progress) and previous.extras.terminal:
         return previous.extras.result, previous
     return _advance_parent(config, request, previous)
 
@@ -966,20 +944,17 @@ def _owned_poll(
         except ValueError as error:
             if str(error) not in {"time", "outline_stream_limit"}:
                 raise
-            if str(error) == "time" and candidate is not None:
+            if str(error) == "time":
                 # The read finished; only its confirmation ran out of time. The slot's identity
-                # still names the stamps the read started from. A later poll must validate any
-                # growth before reusing it. Discarding it made every busy poll start from zero.
+                # still names the stamps the read started from, so a later poll that sees the
+                # same stamps resumes from this checkpoint, and any other stamps drop it in
+                # `_claim`. Discarding it made every busy poll start over from zero.
                 _publish(state, request, lease, candidate)
             reason = (
                 "outline_finish_stream_limit" if str(error) == "outline_stream_limit" else "time"
             )
             return _status(config, request.harness, request.sid, "unavailable", reason)
-        if not unchanged:
-            return _status(config, request.harness, request.sid, "stale")
-        if candidate is None and result[0]["reason"] == "time":
-            candidate = lease.cached
-        if not _publish(state, request, lease, candidate):
+        if not unchanged or not _publish(state, request, lease, candidate):
             return _status(config, request.harness, request.sid, "stale")
         return result
     finally:
@@ -1006,6 +981,8 @@ def for_session_with_plan(
     except OSError:
         return _status(config, harness, sid, "unavailable")
     key = f"{os.path.abspath(path)}\0{harness}\0{sid}"
+    # The full ordered inventory still defines the generation, even when its tuple
+    # would exceed the slot's object allowance.
     identity = (key, hashlib.sha256(repr(stamps).encode()).hexdigest(), _bounds(config))
     if _measure_facts(identity, _SLOT_LIMITS) is None:
         return _status(config, harness, sid, "unavailable", "outline_state_limit")

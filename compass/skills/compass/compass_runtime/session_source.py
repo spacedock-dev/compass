@@ -118,12 +118,11 @@ class StreamCursor:
     skipping: bool = False
     line_start: int = 0
     line_hash: _LineHash = field(default_factory=_LineHash)
-    # Readers that can resume across generations opt into a word-free consumed-range digest.
+    # Generic reads alone opt into a word-free digest of the consumed range.
     prefix_hash: _LineHash | None = field(default=None, repr=False, compare=False)
     prefix_start: int = 0
     verify_offset: int = 0
     verify_hash: _LineHash | None = field(default=None, repr=False, compare=False)
-    boundary_hash: _LineHash = field(default_factory=_LineHash)
 
 
 @dataclass(frozen=True)
@@ -223,16 +222,6 @@ class _OutlineFrontier:
     line_start: int
     line_hash: _LineHash = field(default_factory=_LineHash)
     discarding: bool = False
-    prefix_hash: _LineHash = field(default_factory=_LineHash)
-    boundary_hash: _LineHash = field(default_factory=_LineHash)
-    prefix_start: int = 0
-
-
-@dataclass(frozen=True)
-class _OutlineVerification:
-    ranges: tuple[_OutlineLine, ...]
-    consumed: int = 0
-    digest: _LineHash = field(default_factory=_LineHash)
 
 
 @dataclass(frozen=True)
@@ -261,10 +250,6 @@ class OutlineCheckpoint:
     replay: tuple[tuple[str, str], ...] = ()
     classification_revision: int = 0
     dependency_limited: bool = False
-    tail_range: _OutlineLine | None = None
-    verification: _OutlineVerification | None = None
-    resolved: tuple[_OutlineCall, ...] = ()
-    restart_on_growth: bool = False
 
     @property
     def parent_complete(self) -> bool:
@@ -272,7 +257,6 @@ class OutlineCheckpoint:
             self.frontier is not None
             and self.frontier.end_offset == self.stamp[2]
             and not self.gaps
-            and self.verification is None
         )
 
     @property
@@ -289,13 +273,8 @@ class OutlineCheckpoint:
         return self.dependency_limited or (
             not self.replay
             and all(
-                current.verification is None
-                and (
-                    current.stopped
-                    or (
-                        current.frontier is not None and current.frontier.offset == current.stamp[2]
-                    )
-                )
+                current.stopped
+                or (current.frontier is not None and current.frontier.offset == current.stamp[2])
                 for current in (self, *(child for _, child in self.children))
             )
         )
@@ -306,7 +285,6 @@ _OUTLINE_CHECKPOINT_BYTES = 8 * 1024 * 1024
 _OUTLINE_STREAM_LIMIT = 512
 _OUTLINE_INVENTORY_ENTRIES = 4096
 _OUTLINE_DEPENDENCY_LIMIT = 4096
-_OUTLINE_RESOLVED_LIMIT = 4096
 _OUTLINE_WITHDRAWAL_LIMIT = 512
 
 
@@ -314,12 +292,9 @@ def _outline_call_offset(call: _OutlineCall) -> int:
     return max(line.start for line in (call.line, call.rewrite, call.result) if line is not None)
 
 
-def _outline_merge_calls(
+def _outline_merge_dependencies(
     previous: tuple[_OutlineCall, ...],
     incoming: tuple[_OutlineCall, ...],
-    *,
-    limit: int,
-    reason: str = "outline_dependency_limit",
 ) -> tuple[_OutlineCall, ...]:
     merged = {call.call_id: call for call in previous}
     for call in incoming:
@@ -330,32 +305,36 @@ def _outline_merge_calls(
                 fact_ids=tuple(dict.fromkeys((*(old.fact_ids if old else ()), *call.fact_ids))),
                 revision=max(call.revision, old.revision if old else 0),
             )
-    if len(merged) > limit:
-        raise ValueError(reason)
+    if len(merged) > _OUTLINE_DEPENDENCY_LIMIT:
+        raise ValueError("outline_dependency_limit")
     return tuple(merged.values())
 
 
 def _outline_locator(read: _StreamRead, row: int) -> _OutlineLine:
     start = read.row_cursors[row].line_start
-    end, digest = read.boundaries[bisect_right(read.boundaries, start, key=lambda edge: edge[0])]
+    ends = [end for end, _digest in read.boundaries]
+    end, digest = read.boundaries[bisect_right(ends, start)]
     return _OutlineLine(start, end, digest)
 
 
-def _outline_locate_calls(
-    read: _StreamRead,
-    after: OutlineCheckpoint | None,
-    calls: list[PendingCall],
+def _outline_dependencies(
+    read: _StreamRead, after: OutlineCheckpoint | None
 ) -> tuple[_OutlineCall, ...]:
     positions, _results, rewrites = _rows_of(read.rows, read.cursor.stream != "parent")
-    previous = _outline_call_map(after)
+    result_rows = {
+        call_id: index
+        for index, row in enumerate(read.rows)
+        for call_id in context._tool_result_blocks([row], sidechain=read.cursor.stream != "parent")  # noqa: SLF001
+    }
+    previous = {call.call_id: call for call in (*after.calls, *after.dependencies)} if after else {}
     incoming = []
-    for call in calls:
+    for call in read.dependency_calls:
         old = previous.get(call.call_id)
         row = positions.get(call.call_id)
         line = _outline_locator(read, row) if row is not None else old.line if old else None
         if line is None:
             raise _SourceChangedError
-        rewrite = rewrites.get(call.call_id)
+        rewrite, result = rewrites.get(call.call_id), result_rows.get(call.call_id)
         incoming.append(
             _OutlineCall(
                 call.call_id,
@@ -367,22 +346,15 @@ def _outline_locate_calls(
                 else None,
                 call.position,
                 call.fact_ids,
-                read.result_lines.get(call.call_id, old.result if old else None),
+                _outline_locator(read, result)
+                if result is not None
+                else old.result
+                if old
+                else None,
                 old.revision if old else 0,
             )
         )
-    return tuple(incoming)
-
-
-def _outline_call_map(checkpoint: OutlineCheckpoint | None) -> dict[str, _OutlineCall]:
-    return (
-        {
-            call.call_id: call
-            for call in (*checkpoint.resolved, *checkpoint.dependencies, *checkpoint.calls)
-        }
-        if checkpoint
-        else {}
-    )
+    return _outline_merge_dependencies(after.dependencies if after else (), tuple(incoming))
 
 
 def _outline_checkpoint(
@@ -416,7 +388,7 @@ def _outline_checkpoint(
     calls = {call.call_id: call for call in after.calls} if after else {}
     for call_id in read.result_calls:
         calls.pop(call_id, None)
-    previous = _outline_call_map(after)
+    previous = {call.call_id: call for call in after.calls} if after else {}
     positions, _results, rewrites = _rows_of(read.rows, read.cursor.stream != "parent")
     for call in pending:
         if call.stream != read.cursor.stream:
@@ -440,31 +412,12 @@ def _outline_checkpoint(
         )
     if len(calls) > _OUTLINE_PENDING_LIMIT:
         raise ValueError("outline_state_limit")
-    dependencies = _outline_merge_calls(
-        after.dependencies if after else (),
-        _outline_locate_calls(read, after, read.dependency_calls),
-        limit=_OUTLINE_DEPENDENCY_LIMIT,
-    )
-    dependency_ids = {call.call_id for call in dependencies}
-    resolved = _outline_merge_calls(
-        tuple(call for call in after.resolved if call.call_id not in dependency_ids)
-        if after
-        else (),
-        _outline_locate_calls(
-            read,
-            after,
-            [call for call in read.resolved_calls if call.call_id not in dependency_ids],
-        ),
-        limit=_OUTLINE_RESOLVED_LIMIT,
-        reason="outline_state_limit",
-    )
     checkpoint = OutlineCheckpoint(
         identity,
         read.cursor.stamp,
         tuple(calls.values()),
         stream=read.cursor.stream,
-        dependencies=dependencies,
-        resolved=resolved,
+        dependencies=_outline_dependencies(read, after),
         withdrawals=tuple(sorted(read.withdrawals)),
     )
     _outline_bound(checkpoint)
@@ -473,14 +426,8 @@ def _outline_checkpoint(
 
 def _outline_metadata(checkpoint: OutlineCheckpoint) -> dict[str, Any]:
     # Hash state is fixed-size and opaque. Never deepcopy/serialize a hashlib object or raw input.
-    frontier, verification = checkpoint.frontier, checkpoint.verification
-    metadata = asdict(replace(checkpoint, frontier=None, children=(), verification=None))
-    if verification is not None:
-        metadata["verification"] = {
-            "ranges": [asdict(line) for line in verification.ranges],
-            "consumed": verification.consumed,
-            "digest": verification.digest.digest(),
-        }
+    frontier = checkpoint.frontier
+    metadata = asdict(replace(checkpoint, frontier=None, children=()))
     if frontier is not None:
         metadata["frontier"] = {
             "offset": frontier.offset,
@@ -490,9 +437,6 @@ def _outline_metadata(checkpoint: OutlineCheckpoint) -> dict[str, Any]:
             "line_start": frontier.line_start,
             "line_hash": frontier.line_hash.digest(),
             "discarding": frontier.discarding,
-            "prefix_start": frontier.prefix_start,
-            "prefix_hash": frontier.prefix_hash.digest(),
-            "boundary_hash": frontier.boundary_hash.digest(),
         }
     return metadata
 
@@ -511,16 +455,6 @@ def _outline_bound(checkpoint: OutlineCheckpoint) -> None:
         raise ValueError("outline_state_limit")
 
 
-def _outline_call_lines(
-    call: _OutlineCall, results: Mapping[str, object]
-) -> Iterator[_OutlineLine]:
-    yield call.line
-    if call.rewrite is not None:
-        yield call.rewrite
-    if call.result is not None and call.call_id not in results:
-        yield call.result
-
-
 def _outline_pending(
     path: str,
     harness: str,
@@ -528,9 +462,6 @@ def _outline_pending(
     checkpoint: OutlineCheckpoint,
     read: _StreamRead,
     budget: _Budget,
-    *,
-    row_start: int = 0,
-    already_loaded: Mapping[str, PendingCall] | None = None,
 ) -> tuple[PendingCall, ...] | None:
     """Rehydrate only calls touched by these rows; None means the shared budget cannot fit them.
 
@@ -543,24 +474,15 @@ def _outline_pending(
         or read.cursor.stream != checkpoint.stream
     ):
         raise _SourceChangedError
-    sidechain = checkpoint.stream != "parent"
-    _fresh_calls, results, rewrites = _rows_of(read.rows[row_start:], sidechain)
-    touched = (results.keys() | rewrites.keys()) - (
-        already_loaded.keys() if already_loaded else set()
-    )
-    if not touched:
-        return ()
-    calls, _results, _rewrites = _rows_of(read.rows, sidechain)
-    available = _outline_call_map(checkpoint)
-    selected = [
-        call
-        for call_id in sorted(touched - calls.keys())
-        if (call := available.get(call_id)) is not None
-        and call.line.start < read.row_cursors[row_start].line_start
-    ]
+    calls, results, rewrites = _rows_of(read.rows, checkpoint.stream != "parent")
+    touched = (results.keys() | rewrites.keys()) - calls.keys()
+    available = {call.call_id: call for call in (*checkpoint.calls, *checkpoint.dependencies)}
+    selected = [call for call in available.values() if call.call_id in touched]
     if not selected:
         return ()
-    lines = dict.fromkeys(line for call in selected for line in _outline_call_lines(call, results))
+    lines = dict.fromkeys(
+        line for call in selected for line in (call.line, call.rewrite) if line is not None
+    )
     if sum(line.end - line.start for line in lines) > budget.available or budget.reason:
         return None
     rows = _outline_rows(
@@ -573,8 +495,6 @@ def _outline_pending(
         source_rows = [rows[held.line]]
         if held.rewrite is not None:
             source_rows.append(rows[held.rewrite])
-        if held.result is not None and held.result in rows:
-            _outline_keep_prior_result(read, held, rows[held.result], sidechain=sidechain)
         parsed = {call.call_id: call for call in _pending_calls(source_rows, checkpoint.stream)}
         if held.call_id not in parsed:
             raise _SourceChangedError
@@ -587,16 +507,6 @@ def _outline_pending(
             )
         )
     return tuple(pending)
-
-
-def _outline_keep_prior_result(
-    read: _StreamRead, call: _OutlineCall, row: dict[str, Any], *, sidechain: bool
-) -> None:
-    result = context._tool_result_blocks([row], sidechain=sidechain).get(call.call_id)  # noqa: SLF001
-    if result is None or call.result is None:
-        raise _SourceChangedError
-    read.prior_results[call.call_id] = result
-    read.result_lines[call.call_id] = call.result
 
 
 def _outline_rows(
@@ -686,17 +596,21 @@ def _outline_scan(
         ]
         if harness == "codex":
             continue
-        pending = _outline_pending(
-            read.path, harness, sid, checkpoint, read, budget, row_start=row, already_loaded=held
+        remaining = replace(
+            checkpoint,
+            calls=tuple(c for c in checkpoint.calls if c.call_id not in held),
+            dependencies=tuple(c for c in checkpoint.dependencies if c.call_id not in held),
         )
+        pending = _outline_pending(read.path, harness, sid, remaining, read, budget)
         if pending is None:
             # A fresh poll needs the preceding boundary, this row and its touched source inputs.
             _calls, results, rewrites = _rows_of(read.rows[row:], read.cursor.stream != "parent")
             lines = {
                 line
-                for call in _outline_call_map(checkpoint).values()
+                for call in checkpoint.calls
                 if call.call_id in results.keys() | rewrites.keys()
-                for line in _outline_call_lines(call, results)
+                for line in (call.line, call.rewrite)
+                if line is not None
             }
             prior_boundary = (
                 before.end_offset - before.boundary_start if before.boundary_digest else 0
@@ -723,17 +637,6 @@ def _outline_scan(
     return tuple(held.values())
 
 
-def _outline_tail_cursor(source: BinaryIO, read: _StreamRead, budget: _Budget) -> StreamCursor:
-    _window_start(source, read, budget)
-    if 0 < read.start < read.cursor.stamp[2] and budget.reason is None:
-        # A tail fact also depends on the newline immediately before its first row.
-        read.cursor = replace(
-            read.cursor, prefix_start=read.start - 1, prefix_hash=_LineHash().add(b"\n")
-        )
-    read.initial = read.cursor
-    return read.cursor
-
-
 def _outline_parent_page(
     config: RuntimeConfig,
     path: str,
@@ -748,7 +651,7 @@ def _outline_parent_page(
     """Read one native stream; a child supplies its real parent's classification context."""
     frontier = checkpoint.frontier
     old = (
-        StreamCursor(checkpoint.stream, checkpoint.stamp, prefix_hash=_LineHash())
+        StreamCursor(checkpoint.stream, checkpoint.stamp)
         if frontier is None
         else StreamCursor(
             checkpoint.stream,
@@ -760,20 +663,17 @@ def _outline_parent_page(
             line_start=frontier.line_start,
             line_hash=frontier.line_hash,
             skipping=frontier.discarding,
-            prefix_hash=frontier.prefix_hash,
-            boundary_hash=frontier.boundary_hash,
         )
     )
     with runtime_io._open_binary(path, follow_links=checkpoint.stream == "parent") as source:  # noqa: SLF001
-        info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or _stamp(info) != checkpoint.stamp:
+        if _stamp(os.fstat(source.fileno())) != checkpoint.stamp:
             raise _SourceChangedError
         verified: str | None
         if newest:
-            read = _StreamRead(
-                StreamCursor(checkpoint.stream, checkpoint.stamp, prefix_hash=_LineHash()), 0, path
-            )
-            old = _outline_tail_cursor(source, read, budget)
+            read = _StreamRead(StreamCursor(checkpoint.stream, checkpoint.stamp), 0, path)
+            _window_start(source, read, budget)
+            old = read.cursor
+            read.initial = old
             stopped, verified = False, ""
         else:
             boundary_bytes = old.end_offset - old.boundary_start
@@ -837,7 +737,6 @@ def _outline_parent_page(
     )
     read.known_head = head
     read.dependency_ids = frozenset(call.call_id for call in checkpoint.dependencies)
-    scanned_offset = read.cursor.offset
     if parent is None:
         page = _finish(config, path, harness, sid, [read], [], transient, budget, outline=True)
     else:
@@ -875,9 +774,6 @@ def _outline_parent_page(
             read.cursor.line_start,
             read.cursor.line_hash,
             read.cursor.skipping,
-            read.cursor.prefix_hash or _LineHash(),
-            read.cursor.boundary_hash,
-            read.cursor.prefix_start,
         ),
         gaps=(
             *checkpoint.gaps,
@@ -887,12 +783,6 @@ def _outline_parent_page(
         listing_writes=tuple(sorted(snapshot.cursor.listing_writes)),
         stopped=stopped,
         head_unknown=head_unknown if harness == "claude" else False,
-        tail_range=checkpoint.tail_range,
-        verification=checkpoint.verification,
-        # Classification can use results or declarations from rows past a time cut. The
-        # frontier alone cannot prove those facts against a different file generation.
-        restart_on_growth=read.cursor.offset < checkpoint.stamp[2]
-        and (checkpoint.restart_on_growth or read.cursor.offset < scanned_offset),
     )
     _outline_bound(next_checkpoint)
     unread = list(next_checkpoint.gaps)
@@ -1130,18 +1020,8 @@ def _outline_bootstrap(
         pages.append(tail)
         checkpoint = replace(
             checkpoint,
-            tail_range=_outline_prefix(tail_checkpoint.frontier),
-            restart_on_growth=checkpoint.restart_on_growth or tail_checkpoint.restart_on_growth,
-            dependencies=_outline_merge_calls(
-                checkpoint.dependencies,
-                tail_checkpoint.dependencies,
-                limit=_OUTLINE_DEPENDENCY_LIMIT,
-            ),
-            resolved=_outline_merge_calls(
-                checkpoint.resolved,
-                tail_checkpoint.resolved,
-                limit=_OUTLINE_RESOLVED_LIMIT,
-                reason="outline_state_limit",
+            dependencies=_outline_merge_dependencies(
+                checkpoint.dependencies, tail_checkpoint.dependencies
             ),
             withdrawals=tuple(
                 sorted(set(checkpoint.withdrawals) | set(tail_checkpoint.withdrawals))
@@ -1229,132 +1109,6 @@ def _outline_child(path: str, child: str, stamp: Stamp | None, sid: str) -> Outl
     )
 
 
-def _outline_prefix(frontier: _OutlineFrontier | None) -> _OutlineLine | None:
-    if frontier is None or frontier.offset <= frontier.prefix_start:
-        return None
-    return _OutlineLine(frontier.prefix_start, frontier.offset, frontier.prefix_hash.digest())
-
-
-def _outline_verify_ranges(
-    path: str, current: OutlineCheckpoint, budget: _Budget
-) -> OutlineCheckpoint:
-    verification = current.verification
-    if verification is None:
-        return current
-    with runtime_io._open_binary(path, follow_links=current.stream == "parent") as source:  # noqa: SLF001
-        info = os.fstat(source.fileno())
-        if not stat.S_ISREG(info.st_mode) or _stamp(info) != current.stamp:
-            raise _SourceChangedError
-        ranges, consumed, digest = verification.ranges, verification.consumed, verification.digest
-        while ranges and budget.reason is None:
-            line = ranges[0]
-            offset = line.start + consumed
-            source.seek(offset)
-            raw = budget.block(source, min(64 * 1024, line.end - offset))
-            if not raw:
-                raise _SourceChangedError
-            digest = digest.add(raw)
-            consumed += len(raw)
-            if line.start + consumed == line.end:
-                if digest.digest() != line.digest:
-                    raise _SourceChangedError
-                ranges, consumed, digest = ranges[1:], 0, _LineHash()
-    return replace(
-        current, verification=_OutlineVerification(ranges, consumed, digest) if ranges else None
-    )
-
-
-def _outline_grown(current: OutlineCheckpoint, stamp: Stamp) -> OutlineCheckpoint:
-    frontier = current.frontier
-    if frontier and frontier.offset > frontier.end_offset and not frontier.discarding:
-        # The unfinished row's raw fragment was deliberately never retained.
-        frontier = replace(
-            frontier,
-            offset=frontier.end_offset,
-            line_hash=_LineHash(),
-            prefix_hash=frontier.boundary_hash,
-        )
-    ranges = tuple(
-        dict.fromkeys(
-            line for line in (_outline_prefix(frontier), current.tail_range) if line is not None
-        )
-    )
-    # Verification progress belongs to one stamp. The new stamp may also have edited
-    # bytes verified on a previous poll. Check those again before saying complete.
-    return replace(
-        current,
-        stamp=stamp,
-        frontier=frontier,
-        verification=_OutlineVerification(ranges) if ranges else None,
-    )
-
-
-def _outline_rebase_stream(
-    current: OutlineCheckpoint, prior: Stamp | None, stamp: Stamp | None
-) -> OutlineCheckpoint:
-    if (
-        stamp is None
-        or prior is None
-        or current.stopped
-        or current.restart_on_growth
-        or stamp[:2] != prior[:2]
-        or stamp[2] <= prior[2]
-    ):
-        raise _SourceChangedError
-    return _outline_grown(current, stamp)
-
-
-def _outline_eager_cost(current: OutlineCheckpoint) -> int:
-    frontier, verification = current.frontier, current.verification
-    return (
-        current.stamp[2]
-        - (frontier.offset if frontier else 0)
-        + (frontier.end_offset - frontier.boundary_start if frontier else 0)
-        + (sum(line.end - line.start for line in verification.ranges) if verification else 0)
-    )
-
-
-def _outline_rebase(
-    path: str,
-    sid: str,
-    after: OutlineCheckpoint,
-    inventory: tuple[tuple[str, Stamp | None], ...],
-    budget: _Budget,
-) -> OutlineCheckpoint | None:
-    old = dict(after.inventory)
-    if after.dependency_limited or old.keys() - dict(inventory).keys():
-        return None
-    streams = {path: after, **dict(after.children)}
-    updated: list[tuple[str, OutlineCheckpoint]] = []
-    changed: list[int] = []
-    try:
-        for name, stamp in inventory:
-            if name not in old:
-                current = _outline_child(path, name, stamp, sid)
-            elif stamp == old[name]:
-                current = streams[name]
-            else:
-                current = _outline_rebase_stream(streams[name], old[name], stamp)
-                changed.append(len(updated))
-            updated.append((name, current))
-        required = sum(_outline_eager_cost(updated[index][1]) for index in changed)
-        if required <= budget.available:
-            for index in changed:
-                name, current = updated[index]
-                updated[index] = (name, _outline_verify_ranges(name, current, budget))
-                if budget.reason == "time":
-                    raise TimeoutError
-        elif len(updated) == 1 and updated[0][1].stamp[2] <= budget.available:
-            return None
-    except _SourceChangedError:
-        return None
-    next_path = after.inventory[after.next_stream][0]
-    next_stream = next(index for index, (name, _) in enumerate(updated) if name == next_path)
-    return replace(
-        updated[0][1], inventory=inventory, children=tuple(updated[1:]), next_stream=next_stream
-    )
-
-
 def _outline_unread(checkpoint: OutlineCheckpoint, reason: str) -> tuple[UnreadRegion, ...]:
     regions = []
     for current in (checkpoint, *(child for _, child in checkpoint.children)):
@@ -1380,8 +1134,6 @@ def _outline_unread(checkpoint: OutlineCheckpoint, reason: str) -> tuple[UnreadR
             )
         )
         regions.extend(gap for gap in current.gaps if gap.start_offset == gap.end_offset)
-        if current.verification is not None:
-            regions.append(UnreadRegion(0, 0, reason, "verification"))
     if checkpoint.replay:
         regions.append(UnreadRegion(0, 0, "classification_pending", "classification"))
     return tuple(regions)
@@ -1544,22 +1296,15 @@ def _outline_advance(
     for step in range(len(streams)):
         candidate = (checkpoint.next_stream + step) % len(streams)
         current = streams[candidate][1]
-        if current.verification is not None or (
-            not current.stopped
-            and (current.frontier is None or current.frontier.offset < current.stamp[2])
+        if not current.stopped and (
+            current.frontier is None or current.frontier.offset < current.stamp[2]
         ):
             index = candidate
             break
     if index is None:
         return SourcePage("ok", harness, sid), checkpoint
     stream_path, current = streams[index]
-    advanced: OutlineCheckpoint | None
-    if current.verification is not None and (
-        current.stopped or (current.frontier and current.frontier.offset == current.stamp[2])
-    ):
-        advanced = _outline_verify_ranges(stream_path, current, budget)
-        page = SourcePage("ok", harness, sid)
-    elif index == 0:
+    if index == 0:
         page, advanced = _read_outline_parent(
             config,
             path,
@@ -1702,18 +1447,9 @@ def _read_outline(
         now + max(0.0, end - now) * (1 - config.session_source_classify_share),
     )
     inventory: tuple[tuple[str, Stamp | None], ...] = ()
-    previous = after
     try:
         inventory = _outline_stamps(path, harness, deadline=budget.deadline)
-        if (
-            after is not None
-            and after.inventory
-            and after.inventory != inventory
-            and after.identity == record_pages._identity(path, harness, sid)  # noqa: SLF001
-            and after.stream == "parent"
-        ):
-            after = _outline_rebase(path, sid, after, inventory, budget)
-        page, checkpoint = _outline_streams(
+        return _outline_streams(
             config,
             path,
             harness,
@@ -1723,11 +1459,6 @@ def _read_outline(
             config.session_outline_head_bytes if opening_bytes is None else opening_bytes,
             inventory,
         )
-        return replace(page, reset=previous is not None and after is None), checkpoint
-    except TimeoutError:
-        return SourcePage(
-            "unavailable", harness, sid, notes=("time",), bytes_read=budget.used
-        ), None
     except _SourceChangedError:
         return SourcePage("stale", harness, sid, bytes_read=budget.used), None
     except OSError:
@@ -1742,10 +1473,7 @@ def _read_outline(
             "time",
         }:
             raise
-        page, checkpoint = _outline_refusal(
-            path, harness, sid, after, inventory, budget.used, str(error)
-        )
-        return replace(page, reset=previous is not None and after is None), checkpoint
+        return _outline_refusal(path, harness, sid, after, inventory, budget.used, str(error))
 
 
 def _outline_refusal(
@@ -1878,12 +1606,6 @@ class _Budget:
         self.used += len(raw)
         return raw
 
-    def block(self, source: BinaryIO, count: int) -> bytes:
-        raw = source.read(min(count, self.available))
-        self.remaining -= len(raw)
-        self.used += len(raw)
-        return raw
-
 
 @dataclass
 class _StreamRead:
@@ -1911,9 +1633,6 @@ class _StreamRead:
     withdrawals: frozenset[str] = frozenset()
     dependency_ids: frozenset[str] = frozenset()
     dependency_calls: list[PendingCall] = field(default_factory=list)
-    resolved_calls: list[PendingCall] = field(default_factory=list)
-    result_lines: dict[str, _OutlineLine] = field(default_factory=dict)
-    prior_results: dict[str, context._Result] = field(default_factory=dict)
 
 
 def _verify(source: BinaryIO, old: StreamCursor, budget: _Budget) -> str | None:
@@ -2108,9 +1827,6 @@ def _consume(
             end_offset=cursor.offset,
             boundary_start=cursor.line_start,
             boundary_digest=digest,
-            boundary_hash=cursor.prefix_hash
-            if one_line and cursor.prefix_hash is not None
-            else cursor.boundary_hash,
             fragment=b"",
         )
         read.cursor = cursor
@@ -2385,9 +2101,6 @@ def _outline_track_call(
 ) -> None:
     if not read.outline:
         return
-    observed = replace(call, fact_ids=tuple(entry.fact_id for entry in entries))
-    if call.call_id in results:
-        read.resolved_calls.append(observed)
     if (
         read.head_pending
         or call.call_id in read.dependency_ids
@@ -2405,27 +2118,9 @@ def _outline_track_call(
             for steering in (False, True)
         )
     ):
-        read.dependency_calls.append(observed)
-
-
-def _tool_results(
-    read: _StreamRead, *, sidechain: bool
-) -> tuple[dict[str, context._Result], dict[str, int]]:
-    results = {**read.prior_results, **context._tool_result_blocks(read.rows, sidechain=sidechain)}  # noqa: SLF001
-    latest_results = {
-        call_id: index
-        for index, row in enumerate(read.rows)
-        for call_id in context._tool_result_blocks([row], sidechain=sidechain)  # noqa: SLF001
-    }
-    if read.outline:
-        read.result_lines.update(
-            (call_id, _outline_locator(read, index)) for call_id, index in latest_results.items()
+        read.dependency_calls.append(
+            replace(call, fact_ids=tuple(entry.fact_id for entry in entries))
         )
-    offsets = {call_id: line.start for call_id, line in read.result_lines.items()}
-    offsets.update(
-        (call_id, read.row_cursors[index].line_start) for call_id, index in latest_results.items()
-    )
-    return results, offsets
 
 
 def _tools(
@@ -2438,7 +2133,7 @@ def _tools(
 ) -> tuple[list[SourceEntry], list[PendingCall]]:
     stream = read.cursor.stream
     sidechain = stream != "parent"
-    results, result_offsets = _tool_results(read, sidechain=sidechain)
+    results = context._tool_result_blocks(read.rows, sidechain=sidechain)  # noqa: SLF001
     calls = {call.call_id: call for call in previous if call.stream == stream}
     carried = dict(calls)
     # A hook's rewrite arrives after the call it rewrites, so on a later page than a carried call.
@@ -2449,6 +2144,12 @@ def _tools(
     # earlier facts as changed and send the reader back to a full read.
     rewritten: list[str] = []
     positions, result_rows, rewrite_rows = _rows_of(read.rows, sidechain)
+    # Classification uses the last result block, while scheduling deliberately uses its first row.
+    result_offsets = {
+        call_id: read.row_cursors[index].line_start
+        for index, row in enumerate(read.rows)
+        for call_id in context._tool_result_blocks([row], sidechain=sidechain)  # noqa: SLF001
+    }
     for call_id, call in calls.items():
         if call.name == "Bash" and call_id in rewrites:
             input_data = json.loads(call.input_json)
