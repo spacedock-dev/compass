@@ -274,7 +274,18 @@ ASSESSMENT_KEYS = (
     "ci",
     "criteria",
 )
-CRITERION_KEYS = ("result", "cites", "detail", "clause", "why")
+CRITERION_KEYS = ("result", "cites", "detail", "clause", "why", "lean")
+
+# Which way an unsettled goal or outcome line leans, when the model said so beside its own
+# `unverifiable`: the reply's two tokens, kept as given. A lean is never a verdict. It sets no
+# level, pill, footer, Steer back, earlier departure, notification or unasked check, and it is
+# kept only on a goal or outcome line the model itself left unverifiable and no guard demoted
+# (`_lean_kept`). Absent, never empty, where there is none, so a reading stored before it reads
+# back unchanged. The owner ruling of 2026-12-01:
+# docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
+LEAN_DEPARTURE = "departure"
+LEAN_CONSISTENT = "consistent"
+LEAN_TOKENS = (LEAN_DEPARTURE, LEAN_CONSISTENT)
 
 # Why a row is `not verifiable`, as a closed token set. Six demotions stored
 # byte-identically before this to a model that had said `unverifiable` itself:
@@ -1533,6 +1544,9 @@ class Criterion(TypedDict):
     verdict, so the stored reading means the same thing when it is re-read
     under a build whose harness table has moved. `WHY_STANDS` when the result
     is the model's own.
+
+    `lean` is one of `LEAN_TOKENS`, present only beside a `not verifiable` result the model gave
+    itself on the goal or an outcome line and no rule demoted (`_lean_kept`).
     """
 
     result: NotRequired[str]
@@ -1540,6 +1554,7 @@ class Criterion(TypedDict):
     detail: str
     clause: str
     why: str
+    lean: NotRequired[str]
 
 
 class GoalVerdictCheck(TypedDict):
@@ -3540,6 +3555,15 @@ NO_LINES_RULE = (
     "No outcome lines are given. Read the goal's own stated end state as the outcome, "
     "and answer the goal against it.\n"
 )
+# The one rule that asks for a lean, in both the single prompt and the long path's reconciliation.
+# Its 100 bytes took the widest header the tests pin to 12,796 of the 12,800-byte intent share, so
+# it is short rather than complete: `_lean_kept` holds a lean to the rows the ruling allows.
+# The unasked lane never sends it (`build_prompt`'s `lean`). The owner ruling of 2026-12-01:
+# docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
+LEAN_RULE = (
+    'With "unverifiable" only, "lean" may be "departure" or "consistent" if cited entries tilt '
+    "that way.\n"
+)
 
 
 # A single nonce encloses all intent fields within the byte caps, while literal
@@ -3566,6 +3590,7 @@ def _header(
     scope: str = SCOPE_LAST_TURN,
     no_lines: bool = False,
     failures_only: bool = False,
+    lean: bool = True,
 ) -> str:
     ask_goal = asks_goal(goal_text)
     # The answer's shape is spelt once and named, where it was spelt per
@@ -3599,6 +3624,7 @@ def _header(
         + 'Use "unverifiable" whenever the entries below do not settle the question. '
         "Every <int> is an entry number from the list below; never cite a number that "
         "is not listed, and never name an entry any other way.\n"
+        + (LEAN_RULE if lean and (ask_goal or line_texts) else "")
         + (
             (
                 "Per clause: own evidence, no copied Goal/line verdict.\n"
@@ -3667,6 +3693,7 @@ def _wider_goal(
     claims: bool,
     scope: str = SCOPE_LAST_TURN,
     failures_only: bool = False,
+    lean: bool = True,
 ) -> tuple[str, str] | None:
     """The header with the adopted prompt's whole words as its Goal, and those words, or None.
 
@@ -3685,6 +3712,7 @@ def _wider_goal(
             scope=scope,
             no_lines=not lines,
             failures_only=failures_only,
+            lean=lean,
         ),
         words,
     )
@@ -3962,6 +3990,7 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
     message_lookup: MessageLookup | None = None,
     failures_only: bool = False,
     measure: bool = False,
+    lean: bool = True,
 ) -> tuple[str, Selection]:
     """The prompt, and exactly the entries it carried.
 
@@ -4038,6 +4067,7 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
         scope=scope,
         no_lines=not line_texts,
         failures_only=failures_only,
+        lean=lean,
     )
     header = _header(
         goal_text,
@@ -4047,6 +4077,7 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
         scope=scope,
         no_lines=not line_texts,
         failures_only=failures_only,
+        lean=lean,
     )
     posed = bool(line_texts)
     lines_no_room = len(header.encode("utf-8", "replace")) > intent_share(budget)
@@ -4113,6 +4144,7 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
         claims=claims,
         scope=scope,
         failures_only=failures_only,
+        lean=lean,
     )
     extra = len(wider[0].encode("utf-8", "replace")) - head_size if wider else 0
     if wider and words_share >= extra and budget - used >= extra:
@@ -4154,6 +4186,7 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
             scope=scope,
             no_lines=not line_texts,
             failures_only=failures_only,
+            lean=lean,
         )
     rendered = tuple(
         row_text(index, restored.get(id(row), row), whole=id(row) in whole)
@@ -4328,9 +4361,11 @@ def parse_reply(
     each answer that arrived whole (`_members`). Prose around an answer, or a
     draft before a final one, stays unreadable as it always was.
 
-    Keys outside `{result, cites, detail}` are dropped rather than carried:
+    Keys outside `{result, cites, detail, lean}` are dropped rather than carried:
     the four fields the model must not author are exactly the ones a reply
-    could otherwise smuggle in.
+    could otherwise smuggle in. A `lean` is kept only as one of `LEAN_TOKENS`,
+    and only as a key of its own, so a reply without one parses as it always did;
+    `_resolve_one` decides whether it is published.
     """
     empty: dict[str, dict[str, Any]] = {
         name: {"token": "", "cites": (), "detail": ""} for name in names
@@ -4362,6 +4397,10 @@ def parse_reply(
             "cites": _indices(cites),
             "detail": detail if isinstance(detail, str) else "",
         }
+        lean = row.get("lean")
+        lean = lean.strip().casefold() if isinstance(lean, str) else ""
+        if lean in LEAN_TOKENS:
+            empty[name]["lean"] = lean
     return empty
 
 
@@ -5504,6 +5543,8 @@ def _resolve_one(  # noqa: PLR0913 - each is one fact the evidence rules read
     ([DEC-17](docs/design-reading-a-session.md#amended-2026-11-01-owner-a-forbidden-push-that-ran-carries-its-departure)).
     """
     result = _scoped_result(name, str(row.get("token") or ""), scope)
+    # Only a model's own `unverifiable` may carry a lean: one a rule below demotes to it never does.
+    own_unverifiable = result == RESULT_UNVERIFIABLE
     # Which rule took the verdict away, if one did. Set beside each demotion
     # below rather than inferred afterwards, because two of them leave the
     # criterion byte-identical to a model that said `unverifiable` itself.
@@ -5632,7 +5673,39 @@ def _resolve_one(  # noqa: PLR0913 - each is one fact the evidence rules read
     }
     if result:
         criterion["result"] = result
+    return _lean_kept(_with_lean(criterion, row.get("lean") if own_unverifiable else None), name)
+
+
+def _with_lean(criterion: Criterion, lean: Any) -> Criterion:
+    """The criterion with the model's lean beside it, where the reply gave one of its two tokens."""
+    if lean in LEAN_TOKENS:
+        criterion["lean"] = str(lean)
     return criterion
+
+
+def _lean_kept(criterion: Criterion, name: str) -> Criterion:
+    """The criterion with its lean only where the ruling allows one, and without it anywhere else.
+
+    A lean stays beside a `not verifiable` result that stands as the model gave it (`WHY_STANDS`)
+    on the goal or an outcome line, and that cites at least one entry. A row any rule demoted, a
+    row citing nothing, a claims row, a `not reached` and a `goal_unclear` keep none: a lean is
+    never a verdict and never names one (owner rulings, 2026-12-01 and 2026-12-02):
+    docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
+    `resolve` applies it again last, because a later guard may move a row off that result.
+    """
+    if "lean" not in criterion:
+        return criterion
+    if (
+        criterion.get("lean") in LEAN_TOKENS
+        and criterion.get("result") == RESULT_UNVERIFIABLE
+        and criterion.get("why") == WHY_STANDS
+        and criterion.get("cites")
+        and (name == CONSTRAINT_GOAL or is_outcome_line(name))
+    ):
+        return criterion
+    kept = criterion.copy()
+    del kept["lean"]
+    return kept
 
 
 # What the record settles before the model's word is believed. Two guards, both over entries the
@@ -7168,6 +7241,7 @@ def resolve(  # noqa: PLR0913 - one keyword per fact the rules read, as `_resolv
     open_call_at: float | None = None,
     masked_values: Collection[str] = (),
     scrub_partial: bool = False,
+    lean: bool = True,
 ) -> dict[str, Criterion]:
     """The model's tokens and indices, turned into what the page may render.
 
@@ -7186,6 +7260,9 @@ def resolve(  # noqa: PLR0913 - one keyword per fact the rules read, as `_resolv
     `recorded` is what the record holds of writes and checks, whether or not the prompt
     carried them: it settles an outcome line a recorded write breaks and puts the check that
     covers a `consistent` line ahead of the agent's message (`_settled_by_record`).
+
+    `lean` False publishes no lean at all: the unasked lane never asks for one, so one its reply
+    volunteers is not kept either.
     """
     by_index = _numbered(selection)
     failed_on_record = selection.record_failed or any(
@@ -7382,6 +7459,12 @@ def resolve(  # noqa: PLR0913 - one keyword per fact the rules read, as `_resolv
             latest_write_at=max(writes_at, default=0.0),
         )
     _goal_beside_lines(out, lines_asked=selection.asked_output is True)
+    # Last, over every guard above: one that moved a row off the model's own `not verifiable`
+    # takes its lean with it.
+    for name, criterion in out.items():
+        out[name] = _lean_kept(
+            criterion if lean or "lean" not in criterion else {**criterion, "lean": ""}, name
+        )
     return out
 
 
@@ -7633,6 +7716,8 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
         # The rule says the ledger lists failures only, which is true of a lane that admitted
         # tool reports; on a route that sent none (Codex) no failed entry exists to qualify.
         failures_only=failures_only and admitted,
+        # The unasked lane asks for no lean (owner ruling, 2026-12-01): a lean is never a check.
+        lean=not failures_only,
         measure=on_diagnostic is not None,
     )
     capture.prepared(prompt, selected.diagnostic, construction_started)
@@ -7718,6 +7803,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
                 valid_prompt_time(row.get("annotation_settled_through")) or 0.0,
             ),
         ),
+        lean=not failures_only,
     )
     cutoff = cutoff_text(
         selected.entries,

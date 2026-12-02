@@ -373,6 +373,21 @@ def _resolve(
     ), "ok"
 
 
+def _demoted(criterion: reading.Criterion) -> reading.Criterion:
+    """The row the partial narrowing cannot keep, under the long path's own reason and no lean.
+
+    The store refuses a lean beside any reason but the model's own, so carrying one here would
+    drop the whole reading, structural departures and all (`reading._lean_kept`).
+    """
+    return {
+        "result": reading.RESULT_UNVERIFIABLE,
+        "cites": (),
+        "detail": "",
+        "clause": criterion["clause"],
+        "why": reading.WHY_LONG_RECONCILIATION_COVERAGE,
+    }
+
+
 def _qualified_partial(
     criteria: dict[str, reading.Criterion], selection: reading.Selection
 ) -> dict[str, reading.Criterion]:
@@ -403,13 +418,7 @@ def _qualified_partial(
             and criterion["cites"]
             and set(criterion["cites"]) <= structural
         )
-        else {
-            **criterion,
-            "result": reading.RESULT_UNVERIFIABLE,
-            "cites": (),
-            "detail": "",
-            "why": reading.WHY_LONG_RECONCILIATION_COVERAGE,
-        }
+        else _demoted(criterion)
         for name, criterion in criteria.items()
     }
 

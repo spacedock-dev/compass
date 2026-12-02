@@ -27,6 +27,8 @@ import {
   CI_READ_ERRORS,
   CI_SOURCES,
   GOAL_VERDICT_CHECKS,
+  LEAN_TOKENS,
+  LEAN_WORDS,
   GOAL_VERDICT_KEYS,
   GOAL_VERDICT_REMOVAL_KEYS,
   GOAL_VERDICT_QUOTED_KEYS,
@@ -78,6 +80,7 @@ import {
 interface Vocabulary {
   readonly assessmentKeys: string[];
   readonly criterionKeys: string[];
+  readonly leanTokens: string[];
   readonly longWithheld: Record<string, string>;
   readonly whyTokens: string[];
   readonly goalVerdictKeys: string[];
@@ -178,6 +181,11 @@ describe('the reading vocabulary', () => {
 
   it('names the same criterion keys as the producer', () => {
     expect(sorted(CRITERION_KEYS)).toEqual(sorted(vocabulary.criterionKeys));
+  });
+
+  it("spells a Can't tell row's two lean tokens as the producer does, with words for each", () => {
+    expect(sorted(LEAN_TOKENS)).toEqual(sorted(vocabulary.leanTokens));
+    expect(sorted(Object.keys(LEAN_WORDS))).toEqual(sorted(vocabulary.leanTokens));
   });
 
   it('has a sentence for every reason a stored row may give, and none the producer lacks', () => {

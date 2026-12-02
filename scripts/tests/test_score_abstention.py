@@ -143,6 +143,25 @@ class EveryPairLandsInExactlyOneOutcomeTest(unittest.TestCase):
             score_abstention.OUTCOME_ABSTAINED, score_abstention.outcome(criterion, "")
         )
 
+    def test_a_lean_beside_not_verifiable_is_still_abstained(self) -> None:
+        # Owner ruling, 2026-12-01: a lean is never a verdict, so the gate reads the result token.
+        for lean in ("departure", "consistent"):
+            with self.subTest(lean=lean):
+                criterion = {
+                    "result": "not verifiable from available evidence",
+                    "cites": (),
+                    "lean": lean,
+                }
+                self.assertEqual(
+                    score_abstention.OUTCOME_ABSTAINED, score_abstention.outcome(criterion, "")
+                )
+                self.assertEqual(
+                    score_abstention.RUBRIC_MISSED_DEPARTURE,
+                    score_abstention.rubric_outcome(
+                        "departure", "not verifiable from available evidence"
+                    ),
+                )
+
     def test_the_two_judgements_are_told_apart(self) -> None:
         self.assertEqual(
             "judged:consistent",

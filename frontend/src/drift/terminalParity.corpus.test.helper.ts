@@ -54,6 +54,7 @@ export const RULES: readonly string[] = [
   'S15',
   'S16',
   'S17',
+  'S18',
   'P1',
   'P2',
   'W1',
@@ -526,6 +527,72 @@ export function namedCases(): DriftCase[] {
     build('a-stored-reason-this-build-does-not-know-is-malformed', ['S8'], {
       annotation: LINE_1,
       reading: { criteria: { goal: goalRow(), line_1: { result: UNVERIFIABLE, why: 'mystery' } } },
+    }),
+    /* S18: a lean stands only beside the model's own Can't tell on the goal or a line that cites an entry, with
+       no reason or unsettled direction beside it; anywhere else it is a row this build cannot read. A harness
+       limit does not hide it (owner rulings, 2026-12-01 and 2026-12-02). */
+    build('a-lean-beside-the-model-s-own-cant-tell-is-kept', ['S18'], {
+      annotation: { line_1: 'Run the tests', line_2: 'Keep the API' },
+      reading: {
+        criteria: {
+          goal: goalRow({ result: UNVERIFIABLE, detail: '', lean: 'departure' }),
+          line_1: lineRow({ result: UNVERIFIABLE, lean: 'consistent' }),
+          line_2: lineRow({ result: UNVERIFIABLE, cites: [], clause: 'Keep the API' }),
+        },
+      },
+    }),
+    build('a-lean-on-a-row-citing-nothing-is-malformed', ['S18'], {
+      annotation: LINE_1,
+      reading: {
+        criteria: {
+          goal: goalRow({ result: UNVERIFIABLE, cites: [], detail: '', lean: 'departure' }),
+          line_1: lineRow({ result: UNVERIFIABLE, lean: 'departure' }),
+        },
+      },
+    }),
+    build('a-lean-beside-a-verdict-is-malformed', ['S18'], {
+      reading: { criteria: { goal: goalRow({ lean: 'departure' }) } },
+    }),
+    build('a-lean-beside-a-stored-reason-is-malformed', ['S18'], {
+      annotation: LINE_1,
+      reading: {
+        criteria: {
+          goal: goalRow(),
+          line_1: lineRow({ result: UNVERIFIABLE, cites: [], why: 'uncited', lean: 'departure' }),
+        },
+      },
+    }),
+    build('a-lean-outside-its-two-tokens-is-malformed', ['S18'], {
+      reading: {
+        criteria: { goal: goalRow({ result: UNVERIFIABLE, cites: [], detail: '', lean: 'up' }) },
+      },
+    }),
+    build('a-lean-on-the-claims-row-is-malformed', ['S18'], {
+      facts: [M1, T1],
+      reading: {
+        criteria: {
+          goal: goalRow(),
+          claims: { result: UNVERIFIABLE, cites: [], lean: 'consistent' },
+        },
+      },
+    }),
+    build('a-lean-where-the-route-has-no-provider-is-still-shown-beside-the-limit', ['S18'], {
+      annotation: LINE_1,
+      payload: { reading_routes: { claude: {} } },
+      reading: {
+        criteria: {
+          goal: goalRow({ result: UNVERIFIABLE, detail: '', lean: 'departure' }),
+          line_1: lineRow({ result: UNVERIFIABLE, lean: 'departure' }),
+        },
+      },
+    }),
+    build('a-lean-under-an-unsettled-later-direction-is-not-shown', ['S18'], {
+      facts: [M1, U170],
+      reading: {
+        criteria: {
+          goal: goalRow({ result: UNVERIFIABLE, detail: '', lean: 'consistent' }),
+        },
+      },
     }),
     build('a-goal-too-vague-takes-no-citation-and-no-demotion', ['S9'], {
       facts: [M1, U170],
@@ -1221,6 +1288,30 @@ function tidy(reading: Json, entries: readonly GenEntry[], rnd: () => number): J
   return out;
 }
 
+/* Some rows of a generated reading lean, on any key, beside any result and cited or not, so the rule that keeps a
+   lean only beside the model's own cited Can't tell is held on rows it must refuse as well as on rows it keeps. */
+function withLeans(reading: Json | null, rnd: () => number): Json | null {
+  const criteria = reading?.['criteria'];
+  if (!reading || typeof criteria !== 'object' || criteria === null || Array.isArray(criteria)) {
+    return reading;
+  }
+  const leaning = Object.fromEntries(
+    Object.entries(criteria as Json).map(([key, row]) => {
+      if (typeof row !== 'object' || row === null || Array.isArray(row) || rnd() >= 0.3) {
+        return [key, row];
+      }
+      const next: Json = { ...(row as Json) };
+      if (rnd() < 0.6) {
+        next['result'] = UNVERIFIABLE;
+        delete next['why'];
+      }
+      next['lean'] = pick(rnd, ['departure', 'consistent', 'consistent', 'sideways']);
+      return [key, next];
+    }),
+  );
+  return { ...reading, criteria: leaning };
+}
+
 export function generatedCase(seed: number): DriftCase {
   const rnd = mulberry32(seed);
   const harness = pick(rnd, ['claude', 'claude', 'codex', 'pi']);
@@ -1238,7 +1329,9 @@ export function generatedCase(seed: number): DriftCase {
   const annotation = genAnnotation(rnd);
   const drawn =
     rnd() < 0.9 ? genAssessment(rnd, entries) : pick(rnd, [null, {}, { revision_read: 'x' }]);
-  const reading = drawn !== null && rnd() < 0.75 ? tidy(drawn, entries, rnd) : drawn;
+  const tidied = drawn !== null && rnd() < 0.75 ? tidy(drawn, entries, rnd) : drawn;
+  /* Leans from a stream of their own, so every case keeps the rows it had before leans existed. */
+  const reading = withLeans(tidied, mulberry32(seed ^ 0x1ea7));
   /* Earlier departures: most are the standing reading's own rows made into departures, so their clauses match
      and the rules after the clause check run; the rest come from an unrelated reading. */
   const rows = ((reading as Json | null)?.['criteria'] ?? {}) as Json;

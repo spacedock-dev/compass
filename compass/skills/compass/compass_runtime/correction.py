@@ -456,6 +456,9 @@ class _Rows:
             self.unsettled
             or not isinstance(row, dict)
             or set(row) - set(reading.CRITERION_KEYS)
+            # A lean stands only beside a Can't tell, which steers from nothing; beside a verdict it
+            # is a row the store refuses, so it is never a departure to steer from either.
+            or "lean" in row
             or (why and (not isinstance(why, str) or why not in reading.WHY_TOKENS))
             or row.get("result")
             not in {
@@ -561,6 +564,7 @@ class _Rows:
             not self.lines_judged
             or not isinstance(row, dict)
             or set(row) - set(reading.CRITERION_KEYS)
+            or "lean" in row
             or (why and (not isinstance(why, str) or why not in reading.WHY_TOKENS))
             or row.get("result") not in {reading.RESULT_DEPARTURE, reading.RESULT_UNSUPPORTED}
         ):

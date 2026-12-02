@@ -131,6 +131,36 @@ class _Store(unittest.TestCase):
         self.read(200.0, line_2=ON_THE_AGENTS_WORD)
 
 
+class ALeanNeitherMakesNorClearsAnEarlierDepartureTest(_Store):
+    """Owner ruling, 2026-12-01: a lean is never a verdict, so no earlier departure stands on one
+    and none is cleared by one
+    ([the ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell))."""
+
+    def leaning(self, lean: str) -> dict[str, Any]:
+        # A lean needs an entry the row cites (owner ruling, 2026-12-02).
+        return _row(reading.RESULT_UNVERIFIABLE, ("m6",), LINE_2, lean=lean)
+
+    def test_a_reading_that_only_leaned_away_leaves_nothing_earlier(self) -> None:
+        self.read(
+            100.0,
+            line_2=self.leaning("departure"),
+            goal=_row(reading.RESULT_UNVERIFIABLE, ("m6",), GOAL, lean="departure"),
+        )
+        self.read(200.0, line_2=ON_THE_AGENTS_WORD)
+        self.assertEqual([], self.priors())
+
+    def test_a_lean_in_line_does_not_clear_an_earlier_departure(self) -> None:
+        self.steered()
+        self.read(300.0, line_2=self.leaning("consistent"))
+        self.assertEqual([("line_2", 100.0)], self.keys())
+        self.assertEqual("consistent", self.entry()["assessment"]["criteria"]["line_2"]["lean"])
+
+    def test_a_lean_away_does_not_count_as_departing_there_again(self) -> None:
+        self.steered()
+        self.read(300.0, line_2=self.leaning("departure"))
+        self.assertEqual([("line_2", 100.0)], self.keys())
+
+
 class TheReReadingKeepsTheEarlierDepartureTest(_Store):
     def test_a_departure_the_next_reading_no_longer_finds_is_kept_with_its_reading(self) -> None:
         self.read(100.0, line_2=DEPARTED)

@@ -387,6 +387,7 @@
                   "clause": "Add retry with backoff",
                   "detail": "",
                   "key": "goal",
+                  "lean": "",
                   "limit": "",
                   "numbers": [
                     "1"
@@ -509,7 +510,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "8928",
+      "Content-Length": "8938",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

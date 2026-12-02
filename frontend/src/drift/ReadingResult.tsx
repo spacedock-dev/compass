@@ -40,6 +40,7 @@ import {
   driftAnswer,
   earlyLine,
   goalSourceLine,
+  leanLine,
   LIVE_HIDDEN,
   resultStale,
   resultState,
@@ -357,6 +358,8 @@ function QuietRow({
   /* The design's two forms: `Can't tell · <line>` with the reason under it, and `What the agent claimed ·
      "<claim>" is not shown by the record`. Each says its own reason in view, not behind Evidence. */
   const cantTell = state === 'cant-tell';
+  /* The lean qualifies the Can't tell beside it, in the same quiet text as its reason, and only there. */
+  const lean = cantTell && !claims ? leanLine(row) : '';
   const reason = cantTell
     ? cantTellReason(row, model.numbers)
     : claimReason(row, model.numbers, model.entries, model.shape?.windowStart ?? null);
@@ -409,6 +412,11 @@ function QuietRow({
             </>
           )}
         </span>
+        {lean ? (
+          <span className="next-cockpit-reading-why" data-next-lean>
+            {lean}
+          </span>
+        ) : null}
         {reason ? (
           <span className="next-cockpit-reading-why" data-next-reason>
             <CitedText text={reason} />

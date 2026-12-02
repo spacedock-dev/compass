@@ -286,7 +286,8 @@ class AnAdoptedGoalIsReadWholeTest(_Producer):
 
     def test_with_no_room_the_clip_is_read_and_the_cutoff_says_so(self) -> None:
         facts = [_person("p1", 60.0, WHOLE), _agent("a1", 90.0, "I wired it.")]
-        with mock.patch.object(observer, "OBSERVER_MODEL_MAX_PROMPT_BYTES", 2_900):
+        # 100 bytes more than before: the header's lean rule (owner, 2026-12-01; 2026-11-17 precedent).
+        with mock.patch.object(observer, "OBSERVER_MODEL_MAX_PROMPT_BYTES", 3_000):
             assessment, why, _ = self.produce(facts, revision=ADOPTED)
         self.assertEqual("", why)
         self.assertEqual(CLIP, self.goal_block())
@@ -337,10 +338,11 @@ class TheGoalsWordsComeFromTheReadersShareTest(unittest.TestCase):
                 )
 
     def test_without_room_it_keeps_the_clip(self) -> None:
-        prompt, selection = self.prompt([_person("p1", 60.0, WHOLE)], max_bytes=2_400)
+        # 100 bytes more than before: the header's lean rule (owner, 2026-12-01; 2026-11-17 precedent).
+        prompt, selection = self.prompt([_person("p1", 60.0, WHOLE)], max_bytes=2_500)
         self.assertFalse(selection.goal_whole)
         self.assertIn(CLIP, prompt)
-        self.assertLessEqual(len(prompt.encode()), 2_400)
+        self.assertLessEqual(len(prompt.encode()), 2_500)
 
 
 class TheClaimsQuestionIsAskedOnlyWithTheAgentsWordsTest(_Producer):

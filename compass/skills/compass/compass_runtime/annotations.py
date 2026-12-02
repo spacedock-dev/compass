@@ -1004,6 +1004,13 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     whole, like any other bad value here, because the page maps the token to
     one of its own sentences and a token invented by a rewrite of the file
     would otherwise render as the board's own words.
+
+    `lean` absent is a row with no lean. Present, it must be one of `reading.LEAN_TOKENS` beside
+    a `not verifiable` result standing as the model gave it and citing at least one entry, or the
+    reading is refused whole: a lean anywhere else would read as a verdict the producer never kept
+    (owner rulings, 2026-12-01 and 2026-12-02):
+    docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
+    `_criteria` refuses one on any row but the goal or an outcome line.
     """
     if not isinstance(value, dict) or set(value) - set(reading.CRITERION_KEYS):
         return None
@@ -1016,6 +1023,14 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     why = value.get("why", reading.WHY_STANDS)
     if not isinstance(why, str) or why not in reading.WHY_TOKENS:
         return None
+    lean = value.get("lean")
+    if "lean" in value and (
+        lean not in reading.LEAN_TOKENS
+        or result != reading.RESULT_UNVERIFIABLE
+        or why != reading.WHY_STANDS
+        or not cites
+    ):
+        return None
     criterion: reading.Criterion = {
         "cites": tuple(records.safe_text(c, KEY_CAP_CHARS) for c in cites),
         # One over the cap: the producer marks a cut detail by appending "…" to `cap` characters,
@@ -1026,6 +1041,8 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     }
     if result is not None:
         criterion["result"] = result
+    if isinstance(lean, str) and lean in reading.LEAN_TOKENS:
+        criterion["lean"] = lean
     return criterion
 
 
@@ -1234,7 +1251,13 @@ def _criteria(
             if reading.is_outcome_line(str(name)) or name == reading.CONSTRAINT_OUTPUT
             else None,
         )
-        if criterion is None:
+        # A lean on the claims row or the legacy `output` (which reads back as `line_1`) is one the
+        # producer never kept (`reading._lean_kept`).
+        if criterion is None or (
+            "lean" in criterion
+            and name != reading.CONSTRAINT_GOAL
+            and (name == reading.CONSTRAINT_OUTPUT or not reading.is_outcome_line(str(name)))
+        ):
             return None
         parsed[str(name)] = criterion
     # The claims question is optional and comes last; `unsupported` is its

@@ -818,6 +818,22 @@ class Criterion:
     unloaded: int
     has_record_entry: bool
     partial: bool = False
+    # `reading.LEAN_TOKENS`, or "": which way a Can't tell row leans, never a verdict.
+    lean: str = ""
+
+
+def _lean_allowed(key: str, declared: str, stored: str, raw: Json) -> bool:
+    """`leanAllowed`: a lean the producer keeps, on a row citing an entry (`reading._lean_kept`)."""
+    lean, cites = _get(raw, "lean"), _get(raw, "cites")
+    return (
+        isinstance(lean, str)
+        and lean in reading.LEAN_TOKENS
+        and declared == reading.RESULT_UNVERIFIABLE
+        and not stored
+        and isinstance(cites, list)
+        and bool(cites)
+        and (key == "goal" or (key != reading.CONSTRAINT_OUTPUT and _outcome_line(key)))
+    )
 
 
 def _keys_of(raw: Json) -> list[str]:
@@ -880,6 +896,9 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
     if result != unverifiable and not refused and unsettled and not claims:
         result, why = unverifiable, WHY_BASELINE_OPEN
     if is_object and any(name not in reading.CRITERION_KEYS for name in _keys_of(raw)):
+        result, why = unverifiable, WHY_MALFORMED
+    # A lean the producer could not have kept is a row this build cannot read, as the store says.
+    if isinstance(raw, dict) and "lean" in raw and not _lean_allowed(key, declared, stored, raw):
         result, why = unverifiable, WHY_MALFORMED
     if stored and stored not in _STORED_WHY:
         result, why = unverifiable, WHY_MALFORMED
@@ -1019,8 +1038,20 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
         rests_on = "agent"
     else:
         rests_on = ""
+    # Only beside the model's own Can't tell that no rule here qualified: no reason of the page's
+    # and no unsettled later direction, which may mean the reading is about an outdated goal. A
+    # harness limit does not hide it (owner rulings, 2026-12-01 and 2026-12-02, `_lean_kept`).
+    lean = (
+        str(_get(raw, "lean"))
+        if result == unverifiable
+        and not why
+        and not unsettled
+        and _lean_allowed(key, declared, stored, raw)
+        else ""
+    )
     return Criterion(
         key=key,
+        lean=lean,
         clause="" if claims else clause,
         clause_known=not claims and bool(clause),
         result=result,
@@ -1635,6 +1666,7 @@ def _read(
                 "state": result_state(row),
                 "result": row.result,
                 "why": row.why,
+                "lean": row.lean,
                 "rests_on": row.rests_on,
                 "limit": row.limit,
                 "clause": row.clause if row.clause_known else "",

@@ -489,6 +489,10 @@ On 2026-12-02, showing a failed progress check's closed details under Show techn
 that checks read less until the Prompt size limit changes packages at 2,579,267 bytes on the same
 toolchain, up 5,484 bytes. The page bound follows that measurement.
 
+On 2026-12-02, showing a tentative lean beside a Can't tell, with its low-confidence words and the card's
+summary when every line is Can't tell and leans the same way, packages at 2,581,023 bytes on the same
+toolchain, up 1,756 bytes. The page bound follows that measurement.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 

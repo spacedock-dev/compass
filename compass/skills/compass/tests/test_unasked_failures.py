@@ -329,6 +329,33 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         pressed, _ = reading.build_prompt(_ledger(facts), goal="add retry", max_bytes=20_000)
         self.assertNotIn(reading.FAILURES_ONLY_RULE, pressed)
 
+    def test_the_lane_never_asks_for_a_lean_and_acts_on_none_it_is_sent(self) -> None:
+        # Owner ruling, 2026-12-01: a lean is never an unasked check, a departure or a notification.
+        facts = [WORDS, _report("bad", "failed", 4_200.0)]
+        lane = self._lane(
+            facts, {"goal": {"result": "unverifiable", "cites": [], "lean": "departure"}}
+        )
+        inner = lane.produce
+        seen: list[Any] = []
+
+        def produce(*args: Any, **kwargs: Any) -> Any:
+            result = inner(*args, **kwargs)
+            seen.append(result[0])
+            return result
+
+        lane.produce = produce
+        self._consider(lane)
+
+        (prompt,) = self.prompts
+        self.assertNotIn(reading.LEAN_RULE, prompt)
+        self.assertNotIn('"lean"', prompt)
+        self.assertTrue(seen)
+        for assessment in seen:
+            if assessment is not None:
+                self.assertNotIn("lean", assessment["criteria"]["goal"])
+        self.assertEqual([], [c for c in departures.load(self.config) if c.get("constraint")])
+        self.assertEqual([], self.popups)
+
     def test_the_tail_of_a_call_with_no_pass_is_still_sent(self) -> None:
         facts = [WORDS, _report("bad", "failed", 4_200.0)]
         lane = self._lane(

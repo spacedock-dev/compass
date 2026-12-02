@@ -259,6 +259,11 @@ Session page: http://127.0.0.1:4553/#n=session:compass:claude:abc
   command for the goal, the session page for an outcome line, the board for Settings or resuming AI
   use. Where nothing you can do would help, it says so. The session page shows the same step with
   the control beside it.
+- Where the model leaned one way on a line it could not settle, that line says
+  `Leaning: in line with your goal · low confidence` or `Leaning: away from your goal · low
+  confidence` before its reason and next step. A lean is never a verdict: it sets no level, adds
+  nothing to `--sessions` or the footer, and offers no Steer back. The session page shows the same
+  words beside that line.
 - Use Copy message on the session page before pasting. On Codex, that press holds the messages
   you send through the next completed progress check. They stay in Activity log as your words
   and cannot be adopted as a goal or outcome line. A paste from terminal output is an ordinary

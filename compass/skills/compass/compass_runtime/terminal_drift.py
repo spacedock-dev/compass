@@ -248,6 +248,13 @@ WHY_WORDS: Final[dict[str, str]] = {
         "a baseline that may not be the one you want."
     ),
 }
+# `drift/sentences.ts` LEAN_WORDS: which way a "Can't tell" line leans, printed on that line only.
+# Never a level word, never on `--sessions` or the footer, and never read by anything that acts
+# (owner ruling, 2026-12-01).
+LEAN_WORDS: Final[dict[str, str]] = {
+    "departure": "Leaning: away from your goal · low confidence",
+    "consistent": "Leaning: in line with your goal · low confidence",
+}
 # The one plain next step the page gives under each reason it cannot tell (`drift/nextStep.ts`), in
 # the terminal's words: where the page's step names a control, the terminal names the place it
 # is. `terminal-wording.json` holds the page's table, so a reason the page can say has one here.
@@ -573,6 +580,7 @@ class LineView(NamedTuple):
     clause: str
     detail: str
     limit: str = ""
+    lean: str = ""
 
 
 class PriorView(NamedTuple):
@@ -1138,6 +1146,7 @@ def adapt(view: Mapping[str, Any]) -> View:
                 clause=_text(line.get("clause")),
                 detail=_text(line.get("detail")),
                 limit=_text(line.get("limit")),
+                lean=_text(line.get("lean")),
             )
             for line in view.get("lines") or []
         )
@@ -1168,6 +1177,11 @@ def adapt(view: Mapping[str, Any]) -> View:
     lines = tuple(line for line in lines if line.key != "claims" or line.result != UNVERIFIABLE)
     unknown = (
         any(line.state not in STATE_WORDS for line in lines)
+        # A lean beside anything but "Can't tell" is a view this build does not know.
+        or any(
+            line.lean and (line.lean not in LEAN_WORDS or line.state != "cant-tell")
+            for line in lines
+        )
         or (level is not None and level not in LEVEL_NAMES)
         or (stale is not None and stale.kind not in ("intent", "work", "withdrawn"))
     )
@@ -1315,9 +1329,11 @@ def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     text = " · ".join(part for part in parts if part)
     if line.state != "cant-tell":
         return text
+    # The page's order under a "Can't tell": its lean, then its reason, then its next step.
+    lean = f"{LEAN_WORDS[line.lean]}. " if line.lean in LEAN_WORDS else ""
     why = WHY_WORDS.get(line.why, "")
     step = f"Next step: {NEXT_STEP_WORDS[NEXT_STEP_OF_LINE[_line_reason(line)]]}"
-    return f"{text} — {why} {step}" if why else f"{text} — {step}"
+    return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
 
 
 def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed

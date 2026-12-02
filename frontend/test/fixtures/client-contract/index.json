@@ -204,56 +204,56 @@
       "method": "GET",
       "name": "context-focused-drift",
       "route": "/api/project-context",
-      "sha256": "d71b1b2efadf50ea0542c53ab7f28662bd8ca9c71a28c4f74b6c1ce926924dba",
+      "sha256": "70634cc5b9c63877224bd1a6f79696b46c7b56691db8b813b26e9152a79cadfe",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-completed",
       "route": "/api/project-context",
-      "sha256": "21405b58fedca23d88b74e067eedd021db25e5c88bb6dd0f338259eb7818a436",
+      "sha256": "8243c6663647f3a70f8c5d62ae62632f4a5d8693eaa2eaff0fd23fbeeefd5755",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-held",
       "route": "/api/project-context",
-      "sha256": "62c85e811c462e96228d9bf7c35e9c5633dc4669e0259331c0d1bfc0429d88cd",
+      "sha256": "41c09488fe2cd9d56471660c255266d1069f047f129bda97571ab0c855db51c4",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-inaccurate",
       "route": "/api/project-context",
-      "sha256": "3ddfca11bbcd762824615197a5d91ec6d6f3c6a109b769050936881af26633c3",
+      "sha256": "f5beb57d15b189aab89e9462ab2f423f5c7baf479b191790959ec7c52503fa66",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-medium",
       "route": "/api/project-context",
-      "sha256": "116ec1b3f5a70549cceb6d5da6ed3ec7b3c452fd55fabdfd398c40ce00e3ed4c",
+      "sha256": "1f7f557ea56ffe4cf818f2bf90f2591dfdfffde38d9347c28d8639ebb8c2f4ee",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-missing-evidence",
       "route": "/api/project-context",
-      "sha256": "5874c052d7e56cd2d9b0afe8414f98a958f28b57a281ba081126b4364adc351a",
+      "sha256": "304f087e499c9936527bdc58a2ced6fb62fbd914ba876a3dcd3ef3d841fc29be",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-stale",
       "route": "/api/project-context",
-      "sha256": "9ceae54f768937bd348b0beb0c070f8ab731700dfec7555b9f168c8bb50c6cf0",
+      "sha256": "0812c0cdc8be95b4c0dd5da92c8c4637f8ac91d4c1fd9a5e5876222db5328dc1",
       "status": 200
     },
     {
       "method": "GET",
       "name": "context-focused-drift-withdrawn",
       "route": "/api/project-context",
-      "sha256": "91f192c67bfb08da5f9ff0c91358028c7c6ef96f4f283a74199bd5ed8d955581",
+      "sha256": "c03706a24a67331cb52a9139cf7db1cbbafb17471c5da8a4917a43c2faea2c6f",
       "status": 200
     },
     {

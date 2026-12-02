@@ -2923,7 +2923,8 @@ class YourOwnWordsAreAlwaysInThePrompt(unittest.TestCase):
         return reading.build_ledger(facts, "claude", "s1", tool_output=tails)
 
     def test_your_words_are_read_however_many_tool_outcomes_there_are(self) -> None:
-        for max_bytes in (2500, 4000, 8000):
+        # The owner-approved 2026-12-01 lean rule added 100 header bytes to the smallest budget.
+        for max_bytes in (2600, 4000, 8000):
             with self.subTest(max_bytes=max_bytes):
                 prompt, selection = reading.build_prompt(
                     self._ledger(), goal="add retry", lines=["tests pass"], max_bytes=max_bytes
@@ -2968,10 +2969,11 @@ class YourOwnWordsAreAlwaysInThePrompt(unittest.TestCase):
         )
         ledger = reading.build_ledger(facts, "claude", "s1", tool_output={})
         # The 2026-10-30 run-facts sentence added 126 bytes to the original 2,500;
-        # the owner-approved 2026-11-17 intent fence adds 55 more. Keep the same
-        # room for entries, since this test holds their priority, not header size.
+        # the owner-approved 2026-11-17 intent fence adds 55 more, and the 2026-12-01
+        # lean rule 100. Keep the same room for entries, since this test holds their
+        # priority, not header size.
         _prompt, selection = reading.build_prompt(
-            ledger, goal="add retry", lines=["tests pass"], max_bytes=2681
+            ledger, goal="add retry", lines=["tests pass"], max_bytes=2781
         )
         chosen = [row["id"] for row in selection.entries]
         self.assertIn("pass", chosen)
@@ -3000,7 +3002,7 @@ class YourOwnWordsAreAlwaysInThePrompt(unittest.TestCase):
             [{**WORDS_FACT, "at": 1.0}, refailed, *writes], "claude", "s1", tool_output={}
         )
         _prompt, kept = reading.build_prompt(
-            crowded, goal="add retry", lines=["tests pass"], max_bytes=2681
+            crowded, goal="add retry", lines=["tests pass"], max_bytes=2781
         )
         self.assertIn("refailed", [row["id"] for row in kept.entries])
         self.assertTrue(selection.unread_checks)
@@ -3590,7 +3592,10 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
                                 goal, [words] * count, tool_note=tool, claims=claims, scope=scope
                             )
                             measured.append(len(header.encode()))
-                            self.assertLessEqual(len(header.encode()), 9728)
+                            # 9,728 until the 2026-12-01 owner ruling raised it modestly for the
+                            # lean rule (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell);
+                            # the intent share's 12,800 bytes stay the real ceiling.
+                            self.assertLessEqual(len(header.encode()), 9856)
                             self.assertEqual(count, header.count('<outcome_line n="'))
                             self.assertEqual(count + bool(goal), header.count(words))
                             self.assertIn(reading.EVIDENCE_RULES, header)
@@ -3611,9 +3616,11 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # Re-pinned on 2026-10-22 with the final-scope header above, for the same reason, and on
         # 2026-10-30 for the run-facts sentence (owner, "Judge from recorded facts", DEC-29).
         # Re-pinned under the 2026-11-17 owner ruling for one nonce around the intent block
-        # (docs/design-reading-a-session.md#owner-ruling-2026-11-17-one-nonce-around-the-reading-intent).
+        # (docs/design-reading-a-session.md#owner-ruling-2026-11-17-one-nonce-around-the-reading-intent),
+        # and under the 2026-12-01 owner ruling for the lean rule
+        # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
         self.assertEqual(
-            "c114d3f941bcdb9d97fe4e5a795de19f42c971428bebe11392680dedd447c310",
+            "3de0c16ce7ccf9dbe71ba487df68469048b79a1a24b21acdc5f755d26d58c49f",
             hashlib.sha256(
                 original_product_name(
                     json.dumps(finals, ensure_ascii=False, separators=(",", ":"))
@@ -3637,11 +3644,11 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
                 self.assertEqual({1, 2, 3}, set(selected.by_index()))
                 self.assertLessEqual(len(prompt.encode("utf-8")), 16_384)
                 trusted_header = prompt.split(reading.MENU_HEADING, 1)[0]
-                self.assertLessEqual(len(trusted_header.encode("utf-8")), 9_728)
+                self.assertLessEqual(len(trusted_header.encode("utf-8")), 9_856)
                 full_header = reading._header(
                     words, [words] * 6, tool_note=True, claims=True, scope=scope
                 )
-                self.assertLessEqual(len(full_header.encode("utf-8")), 9_728)
+                self.assertLessEqual(len(full_header.encode("utf-8")), 9_856)
 
     def test_final_readings_keep_their_existing_scope_and_token_set(self) -> None:
         self.enterContext(mock.patch.object(records, "fence_nonce", return_value="0" * 12))
@@ -3667,9 +3674,11 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # the entries, in every scope (docs/design-reading-a-session.md, DEC-26 amendment). Re-pinned
         # on 2026-10-30 for the run-facts sentence (owner, "Judge from recorded facts", DEC-29).
         # Re-pinned under the 2026-11-17 owner ruling for one nonce around the intent block
-        # (docs/design-reading-a-session.md#owner-ruling-2026-11-17-one-nonce-around-the-reading-intent).
+        # (docs/design-reading-a-session.md#owner-ruling-2026-11-17-one-nonce-around-the-reading-intent),
+        # and under the 2026-12-01 owner ruling for the lean rule
+        # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
         self.assertEqual(
-            "bbbf2d946fca783f4061398d1991258478f288f511fe4ebd23c69687c9226e60",
+            "ac89e890967aee962985148d6cd55440ed277dde24b260a3c25ac68879088648",
             hashlib.sha256(original_product_name(header).encode()).hexdigest(),
         )
 
@@ -4153,8 +4162,9 @@ class TheResolverTakesTheQuestionFromThePrompt(unittest.TestCase):
             [WORDS_FACT, check_fact(result="passed")], "claude", "s1", tool_output={}
         )
         output = "tests pass " * 200
-        # The upper end rose by the run-facts sentence's 126 bytes on 2026-10-30.
-        for budget in range(900, 2540, 20):
+        # The upper end rose by the run-facts sentence's 126 bytes on 2026-10-30, and by the
+        # lean rule's 100 on 2026-12-01.
+        for budget in range(900, 2640, 20):
             prompt, selection = reading.build_prompt(
                 ledger, goal="add retry", lines=[output], max_bytes=budget
             )

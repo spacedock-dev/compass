@@ -729,6 +729,16 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       ],
       null,
     ),
+    leaning: ruled(
+      [
+        'Leaning',
+        "A Can't tell that said nothing about which way the line tilted",
+        "Nothing: no surface shows the reading's `lean` token",
+        'Departs, Consistent and every progress level',
+        "Always with low confidence, beside Can't tell on a goal or outcome line that cites an entry. The card says it only when every line is Can't tell and leans the same way",
+      ],
+      null,
+    ),
     pauseAi: ruled(
       [
         'Pause all AI use',

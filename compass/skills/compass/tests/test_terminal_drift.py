@@ -352,6 +352,7 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(expected["pressEvents"], terminal_drift.PRESS_EVENTS)
         self.assertEqual(expected["levels"], terminal_drift.LEVEL_NAMES)
         self.assertEqual(expected["why"], terminal_drift.WHY_WORDS)
+        self.assertEqual(expected["lean"], terminal_drift.LEAN_WORDS)
         steps = expected["nextSteps"]
         self.assertEqual(steps["steps"], terminal_drift.NEXT_STEP_WORDS)
         self.assertEqual(steps["line"], terminal_drift.NEXT_STEP_OF_LINE)
@@ -361,6 +362,48 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(steps["fallback"], terminal_drift.NEXT_STEP_FALLBACK)
         self.assertEqual(expected["clause"], terminal_drift.CLAUSE_UNRETAINED)
         self.assertEqual(expected["unverifiable"], terminal_drift.UNVERIFIABLE)
+
+
+class ALeanUnderItsLineTest(unittest.TestCase):
+    """`--drift` prints a lean on the "Can't tell" line it qualifies, in the page's words and the
+    page's order (the line, its lean, its reason, its next step), and never as a level (owner
+    ruling, 2026-12-01)."""
+
+    def out(self, *leans: tuple[str, str], why: str = "") -> list[str]:
+        view = a_view(departures=[], analysis={"level": "not_enough", "withheld": True})
+        view["lines"] = [
+            {**view["lines"][0], "key": key, "state": "cant-tell", "why": why, "lean": lean}
+            for key, lean in leans
+        ]
+        board = FakeBoard(a_payload(a_row(annotation_assessment=dict(ASSESSMENT))), view=view)
+        code, out, err = drift(board)
+        self.assertEqual((0, ""), (code, err))
+        return out.splitlines()
+
+    def test_each_line_says_its_own_lean_before_its_reason_and_next_step(self) -> None:
+        why = next(iter(terminal_drift.WHY_WORDS))
+        lines = self.out(("goal", "consistent"), ("line_1", "departure"), ("line_2", ""), why=why)
+        for label, words in (
+            ("- Can't tell · Goal", "Leaning: in line with your goal · low confidence"),
+            ("- Can't tell · Line 1", "Leaning: away from your goal · low confidence"),
+        ):
+            with self.subTest(label=label):
+                line = next(line for line in lines if line.startswith(label))
+                reason, step = terminal_drift.WHY_WORDS[why], "Next step: "
+                self.assertLess(line.index(words), line.index(reason))
+                self.assertLess(line.index(reason), line.index(step))
+        second = next(line for line in lines if line.startswith("- Can't tell · Line 2"))
+        self.assertNotIn("Leaning", second)
+        self.assertFalse(any(line.lstrip().startswith("Leaning") for line in lines))
+
+    def test_a_lean_changes_nothing_else_the_terminal_prints(self) -> None:
+        for lean, words in terminal_drift.LEAN_WORDS.items():
+            with self.subTest(lean=lean):
+                leaning = self.out(("goal", lean))
+                self.assertEqual(1, sum(words in line for line in leaning))
+                self.assertEqual(
+                    self.out(("goal", "")), [line.replace(f"{words}. ", "") for line in leaning]
+                )
 
 
 class ANextStepUnderEveryReasonTest(unittest.TestCase):

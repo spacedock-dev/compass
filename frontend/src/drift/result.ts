@@ -13,6 +13,7 @@ import {
   GOAL_NOT_SHOWN,
   GOAL_ONLY_NO_LEVEL,
   GOAL_UNCLEAR_VERDICT,
+  LEAN_WORDS,
   NOT_REACHED,
   RESULT_CANT_TELL,
   RESULT_CLAIM_TAIL,
@@ -166,6 +167,24 @@ export function cantTellReason(row: Criterion, numbers: Numbers): string {
   return row.citedIds.length
     ? 'What it read neither shows nor contradicts this.'
     : RESULT_NOTHING_SHOWS_REASON;
+}
+
+/* The words beside a Can't tell row the model leaned on, or '' for none. The lean qualifies the Can't tell and
+   never replaces it: no level, pill, answer or Steer back reads it. */
+export function leanLine(row: Criterion): string {
+  return row.lean ? (LEAN_WORDS[row.lean] ?? '') : '';
+}
+
+/* The card's lean: the one every goal and outcome line shares, only when every one of them reads Can't tell and
+   leans the same way, and '' otherwise, so each line speaks for itself. A line with no lean, or one settled
+   either way, keeps the card from summarising (owner ruling, 2026-12-02). */
+export function leanSummary(shape: Shape): string {
+  const rows = shape.criteria.filter((row) => row.key !== CLAIMS);
+  const [first] = rows;
+  const lean = first?.lean ?? '';
+  return lean && rows.every((row) => resultState(row) === 'cant-tell' && row.lean === lean)
+    ? (LEAN_WORDS[lean] ?? '')
+    : '';
 }
 
 /* The kinds of check a claim can speak of, and the words of a check's own command that say which kind it is:
