@@ -719,6 +719,16 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       ],
       null,
     ),
+    nextStep: ruled(
+      [
+        'Next step',
+        "The bare Can't tell reason",
+        'The one plain action Compass chose for a reason it could not tell',
+        'Steer back, which fixes the agent rather than the check',
+        "One line under every Can't tell, Too early to tell and Goal too vague to check",
+      ],
+      null,
+    ),
     pauseAi: ruled(
       [
         'Pause all AI use',

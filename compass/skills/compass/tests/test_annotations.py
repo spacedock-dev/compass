@@ -2010,6 +2010,18 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         )
         self.assertEqual("", self._published().get("reading_withheld_reason"))
 
+    def test_every_withheld_reason_publishes_its_token_for_the_next_step(self) -> None:
+        # The page chooses the one plain next step from this closed token, never from the
+        # sentence, so every cause a check can be withheld for has to publish its own, and no
+        # two share a sentence, or the token could not be read back from it.
+        self.assertEqual(len(runtime_reading.WITHHELD), len(set(runtime_reading.WITHHELD.values())))
+        for reason in runtime_reading.WITHHELD:
+            with self.subTest(reason=reason):
+                annotation_store.record_withheld(
+                    self.config, self.state, "claude", "s1", reason=reason, spent=True
+                )
+                self.assertEqual(reason, self._published().get("reading_withheld_reason"))
+
     def test_an_old_saved_failure_still_explains_what_to_press(self) -> None:
         path = Path(annotation_store.store_path(self.config))
         stored = json.loads(path.read_text())

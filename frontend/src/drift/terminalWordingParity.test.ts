@@ -32,6 +32,14 @@ import {
   PRESS_LINES,
   UNVERIFIABLE,
 } from './sentences';
+import {
+  STEP_OF_LEVEL,
+  STEP_OF_LINE,
+  STEP_OF_WITHHELD,
+  withheldStepName,
+  type StepName,
+} from './nextStep';
+import { terminalStep } from './terminalNextStep';
 import type { DriftCase } from './terminalParity.corpus.test.helper';
 import { pageView } from './terminalParity.view.test.helper';
 
@@ -45,6 +53,41 @@ const recorded = (name: string) =>
       'utf8',
     ),
   ).response.body;
+
+// The next step the terminal prints under what it shows, from the page's own owner (`nextStep.ts`). A line's
+// token is the view's: the producer's `unreadable` reaches the view as `malformed`, a harness that records no
+// checks as the limit `route`, and a line with no reason of its own as the empty token.
+function terminalNextSteps() {
+  const line: Record<string, StepName> = {};
+  for (const [token, name] of Object.entries(STEP_OF_LINE)) {
+    line[token === 'unreadable' ? 'malformed' : token] = name;
+  }
+  line['route'] = 'noChecks';
+  line[''] = 'runCheckLine';
+  const level = { 'later-direction': STEP_OF_LEVEL['later-direction'] as StepName };
+  // The step of a check withheld while AI use is paused, where it differs from the unpaused one: the page's
+  // Resume AI use, which the terminal words as the board's.
+  const paused: Record<string, StepName> = {};
+  for (const token of [...Object.keys(STEP_OF_WITHHELD), '']) {
+    const name = withheldStepName(token, true);
+    if (name !== withheldStepName(token)) paused[token] = name;
+  }
+  const names = new Set<StepName>([
+    ...Object.values(line),
+    ...Object.values(STEP_OF_WITHHELD),
+    ...Object.values(paused),
+    ...Object.values(level),
+    'tryAgain',
+  ]);
+  return {
+    steps: Object.fromEntries([...names].sort().map((name) => [name, terminalStep(name)])),
+    line,
+    withheld: STEP_OF_WITHHELD,
+    withheldPaused: paused,
+    level,
+    fallback: 'tryAgain',
+  };
+}
 
 // The sample summary was recorded from the session described in sample-session/README.md.
 // Cases change only coverage/freshness metadata, keeping its real blocks and words. The page
@@ -200,6 +243,7 @@ it('a person reads the page wording and derived reading in their terminal', () =
           not_enough: GLOSSARY.tooEarlyToTell.plain,
         },
         why: { 'baseline-open': BASELINE_OPEN },
+        nextSteps: terminalNextSteps(),
         clause: CLAUSE_UNRETAINED,
         unverifiable: UNVERIFIABLE,
         reasons: {

@@ -1606,11 +1606,11 @@ def _published_withheld(entry: Annotation | None) -> str:
     return sentence.replace("Check progress", "Check progress again")
 
 
-# The store validates and migrates its sentences on load. Publish the closed long
-# outcome separately so clients can render it without interpreting display copy.
-_LONG_WITHHELD_REASON = {
-    reading.WITHHELD[reason]: reason for reason in reading.LONG_WITHHELD_REASONS
-}
+# The store validates and migrates its sentences on load. Publish the closed token of every
+# reason separately so clients can render a long outcome, and choose the one plain next step
+# for a withheld check, without interpreting display copy. Every sentence is one token's
+# alone (a test holds it), so the inverse is exact.
+_WITHHELD_REASON = {sentence: reason for reason, sentence in reading.WITHHELD.items()}
 
 
 def _last_written(entry: Annotation) -> float:
@@ -2308,7 +2308,7 @@ def published(
             else {}
         ),
         "reading_withheld": _published_withheld(entry),
-        "reading_withheld_reason": _LONG_WITHHELD_REASON.get(entry.get("withheld", ""), "")
+        "reading_withheld_reason": _WITHHELD_REASON.get(entry.get("withheld", ""), "")
         if entry
         else "",
         # When that reason was written, or None: no reason, or one stored

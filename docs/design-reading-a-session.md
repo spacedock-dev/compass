@@ -1583,7 +1583,9 @@ no longer takes a pass of another set of checks, under
    and otherwise that no write, check or message it read speaks to the line. The generic "what was
    read does not settle this" is gone. This supersedes the 2026-10-14 ruling that kept the reason
    inside Evidence: the reader found it by opening a disclosure on each line, and Evidence now keeps
-   the entries and not the reason. Opening Evidence does not say it twice.
+   the entries and not the reason. Opening Evidence does not say it twice. (Amended 2026-12-01: the
+   reason is now followed by one plain next step; see
+   [Every Can't tell says one plain next step](#amended-2026-12-01-owner-every-cant-tell-says-one-plain-next-step).)
 6. **The claims row quotes the claim.** `What the agent claimed · "<claim>" is not shown by the
    record`, as the design has it, where the claim is the title of the cited agent message, the way a
    correction quotes it (`reading.claim_title`, its closing stop dropped). Under a claim the record
@@ -10888,3 +10890,67 @@ submitted prompts against that inventory and requires ten distinct, nonzero live
 Exact prompt parity tests hold nonce entropy fixed in their fixtures so their assertions still
 compare every source byte. A separate unmocked prompt test checks that repeated live readings
 have different nonces and matching closing boundaries.
+
+## Amended 2026-12-01 (owner): every Can't tell says one plain next step
+
+Looking at a large Claude Code session, the owner saw two bare answers, "Can't tell · A later
+direction of yours is unsettled." and "Can't tell · The record did not give Compass enough
+evidence to place the work on the scale.", and called a check that stops there "basically
+useless". The ruling, in the owner's words: "it should try to give me some affordance", and
+"If it really can't tell, it should tell me how I might be able to HELP it tell". Two pull requests
+were ruled: this layer, which gives every abstention a next step, and a later one for a
+tentative lean. Only this layer is in force.
+
+1. **Every abstention says its reason and one next step.** Can't tell, Too early to tell and Goal
+   too vague to check each keep the reason under them and add a line, `Next step · <one
+   sentence>`, with the control that does it. This amends item 5 of
+   [the record settles a line](#amended-2026-10-21-the-record-settles-a-line), which required the
+   reason alone, for this layer only. The steps cover the card's absences, each level reason,
+   each line's reason, and why a check was withheld.
+2. **Compass chooses the step from closed tokens it already holds, and no model writes it.** The
+   inputs are the level's published reason, a line's `why`, the stored reason a check was
+   withheld, the reading's coverage (the goal's source, and whether the record read was cut
+   short), and whether a done line was saved. What a reading is asked, its reply shape and every
+   token the producer publishes about a reading are unchanged. The one addition is that the
+   stored withheld token now rides beside its sentence in `reading_withheld_reason`, which until
+   now held only the two long outcomes: the page reads the cause from the token and never from the
+   sentence. The evidence floor of 2026-10-23 stands: a step never moves a level, a pill, the footer
+   or a notification, and never turns an abstention into a verdict.
+3. **The step names the control that does it, and says so where none does.** A later direction
+   points at the question "Is this part of your goal?" and focuses it; once the reader has
+   answered it since, the step says "You have answered it since. Check progress again." A goal
+   that is only an excerpt of the first prompt, an unclear goal, and a withdrawn check for no goal
+   open Edit goal; no done line opens Add a line; a record read that was cut short, a prompt
+   that did not fit, and a line whose checks were not read link Settings, and the sentence says
+   to raise the Prompt size limit and that a larger check uses more of the reader's AI allowance.
+   A message tail cut short or passes left unlisted do not offer it, because the limit does not
+   bound them; only checks that had no room do. A session too large for one check (the
+   context-limit and context-admission causes) links Settings too, and says to lower the limit,
+   with no allowance clause, because a smaller check costs less. A check that failed for a cause
+   the reader fixes elsewhere (signing in, a usage limit, the network, an update) names that fix
+   and points at Check progress again. While AI use is paused no press can run, so every other
+   plain "try again" offers Resume AI use instead. A harness read only while a turn runs, or
+   after its session ends, says to check progress in one of those two states. Words saved after
+   the session ended say that nothing on the page changes it until the session works again. A
+   long check stopped by a permission change, with AI use on, says to make sure AI use is on.
+   When a reading lists several reasons, a reason that only limits what Compass can weigh (an
+   entry the list did not name, no folder named) never stands in for one the reader can act on.
+   Check progress is focused and never pressed from the link, because it spends one of the
+   reader's checks, so its button reads "Go to Check progress". Where
+   nothing the reader can do would help (a harness that records no checks or sends no events, a
+   setting only an administrator changes), the step says "Nothing on this page changes it" and
+   names no control. Under a line, the press is the card's own and is not repeated on each line.
+4. **The terminal says the same, with no control.** `--drift` prints the same step, worded for a
+   place instead of a control, under each reason it shows: a level held back by a later
+   direction, a line's reason, and a withheld press. The goal has a terminal command, so its steps
+   say to use the goal command; an outcome line and the Prompt size limit are on the board, so
+   those steps say so. While AI use is paused a withheld press says to resume it, as the page does. `terminal-wording.json` holds the page's table, so a
+   reason one surface can say has a step on the other. The footer and `--sessions` carry none.
+5. **The tentative lean is a separate, later ruling.** The owner's earlier lean for a low-confidence
+   guess in place of an abstention is not built or in force here. It changes the rules of
+   [DEC-17](#dec-17-the-shape-contract) and needs its own paragraph; until
+   it lands, an abstention gives no direction at all.
+
+The reasons and their steps are `frontend/src/drift/nextStep.ts`. `nextStep.test.ts` enumerates the
+producer's own vocabulary (every withheld token, line reason and level reason) and fails until a
+reason added there has a step.

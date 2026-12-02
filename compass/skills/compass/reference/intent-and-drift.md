@@ -277,7 +277,7 @@ whether it was the only one or one of several: two departures that become one na
 The answer follows: "Departs from your intent" with a count and
 each departure's own account under a departure, otherwise a failed check after your last message
 that a later pass of the same check, in the same directory, did not follow,
-"Can't tell", "Not reached at this stop", or "Nothing found against what it read". Coverage beside it names a measured partial
+"Can't tell", "Not reached at this stop", or "Nothing found against what it read". A "Can't tell", "Too early to tell" or "Goal too vague to check" also says one plain next step under its reason, chosen from the reading's own reasons and coverage (never written by a model), with the control that does it where the page has one. Coverage beside it names a measured partial
 message tail, unlisted passes or writes, checks that did not fit and an adopted-source fallback. The read
 sentence also counts the other commands the session ran (session-wide from a scan that read the whole transcript,
 or "at least" that many when the scan began late, because it was cut from the tail or an unread subagent
@@ -311,7 +311,7 @@ tokens and changes no verdict. A departure is a card whose What gives each cited
 agent said, you said, a failed check, a file write), with no Evidence or Source fold; the claims row and every quiet row do the same, and a number opens the Activity log on that entry. Each other line reads "Consistent with
 #n, as the tool reported; not inspected", "Consistent with what the agent said at #n; not a
 check" where it rests on the agent's messages alone, "Consistent with what the session said at #n;
-not a check", "Not reached at this stop" or "Can't tell · <your line>" with its own reason under it; the result's own words never say "Done" (an agent message it cites is quoted and attributed to the agent). A line that rules out a folder, or limits the work to one, departs on a file write the record holds
+not a check", "Not reached at this stop" or "Can't tell · <your line>" with its own reason under it and one plain next step; the result's own words never say "Done" (an agent message it cites is quoted and attributed to the agent). A line that rules out a folder, or limits the work to one, departs on a file write the record holds
 there, whatever the reading said; a recorded passing check that covers a line is cited ahead of the agent's
 message on it, which it does only where the line claims that kind of check's result ("the tests pass"), never for a line that merely names the subject ("the lint config is left alone"). Unfinished work in flight
 at a non-final stop has its own result and cited explanation in view, where the record shows that line's work under way: a check or write that bears on it, or a call still running. A line only a message says is coming reads "Can't tell". It raises no

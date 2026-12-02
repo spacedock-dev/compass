@@ -91,9 +91,9 @@ limited state or progress evidence, look for the matching text below.
 | Way off course | (Extreme) | The work has gone far from the goal. |
 | No goal yet | (Not checked) | Open the session and add a goal there to give Compass something to read against. |
 | Not checked yet | (Not checked) | Check progress to ask Compass to read the record against the goal. |
-| Too early to tell | (Not enough recorded yet) | The session has recorded too little for a reading. |
-| Can't tell | (Goal-only reading with no level) | Compass couldn't establish progress. The card gives the reason, such as an unreadable saved check, a failed check or too little evidence. |
-| Goal too vague to check | (Goal too vague to analyze against) | Say what should be true when the work is done. |
+| Too early to tell | (Not enough recorded yet) | The session has recorded too little for a reading. Its next step is to let the session do more work, then check progress again. |
+| Can't tell | (Goal-only reading with no level) | Compass couldn't establish progress. The card gives the reason, such as an unreadable saved check, a failed check or too little evidence, and one next step with the control that does it: answer a later direction, edit the goal, add a line, change the Prompt size limit, run a check or check progress again. Where nothing you can do would help, it says so. |
+| Goal too vague to check | (Goal too vague to analyze against) | Say what should be true when the work is done. Edit goal is beside it. |
 | Out of date | (Stale or withdrawn reading) | The earlier reading no longer describes the evidence Compass can use. |
 
 ## Launcher declarations

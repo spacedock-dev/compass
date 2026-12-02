@@ -352,8 +352,147 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(expected["pressEvents"], terminal_drift.PRESS_EVENTS)
         self.assertEqual(expected["levels"], terminal_drift.LEVEL_NAMES)
         self.assertEqual(expected["why"], terminal_drift.WHY_WORDS)
+        steps = expected["nextSteps"]
+        self.assertEqual(steps["steps"], terminal_drift.NEXT_STEP_WORDS)
+        self.assertEqual(steps["line"], terminal_drift.NEXT_STEP_OF_LINE)
+        self.assertEqual(steps["withheld"], terminal_drift.NEXT_STEP_OF_WITHHELD)
+        self.assertEqual(steps["withheldPaused"], terminal_drift.NEXT_STEP_OF_WITHHELD_PAUSED)
+        self.assertEqual(steps["level"], terminal_drift.NEXT_STEP_OF_LEVEL)
+        self.assertEqual(steps["fallback"], terminal_drift.NEXT_STEP_FALLBACK)
         self.assertEqual(expected["clause"], terminal_drift.CLAUSE_UNRETAINED)
         self.assertEqual(expected["unverifiable"], terminal_drift.UNVERIFIABLE)
+
+
+class ANextStepUnderEveryReasonTest(unittest.TestCase):
+    """Each reason the terminal shows says its one plain next step, in the page's words with no control
+    to press (the owner's 2026-12-01 ruling): `nextStep.ts` is the page's owner, held by the wording
+    fixture, and a reason the page can say has one here."""
+
+    @staticmethod
+    def words() -> dict[str, Any]:
+        path = ROOT / "frontend/test/fixtures/terminal-wording.json"
+        words: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))["drift"]["nextSteps"]
+        return words
+
+    def step(self, name: str) -> str:
+        step: str = self.words()["steps"][name]
+        return step
+
+    def test_a_person_whose_line_cannot_be_told_reads_the_step_for_its_reason(self) -> None:
+        for why, name in self.words()["line"].items():
+            with self.subTest(why=why):
+                view = a_view(departures=[], analysis={"level": "not_enough", "withheld": True})
+                view["lines"][0].update(state="cant-tell", why=why)
+                board = FakeBoard(
+                    a_payload(a_row(annotation_assessment=dict(ASSESSMENT))), view=view
+                )
+                _code, out, _err = drift(board)
+                (said,) = [line for line in out.splitlines() if line.startswith("- Can't tell")]
+                self.assertTrue(said.endswith(f" Next step: {self.step(name)}"), said)
+
+    def test_a_person_under_a_harness_that_records_no_checks_reads_that_nothing_helps(self) -> None:
+        view = a_view(departures=[], analysis={"level": "not_enough", "withheld": True})
+        view["lines"][0].update(state="cant-tell", why="", limit="route")
+        board = FakeBoard(a_payload(a_row(annotation_assessment=dict(ASSESSMENT))), view=view)
+        _code, out, _err = drift(board)
+        (said,) = [line for line in out.splitlines() if line.startswith("- Can't tell")]
+        self.assertIn("Nothing on this page changes it", said)
+        self.assertIn("gives Compass no checks to read", said)
+
+    def test_a_person_with_a_line_the_reading_could_not_place_reads_to_run_a_check(self) -> None:
+        view = a_view(departures=[], analysis={"level": "not_enough", "withheld": True})
+        view["lines"][0].update(state="cant-tell", why="")
+        board = FakeBoard(a_payload(a_row(annotation_assessment=dict(ASSESSMENT))), view=view)
+        _code, out, _err = drift(board)
+        (said,) = [line for line in out.splitlines() if line.startswith("- Can't tell")]
+        self.assertTrue(said.endswith(f" Next step: {self.step('runCheckLine')}"), said)
+
+    def test_a_person_whose_direction_holds_the_level_reads_where_to_settle_it(self) -> None:
+        board = stored()
+        board.view = a_view(
+            pill=None,
+            analysis={"level": "not_enough", "reasons": ["later-direction"], "withheld": False},
+        )
+        _code, out, _err = drift(board)
+        (said,) = [line for line in out.splitlines() if terminal_drift.LATER_DIRECTION_HELD in line]
+        self.assertIn(f"Next step: {self.step('settleDirection')}", said)
+        self.assertIn("on the session page", said)
+
+    def test_a_person_whose_check_was_withheld_reads_the_step_for_its_reason(self) -> None:
+        for token, name in self.words()["withheld"].items():
+            with self.subTest(token=token):
+                board = FakeBoard()
+                original = board._finish
+
+                def withheld(
+                    board: FakeBoard = board, original: Any = original, token: str = token
+                ) -> None:
+                    original()
+                    row = board.payload["sessions"][0]
+                    row["annotation_assessment"] = None
+                    row["annotation_reading_withheld"] = "The check was withheld."
+                    row["annotation_reading_withheld_reason"] = token
+                    row["annotation_reading_withheld_at"] = NOW + 5
+
+                board._finish = withheld  # type: ignore[method-assign]
+                code, _out, err = drift(board)
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    f"The check was withheld. Next step: {self.step(name)}",
+                    err.strip().splitlines()[-1],
+                )
+
+    def test_a_person_whose_long_check_stopped_while_ai_use_was_paused_reads_to_resume(
+        self,
+    ) -> None:
+        for token in ("long-permission-changed", "claude-failed", "a-reason-never-heard-of"):
+            with self.subTest(token=token):
+                board = FakeBoard()
+                original = board._finish
+
+                def withheld(
+                    board: FakeBoard = board, original: Any = original, token: str = token
+                ) -> None:
+                    original()
+                    board.payload["reading"] = {**board.payload["reading"], "off": True}
+                    row = board.payload["sessions"][0]
+                    row["annotation_assessment"] = None
+                    row["annotation_reading_withheld"] = "The check was withheld."
+                    row["annotation_reading_withheld_reason"] = token
+                    row["annotation_reading_withheld_at"] = NOW + 5
+
+                board._finish = withheld  # type: ignore[method-assign]
+                _code, _out, err = drift(board)
+                self.assertEqual(
+                    f"The check was withheld. Next step: {self.step('resumeAi')}",
+                    err.strip().splitlines()[-1],
+                )
+
+    def test_a_person_whose_check_was_withheld_for_a_reason_unknown_reads_to_try_again(
+        self,
+    ) -> None:
+        fallback = self.step(self.words()["fallback"])
+        for reason in ("", "a-reason-this-build-never-heard-of"):
+            with self.subTest(reason=reason):
+                board = FakeBoard()
+                original = board._finish
+
+                def withheld(
+                    board: FakeBoard = board, original: Any = original, reason: str = reason
+                ) -> None:
+                    original()
+                    row = board.payload["sessions"][0]
+                    row["annotation_assessment"] = None
+                    row["annotation_reading_withheld"] = "The check was withheld."
+                    row["annotation_reading_withheld_reason"] = reason
+                    row["annotation_reading_withheld_at"] = NOW + 5
+
+                board._finish = withheld  # type: ignore[method-assign]
+                _code, _out, err = drift(board)
+                self.assertEqual(
+                    f"The check was withheld. Next step: {fallback}",
+                    err.strip().splitlines()[-1],
+                )
 
 
 class NativeSessionIdTest(unittest.TestCase):
@@ -1398,6 +1537,7 @@ class ManagedPolicyTest(unittest.TestCase):
             row = board.payload["sessions"][0]
             row["annotation_assessment"] = None
             row["annotation_reading_withheld"] = DYNAMIC_POLICY
+            row["annotation_reading_withheld_reason"] = "context-dynamic"
             row["annotation_reading_withheld_at"] = NOW + 2
 
         board._finish = withheld  # type: ignore[method-assign]
@@ -1407,7 +1547,10 @@ class ManagedPolicyTest(unittest.TestCase):
         code, _out, err = drift(self.board())
         self.assertEqual(1, code)
         # Progress lines come first on stderr; the refusal is the one sentence that ends it.
-        self.assertEqual(DYNAMIC_POLICY, err.strip().splitlines()[-1])
+        self.assertEqual(
+            f"{DYNAMIC_POLICY} Next step: {terminal_drift.NEXT_STEP_WORDS['adminSettings']}",
+            err.strip().splitlines()[-1],
+        )
         self.assertEqual(1, err.count("Nothing was sent"))
 
     def test_a_person_reads_why_before_the_press_in_the_allowance(self) -> None:
