@@ -111,18 +111,48 @@ export const SupportedAgents: Story = {
   },
 };
 
+const PLAN_ANSWER =
+  'Plan shows your goals, the lanes of work serving each one, and what is waiting on you.';
+
 export const PlanQuestion: Story = {
+  args: { plan: { state: 'refused', reason: 'malformed settings' } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await waitFor(() =>
+      expect(
+        within(canvas.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
+          name: 'Plan',
+        }),
+      ).toBeVisible(),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'What is the Plan page?' }));
+    const answer = await waitFor(() => {
+      const found = canvas.getByText(PLAN_ANSWER, { exact: false });
+      expect(found).toBeVisible();
+      return found;
+    });
+    await expect(answer).toHaveTextContent(`${PLAN_ANSWER} Open Plan to see it or to set it up.`);
+    await expect(within(answer).getByRole('link', { name: 'Plan' })).toHaveAttribute(
+      'href',
+      '#n=plan',
+    );
+    await expect(answer).not.toHaveTextContent('not available');
+  },
+};
+
+export const PlanQuestionWithoutPlan: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button', { name: 'What is the Plan page?' }));
-    await waitFor(() =>
-      expect(
-        canvas.getByText(
-          'Plan shows your goals, the lanes of work serving each one, and the questions waiting on you. Plan appears in the page links when it is turned on.',
-          { exact: true },
-        ),
-      ).toBeVisible(),
+    const answer = await waitFor(() => {
+      const found = canvas.getByText(PLAN_ANSWER, { exact: false });
+      expect(found).toBeVisible();
+      return found;
+    });
+    await expect(answer).toHaveTextContent(
+      `${PLAN_ANSWER} Plan is not available on this board right now.`,
     );
+    await expect(within(answer).queryByRole('link')).toBeNull();
   },
 };
 
