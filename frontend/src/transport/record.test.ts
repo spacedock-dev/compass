@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import overlap from '../../test/fixtures/record-refresh-overlap.json';
 import witnessedAppend from '../../test/fixtures/record-v2.json';
 import { createApiClient } from '../api/client';
 import { contextKey } from '../api/identity';
@@ -11,6 +12,28 @@ function deferred<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+function overlapRecord(
+  focus: { harness: string; sid: string },
+  reply: (
+    before: string | null,
+    signal: AbortSignal | null | undefined,
+  ) => Response | Promise<Response>,
+) {
+  const scope = { projectKey: '/one', focus };
+  const store = createBoardStore({ now: () => 0 });
+  const loader = createRecordLoader({
+    store,
+    client: createApiClient({
+      async fetch(url, init) {
+        return reply(new URLSearchParams(url.split('?')[1]).get('before'), init?.signal);
+      },
+    }),
+  });
+  const record = () => store.getSnapshot().records.get(contextKey(scope.projectKey, focus));
+  const titles = () => record()?.entries.map((entry) => entry.summary);
+  return { loader, scope, record, titles };
 }
 
 it('a reader leaving a session aborts its request even when the network ignores cancellation', async () => {
@@ -345,6 +368,46 @@ it("a refresh that went unanswered is read again for the same stamp, so a sessio
 });
 
 it.each(['a 503', 'a zero-byte time stop'])(
+  'stops polling an unchanged activity stamp after two retries against %s',
+  async (failure) => {
+    const { asked, grow, loader, scope, record, ids, opened, state } = liveRecord(6, 2, 'codex');
+    await opened();
+    await loader.refresh(scope, 1);
+    await loader.more(scope);
+    const held = record();
+    grow(5);
+    state.intercept = (before) => {
+      if (before !== '9') return;
+      return failure === 'a 503'
+        ? new Response('{}', { status: 503 })
+        : Response.json({
+            session: scope.focus,
+            state: 'ok',
+            entries: [],
+            next: before,
+            reached_start: false,
+            bound: 'time',
+            scanned_bytes: 0,
+          });
+    };
+
+    await loader.refresh(scope, 2);
+    const callsAfterActivity = asked.length;
+    for (let revision = 0; revision < 25; revision += 1) await loader.refresh(scope, 2);
+    expect(asked.slice(callsAfterActivity)).toEqual([null, '9', null, '9']);
+    expect(record()).toEqual(held);
+
+    await loader.refresh(scope, 3);
+    expect(asked.slice(callsAfterActivity + 4)).toEqual([null, '9']);
+    state.intercept = null;
+    await loader.refresh(scope, 3);
+    expect(ids()).toEqual(['m10', 'm9', 'm8', 'm7', 'm6', 'm5', 'm4', 'm3', 'm2']);
+    expect(record()).toMatchObject({ pages: 2, next: '2', restarted: false });
+    loader.dispose();
+  },
+);
+
+it.each(['a 503', 'a zero-byte time stop'])(
   'keeps held pages and retries the same stamp when a bridge returns %s',
   async (failure) => {
     const { asked, grow, loader, scope, record, ids, opened, state } = liveRecord(6, 2, 'codex');
@@ -593,6 +656,104 @@ it.each(['fails', 'is still in flight'] as const)(
     loader.dispose();
   },
 );
+
+it('keeps the Show more error when Refresh only rereads the same empty newest page', async () => {
+  const { loader, scope, record, intercept } = emptyRecord();
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  const next = record()?.next;
+  const newest = deferred<void>();
+  intercept(async (before, page) => {
+    if (before !== null) return new Response('{}', { status: 503 });
+    await newest.promise;
+    return page;
+  });
+
+  const refresh = loader.refresh(scope, 2);
+  await loader.more(scope);
+  expect(record()?.error).toMatchObject({ kind: 'http-error', status: 503 });
+  newest.resolve();
+  await refresh;
+  expect(record()).toMatchObject({
+    next,
+    reachedStart: false,
+    status: 'error',
+    error: { kind: 'http-error', status: 503 },
+  });
+  loader.dispose();
+});
+
+it('finishes Claude Show more when Refresh only reads a newer empty newest page', async () => {
+  // Python-generated pages from a Claude transcript that grew after opening.
+  const { opened, refreshed, older } = overlap.claude;
+  const newest = deferred<Response>();
+  const olderReply = deferred<Response>();
+  let reread = false;
+  let olderSignal: AbortSignal | null | undefined;
+  const { loader, scope, record, titles } = overlapRecord(opened.session, (before, signal) => {
+    if (before === null) return reread ? newest.promise : Response.json(opened);
+    if (before !== opened.next) throw new Error('Unexpected Claude continuation');
+    olderSignal = signal;
+    return olderReply.promise;
+  });
+
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  reread = true;
+  const refresh = loader.refresh(scope, 2);
+  const more = loader.more(scope);
+  newest.resolve(Response.json(refreshed));
+  await refresh;
+  const aborted = olderSignal?.aborted;
+  olderReply.resolve(Response.json(older));
+  await more;
+  expect(titles()).toEqual(['Older title']);
+  expect(aborted).toBe(false);
+  expect(record()).toMatchObject({ pages: 2, status: 'loaded', reachedStart: true });
+  loader.dispose();
+});
+
+it('uses the bridged v2 continuation after an overlapping Show more fails on a growing rewrite', async () => {
+  // The real Codex page reader returned stale for the old token after this in-place rewrite.
+  const { opened, replacement, rejected } = overlap.rewrite;
+  const newest = deferred<Response>();
+  const older = deferred<Response>();
+  const asked: (string | null)[] = [];
+  let reread = false;
+  let retrying = false;
+  const { loader, scope, record, titles } = overlapRecord(opened.session, (before) => {
+    asked.push(before);
+    if (before === null) return reread ? newest.promise : Response.json(opened);
+    if (before === opened.next) return retrying ? Response.json(rejected) : older.promise;
+    const index = replacement.findIndex((result) => result.next === before);
+    const page = index < 0 ? undefined : replacement[index + 1];
+    if (!page) throw new Error('Unexpected Codex continuation');
+    return Response.json(page);
+  });
+
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  reread = true;
+  const refresh = loader.refresh(scope, 2);
+  const more = loader.more(scope);
+  newest.resolve(Response.json(replacement[0]));
+  await refresh;
+  older.resolve(new Response('{}', { status: 503 }));
+  await more;
+  expect(titles()).toEqual(['Replacement title']);
+  expect(record()?.error).toMatchObject({ kind: 'http-error', status: 503 });
+
+  retrying = true;
+  const beforeRetry = asked.length;
+  await loader.more(scope);
+  expect(asked[beforeRetry]).toBe(replacement[4]?.next);
+  expect(titles()).toEqual(['Replacement title']);
+  expect(record()).toMatchObject({ restarted: false, status: 'loaded', error: null });
+  loader.dispose();
+});
 
 it.each(['path', 'inode', 'mtime'] as const)(
   'reads past the old offset when the record source changes its %s',

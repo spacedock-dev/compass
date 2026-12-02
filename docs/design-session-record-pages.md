@@ -355,10 +355,11 @@ it already holds, up to 20 pages. An empty Codex record uses the first loaded co
 establish overlap once Show more starts, even if the older page has yet to arrive. The tab
 compares the source, file stamp and byte boundary in successful responses because a small append
 changes the signed token. Every older read still sends the intact token for server authentication.
-An unchanged continuation answers no new part of the activity read. The tab keeps the loaded
-range and retries the same activity stamp on the next board revision if the refresh has yet to
-establish overlap. If the refresh exhausts its allowance before it joins the loaded range, it
-starts again from the newest entries and says so.
+An unchanged continuation answers no new part of the activity read. If a request fails or a
+continuation stalls before the refresh establishes overlap, the tab keeps the loaded range and
+allows two retries on later board revisions at the same activity stamp. New activity renews
+that allowance. A refresh that reads its full page budget without finding overlap starts the
+record again from the newest entries and says so.
 [Reader state](design-reader-state.md#the-inventory) owns continuation selection.
 
 ## Fixed positions
