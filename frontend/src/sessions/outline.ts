@@ -73,6 +73,8 @@ export function noOutline(outline: Outline, harness: string): string {
     return 'Compass ran out of time while reading the outline. It will try again on the next update.';
   if (outline.reason === 'outline_stream_limit')
     return 'Compass reached an outline limit before it could read the main record or any helper records.';
+  if (outline.reason === 'outline_finish_stream_limit')
+    return 'Compass reached an outline limit while checking the records. A complete outline is not available.';
   if (
     outline.reason !== null &&
     ['outline_state_limit', 'outline_dependency_limit'].includes(outline.reason)

@@ -283,6 +283,15 @@ describe('the outline card model', () => {
     ).toMatch(/exactly one session/);
   });
 
+  it('tells the reader when the record limit interrupted the final check', () => {
+    const limited = outline({ state: 'unavailable', reason: 'outline_finish_stream_limit' });
+    expect(outlineView(limited, { loaded: true, failed: false }, 'Claude Code')).toEqual({
+      kind: 'none',
+      sentence:
+        'Compass reached an outline limit while checking the records. A complete outline is not available.',
+    });
+  });
+
   it('is loading until the focused answer lands, and failed only when nothing is held', () => {
     expect(outlineView(null, { loaded: false, failed: false }, 'x')).toEqual({ kind: 'loading' });
     expect(outlineView(null, { loaded: false, failed: true }, 'x')).toEqual({ kind: 'failed' });

@@ -75,6 +75,25 @@ export const SaysWhenTheRecordLimitPreventsAnyReading: Story = {
   },
 };
 
+export const SaysWhenTheRecordLimitInterruptsTheFinalCheck: Story = {
+  render: () => (
+    <OutlinePage
+      outline={{
+        ...unsupportedOutline('claude'),
+        state: 'unavailable',
+        reason: 'outline_finish_stream_limit',
+      }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const box = within(await card(canvasElement));
+    await box.findByText(
+      'Compass reached an outline limit while checking the records. A complete outline is not available.',
+      { exact: true },
+    );
+  },
+};
+
 async function atWidth(width: number, check: () => Promise<void>) {
   const browserPage =
     '__vitest_browser_runner__' in window ? (await import('vitest/browser')).page : null;

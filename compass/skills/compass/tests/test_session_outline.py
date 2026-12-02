@@ -730,6 +730,7 @@ class SessionOutlineTest(unittest.TestCase):
         )
         meter = test_session_source.SessionSourceTest()
         meter.source = self.source
+        advanced_during_growth = False
         with (
             mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
             meter._meter_source_reads() as reads,
@@ -738,22 +739,29 @@ class SessionOutlineTest(unittest.TestCase):
                 before = reads[0]
                 outline = self.outline.for_session(config, self.state, "claude", "root")
                 self.assertLessEqual(reads[0] - before, 4000)
+                if poll < 12:
+                    advanced_during_growth |= any(
+                        block["prompt"]["title"] == "Read original phase 16."
+                        for block in outline["blocks"]
+                    )
                 if outline["coverage"]["complete"]:
                     break
-                transcript.prompt(f"Live update {poll}.")
-                with self.path.open("a", encoding="utf-8") as handle:
-                    handle.write(json.dumps(transcript.rows[-1]) + "\n")
+                if poll < 12:
+                    transcript.prompt(f"Live update {poll}.")
+                    with self.path.open("a", encoding="utf-8") as handle:
+                        handle.write(json.dumps(transcript.rows[-1]) + "\n")
         self.assertGreater(poll, 1)
+        self.assertTrue(advanced_during_growth)
         self.assertTrue(outline["coverage"]["complete"])
         self.assertEqual(
-            32 + poll,
+            len(transcript.rows),
             len({block["prompt"]["fact_id"] for block in outline["blocks"]}),
         )
 
     def test_a_reader_loses_old_facts_when_a_record_is_replaced_truncated_or_rewritten(
         self,
     ) -> None:
-        for change in ("replacement", "truncation", "same_size", "rewrite"):
+        for change in ("replacement", "truncation", "same_size", "rewrite", "middle_and_append"):
             with (
                 self.subTest(change=change),
                 mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
@@ -785,6 +793,10 @@ class SessionOutlineTest(unittest.TestCase):
                             "same_size": original_bytes.replace(b"Old middle.", b"New middle."),
                             "rewrite": original_bytes.replace(b"Old opening.", b"New opening.")
                             + append,
+                            "middle_and_append": original_bytes.replace(
+                                b"Old middle.", b"New middle."
+                            )
+                            + append,
                         }[change]
                     )
                     self.assertEqual(inode, self.path.stat().st_ino)
@@ -801,11 +813,281 @@ class SessionOutlineTest(unittest.TestCase):
                     "replacement": ["Old opening.", "New middle.", "Old ending."],
                     "same_size": ["Old opening.", "New middle.", "Old ending."],
                     "rewrite": ["New opening.", "Old middle.", "Old ending."],
+                    "middle_and_append": ["Old opening.", "New middle.", "Old ending."],
                     "truncation": ["Old opening."],
                 }
                 self.assertEqual(
-                    expected[change] + ([appended] if change in {"rewrite", "replacement"} else []),
+                    expected[change]
+                    + (
+                        [appended]
+                        if change in {"rewrite", "replacement", "middle_and_append"}
+                        else []
+                    ),
                     titles,
+                )
+
+    def test_a_reader_sees_the_failed_result_of_a_previously_passed_check(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Run the test.")
+        call = transcript.bash("pytest tests", "1 passed")
+        transcript.save(self.path)
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            first = self.outline.for_session(self.config, self.state, "claude", "root")
+            self.assertTrue(first["coverage"]["complete"])
+            self.assertEqual(0, first["blocks"][0]["counts"]["checks_failed"])
+            transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(transcript.rows[-1]) + "\n")
+            answer = self.outline.for_session(self.config, self.state, "claude", "root")
+        self.assertTrue(answer["coverage"]["complete"])
+        self.assertEqual(1, answer["blocks"][0]["counts"]["checks"])
+        self.assertEqual(1, answer["blocks"][0]["counts"]["checks_failed"])
+
+    def test_a_reader_keeps_the_recorded_failure_when_a_late_hook_renames_its_check(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Run the test.")
+        call = transcript.bash("pytest tests/typed.py", "1 failed", is_error=True)
+        transcript.save(self.path)
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            first = self.outline.for_session(self.config, self.state, "claude", "root")
+            self.assertEqual(1, first["blocks"][0]["counts"]["checks_failed"])
+            transcript.hook_rewrite(call, hook_stdout("pytest tests/actual.py"))
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(transcript.rows[-1]) + "\n")
+            answer = self.outline.for_session(self.config, self.state, "claude", "root")
+        self.assertTrue(answer["coverage"]["complete"])
+        self.assertEqual(1, answer["blocks"][0]["counts"]["checks_failed"])
+        self.assertEqual(
+            ["pytest tests/actual.py"], [check["title"] for check in answer["blocks"][0]["checks"]]
+        )
+
+    def test_a_reader_never_gets_complete_coverage_from_an_older_verification(self) -> None:
+        transcript = Transcript(self.root)
+        for number in range(24):
+            transcript.prompt(f"Original phase {number}. " + "pad " * 180)
+        transcript.save(self.path)
+        config = dataclasses.replace(
+            self.config,
+            session_outline_max_bytes=4000,
+            session_outline_head_bytes=1000,
+            session_outline_max_seconds=30,
+            session_outline_max_blocks=96,
+        )
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            for _ in range(24):
+                answer = self.outline.for_session(config, self.state, "claude", "root")
+                if answer["coverage"]["complete"]:
+                    break
+            self.assertTrue(answer["coverage"]["complete"])
+            for extra in range(3):
+                transcript.prompt(f"New work {extra}.")
+                record = self.path.read_bytes()
+                if extra == 2:
+                    record = record.replace(b"Original phase 1.", b"Adjusted phase 1.")
+                self.path.write_bytes(record + (json.dumps(transcript.rows[-1]) + "\n").encode())
+                answer = self.outline.for_session(config, self.state, "claude", "root")
+                self.assertFalse((answer["coverage"] or {}).get("complete"))
+                if extra == 1:
+                    answer = self.outline.for_session(config, self.state, "claude", "root")
+                    self.assertFalse(answer["coverage"]["complete"])
+            for _ in range(35):
+                answer = self.outline.for_session(config, self.state, "claude", "root")
+                titles = [block["prompt"]["title"] for block in answer["blocks"]]
+                if (answer["coverage"] or {}).get("complete"):
+                    self.assertIn("Adjusted phase 1.", titles)
+                    self.assertNotIn("Original phase 1.", titles)
+                    break
+            else:
+                self.fail("The reader never reached a verified outline of the stable record")
+
+    def test_a_reader_restarts_after_growth_when_a_time_cut_used_a_later_result(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Run both checks.")
+        first = transcript.call("Bash", {"command": "pytest tests/first.py"})
+        transcript.call("Bash", {"command": "pytest tests/second.py"})
+        transcript.result(first, "Exit code 1\n1 failed", is_error=True)
+        transcript.save(self.path)
+        now = [100.0]
+        classify = self.source._classify
+
+        def late_classification(*args: Any, **kwargs: Any) -> Any:
+            now[0] = 200.0
+            return classify(*args, **kwargs)
+
+        with (
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
+        ):
+            with mock.patch.object(self.source, "_classify", late_classification):
+                partial = self.outline.for_session(self.config, self.state, "claude", "root")
+            self.assertFalse(partial["coverage"]["complete"])
+            self.assertEqual("failed", partial["blocks"][0]["checks"][0]["result"])
+            transcript.rows[-1] = {"padding": " " * len(json.dumps(transcript.rows[-1]))}
+            transcript.prompt("New request.")
+            transcript.save(self.path)
+            answer = self.outline.for_session(self.config, self.state, "claude", "root")
+        self.assertTrue(answer["coverage"]["complete"])
+        self.assertNotIn(
+            "failed", [check["result"] for block in answer["blocks"] for check in block["checks"]]
+        )
+
+    def test_a_reader_sees_a_large_new_prompt_when_the_whole_record_fits(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Original.")
+        transcript.save(self.path)
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            first = self.outline.for_session(self.config, self.state, "claude", "root")
+            self.assertTrue(first["coverage"]["complete"])
+            transcript.prompt("New work.")
+            row = transcript.rows[-1]
+            row["padding"] = ""
+            row["padding"] = "x" * (
+                self.config.session_outline_max_bytes
+                - self.path.stat().st_size
+                - len(json.dumps(row).encode())
+                - 4
+            )
+            with self.path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row) + "\n{}\n")
+            answer = self.outline.for_session(self.config, self.state, "claude", "root")
+        self.assertEqual(("ok", None), (answer["state"], answer["reason"]))
+        self.assertTrue(answer["coverage"]["complete"])
+        self.assertEqual("New work.", answer["blocks"][-1]["prompt"]["title"])
+
+    def test_a_reader_keeps_completed_blocks_when_growth_reaches_the_source_state_limit(
+        self,
+    ) -> None:
+        self._large(1)
+        directory = self.path.with_suffix("") / "subagents"
+        for suffix in ("aaaa", "bbbb"):
+            child = Transcript(self.root)
+            child.write(str(self.root / f"{suffix}.py"))
+            for row in child.rows:
+                row["isSidechain"] = True
+            child.save(directory / f"agent-{suffix}.jsonl")
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            self.outline.for_session(self.config, self.state, "claude", "root")
+            accepted = self.outline.for_session(self.config, self.state, "claude", "root")
+            with (directory / "agent-bbbb.jsonl").open("ab") as handle:
+                handle.write(b"{}\n")
+            with mock.patch.object(self.source, "_OUTLINE_CHECKPOINT_BYTES", 100):
+                limited = self.outline.for_session(self.config, self.state, "claude", "root")
+            again = self.outline.for_session(self.config, self.state, "claude", "root")
+        self.assertTrue(accepted["blocks"])
+        self.assertEqual(accepted["blocks"], limited["blocks"])
+        self.assertEqual("outline_state_limit", limited["reason"])
+        self.assertFalse(limited["coverage"]["complete"])
+        self.assertEqual(
+            {"main_complete": True, "helpers_complete": 1, "helpers_total": 2},
+            limited["coverage"]["records"],
+        )
+        self.assertEqual(limited, again)
+
+    def test_a_reader_finishes_after_several_growing_records_exceed_one_polls_byte_allowance(
+        self,
+    ) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Main prompt " + "x" * 600)
+        transcript.save(self.path)
+        directory = self.path.with_suffix("") / "subagents"
+        children = []
+        for index in range(6):
+            child = Transcript(self.root)
+            child.write(str(self.root / f"before_{index}.py"))
+            child.rows[-1]["padding"] = "p" * 600
+            for row in child.rows:
+                row["isSidechain"] = True
+            path = directory / f"agent-{index:04x}.jsonl"
+            child.save(path)
+            children.append((path, child))
+        config = dataclasses.replace(
+            self.config, session_outline_max_bytes=4096, session_outline_max_seconds=30
+        )
+        meter = test_session_source.SessionSourceTest()
+        meter.source = self.source
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            for _ in range(12):
+                answer = self.outline.for_session(config, self.state, "claude", "root")
+                if answer["coverage"]["complete"]:
+                    break
+            self.assertTrue(answer["coverage"]["complete"])
+            transcript.prompt("Appended main.")
+            transcript.save(self.path)
+            for index, (path, child) in enumerate(children):
+                child.write(str(self.root / f"after_{index}.py"))
+                for row in child.rows[-2:]:
+                    row["isSidechain"] = True
+                child.save(path)
+            with meter._meter_source_reads() as reads:
+                for _ in range(25):
+                    before = reads[0]
+                    answer = self.outline.for_session(config, self.state, "claude", "root")
+                    self.assertNotEqual("time", answer["reason"])
+                    self.assertLessEqual(reads[0] - before, 4096)
+                    if answer["coverage"]["complete"]:
+                        break
+        self.assertTrue(answer["coverage"]["complete"])
+        self.assertEqual(12, sum(b["counts"]["subagent_entries"] for b in answer["blocks"]))
+        self.assertEqual("Appended main.", answer["blocks"][-1]["prompt"]["title"])
+
+    def test_a_reader_gets_partial_coverage_when_resolved_calls_cannot_all_be_kept(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Run the test.")
+        transcript.bash("pytest tests", "1 passed")
+        transcript.save(self.path)
+        with (
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(self.source, "_OUTLINE_RESOLVED_LIMIT", 0),
+        ):
+            answer = self.outline.for_session(self.config, self.state, "claude", "root")
+        self.assertEqual("outline_state_limit", answer["reason"])
+        self.assertFalse(answer["coverage"]["complete"])
+
+    def test_a_reader_can_read_a_changed_helper_after_an_earlier_refusal(self) -> None:
+        self._large(1)
+        child = Transcript(self.root)
+        child.write(str(self.root / "recovered.py"))
+        for row in child.rows:
+            row["isSidechain"] = True
+        path = self.path.with_suffix("") / "subagents" / "agent-aaaa.jsonl"
+        child.save(path)
+        open_binary = self.source.runtime_io._open_binary
+
+        def temporarily_unreadable(name: str, **kwargs: Any) -> Any:
+            if name == str(path):
+                raise PermissionError(name)
+            return open_binary(name, **kwargs)
+
+        for refusal in ("unreadable_subagent", "outline_dependency_limit"):
+            with (
+                self.subTest(refusal=refusal),
+                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            ):
+                state = build_runtime_state(self.config, started=1)
+                if refusal == "unreadable_subagent":
+                    self.outline.for_session(self.config, state, "claude", "root")
+                    with mock.patch.object(
+                        self.source.runtime_io, "_open_binary", temporarily_unreadable
+                    ):
+                        rejected = self.outline.for_session(self.config, state, "claude", "root")
+                    with path.open("ab") as handle:
+                        handle.write(b"{}\n")
+                else:
+                    with mock.patch.object(
+                        self.source, "_outline_reconcile", side_effect=ValueError(refusal)
+                    ):
+                        rejected = self.outline.for_session(self.config, state, "claude", "root")
+                    replacement = path.with_suffix(".replacement")
+                    child.save(replacement)
+                    replacement.replace(path)
+                self.assertIn(refusal, [gap["reason"] for gap in rejected["coverage"]["unread"]])
+                for _ in range(4):
+                    recovered = self.outline.for_session(self.config, state, "claude", "root")
+                    if recovered["coverage"]["complete"]:
+                        break
+                self.assertTrue(recovered["coverage"]["complete"])
+                self.assertEqual(
+                    1, sum(b["counts"]["subagent_entries"] for b in recovered["blocks"])
                 )
 
     def test_a_reader_can_finish_an_outline_with_40_helpers(self) -> None:
@@ -873,7 +1155,11 @@ class SessionOutlineTest(unittest.TestCase):
                 prior.replace(b"Original ending.", b"Adjusted ending.")
                 + (json.dumps(transcript.rows[-1]) + "\n").encode()
             )
-            updated = self.outline.for_session(config, self.state, "claude", "root")
+            for _ in range(28):
+                updated = self.outline.for_session(config, self.state, "claude", "root")
+                if (updated["coverage"] or {}).get("complete"):
+                    break
+            self.assertTrue(updated["coverage"]["complete"])
         titles = [block["prompt"]["title"] for block in updated["blocks"]]
         self.assertNotIn("Original ending.", titles)
         self.assertEqual(["Adjusted ending.", "Added from the running session."], titles[-2:])
@@ -2335,6 +2621,32 @@ class SessionOutlineTest(unittest.TestCase):
         self.assertIsNone(result["coverage"])
         self.assertIsNone(plan)
         self.assertEqual(0, self.state.session_outline_active)
+
+    def test_a_reader_distinguishes_the_record_limit_at_finish_from_before_reading(self) -> None:
+        self._large(1)
+        finish = self.source._outline_finish_stamps
+        for fail_at in (1, 2):
+            calls = 0
+
+            def too_many_helpers(*args: Any, fail_at: int = fail_at, **kwargs: Any) -> Any:
+                nonlocal calls
+                calls += 1
+                if calls == fail_at:
+                    raise ValueError("outline_stream_limit")
+                return finish(*args, **kwargs)
+
+            with (
+                self.subTest(fail_at=fail_at),
+                mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+                mock.patch.object(self.source, "_outline_finish_stamps", too_many_helpers),
+            ):
+                state = build_runtime_state(self.config, started=1)
+                answer = self.outline.for_session(self.config, state, "claude", "root")
+                self.assertEqual(
+                    ("unavailable", "outline_finish_stream_limit"),
+                    (answer["state"], answer["reason"]),
+                )
+                self.assertIsNone(answer["coverage"])
 
     def test_child_inventory_time_cut_keeps_frontier_retryable(self) -> None:
         self._large(1)

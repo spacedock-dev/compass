@@ -1344,7 +1344,7 @@ The frozen dataclasses are the contract for the summary producer:
 | `SourceCursor` | Source identity digest, tuple of `StreamCursor` frontiers, unresolved `PendingCall` inputs and physical call positions, session directory, accumulated id/fingerprint/time and subject metadata, and the generic reader's bounded canonical `withdrawals` union and `replaying` flag. A stream frontier holds its file stamp, consumed offset, last complete-line boundary and SHA-256 digest, bounded unfinished-line state, and, for generic continuation, copy-on-write hashes of consumed and verification ranges. These are server-only Python values, not HTTP cursors. |
 | `SourceSnapshot` | Parent `(device, inode, size, mtime_ns)` stamp, `end_offset`, `boundary_digest`, accumulated `(fact_id, fingerprint, at)` entries, read-only `subjects` mapping to latest fact and result/write fingerprint, `pending_calls`, continuation `cursor`, `message_ids`, and boundary hashes measured by this read. `verified_boundary` records a continuation's comparison against its previous boundary. `result_calls` names processed `(stream, call id)` result pairs, including a refused call that retracts an earlier unknown run. `snapshot(page)` returns this same value. |
 | `SourceChange` | `kind`, tuple `changed` of `(fact_id, reason)`, tuple `appended` of new fact ids. |
-| `OutlineCheckpoint` | The outline-only continuation: source identity and stamps, sanitized stream frontiers, growth probe digests and accepted intervals, pending-call locators, child inventory, permanent gaps, conditional-call locators, the canonical withdrawal union and replay queue. It holds no generic cursor or source payload. `done` and `complete` have separate meanings under [focused grouping](#bounds-and-focused-grouping). |
+| `OutlineCheckpoint` | The outline-only continuation: source identity and stamps, stream frontiers, consumed-range digests and verification progress, accepted intervals, call locators, child inventory, permanent gaps, the canonical withdrawal union and replay queue. It holds no generic cursor or source payload. `done` and `complete` have separate meanings under [focused grouping](#bounds-and-focused-grouping). |
 
 Generic forward-page consumers apply `reset`, retire ids named by `replacements`, and then upsert
 the page's entries by fact id. When a parent or admitted child records a new declaration withdrawal,
@@ -1648,19 +1648,24 @@ unreadable child leaves its gap while healthy streams continue. Once `done`
 is true, an unchanged generation reuses the answer after bounded inventory and stat checks.
 
 The slot identity combines the resolved session, outline and summary-plan bounds, and a
-fixed-size digest of the ordered inventory and its stamps. On growth, Compass verifies the
-same device and inode and checks SHA-256 samples of up to 512 bytes at the opening and current
-frontier of each grown record. It also checks samples from the parent's preview of the latest
-work until the forward read reaches it. These probes share the source byte allowance and scan
-deadline. An unfinished line is read again from its boundary when more bytes arrive. New helper
-records join the same round-robin read. A removed or replaced record, shrinkage, a same-size
-stamp change or a mismatched probe starts a fresh outline. A probe verifies only the bytes it
-sampled. Rereading every accepted byte on each append would prevent a bounded read from
-catching up to a continuously growing record. The whole-line boundary and classification
-locators still verify their own bytes when read.
+fixed-size digest of the ordered inventory and its stamps. On growth, Compass checks the
+device and inode of each changed record and verifies SHA-256 digests of the consumed forward
+range and the parent's latest-work preview. An unfinished line is read again from its boundary.
+New helper records join the round-robin read. A removed, replaced or shrunk record, a same-size
+stamp change, or a digest mismatch triggers a fresh read. A stopped record can be read again when
+its stamp changes. A time cut that used facts from rows beyond its retained frontier also
+requires a fresh read on growth.
 
-Inventory is checked before and after each update. A failed inventory or probe timeout
-withholds the answer from that update.
+When verification and scanning both fit, they share one byte allowance and scan deadline.
+A single record that fits on its own can be read fresh. Larger records keep advancing their
+frontiers while growth verification is pending. Once a stream reaches its end, later updates
+verify the reused ranges in bounded chunks. A stamp change starts verification for that stream
+again, since a write can change bytes an earlier update had already verified. An outline can
+reach full coverage once all reused ranges have been confirmed against the current generation.
+The whole-line boundary and call locators verify their own bytes when read.
+
+Inventory is checked before and after each update. A failed inventory check withholds the
+answer from that update.
 Per-session locks admit one update at a time. A busy caller receives a matching accepted answer
 when one exists, otherwise `outline_busy`; the next refresh can try again. The registry lock covers
 admission and publication only. Slot identity and generation checks prevent an evicted or replaced
@@ -1670,13 +1675,13 @@ The combined retained graph has allowances of 8 MiB, 131,072 object-accounting u
 fact or retirement identities. Normal admission uses half the byte and object allowances to
 reserve room for a refusal carrying the previous answer. Candidate admission and projection also
 account for their bounded scratch. Source checkpoints separately allow 512 streams including the
-parent, 4,096 visited inventory entries, 256 pending calls per stream, 4,096 conditional calls
-across streams, 512 withdrawal identities and 8 MiB of serialized checkpoint metadata. Slot
-identities have their own 64 KiB and 1,024-unit allowance. With 512 streams, growth samples
-can cost at most 512 KiB plus 1 KiB for the parent preview, within the same 2 MiB
-allowance. Incomplete outlines with an admitted helper inventory carry whether the main record
-was read in full, how many helper records were read in full, and the total admitted helper
-records. A stream inventory refusal reads no source content and says so on the card.
+parent, 4,096 visited inventory entries, 256 pending calls and 4,096 resolved calls per stream,
+4,096 conditional calls across streams, 512 withdrawal identities and 8 MiB of serialized
+checkpoint metadata. Resolved-call locators let a later result or hook rewrite revise an
+earlier check. Slot identities have their own 64 KiB and 1,024-unit allowance. Incomplete
+outlines with an admitted helper inventory report the main record's coverage, how many helper
+records were confirmed in full, and the total admitted helper records. The card distinguishes
+an initial inventory refusal from a check that reaches the inventory limit after the read begins.
 These are implementation accounting
 limits, not process RSS limits or response-time guarantees; filesystem, parse and masking work
 must return before a cooperative deadline check can run.

@@ -1872,15 +1872,18 @@ class SessionSourceTest(unittest.TestCase):
             self.assertEqual(
                 {
                     "time": "limited",
-                    "outline_stream_limit": "limited",
+                    "outline_stream_limit": "unavailable",
                     "os": "unavailable",
                     "parent": "stale",
                     "child": "stale",
                 }[failure],
                 page.state,
             )
-            if failure in {"time", "outline_stream_limit"}:
+            if failure == "time":
                 self.assertEqual([failure], [gap.reason for gap in page.coverage.unread])
+            if failure == "outline_stream_limit":
+                self.assertEqual(("outline_finish_stream_limit",), page.notes)
+                self.assertIsNone(page.coverage)
 
     def test_dependency_recovery_keeps_only_same_version_accepted_checkpoint(self) -> None:
         self.prepare_outline_declarations()

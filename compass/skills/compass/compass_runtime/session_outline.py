@@ -746,7 +746,11 @@ def _advance_parent(
             if page.coverage and page.coverage.unread
             else "outline_state_limit"
         )
-        accepted = previous if old and old.identity == identity else None
+        accepted = (
+            previous
+            if old and (old.identity == identity or reason == "outline_state_limit")
+            else None
+        )
         return (
             (_status(config, harness, sid, "unavailable", reason), None)
             if reason == "time" and old and old.identity != identity
@@ -756,8 +760,8 @@ def _advance_parent(
         )
     if page.state not in {"ok", "limited"} or checkpoint is None:
         answer = build(page, config)
-        if "time" in page.notes:
-            answer["reason"] = "time"
+        if page.notes and page.notes[0] in {"time", "outline_finish_stream_limit"}:
+            answer["reason"] = page.notes[0]
         return (answer, _plan(page, config)), None
     plan = _plan(page, config, deadline=deadline)  # Exact plans need the transient complete page.
     if (
@@ -967,7 +971,10 @@ def _owned_poll(
                 # still names the stamps the read started from. A later poll must validate any
                 # growth before reusing it. Discarding it made every busy poll start from zero.
                 _publish(state, request, lease, candidate)
-            return _status(config, request.harness, request.sid, "unavailable", str(error))
+            reason = (
+                "outline_finish_stream_limit" if str(error) == "outline_stream_limit" else "time"
+            )
+            return _status(config, request.harness, request.sid, "unavailable", reason)
         if not unchanged:
             return _status(config, request.harness, request.sid, "stale")
         if candidate is None and result[0]["reason"] == "time":
