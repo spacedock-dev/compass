@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2581023,
+    "bytes": 2581671,
     "file": "react.html",
-    "sha256": "19644d3875af5672728edddafc21d6bdc5bd3a63759be1f9507835ed5ba187df"
+    "sha256": "21f2d8648d7921af13b53f42f010ca9d9546a47baa5c502b33d199079f6238ae"
   },
   "format": 1,
   "frontend": "react",
@@ -255,7 +255,7 @@
       },
       {
         "file": "frontend/src/api/readingDiagnostic.ts",
-        "sha256": "111233a4cc403f719fb826f8c04cd8a6f55d52b6c4b7a15bbf84afdbd530ae12"
+        "sha256": "eb651331869870c8ea47412f1242193c25843f58e740ea11c954d1897ab59c14"
       },
       {
         "file": "frontend/src/api/readings.ts",
@@ -519,7 +519,7 @@
       },
       {
         "file": "frontend/src/drift/CheckFailureDetails.tsx",
-        "sha256": "ec74d130195f70031664acee88f09d908a398a0f772e4b1a5fe6444e632e4a9d"
+        "sha256": "8c6a58bc6e7fcd711093fa92b94a2e78f50c93f9a027b2faa626a9f94e285bd2"
       },
       {
         "file": "frontend/src/drift/CheckRun.tsx",
@@ -751,7 +751,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "11084e8a09b11facd2cffc9fe9e7175aeb0573e687b626513686c9cb7146df10"
+        "sha256": "5a838fb70089f304b20d4f7bf9b26665ce9ca0a416d0019d6854835fbc4f2576"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -1403,7 +1403,7 @@
       },
       {
         "file": "frontend/src/settings/SettingsView.tsx",
-        "sha256": "762a359c7f20bbc11e84ea492b12b0be35cd90e958a93a24123ccd12f8c4dae7"
+        "sha256": "806a41f8d6b4d390d7171de04c2db6a626b6fc8c0b71be6aee441f5e4fb374e6"
       },
       {
         "file": "frontend/src/settings/YourDataCard.tsx",
