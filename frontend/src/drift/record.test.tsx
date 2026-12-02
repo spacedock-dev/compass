@@ -35,7 +35,9 @@ describe('a reader paging a session record', () => {
     await page.settle();
     await openActivity();
     expect(page.gets(path)).toBe(1);
-    expect(rows()).toHaveLength(50);
+    expect(rows().map((row) => row.dataset['nextEntryId'])).toEqual(
+      Array.from({ length: 50 }, (_, index) => `p${100 - index}`),
+    );
     expect(rows()[0]?.dataset['nextEntryId']).toBe('p100');
     expect(rows().at(-1)?.dataset['nextEntryId']).toBe('p51');
     expect(screen.queryByText('Numbers count from the oldest entry loaded.')).toBeNull();
@@ -49,7 +51,9 @@ describe('a reader paging a session record', () => {
       '/api/session-record?project=%2Frepo%2Falpha&session=claude%3As1&limit=50',
       '/api/session-record?project=%2Frepo%2Falpha&session=claude%3As1&limit=50&before=older',
     ]);
-    expect(rows()).toHaveLength(100);
+    expect(rows().map((row) => row.dataset['nextEntryId'])).toEqual(
+      Array.from({ length: 100 }, (_, index) => `p${100 - index}`),
+    );
     expect(rows()[0]?.dataset['nextEntry']).toBe('100');
     expect(screen.getByText('Numbers count from the oldest entry loaded.')).toBeVisible();
   });
@@ -465,7 +469,9 @@ describe('a reader leaving a session page open while it writes', () => {
     expect(rows()[0]?.dataset['nextEntryId']).toBe('m179');
     expect(rows().at(-1)?.dataset['nextEntryId']).toBe('m10');
     await press(more());
-    expect(rows()).toHaveLength(180);
+    expect(rows().map((row) => row.dataset['nextEntryId'])).toEqual(
+      Array.from({ length: 180 }, (_, index) => `m${179 - index}`),
+    );
     expect(page.state.requests.filter((r) => r.path === path).at(-1)?.url).toContain('before=10');
   });
 
@@ -761,23 +767,20 @@ it('shows the final message after a failed Refresh overlaps an activity read', a
   expect(page.gets(path)).toBe(4);
 });
 
-it('restores a quiet session’s citation on loaded page 21 after two Refresh presses', async () => {
-  let version = 'before';
-  const asked: number[] = [];
-  const page = mountDrift({
-    hash: '#n=session:alpha%2Fapp:codex:s1',
-    session: quietCodex,
-    store: { lines: [] },
-    routes: {
-      [path]: ({ url }) => {
-        const index = Number(new URLSearchParams(url.split('?')[1]).get('before') ?? 0);
-        asked.push(index);
-        const oldest = index === 20;
-        return json(
-          pageBody({
-            session: codex,
-            hold_version: version,
-            entries: oldest
+it.each(['two presses', 'failed page', 'overlapping press'] as const)(
+  'restores a quiet session’s older citation without rereading confirmed pages (%s)',
+  async (scenario) => {
+    let version = 'before';
+    let failed = false;
+    const last = scenario === 'failed page' ? 21 : 20;
+    const asked: number[] = [];
+    const reply = (index: number) =>
+      json(
+        pageBody({
+          session: codex,
+          hold_version: version,
+          entries:
+            index === last
               ? [witness]
               : [
                   fact(`agent-${index}`, 820 - index * 29, {
@@ -785,41 +788,83 @@ it('restores a quiet session’s citation on loaded page 21 after two Refresh pr
                     source_session: codex,
                   }),
                 ],
-            next: oldest ? null : String(index + 1),
-            reached_start: oldest,
-          }),
-        );
-      },
-    },
-  });
-  await page.settle();
-  await openActivity();
-  for (let index = 0; index < 20; index += 1) await press(more());
-  expect(asked).toHaveLength(21);
-  expect(verdict()).toContain('Compass found 1 departure');
-  expect(screen.queryByRole('button', { name: 'Show 50 older entries' })).toBeNull();
-
-  version = 'after';
-  await page.poll({
-    ...driftBoard({
-      session: { ...quietCodex, codex_hold_version: version },
+          next: index === last ? null : String(index + 1),
+          reached_start: index === last,
+        }),
+      );
+    const page = mountDrift({
+      hash: '#n=session:alpha%2Fapp:codex:s1',
+      session: quietCodex,
       store: { lines: [] },
-    }),
-    generated: 1802,
-  });
-  expect(verdict()).toContain("Can't tell");
-  asked.length = 0;
-  const refresh = () =>
-    act(async () => {
-      await page.shell.runtime.refresh({ manual: true });
+      routes: {
+        [path]: ({ url }) => {
+          const index = Number(new URLSearchParams(url.split('?')[1]).get('before') ?? 0);
+          asked.push(index);
+          if (version === 'after' && index === last) {
+            if (scenario === 'failed page' && !failed) {
+              failed = true;
+              return json({}, 503);
+            }
+            if (scenario === 'overlapping press' && asked.length === last + 1) return 'hold';
+          }
+          return reply(index);
+        },
+      },
     });
-  await refresh();
-  expect(asked).toHaveLength(20);
-  expect(verdict()).toContain("Can't tell");
-  await refresh();
-  expect(verdict()).toContain('Compass found 1 departure');
-  expect(asked).toEqual(Array.from({ length: 21 }, (_, index) => index));
-});
+    await page.settle();
+    await openActivity();
+    for (let index = 0; index < last; index += 1) await press(more());
+    expect(asked).toHaveLength(last + 1);
+    expect(verdict()).toContain('Compass found 1 departure');
+    expect(screen.queryByRole('button', { name: 'Show 50 older entries' })).toBeNull();
+
+    version = 'after';
+    await page.poll({
+      ...driftBoard({
+        session: { ...quietCodex, codex_hold_version: version },
+        store: { lines: [] },
+      }),
+      generated: 1802,
+    });
+    expect(verdict()).toContain("Can't tell");
+    asked.length = 0;
+    const refresh = () =>
+      act(async () => {
+        await page.shell.runtime.refresh({ manual: true });
+      });
+    await refresh();
+    expect(asked).toHaveLength(20);
+    expect(verdict()).toContain("Can't tell");
+    if (scenario === 'overlapping press') {
+      const pressRefresh = () => page.shell.runtime.refresh({ manual: true });
+      let active: Promise<void> | undefined;
+      let queued: Promise<void> | undefined;
+      await act(async () => {
+        active = pressRefresh();
+      });
+      await page.settle();
+      expect(asked).toHaveLength(last + 1);
+      await act(async () => {
+        queued = pressRefresh();
+      });
+      await page.settle();
+      await page.release(path, reply(last));
+      await act(async () => {
+        await Promise.all([active, queued]);
+      });
+    } else {
+      await refresh();
+      if (scenario === 'failed page') {
+        expect(verdict()).toContain("Can't tell");
+        await refresh();
+      }
+    }
+    expect(verdict()).toContain('Compass found 1 departure');
+    const expected = Array.from({ length: last + 1 }, (_, index) => index);
+    if (scenario === 'failed page') expected.push(last);
+    expect(asked).toEqual(expected);
+  },
+);
 
 it('restores a quiet session’s older citation only after Refresh confirms the loaded page', async () => {
   let version = 'before';

@@ -351,7 +351,15 @@ and its cursors are unchanged and the server retains no records: the byte cursor
 end, so an append never shifts an older page, and a request without `before` is the newest page. The
 page merges what comes back by `fact_id` and retains the entries it holds. When the reader has
 loaded titles and more than one page arrives, refresh follows older pages until it meets an entry
-it already holds, up to 20 pages. Past that it starts again from the newest entries and says so.
+it already holds, up to 20 pages. An empty Codex record uses the first loaded continuation to
+establish overlap once Show more starts, even if the older page has yet to arrive. The tab
+compares the source, file stamp and byte boundary in successful responses because a small append
+changes the signed token. Every older read still sends the intact token for server authentication.
+An unchanged continuation answers no new part of the activity read. If a request fails or a
+continuation stalls before the refresh establishes overlap, the tab keeps the loaded range and
+allows two retries on later board revisions at the same activity stamp. New activity renews
+that allowance. A refresh that reads its full page budget without finding overlap starts the
+record again from the newest entries and says so.
 [Reader state](design-reader-state.md#the-inventory) owns continuation selection.
 
 ## Fixed positions

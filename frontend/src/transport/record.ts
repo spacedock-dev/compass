@@ -18,20 +18,60 @@ export const RESOLVE_MAX_PAGES = 20;
 /* The most pages a refresh may read. Polls follow older pages only to bridge a burst of new entries. Refresh
    can also revisit loaded messages whose hold classification changed, under the same bound. */
 export const REFRESH_MAX_PAGES = RESOLVE_MAX_PAGES;
+const ACTIVITY_REFRESH_RETRIES = 2;
 export interface RecordScope {
   readonly projectKey: string;
   readonly focus: SessionIdentity;
 }
 
-/* A record a refresh may merge into: one that loaded, or one that still holds entries while an older page is
-   being read or has failed. Merging at the newest end is safe in all three, since it only adds entries. */
+/* An empty page still establishes coverage while a later Show more is loading or has failed. */
 const mergeable = (record: RecordEntry | undefined): record is RecordEntry =>
   record !== undefined &&
   (record.status === 'loaded' ||
-    ((record.status === 'loading' || record.status === 'error') && record.entries.length > 0));
+    ((record.status === 'loading' || record.status === 'error') && record.pages > 0));
 
 const newestFirst = (a: SemanticFact, b: SemanticFact): number =>
   b.at - a.at || (a.fact_id < b.fact_id ? -1 : a.fact_id > b.fact_id ? 1 : 0);
+
+/* An append can change the signed token even at the same byte. Compare boundaries from pages the
+   server already accepted. The full token still goes back to the server for every continuation. */
+function codexBoundary(cursor: string | null) {
+  if (!cursor || !/^[A-Za-z0-9_-]{1,1024}$/.test(cursor)) return null;
+  try {
+    const body = atob(cursor.replaceAll('-', '+').replaceAll('_', '/')).slice(0, -32);
+    const match =
+      /^\["([a-f0-9]{64}",\d+,\d+),(\d+),(\d+),(\d+),(?:1,(?:true|false)|2,(?:true|false),\d+,"[a-f0-9]{64}")\]$/.exec(
+        body,
+      );
+    if (!match) return null;
+    const [, source, bytes, modified, offset] = match;
+    const size = Number(bytes);
+    const before = Number(offset);
+    return Number.isSafeInteger(size) && Number.isSafeInteger(before) && before <= size
+      ? { source, size, modified, before }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function reachesBoundary(
+  cursor: string | null,
+  held: string | null,
+  boundary: ReturnType<typeof codexBoundary>,
+): boolean {
+  if (typeof cursor !== 'string' || !cursor) return false;
+  if (cursor === held) return true;
+  if (!boundary) return false;
+  const next = codexBoundary(cursor);
+  return (
+    !!next &&
+    next.source === boundary.source &&
+    (next.size > boundary.size ||
+      (next.size === boundary.size && next.modified === boundary.modified)) &&
+    next.before <= boundary.before
+  );
+}
 
 /* Each page can have a different classification, since the record retains older pages. */
 function recordFacts(body: SessionRecord, version: string | undefined): readonly SemanticFact[] {
@@ -62,12 +102,14 @@ export function createRecordLoader({
     /* The newest-end refresh: the last activity stamp it has seen (the first one is the baseline the opening
        read already covers), the run in flight, whether another stamp arrived while it ran, and its request. */
     stamp: number | undefined;
-    /* The last refresh went unanswered, so the same stamp is read again on the next call. */
+    /* An unanswered activity refresh can try again within the stamp's polling allowance. */
     retry: boolean;
+    retriesForStamp: number;
     refreshing: Promise<void> | null;
     nextRefresh: { activity: boolean; holds: boolean } | null;
     refreshRequest: AbortController | null;
     holdResume: { proof: string; before: string } | null;
+    newestBoundary: string | null;
   }
   const openings = new Map<string, Opening>();
   let disposed = false;
@@ -131,7 +173,9 @@ export function createRecordLoader({
           return;
         }
         if (body.state === 'stale') {
+          opening.refreshRequest?.abort();
           opening.holdResume = null;
+          opening.newestBoundary = null;
           store.setRecord(key, {
             ...EMPTY_RECORD,
             status: 'stale',
@@ -155,6 +199,7 @@ export function createRecordLoader({
         const merged = new Map(held.entries.map((fact) => [fact.fact_id, fact]));
         for (const fact of recordFacts(body, responseHoldProof(row, body.hold_version)))
           merged.set(fact.fact_id, fact);
+        if (before === null) opening.newestBoundary = body.next;
         store.setRecord(key, {
           entries: [...merged.values()].sort(newestFirst),
           next: body.next,
@@ -183,12 +228,10 @@ export function createRecordLoader({
      fell back to 66 as large tool results pushed them out of that tail. All eight lost entries arrived after
      the opening, were in no loaded page and were still in the record, and every number above them shifted.
 
-     It merges by fact id and leaves the older cursor, the page count and the paging state alone, so what the
-     reader loaded stays and an entry once held is held until they leave. A burst of more than a page since the
-     last read is bridged by following older pages until the newest page meets what is held; one that cannot be
-     bridged in `REFRESH_MAX_PAGES` starts the record again from the newest entries and says so. A refresh that
-     does not answer changes nothing, and the next call tries it again even for the same stamp, so
-     a transient failure on a session's last write is not left standing. */
+     The refresh follows older pages until it meets what is held, including pages with no titles.
+     An activity read that cannot bridge in `REFRESH_MAX_PAGES` starts the record again and says so.
+     A failed activity bridge gets bounded retries at the same stamp. Once joined, confirmed hold pages can be
+     kept even when a later request fails. */
   async function refreshOnce(
     opening: Opening,
     reclassify: boolean,
@@ -200,19 +243,27 @@ export function createRecordLoader({
     // The opening read, or an older page the reader asked for, settles before the newest end is read again.
     if (opening.pending) await opening.pending;
     if (!current() || !mergeable(store.getSnapshot().records.get(key))) return true;
+    const row = boardRow(scope);
+    const target = reclassify ? holdProof(row) : undefined;
+    const stale = target ? staleMessages(scope, target) : null;
+    if (!activity && !stale?.size) return true;
     const owned = new AbortController();
     opening.refreshRequest = owned;
     const fresh = new Map<string, SemanticFact>();
     let last: SessionRecord | null = null;
-    const row = boardRow(scope);
-    const target = reclassify ? holdProof(row) : undefined;
-    const stale = target ? staleMessages(scope, target) : null;
+    const heldBoundary = opening.newestBoundary;
+    const boundary = scope.focus.harness === 'codex' ? codexBoundary(heldBoundary) : null;
+    // A press can start after refresh dispatches, before the record counts its older page.
+    const needsEmptyBridge = (held: RecordEntry) =>
+      scope.focus.harness === 'codex' && (held.pages > 1 || opening.pending !== null);
+    let newestBoundary = heldBoundary;
     const resume =
       target && opening.holdResume?.proof === target ? opening.holdResume.before : null;
     let afterActivity = activity ? resume : null;
     let before = activity ? null : resume;
     let met = before !== null;
     let nextHold: string | null = resume;
+    let failed = false;
     for (let page = 0; page < REFRESH_MAX_PAGES; page += 1) {
       const result = await client.getSessionRecord({
         project: scope.projectKey,
@@ -222,37 +273,48 @@ export function createRecordLoader({
         signal: owned.signal,
       });
       if (!current() || owned.signal.aborted || result.kind === 'aborted') return true;
-      // An answer that is not a page changes nothing, and the same stamp is read again next time.
-      if (result.kind !== 'ok') return false;
+      if (result.kind !== 'ok') {
+        failed = true;
+        break;
+      }
       const body = result.body;
-      if (body.state === 'stale' && resume && before === resume) opening.holdResume = null;
+      if (body.state === 'stale' && target && met && before !== null) {
+        opening.holdResume = null;
+        nextHold = null;
+      }
       if (
         body.state !== 'ok' ||
         !Array.isArray(body.entries) ||
         body.session?.harness !== scope.focus.harness ||
-        body.session.sid !== scope.focus.sid
-      )
-        return false;
+        body.session.sid !== scope.focus.sid ||
+        // A bounded continuation can answer ok without covering any new bytes.
+        (before !== null && before === body.next)
+      ) {
+        failed = true;
+        break;
+      }
       const proof = responseHoldProof(row, body.hold_version);
       for (const fact of recordFacts(body, proof)) {
         fresh.set(fact.fact_id, fact);
         if (proof) stale?.delete(fact.fact_id);
       }
       last = body;
+      if (!before) newestBoundary = body.next;
       const held = store.getSnapshot().records.get(key);
       if (!mergeable(held)) return true;
       if (!met) {
         const heldIds = new Set(held.entries.map((fact) => fact.fact_id));
         met =
-          held.entries.length === 0 ||
           body.reached_start ||
-          body.entries.some((fact) => heldIds.has(fact.fact_id));
+          (heldIds.size
+            ? body.entries.some((fact) => heldIds.has(fact.fact_id))
+            : !needsEmptyBridge(held) || reachesBoundary(body.next, heldBoundary, boundary));
       }
       if (met) {
         if (proof && stale) nextHold = stale.size ? (afterActivity ?? body.next) : null;
         // A new activity stamp still reads from the newest end. Once it joins the record, skip
         // the pages the previous press already checked under this proof.
-        if (!proof || !target || !nextHold) break;
+        if (!proof || !target || !nextHold || before === nextHold) break;
         before = nextHold;
         afterActivity = null;
       } else {
@@ -261,8 +323,10 @@ export function createRecordLoader({
       }
     }
     const held = store.getSnapshot().records.get(key);
-    if (!current() || !mergeable(held) || !last) return true;
-    if (!met && activity) {
+    if (!current() || owned.signal.aborted || !mergeable(held)) return true;
+    if (!last || (!met && (failed || !activity))) return !failed;
+    if (activity) opening.newestBoundary = newestBoundary;
+    if (!met) {
       // An older page in flight was asked for with a cursor that no longer joins this record.
       opening.request?.abort();
       opening.holdResume = null;
@@ -282,10 +346,16 @@ export function createRecordLoader({
     const merged = new Map(held.entries.map((fact) => [fact.fact_id, fact]));
     for (const [id, fact] of fresh) merged.set(id, fact);
     if (target) opening.holdResume = nextHold ? { proof: target, before: nextHold } : null;
+    // A bridged first page can supply the retry cursor while Show more still owns its pending read.
+    const replaceContinuation =
+      held.entries.length === 0 &&
+      (held.pages <= 1 || scope.focus.harness !== 'codex' || last.reached_start);
+    const settlesPaging = replaceContinuation && last.reached_start;
+    if (settlesPaging) opening.request?.abort();
     store.setRecord(key, {
       ...held,
       entries: [...merged.values()].sort(newestFirst),
-      ...(held.entries.length === 0
+      ...(replaceContinuation
         ? {
             next: last.next,
             reachedStart: last.reached_start,
@@ -293,6 +363,7 @@ export function createRecordLoader({
             scannedBytes: last.scanned_bytes,
           }
         : {}),
+      ...(settlesPaging ? { status: 'loaded', error: null } : {}),
     });
     return true;
   }
@@ -304,7 +375,17 @@ export function createRecordLoader({
       opening.stamp = stamp;
       return Promise.resolve();
     }
-    if (opening.stamp === stamp && !opening.retry) return opening.refreshing ?? Promise.resolve();
+    if (opening.stamp === stamp) {
+      if (
+        opening.refreshing ||
+        !opening.retry ||
+        opening.retriesForStamp >= ACTIVITY_REFRESH_RETRIES
+      )
+        return opening.refreshing ?? Promise.resolve();
+      opening.retriesForStamp += 1;
+    } else {
+      opening.retriesForStamp = 0;
+    }
     opening.stamp = stamp;
     return runRefresh(opening);
   }
@@ -321,8 +402,9 @@ export function createRecordLoader({
         while (opening.nextRefresh && !disposed && openings.get(key) === opening) {
           const { activity, holds } = opening.nextRefresh;
           opening.nextRefresh = null;
-          const answered = await refreshOnce(opening, holds, activity || opening.retry);
-          opening.retry = !answered;
+          const readActivity = activity || opening.retry;
+          const answered = await refreshOnce(opening, holds, readActivity);
+          if (readActivity) opening.retry = !answered;
         }
       } finally {
         opening.refreshing = null;
@@ -387,10 +469,12 @@ export function createRecordLoader({
           resolution: null,
           stamp: undefined,
           retry: false,
+          retriesForStamp: 0,
           refreshing: null,
           nextRefresh: null,
           refreshRequest: null,
           holdResume: null,
+          newestBoundary: null,
         };
         openings.set(key, opening);
         store.setRecord(key, EMPTY_RECORD);
@@ -414,7 +498,7 @@ export function createRecordLoader({
       return opening ? resolve(scope, until, opening) : Promise.resolve();
     },
     /* `stamp` is the session's activity as the board last published it. The first stamp after an opening is its
-       baseline, a stamp already seen reads nothing, and a new one reads the newest page again. */
+       baseline. A new stamp reads the newest page again and renews the allowance for unanswered reads. */
     refresh(scope: RecordScope, stamp: number): Promise<void> {
       const opening = openings.get(contextKey(scope.projectKey, scope.focus));
       return opening ? refresh(scope, stamp, opening) : Promise.resolve();

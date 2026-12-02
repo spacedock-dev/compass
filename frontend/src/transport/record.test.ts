@@ -1,8 +1,40 @@
 import { expect, it, vi } from 'vitest';
+import overlap from '../../test/fixtures/record-refresh-overlap.json';
+import witnessedAppend from '../../test/fixtures/record-v2.json';
 import { createApiClient } from '../api/client';
 import { contextKey } from '../api/identity';
 import { createBoardStore } from '../store/board';
 import { createRecordLoader, REFRESH_MAX_PAGES, RESOLVE_MAX_PAGES } from './record';
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function overlapRecord(
+  focus: { harness: string; sid: string },
+  reply: (
+    before: string | null,
+    signal: AbortSignal | null | undefined,
+  ) => Response | Promise<Response>,
+) {
+  const scope = { projectKey: '/one', focus };
+  const store = createBoardStore({ now: () => 0 });
+  const loader = createRecordLoader({
+    store,
+    client: createApiClient({
+      async fetch(url, init) {
+        return reply(new URLSearchParams(url.split('?')[1]).get('before'), init?.signal);
+      },
+    }),
+  });
+  const record = () => store.getSnapshot().records.get(contextKey(scope.projectKey, focus));
+  const titles = () => record()?.entries.map((entry) => entry.summary);
+  return { loader, scope, record, titles };
+}
 
 it('a reader leaving a session aborts its request even when the network ignores cancellation', async () => {
   let signal: AbortSignal | null | undefined;
@@ -167,7 +199,7 @@ it('resolving with no opening reads nothing, and a second press shares the run a
 /* A record that grows while the page is open. Entries are kept oldest first and a page is cut from the newest
    end. A cursor names how many entries lie before its page, so an append never moves an older page, which is
    the server's own rule for its byte cursors. */
-function liveRecord(initial: number, pageSize = 2) {
+function liveRecord(initial: number, pageSize = 2, harness = 'claude') {
   const entries: { fact_id: string; at: number }[] = [];
   const grow = (count: number) => {
     for (let i = 0; i < count; i += 1)
@@ -177,6 +209,7 @@ function liveRecord(initial: number, pageSize = 2) {
   const asked: (string | null)[] = [];
   const state = {
     fail: false,
+    intercept: null as null | ((before: string | null) => Response | undefined),
     hold: null as null | (() => void),
     onAsk: null as null | ((count: number) => void),
     holdOlder: null as null | string,
@@ -190,12 +223,14 @@ function liveRecord(initial: number, pageSize = 2) {
       asked.push(before);
       state.signals.push(init?.signal);
       state.onAsk?.(asked.length);
+      const intercepted = state.intercept?.(before);
+      if (intercepted) return Promise.resolve(intercepted);
       if (state.fail) return Promise.resolve(new Response('{}', { status: 500 }));
       if (state.stale)
         return Promise.resolve(
           new Response(
             JSON.stringify({
-              session: { harness: 'claude', sid: 'same' },
+              session: { harness, sid: 'same' },
               entries: [],
               state: 'stale',
               next: null,
@@ -210,7 +245,7 @@ function liveRecord(initial: number, pageSize = 2) {
       const start = Math.max(0, end - pageSize);
       const body = new Response(
         JSON.stringify({
-          session: { harness: 'claude', sid: 'same' },
+          session: { harness, sid: 'same' },
           entries: entries.slice(start, end).reverse(),
           state: 'ok',
           next: start === 0 ? null : String(start),
@@ -232,7 +267,7 @@ function liveRecord(initial: number, pageSize = 2) {
   });
   const store = createBoardStore({ now: () => 0 });
   const loader = createRecordLoader({ client, store });
-  const scope = { projectKey: '/one', focus: { harness: 'claude', sid: 'same' } };
+  const scope = { projectKey: '/one', focus: { harness, sid: 'same' } };
   const record = () => store.getSnapshot().records.get(contextKey(scope.projectKey, scope.focus));
   const ids = () => record()?.entries.map((fact) => fact.fact_id);
   const opened = async () => {
@@ -332,6 +367,84 @@ it("a refresh that went unanswered is read again for the same stamp, so a sessio
   loader.dispose();
 });
 
+it.each(['a 503', 'a zero-byte time stop'])(
+  'stops polling an unchanged activity stamp after two retries against %s',
+  async (failure) => {
+    const { asked, grow, loader, scope, record, ids, opened, state } = liveRecord(6, 2, 'codex');
+    await opened();
+    await loader.refresh(scope, 1);
+    await loader.more(scope);
+    const held = record();
+    grow(5);
+    state.intercept = (before) => {
+      if (before !== '9') return;
+      return failure === 'a 503'
+        ? new Response('{}', { status: 503 })
+        : Response.json({
+            session: scope.focus,
+            state: 'ok',
+            entries: [],
+            next: before,
+            reached_start: false,
+            bound: 'time',
+            scanned_bytes: 0,
+          });
+    };
+
+    await loader.refresh(scope, 2);
+    const callsAfterActivity = asked.length;
+    for (let revision = 0; revision < 25; revision += 1) await loader.refresh(scope, 2);
+    expect(asked.slice(callsAfterActivity)).toEqual([null, '9', null, '9']);
+    expect(record()).toEqual(held);
+
+    await loader.refresh(scope, 3);
+    expect(asked.slice(callsAfterActivity + 4)).toEqual([null, '9']);
+    state.intercept = null;
+    await loader.refresh(scope, 3);
+    expect(ids()).toEqual(['m10', 'm9', 'm8', 'm7', 'm6', 'm5', 'm4', 'm3', 'm2']);
+    expect(record()).toMatchObject({ pages: 2, next: '2', restarted: false });
+    loader.dispose();
+  },
+);
+
+it.each(['a 503', 'a zero-byte time stop'])(
+  'keeps held pages and retries the same stamp when a bridge returns %s',
+  async (failure) => {
+    const { asked, grow, loader, scope, record, ids, opened, state } = liveRecord(6, 2, 'codex');
+    await opened();
+    await loader.refresh(scope, 1);
+    await loader.more(scope);
+    const held = record();
+    grow(5);
+    state.intercept = (before) => {
+      if (before !== '9') return;
+      return failure === 'a 503'
+        ? new Response('{}', { status: 503 })
+        : Response.json({
+            session: scope.focus,
+            state: 'ok',
+            entries: [],
+            next: before,
+            reached_start: false,
+            bound: 'time',
+            scanned_bytes: 0,
+          });
+    };
+
+    await loader.refresh(scope, 2);
+    expect(asked.slice(2)).toEqual([null, '9']);
+    expect(record()).toEqual(held);
+
+    state.intercept = null;
+    await loader.refresh(scope, 2);
+    await loader.refresh(scope, 2);
+    expect(asked.slice(4)).toEqual([null, '9', '7']);
+    expect(ids()).toEqual(['m10', 'm9', 'm8', 'm7', 'm6', 'm5', 'm4', 'm3', 'm2']);
+    expect(record()).toMatchObject({ pages: 2, next: '2', restarted: false });
+    loader.dispose();
+  },
+);
+
 function classifiedRecord(total: number) {
   const focus = { harness: 'codex', sid: 'same' };
   const scope = { projectKey: '/one', focus };
@@ -359,6 +472,359 @@ function classifiedRecord(total: number) {
   const record = () => store.getSnapshot().records.get(contextKey(scope.projectKey, focus));
   return { scope, store, classify, reply, record };
 }
+
+function emptyRecord() {
+  const { scope, store, record } = classifiedRecord(1);
+  const asked: (string | null)[] = [];
+  // The test server changes the file stamp on append, as the runtime does.
+  let size = 800;
+  let newest = 700;
+  let messages = [50];
+  let modified = size;
+  let source = 'a'.repeat(64);
+  let inode = 2;
+  let intercept: ((before: number | null, page: Response) => Response | Promise<Response>) | null =
+    null;
+  const cursor = (end: number) =>
+    btoa(`["${source}",1,${inode},${size},${modified},${end},1,false]${'x'.repeat(32)}`)
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+      .replace(/=+$/, '');
+  const offset = (before: string) =>
+    JSON.parse(atob(before.replaceAll('-', '+').replaceAll('_', '/')).slice(0, -32))[5] as number;
+  const loader = createRecordLoader({
+    store,
+    client: createApiClient({
+      fetch: async (url) => {
+        const before = new URLSearchParams(url.split('?')[1]).get('before');
+        asked.push(before);
+        const older = before === null ? null : offset(before);
+        const end = older ?? size;
+        const start = older === null ? newest : Math.max(0, end - 100);
+        const page = Response.json({
+          session: scope.focus,
+          state: 'ok',
+          entries: messages
+            .filter((at) => start <= at && at < end)
+            .map((at) => ({ fact_id: `message-${at}`, type: 'user_message', at })),
+          next: start > 0 ? cursor(start) : null,
+          reached_start: start === 0,
+          bound: start > 0 ? 'bytes' : null,
+          scanned_bytes: end - start,
+          hold_version: 'before',
+        });
+        return intercept?.(older, page) ?? page;
+      },
+    }),
+  });
+  const append = (end: number, next: number, added: number[] = []) => {
+    size = end;
+    modified = end;
+    newest = next;
+    messages = [...messages, ...added];
+  };
+  function replaceSource(change: 'path' | 'inode' | 'mtime') {
+    if (change === 'path') source = 'b'.repeat(64);
+    if (change === 'inode') inode += 1;
+    modified = change === 'mtime' ? size + 1 : size;
+    newest = 650;
+    messages = [450];
+  }
+  return {
+    loader,
+    scope,
+    record,
+    append,
+    asked,
+    offset,
+    replaceSource,
+    intercept: (next: typeof intercept) => {
+      intercept = next;
+    },
+  };
+}
+
+it('keeps the older continuation through five appends and refreshes across empty pages', async () => {
+  const { loader, scope, record, append, asked, offset } = emptyRecord();
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+
+  for (let press = 1; press <= 5; press += 1) {
+    await loader.more(scope);
+    const continuation = record()?.next;
+    expect(record()?.entries).toEqual([]);
+    append(800 + press, 700 + press);
+    const beforeRefresh = asked.length;
+    await loader.refresh(scope, 1 + press);
+    expect(
+      asked.slice(beforeRefresh).map((before) => (before === null ? null : offset(before))),
+    ).toEqual([null, 700 + press]);
+    expect(record()?.next).toBe(continuation);
+    expect(record()?.reachedStart).toBe(false);
+  }
+  await loader.more(scope);
+  await loader.more(scope);
+  expect(asked.filter((before) => before !== null).map(offset)).toContain(100);
+  expect(record()?.entries.map((entry) => entry.fact_id)).toEqual(['message-50']);
+  expect(record()?.reachedStart).toBe(true);
+  loader.dispose();
+});
+
+it('finds a message buried behind an empty refresh before reusing the older continuation', async () => {
+  const { loader, scope, record, append } = emptyRecord();
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  await loader.more(scope);
+  const continuation = record()?.next;
+
+  append(1150, 1050, [810]);
+  await loader.refresh(scope, 2);
+  expect(record()?.next).toBe(continuation);
+  for (let page = 0; page < 6; page += 1) await loader.more(scope);
+  expect(record()?.entries.map((entry) => entry.fact_id)).toEqual(['message-810', 'message-50']);
+  expect(record()?.reachedStart).toBe(true);
+  loader.dispose();
+});
+
+it('finds a message between an empty refresh and the first older page already in flight', async () => {
+  const { loader, scope, record, append, intercept } = emptyRecord();
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  append(1050, 950, [810]);
+
+  const newest = deferred<void>();
+  const older = deferred<void>();
+  intercept(async (before, page) => {
+    if (before === null) await newest.promise;
+    if (before === 700) await older.promise;
+    return page;
+  });
+  const refresh = loader.refresh(scope, 2);
+  const more = loader.more(scope);
+  newest.resolve();
+  await refresh;
+  older.resolve();
+  await more;
+  intercept(null);
+
+  append(1060, 960);
+  await loader.refresh(scope, 3);
+  for (let page = 0; page < 6; page += 1) await loader.more(scope);
+  expect(record()?.entries.map((entry) => entry.fact_id)).toEqual(['message-810', 'message-50']);
+  expect(record()?.reachedStart).toBe(true);
+  loader.dispose();
+});
+
+it.each(['fails', 'is still in flight'] as const)(
+  'a refresh reaching start settles an empty record whose Show more %s',
+  async (paging) => {
+    const { loader, scope, record, append, intercept } = emptyRecord();
+    loader.open(scope);
+    await loader.more(scope);
+    await loader.refresh(scope, 1);
+
+    const older = deferred<Response>();
+    intercept((before, page) => (before === 700 ? older.promise : page));
+    // Let Refresh dispatch from the newest end before the reader presses Show more.
+    if (paging === 'fails') {
+      older.resolve(new Response('{}', { status: 503 }));
+      await loader.more(scope);
+      expect(record()?.status).toBe('error');
+    }
+    append(800, 0);
+    const refresh = loader.refresh(scope, 2);
+    const more = paging === 'is still in flight' ? loader.more(scope) : undefined;
+    await refresh;
+    expect(record()).toMatchObject({
+      status: 'loaded',
+      error: null,
+      reachedStart: true,
+      next: null,
+    });
+
+    older.resolve(new Response('{}', { status: 503 }));
+    await more;
+    expect(record()).toMatchObject({
+      status: 'loaded',
+      error: null,
+      reachedStart: true,
+      next: null,
+    });
+    loader.dispose();
+  },
+);
+
+it('keeps the Show more error when Refresh only rereads the same empty newest page', async () => {
+  const { loader, scope, record, intercept } = emptyRecord();
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  const next = record()?.next;
+  const newest = deferred<void>();
+  intercept(async (before, page) => {
+    if (before !== null) return new Response('{}', { status: 503 });
+    await newest.promise;
+    return page;
+  });
+
+  const refresh = loader.refresh(scope, 2);
+  await loader.more(scope);
+  expect(record()?.error).toMatchObject({ kind: 'http-error', status: 503 });
+  newest.resolve();
+  await refresh;
+  expect(record()).toMatchObject({
+    next,
+    reachedStart: false,
+    status: 'error',
+    error: { kind: 'http-error', status: 503 },
+  });
+  loader.dispose();
+});
+
+it('finishes Claude Show more when Refresh only reads a newer empty newest page', async () => {
+  // Python-generated pages from a Claude transcript that grew after opening.
+  const { opened, refreshed, older } = overlap.claude;
+  const newest = deferred<Response>();
+  const olderReply = deferred<Response>();
+  let reread = false;
+  let olderSignal: AbortSignal | null | undefined;
+  const { loader, scope, record, titles } = overlapRecord(opened.session, (before, signal) => {
+    if (before === null) return reread ? newest.promise : Response.json(opened);
+    if (before !== opened.next) throw new Error('Unexpected Claude continuation');
+    olderSignal = signal;
+    return olderReply.promise;
+  });
+
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  reread = true;
+  const refresh = loader.refresh(scope, 2);
+  const more = loader.more(scope);
+  newest.resolve(Response.json(refreshed));
+  await refresh;
+  const aborted = olderSignal?.aborted;
+  olderReply.resolve(Response.json(older));
+  await more;
+  expect(titles()).toEqual(['Older title']);
+  expect(aborted).toBe(false);
+  expect(record()).toMatchObject({ pages: 2, status: 'loaded', reachedStart: true });
+  loader.dispose();
+});
+
+it('uses the bridged v2 continuation after an overlapping Show more fails on a growing rewrite', async () => {
+  // The real Codex page reader returned stale for the old token after this in-place rewrite.
+  const { opened, replacement, rejected } = overlap.rewrite;
+  const newest = deferred<Response>();
+  const older = deferred<Response>();
+  const asked: (string | null)[] = [];
+  let reread = false;
+  let retrying = false;
+  const { loader, scope, record, titles } = overlapRecord(opened.session, (before) => {
+    asked.push(before);
+    if (before === null) return reread ? newest.promise : Response.json(opened);
+    if (before === opened.next) return retrying ? Response.json(rejected) : older.promise;
+    const index = replacement.findIndex((result) => result.next === before);
+    const page = index < 0 ? undefined : replacement[index + 1];
+    if (!page) throw new Error('Unexpected Codex continuation');
+    return Response.json(page);
+  });
+
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  reread = true;
+  const refresh = loader.refresh(scope, 2);
+  const more = loader.more(scope);
+  newest.resolve(Response.json(replacement[0]));
+  await refresh;
+  older.resolve(new Response('{}', { status: 503 }));
+  await more;
+  expect(titles()).toEqual(['Replacement title']);
+  expect(record()?.error).toMatchObject({ kind: 'http-error', status: 503 });
+
+  retrying = true;
+  const beforeRetry = asked.length;
+  await loader.more(scope);
+  expect(asked[beforeRetry]).toBe(replacement[4]?.next);
+  expect(titles()).toEqual(['Replacement title']);
+  expect(record()).toMatchObject({ restarted: false, status: 'loaded', error: null });
+  loader.dispose();
+});
+
+it.each(['path', 'inode', 'mtime'] as const)(
+  'reads past the old offset when the record source changes its %s',
+  async (change) => {
+    const { loader, scope, record, replaceSource } = emptyRecord();
+    loader.open(scope);
+    await loader.more(scope);
+    await loader.refresh(scope, 1);
+    await loader.more(scope);
+    replaceSource(change);
+    await loader.refresh(scope, 2);
+    expect(record()?.entries.map((entry) => entry.fact_id)).toEqual(['message-450']);
+    expect(record()?.reachedStart).toBe(true);
+    loader.dispose();
+  },
+);
+
+it('joins an appended Codex record with real v2 cursors and preserves the older continuation', async () => {
+  // Responses from record_pages.read on a synthetic transcript, before and after an append.
+  const store = createBoardStore({ now: () => 0 });
+  const [first, older] = witnessedAppend.opened;
+  if (!first || !older?.next) throw new Error('Missing opening pages from the v2 fixture');
+  const scope = { projectKey: '/one', focus: first.session };
+  const asked: (string | null)[] = [];
+  let appended = false;
+  const loader = createRecordLoader({
+    store,
+    client: createApiClient({
+      fetch: async (url) => {
+        const before = new URLSearchParams(url.split('?')[1]).get('before');
+        asked.push(before);
+        const pages = appended ? witnessedAppend.appended : witnessedAppend.opened;
+        const previous = pages.findIndex((page) => page.next === before);
+        const page = before === null ? pages[0] : previous >= 0 ? pages[previous + 1] : undefined;
+        return page ? Response.json(page) : new Response('{}', { status: 503 });
+      },
+    }),
+  });
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  await loader.more(scope);
+
+  appended = true;
+  await loader.refresh(scope, 2);
+  const record = store.getSnapshot().records.get(contextKey(scope.projectKey, scope.focus));
+  expect(asked.slice(2)).toEqual([
+    null,
+    ...witnessedAppend.appended.slice(0, -1).map((page) => page.next),
+  ]);
+  expect(record?.next).toBe(older.next);
+  expect(record?.entries.map((entry) => entry.summary)).toEqual(['Message 14.']);
+  loader.dispose();
+});
+
+it('a failed hold-only reread leaves three unchanged activity polls quiet', async () => {
+  const { scope, store, classify, reply } = classifiedRecord(1);
+  const fetch = vi
+    .fn<() => Promise<Response>>()
+    .mockResolvedValueOnce(reply('before', 0))
+    .mockImplementation(async () => new Response('{}', { status: 503 }));
+  const loader = createRecordLoader({ client: createApiClient({ fetch }), store });
+  loader.open(scope);
+  await loader.more(scope);
+  await loader.refresh(scope, 1);
+  classify('after', 2);
+  await loader.reclassify();
+  for (let poll = 0; poll < 3; poll += 1) await loader.refresh(scope, 1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  loader.dispose();
+});
 
 it('retries the final activity stamp after an overlapping hold reread gets a 503', async () => {
   const { scope, store, classify, reply, record } = classifiedRecord(1);

@@ -1,0 +1,224 @@
+{
+  "claude": {
+    "opened": {
+      "session": {
+        "harness": "claude",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyIxMjM4N2ExYTNhNzNmYzg0OGYxMDg0YzA1YTU3OWZkNWQ2MGZkMzMyY2Y1NmFkY2IwNmM3OGZiNDY3NGE2OWQxIiwxNjc3NzIzNCw5Mjk0MDA4MTIsNzgyLDE3OTYyMTAwNjE0MTM4NDcyODksMzkyLDEsZmFsc2VdyaileUpylfQVuehlVvyhtSlxuNwi_B098sr7ujpuvaY",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 512,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    "refreshed": {
+      "session": {
+        "harness": "claude",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyIxMjM4N2ExYTNhNzNmYzg0OGYxMDg0YzA1YTU3OWZkNWQ2MGZkMzMyY2Y1NmFkY2IwNmM3OGZiNDY3NGE2OWQxIiwxNjc3NzIzNCw5Mjk0MDA4MTIsOTEyLDE3OTYyMTAwNjE0MTQ1NzAyOTIsNTIyLDEsZmFsc2Vd5Oa7V_3Jmh6wOgM4TiFJfX5MEOdAfNTOg_Zs8dZk55g",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 512,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    "older": {
+      "session": {
+        "harness": "claude",
+        "sid": "fixture"
+      },
+      "entries": [
+        {
+          "fact_id": "fact:ae6cd83869004d29",
+          "at": 1790812801.0,
+          "type": "user_message",
+          "source_kind": "steer",
+          "summary": "Older title",
+          "scope": "session",
+          "actor_claim": "timestamped non-meta user-role record",
+          "work_item_id": null,
+          "evidence": {
+            "source": "timestamped non-meta user-role record",
+            "confidence": "exact"
+          },
+          "intent_promoted": false,
+          "source_session": {
+            "harness": "claude",
+            "sid": "fixture"
+          }
+        }
+      ],
+      "next": null,
+      "reached_start": true,
+      "bound": null,
+      "scanned_bytes": 392,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    }
+  },
+  "rewrite": {
+    "opened": {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": "WyI2ODhlYjcyMmY4ZGFmN2U0N2U3ODMxNTI2M2Q3YmY3NDNhZjQzZWZjYjJkY2VkMmY0NDI1YzUwMTM3MzVmM2M1IiwxNjc3NzIzNCw5Mjk0MDA4MTUsMTUwMCwxNzk2MjEwMDYxNjE0NDg2ODExLDEyNzUsMixmYWxzZSwzMSwiMDZiOTBiN2U5M2Q3Njg5MzhhYThhYzhjOTVhM2YzMzI5NTA3N2JlNGIzOTE3MjExZmQ1OTVkMjk1Y2NiMTM3MCJdcabMl5c95ts2CNL4H4I8u9i83I9FHgNbVH-Rw6oFXSY",
+      "reached_start": false,
+      "bound": "bytes",
+      "scanned_bytes": 256,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "ok"
+    },
+    "replacement": [
+      {
+        "session": {
+          "harness": "codex",
+          "sid": "fixture"
+        },
+        "entries": [],
+        "next": "WyI2ODhlYjcyMmY4ZGFmN2U0N2U3ODMxNTI2M2Q3YmY3NDNhZjQzZWZjYjJkY2VkMmY0NDI1YzUwMTM3MzVmM2M1IiwxNjc3NzIzNCw5Mjk0MDA4MTUsMjI0MywxNzk2MjEwMDYxNjE1NDg0NDgyLDIwMTgsMixmYWxzZSwzMSwiN2Q4N2VjNzYwOWRhYjQwYzQ2ZDMwNjM0YzZlNjU5ZTllMmYxODU1ZTI1MzE5OTk1OTRlZmU3MmRkNTU2MTM3YiJdYb0SXip-aKQzP2khgKTW16DJdOqZpZo3NcMOiVyEVeI",
+        "reached_start": false,
+        "bound": "bytes",
+        "scanned_bytes": 256,
+        "kinds": [
+          "user_message",
+          "agent_message"
+        ],
+        "state": "ok"
+      },
+      {
+        "session": {
+          "harness": "codex",
+          "sid": "fixture"
+        },
+        "entries": [],
+        "next": "WyI2ODhlYjcyMmY4ZGFmN2U0N2U3ODMxNTI2M2Q3YmY3NDNhZjQzZWZjYjJkY2VkMmY0NDI1YzUwMTM3MzVmM2M1IiwxNjc3NzIzNCw5Mjk0MDA4MTUsMjI0MywxNzk2MjEwMDYxNjE1NDg0NDgyLDE3OTMsMixmYWxzZSwzMSwiN2Q4N2VjNzYwOWRhYjQwYzQ2ZDMwNjM0YzZlNjU5ZTllMmYxODU1ZTI1MzE5OTk1OTRlZmU3MmRkNTU2MTM3YiJdCv4mNoZpiVL6EWmV5GTOI10DpzI5LbS0kN0b677rMtk",
+        "reached_start": false,
+        "bound": "bytes",
+        "scanned_bytes": 256,
+        "kinds": [
+          "user_message",
+          "agent_message"
+        ],
+        "state": "ok"
+      },
+      {
+        "session": {
+          "harness": "codex",
+          "sid": "fixture"
+        },
+        "entries": [],
+        "next": "WyI2ODhlYjcyMmY4ZGFmN2U0N2U3ODMxNTI2M2Q3YmY3NDNhZjQzZWZjYjJkY2VkMmY0NDI1YzUwMTM3MzVmM2M1IiwxNjc3NzIzNCw5Mjk0MDA4MTUsMjI0MywxNzk2MjEwMDYxNjE1NDg0NDgyLDE2NDMsMixmYWxzZSw0MiwiMjNkOWRlOGUxY2IzOGVmYjEzMmM1OTdlOTZlYjMxMjEwYjg3OTFiMThkNmE2MWVjYjkyNTE4YTRlNzgzNWU4NiJdUy_WnZWCgj7hhCEi-Yo-Q74EHoPly0uznZgkDwrx4N8",
+        "reached_start": false,
+        "bound": "bytes",
+        "scanned_bytes": 256,
+        "kinds": [
+          "user_message",
+          "agent_message"
+        ],
+        "state": "ok"
+      },
+      {
+        "session": {
+          "harness": "codex",
+          "sid": "fixture"
+        },
+        "entries": [
+          {
+            "fact_id": "fact:67c875b163bb52be",
+            "at": 1790812803.0,
+            "type": "user_message",
+            "source_kind": "steer",
+            "summary": "Replacement title",
+            "scope": "session",
+            "actor_claim": "timestamped non-meta user-role record",
+            "work_item_id": null,
+            "evidence": {
+              "source": "timestamped non-meta user-role record",
+              "confidence": "exact"
+            },
+            "intent_promoted": false,
+            "source_session": {
+              "harness": "codex",
+              "sid": "fixture"
+            }
+          }
+        ],
+        "next": "WyI2ODhlYjcyMmY4ZGFmN2U0N2U3ODMxNTI2M2Q3YmY3NDNhZjQzZWZjYjJkY2VkMmY0NDI1YzUwMTM3MzVmM2M1IiwxNjc3NzIzNCw5Mjk0MDA4MTUsMjI0MywxNzk2MjEwMDYxNjE1NDg0NDgyLDE0MjUsMixmYWxzZSwzOCwiZDdlMDE1YWM2MzJlYjIxMzJmZWUzOWJjNWFlNGY2YjZlYjJiMDYxNjViNjk4NzNjZjk1NWRjMTliZmM1MGJiOCJd1h68xQJD--CBF0HVJ2Zt-czqUoOdeEaYXRB_FEJgi_I",
+        "reached_start": false,
+        "bound": "bytes",
+        "scanned_bytes": 256,
+        "kinds": [
+          "user_message",
+          "agent_message"
+        ],
+        "state": "ok"
+      },
+      {
+        "session": {
+          "harness": "codex",
+          "sid": "fixture"
+        },
+        "entries": [],
+        "next": "WyI2ODhlYjcyMmY4ZGFmN2U0N2U3ODMxNTI2M2Q3YmY3NDNhZjQzZWZjYjJkY2VkMmY0NDI1YzUwMTM3MzVmM2M1IiwxNjc3NzIzNCw5Mjk0MDA4MTUsMjI0MywxNzk2MjEwMDYxNjE1NDg0NDgyLDEyMDAsMixmYWxzZSwzMSwiN2Q4N2VjNzYwOWRhYjQwYzQ2ZDMwNjM0YzZlNjU5ZTllMmYxODU1ZTI1MzE5OTk1OTRlZmU3MmRkNTU2MTM3YiJd0lzIJTSUWEnFQGJC6prIN-ORCPwX_8YJrUir02v9jCk",
+        "reached_start": false,
+        "bound": "bytes",
+        "scanned_bytes": 256,
+        "kinds": [
+          "user_message",
+          "agent_message"
+        ],
+        "state": "ok"
+      },
+      {
+        "session": {
+          "harness": "codex",
+          "sid": "fixture"
+        },
+        "entries": [],
+        "next": "WyI2ODhlYjcyMmY4ZGFmN2U0N2U3ODMxNTI2M2Q3YmY3NDNhZjQzZWZjYjJkY2VkMmY0NDI1YzUwMTM3MzVmM2M1IiwxNjc3NzIzNCw5Mjk0MDA4MTUsMjI0MywxNzk2MjEwMDYxNjE1NDg0NDgyLDk3NSwyLGZhbHNlLDMxLCI3ZDg3ZWM3NjA5ZGFiNDBjNDZkMzA2MzRjNmU2NTllOWUyZjE4NTVlMjUzMTk5OTU5NGVmZTcyZGQ1NTYxMzdiIl2EdX9PfbmQo5-V8OjVK0vCJcWStVm7mdi2Loo9rkMQrg",
+        "reached_start": false,
+        "bound": "bytes",
+        "scanned_bytes": 256,
+        "kinds": [
+          "user_message",
+          "agent_message"
+        ],
+        "state": "ok"
+      }
+    ],
+    "rejected": {
+      "session": {
+        "harness": "codex",
+        "sid": "fixture"
+      },
+      "entries": [],
+      "next": null,
+      "reached_start": false,
+      "bound": null,
+      "scanned_bytes": 64,
+      "kinds": [
+        "user_message",
+        "agent_message"
+      ],
+      "state": "stale"
+    }
+  }
+}
