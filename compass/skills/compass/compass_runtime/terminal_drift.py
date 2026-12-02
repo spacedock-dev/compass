@@ -248,7 +248,7 @@ WHY_WORDS: Final[dict[str, str]] = {
         "a baseline that may not be the one you want."
     ),
 }
-# `drift/sentences.ts` LEAN_WORDS: which way a "Can't tell" line leans, printed under it only.
+# `drift/sentences.ts` LEAN_WORDS: which way a "Can't tell" line leans, printed on that line only.
 # Never a level word, never on `--sessions` or the footer, and never read by anything that acts
 # (owner ruling, 2026-12-01).
 LEAN_WORDS: Final[dict[str, str]] = {
@@ -1329,17 +1329,11 @@ def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     text = " · ".join(part for part in parts if part)
     if line.state != "cant-tell":
         return text
+    # The page's order under a "Can't tell": its lean, then its reason, then its next step.
+    lean = f"{LEAN_WORDS[line.lean]}. " if line.lean in LEAN_WORDS else ""
     why = WHY_WORDS.get(line.why, "")
     step = f"Next step: {NEXT_STEP_WORDS[NEXT_STEP_OF_LINE[_line_reason(line)]]}"
-    return f"{text} — {why} {step}" if why else f"{text} — {step}"
-
-
-def _outcome_rows(row: Mapping[str, Any], line: LineView) -> list[str]:
-    """A line, and under a "Can't tell" the page's words for its lean, and nowhere else."""
-    rows = [_outcome_line(row, line)]
-    if line.state == "cant-tell" and line.lean in LEAN_WORDS:
-        rows.append(f"  {LEAN_WORDS[line.lean]}")
-    return rows
+    return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
 
 
 def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed
@@ -1389,7 +1383,7 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
         lines.append(f"Level: {LEVEL_NAMES[view.level]}{' so far' if view.level_so_far else ''}")
     if view.lines:
         lines.append("Outcome lines:")
-        lines.extend(text for line in view.lines for text in _outcome_rows(row, line))
+        lines.extend(_outcome_line(row, line) for line in view.lines)
     by_key = {line.key: line for line in view.lines}
     departed = [by_key[key] for key in view.departures if key in by_key]
     if departed:

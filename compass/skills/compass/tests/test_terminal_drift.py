@@ -365,13 +365,14 @@ class APersonReadsPageWordingTest(unittest.TestCase):
 
 
 class ALeanUnderItsLineTest(unittest.TestCase):
-    """`--drift` prints a lean under the "Can't tell" line it qualifies, in the page's words, and
-    never as a level (owner ruling, 2026-12-01)."""
+    """`--drift` prints a lean on the "Can't tell" line it qualifies, in the page's words and the
+    page's order (the line, its lean, its reason, its next step), and never as a level (owner
+    ruling, 2026-12-01)."""
 
-    def out(self, *leans: tuple[str, str]) -> list[str]:
+    def out(self, *leans: tuple[str, str], why: str = "") -> list[str]:
         view = a_view(departures=[], analysis={"level": "not_enough", "withheld": True})
         view["lines"] = [
-            {**view["lines"][0], "key": key, "state": "cant-tell", "why": "", "lean": lean}
+            {**view["lines"][0], "key": key, "state": "cant-tell", "why": why, "lean": lean}
             for key, lean in leans
         ]
         board = FakeBoard(a_payload(a_row(annotation_assessment=dict(ASSESSMENT))), view=view)
@@ -379,22 +380,29 @@ class ALeanUnderItsLineTest(unittest.TestCase):
         self.assertEqual((0, ""), (code, err))
         return out.splitlines()
 
-    def test_each_line_says_its_own_lean_right_under_it(self) -> None:
-        lines = self.out(("goal", "consistent"), ("line_1", "departure"), ("line_2", ""))
-        goal = next(i for i, line in enumerate(lines) if line.startswith("- Can't tell · Goal"))
-        self.assertEqual("  Leaning: in line with your goal · low confidence", lines[goal + 1])
-        first = next(i for i, line in enumerate(lines) if "Line 1" in line)
-        self.assertEqual("  Leaning: away from your goal · low confidence", lines[first + 1])
-        second = next(i for i, line in enumerate(lines) if "Line 2" in line)
-        self.assertFalse(lines[second + 1 : second + 2] and "Leaning" in lines[second + 1])
+    def test_each_line_says_its_own_lean_before_its_reason_and_next_step(self) -> None:
+        why = next(iter(terminal_drift.WHY_WORDS))
+        lines = self.out(("goal", "consistent"), ("line_1", "departure"), ("line_2", ""), why=why)
+        for label, words in (
+            ("- Can't tell · Goal", "Leaning: in line with your goal · low confidence"),
+            ("- Can't tell · Line 1", "Leaning: away from your goal · low confidence"),
+        ):
+            with self.subTest(label=label):
+                line = next(line for line in lines if line.startswith(label))
+                reason, step = terminal_drift.WHY_WORDS[why], "Next step: "
+                self.assertLess(line.index(words), line.index(reason))
+                self.assertLess(line.index(reason), line.index(step))
+        second = next(line for line in lines if line.startswith("- Can't tell · Line 2"))
+        self.assertNotIn("Leaning", second)
+        self.assertFalse(any(line.lstrip().startswith("Leaning") for line in lines))
 
     def test_a_lean_changes_nothing_else_the_terminal_prints(self) -> None:
-        for lean in ("departure", "consistent"):
+        for lean, words in terminal_drift.LEAN_WORDS.items():
             with self.subTest(lean=lean):
                 leaning = self.out(("goal", lean))
-                self.assertEqual(1, sum("Leaning" in line for line in leaning))
+                self.assertEqual(1, sum(words in line for line in leaning))
                 self.assertEqual(
-                    self.out(("goal", "")), [line for line in leaning if "Leaning" not in line]
+                    self.out(("goal", "")), [line.replace(f"{words}. ", "") for line in leaning]
                 )
 
 

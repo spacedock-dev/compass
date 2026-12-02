@@ -3,7 +3,7 @@ import { annotationOf } from '../intent/annotation';
 import { steerOffer } from './correction';
 import { analysisShown } from './level';
 import { driftAnswer, leanLine, leanSummary, resultState, verdictLine } from './result';
-import { LEAN_WORDS, LEANS_DIFFER, MALFORMED, UNVERIFIABLE } from './sentences';
+import { DEPARTURE, LEAN_WORDS, MALFORMED, UNVERIFIABLE } from './sentences';
 import { readingShape } from './shape';
 
 /* A lean qualifies a Can't tell and is never a verdict: no level, answer, departure or Steer back reads it
@@ -23,9 +23,10 @@ const held = (...rows: readonly object[]) => rows as never;
 const AWAY = 'Leaning: away from your goal · low confidence';
 const TOWARD = 'Leaning: in line with your goal · low confidence';
 
+/* A lean needs at least one entry the row cites (owner ruling, 2026-12-02), so the rows here cite one. */
 const unsettled = (lean?: string, extra: object = {}) => ({
   result: UNVERIFIABLE,
-  cites: [],
+  cites: ['u1'],
   detail: '',
   clause: 'Ship it',
   ...(lean === undefined ? {} : { lean }),
@@ -43,9 +44,9 @@ const annotation = (raw: object) =>
     annotation_assessment: raw,
   } as never);
 
-const shapeOf = (criteria: Record<string, object>) => {
+const shapeOf = (criteria: Record<string, object>, limit = '') => {
   const raw = { revision_read: 2, scope: 'last-turn', read_at: 400, criteria };
-  return readingShape(raw, annotation(raw), held(PERSON), '', false, () => 'typed');
+  return readingShape(raw, annotation(raw), held(PERSON), limit, false, () => 'typed');
 };
 
 const row = (shape: ReturnType<typeof shapeOf>, key: string) => {
@@ -90,6 +91,24 @@ describe('where a lean stands', () => {
     }
   });
 
+  it('on a row citing nothing, the row is one this build cannot read, as the store refuses it', () => {
+    const found = row(shapeOf({ goal: unsettled('departure', { cites: [] }) }), 'goal');
+    expect(found.result).toBe(UNVERIFIABLE);
+    expect(found.why).toBe(MALFORMED);
+    expect(leanLine(found)).toBe('');
+  });
+
+  it('still beside a harness limit, which says what the route could not read but not that the goal moved', () => {
+    const shape = shapeOf(
+      { goal: unsettled('departure'), line_1: unsettled('consistent', { clause: 'Tests pass' }) },
+      'This harness keeps no tool output.',
+    );
+    /* The limit qualifies outcome lines; the line keeps its lean beside it. */
+    expect(row(shape, 'line_1').limit).not.toBe('');
+    expect(leanLine(row(shape, 'line_1'))).toBe(TOWARD);
+    expect(leanLine(row(shape, 'goal'))).toBe(AWAY);
+  });
+
   it('never on the claims row', () => {
     const shape = shapeOf({ goal: unsettled(), claims: unsettled('departure', { clause: '' }) });
     expect(row(shape, 'claims').why).toBe(MALFORMED);
@@ -121,32 +140,69 @@ describe('where a lean stands', () => {
   });
 });
 
+/* Owner ruling, 2026-12-02: the card shows a lean only when every line is Can't tell and leans the same way;
+   otherwise it says nothing about leans, and each line speaks for itself. */
 describe('the card', () => {
-  it('summarises the lean only when every unsettled line leans the same way', () => {
+  it("summarises the lean when every line is Can't tell and leans the same way", () => {
     const same = shapeOf({
       goal: unsettled('consistent'),
       line_1: unsettled('consistent', { clause: 'Tests pass' }),
       line_2: unsettled('consistent', { clause: 'Docs say so' }),
     });
     expect(leanSummary(same)).toBe(TOWARD);
+  });
+
+  it('says nothing about leans when the lines lean different ways', () => {
     const mixed = shapeOf({
       goal: unsettled('consistent'),
       line_1: unsettled('departure', { clause: 'Tests pass' }),
       line_2: unsettled('consistent', { clause: 'Docs say so' }),
     });
-    expect(leanSummary(mixed)).toBe(LEANS_DIFFER);
-    expect(LEANS_DIFFER).toBe('Lines lean different ways; see each line below.');
+    expect(leanSummary(mixed)).toBe('');
+  });
+
+  it('says nothing about leans when one line leans and another does not', () => {
     const partial = shapeOf({
       goal: unsettled('departure'),
       line_1: unsettled(undefined, { clause: 'Tests pass' }),
       line_2: unsettled('departure', { clause: 'Docs say so' }),
     });
-    expect(leanSummary(partial)).toBe(LEANS_DIFFER);
+    expect(leanSummary(partial)).toBe('');
     expect(
       leanSummary(
         shapeOf({ goal: unsettled(), line_1: unsettled(undefined, { clause: 'Tests pass' }) }),
       ),
     ).toBe('');
+  });
+
+  it("says nothing about leans when a line is settled, even if every Can't tell leans the same way", () => {
+    const failed = { ...FAILED, id: 'c2', at: 150, source: 'transcript' };
+    const criteria = {
+      goal: unsettled('departure'),
+      line_1: unsettled('departure', { clause: 'Tests pass' }),
+      line_2: { result: DEPARTURE, cites: ['c2'], detail: 'x', clause: 'Docs say so' },
+    };
+    const raw = { revision_read: 2, scope: 'last-turn', read_at: 400, criteria };
+    const settled = readingShape(
+      raw,
+      annotation(raw),
+      held(PERSON, failed),
+      '',
+      false,
+      () => 'typed',
+    );
+    expect(resultState(row(settled, 'line_2'))).toBe('departs');
+    expect(leanSummary(settled)).toBe('');
+  });
+
+  it('never names a lean the rows do not carry, whatever the claims row says', () => {
+    const shape = shapeOf({
+      goal: unsettled('departure'),
+      line_1: unsettled('departure', { clause: 'Tests pass' }),
+      line_2: unsettled('departure', { clause: 'Docs say so' }),
+      claims: { result: UNVERIFIABLE, cites: [], detail: '', clause: '' },
+    });
+    expect(leanSummary(shape)).toBe(AWAY);
   });
 });
 

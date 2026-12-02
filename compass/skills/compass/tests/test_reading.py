@@ -2923,8 +2923,8 @@ class YourOwnWordsAreAlwaysInThePrompt(unittest.TestCase):
         return reading.build_ledger(facts, "claude", "s1", tool_output=tails)
 
     def test_your_words_are_read_however_many_tool_outcomes_there_are(self) -> None:
-        # The owner-approved 2026-12-01 lean rule added 98 header bytes to the smallest budget.
-        for max_bytes in (2598, 4000, 8000):
+        # The owner-approved 2026-12-01 lean rule added 100 header bytes to the smallest budget.
+        for max_bytes in (2600, 4000, 8000):
             with self.subTest(max_bytes=max_bytes):
                 prompt, selection = reading.build_prompt(
                     self._ledger(), goal="add retry", lines=["tests pass"], max_bytes=max_bytes
@@ -2970,10 +2970,10 @@ class YourOwnWordsAreAlwaysInThePrompt(unittest.TestCase):
         ledger = reading.build_ledger(facts, "claude", "s1", tool_output={})
         # The 2026-10-30 run-facts sentence added 126 bytes to the original 2,500;
         # the owner-approved 2026-11-17 intent fence adds 55 more, and the 2026-12-01
-        # lean rule 98. Keep the same room for entries, since this test holds their
+        # lean rule 100. Keep the same room for entries, since this test holds their
         # priority, not header size.
         _prompt, selection = reading.build_prompt(
-            ledger, goal="add retry", lines=["tests pass"], max_bytes=2779
+            ledger, goal="add retry", lines=["tests pass"], max_bytes=2781
         )
         chosen = [row["id"] for row in selection.entries]
         self.assertIn("pass", chosen)
@@ -3002,7 +3002,7 @@ class YourOwnWordsAreAlwaysInThePrompt(unittest.TestCase):
             [{**WORDS_FACT, "at": 1.0}, refailed, *writes], "claude", "s1", tool_output={}
         )
         _prompt, kept = reading.build_prompt(
-            crowded, goal="add retry", lines=["tests pass"], max_bytes=2779
+            crowded, goal="add retry", lines=["tests pass"], max_bytes=2781
         )
         self.assertIn("refailed", [row["id"] for row in kept.entries])
         self.assertTrue(selection.unread_checks)
@@ -3620,7 +3620,7 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # and under the 2026-12-01 owner ruling for the lean rule
         # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
         self.assertEqual(
-            "ee433400b4c94b5609a957e6375fd4f6d338799f8cbdd2430c148397c76ecb01",
+            "3de0c16ce7ccf9dbe71ba487df68469048b79a1a24b21acdc5f755d26d58c49f",
             hashlib.sha256(
                 original_product_name(
                     json.dumps(finals, ensure_ascii=False, separators=(",", ":"))
@@ -3678,7 +3678,7 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # and under the 2026-12-01 owner ruling for the lean rule
         # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
         self.assertEqual(
-            "18fb902c4fabdabad64181d8c28858472762c2054619b11815e9f8888c7bfe32",
+            "ac89e890967aee962985148d6cd55440ed277dde24b260a3c25ac68879088648",
             hashlib.sha256(original_product_name(header).encode()).hexdigest(),
         )
 
@@ -4163,7 +4163,7 @@ class TheResolverTakesTheQuestionFromThePrompt(unittest.TestCase):
         )
         output = "tests pass " * 200
         # The upper end rose by the run-facts sentence's 126 bytes on 2026-10-30, and by the
-        # lean rule's 98 on 2026-12-01.
+        # lean rule's 100 on 2026-12-01.
         for budget in range(900, 2640, 20):
             prompt, selection = reading.build_prompt(
                 ledger, goal="add retry", lines=[output], max_bytes=budget

@@ -137,13 +137,14 @@ class ALeanNeitherMakesNorClearsAnEarlierDepartureTest(_Store):
     ([the ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell))."""
 
     def leaning(self, lean: str) -> dict[str, Any]:
-        return _row(reading.RESULT_UNVERIFIABLE, (), LINE_2, lean=lean)
+        # A lean needs an entry the row cites (owner ruling, 2026-12-02).
+        return _row(reading.RESULT_UNVERIFIABLE, ("m6",), LINE_2, lean=lean)
 
     def test_a_reading_that_only_leaned_away_leaves_nothing_earlier(self) -> None:
         self.read(
             100.0,
             line_2=self.leaning("departure"),
-            goal=_row(reading.RESULT_UNVERIFIABLE, (), GOAL, lean="departure"),
+            goal=_row(reading.RESULT_UNVERIFIABLE, ("m6",), GOAL, lean="departure"),
         )
         self.read(200.0, line_2=ON_THE_AGENTS_WORD)
         self.assertEqual([], self.priors())

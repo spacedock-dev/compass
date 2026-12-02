@@ -14,7 +14,6 @@ import {
   GOAL_ONLY_NO_LEVEL,
   GOAL_UNCLEAR_VERDICT,
   LEAN_WORDS,
-  LEANS_DIFFER,
   NOT_REACHED,
   RESULT_CANT_TELL,
   RESULT_CLAIM_TAIL,
@@ -176,18 +175,16 @@ export function leanLine(row: Criterion): string {
   return row.lean ? (LEAN_WORDS[row.lean] ?? '') : '';
 }
 
-/* The card's lean, over the intent rows that read Can't tell: their shared lean where every one leans the same
-   way, the sentence pointing at each line where they do not, and '' where none leans. A row with no lean is not
-   leaning that way, so it keeps the card from summarising (owner ruling, 2026-12-01). */
+/* The card's lean: the one every goal and outcome line shares, only when every one of them reads Can't tell and
+   leans the same way, and '' otherwise, so each line speaks for itself. A line with no lean, or one settled
+   either way, keeps the card from summarising (owner ruling, 2026-12-02). */
 export function leanSummary(shape: Shape): string {
-  const leans = shape.criteria
-    .filter((row) => row.key !== CLAIMS && resultState(row) === 'cant-tell')
-    .map((row) => row.lean || '');
-  if (!leans.some(Boolean)) return '';
-  const [first] = leans;
-  return first && leans.every((lean) => lean === first)
-    ? (LEAN_WORDS[first] ?? LEANS_DIFFER)
-    : LEANS_DIFFER;
+  const rows = shape.criteria.filter((row) => row.key !== CLAIMS);
+  const [first] = rows;
+  const lean = first?.lean ?? '';
+  return lean && rows.every((row) => resultState(row) === 'cant-tell' && row.lean === lean)
+    ? (LEAN_WORDS[lean] ?? '')
+    : '';
 }
 
 /* The kinds of check a claim can speak of, and the words of a check's own command that say which kind it is:

@@ -3556,12 +3556,12 @@ NO_LINES_RULE = (
     "and answer the goal against it.\n"
 )
 # The one rule that asks for a lean, in both the single prompt and the long path's reconciliation.
-# Its 98 bytes took the widest header the tests pin to 12,794 of the 12,800-byte intent share, so it
-# is short rather than complete: `_lean_kept` is what holds a lean to the rows the ruling allows.
+# Its 100 bytes took the widest header the tests pin to 12,796 of the 12,800-byte intent share, so
+# it is short rather than complete: `_lean_kept` holds a lean to the rows the ruling allows.
 # The unasked lane never sends it (`build_prompt`'s `lean`). The owner ruling of 2026-12-01:
 # docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
 LEAN_RULE = (
-    'With "unverifiable" only, "lean" may be "departure" or "consistent" if the entries tilt '
+    'With "unverifiable" only, "lean" may be "departure" or "consistent" if cited entries tilt '
     "that way.\n"
 )
 
@@ -5687,9 +5687,9 @@ def _lean_kept(criterion: Criterion, name: str) -> Criterion:
     """The criterion with its lean only where the ruling allows one, and without it anywhere else.
 
     A lean stays beside a `not verifiable` result that stands as the model gave it (`WHY_STANDS`)
-    on the goal or an outcome line. A row any rule demoted, a claims row, a `not reached` and a
-    `goal_unclear` keep none: a lean is never a verdict and never names one (owner ruling,
-    2026-12-01):
+    on the goal or an outcome line, and that cites at least one entry. A row any rule demoted, a
+    row citing nothing, a claims row, a `not reached` and a `goal_unclear` keep none: a lean is
+    never a verdict and never names one (owner rulings, 2026-12-01 and 2026-12-02):
     docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
     `resolve` applies it again last, because a later guard may move a row off that result.
     """
@@ -5699,6 +5699,7 @@ def _lean_kept(criterion: Criterion, name: str) -> Criterion:
         criterion.get("lean") in LEAN_TOKENS
         and criterion.get("result") == RESULT_UNVERIFIABLE
         and criterion.get("why") == WHY_STANDS
+        and criterion.get("cites")
         and (name == CONSTRAINT_GOAL or is_outcome_line(name))
     ):
         return criterion

@@ -58,8 +58,6 @@ export const LEAN_WORDS: Readonly<Record<string, string>> = {
   departure: 'Leaning: away from your goal · low confidence',
   consistent: 'Leaning: in line with your goal · low confidence',
 };
-/* The card's line where the rows do not all lean the same way: it summarises a lean only when they do. */
-export const LEANS_DIFFER = 'Lines lean different ways; see each line below.';
 
 export const ASSISTANT_ONLY =
   'Nothing cited here demonstrates that the requested output exists; each entry describes or asks for the work rather than showing it.';

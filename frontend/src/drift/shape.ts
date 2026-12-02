@@ -330,14 +330,18 @@ export interface Criterion {
 }
 
 /* A lean the producer keeps (`reading._lean_kept`): one of its two tokens, beside a `not verifiable` the model
-   gave itself with no stored reason, on the goal or an outcome line. */
-function leanAllowed(key: string, declared: string, stored: string, lean: unknown): boolean {
+   gave itself with no stored reason, citing at least one entry, on the goal or an outcome line. */
+function leanAllowed(key: string, declared: string, stored: string, raw: Row): boolean {
+  const lean = raw['lean'];
+  const cites = raw['cites'];
   return (
     typeof lean === 'string' &&
     LEAN_TOKENS.includes(lean) &&
     declared === UNVERIFIABLE &&
     !stored &&
-    (key === 'goal' || isOutcomeLine(key))
+    Array.isArray(cites) &&
+    cites.length > 0 &&
+    (key === 'goal' || (key !== 'output' && isOutcomeLine(key)))
   );
 }
 
@@ -406,8 +410,7 @@ export function criterion(
     why = MALFORMED;
   }
   /* A lean the producer could not have kept is a row this build cannot read, as the store says. */
-  const rawLean = object && hasOwn(raw, 'lean') ? raw['lean'] : undefined;
-  if (object && hasOwn(raw, 'lean') && !leanAllowed(key, declared, stored, rawLean)) {
+  if (object && hasOwn(raw, 'lean') && !leanAllowed(key, declared, stored, raw)) {
     result = UNVERIFIABLE;
     why = MALFORMED;
   }
@@ -574,15 +577,16 @@ export function criterion(
         ? 'agent'
         : '';
   const restsOnEntry = tool || said || null;
-  /* Only beside the model's own Can't tell that no rule here qualified: no reason of the page's, no limit and no
-     unsettled later direction. */
+  /* Only beside the model's own Can't tell that no rule here qualified: no reason of the page's and no unsettled
+     later direction, which may mean the reading is about an outdated goal. A harness limit does not hide it
+     (owner ruling, 2026-12-02). */
   const lean =
+    object &&
     result === UNVERIFIABLE &&
     !why &&
-    !limitText &&
     !unsettled &&
-    leanAllowed(key, declared, stored, rawLean)
-      ? String(rawLean)
+    leanAllowed(key, declared, stored, raw)
+      ? String(raw['lean'])
       : '';
   return {
     key,

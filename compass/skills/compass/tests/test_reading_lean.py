@@ -21,6 +21,7 @@ from compass_runtime import (
 )
 from compass_runtime import (
     codex_reading,
+    drift_view,
     footer_lines,
     levels,
     live_monitor,
@@ -95,6 +96,9 @@ class TheReplyMayCarryALean(unittest.TestCase):
         )
         self.assertNotIn('"lean"', prompt)
 
+    def test_the_rule_asks_for_a_lean_from_cited_entries_only(self) -> None:
+        self.assertIn("if cited entries tilt that way", reading.LEAN_RULE)
+
     def test_the_long_path_asks_for_it_in_the_same_words(self) -> None:
         for scope in (reading.SCOPE_FINAL, reading.SCOPE_LAST_TURN):
             with self.subTest(scope=scope):
@@ -106,8 +110,8 @@ class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
     def test_the_goal_and_a_line_the_model_left_unsettled_keep_their_lean(self) -> None:
         out = resolve(
             {
-                "goal": answer("unverifiable", "departure"),
-                "line_1": answer("unverifiable", "consistent"),
+                "goal": answer("unverifiable", "departure", cites=(1,)),
+                "line_1": answer("unverifiable", "consistent", cites=(2,)),
             }
         )
         self.assertEqual(
@@ -115,6 +119,19 @@ class ALeanStandsOnlyBesideTheModelsOwnCantTell(unittest.TestCase):
             (out["goal"]["lean"], out["goal"]["result"], out["goal"]["why"]),
         )
         self.assertEqual("consistent", out["line_1"]["lean"])
+
+    def test_a_row_citing_nothing_keeps_no_lean(self) -> None:
+        # Owner ruling, 2026-12-02: a lean needs at least one entry the row cites.
+        out = resolve(
+            {
+                "goal": answer("unverifiable", "departure"),
+                "line_1": answer("unverifiable", "consistent"),
+            }
+        )
+        for name in ("goal", "line_1"):
+            with self.subTest(name=name):
+                self.assertEqual((UNVERIFIABLE, ""), (out[name]["result"], out[name]["why"]))
+                self.assertNotIn("lean", out[name])
 
     def test_a_verdict_a_guard_demoted_keeps_no_lean(self) -> None:
         # A departure citing nothing is demoted to not verifiable by rule 3; the lean was never the model's.
@@ -224,7 +241,7 @@ class AProducedReadingCarriesTheLeanOnEveryRoute(unittest.TestCase):
 
         def model(prompt: str, **_kw: Any) -> tuple[str, str]:
             prompts.append(prompt)
-            return '{"goal": {"result": "unverifiable", "cites": [], "lean": "departure"}}', "ok"
+            return '{"goal": {"result": "unverifiable", "cites": [1], "lean": "departure"}}', "ok"
 
         fact = {**self.FACT, "source_session": {"harness": harness, "sid": "s1"}}
         config = make_config() if module is codex_reading else cast("Any", self._Config())
@@ -257,7 +274,9 @@ def stored(**criteria: Any) -> dict[str, Any]:
 
 class TheStoreRefusesALeanItCouldNotHaveKept(unittest.TestCase):
     def test_a_lean_beside_the_models_own_cant_tell_reads_back(self) -> None:
-        row = annotation_store._criterion(stored(result=UNVERIFIABLE, lean="consistent"), 240)
+        row = annotation_store._criterion(
+            stored(result=UNVERIFIABLE, cites=["f1"], lean="consistent"), 240
+        )
         assert row is not None
         self.assertEqual("consistent", row["lean"])
 
@@ -276,20 +295,72 @@ class TheStoreRefusesALeanItCouldNotHaveKept(unittest.TestCase):
             ("not reached", stored(result=reading.RESULT_NOT_REACHED, lean="departure")),
             ("no result", stored(lean="departure")),
             ("a stored reason", stored(result=UNVERIFIABLE, why="uncited", lean="departure")),
-            ("an unknown token", stored(result=UNVERIFIABLE, lean="sideways")),
-            ("an empty token", stored(result=UNVERIFIABLE, lean="")),
+            ("an unknown token", stored(result=UNVERIFIABLE, cites=["f1"], lean="sideways")),
+            ("an empty token", stored(result=UNVERIFIABLE, cites=["f1"], lean="")),
+            # Owner ruling, 2026-12-02: a lean needs at least one entry the row cites.
+            ("a row citing nothing", stored(result=UNVERIFIABLE, lean="departure")),
         ):
             with self.subTest(name=name):
                 self.assertIsNone(annotation_store._criterion(value, 240))
 
     def test_a_lean_on_the_claims_row_refuses_the_reading(self) -> None:
         criteria = {
-            "goal": stored(result=UNVERIFIABLE, lean="departure"),
-            "claims": stored(result=UNVERIFIABLE, lean="departure"),
+            "goal": stored(result=UNVERIFIABLE, cites=["f1"], lean="departure"),
+            "claims": stored(result=UNVERIFIABLE, cites=["f1"], lean="departure"),
         }
         self.assertIsNone(annotation_store._criteria(criteria, 240))
         del criteria["claims"]["lean"]
         self.assertIsNotNone(annotation_store._criteria(criteria, 240))
+
+    def test_a_lean_on_any_key_but_the_goal_or_a_line_refuses_the_reading(self) -> None:
+        # The legacy `output` row, which reads back as `line_1`, is never a row the producer
+        # leans on, so a lean there is a file the producer did not write.
+        lean = stored(result=UNVERIFIABLE, cites=["f1"], lean="consistent")
+        plain = stored(result=UNVERIFIABLE, cites=["f1"])
+        for keys, refused in (
+            (("goal", "line_1", "line_2"), False),
+            (("line_2",), False),
+            (("output",), True),
+        ):
+            with self.subTest(keys=keys):
+                names = ("goal", "output") if keys == ("output",) else ("goal", "line_1", "line_2")
+                criteria = {name: lean if name in keys else plain for name in names}
+                kept = annotation_store._criteria(criteria, 240)
+                self.assertEqual(refused, kept is None, kept)
+
+
+class TheBoardViewKeepsTheLeanTheRulingsAllow(unittest.TestCase):
+    """`drift_view.criterion`, the terminal's copy of the page's `criterion`."""
+
+    def row(self, raw: dict[str, Any], **over: Any) -> drift_view.Criterion:
+        return drift_view.criterion(
+            over.pop("key", "line_1"),
+            "Tests pass",
+            raw,
+            [],
+            limit=over.pop("limit", False),
+            unsettled=over.pop("unsettled", False),
+        )
+
+    def test_a_cited_lean_is_kept_and_a_harness_limit_does_not_hide_it(self) -> None:
+        # Owner ruling, 2026-12-02: hide for an unsettled direction only, not a harness limit.
+        raw = stored(result=UNVERIFIABLE, cites=["f1"], lean="consistent")
+        for limit in (False, True):
+            with self.subTest(limit=limit):
+                self.assertEqual("consistent", self.row(raw, limit=limit).lean)
+
+    def test_an_unsettled_later_direction_hides_it(self) -> None:
+        raw = stored(result=UNVERIFIABLE, cites=["f1"], lean="departure")
+        self.assertEqual("", self.row(raw, key="goal", unsettled=True).lean)
+
+    def test_a_lean_on_a_row_citing_nothing_is_a_row_it_cannot_read(self) -> None:
+        # Owner ruling, 2026-12-02: a lean needs at least one entry the row cites.
+        row = self.row(stored(result=UNVERIFIABLE, lean="departure"))
+        self.assertEqual(("", drift_view.WHY_MALFORMED), (row.lean, row.why))
+
+    def test_a_lean_on_the_legacy_output_row_is_a_row_it_cannot_read(self) -> None:
+        row = self.row(stored(result=UNVERIFIABLE, cites=["f1"], lean="departure"), key="output")
+        self.assertEqual(("", drift_view.WHY_MALFORMED), (row.lean, row.why))
 
 
 def leaned(row: dict[str, Any], lean: str) -> dict[str, Any]:
@@ -400,10 +471,6 @@ class TheTerminalPrintsTheLeanUnderItsLineOnly(unittest.TestCase):
         self.assertEqual("departure", terminal_drift.adapt(good).lines[0].lean)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ALeanNeverReachesSessionsOrTheFooter(unittest.TestCase):
     def test_sessions_never_reads_a_lean_away_as_a_departure(self) -> None:
         row = {
@@ -422,3 +489,7 @@ class ALeanNeverReachesSessionsOrTheFooter(unittest.TestCase):
         for module in (terminal_sessions, footer_lines):
             with self.subTest(module=module.__name__):
                 self.assertNotIn('"lean"', inspect.getsource(module))
+
+
+if __name__ == "__main__":
+    unittest.main()

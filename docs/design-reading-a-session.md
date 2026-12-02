@@ -11057,18 +11057,21 @@ draws a level.
    its own `unverifiable` on the goal or an outcome line, the model may add `lean`, either
    `departure` or `consistent`, as one optional key of the shared answer. The trusted header and the
    long path's reconciliation ask for it in one sentence (`reading.LEAN_RULE`): `With
-   "unverifiable" only, "lean" may be "departure" or "consistent" if the entries tilt that way.` The
+   "unverifiable" only, "lean" may be "departure" or "consistent" if cited entries tilt that way.` The
    unasked lane never sends it and keeps no lean a reply volunteers. The Live monitor's reply has no
    such key and refuses one.
 2. **Kept only where the model itself was unsettled.** The resolver keeps a lean only where the
    model's own token was `unverifiable`, the published result is still `not verifiable` with no
-   stored reason, and the row is the goal or an outcome line (`reading._lean_kept`). A row a guard
-   demoted, the claims row, a line not reached and a refused goal keep none, and a later guard that
-   moves a row off `not verifiable` takes its lean with it. The store refuses a reading with a lean
-   anywhere else, and the page and the terminal read such a row as one they cannot read. Rule 2
-   still holds: an absent or unparseable answer falls back to `not verifiable`, and it never carries
-   a lean, because it has no token of the model's own. The page also draws no lean where its own
-   rules qualify the row: a limit of the harness, or a later direction still unsettled.
+   stored reason, the row cites at least one entry, and the row is the goal or an outcome line
+   (`reading._lean_kept`). A row a guard demoted (the long path's partial narrowing among them), a
+   row citing nothing, the claims row, the legacy `output` row, a line not reached and a refused
+   goal keep none, and a later guard that moves a row off `not verifiable` takes its lean with it.
+   The store refuses a reading with a lean anywhere else, and the page and the terminal read such a
+   row as one they cannot read. Rule 2 still holds: an absent or unparseable answer falls back to
+   `not verifiable`, and it never carries a lean, because it has no token of the model's own. The
+   page and the terminal also draw no lean under a later direction still unsettled, because the
+   reading may be about an outdated goal. A limit of the harness does not hide it: the limit says
+   what the route could not read, not that the goal moved.
 3. **A lean is never a verdict.** It sets no level, pill, footer, Sessions or Plan row, Steer back,
    earlier departure (it neither makes nor clears one), notification or unasked check. The level,
    the card's answer ("Can't tell from what was read."), the record gate, the Live monitor and the
@@ -11078,15 +11081,33 @@ draws a level.
    is amended for these two sentences only. They render beside a `not verifiable`, under the same
    Can't tell icon and in the same quiet text as its reason, never in green, and Compass chooses
    them from the token, so no model prose reaches them. The card repeats the lean only when every
-   goal or outcome line that reads Can't tell leans the same way; otherwise it says "Lines lean
-   different ways; see each line below." A line with no lean counts as leaning a different way.
-5. **The terminal says it per line.** `--drift` prints the lean under its line in the page's words.
-   The footer and `--sessions` never carry it.
+   goal and outcome line reads Can't tell and leans the same way. Otherwise the card says nothing
+   about leans, and each line speaks for itself: a line with no lean, or a line settled either way,
+   keeps the card quiet.
+5. **The terminal says it per line.** `--drift` prints the lean on its line in the page's words and
+   the page's order: the line, its lean, its reason, then its next step. The footer and
+   `--sessions` never carry it.
 6. **Codex gets it too.** It shares the prompt and the resolver, so a Codex reading stores a lean
    under the same rules.
-7. **What it cost the prompt.** The sentence is 98 bytes. The widest header the suite pins, a
-   1,000-character emoji goal with six 240-character emoji lines, measures 12,794 of the
+7. **What it cost the prompt.** The sentence is 100 bytes. The widest header the suite pins, a
+   1,000-character emoji goal with six 240-character emoji lines, measures 12,796 of the
    12,800-byte intent share, which stays the real ceiling. The same header with a 240-character
-   goal measures 9,754, so its test bound rises from 9,728 to 9,856 rather than shaving a rule, and
+   goal measures 9,756, so its test bound rises from 9,728 to 9,856 rather than shaving a rule, and
    the two header digests were re-recorded, as on 2026-11-17. Three selection-priority tests gain
-   the same 98 bytes of budget, so they keep the same room for entries.
+   the same 100 bytes of budget, so they keep the same room for entries. Whether the sentence's
+   place after the rule to use `unverifiable` invites a hedge (an `unverifiable` with a lean where a
+   departure belonged) is unmeasured: the abstention and replay runs that would show it are paid.
+
+### Owner rulings 2026-12-02: cited rows, an unsettled direction, and a card that agrees
+
+Chosen during the lean's review, each narrowing the paragraph above:
+
+1. **Cited rows only.** A lean needs at least one entry the row cites. A row that cites nothing
+   shows no lean, just Can't tell and its next step. The resolver drops one, the store refuses one,
+   and the page and the terminal read one as a row they cannot read.
+2. **Hide for an unsettled direction only.** The page and the terminal hide a lean when an
+   unsettled later direction applies, because the reading may be about an outdated goal. A harness
+   limit does not hide it.
+3. **Card summary only when all agree.** The card shows a lean only when every line is Can't tell
+   and leans the same way. Otherwise the card says nothing about leans, and each line speaks for
+   itself. The earlier "Lines lean different ways" sentence is gone.

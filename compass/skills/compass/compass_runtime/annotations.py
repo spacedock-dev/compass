@@ -1006,11 +1006,11 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
     would otherwise render as the board's own words.
 
     `lean` absent is a row with no lean. Present, it must be one of `reading.LEAN_TOKENS` beside
-    a `not verifiable` result standing as the model gave it, or the reading is refused whole: a
-    lean beside any other result would read as a verdict the producer never kept (owner ruling,
-    2026-12-01):
+    a `not verifiable` result standing as the model gave it and citing at least one entry, or the
+    reading is refused whole: a lean anywhere else would read as a verdict the producer never kept
+    (owner rulings, 2026-12-01 and 2026-12-02):
     docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell
-    `_criteria` refuses one on the claims row.
+    `_criteria` refuses one on any row but the goal or an outcome line.
     """
     if not isinstance(value, dict) or set(value) - set(reading.CRITERION_KEYS):
         return None
@@ -1028,6 +1028,7 @@ def _criterion(value: Any, cap: int, clause_cap: int | None = None) -> reading.C
         lean not in reading.LEAN_TOKENS
         or result != reading.RESULT_UNVERIFIABLE
         or why != reading.WHY_STANDS
+        or not cites
     ):
         return None
     criterion: reading.Criterion = {
@@ -1250,16 +1251,20 @@ def _criteria(
             if reading.is_outcome_line(str(name)) or name == reading.CONSTRAINT_OUTPUT
             else None,
         )
-        if criterion is None:
+        # A lean on the claims row or the legacy `output` (which reads back as `line_1`) is one the
+        # producer never kept (`reading._lean_kept`).
+        if criterion is None or (
+            "lean" in criterion
+            and name != reading.CONSTRAINT_GOAL
+            and (name == reading.CONSTRAINT_OUTPUT or not reading.is_outcome_line(str(name)))
+        ):
             return None
         parsed[str(name)] = criterion
     # The claims question is optional and comes last; `unsupported` is its
     # result alone, so a Goal or a line carrying it is refused whole
     # (owner, 2026-10-04).
     claims = parsed.pop(reading.CONSTRAINT_CLAIMS, None)
-    if claims is not None and (
-        claims.get("result") == reading.RESULT_NOT_REACHED or "lean" in claims
-    ):
+    if claims is not None and claims.get("result") == reading.RESULT_NOT_REACHED:
         return None
     if any(
         row.get("result") == reading.RESULT_UNSUPPORTED for row in parsed.values()

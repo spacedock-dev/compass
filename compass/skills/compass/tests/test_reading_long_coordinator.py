@@ -524,6 +524,23 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         self.assertEqual(reading.RESULT_UNVERIFIABLE, assessment["criteria"]["goal"]["result"])
         self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
 
+    def test_a_partial_reading_whose_goal_leaned_is_still_published(self) -> None:
+        # The partial narrowing demotes the goal to the long path's own reason, which keeps no
+        # lean; carrying the model's lean onto that row made the store refuse the whole reading,
+        # structural departure and all (#1216 L2 review, L1-B1).
+        saved = self.actual_case(
+            final_reply="{'goal':{'result':'unverifiable','cites':[n],'detail':'','lean':'consistent'},"
+            "'line_1':{'result':'departure','cites':[n],'detail':'The retry check failed.'}}"
+        )
+        assessment = saved.get("assessment")
+        assert assessment is not None, saved.get("long_diagnostic")
+        goal = assessment["criteria"]["goal"]
+        self.assertEqual(
+            (reading.RESULT_UNVERIFIABLE, reading.WHY_LONG_RECONCILIATION_COVERAGE, False),
+            (goal["result"], goal["why"], "lean" in goal),
+        )
+        self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
+
     def test_a_completed_long_reading_keeps_the_record_of_what_it_read(self) -> None:
         saved = self.actual_case(history=True)
         self.assertIn("assessment", saved)
@@ -736,6 +753,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         preflight: str = "",
         target_change: str = "",
         history: bool = False,
+        final_reply: str = "",
     ) -> annotation_store.Annotation:
         fixture = worker_tests.GuardedNativeWorkerTest()
         fixture.setUp()
@@ -865,7 +883,8 @@ class ActualLongCoordinatorTest(unittest.TestCase):
                 + (
                     "{'version':1,'candidates':[{'clause':'line_1','kind':'departs','cites':[n],'detail':'The retry check failed.'}]}"
                     if len(calls) == 1
-                    else "{'goal':{'result':'consistent','cites':[n],'detail':''},'line_1':{'result':'departure','cites':[n],'detail':'The retry check failed.'}}"
+                    else final_reply
+                    or "{'goal':{'result':'consistent','cites':[n],'detail':''},'line_1':{'result':'departure','cites':[n],'detail':'The retry check failed.'}}"
                 )
                 + "))"
             )

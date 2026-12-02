@@ -1099,8 +1099,8 @@ class DocumentVocabularyTest(unittest.TestCase):
                 "Where nothing you can do would help, it says so. Where the model leans one way "
                 'on a line it could not settle, the line also says "Leaning: in line with your '
                 'goal · low confidence" or "Leaning: away from your goal · low confidence", '
-                "and the card repeats it only when every line leans the same way. A lean sets no "
-                "level and offers no Steer back."
+                "and the card repeats it only when every line is Can't tell and leans the same "
+                "way. A lean sets no level and offers no Steer back."
             ),
             "Goal too vague to check": (
                 "Say what should be true when the work is done. Edit goal is beside it."
