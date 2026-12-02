@@ -2945,7 +2945,10 @@ class ClaudeDiagnosticTest(unittest.TestCase):
             (b"API Error: 399 PRIVATE", None),
             (b"API Error: 600 PRIVATE", None),
             (b"API Error: 4000 PRIVATE", None),
-            (b"API Error: Repeated 529 Overloaded errors. PRIVATE", None),
+            # The shape Claude Code prints after its own retries run out.
+            (b"API Error: Repeated 529 Overloaded errors. PRIVATE", 529),
+            (b"API Error: Repeated 600 errors. PRIVATE", None),
+            (b"API Error: Repeated Repeated 529 PRIVATE", None),
             (b"Error: API Error: 401 PRIVATE", None),
             (b"api error: 401 PRIVATE", None),
             (b"x" * 8192 + b"API Error: 401", None),
@@ -2975,17 +2978,54 @@ class ClaudeDiagnosticTest(unittest.TestCase):
                 self.assertIsNone(event["reported_limit"])
 
     def test_one_stream_supplies_every_closed_detail(self) -> None:
-        # stderr is read first; once it names anything, stdout's numbers are not mixed in.
+        # A recognised label wins over a bare status: stderr's "API Error: 529" once hid stdout's
+        # overflow, and the press lost both the plain sentence and its smaller next size.
         event = self._run(
-            analyze=True, stderr=b"API Error: 401 PRIVATE", stdout=self._CLI_OVERFLOW
+            analyze=True, stderr=b"API Error: 529 Overloaded PRIVATE", stdout=self._CLI_OVERFLOW
         )[2]
-        self.assertEqual(("stderr", 401), (event["reason_source"], event["api_status"]))
-        self.assertIsNone(event["reported_limit"])
-        self.assertEqual("unknown", event["reason"])
+        self.assertEqual(
+            ("stdout", "context-limit", None, 200_000),
+            (
+                event["reason_source"],
+                event["reason"],
+                event["api_status"],
+                event["reported_limit"],
+            ),
+        )
+        # Still one stream: a status is kept only from the stream that supplies everything else.
+        event = self._run(analyze=True, stderr=b"API Error: 401 PRIVATE", stdout=b"unrecognised")[2]
+        self.assertEqual(
+            ("stderr", 401, "unknown"),
+            (event["reason_source"], event["api_status"], event["reason"]),
+        )
         event = self._run(analyze=True, stderr=b"unrecognised PRIVATE", stdout=self._CLI_OVERFLOW)[
             2
         ]
         self.assertEqual(("stdout", 200_000), (event["reason_source"], event["reported_limit"]))
+        # A label on stderr is read first, and stdout's numbers are not mixed in.
+        event = self._run(
+            analyze=True,
+            stderr=b"Not logged in \xc2\xb7 Please run /login",
+            stdout=self._CLI_OVERFLOW,
+        )[2]
+        self.assertEqual(
+            ("stderr", "login-required", None),
+            (event["reason_source"], event["reason"], event["reported_limit"]),
+        )
+
+    def test_an_overflow_with_a_zero_figure_keeps_its_label_without_figures(self) -> None:
+        for content in (
+            "Prompt is too long \u00b7 the request is ~0 tokens (limit 0)".encode(),
+            "Prompt is too long \u00b7 the request is ~5 tokens (limit 0)".encode(),
+            "Prompt is too long \u00b7 the request is ~0 tokens (limit 200000)".encode(),
+        ):
+            with self.subTest(content=content):
+                event = self._run(analyze=True, stdout=content)[2]
+                self.assertEqual(
+                    ("context-limit", "stdout"), (event["reason"], event["reason_source"])
+                )
+                self.assertIsNone(event["reported_tokens"])
+                self.assertIsNone(event["reported_limit"])
 
     def test_analyze_nonzero_context_rejection_has_a_closed_hint_from_either_stream(self) -> None:
         message = b'API Error: 400 {"type":"invalid_request_error","message":"prompt is too long: PRIVATE token-secret"}'

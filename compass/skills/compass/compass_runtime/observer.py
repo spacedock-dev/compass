@@ -916,12 +916,17 @@ class PreparedClaude:
                 self.output.flush()
                 self.error_output.flush()
             # One stream supplies every closed detail, so a label and a number never come from
-            # two different messages.
-            for path, candidate in ((self.error_path, "stderr"), (self.output_path, "stdout")):
-                details = _claude_failure_details(path, analyze=self.analyze)
-                if details.named():
-                    failure, source = details, candidate
-                    break
+            # two different messages. The first stream with a recognised label wins; only when
+            # neither has one does a bare HTTP status name the failure, so stderr's
+            # "API Error: 529" cannot hide an overflow Claude Code printed on stdout.
+            streams = [
+                (_claude_failure_details(path, analyze=self.analyze), candidate)
+                for path, candidate in ((self.error_path, "stderr"), (self.output_path, "stdout"))
+            ]
+            labelled = [entry for entry in streams if entry[0].reason != "unknown"]
+            named = labelled or [entry for entry in streams if entry[0].named()]
+            if named:
+                failure, source = named[0]
         return {
             "schema": 1,
             "status": status,
@@ -955,7 +960,9 @@ _CLAUDE_OVERFLOW_CONSTANT = "Prompt is too long"
 # the very start of a stream (docs/captures/claude/cli-failure-shapes-2.1.333-macos): never from
 # the provider's message after it, which can repeat words of the request. ASCII digits only, and
 # bounded, so nothing but a small count survives.
-_CLAUDE_API_STATUS = re.compile(r"API Error: ([0-9]{3})(?![0-9])")
+# "Repeated" is the CLI's own word once its retries run out ("API Error: Repeated 529 Overloaded
+# errors.", docs/captures/claude/cli-failure-shapes-2.1.333-macos).
+_CLAUDE_API_STATUS = re.compile(r"API Error: (?:Repeated )?([0-9]{3})(?![0-9])")
 _CLAUDE_OVERFLOW_COUNTS = re.compile(
     r"Prompt is too long[^\n~]{0,64}~([0-9]{1,9}) tokens \(limit ([0-9]{1,9})\)"
 )
@@ -989,11 +996,14 @@ def _claude_failure_details(path: str, *, analyze: bool = False) -> _ClaudeFailu
     reason = _claude_failure_reason(prefix, analyze=analyze)
     status = _CLAUDE_API_STATUS.match(head)
     counts = _CLAUDE_OVERFLOW_COUNTS.match(head) if reason == "context-limit" else None
+    # A zero figure is no count a press can be sized from: the label stays, the figures go.
+    figures = (int(counts[1]), int(counts[2])) if counts else (0, 0)
+    kept = all(figures)
     return _ClaudeFailure(
         reason,
         api_status=int(status[1]) if status and 400 <= int(status[1]) <= 599 else None,
-        reported_tokens=int(counts[1]) if counts else None,
-        reported_limit=int(counts[2]) if counts else None,
+        reported_tokens=figures[0] if kept else None,
+        reported_limit=figures[1] if kept else None,
     )
 
 

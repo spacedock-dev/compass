@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 
 from compass_runtime import (
     aggregate,
+    analyze_diagnostics,
     claude_settings,
     cli,
     departures,
@@ -4830,8 +4831,12 @@ class ReadingRouteTest(unittest.TestCase):
                 reason=runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED,
                 spent=True,
                 analyze_diagnostic=stored,
+                prompt_setting=analyze_diagnostics.PressSetting(524_288, "claude"),
             ),
         )
+        sized = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        assert sized is not None
+        self.assertEqual(279_069, (sized.get("prompt_sizing") or {}).get("sized_prompt_bytes"))
         runtime_settings.save(config, {"analyze_prompt_bytes": 65_536})
         with (
             self._counting_model(installed=("claude",), harness="claude"),
@@ -4849,6 +4854,134 @@ class ReadingRouteTest(unittest.TestCase):
         # The reader's lower setting applies as it is, and nothing claims a sizing it did not do.
         self.assertNotIn("sizing", after)
         self.assertEqual(65_536, after["capacity"]["requested_maximum"])
+
+    def test_the_smaller_size_lasts_across_other_outcomes_until_the_setting_changes(self) -> None:
+        """Owner, 2026-12-02: after an overflow, presses read less until the setting changes."""
+        config, state = self._runtime()
+        actual_model = runtime_reading.ClaudeReadingModel
+        prompts: list[str] = []
+        replies = [
+            b"Prompt is too long \xc2\xb7 the request is ~215000 tokens (limit 200000) PRIVATE\n",
+            b"API Error: 529 Overloaded PRIVATE",
+            b"API Error: 529 Overloaded PRIVATE",
+            b"API Error: 529 Overloaded PRIVATE",
+        ]
+
+        def runner(command: list[str], **kwargs: Any) -> Any:
+            prompts.append(kwargs["input"])
+            kwargs["stdout"].write(replies[len(prompts) - 1])
+            return subprocess.CompletedProcess(command, 1)
+
+        def model(configuration: Any, **kwargs: Any) -> Any:
+            return actual_model(
+                configuration,
+                runner=runner,
+                binary_resolver=lambda _n: "/synthetic/claude",
+                **kwargs,
+            )
+
+        many = tuple(
+            {
+                **self.FACT,
+                "fact_id": f"m{index}",
+                "summary": f"step {index} of the parser work " + "detail " * 40,
+                "at": 1_700_000_001.0 + index,
+                "source_session": {"harness": "claude", "sid": "s1"},
+            }
+            for index in range(300)
+        )
+        records: list[dict[str, Any]] = []
+
+        def last() -> dict[str, Any]:
+            entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+            assert entry is not None
+            return cast("dict[str, Any]", annotation_store.published(entry)["reading_diagnostic"])
+
+        application = self._app(config, state, "claude")
+        with (
+            self._counting_model(installed=("claude",), harness="claude", extra_facts=many),
+            mock.patch.object(runtime_reading, "ClaudeReadingModel", model),
+            mock.patch.object(
+                claude_settings,
+                "resolve",
+                return_value=claude_settings.Controls(deployment="direct"),
+            ),
+            self._serving(application) as port,
+        ):
+            for _ in range(3):
+                self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
+                records.append(last())
+            runtime_settings.save(config, {"analyze_prompt_bytes": 1_048_576})
+            self.assertEqual(202, self._post(port, self._claude_press(provider="claude"))[0])
+            records.append(last())
+        self.assertEqual(4, len(prompts), "each press is one call; nothing retried on its own")
+        sent = [len(prompt.encode()) for prompt in prompts]
+        sized = sent[0] * 200_000 * 3 // (215_000 * 4)
+        expected = {
+            "configured_prompt_bytes": 524_288,
+            "sized_prompt_bytes": sized,
+            "reported_limit": 200_000,
+        }
+        # The second press failed another way, and the third still read the smaller size.
+        self.assertNotIn("sizing", records[0])
+        for record in records[1:3]:
+            self.assertEqual(expected, record["sizing"])
+            self.assertEqual(sized, record["capacity"]["requested_maximum"])
+        self.assertEqual(529, records[1]["cli_failure"]["api_status"])
+        self.assertLess(sent[2], sent[0])
+        # A changed setting reads at the new setting, and the old size is gone.
+        self.assertNotIn("sizing", records[3])
+        self.assertEqual(1_048_576, records[3]["capacity"]["requested_maximum"])
+        entry = annotation_store.find(annotation_store.load(config), "claude", "s1")
+        assert entry is not None
+        self.assertNotIn("prompt_sizing", entry)
+
+    def test_a_codex_press_is_not_sized_from_a_claude_overflow(self) -> None:
+        config, state = self._runtime()
+        application = self._app(config, state, "pi")
+        overflow = {
+            "version": 1,
+            "input": {
+                "kind": "actual-input",
+                "prompt_bytes": 400_000,
+                "elapsed_ms": 1,
+                "outcome": "context-limit",
+                "attempt_reserved": True,
+                "model_invoked": True,
+            },
+            "capacity": None,
+            "cli_failure": {
+                "reason": "context-limit",
+                "source": "stdout",
+                "returncode": 1,
+                "api_status": None,
+                "reported_tokens": 215_000,
+                "reported_limit": 200_000,
+            },
+        }
+        self.assertEqual(
+            annotation_store.OUTCOME_STORED,
+            annotation_store.record_withheld(
+                config,
+                state,
+                "pi",
+                "s1",
+                reason=runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED,
+                spent=True,
+                analyze_diagnostic=overflow,
+                prompt_setting=analyze_diagnostics.PressSetting(524_288, "claude"),
+            ),
+        )
+        with self._counting_model() as calls, self._serving(application) as port:
+            self.assertEqual(202, self._post(port, self._press())[0])
+        self.assertEqual(1, len(calls))
+        entry = annotation_store.find(annotation_store.load(config), "pi", "s1")
+        assert entry is not None
+        after = annotation_store.published(entry)["reading_diagnostic"]
+        self.assertNotIn("sizing", after)
+        self.assertEqual(524_288, after["capacity"]["requested_maximum"])
+        # Nor does the Codex press clear what Claude Code reported.
+        self.assertEqual(279_069, (entry.get("prompt_sizing") or {}).get("sized_prompt_bytes"))
 
     def test_requested_diagnostics_reopen_for_success_admission_failure_and_early_refusal(
         self,

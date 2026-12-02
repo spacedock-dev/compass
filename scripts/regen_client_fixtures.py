@@ -60,6 +60,7 @@ VOCABULARY = FIXTURES.parent / "vocabulary.json"
 TERMINAL_GOALS = FIXTURES.parent / "terminal-goal.json"
 sys.path.insert(0, str(SKILL))
 from compass_runtime import aggregate as runtime_aggregate  # noqa: E402 - skill runtime path
+from compass_runtime import analyze_diagnostics as runtime_analyze_diagnostics  # noqa: E402
 from compass_runtime import annotations as annotation_store  # noqa: E402 - skill runtime path
 from compass_runtime import board_explanations as runtime_board_explanations  # noqa: E402
 from compass_runtime import ci_read as runtime_ci_read  # noqa: E402 - skill runtime path
@@ -2857,6 +2858,16 @@ def vocabulary() -> dict[str, Any]:
             {**case, "detail": runtime_notifications.ask_popup_detail(**case)}
             for case in ask_details
         ],
+        # The closed copy of a failed check and the sizing bounds the page's projection admits.
+        "checkFailure": {
+            "reasons": sorted(runtime_analyze_diagnostics.CLI_FAILURE_REASONS),
+            "sources": sorted(runtime_analyze_diagnostics._CLI_FAILURE_SOURCES),  # noqa: SLF001
+            "returncodes": list(runtime_analyze_diagnostics.CLI_FAILURE_RETURNCODES),
+            "statuses": list(runtime_analyze_diagnostics.CLI_FAILURE_STATUSES),
+            "reportedMax": runtime_analyze_diagnostics._REPORTED_MAX,  # noqa: SLF001
+            "sizingFloor": runtime_analyze_diagnostics.SIZING_FLOOR_BYTES,
+            "sizingCeiling": runtime_analyze_diagnostics.SIZING_CEILING_BYTES,
+        },
     }
 
 

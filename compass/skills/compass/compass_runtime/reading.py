@@ -777,9 +777,10 @@ WITHHELD_CONTEXT_COMPACTION = "context-compaction"
 WITHHELD_CONTEXT_FALLBACK = "context-fallback"
 WITHHELD_CONTEXT_CHANGED = "context-config-after-reserve"
 WITHHELD_CONTEXT_LIMIT = "context-limit"
-# The same refusal when Claude Code reported its count and limit and the next press will be sized
-# from them (`analyze_diagnostics.next_prompt_bytes`). Promised only when that press can read less
-# than this one did; the job checks the record it stores before keeping this sentence.
+# The same refusal when Claude Code reported its count and limit and later presses will be sized
+# from them until the reader changes the Prompt size limit
+# (`analyze_diagnostics.prompt_sizing_after`). Promised only when the next press can read less than
+# this one did; the job checks the record it stores before keeping this sentence.
 WITHHELD_CONTEXT_LIMIT_SIZED = "context-limit-sized"
 WITHHELD_SETTINGS_REFUSED = "settings-refused"
 WITHHELD = {
@@ -790,7 +791,8 @@ WITHHELD = {
     ),
     WITHHELD_CONTEXT_LIMIT_SIZED: (
         "This session is too large for Claude Code to read in one check. The check was counted "
-        "and nothing was saved. The next check will read less of the session."
+        "and nothing was saved. Until you change the Prompt size limit, checks will read less "
+        "of the session."
     ),
     WITHHELD_CONTEXT_SMALL_WINDOW: (
         "Nothing was sent to the model, and no progress check was counted. "

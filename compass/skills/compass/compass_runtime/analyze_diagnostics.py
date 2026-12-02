@@ -6,14 +6,15 @@ The store uses this validator on write, load and publication.
 
 A failed Claude Code call adds `cli_failure`: closed labels and small numbers read from the CLI's
 own fixed templates, never a word of its output, because a provider or gateway message can repeat
-words of the request. A press sized down after a context limit adds `sizing`, and the next press's
-budget is derived here from the last stored record (`next_prompt_bytes`).
+words of the request. A press sized down after a context limit adds `sizing`. The smaller size
+itself is a separate stored record (`prompt_sizing`), set by an overflow and kept until the reader
+changes the Prompt size limit, because every outcome replaces the press record.
 """
 
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -104,12 +105,29 @@ _CLI_FAILURE_KEYS = frozenset(
 )
 # The observer reads at most nine digits for either reported figure.
 _REPORTED_MAX = 999_999_999
+# Claude Code's own nonzero exit, inclusive. A signal's negative code is Compass or the system
+# ending the call (a Cancel, a stop), never the CLI's failure. POSIX codes only: a Windows code
+# above 255 leaves the copy out (SECURITY.md).
+CLI_FAILURE_RETURNCODES = (1, 255)
+CLI_FAILURE_STATUSES = (400, 599)
 # `settings.ANALYZE_PROMPT_MIN_BYTES` and the Prompt size limit's maximum, restated because this
 # module imports nothing; `CliFailureSchemaTest` holds them equal.
 SIZING_FLOOR_BYTES = 16_384
 SIZING_CEILING_BYTES = 2_097_152
 # The share of Claude Code's reported limit the next press aims at. See `sized_prompt_bytes`.
 _SIZING_SHARE = (3, 4)
+# The one route whose CLI reports a count and limit; another route neither reads nor clears it.
+_SIZING_PROVIDER = "claude"
+_PROMPT_SIZING_KEYS = frozenset(
+    {"configured_prompt_bytes", "sized_prompt_bytes", "reported_limit", "provider"}
+)
+
+
+class PressSetting(NamedTuple):
+    """The Prompt size limit a press read at, and the route it ran on."""
+
+    configured_prompt_bytes: int
+    provider: str
 
 
 def _count(value: Any) -> bool:
@@ -132,11 +150,14 @@ def _cli_failure(value: Any) -> bool:
         and reason in CLI_FAILURE_REASONS
         and isinstance(value["source"], str)
         and value["source"] in _CLI_FAILURE_SOURCES
-        # Only a nonzero exit is read at all; a signal's negative code is a small int too.
         and type(value["returncode"]) is int
-        and -255 <= value["returncode"] <= 255
-        and value["returncode"] != 0
-        and (status is None or (type(status) is int and 400 <= status <= 599))
+        and CLI_FAILURE_RETURNCODES[0] <= value["returncode"] <= CLI_FAILURE_RETURNCODES[1]
+        and (
+            status is None
+            or (
+                type(status) is int and CLI_FAILURE_STATUSES[0] <= status <= CLI_FAILURE_STATUSES[1]
+            )
+        )
         # The figures are read only from the overflow template, so they come as a pair and only
         # beside the context-limit label.
         and (not numbers or (_reported(tokens) and _reported(limit) and reason == "context-limit"))
@@ -149,11 +170,9 @@ def cli_failure(value: Any) -> dict[str, Any] | None:
     return dict(value) if _cli_failure(value) else None
 
 
-def _sizing(value: Any) -> bool:
+def _sized_below(value: dict[str, Any]) -> bool:
     return (
-        isinstance(value, dict)
-        and set(value) == {"configured_prompt_bytes", "sized_prompt_bytes", "reported_limit"}
-        and type(value["configured_prompt_bytes"]) is int
+        type(value["configured_prompt_bytes"]) is int
         and type(value["sized_prompt_bytes"]) is int
         and SIZING_FLOOR_BYTES
         <= value["sized_prompt_bytes"]
@@ -161,6 +180,26 @@ def _sizing(value: Any) -> bool:
         <= SIZING_CEILING_BYTES
         and _reported(value["reported_limit"])
     )
+
+
+def _sizing(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and set(value) == _PROMPT_SIZING_KEYS - {"provider"}
+        and _sized_below(value)
+    )
+
+
+def prompt_sizing(value: Any) -> dict[str, Any] | None:
+    """An independent copy of a stored smaller size, or None for anything else."""
+    if (
+        isinstance(value, dict)
+        and set(value) == _PROMPT_SIZING_KEYS
+        and value["provider"] == _SIZING_PROVIDER
+        and _sized_below(value)
+    ):
+        return dict(value)
+    return None
 
 
 def _failure_agrees(failure: dict[str, Any], measured: dict[str, Any] | None) -> bool:
@@ -333,20 +372,53 @@ def reads_less(last: Any) -> bool:
     return _sized_after(last) is not None
 
 
-def next_prompt_bytes(last: Any, configured: int) -> tuple[int, dict[str, Any] | None]:
-    """The next press's prompt budget, and the `sizing` record when it is below the setting.
+def prompt_sizing_after(
+    existing: Any, last: Any, configured: int, provider: str
+) -> dict[str, Any] | None:
+    """The smaller size to keep once a press on `provider` at `configured` stored `last`.
 
-    Read from the last stored diagnostic alone, which every later outcome replaces: only the
-    press right after a context limit is sized, and if it ends in one again the press after is
-    sized from its new figures. A lower setting still applies, because the smaller one wins.
+    Owner, 2026-12-02: the size lasts until the reader changes the Prompt size limit. Only an
+    overflow Claude Code reported with both figures sets or shrinks it, from the bytes that press
+    actually sent; every other outcome (success, any other failure, a Cancel, a stop, a refusal
+    before any call) keeps it. One at the floor, which cannot read less, keeps it too. A size set
+    at another setting is no longer in force, so it is dropped here. Another route's press neither
+    reads nor changes it, since only Claude Code reported the figures.
     """
+    current = prompt_sizing(existing)
+    if provider != _SIZING_PROVIDER:
+        return current
+    if current is not None and current["configured_prompt_bytes"] != configured:
+        current = None
     sized = _sized_after(last)
     if sized is None or sized[0] >= configured:
-        return configured, None
-    return sized[0], {
+        return current
+    return {
         "configured_prompt_bytes": configured,
         "sized_prompt_bytes": sized[0],
         "reported_limit": sized[1],
+        "provider": _SIZING_PROVIDER,
+    }
+
+
+def next_prompt_bytes(
+    stored: Any, configured: int, provider: str
+) -> tuple[int, dict[str, Any] | None]:
+    """A press's prompt budget, and the `sizing` record when it reads less than the setting.
+
+    From the stored smaller size (`prompt_sizing_after`), only while the setting is the one it
+    was sized at and only on the route that reported it: any change to the setting reads at the
+    new setting, raised or lowered.
+    """
+    current = prompt_sizing(stored)
+    if (
+        current is None
+        or provider != _SIZING_PROVIDER
+        or current["configured_prompt_bytes"] != configured
+    ):
+        return configured, None
+    return current["sized_prompt_bytes"], {
+        key: current[key]
+        for key in ("configured_prompt_bytes", "sized_prompt_bytes", "reported_limit")
     }
 
 

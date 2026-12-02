@@ -617,6 +617,11 @@ class Annotation(TypedDict):
     # Latest kept outcome, which can be a refusal beside an older assessment.
     # Absent/None means no measurement, including readings stored by older builds.
     reading_diagnostic: NotRequired[dict[str, Any] | None]
+    # The smaller prompt budget a Claude Code overflow set (`analyze_diagnostics.prompt_sizing`),
+    # kept across every later outcome until the reader changes the Prompt size limit. Apart from
+    # `reading_diagnostic` because each outcome replaces that one. Never published: each sized
+    # press's own record says what it read.
+    prompt_sizing: NotRequired[dict[str, Any] | None]
     # What the stored reading read (`reading_evidence`), written with it and removed with it.
     # Missing is a reading stored without one, by an older build or a producer that could not
     # capture it; None is a record this build cannot read. Either withholds the level.
@@ -1579,6 +1584,9 @@ def _read_diagnostics(entry: Annotation, value: dict[str, Any]) -> None:
     diagnostic = analyze_diagnostics.validate(value.get("reading_diagnostic"))
     if diagnostic is not None:
         entry["reading_diagnostic"] = diagnostic
+    sizing = analyze_diagnostics.prompt_sizing(value.get("prompt_sizing"))
+    if sizing is not None:
+        entry["prompt_sizing"] = sizing
     long_diagnostic = reading_long_diagnostics.validate(value.get("long_diagnostic"))
     if long_diagnostic is not None:
         entry["long_diagnostic"] = long_diagnostic
@@ -1671,10 +1679,16 @@ def _on_disk(entry: Annotation) -> dict[str, Any]:
                 "refused",
                 "refused_raw",
                 "reading_diagnostic",
+                "prompt_sizing",
                 "long_diagnostic",
                 "reading_evidence",
             }
         },
+        **(
+            {"prompt_sizing": sizing}
+            if (sizing := analyze_diagnostics.prompt_sizing(entry.get("prompt_sizing"))) is not None
+            else {}
+        ),
         **(
             {"reading_evidence": evidence}
             if (evidence := reading_evidence.validate(entry.get("reading_evidence"))) is not None
@@ -2375,6 +2389,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
         "reading_completed_at",
         "reading_generation",
         "reading_diagnostic",
+        "prompt_sizing",
         "long_diagnostic",
         "readings",
         "withheld",
@@ -2395,6 +2410,10 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
         if name not in updated and name in existing:
             updated[name] = existing[name]
     updated["long_diagnostic"] = reading_long_diagnostics.validate(updated.get("long_diagnostic"))
+    # Validated on every rebuild, and absent rather than None when there is none.
+    sizing = analyze_diagnostics.prompt_sizing(updated.pop("prompt_sizing", None))
+    if sizing is not None:
+        updated["prompt_sizing"] = sizing
     # Words the reader changed are not what an earlier departure was about.
     priors = _prior_departures(
         updated.pop("prior_departures", ()),
@@ -2738,6 +2757,7 @@ def record_withheld(  # noqa: PLR0913 (independent outcome fields at the shared 
     long_target: Any = _UNGUARDED_LONG_TARGET,
     long_publication: bool = False,
     long_publish_guard: Callable[[Annotation], bool] | None = None,
+    prompt_setting: analyze_diagnostics.PressSetting | None = None,
 ) -> str:
     """Store why there is no reading. Returns an `OUTCOMES` token.
 
@@ -2763,6 +2783,10 @@ def record_withheld(  # noqa: PLR0913 (independent outcome fields at the shared 
     `long_publish_guard` has record_reading's post-lock contract. An eventual
     cleanup-only replay owner must inspect a durable receipt separately; a
     refused new-publication guard is not an acknowledgment or discard decision.
+
+    `prompt_setting` is the Prompt size limit and route the press read at; with it, the stored
+    smaller size follows `analyze_diagnostics.prompt_sizing_after` under the lock. Without it
+    (a recovered marker, a long job) the stored size is kept as it is.
     """
     if reason not in reading.WITHHELD:
         return OUTCOME_REFUSED
@@ -2781,6 +2805,7 @@ def record_withheld(  # noqa: PLR0913 (independent outcome fields at the shared 
         long_target=long_target,
         long_publication=long_publication,
         long_publish_guard=long_publish_guard,
+        prompt_setting=prompt_setting,
     )
 
 
@@ -2869,6 +2894,7 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
     long_publication: bool = False,
     long_publish_guard: Callable[[Annotation], bool] | None = None,
     evidence: reading_evidence.Record | None = None,
+    prompt_setting: analyze_diagnostics.PressSetting | None = None,
 ) -> str:
     """The shared write behind `record_reading` and `record_withheld`.
 
@@ -2954,6 +2980,10 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
             if stored
             else reading_long_diagnostics.validate(existing.get("long_diagnostic"))
         )
+        if prompt_setting is not None:
+            updated["prompt_sizing"] = analyze_diagnostics.prompt_sizing_after(
+                existing.get("prompt_sizing"), checked_diagnostic, *prompt_setting
+            )
         written = time.time()
         if withheld:
             updated["withheld"] = withheld

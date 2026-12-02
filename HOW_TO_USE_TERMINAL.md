@@ -415,6 +415,8 @@ board to do these things:
 - see token rate, ETAs and every harness's quota
 - edit a correction or your outcome lines
 - use Check progress for harnesses other than Claude Code and Codex
+- see why the last progress check failed, and how much less a check reads after one was too
+  large: Evidence under Show technical details. The terminal shows the check's sentence only
 - summarize a Codex goal: choose `Summarize this session` in the project's technical details. The cited session summary is Claude Code only
 - choose Resume AI use, or turn summaries back on
 - read Plan goals and lanes from declared files and trackers. Waiting on you shows open asks from

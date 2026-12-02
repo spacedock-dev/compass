@@ -266,7 +266,9 @@ The posture rests on two invariants:
    records whether update checks are off. The file holds nothing a session or a reader wrote. It is loopback-only, enforces Host/Origin and fetch-site checks, refuses a
    document navigation, and checks every value against its bounds before it writes any. A larger
    limit changes how much of a session the next press sends, never where it goes or who it goes to,
-   which the press's own disclosure still names.
+   which the press's own disclosure still names. After Claude Code reported a context limit, a
+   session's presses send less than the limit until it is changed, and any change, raised or
+   lowered, reads at the new limit (see `prompt_sizing` below).
    `POST /api/reading-long-discard` retires a verified-dead terminal job's superseded recovery marker without stopping a model or refunding calls.
    It requires exact accounting and positive target-supersession proof; the
    [long-analysis contract](#long-analysis) owns its uncertainty and retirement checks. The separate
@@ -2567,14 +2569,21 @@ credential. Missing measurements stay unknown; neither those counts nor invocati
 source coverage, provider receipt or accuracy. The existing outcome, cancellation, late-result and
 Clear barriers govern publication. The same amendment defines the two durations and legacy data.
 A failed Claude Code call adds a `cli_failure` section of exactly six closed fields: `reason` (the
-closed label below), `source` (`stdout`, `stderr` or `none`), `returncode` (a nonzero integer from
--255 to 255), `api_status` (an integer from 400 to 599, or null), and `reported_tokens` and
+closed label below), `source` (`stdout`, `stderr` or `none`), `returncode` (an integer from 1 to
+255), `api_status` (an integer from 400 to 599, or null), and `reported_tokens` and
 `reported_limit` (integers from 1 to 999,999,999, both or neither, and only beside the
-`context-limit` label). A press sized down after a context limit adds a `sizing` section of three
-integers: the Prompt size limit, the smaller budget the press used, and the reported limit it was
-sized from ([the 2026-12-01 ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less)).
+`context-limit` label). The exit code range assumes POSIX: a negative code, which is a signal, and
+a Windows exit code above 255 leave the section out rather than widen it. A press that a Cancel, a
+stop or a kill ended keeps no `cli_failure` either, because what a killed CLI printed is not its own
+failure. A press sized down after a context limit adds a `sizing` section of three integers: the
+Prompt size limit, the smaller budget the press used, and the reported limit it was sized from
+([the 2026-12-01 ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less)).
 The same validator checks both on write, load and publication; a record with any other field or
-value is dropped whole.
+value is dropped whole. The smaller size itself is kept apart from the press record, as
+`prompt_sizing` on the annotation entry, until the reader changes the Prompt size limit
+([the 2026-12-02 ruling](docs/design-reading-a-session.md#owner-ruling-2026-12-02-the-smaller-size-lasts)):
+three integers in the same bounds as `sizing` and the route label `claude`, validated on write, load
+and every rebuild of the entry, and never published.
 
 A stored assessment also carries `reading_evidence`, the record of what that check read
 ([the amendment](docs/design-reading-a-session.md#amended-2026-11-24-a-stored-check-keeps-the-record-of-what-it-read)).

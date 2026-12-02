@@ -44,6 +44,11 @@ import {
 } from '../drift/sentences';
 import { CUE_TTL_MS } from '../controls/keyedState';
 import {
+  CHECK_FAILURE_BOUNDS,
+  CLI_FAILURE_REASONS,
+  CLI_FAILURE_SOURCES,
+} from './readingDiagnostic';
+import {
   CHECK_LISTED_BY_READER,
   CHECK_NOT_RECORDED_REASONS,
   COMMAND_NOT_RECORDED,
@@ -123,6 +128,15 @@ interface Vocabulary {
   };
   readonly waitBodies: { project: string; state_detail: string; body: string }[];
   readonly askDetails: { question: string; project: string; detail: string }[];
+  readonly checkFailure: {
+    readonly reasons: string[];
+    readonly sources: string[];
+    readonly returncodes: [number, number];
+    readonly statuses: [number, number];
+    readonly reportedMax: number;
+    readonly sizingFloor: number;
+    readonly sizingCeiling: number;
+  };
 }
 
 const vocabulary = JSON.parse(
@@ -130,6 +144,20 @@ const vocabulary = JSON.parse(
 ) as Vocabulary;
 
 const sorted = (values: Iterable<string>): string[] => [...values].sort();
+
+describe('the closed copy of a failed check', () => {
+  it('admits the labels, streams and bounds the server validator admits', () => {
+    expect(sorted(CLI_FAILURE_REASONS)).toEqual(sorted(vocabulary.checkFailure.reasons));
+    expect(sorted(CLI_FAILURE_SOURCES)).toEqual(sorted(vocabulary.checkFailure.sources));
+    expect(CHECK_FAILURE_BOUNDS).toEqual({
+      returncodes: vocabulary.checkFailure.returncodes,
+      statuses: vocabulary.checkFailure.statuses,
+      reportedMax: vocabulary.checkFailure.reportedMax,
+      sizingFloor: vocabulary.checkFailure.sizingFloor,
+      sizingCeiling: vocabulary.checkFailure.sizingCeiling,
+    });
+  });
+});
 
 describe('the cue window', () => {
   it('is the lifetime of a held cue, and the lapse Delete summary and the armed discard each name', () => {

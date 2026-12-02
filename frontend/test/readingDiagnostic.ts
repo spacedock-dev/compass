@@ -61,5 +61,21 @@ export const SIZED_DIAGNOSTIC = {
   },
 };
 
+/* A sized press the guard refused before any call: its budget is recorded, but it read nothing. */
+export const REFUSED_SIZED_DIAGNOSTIC = {
+  ...SIZED_DIAGNOSTIC,
+  input: { ...input('refused', 270_000), attempt_reserved: false, model_invoked: false },
+};
+
+/* A press a Cancel ended: the call ran and failed, and the store keeps no failure copy for it. */
+export const CANCELLED_DIAGNOSTIC = {
+  version: 1,
+  input: input('error'),
+  capacity: null,
+};
+
 export const CONTEXT_LIMIT_SIZED_SENTENCE =
-  'This session is too large for Claude Code to read in one check. The check was counted and nothing was saved. The next check will read less of the session.';
+  'This session is too large for Claude Code to read in one check. The check was counted and nothing was saved. Until you change the Prompt size limit, checks will read less of the session.';
+
+export const CANCELLED_SENTENCE =
+  'The progress check was cancelled before it finished. Nothing is shown from it, the attempt still counts, and a fresh press is the only retry.';

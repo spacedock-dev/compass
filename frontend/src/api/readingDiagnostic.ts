@@ -16,7 +16,7 @@ export const CLI_FAILURE_REASONS = [
 
 export interface CliFailure {
   readonly reason: (typeof CLI_FAILURE_REASONS)[number];
-  readonly source: 'stdout' | 'stderr' | 'none';
+  readonly source: (typeof CLI_FAILURE_SOURCES)[number];
   readonly returncode: number;
   readonly api_status: number | null;
   readonly reported_tokens: number | null;
@@ -29,9 +29,19 @@ export interface PromptSizing {
   readonly reported_limit: number;
 }
 
-const REPORTED_MAX = 999_999_999;
-const SIZING_FLOOR = 16_384;
-const SIZING_CEILING = 2_097_152;
+export const CLI_FAILURE_SOURCES = ['stdout', 'stderr', 'none'] as const;
+
+/* The server validator's bounds, held equal to it through the generated vocabulary fixture
+   (`frontend/src/api/vocabulary.test.ts`). Exit codes are Claude Code's own on POSIX: a signal (a
+   Cancel, a stop) is never its failure. */
+export const CHECK_FAILURE_BOUNDS = {
+  returncodes: [1, 255],
+  statuses: [400, 599],
+  reportedMax: 999_999_999,
+  sizingFloor: 16_384,
+  sizingCeiling: 2_097_152,
+} as const;
+const { returncodes, statuses, reportedMax, sizingFloor, sizingCeiling } = CHECK_FAILURE_BOUNDS;
 
 const record = (value: unknown, names: readonly string[]): value is Record<string, unknown> =>
   typeof value === 'object' &&
@@ -62,16 +72,15 @@ export function cliFailure(diagnostic: unknown): CliFailure | null {
   const value = section(diagnostic, 'cli_failure');
   if (!record(value, FAILURE_KEYS)) return null;
   const { reason, source, returncode, api_status, reported_tokens, reported_limit } = value;
-  if (!oneOf(reason, CLI_FAILURE_REASONS) || !oneOf(source, ['stdout', 'stderr', 'none'] as const))
-    return null;
-  if (!whole(returncode, -255, 255) || returncode === 0) return null;
-  if (api_status !== null && !whole(api_status, 400, 599)) return null;
+  if (!oneOf(reason, CLI_FAILURE_REASONS) || !oneOf(source, CLI_FAILURE_SOURCES)) return null;
+  if (!whole(returncode, ...returncodes)) return null;
+  if (api_status !== null && !whole(api_status, ...statuses)) return null;
   const numbers = reported_tokens !== null || reported_limit !== null;
   if (
     numbers &&
     !(
-      whole(reported_tokens, 1, REPORTED_MAX) &&
-      whole(reported_limit, 1, REPORTED_MAX) &&
+      whole(reported_tokens, 1, reportedMax) &&
+      whole(reported_limit, 1, reportedMax) &&
       reason === 'context-limit'
     )
   )
@@ -88,15 +97,25 @@ export function cliFailure(diagnostic: unknown): CliFailure | null {
   };
 }
 
+/* Whether the press this record measures reached the model, which is what `sizing` may be said of. */
+export function modelInvoked(diagnostic: unknown): boolean {
+  const input = section(diagnostic, 'input');
+  return (
+    typeof input === 'object' &&
+    input !== null &&
+    (input as Record<string, unknown>)['model_invoked'] === true
+  );
+}
+
 export function promptSizing(diagnostic: unknown): PromptSizing | null {
   const value = section(diagnostic, 'sizing');
   if (!record(value, ['configured_prompt_bytes', 'sized_prompt_bytes', 'reported_limit']))
     return null;
   const { configured_prompt_bytes, sized_prompt_bytes, reported_limit } = value;
   if (
-    !whole(configured_prompt_bytes, SIZING_FLOOR + 1, SIZING_CEILING) ||
-    !whole(sized_prompt_bytes, SIZING_FLOOR, configured_prompt_bytes - 1) ||
-    !whole(reported_limit, 1, REPORTED_MAX)
+    !whole(configured_prompt_bytes, sizingFloor + 1, sizingCeiling) ||
+    !whole(sized_prompt_bytes, sizingFloor, configured_prompt_bytes - 1) ||
+    !whole(reported_limit, 1, reportedMax)
   )
     return null;
   return { configured_prompt_bytes, sized_prompt_bytes, reported_limit };
