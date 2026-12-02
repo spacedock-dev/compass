@@ -953,7 +953,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
             seen.update(kwargs)
             return None, reading.WITHHELD_WINDOW_EMPTY, False
 
-        route = types.SimpleNamespace()
+        route: dict[str, Any] = {}
         row = {"harness": "claude", "sid": "s1", "state": "working", "ended_at": None}
         entry = {"revisions": [{"n": 1, "at": 50.0, "goal": GOAL_TEXT}]}
         with (
@@ -1028,7 +1028,7 @@ class NoCommandRunsWithoutAPressABindingAndTheSwitchOn(_PressCase):
                 cast("Any", self.handler),
                 {"harness": "claude", "sid": "s1", "state": "working", "ended_at": None},
                 cast("Any", entry),
-                cast("Any", types.SimpleNamespace()),
+                cast("Any", {}),
                 cast("Any", self.hooks),
             )
         self.assertEqual(frozenset({"line_1", "line_2"}), self.hooks.on_a_check)

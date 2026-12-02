@@ -142,6 +142,7 @@
         "biggerWindow": "Nothing on this page changes it. Choose a Claude Code route with a larger context window, then check progress again.",
         "checkAgain": "Check progress again.",
         "checkAiOn": "Make sure AI use is on, then check progress again.",
+        "checkSmaller": "Check progress again. Until you change the Prompt size limit, it reads less of the session.",
         "checkWhileWorking": "Check progress while the session is working, or after it ends.",
         "finishTurn": "Check progress again once the session finishes a turn.",
         "fixCheck": "Fix the failing check and run it again, then check progress again.",
@@ -196,6 +197,7 @@
       },
       "withheld": {
         "context-limit": "lowerPrompt",
+        "context-limit-sized": "checkSmaller",
         "context-admission": "lowerPrompt",
         "context-small-window": "biggerWindow",
         "context-config": "adminSettings",
@@ -248,6 +250,7 @@
         "discarded": "addGoal"
       },
       "withheldPaused": {
+        "context-limit-sized": "resumeAi",
         "turn-stop": "resumeAi",
         "idle-unknown": "resumeAi",
         "after-stop": "resumeAi",

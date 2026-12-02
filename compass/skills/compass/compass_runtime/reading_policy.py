@@ -1615,6 +1615,11 @@ class GuardedModel:
         # The allow-listed cause of the last invocation-time refusal, "" when there was none.
         self.refusal_cause = ""
 
+    @property
+    def cli_failure(self) -> dict[str, Any] | None:
+        """The wrapped model's closed copy of a failed call, only when this invocation ran it."""
+        return getattr(self.model, "cli_failure", None) if self._model_invoked else None
+
     def failure_reason(self) -> str:
         """The wrapped model's own account of its last failed call, or "" for none."""
         failure = getattr(self.model, "failure_reason", None)

@@ -1,3 +1,4 @@
+import { CheckFailureDetails } from './CheckFailureDetails';
 import { LatestLongOutcome } from './LatestLongOutcome';
 import { olderThanLongAttempt } from './longOutcome';
 import { BLOCKER_LINES, LONG_LATEST_OLDER } from './sentences';
@@ -885,6 +886,7 @@ export function TechnicalReadingEvidence() {
       <GoalVerdictNote />
       <CiReadNote />
       <DeparturesSection />
+      <CheckFailureDetails />
       <LatestLongOutcome />
       <ReadingCount count={nextNumber(annotation?.['reading_count']) || 0} />
     </div>

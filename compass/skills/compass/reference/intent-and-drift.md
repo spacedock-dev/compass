@@ -290,7 +290,12 @@ when it cannot. How much a press keeps and sends is set under Customize in Setti
 prompt (512 KB by default, optionally up to 2,048 KB), how many of the session's messages and checks it keeps (2,000), how
 many checks and written files it lists (1,000), and how much of the session's and its subagents'
 transcripts it scans for them (512 MB), which is where delegated work runs its tests. Prompt size
-limits one progress check. The outline and summary have their own limits. In Settings,
+limits one progress check. When Claude Code says a check was too large and reports its token count
+and limit, the check is counted, nothing is retried, and later checks of that session read less
+until you change the Prompt size limit; changing it, up or down, reads at the new size. Evidence,
+under Show technical details, says why the last check failed in fixed labels and numbers (the exit
+code, an HTTP status, the reported size and limit), never Claude Code's own words, and says when a
+check read less and why. The outline and summary have their own limits. In Settings,
 How much a progress check reads shows each route's estimated prompt ceiling separately from
 the saved limit. The session page also shows the current route's ceiling for the next check.
 The model's availability and whether the assembled prompt fits are checked separately. An assembled prompt above that ceiling is refused before a model call,

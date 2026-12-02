@@ -27,6 +27,7 @@ from urllib.parse import ParseResult, parse_qs, urlparse
 import compass_runtime.plan.publish as plan_publish
 from compass_runtime import (
     analyze_capacity,
+    analyze_diagnostics,
     board_explanations,
     ci_read,
     codex_goal_sources,
@@ -5841,6 +5842,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
             application = self.server.application
             # Read at each press, so a change on the Settings screen applies to the next one.
             limits = settings.load(application.config)
+            # After a context limit Claude Code reported, presses read less: no retry ran, so the
+            # reader's next press is the smaller one (owner, 2026-12-01), and so is every press
+            # after it until the reader changes the Prompt size limit (owner, 2026-12-02). Only on
+            # the Claude route, whose CLI reported the figures.
+            # docs/design-reading-a-session.md#owner-ruling-2026-12-02-the-smaller-size-lasts
+            hooks.prompt_setting = analyze_diagnostics.PressSetting(
+                limits.analyze_prompt_bytes, str(route.get("provider") or "")
+            )
+            budget, hooks.sizing = analyze_diagnostics.next_prompt_bytes(
+                entry.get("prompt_sizing"), *hooks.prompt_setting
+            )
             transcript = (
                 runtime_observer.resolve_transcript(
                     application.config,
@@ -5977,7 +5989,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 admit_turn_stop=str(row.get("harness")) in runtime_reading.TURN_STOP_HARNESSES,
                 # The job's phases, each told where it really begins (DRC-4686).
                 on_phase=hooks.phase,
-                max_prompt_bytes=limits.analyze_prompt_bytes,
+                max_prompt_bytes=budget,
                 on_diagnostic=hooks.capture,
                 **self._reading_arguments(
                     row,
@@ -5985,7 +5997,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     route,
                     hooks,
                     limits.analyze_scan_megabytes * 1024 * 1024,
-                    limits.analyze_prompt_bytes,
+                    budget,
                 ),
             )
             assessment = outcome[0]

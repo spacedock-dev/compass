@@ -777,12 +777,22 @@ WITHHELD_CONTEXT_COMPACTION = "context-compaction"
 WITHHELD_CONTEXT_FALLBACK = "context-fallback"
 WITHHELD_CONTEXT_CHANGED = "context-config-after-reserve"
 WITHHELD_CONTEXT_LIMIT = "context-limit"
+# The same refusal when Claude Code reported its count and limit and later presses will be sized
+# from them until the reader changes the Prompt size limit
+# (`analyze_diagnostics.prompt_sizing_after`). Promised only when the next press can read less than
+# this one did; the job checks the record it stores before keeping this sentence.
+WITHHELD_CONTEXT_LIMIT_SIZED = "context-limit-sized"
 WITHHELD_SETTINGS_REFUSED = "settings-refused"
 WITHHELD = {
     WITHHELD_CONTEXT_LIMIT: (
         "This session is too large for Claude Code to read in one check. The check was counted "
         "and nothing was saved. Lower the Prompt size limit in Settings, then press Check "
         "progress again."
+    ),
+    WITHHELD_CONTEXT_LIMIT_SIZED: (
+        "This session is too large for Claude Code to read in one check. The check was counted "
+        "and nothing was saved. Until you change the Prompt size limit, checks will read less "
+        "of the session."
     ),
     WITHHELD_CONTEXT_SMALL_WINDOW: (
         "Nothing was sent to the model, and no progress check was counted. "
@@ -7935,12 +7945,19 @@ def _call_failed(model: Callable[..., tuple[str, str]], status: str) -> tuple[st
         # Named for the CLI the page promised, never the other one: each model
         # says which sentence its own absence gets.
         return getattr(model, "unavailable_reason", None) or WITHHELD_MODEL_UNAVAILABLE, False
+    if status == "context-limit":
+        # Claude Code's own account picks between the two context-limit sentences, and nothing
+        # else: a model cannot borrow the smaller-next-press promise for any other failure.
+        failure = getattr(model, "failure_reason", None)
+        sized = callable(failure) and failure() == WITHHELD_CONTEXT_LIMIT_SIZED
+        return (WITHHELD_CONTEXT_LIMIT_SIZED if sized else WITHHELD_CONTEXT_LIMIT), True
     if status in _STATUS_FAILURES:
         return _STATUS_FAILURES[status]
     if status != "ok":
         failure = getattr(model, "failure_reason", None)
         reason = failure() if callable(failure) else ""
-        return (reason if reason in WITHHELD else WITHHELD_MODEL_FAILED), True
+        kept = reason in WITHHELD and reason != WITHHELD_CONTEXT_LIMIT_SIZED
+        return (reason if kept else WITHHELD_MODEL_FAILED), True
     return None
 
 
@@ -8195,10 +8212,12 @@ class ClaudeReadingModel:
         self.on_spawn = on_spawn
         # The last call's diagnostic: closed labels and counts, never the CLI's words.
         self.diagnostic: dict[str, Any] | None = None
+        self._prompt_bytes = 0
 
     def __call__(self, prompt: str, *, output_cap_bytes: int) -> tuple[str, str]:
         """The reply/status, including an Analyze-only failed-CLI context hint."""
         self.diagnostic = None
+        self._prompt_bytes = len(prompt.encode("utf-8", "replace"))
         raw, status = observer.claude_exec(
             self.config,
             prompt,
@@ -8242,8 +8261,34 @@ class ClaudeReadingModel:
     def _diagnosed(self, diagnostic: dict[str, Any]) -> None:
         self.diagnostic = diagnostic
 
+    @property
+    def cli_failure(self) -> dict[str, Any] | None:
+        """The closed copy of the last call's nonzero exit, or None (`analyze_diagnostics`)."""
+        diagnostic = self.diagnostic or {}
+        return analyze_diagnostics.cli_failure(
+            {
+                "reason": diagnostic.get("reason"),
+                "source": diagnostic.get("reason_source"),
+                "returncode": diagnostic.get("returncode"),
+                "api_status": diagnostic.get("api_status"),
+                "reported_tokens": diagnostic.get("reported_tokens"),
+                "reported_limit": diagnostic.get("reported_limit"),
+            }
+            if diagnostic.get("status") == "failed"
+            else None
+        )
+
     def failure_reason(self) -> str:
         """Why the last call failed, as a withheld token (`claude_failure`)."""
+        if self._reported_context_limit():
+            failure = self.cli_failure or {}
+            sized = failure.get("reported_limit") is not None and (
+                analyze_diagnostics.sized_prompt_bytes(
+                    self._prompt_bytes, failure["reported_tokens"], failure["reported_limit"]
+                )
+                is not None
+            )
+            return WITHHELD_CONTEXT_LIMIT_SIZED if sized else WITHHELD_CONTEXT_LIMIT
         return claude_failure(self.diagnostic)
 
     def available(self) -> bool:

@@ -72,6 +72,18 @@ _KEPT_REASONS = (
     reading.WITHHELD_CANCELLED,
     reading.WITHHELD_OVERSIZED,
 )
+# Outcomes Compass itself ended, by a Cancel, a stop or a kill: whatever the CLI printed after it
+# was killed is not its own failure, so the stored record keeps no failure copy and sets no size.
+_ENDED_BY_COMPASS = frozenset(
+    {
+        reading.WITHHELD_CANCELLED,
+        reading.WITHHELD_CANCELLED_UNSENT,
+        reading.WITHHELD_INTERRUPTED,
+        reading.WITHHELD_STOPPING,
+        reading.WITHHELD_UNSTOPPED,
+        reading.WITHHELD_OVERSIZED,
+    }
+)
 # Held across every read-and-rewrite and removal of a marker, because a Cancel
 # rewrites one from a request thread while the job's own thread may remove it:
 # unheld, a rewrite could land after the removal and leave a marker behind.
@@ -117,12 +129,20 @@ class Hooks:
         # departure on such a line for good.
         self.on_a_check: frozenset[str] = frozenset()
         self.analyze_diagnostic: dict[str, Any] | None = None
+        # How this press was sized down after a context limit, set by the press before it reads,
+        # and kept in every snapshot so the record says why it read less.
+        self.sizing: dict[str, Any] | None = None
+        # The Prompt size limit and route the press read at, so its outcome can set, keep or drop
+        # the stored smaller size (`analyze_diagnostics.prompt_sizing_after`). None keeps it.
+        self.prompt_setting: analyze_diagnostics.PressSetting | None = None
         # What the reading read (`reading_evidence.capture`), set by the press that holds the facts
         # and stored with the reading in the same write. None stores a reading that draws no level.
         self.evidence: reading_evidence.Record | None = None
 
     def capture(self, value: dict[str, Any]) -> None:
         """Keep only the current producer's validated, word-free measurement."""
+        if self.sizing is not None and isinstance(value, dict):
+            value = {**value, "sizing": self.sizing}
         self.analyze_diagnostic = analyze_diagnostics.validate(value)
 
     def before_reserve(self) -> str:
@@ -370,6 +390,7 @@ def _run(application: Application, job: reading.Job, compose: Callable[[Hooks], 
                 on_a_check=hooks.on_a_check,
                 analyze_diagnostic=hooks.analyze_diagnostic,
                 evidence=hooks.evidence,
+                prompt_setting=hooks.prompt_setting,
             )
     finally:
         # A spend the store would not take keeps its marker: it is then the
@@ -459,6 +480,7 @@ def _record(
     on_a_check: frozenset[str] = frozenset(),
     analyze_diagnostic: dict[str, Any] | None = None,
     evidence: reading_evidence.Record | None = None,
+    prompt_setting: analyze_diagnostics.PressSetting | None = None,
 ) -> bool:
     """Fence assessment publication against a pause accepted after the job's seal."""
     permission = job.permission
@@ -480,6 +502,7 @@ def _record(
             on_a_check=on_a_check,
             analyze_diagnostic=analyze_diagnostic,
             evidence=evidence,
+            prompt_setting=prompt_setting,
         )
     if reason and not durable:
         _mark_unstored(application.config, job.id, outcome[1])
@@ -494,11 +517,17 @@ def _write_outcome(
     on_a_check: frozenset[str] = frozenset(),
     analyze_diagnostic: dict[str, Any] | None = None,
     evidence: reading_evidence.Record | None = None,
+    prompt_setting: analyze_diagnostics.PressSetting | None = None,
 ) -> bool:
     """Write the outcome under the job's id. True when the store holds it."""
     assessment, why, spent = outcome
     config, state = application.config, application.state
     checked = analyze_diagnostics.validate(analyze_diagnostic, spent=spent)
+    if checked is not None and assessment is None and why in _ENDED_BY_COMPASS:
+        checked.pop("cli_failure", None)
+    if why == reading.WITHHELD_CONTEXT_LIMIT_SIZED and not analyze_diagnostics.reads_less(checked):
+        # The promise rests on the record the next press is sized from; without it, say the other.
+        why = reading.WITHHELD_CONTEXT_LIMIT
     try:
         if assessment is not None:
             answer = annotation_store.record_reading(
@@ -513,6 +542,7 @@ def _write_outcome(
                 on_a_check=on_a_check,
                 analyze_diagnostic=checked,
                 evidence=evidence,
+                prompt_setting=prompt_setting,
             )
         else:
             answer = annotation_store.record_withheld(
@@ -525,6 +555,7 @@ def _write_outcome(
                 diagnostic_sink=application.diagnostic_sink,
                 job_id=job.id,
                 analyze_diagnostic=checked,
+                prompt_setting=prompt_setting,
             )
     except Exception as exc:  # noqa: BLE001 (the slot is freed whatever the store did)
         runtime_io.diag(

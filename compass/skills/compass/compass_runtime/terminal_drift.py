@@ -325,6 +325,10 @@ NEXT_STEP_WORDS: Final[dict[str, str]] = {
         "Nothing on this page changes it: Compass reads only the prompts and titles "
         "from this harness, not its work."
     ),
+    "checkSmaller": (
+        "Check progress again. Until you change the Prompt size limit, it "
+        "reads less of the session."
+    ),
     "tryAgain": "Check progress again to try once more.",
     "updateClaude": "Update Claude Code, then check progress again.",
     "waitLimit": ("Wait until the Claude Code usage limit lifts, then check progress again."),
@@ -357,6 +361,7 @@ NEXT_STEP_OF_LINE: Final[dict[str, str]] = {
 }
 NEXT_STEP_OF_WITHHELD: Final[dict[str, str]] = {
     "context-limit": "lowerPrompt",
+    "context-limit-sized": "checkSmaller",
     "context-admission": "lowerPrompt",
     "context-small-window": "biggerWindow",
     "context-config": "adminSettings",
@@ -411,6 +416,7 @@ NEXT_STEP_OF_WITHHELD: Final[dict[str, str]] = {
 # While AI use is paused no press can run, so a plain retry is Resume AI use (the page's step too);
 # a cause the reader fixes first keeps its own step. The table is the page's, held by the fixture.
 NEXT_STEP_OF_WITHHELD_PAUSED: Final[dict[str, str]] = {
+    "context-limit-sized": "resumeAi",
     "turn-stop": "resumeAi",
     "idle-unknown": "resumeAi",
     "after-stop": "resumeAi",

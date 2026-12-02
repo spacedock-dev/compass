@@ -184,6 +184,28 @@ export const LONG_OUTCOME = {
   interrupted: LONG_INTERRUPTED,
 } as const;
 
+/* The closed copy of a failed Claude Code call, under Show technical details. Composed from closed
+   labels and numbers only: Compass keeps none of the CLI's words, which can repeat what was sent.
+   The estimate can sit under the limit when the server refused anyway, so it claims no "over", and
+   the status may come from a gateway rather than the model provider.
+   [The ruling](../../../docs/design-reading-a-session.md#owner-ruling-2026-12-01-the-next-press-reads-less)
+   [The smaller size lasts](../../../docs/design-reading-a-session.md#owner-ruling-2026-12-02-the-smaller-size-lasts) */
+const thousands = (value: number): string => value.toLocaleString('en-US');
+export const CHECK_FAILURE = {
+  reported: (tokens: number, limit: number) =>
+    `Claude Code estimated this check at about ${thousands(tokens)} tokens; its limit is ${thousands(limit)}.`,
+  status: (status: number) =>
+    `Claude Code reported HTTP status ${String(status)} from the server it called.`,
+  exit: (code: number, source: 'stdout' | 'stderr' | 'none') =>
+    source === 'none'
+      ? `Claude Code exited with code ${String(code)}. Nothing it printed matched a message Compass recognises, so there are no other details.`
+      : `Claude Code exited with code ${String(code)}. Compass read these details from its ${source === 'stdout' ? 'standard output' : 'standard error'}.`,
+  recognised: 'Recognised message:',
+  noWords: "Compass keeps none of Claude Code's own words, because they can repeat what was sent.",
+  sized: (sized: number, configured: number, limit: number) =>
+    `This check read at most ${thousands(sized)} bytes of the session, less than your Prompt size limit of ${thousands(configured)} bytes, because an earlier check went over Claude Code's limit of ${thousands(limit)} tokens. Checks read this much until you change the Prompt size limit.`,
+} as const;
+
 export const STORED_WHY: Readonly<Record<string, string>> = {
   'not-asked': NOT_ASKED,
   'lines-no-room': "Not asked: your goal and lines did not fit in this reading's prompt.",

@@ -47,6 +47,10 @@ export const STEPS = {
     'Check progress again for a reading of the work and goal as they are now.',
   ),
   tryAgain: step('check-progress', 'Check progress again to try once more.'),
+  checkSmaller: step(
+    'check-progress',
+    'Check progress again. Until you change the Prompt size limit, it reads less of the session.',
+  ),
   waitThenCheck: step('check-progress', 'Wait a few seconds, then check progress again.'),
   retryRestart: step(
     'check-progress',
@@ -197,6 +201,7 @@ export type StepName = keyof typeof STEPS;
    the test holds the two lists equal. */
 export const STEP_OF_WITHHELD: Readonly<Record<string, StepName>> = {
   'context-limit': 'lowerPrompt',
+  'context-limit-sized': 'checkSmaller',
   'context-admission': 'lowerPrompt',
   'context-small-window': 'biggerWindow',
   'context-config': 'adminSettings',

@@ -88,6 +88,34 @@
   ],
   "checkBeforeLastChange": "before the last change",
   "checkEarlierFailed": "an earlier run failed",
+  "checkFailure": {
+    "reasons": [
+      "authentication-rejected",
+      "cli-option-error",
+      "context-limit",
+      "login-required",
+      "model-unavailable",
+      "network-error",
+      "rate-limited",
+      "unknown"
+    ],
+    "reportedMax": 999999999,
+    "returncodes": [
+      1,
+      255
+    ],
+    "sizingCeiling": 2097152,
+    "sizingFloor": 16384,
+    "sources": [
+      "none",
+      "stderr",
+      "stdout"
+    ],
+    "statuses": [
+      400,
+      599
+    ]
+  },
   "checkListedByReader": "counted because you listed it",
   "checkNotRecorded": "ran, result not recorded",
   "checkNotRecordedReasons": {
@@ -353,6 +381,7 @@
   ],
   "withheldReasons": [
     "context-limit",
+    "context-limit-sized",
     "context-small-window",
     "context-admission",
     "context-config",

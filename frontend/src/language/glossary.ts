@@ -783,6 +783,13 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Estimated prompt allowances',
       'phrase',
     ),
+    lastCheckFailed: kept([
+      'Why the last check failed',
+      "Claude Code's error text",
+      'Closed reason, stream, exit code, HTTP status, and the token count and limit Claude Code reported',
+      'The plain sentence saying the check failed',
+      "Evidence tab under Show technical details. Never quotes Claude Code's words",
+    ]),
     usesAi: ruled(
       [
         'Uses AI',
