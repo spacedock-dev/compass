@@ -551,7 +551,20 @@ export const RefusedSettings: Story = {
       canvas.queryByText('The Plan settings could not be read.', { exact: true }),
     ).toBeNull();
     await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
-    await expect(canvas.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
+    await expect(
+      canvas.getByText(
+        'Compass reads compass-plan.json from your Compass home, which is ~/.compass unless you set COMPASS_HOME. Plan updates once the file is fixed.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    const guide = canvas.getByRole('link', { name: 'Read the full guide' });
+    await expect(guide).toBeVisible();
+    await expect(guide).toHaveAttribute(
+      'href',
+      'https://github.com/spacedock-dev/compass/blob/main/docs/how-to/05-plan-board.md',
+    );
+    await expect(guide).toHaveAttribute('target', '_blank');
+    await expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
   },
 };
 
@@ -566,6 +579,7 @@ export const UnsupportedPlatform: Story = {
       canvas.getByText('Compass cannot read Plan settings on this platform.', { exact: true }),
     ).toBeVisible();
     await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
+    await expect(canvas.queryByText(/Compass reads compass-plan.json/)).toBeNull();
     await expect(canvas.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
   },
 };

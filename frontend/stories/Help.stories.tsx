@@ -111,6 +111,21 @@ export const SupportedAgents: Story = {
   },
 };
 
+export const PlanQuestion: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'What is the Plan page?' }));
+    await waitFor(() =>
+      expect(
+        canvas.getByText(
+          'Plan shows your goals, the lanes of work serving each one, and the questions waiting on you. Plan appears in the page links when it is turned on.',
+          { exact: true },
+        ),
+      ).toBeVisible(),
+    );
+  },
+};
+
 export const GoalExplainer: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

@@ -379,7 +379,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Not measured | New label | A lane with no usable state, or an incomplete tracker read | Planned, a lane not started | Plan lane group and tracker source state |
 | Planned | New label | A lane whose tracker row is not started | Not measured | Plan lane and tracker group |
 | Product decisions | New label | Decisions from the plan design notes | Decisions, the Project tab | Design section on Plan |
-| Read the full guide | New label | The link from Plan setup to the public setup guide | Set up the plan board, the setup heading | Plan setup, before a settings file exists |
+| Read the full guide | New label | The link from Plan setup to the public setup guide | Set up the plan board, the setup heading | Plan setup, before a settings file exists, and Plan when its settings are refused |
 | Reading GitHub… | New label | A GitHub read is queued or running | A complete empty read | Tracker source on Plan |
 | Reading Linear… | New label | A Linear read is queued or running | A complete empty read | Tracker source on Plan |
 | Sessions not checked yet | New label | The board has not listed sessions yet, a session folder could not be looked at, or the board does not list a matched session yet | Compass found no session for this | Plan lane |

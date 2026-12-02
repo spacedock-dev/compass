@@ -19,6 +19,7 @@ import type {
   PlanTrackerStatus,
 } from './model';
 import { SOURCE_REFUSALS } from './model';
+import { PLAN_GUIDE_URL } from './setupPrompt';
 
 /* Group order on a goal card. The counted groups come first; the count is done lanes over the
    lanes rendered in them. Dropped lanes, then lanes whose status is unknown, sit apart below. */
@@ -620,15 +621,45 @@ export function RefusedPlanPage({ reason }: { readonly reason: string }) {
     'guarded plan reads are unavailable on this platform':
       'Compass cannot read Plan settings on this platform.',
   };
+  const known = Object.hasOwn(detail, reason);
+  // Only the platform refusal is one no edit to the file can fix, so it gets no next step.
+  const fixable = reason !== 'guarded plan reads are unavailable on this platform';
   return (
-    <PlanNotice>
-      {Object.hasOwn(detail, reason) ? detail[reason] : 'The Plan settings could not be read.'}
+    <PlanNotice
+      next={
+        fixable ? (
+          <>
+            <p className="m-0 text-muted-foreground">
+              Compass reads compass-plan.json from your Compass home, which is ~/.compass unless you
+              set COMPASS_HOME. Plan updates once the file is fixed.
+            </p>
+            <p className="m-0">
+              <a
+                href={PLAN_GUIDE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-foreground underline underline-offset-[3px]"
+              >
+                {PLAN_WORDS.readTheGuide}
+              </a>
+            </p>
+          </>
+        ) : undefined
+      }
+    >
+      {known ? detail[reason] : 'The Plan settings could not be read.'}
     </PlanNotice>
   );
 }
 
 /* A Plan page that has no plan to draw: the heading and one sentence, as a region named Plan. */
-function PlanNotice({ children }: { readonly children: ReactNode }) {
+function PlanNotice({
+  children,
+  next,
+}: {
+  readonly children: ReactNode;
+  readonly next?: ReactNode;
+}) {
   const headingId = useId();
   return (
     <section
@@ -640,6 +671,7 @@ function PlanNotice({ children }: { readonly children: ReactNode }) {
         {SHOWN.plan}
       </h1>
       <p className="m-0 text-muted-foreground">{children}</p>
+      {next}
     </section>
   );
 }

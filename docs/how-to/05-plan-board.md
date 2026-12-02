@@ -152,7 +152,8 @@ Use these steps if you keep your plan in files.
 5. **Check it.** Run the dashboard launcher with `--diagnose` and read the **Plan settings** section.
    Fix what it refuses. See [When --diagnose refuses something](#when---diagnose-refuses-something).
 6. **Open Plan.** On the Compass computer, choose **Plan** in the page links, or open **Menu** on a
-   narrow screen. If Compass refuses the settings, Plan says why.
+   narrow screen. If Compass refuses the settings, Plan says why, says where it reads
+   `compass-plan.json` from, and links to this guide. Plan updates once the file is fixed.
 
 To find the launcher for step 5, see
 [Find the copy your commands will run](../../HOW_TO_USE.md#find-the-copy-your-commands-will-run).

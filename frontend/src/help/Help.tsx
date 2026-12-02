@@ -208,6 +208,12 @@ export function Help() {
             a <RouteLink route={{ view: 'projects' }}>project page</RouteLink>.
           </p>
         </Disclosure>
+        <Disclosure className="px-6" disclosureKey="help:plan" summary="What is the Plan page?">
+          <p>
+            Plan shows your goals, the lanes of work serving each one, and the questions waiting on
+            you. Plan appears in the page links when it is turned on.
+          </p>
+        </Disclosure>
       </HelpCard>
     </div>
   );
