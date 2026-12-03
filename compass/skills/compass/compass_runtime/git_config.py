@@ -199,3 +199,105 @@ def config_reaches_outside(data: bytes) -> bool:
     """
     items = config_items(data, lenient=False)
     return items is None or b"\0" in data or includes_in(items)
+
+
+# What Git's `check_refname_component` refuses in any refname, and the one extra byte a refspec
+# pattern may hold once.
+_REFNAME_REFUSED = frozenset(b" ~^:?[\\\x7f") | frozenset(range(0x20))
+# Characters that would end a value or start a comment, which this read does not unquote.
+_UNQUOTED_ONLY = frozenset(b'"#;\\')
+# Git's `git_parse_maybe_bool` words, the integers 0 and 1 and the empty value. Anything else is
+# counted as refused: Git dies on it, except that it also takes any other integer, which this
+# read leaves unknown on purpose because no Git command writes one.
+_BOOLEAN_WORDS = frozenset({b"", b"true", b"false", b"yes", b"no", b"on", b"off", b"0", b"1"})
+_OID_LENGTHS = (40, 64)
+# The `remote.<name>.*` keys Git reads as booleans when a fetch loads its remotes, measured
+# against git 2.56.1 with each key of `git help config` set to `maybe`.
+_REMOTE_BOOLEANS = frozenset(
+    {b"mirror", b"prune", b"prunetags", b"promisor", b"skipdefaultupdate", b"skipfetchall"}
+)
+
+
+def _refname_clear(name: bytes, *, pattern: bool) -> bool:
+    """True when `check_refname_format(name, ALLOW_ONELEVEL [| REFSPEC_PATTERN])` accepts it.
+
+    Anything this cannot place with confidence is refused, never accepted.
+    """
+    if not name or name == b"@" or name.endswith((b".", b"/")) or b"@{" in name:
+        return False
+    stars = 0
+    for component in name.split(b"/"):
+        if not component or component.startswith(b".") or component.endswith(b".lock"):
+            return False
+        if b".." in component or _REFNAME_REFUSED.intersection(component):
+            return False
+        stars += component.count(b"*")
+    return stars == 0 or (pattern and stars == 1)
+
+
+def refspec_clear(value: bytes, *, push: bool) -> bool:
+    """True when Git's `parse_refspec` accepts `value`; False for anything it might not.
+
+    Git refuses a remote's whole configuration, with a fatal error, when any `fetch` or `push`
+    refspec is invalid, so a False here says Git may fetch from nowhere. This follows
+    `refspec.c`, with `check_refname_format` for each side. It is stricter than Git on purpose:
+    a quote, a comment character and a backslash are not unquoted, a negative push is refused,
+    and each counts as not clear.
+    """
+    if _UNQUOTED_ONLY.intersection(value):
+        return False
+    if value.startswith(b"^"):
+        # A negative refspec is one refname (a pattern may hold a star); Git reads a name of a
+        # commit id's length as an id and refuses it.
+        name = value[1:]
+        return not push and len(name) not in _OID_LENGTHS and _refname_clear(name, pattern=True)
+    if value.startswith(b"+"):
+        value = value[1:]
+    source, colon, destination = value.rpartition(b":")
+    if not colon:
+        source, destination = destination, b""
+    # A pattern has a star on both sides or on neither (a star on the destination alone fails
+    # the name check below); only a fetch needs the colon.
+    star = b"*" in source
+    if star and ((not colon and not push) or (colon and b"*" not in destination)):
+        return False
+    if not colon:
+        # A fetch with no source means HEAD; a push with none is not a refspec.
+        return (source == b"" and not push) or _source_clear(source, pattern=star)
+    if push:
+        # `:` alone is the matching push; a destination is never empty otherwise.
+        return (not source and not destination) or (
+            (not source or _source_clear(source, pattern=star))
+            and _refname_clear(destination, pattern=star)
+        )
+    # An empty fetch destination means "do not store"; a name must be one.
+    return (not source or _source_clear(source, pattern=star)) and (
+        not destination or _refname_clear(destination, pattern=star)
+    )
+
+
+def _source_clear(source: bytes, *, pattern: bool) -> bool:
+    return source == b"@" or _refname_clear(source, pattern=pattern)
+
+
+def remote_config_clear(items: tuple[ConfigItem, ...]) -> bool:
+    """False when Git might die loading a remote from these items, so it would fetch from none.
+
+    Git validates every remote it reads, not only the one asked for: an invalid `fetch` or `push`
+    refspec, a boolean key that is not one, or a key written with no `=` (several of which crash
+    Git outright) in any `[remote "<name>"]`, or `remote.pushdefault` with no value, stops
+    `git fetch origin` before it starts. A True here is "nothing in these items does that".
+    """
+    for item in items:
+        if item.key is None or item.section != b"remote":
+            continue
+        if item.value is None:
+            return False
+        if item.subsection is None:
+            continue
+        if item.key in {b"fetch", b"push"}:
+            if not refspec_clear(item.value, push=item.key == b"push"):
+                return False
+        elif item.key in _REMOTE_BOOLEANS and item.value.lower() not in _BOOLEAN_WORDS:
+            return False
+    return True

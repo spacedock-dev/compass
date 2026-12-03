@@ -1537,8 +1537,21 @@ names no `origin` remote means the checkout has none, unless the repository's co
 directory holds a `remotes/origin` or `branches/origin` entry, which Git still reads as a remote
 and Compass only looks for, never reads. Those two folders are held like every other folder the
 read walks, so a `remotes` or `branches` entry that is a link, a file, a folder the privacy rules
-refuse or one that cannot be read leaves the origin unknown. Any other config, including one with
-an include Git follows (`[include]` and `[includeIf "..."]`, not a dotted `[include.path]`, which
+refuse or one that cannot be read leaves the origin unknown. Git refuses to load a config with an
+invalid remote, for every remote and not only `origin`, so the origin is unknown when any remote
+has a `fetch` or `push` refspec Git would reject (checked against Git's refspec and refname rules,
+and stricter than Git: a quoted refspec or one with a trailing comment counts as unclear, including
+the quoted form Git writes for a branch or remote name with `#`, `;` or `"`), a
+boolean key such as `mirror`, `prune` or `promisor` with a value Git does not read as a boolean,
+or a key written without `=`. Compass is stricter than Git about booleans too: Git also takes any
+integer, and Compass counts every integer spelled other than a plain `0` or `1` as unclear. A URL that is not valid UTF-8, or
+has a space or a control or other non-printing character, leaves the origin unknown rather than
+naming a repository Git never fetches from. Compass does not check the rest of what Git refuses,
+so the origin is still named when the only fault is a bad remote in the user's global or system
+Git config, which Compass does not read, or a value outside `[remote]` that Git refuses, such as a
+`core.bare` that is not a boolean, a `branch.main.remote` with no value or a `fetch.prune` that is
+not a boolean. Any other
+config, including one with an include Git follows (`[include]` and `[includeIf "..."]`, not a dotted `[include.path]`, which
 Git does not follow), a rewrite or section header Compass cannot parse, an `origin` it cannot
 read, a URL with a NUL byte or a vertical tab or form feed at its edge, or a file Git's grammar
 rejects, leaves the origin unknown, and so does an `origin` on a host other than github.com, such

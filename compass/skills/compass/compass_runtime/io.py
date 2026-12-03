@@ -1517,11 +1517,14 @@ def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
 
     Each of these could name an origin, or rewrite one, where this read does not look: a file
     Git's grammar rejects, an include, a dotted `remote` or `url` section (Git still reads the
-    older names), and a key on its header's line.
+    older names), a key on its header's line, and a remote Git refuses to load.
     """
     items = git_config.config_items(data)
     # Dotted include spellings are not includes to Git, so only the ones it follows count here.
     if items is None or git_config.includes_in(items, dotted=False):
+        return None
+    # Git dies loading any remote with an invalid refspec, so it fetches from none of them.
+    if not git_config.remote_config_clear(items):
         return None
     for item in items:
         dotted = b"." in item.section and item.section.split(b".")[0] in _DOTTED_SECTIONS
@@ -1582,8 +1585,24 @@ def _config_origin(data: bytes, worktree: bytes | None = None) -> _Origin:
     for rewrites in (_config_rewrites(config) for config in (items, extra) if config):
         if rewrites is None or any(plain[1].startswith(prefix) for prefix in rewrites):
             return _UNKNOWN_ORIGIN
+    return _url_origin(plain[1])
+
+
+def _url_origin(url: bytes) -> _Origin:
+    """The host and repository of a plain URL, or unknown when its bytes are not clean text.
+
+    Text that is not valid UTF-8, or that holds a space or control character of its own, names
+    no repository: a replacement character in the name would be one Git never fetched from, and
+    `parse_remote` would trim a control byte at either end that Git keeps.
+    """
+    try:
+        text = url.decode("utf-8")
+    except UnicodeDecodeError:
+        return _UNKNOWN_ORIGIN
+    if not text.isprintable():
+        return _UNKNOWN_ORIGIN
     # Only the host and repository leave here: the URL can carry a credential.
-    host, repository = git_status.parse_remote(plain[1].decode("ascii", "replace"))
+    host, repository = git_status.parse_remote(text)
     return ((host, repository.lower()), False) if host and repository else _UNKNOWN_ORIGIN
 
 

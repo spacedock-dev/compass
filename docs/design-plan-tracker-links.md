@@ -127,6 +127,79 @@ Accepted limits, each left unknown rather than matched:
 - `[include "x"]` and a bare `[includeIf]`. Git does not follow either, but both are headers a
   person could mean as an include, and a dotted spelling is the only form worth the separate rule.
 
+## Remotes Git refuses and URLs that are not text, 2026-12-03
+
+Two older ways the checkout read named an origin where Git would not fetch from that address,
+both found while reviewing the changes above and both reproduced with Git 2.56.
+
+**A remote Git refuses to load.** Git validates every remote it reads, not only the one it was
+asked for. An invalid `fetch` or `push` refspec on any remote is fatal, so `git remote get-url
+origin` and `git fetch origin` both fail, while the origin read still named the `url` the person
+meant. The origin is now unknown when any `[remote "<name>"]` in the config or the worktree
+config has:
+
+- a `fetch` or `push` refspec Git's `parse_refspec` would reject. `git_config.refspec_clear`
+  follows `refspec.c` and Git's refname rules (`check_refname_format` with a one-level name and a
+  pattern star allowed once): a star on both sides or neither, no `..`, no component starting with
+  `.` or ending `.lock`, no control or space byte and none of `~^:?[\`, no `@{`, no empty
+  component, and no trailing `.` or `/`. An empty `fetch` is valid and an empty `push` is not.
+- a `mirror`, `prune`, `pruneTags`, `promisor`, `skipDefaultUpdate` or `skipFetchAll` value Git
+  does not read as a boolean. Git dies on the first five while loading the remote, so `git remote
+  get-url origin` fails too; it dies on `promisor` only once `git fetch` starts. Measured on Git
+  2.56.1 by setting every `remote.<name>.*` key in `git help config` to `maybe` on a second
+  remote: these six are the keys whose bad value there stops the fetch.
+- a key written with no `=`. Git reports a missing value for `fetch`, `push`, `pushurl`, `proxy`,
+  `vcs`, `uploadpack` and others, and Git 2.56 crashes on a bare `tagOpt` or `followRemoteHEAD`.
+  The booleans accept a bare key, but a bare key on a remote is not a form anything writes, so
+  every one counts.
+
+`test_a_refspec_the_reader_calls_clear_is_one_git_accepts` builds 1,709 distinct values from
+every three-part string of twelve refname fragments, plus five hand-picked ones, and checks each
+as a `fetch` and as a `push`. Of the 3,418, the check calls 371 clear, and the real `git remote
+get-url origin` accepts every one. A one-off run of about 18,000 random values while the check was
+written, and a reviewer's run of 5,400 more, found none that Git refused either. The check is
+stricter than Git on purpose, and says "not clear" for what it does not unquote (a quote, `#`, `;`
+or a backslash in the value), for a negative `push`, which Git 2.56 accepts, and for a negative
+`fetch` of 40 or 64 hex digits: Git refuses the length its repository's commit ids have and
+accepts the other, and this read does not look up which hash a repository uses. Booleans are
+stricter the same way: Git takes any integer (`2`, `-1`, `0x10`), and the check counts every
+integer spelled other than a plain `0` or `1` (so `01`, `+1` and `1k` too) as not clear. The
+control set is the configs Git writes for ordinary names:
+`git clone` with `--single-branch`, `--no-tags`, `--branch` and `--depth`, and `git remote add`
+with `-t`, `--mirror=fetch`, `--mirror=push`, `--tags` and `--no-tags`, `set-branches` with and
+without `--add`, `rename`, `set-url --push`, a second remote with a dotted or non-ASCII name and
+the boolean keys. None turns unknown. Git does quote a refspec it writes for a branch or remote
+whose name holds `#`, `;` or `"`, such as `git clone --single-branch -b 'fix#12'`, and that
+checkout's origin is unknown. This limit is accepted: it fails safe, such names are rare, and
+unquoting would add a second grammar to a check whose job is to agree with Git. Mirroring the refname rules exactly was chosen over a
+pattern allow-list because a list narrow enough to be safe would turn unusual remote names
+unknown (a name with `@`, a dot or a non-ASCII letter is valid).
+
+The plan source refusal (`config_reaches_outside`) is unchanged: it reads the grammar, not the
+remotes, and was already the more conservative reader.
+
+**A URL that is not text.** The URL was decoded as ASCII with replacement, so a URL ending in a
+byte from 0x80 to 0xFF named a repository with a replacement character in it. That name matched
+no lane, so it was harmless, but it was not what Git fetches from. The decode is now UTF-8 strict
+where the URL is read. A URL that does not decode, or that holds a space or a control or other
+non-printing character, leaves the origin unknown. That covers U+00A0 and U+0085, and the ASCII
+control bytes Git keeps in a value, such as 0x01, 0x1F and 0x7F: a later `strip` would have
+trimmed one at either end, though Git fetches from the address with it. A valid non-ASCII name
+such as `repo-café` is now named as written. An alternative of cleaning the name in
+`git_status.parse_remote` was rejected: by then the evidence of undecodable bytes is gone.
+
+Accepted limits:
+
+- A refspec or boolean written with quotes or a trailing comment, a negative `push`, a negative
+  `fetch` of the other hash's length and a boolean written as an integer other than 0 or 1 leave
+  the origin unknown, though Git reads them.
+- Two kinds of config Git refuses still name the origin, because the read does not check them. A
+  bad remote in the person's global or system Git config is one: the read never opens those
+  files, as for a global `insteadOf`. A value outside `[remote]` that Git refuses is the other,
+  such as `core.bare = maybe`, a `branch.main.remote` or `branch.main.merge` with no value, or
+  `fetch.prune = maybe`. Git dies on any bad value it loads, so closing this would mean checking
+  every key Git knows.
+
 ## Branch matching edge cases, 2026-12-03
 
 A review of the branch join found eight edge cases. Five changed the runtime, one changed the

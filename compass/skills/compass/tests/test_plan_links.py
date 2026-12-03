@@ -1189,6 +1189,313 @@ class SessionCheckoutTest(unittest.TestCase):
                     self.assertEqual((None, False), self.origin_of(data))
                     self.assertEqual(value.decode(), self.git_origin_url().stdout.strip("\n"))
 
+    def test_a_remote_whose_refspec_or_boolean_git_refuses_leaves_the_origin_unknown(self) -> None:
+        url = b'[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        other = b'[remote "fork"]\n\turl = https://github.com/someone/atlas\n'
+        for label, data in (
+            ("a bad fetch space", url + b"\tfetch = +refs/heads/*:refs/remotes/origin/a b\n"),
+            ("a glob with no glob side", url + b"\tfetch = +refs/heads/*:refs/remotes/origin/\n"),
+            ("a trailing dot", url + b"\tfetch = refs/heads/a.:refs/remotes/origin/a\n"),
+            ("a double dot", url + b"\tfetch = refs/heads/a..b:refs/remotes/origin/a\n"),
+            ("a lock suffix", url + b"\tfetch = refs/heads/a.lock:refs/remotes/origin/a\n"),
+            ("a caret in the middle", url + b"\tfetch = refs/heads/^a:refs/remotes/origin/a\n"),
+            ("two stars on one side", url + b"\tfetch = refs/heads/*/*:refs/remotes/origin/*\n"),
+            ("a negative with a destination", url + b"\tfetch = ^refs/heads/a:refs/x\n"),
+            ("a lone caret", url + b"\tfetch = ^\n"),
+            ("two colons", url + b"\tfetch = a:b:c\n"),
+            (
+                "one bad of two",
+                url + b"\tfetch = +refs/heads/*:refs/remotes/origin/*\n\tfetch = a b\n",
+            ),
+            ("the bad one on another remote", url + other + b"\tfetch = a b\n"),
+            ("a bad push refspec", url + b"\tpush = a b\n"),
+            ("an empty push refspec", url + b"\tpush =\n"),
+            ("a fetch key with no value", url + b"\tfetch\n"),
+            ("a pushurl key with no value", url + b"\tpushurl\n"),
+            ("a bad boolean", url + b"\tmirror = maybe\n"),
+            ("a bad prune boolean on another remote", url + other + b"\tprune = maybe\n"),
+            # Git ends the value at a comment character, which leaves these refspecs refused.
+            ("a push that is only a comment", url + b"\tpush = ;x\n"),
+            ("a fetch cut short by a comment", url + b"\tfetch = refs/heads/x.#y:refs/x\n"),
+            ("a negative commit id", url + b"\tfetch = ^" + b"0" * 40 + b"\n"),
+        ):
+            with self.subTest(label=label):
+                found = self.origin_of(data)
+                self.assertNotEqual(0, self.git_origin_url().returncode)
+                self.assertEqual((None, False), found)
+
+    def test_a_bad_promisor_boolean_on_any_remote_leaves_the_origin_unknown(self) -> None:
+        # Git reads the address without complaint but dies as soon as `git fetch` loads it.
+        url = b'[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        other = b'[remote "fork"]\n\turl = https://github.com/someone/atlas\n'
+        bare = self.root / "upstream.git"
+        git(self.root, "clone", "-q", "--bare", str(self.repo), str(bare))
+        rewrite = self.root / "rewrite.gitconfig"
+        # Only Git reads this file: it sends the fetch to a local copy instead of the network.
+        rewrite.write_text(
+            f'[url "{bare}"]\n\tinsteadOf = https://github.com/paper-kite/atlas\n',
+            encoding="utf-8",
+        )
+        for label, data in (
+            ("on origin", url + b"\tpromisor = maybe\n"),
+            ("on another remote", url + other + b"\tpromisor = maybe\n"),
+        ):
+            with self.subTest(label=label):
+                found = self.origin_of(data)
+                fetched = subprocess.run(
+                    [GIT or "git", "fetch", "--dry-run", "origin"],
+                    cwd=self.repo,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env={
+                        **os.environ,
+                        "GIT_CONFIG_GLOBAL": str(rewrite),
+                        "GIT_CONFIG_SYSTEM": os.devnull,
+                    },
+                )
+                self.assertNotEqual(0, fetched.returncode, fetched.stderr)
+                self.assertIn("promisor", fetched.stderr)
+                self.assertEqual((None, False), found)
+
+    def test_a_negative_commit_id_of_the_other_hash_length_leaves_the_origin_unknown(
+        self,
+    ) -> None:
+        # Git refuses a negative refspec of its own repository's hash length, and this read
+        # does not look up which hash a repository uses, so it refuses both lengths.
+        repo = self.root / "sha256"
+        git(self.root, "init", "-q", "--object-format=sha256", "-b", "main", str(repo))
+        git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(repo, "remote", "add", "origin", "https://github.com/paper-kite/atlas")
+        git(repo, "config", "--add", "remote.origin.fetch", "^" + "a" * 64)
+        refused = subprocess.run(
+            [GIT or "git", "remote", "get-url", "origin"],
+            cwd=repo,
+            check=False,
+            capture_output=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+        self.assertNotEqual(0, refused.returncode)
+        found = self.checkout(repo)
+        assert found is not None
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
+
+    def test_a_refspec_git_accepts_but_this_read_does_not_unquote_leaves_the_origin_unknown(
+        self,
+    ) -> None:
+        url = b'[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        for label, line in (
+            ("a quoted refspec", b'\tfetch = "+refs/heads/*:refs/remotes/origin/*"\n'),
+            ("a comment after a refspec", b"\tfetch = +refs/heads/*:refs/remotes/origin/* # all\n"),
+            ("a negative push refspec", b"\tpush = ^refs/heads/old\n"),
+        ):
+            with self.subTest(label=label):
+                found = self.origin_of(url + line)
+                self.assertEqual(0, self.git_origin_url().returncode)
+                self.assertEqual((None, False), found)
+
+    def test_a_worktree_config_remote_git_refuses_leaves_the_origin_unknown(self) -> None:
+        git(self.repo, "remote", "set-url", "origin", "https://github.com/paper-kite/atlas")
+        worktree = self.root / "wt-1244"
+        git(self.repo, "worktree", "add", "-q", "-b", "1244-links", str(worktree))
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        git(worktree, "config", "--worktree", "remote.fork.fetch", "a b")
+        refused = subprocess.run(
+            [GIT or "git", "remote", "get-url", "origin"],
+            cwd=worktree,
+            check=False,
+            capture_output=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+        self.assertNotEqual(0, refused.returncode)
+        found = self.checkout(worktree)
+        assert found is not None
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
+
+    def test_the_configs_git_writes_itself_keep_their_origin(self) -> None:
+        # The control set: none of these may turn unknown. Each fixture is Git's own write.
+        atlas = (("github.com", "paper-kite/atlas"), False)
+        upstream = "https://github.com/paper-kite/atlas"
+        git(self.repo, "branch", "dev")
+        git(self.repo, "branch", "feature/odd.name_1")
+        bare = self.root / "upstream.git"
+        git(self.root, "clone", "-q", "--bare", str(self.repo), str(bare))
+        cases: dict[str, tuple[str, ...]] = {
+            "clone": ("clone", "-q"),
+            "clone --single-branch": ("clone", "-q", "--single-branch", "-b", "dev"),
+            "clone --no-tags": ("clone", "-q", "--no-tags"),
+            "clone --branch": ("clone", "-q", "-b", "feature/odd.name_1"),
+            "clone --depth": ("clone", "-q", "--depth", "1"),
+            "clone --origin": ("clone", "-q", "-o", "origin"),
+            "clone --filter": ("clone", "-q", "--filter=blob:none"),
+        }
+        for number, (label, command) in enumerate(cases.items()):
+            target = self.root / f"clone-{number}"
+            local = label in {"clone --depth", "clone --filter"}
+            extra = ("file://" + str(bare),) if local else (str(bare),)
+            with self.subTest(label=label):
+                git(self.root, *command, *extra, str(target))
+                git(target, "remote", "set-url", "origin", upstream)
+                self.assertEqual(upstream, git_quiet(target, "remote", "get-url", "origin"))
+                found = self.checkout(target)
+                assert found is not None
+                self.assertEqual(atlas, (found.origin, found.origin_absent))
+        for label, steps in {
+            "remote add": (("remote", "add", "origin", upstream),),
+            "remote add -t": (
+                (
+                    "remote",
+                    "add",
+                    "-t",
+                    "main",
+                    "-t",
+                    "dev",
+                    "-t",
+                    "feature/odd.name_1",
+                    "origin",
+                    upstream,
+                ),
+            ),
+            "remote add --mirror=fetch": (("remote", "add", "--mirror=fetch", "origin", upstream),),
+            "remote add --mirror=push": (("remote", "add", "--mirror=push", "origin", upstream),),
+            "remote add --tags": (("remote", "add", "--tags", "origin", upstream),),
+            "remote add --no-tags": (("remote", "add", "--no-tags", "origin", upstream),),
+            "remote set-branches": (
+                ("remote", "add", "-t", "main", "origin", upstream),
+                ("remote", "set-branches", "origin", "dev", "main"),
+            ),
+            "remote set-branches --add": (
+                ("remote", "add", "-t", "main", "origin", upstream),
+                ("remote", "set-branches", "--add", "origin", "dev"),
+            ),
+            "a second remote beside origin": (
+                ("remote", "add", "origin", upstream),
+                ("remote", "add", "fork.mirror@host", "https://github.com/someone/atlas"),
+                ("remote", "add", "-t", "dev", "-m", "dev", "café", "https://x.test/a/b"),
+            ),
+            "remote rename": (
+                ("remote", "add", "first", upstream),
+                ("remote", "rename", "first", "origin"),
+            ),
+            "remote set-url --push": (
+                ("remote", "add", "origin", upstream),
+                ("remote", "set-url", "--push", "origin", "git@github.com:me/atlas.git"),
+            ),
+            "remote with prune and tagOpt": (
+                ("remote", "add", "origin", upstream),
+                ("config", "remote.origin.prune", "true"),
+                ("config", "remote.origin.pruneTags", "false"),
+                ("config", "remote.origin.tagOpt", "--no-tags"),
+                ("config", "remote.origin.skipDefaultUpdate", "true"),
+            ),
+        }.items():
+            with self.subTest(label=label):
+                for name in git_quiet(self.repo, "remote").split():
+                    git(self.repo, "remote", "remove", name)
+                for step in steps:
+                    git(self.repo, *step)
+                self.assertEqual(upstream, git_quiet(self.repo, "remote", "get-url", "origin"))
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual(atlas, (found.origin, found.origin_absent))
+
+    def test_an_origin_url_with_bytes_that_are_not_text_leaves_the_origin_unknown(self) -> None:
+        for label, tail in (
+            ("a next-line byte at the end", b"\x85"),
+            ("a no-break-space byte at the end", b"\xa0"),
+            ("the last byte value at the end", b"\xff"),
+            ("a high byte in the middle", b"\x80x"),
+            ("a truncated two-byte sequence", b"\xc3"),
+        ):
+            with self.subTest(label=label):
+                url = b"https://github.com/good/repo.git" + tail
+                data = b'[remote "origin"]\n\turl = ' + url + b"\n"
+                self.assertEqual((None, False), self.origin_of(data))
+                self.assertEqual(url, self.git_origin_url_bytes())
+
+    def test_an_origin_url_in_valid_utf_8_that_is_not_a_space_keeps_its_name(self) -> None:
+        for label, url, name in (
+            ("an accented letter", "https://github.com/good/repo-café", "good/repo-café"),
+            ("an ordinary name", "https://github.com/good/repo.git", "good/repo"),
+        ):
+            with self.subTest(label=label):
+                data = b'[remote "origin"]\n\turl = ' + url.encode() + b"\n"
+                self.assertEqual((("github.com", name), False), self.origin_of(data))
+                self.assertEqual(url.encode(), self.git_origin_url_bytes())
+
+    def test_an_origin_url_with_a_unicode_space_leaves_the_origin_unknown(self) -> None:
+        for label, tail in (
+            ("a no-break space", b"\xc2\xa0"),
+            ("a next-line character", b"\xc2\x85"),
+            ("a line separator", b"\xe2\x80\xa8"),
+        ):
+            with self.subTest(label=label):
+                url = b"https://github.com/good/repo" + tail
+                data = b'[remote "origin"]\n\turl = ' + url + b"\n"
+                self.assertEqual((None, False), self.origin_of(data))
+                self.assertEqual(url, self.git_origin_url_bytes())
+
+    def test_an_origin_url_with_an_ascii_control_byte_leaves_the_origin_unknown(self) -> None:
+        for label, url in (
+            ("a unit separator at the end", b"https://github.com/good/repo\x1f"),
+            ("a unit separator at the start", b"\x1fhttps://github.com/good/repo"),
+            ("a record separator after a scp-style address", b"git@github.com:good/repo.git\x1e"),
+            ("a start-of-heading byte in the middle", b"https://github.com/good/repo\x01x"),
+            ("a delete byte at the end", b"https://github.com/good/repo\x7f"),
+        ):
+            with self.subTest(label=label):
+                data = b'[remote "origin"]\n\turl = ' + url + b"\n"
+                found = self.origin_of(data)
+                # Git keeps the byte, so it fetches from another address than the trimmed one.
+                self.assertEqual(url, self.git_origin_url_bytes())
+                self.assertEqual((None, False), found)
+
+    def git_origin_url_bytes(self) -> bytes:
+        return subprocess.run(
+            [GIT or "git", "remote", "get-url", "origin"],
+            cwd=self.repo,
+            check=True,
+            capture_output=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        ).stdout.rstrip(b"\n")
+
+    def test_a_refspec_the_reader_calls_clear_is_one_git_accepts(self) -> None:
+        # Safety over a spread of values: clear may never be said of a value Git refuses. The
+        # reader is stricter than Git on purpose, so the reverse is not asserted.
+        url = b'[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        alphabet = [b"+", b"^", b":", b"*", b"@", b"refs", b"/", b".", b"..", b".lock", b"x", b"@{"]
+        values = {
+            b"+refs/heads/*:refs/remotes/origin/*",
+            b"^refs/heads/x",
+            b"refs/heads/*:refs/remotes/origin/",
+            b"a:b:c",
+            b"",
+        }
+        for first in alphabet:
+            for second in alphabet:
+                for third in alphabet:
+                    values.add(first + second + third)
+        for key, push in ((b"fetch", False), (b"push", True)):
+            for value in sorted(values):
+                if not git_config.refspec_clear(value, push=push):
+                    continue
+                self.origin_of(url + b"\t" + key + b" = " + value + b"\n")
+                accepted = (
+                    subprocess.run(
+                        [GIT or "git", "remote", "get-url", "origin"],
+                        cwd=self.repo,
+                        check=False,
+                        capture_output=True,
+                        env={
+                            **os.environ,
+                            "GIT_CONFIG_GLOBAL": os.devnull,
+                            "GIT_CONFIG_SYSTEM": os.devnull,
+                        },
+                    ).returncode
+                    == 0
+                )
+                self.assertTrue(accepted, (key, value))
+
 
 class ConfigReadTimeTest(unittest.TestCase):
     # Measures how long one config parse takes on a long run of spaces.
