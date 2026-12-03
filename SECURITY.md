@@ -1549,17 +1549,18 @@ oversized file, a folder or other non-regular file in its place, a file where a 
 or a folder on the way that the privacy rules refuse, including one with more than 4,096 entries
 when marker files are set).
 So does a repository whose `config` sets `extensions.compatObjectFormat`, in either ref storage,
-because some builds of Git refuse it, and one whose `config` Git's grammar rejects. So does a repository whose `config` Git would refuse for
-its format, in either ref storage: a format version above 1, any `extensions` value Git refuses (even with a valid one on a later line),
-with version 1 an extension Git does not know, or with version 0 one only version 1 allows. So
-does a reftable stack Compass cannot place: a table over a cap, linked or damaged (any table in
-the stack, as Git reads them all), a table of another hash than the repository's
-`extensions.objectFormat`, a table still missing after Compass reads the list once more (Git
-compacts a stack by deleting the tables it replaced, so Compass reads the list again once, where
-Git keeps trying for a few seconds while the list changes; a list or table replaced during the
-read is read again the same way), a deleted `HEAD`, tables out of update-index order, a stack that would take more
-parsing than a fixed bound (16 MB of names built, each record counted as at least 128 bytes), or a
-ref storage value Git would refuse or that keeps the refs elsewhere. In each of these cases the
+because some builds of Git refuse it, and one whose `config` Git's grammar rejects. So does a
+repository whose `config` Git would refuse for its format, in either ref storage: a format version
+above 1, any `extensions` value Git refuses (even with a valid one on a later line), with version 1
+an extension Git does not know, or with version 0 one only version 1 allows. So does a reftable
+stack Compass cannot place: a table over a cap, linked or damaged (any table in the stack, as Git
+reads them all), a table of another hash than the repository's `extensions.objectFormat`, a table
+still missing after Compass reads the list once more (Git compacts a stack by deleting the tables it
+replaced, so Compass reads the list again once, where Git keeps trying for a few seconds while the
+list changes; a list or table replaced during the read is read again the same way), a deleted
+`HEAD`, tables out of update-index order, a stack that would take more parsing than a fixed bound
+(16 MB of names built, each record counted as at least 128 bytes), or a ref storage value Git would
+refuse or that keeps the refs elsewhere. In each of these cases the
 origin is still read, and it limits which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a ref nor a commit,
 or no `HEAD`, makes the checkout unreadable, because Git would then use the checkout above it.
 From the remote, only its host and repository are kept, and only when the config names exactly
