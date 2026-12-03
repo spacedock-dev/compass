@@ -86,4 +86,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "d943d48b93d1d3a27cf1d063e696f193d0fe7f997520ad70ae719cbbe04e2d8e": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # Plan reftable retry and compat format read; no Codex derivation path calls the changed io.py
+    # names
+    "59a7940628ac7e337efb1c0fe380ba1457c57963f7fa0781b21a565c15b93cfe": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "b5766f59a17a9674c4c54390ed57f4cac3c0ac37c7c9018f5059259f6403a531": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "b6ddc62ac1069c1270c7ca0c23116fe4315526d2dd160ceb35aa984a24d7818a": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
