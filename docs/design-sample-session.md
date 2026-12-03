@@ -505,6 +505,8 @@ On 2026-12-02, saying what was read when a Can't tell line cites only unloaded e
 
 On 2026-12-03, saying where a refused Plan settings file is read with a link to the guide, and adding the Plan question to Help, packages at 2,585,327 bytes on the same toolchain, up 1,312 bytes. The page bound follows that measurement.
 
+On 2026-12-03, linking each tracker ask to its issue, packages at 2,585,583 bytes on the same toolchain, up 256 bytes. The page bound follows that measurement.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 
