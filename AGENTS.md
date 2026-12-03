@@ -48,6 +48,7 @@ compass/                           # plugin root: Claude Code, Codex, Antigravit
         │   ├── declared_parent_store.py # private bounded launcher claims and visibility-aware expiry
         │   ├── terminal_client.py  # stdlib-only client for the loopback API and terminal operations
         │   ├── loopback_transport.py # whole-exchange deadlines for client and lifecycle probes
+        │   ├── git_config.py       # Git config grammar shared by the Plan page's checkout and include reads
         │   ├── terminal_monitor.py # detached per-session terminal lease holder
         │   ├── monitor_store.py    # private control records and persistent OS lock paths
         │   ├── context_windows.py # private Claude Code context limits shared by progress checks

@@ -53,6 +53,23 @@ no branch (see [the 2026-12-03 edge cases](#branch-matching-edge-cases-2026-12-0
 its branch names no issue, so the lane says Compass found no session for it, not that nobody is
 working on it.
 
+## Continued config values, 2026-12-03
+
+The checkout read split a config on newlines and matched each line, so it did not follow a value
+continued with a trailing `\`. That made two mistakes. A continued shell alias whose next line
+began with `[` read as a section header Compass could not parse, which took the origin away from a
+checkout that used to match. And a continued value whose next line looked like
+`[remote "origin"]` could pass for a real origin section.
+
+Compass now reads the config with the grammar its include check already used, shared in
+`git_config.py`, so a continued value is joined with its next line as Git joins it before anything
+is taken for a header. A continued `url` or `insteadOf` is read whole, and a continuation is no
+longer a form Compass refuses to parse. Nothing else relaxed: a file Git's grammar rejects has an
+unknown origin and never "no origin", and includes, dotted sections, a key on its header's line,
+`insteadOf` values Compass cannot parse and more than one `url` still make the origin unknown. The
+alternative of joining continuations with one more pattern was rejected: it would have been a
+second reading of the same grammar, which is how the two readers drifted apart.
+
 ## Branch matching edge cases, 2026-12-03
 
 A review of the branch join found eight edge cases. Five changed the runtime, one changed the
@@ -89,7 +106,7 @@ spells out say "can't tell" instead of joining nothing.
 - An `insteadOf` rewrite in the checkout's own config, or its worktree config, that covers the
   `origin` URL means Git fetches from somewhere else, often a fork, so that checkout's origin is
   unknown, as an include already made it. So is a rewrite Compass cannot parse (an inline comment,
-  a key on the section line, a continuation, odd quoting), an include in the worktree config, and
+  a key on the section line, odd quoting), an include in the worktree config, and
   the dotted section names Git still reads (`[remote.origin]`, `[url.<base>]`), which Compass does
   not parse. A commented-out `insteadOf` line is not a rewrite: Git ignores it, and treating it as
   one would take a match away for no reason. `pushInsteadOf` is ignored: it changes only where a
