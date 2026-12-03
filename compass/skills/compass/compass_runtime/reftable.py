@@ -2,9 +2,10 @@
 
 A repository made with `git init --ref-format=reftable` keeps its refs, `HEAD` among them, in
 binary tables under its Git directory, and leaves `HEAD` itself naming `.invalid`. The Plan page's
-branch join needs the one ref, so this reads the tables `tables.list` names, newest first, and
-stops at the first that holds a `HEAD` record. It follows Git's own description of the format
-(Documentation/technical/reftable.adoc); see
+branch join needs the one ref, so this looks `HEAD` up in every table `tables.list` names, reading
+each as far as Git's own lookup reads it and one block further, and the newest table that holds a
+`HEAD` record decides. It follows Git's description of the format
+(Documentation/technical/reftable.adoc) and, where that is silent, Git's lookup in `reftable/`; see
 [the reftable decision](../../../../docs/design-plan-tracker-links.md#reading-reftable-2026-12-03).
 
 Bytes only, no file access and no runtime imports: `io.py` reads the files under its guards and
@@ -33,6 +34,17 @@ _HASHES = {b"sha1": 20, b"s256": 32}
 _VARINT_BYTES = 10
 _UINT64 = (1 << 64) - 1
 _HEAD = b"HEAD"
+_REF, _INDEX = ord("r"), ord("i")
+# The block types Git knows: a ref, log, obj or index block. Git refuses a table where it
+# expects a block and finds another byte.
+_BLOCK_TYPES = frozenset(b"rgoi")
+# Work one read of a stack may do, counted as the bytes of every name it builds plus a flat
+# charge per record. Prefix compression lets each record rebuild a name as long as the one
+# before it, so a hostile 4 MB table could otherwise build terabytes of names; and a record of a
+# few bytes still costs a microsecond or so. Reading `HEAD` from tables Git wrote takes a few
+# blocks: about a hundred kilobytes, or a whole table only when its block size spans the table.
+_WORK_BUDGET = 16 * 1024 * 1024
+_RECORD_COST = 128
 # Git names a table `0x<min>-0x<max>-<random>.ref`. Anything else that could leave the folder,
 # such as `..` or a slash, or that Git would not have written, is not a table name.
 _TABLE_NAME = re.compile(r"[0-9A-Za-z][0-9A-Za-z._-]{0,254}")
@@ -67,24 +79,27 @@ def table_names(listing: bytes) -> tuple[str, ...] | None:
     return tuple(names)
 
 
-def head(tables: Sequence[bytes]) -> Head | None:
+def head(tables: Sequence[bytes], hash_len: int) -> Head | None:
     """What `HEAD` holds across a stack of tables, oldest first, or None when this cannot tell.
 
-    The newest table with a `HEAD` record decides, as in Git's merged read. A deletion there, no
-    record at all, a stack over the cap, tables out of update-index order or of different hashes,
-    or any table this read cannot place, is None.
+    `hash_len` is the repository's object name length (20 for SHA-1, 32 for SHA-256): Git
+    refuses a table of another hash. Git's merged read looks `HEAD` up in every table and fails
+    if any of them fails, and its newest record wins. So every table is read, and a deletion
+    there, no record at all, a stack over the cap, tables out of update-index order or of another
+    hash, or any table this read cannot place, is None.
     """
     if not tables or len(tables) > MAX_TABLES:
         return None
     try:
         parsed = [_Table(data) for data in tables]
-        _check_stack(parsed)
-        for table in reversed(parsed):
-            found = table.head()
-            if found is not None:
-                return found.value
+        _check_stack(parsed, hash_len)
+        budget = _Budget()
+        records = [table.head(budget) for table in parsed]
     except _MalformedError:
         return None
+    for found in reversed(records):
+        if found is not None:
+            return found.value
     return None
 
 
@@ -93,14 +108,28 @@ class _Record(NamedTuple):
     value: Head | None
 
 
-def _check_stack(tables: list[_Table]) -> None:
+class _Budget:
+    """The work left for one read of a stack; past it, the stack is one this read cannot place."""
+
+    def __init__(self) -> None:
+        self.left = _WORK_BUDGET
+
+    def spend(self, name: bytes) -> None:
+        self.left -= len(name) + _RECORD_COST
+        if self.left < 0:
+            raise _MalformedError
+
+
+def _check_stack(tables: list[_Table], hash_len: int) -> None:
     """Git writes each table above the last one's update index, all with the repository's hash.
 
     Git itself orders by stack position, so a stack whose update indexes disagree with it is one
     this read does not choose between.
     """
+    if any(table.hash_len != hash_len for table in tables):
+        raise _MalformedError
     for older, newer in itertools.pairwise(tables):
-        if newer.low <= older.high or newer.hash_len != older.hash_len:
+        if newer.low <= older.high:
             raise _MalformedError
 
 
@@ -159,7 +188,10 @@ def _section_starts(data: bytes, header_len: int, footer_start: int) -> list[int
     blocks are `o` and log blocks `g`.
     """
     fields = [_uint(data, footer_start + header_len + 8 * index, 8) for index in range(5)]
-    # The obj field packs the obj position above a 5-bit abbreviation length.
+    # The obj field packs the obj position above a 5-bit abbreviation length, which Git
+    # refuses as 0 when there are obj blocks.
+    if fields[1] >> 5 and not fields[1] & 0x1F:
+        raise _MalformedError
     fields[1] >>= 5
     starts = [start for start in fields if start]
     if any(start < header_len or start >= footer_start for start in starts):
@@ -172,6 +204,16 @@ def _section_starts(data: bytes, header_len: int, footer_start: int) -> list[int
     return fields
 
 
+class _Block(NamedTuple):
+    end: int
+    # The block's `HEAD` record, if it holds one.
+    found: _Record | None
+    # The block's last name.
+    last: bytes
+    # Whether a name in the block sorts at or past `HEAD`.
+    reached: bool
+
+
 class _Table:
     """One table's header, footer and section bounds, checked before any record is read."""
 
@@ -182,6 +224,7 @@ class _Table:
             raise _MalformedError
         self.data = data
         self.header_len = len(header)
+        self.footer_start = footer_start
         self.hash_len = _HASHES[hash_name]
         self.block_size = _uint(header, 5, 3)
         self.low = _uint(header, 8, 8)
@@ -192,7 +235,8 @@ class _Table:
         # The ref blocks run from the first block to the first section after them. A
         # multi-level ref index writes its lower levels before the root the footer names.
         self.ref_end = min((start for start in fields if start), default=footer_start)
-        self.indexed = bool(fields[0])
+        self.index_root = fields[0]
+        self.index_end = min((start for start in fields[1:] if start), default=footer_start)
         if footer_start > self.header_len and data[self.header_len] == ord("g"):
             # A log-only table, as Git takes one whose first block is a log block: Git writes
             # its footer's log position as 0 or as that block's. It holds no refs.
@@ -200,47 +244,124 @@ class _Table:
                 raise _MalformedError
             self.ref_end = self.header_len
 
-    def head(self) -> _Record | None:
+    def head(self, budget: _Budget) -> _Record | None:
         """The table's `HEAD` record, or None when the table holds none.
 
-        Refs are sorted, and `HEAD` sorts before every `refs/` name, so a linear scan stops at
-        the end of the first block that reaches a name at or past it. Each block it reads is
-        checked whole.
+        Refs are sorted, and `HEAD` sorts before every `refs/` name, so the scan reads the ref
+        blocks in order up to the first block that reaches a name at or past `HEAD`, and then
+        the block after it: Git's lookup peeks at that block's first name, and reads on into it
+        for the record after `HEAD`. A table with a ref index must send Git's lookup to the same
+        block. Each block read is checked whole.
         """
         if self.ref_end <= self.header_len:
-            # An empty or log-only table.
+            # An empty or log-only table: Git reads no refs from it.
             return None
-        pos = 0
+        pos: int | None = 0
         prior = b""
-        while pos < self.ref_end:
-            if pos and self.indexed and self.data[pos] == ord("i"):
-                return None
-            block_end, found, prior, past = self._ref_block(pos, prior)
-            if found is not None:
-                return found
-            if past:
-                return None
-            pos = self._next_block(pos, block_end)
+        while pos is not None:
+            block = self._ref_block(pos, prior, budget)
+            prior = block.last
+            following = self._next_block(pos, block.end, _REF)
+            if block.reached:
+                if following is not None:
+                    self._ref_block(following, prior, budget)
+                if self.index_root and self._index_seek(budget) != pos:
+                    raise _MalformedError
+                return block.found
+            pos = following
+        if self.index_root:
+            # Every name sorts before `HEAD`: Git's indexed lookup would run off the index.
+            raise _MalformedError
         return None
 
-    def _next_block(self, pos: int, block_end: int) -> int:
-        """Where the block after the one at `pos` begins, past any NUL padding."""
-        if not self.block_size:
-            return block_end
-        aligned = min(pos + self.block_size, self.ref_end)
-        if any(self.data[block_end:aligned]):
-            raise _MalformedError
-        return aligned
+    def _next_block(self, pos: int, block_end: int, kind: int) -> int | None:
+        """Where Git reads the block after the one at `pos`, or None where its `kind` ends.
 
-    def _ref_block(self, pos: int, prior: bytes) -> tuple[int, _Record | None, bytes, bool]:
-        """Read the ref block at `pos`: where it ends, its `HEAD` record, its last name, and
-        whether a name in it sorts at or past `HEAD`.
+        Git steps a whole block size from a padded block's start, or to the block's end when
+        the table is unaligned or a non-NUL byte follows the block. The NUL padding must be all
+        NUL here. Past the last block, or at a block of another type, the section ends; a byte
+        that is no block type is a table Git refuses.
         """
-        block_end, records_start, records_end, restarts = self._restart_points(pos)
-        found: _Record | None = None
-        past = False
+        data = self.data
+        following = block_end
+        if self.block_size and block_end < pos + self.block_size and not data[block_end]:
+            following = pos + self.block_size
+            if any(data[block_end : min(following, self.footer_start)]):
+                raise _MalformedError
+        if following >= self.footer_start:
+            return None
+        if data[following] not in _BLOCK_TYPES:
+            raise _MalformedError
+        if data[following] != kind:
+            return None
+        return following
+
+    def _index_seek(self, budget: _Budget) -> int:
+        """The ref block Git's indexed lookup for `HEAD` lands in, reading each index block whole.
+
+        Git scans the top level from the root the footer names, moving on while the next index
+        block's first key is at or before `HEAD`; then, level by level, takes the first record
+        whose key (the last name in the block it points to) is at or past `HEAD`, until that
+        record points to a ref block. Each level sits before the one above it, so a pointer that
+        does not go back is a table this read cannot place.
+        """
+        pos = self.index_root
+        end, records = self._index_block(pos, budget)
+        while (following := self._next_block(pos, end, _INDEX)) is not None:
+            following_end, following_records = self._index_block(following, budget)
+            if following_records[0][0] > _HEAD:
+                break
+            pos, end, records = following, following_end, following_records
+        while True:
+            target = next((offset for key, offset in records if key >= _HEAD), None)
+            if target is None or target >= pos:
+                raise _MalformedError
+            kind = self.data[self.header_len if target == 0 else target]
+            if kind == _REF:
+                return target
+            # Any other block is no index block, which `_index_block` refuses.
+            pos = target
+            _, records = self._index_block(pos, budget)
+
+    def _index_block(self, pos: int, budget: _Budget) -> tuple[int, list[tuple[bytes, int]]]:
+        """An index block read whole: its end and its records, each a last name and an offset."""
+        data = self.data
+        block_end, cursor, records_end, restarts = self._restart_points(pos, _INDEX, self.index_end)
+        waiting = iter(restarts)
+        restart = next(waiting, None)
         name = b""
-        cursor = records_start
+        records: list[tuple[bytes, int]] = []
+        while cursor < records_end:
+            if restart is not None and restart < cursor:
+                raise _MalformedError
+            at_restart = restart == cursor
+            if at_restart:
+                restart = next(waiting, None)
+            prefix, cursor = _varint(data, cursor, records_end)
+            packed, cursor = _varint(data, cursor, records_end)
+            suffix_len = packed >> 3
+            if packed & 0x7 or prefix > len(name) or (at_restart and prefix):
+                raise _MalformedError
+            if cursor + suffix_len > records_end:
+                raise _MalformedError
+            key = name[:prefix] + data[cursor : cursor + suffix_len]
+            budget.spend(key)
+            if key <= name:
+                raise _MalformedError
+            name = key
+            cursor += suffix_len
+            offset, cursor = _varint(data, cursor, records_end)
+            records.append((key, offset))
+        if cursor != records_end or restart is not None:
+            raise _MalformedError
+        return block_end, records
+
+    def _ref_block(self, pos: int, prior: bytes, budget: _Budget) -> _Block:
+        """Read the ref block at `pos`, whose names must all sort after `prior`."""
+        block_end, cursor, records_end, restarts = self._restart_points(pos, _REF, self.ref_end)
+        found: _Record | None = None
+        reached = False
+        name = b""
         waiting = iter(restarts)
         restart = next(waiting, None)
         while cursor < records_end:
@@ -251,29 +372,30 @@ class _Table:
             if at_restart:
                 restart = next(waiting, None)
             name, record, cursor = self._ref_record(cursor, records_end, name, at_restart)
+            budget.spend(name)
             if name <= prior:
                 raise _MalformedError
             prior = name
             if name == _HEAD:
                 found = record
-            past = past or name >= _HEAD
+            reached = reached or name >= _HEAD
         if cursor != records_end or restart is not None:
             raise _MalformedError
-        return block_end, found, prior, past
+        return _Block(block_end, found, prior, reached)
 
-    def _restart_points(self, pos: int) -> tuple[int, int, int, list[int]]:
-        """A ref block's end, where its records start and end, and its restart points.
+    def _restart_points(self, pos: int, kind: int, bound: int) -> tuple[int, int, int, list[int]]:
+        """A block's end, where its records start and end, and its restart points.
 
         The first block shares its start with the file header, and its length and restart
         offsets count from the start of the file; the first restart point is the first record.
         """
         data = self.data
         start = self.header_len if pos == 0 else pos
-        if start + 4 > self.ref_end or data[start] != ord("r"):
+        if start + 4 > bound or data[start] != kind:
             raise _MalformedError
         block_end = pos + _uint(data, start + 1, 3)
         records_start = start + 4
-        if block_end > self.ref_end or (self.block_size and block_end - pos > self.block_size):
+        if block_end > bound or (self.block_size and block_end - pos > self.block_size):
             raise _MalformedError
         if block_end < records_start + 2:
             raise _MalformedError

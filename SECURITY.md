@@ -1528,9 +1528,12 @@ the session folder, and stops at any parent the privacy walk to that folder did 
 folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
 stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence. A
 `HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread,
-and so does a reftable stack Compass cannot place: a table over a cap, missing, linked or damaged,
-a deleted `HEAD`, tables out of update-index order, or a ref storage value Git would refuse or that
-keeps the refs elsewhere; the origin is still read, and it limits
+and so does a reftable stack Compass cannot place: a table over a cap, missing, linked or damaged
+(any table in the stack, as Git reads them all), a table of another hash than the repository's
+`extensions.objectFormat`, a deleted `HEAD`, tables out of update-index order, a stack that would
+take more parsing than a fixed bound (16 MB of names built, each record counted as at least 128
+bytes), or a ref storage value Git would refuse or that keeps the refs elsewhere; the origin is
+still read, and it limits
 which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a ref nor a commit,
 or no `HEAD`, makes the checkout unreadable, because Git would then use the checkout above it.
 From the remote, only its host and repository are kept, and only when the config names exactly

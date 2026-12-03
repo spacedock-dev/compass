@@ -1564,6 +1564,29 @@ def _ref_storage(config: bytes | None) -> bytes | None:
     return storage[-1]
 
 
+# The object name length of each `extensions.objectFormat` value Git takes, by exact name (hash.c).
+_OBJECT_HASH_LENS = {b"sha1": 20, b"sha256": 32}
+
+
+def _object_hash_len(config: bytes | None) -> int | None:
+    """The object name length a repository's ref tables must carry, from its common config.
+
+    Git takes the last `extensions.objectFormat`, and SHA-1 without one, and refuses a table of
+    another hash. A value Git refuses, or a config this read cannot parse, is None.
+    """
+    items = None if config is None else git_config.config_items(config)
+    if items is None:
+        return None
+    formats = [
+        item.value
+        for item in items
+        if item.section == b"extensions" and item.subsection is None and item.key == b"objectformat"
+    ]
+    if not formats:
+        return _OBJECT_HASH_LENS[b"sha1"]
+    return None if formats[-1] is None else _OBJECT_HASH_LENS.get(formats[-1])
+
+
 def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
     """The config's headers and keys, or None when this read cannot place them with confidence.
 
@@ -1737,7 +1760,9 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
         storage = _ref_storage(None if configs is None else configs[0])
         if storage == b"reftable":
             tables = _reftable_tables(gitdir, policy)
-            branch, read = _reftable_branch(None if tables is None else reftable.head(tables))
+            hash_len = _object_hash_len(None if configs is None else configs[0])
+            found = None if tables is None or hash_len is None else reftable.head(tables, hash_len)
+            branch, read = _reftable_branch(found)
         elif storage is None:
             branch, read = None, False
         if read and branch is None:

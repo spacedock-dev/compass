@@ -340,7 +340,10 @@ Branch matching has limits, and these are known:
 - Compass cannot read a branch name Git would refuse. In a reftable checkout
   (`git init --ref-format=reftable`) it reads the branch from the ref tables, and cannot read it
   when the tables are over its limits (64 tables, 4 MB for one table, 8 MB in all), are a link, sit
-  elsewhere because `extensions.refStorage` names a location, or are damaged. Such a checkout makes
+  elsewhere because `extensions.refStorage` names a location, or use another hash than the
+  repository's `extensions.objectFormat`. It also cannot read it when any table in the stack is
+  damaged, since Git reads them all, or when a table written with a `reftable.blockSize` as large
+  as the table holds more than about 100,000 refs. Such a checkout makes
   each lane it could name say Compass can't tell: every Linear lane, and the GitHub lanes of its `origin` repository, or every GitHub lane
   when Compass does not know its repository.
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every tracker lane

@@ -337,31 +337,61 @@ its source where the description is silent:
   stack and the main worktree in the common one, so that one path serves both
   (`refs/reftable-backend.c`). `tables.list` names the tables oldest first; each name must be a
   plain file name in that folder, and the list may name at most 64.
-- The newest table with a `HEAD` record decides, as in Git's merged read. A deletion there, no
-  record anywhere, or tables whose update indexes do not rise with their place in the stack leave
-  the branch unread. Git orders by stack position alone; a stack where the two disagree is one Git
-  would never write, so Compass does not choose between them.
-- Within a table, the scan starts at the first ref block and stops at the end of the first block
-  that reaches a name at or past `HEAD`. `HEAD` sorts before every `refs/` name, so that is nearly
-  always the first block. Each block it reads is checked whole: the restart table, prefix
-  compression, strict name order, each record's update index against the table's range, and the
-  value types. The footer must repeat the header and match its CRC-32, and the sections it names
-  must start in order with the block type they claim. Obj and log blocks are never read; a table
-  whose first block is a log block holds no refs, as Git takes it.
+- Git looks `HEAD` up in every table of the stack and fails if any of them fails, and the newest
+  table with a `HEAD` record decides (`reftable/merged.c`). Compass reads every table too, so a
+  table it cannot place leaves the branch unread even below a newer table that holds `HEAD`. A
+  deletion there, no record anywhere, or tables whose update indexes do not rise with their place
+  in the stack leave the branch unread. Git orders by stack position alone; a stack where the two
+  disagree is one Git would never write, so Compass does not choose between them.
+- Every table must carry the repository's hash: SHA-1, or SHA-256 when `extensions.objectFormat`
+  in the common config says `sha256`. Git refuses a stack holding a table of another hash, and a
+  value Git refuses leaves the branch unread.
+- Within a table, Compass reads at least what Git's lookup reads (`reftable/table.c` and
+  `block.c`). Git scans the ref blocks from the first, peeking at each next block's first name and
+  moving into that block while the name sorts at or before `HEAD`. It then reads the record at
+  `HEAD`'s place and the record after it, which can sit in the next block. Compass reads the ref
+  blocks in order up to the first that reaches a name at or past `HEAD`, then the block after it.
+  `HEAD` sorts before every `refs/` name, so that is nearly always the first two blocks. Compass
+  steps from block to block by Git's rule: a whole block size from a padded block's start, or to
+  the block's end when the table is unaligned or a non-NUL byte follows the block. A byte there
+  that is no block type is a table Git refuses, and a block of another type ends the refs.
+- A table with a ref index sends Git's lookup through the index rather than the scan. Compass
+  walks the index the same way: the top level from the root the footer names, peeking at the next
+  index block there, then down one level at a time to a ref block. That walk must land on the
+  block the scan found. An index whose keys are out of order, or that points anywhere else, leaves
+  the branch unread.
+- Each block read is checked whole: the restart table, prefix compression, strict name order, each
+  record's update index against the table's range, and the value types. The footer must repeat the
+  header and match its CRC-32, and the sections it names must start in order with the block type
+  they claim. Obj and log blocks are never read. A table whose first block is a log block holds no
+  refs, as Git takes it, and obj blocks with no abbreviation length are a table Git refuses.
+- The work is bounded: each read of a stack may build 16 MB of names, with each record charged 128
+  bytes on top of its name. Prefix compression lets each record rebuild a name as long as the one
+  before it, and without a bound one hostile 4 MB table took about 30 seconds to read; within the
+  bound any stack under the caps reads in well under a second. A stack Git wrote needs a few
+  blocks of each table, or a whole table only when `reftable.blockSize` spans it, so only such a
+  table with more than about 100,000 refs goes unread.
 - A symbolic `HEAD` under `refs/heads/` goes through the same name rules as a `HEAD` file. An
   object is a detached `HEAD`.
 
-Two things the read does not check. Bytes after the block that holds `HEAD` are not read, just as
-Git's own lookup seeks to that block and reads no further. And no checksum covers the records, so a
-damaged branch name reads as the damaged name, which is also what Git reads. A test damages real
-tables byte by byte and asks Git which branch each damaged stack names whenever Compass reads one
-other than the original.
+What the read does not check. No checksum covers the records, so a damaged branch name reads as
+the damaged name, which is also what Git reads. And Git goes on to look up the branch `HEAD` names,
+which Compass does not: when that branch is itself a symbolic ref, or its own block is one Git
+cannot read, Git's answer differs from the one read here.
+
+Tests damage real tables, including tables of several ref blocks, a ref index of one level, two
+top-level blocks or two levels, several tables and SHA-256. Every damaged stack Compass reads a
+branch from is put to Git, which must read the same branch for `HEAD`.
 
 Alternatives weighed for the read itself:
 
-- **Seeking through the ref index.** Git binary-searches the restart points and uses the index for
-  a large table. Under the caps, a linear scan from the first block reaches `HEAD` at once and
-  needs no second code path to get wrong.
+- **Scanning the ref blocks and ignoring the index.** The first version did this: a linear scan
+  reaches `HEAD` at once and needs no second code path. But the index decides which block Git
+  reads, so one damaged index byte made Git name another branch than the scan found. The scan
+  stays, because it checks the blocks in order, and the index walk must agree with it.
+- **Reading only the newest table that holds `HEAD`, and only as far as its block.** The first
+  version did this too. Git reads every table and the block after `HEAD`'s, so damage there made
+  Git fail, or name the older table's branch, while Compass named the newest one's.
 - **Reading only the first block.** It would avoid reading a whole table, but it needs a
   partial-read primitive beside the guarded whole-file read that every plan file uses. The caps
   bound the whole-file read instead, and a stack over them leaves its branch unread, which the
