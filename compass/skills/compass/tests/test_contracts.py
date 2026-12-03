@@ -2254,6 +2254,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         "compass_runtime.io": {
             "compass_runtime.config",
+            # The Plan checkout read takes an origin and its rewrites from Git's config grammar.
+            "compass_runtime.git_config",
             # The Plan lane join keeps only an origin's host and repository (`parse_remote`).
             "compass_runtime.git_status",
             "compass_runtime.state",
@@ -2433,6 +2435,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # ordering to think about, and nothing it does can reach back into state.
         "compass_runtime.focus": {"compass_runtime.rooted_path"},
         "compass_runtime.git_status": {"compass_runtime.rooted_path"},
+        # Git's config grammar for the Plan page's two config readers: a leaf, so `io` and
+        # `plan.sources` share one reading without either importing the other.
+        "compass_runtime.git_config": set(),
         "compass_runtime.rooted_path": set(),
         # A project's declaring files as the commit a session began on held them: it reads them
         # through `git_status`'s committed-file read and owns every bound on what it parses.
@@ -2497,6 +2502,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.tracker_source",
         },
         "compass_runtime.plan.sources": {
+            # The include check reads Git's config grammar the checkout read shares.
+            "compass_runtime.git_config",
             "compass_runtime.io",
             "compass_runtime.plan.grammar",
             "compass_runtime.plan.model",

@@ -20,7 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from urllib.parse import quote
 
-from . import git_status
+from . import git_config, git_status
 from . import state as runtime_state
 from .terminal_sessions import printable, printable_text
 
@@ -1455,18 +1455,7 @@ _HEAD_REF = b"ref: refs/heads/"
 # otherwise passes over it to the checkout above (setup.c `validate_headref`).
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
 _DETACHED = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n?")
-_CONFIG_SECTION = re.compile(rb"\s*\[([^\]\n]*)\]\s*(?:[#;].*)?")
-# Git reads a section name in any case and a subsection, the remote's name, exactly.
-_ORIGIN_SECTION = re.compile(rb'(?i:remote)\s+"origin"')
-_INCLUDE_SECTION = re.compile(rb"include(?:if)?(?:\s.*)?", re.IGNORECASE)
-# `(.*\S)?` rather than a lazy `(.*?)\s*`, which takes quadratic time on a long run of spaces.
-_CONFIG_URL = re.compile(rb"\s*url\s*=\s*(.*\S)?\s*", re.IGNORECASE)
-# A `[url "<base>"]` section's `insteadOf` rewrites a fetch URL; `pushInsteadOf` only a push.
-_URL_SECTION = re.compile(rb'(?i:url)\s+".*"')
-_CONFIG_INSTEAD_OF = re.compile(rb"\s*insteadof\s*=\s*(.*\S)?\s*", re.IGNORECASE)
-# Git still reads the older dotted section names, `[remote.origin]` and `[url.<base>]`.
-_DOTTED_SECTION = re.compile(rb"(?i:remote|url)\..*")
-_SECTION_START = re.compile(rb"\s*\[")
+_DOTTED_SECTIONS = frozenset({b"remote", b"url"})
 _PLAIN_URL = re.compile(rb'"?([^\s"#;\\]+)"?')
 # What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
 # names `.invalid`, so a refused name says the real branch lives where this read cannot see,
@@ -1519,37 +1508,41 @@ def _head_branch(data: bytes) -> tuple[str | None, bool]:
     return name, True
 
 
-def _config_sections_understood(data: bytes) -> bool:
-    """Whether every section line parses, with no include and no dotted remote or url section.
+def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
+    """The config's headers and keys, or None when this read cannot place them with confidence.
 
-    Each of those could name an origin, or rewrite one, where this read does not look.
+    Each of these could name an origin, or rewrite one, where this read does not look: a file
+    Git's grammar rejects, an include, a dotted `remote` or `url` section (Git still reads the
+    older names), and a key on its header's line.
     """
-    for line in data.split(b"\n"):
-        section = _CONFIG_SECTION.fullmatch(line)
-        if section is None:
-            if _SECTION_START.match(line):
-                return False
-            continue
-        name = section[1].strip()
-        if _INCLUDE_SECTION.fullmatch(name) or _DOTTED_SECTION.fullmatch(name):
-            return False
-    return True
+    items = git_config.config_items(data)
+    if items is None or git_config.config_reaches_outside(data):
+        return None
+    for item in items:
+        dotted = b"." in item.section and item.section.split(b".")[0] in _DOTTED_SECTIONS
+        if dotted or item.inline:
+            return None
+    return items
 
 
-def _config_rewrites(data: bytes) -> list[bytes] | None:
-    """Every `insteadOf` prefix a config's `[url]` sections declare, or None for a form not parsed.
+def _names_origin(items: tuple[git_config.ConfigItem, ...]) -> bool:
+    return any(
+        item.key is None and item.section == b"remote" and item.subsection == b"origin"
+        for item in items
+    )
 
-    A comment, continuation or quoting this read does not follow could change the prefix.
+
+def _config_rewrites(items: tuple[git_config.ConfigItem, ...]) -> list[bytes] | None:
+    """Every `insteadOf` prefix a config's `[url "<base>"]` sections declare, or None for a value
+    not parsed.
+
+    A comment, quoting or missing value this read does not follow could change the prefix.
+    `pushInsteadOf` is another key and is not read.
     """
     rewrites: list[bytes] = []
-    in_url = False
-    for line in data.split(b"\n"):
-        section = _CONFIG_SECTION.fullmatch(line)
-        if section is not None:
-            in_url = _URL_SECTION.fullmatch(section[1].strip()) is not None
-            continue
-        if in_url and (entry := _CONFIG_INSTEAD_OF.fullmatch(line)) is not None:
-            if (plain := _PLAIN_URL.fullmatch(entry[1] or b"")) is None:
+    for item in items:
+        if item.section == b"url" and item.subsection is not None and item.key == b"insteadof":
+            if item.value is None or (plain := _PLAIN_URL.fullmatch(item.value)) is None:
                 return None
             rewrites.append(plain[1])
     return rewrites
@@ -1558,30 +1551,30 @@ def _config_rewrites(data: bytes) -> list[bytes] | None:
 def _config_origin(data: bytes, worktree: bytes | None = None) -> _Origin:
     """The host and repository of the one plain `origin` URL, and whether there is no origin.
 
-    The origin is unknown whenever Git might read another: an include, a section this read does
-    not parse, more or fewer than one plain URL, or an `insteadOf` rewrite in either config that
-    covers the URL, since Git then fetches from somewhere else, such as a fork. A rewrite in the
-    person's global or system config is not read: the guide records it as an accepted limit.
+    The origin is unknown whenever Git might read another: a file this read cannot place (see
+    `_config_items`), more or fewer than one plain URL, or an `insteadOf` rewrite in either
+    config that covers the URL, since Git then fetches from somewhere else, such as a fork. A
+    rewrite in the person's global or system config is not read: the guide records it as an
+    accepted limit. Values are read as Git joins them, so a continued `url` or `insteadOf` is
+    one value and a continued line that looks like a header is not one.
     """
-    if not _config_sections_understood(data) or (
-        worktree is not None and not _config_sections_understood(worktree)
-    ):
+    items = _config_items(data)
+    extra = None if worktree is None else _config_items(worktree)
+    if items is None or (worktree is not None and extra is None):
         return _UNKNOWN_ORIGIN
-    urls: list[bytes] = []
-    in_origin = named = False
-    for line in data.split(b"\n"):
-        section = _CONFIG_SECTION.fullmatch(line)
-        if section is not None:
-            in_origin = _ORIGIN_SECTION.fullmatch(section[1].strip()) is not None
-            named = named or in_origin
-            continue
-        if in_origin and (entry := _CONFIG_URL.fullmatch(line)) is not None:
-            urls.append(entry[1] or b"")
-    if not named:
+    if extra is not None and _names_origin(extra):
+        # A worktree's own config could point origin elsewhere.
+        return _UNKNOWN_ORIGIN
+    if not _names_origin(items):
         return None, True
-    if len(urls) != 1 or (plain := _PLAIN_URL.fullmatch(urls[0])) is None:
+    urls = [
+        item.value
+        for item in items
+        if item.section == b"remote" and item.subsection == b"origin" and item.key == b"url"
+    ]
+    if len(urls) != 1 or urls[0] is None or (plain := _PLAIN_URL.fullmatch(urls[0])) is None:
         return _UNKNOWN_ORIGIN
-    for rewrites in (_config_rewrites(config) for config in (data, worktree) if config):
+    for rewrites in (_config_rewrites(config) for config in (items, extra) if config):
         if rewrites is None or any(plain[1].startswith(prefix) for prefix in rewrites):
             return _UNKNOWN_ORIGIN
     # Only the host and repository leave here: the URL can carry a credential.
@@ -1678,9 +1671,6 @@ def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
     except (PlanReadError, NotOwnedError, OSError):
         return _UNKNOWN_ORIGIN
     if configs[0] is None:
-        return _UNKNOWN_ORIGIN
-    if configs[1] is not None and _ORIGIN_SECTION.search(configs[1]):
-        # A worktree's own config could point origin elsewhere.
         return _UNKNOWN_ORIGIN
     return _config_origin(configs[0], configs[1])
 

@@ -607,7 +607,6 @@ class SessionCheckoutTest(unittest.TestCase):
             f'[url "{fork}"]\n\tinsteadOf = https://github.com/paper-kite/ ; fork\n',
             f'[url "{fork}"]\n\tinsteadOf = https://github.com/paper-kite/ # fork\n',
             f'[url "{fork}"] insteadOf = https://github.com/paper-kite/\n',
-            f'[url "{fork}"]\n\tinsteadOf = https://github.com/\\\npaper-kite/\n',
             f'[url "{fork}"]\n\tinsteadOf = "https://github.com/""paper-kite/"\n',
             f'[url "{fork}"]\n\tinsteadOf = "https://github.com/paper-kite/" # c\n',
             f'[url "{fork}"]\n\tinsteadOf =\n',
@@ -686,6 +685,217 @@ class SessionCheckoutTest(unittest.TestCase):
         self.assertEqual(
             ("1180-links", None, False), (found.branch, found.origin, found.origin_absent)
         )
+
+    def git_reads(self, config: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        """What real Git says about one config file, so each row names a reading Git agrees with."""
+        return subprocess.run(
+            [GIT or "git", "config", "-f", str(config), *args],
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+
+    def test_a_continued_value_whose_next_line_starts_with_a_bracket_keeps_the_origin(
+        self,
+    ) -> None:
+        upstream = "https://github.com/paper-kite/atlas"
+        git(self.repo, "remote", "set-url", "origin", upstream)
+        config = self.repo / ".git" / "config"
+        plain = config.read_text()
+        for text in (
+            '[alias]\n\tx = "!f() { \\\n[ -n \\"$1\\" ] && echo ok; }; f"\n',
+            "[alias]\n\tx = a \\\n[b]\n",
+            '[alias]\n\tx = a \\\n[remote "upstream"]\n\ty = z\n',
+        ):
+            with self.subTest(text=text):
+                config.write_text(plain + text)
+                # Git joins the line, so the bracket opens no section and origin is unchanged.
+                self.assertEqual(
+                    upstream, self.git_reads(config, "--get", "remote.origin.url").stdout.strip()
+                )
+                self.assertEqual("", self.git_reads(config, "--get-regexp", r"^b\.").stdout)
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual(
+                    (("github.com", "paper-kite/atlas"), False), (found.origin, found.origin_absent)
+                )
+
+    def test_a_continued_value_that_looks_like_an_origin_section_is_not_an_origin(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        config = self.repo / ".git" / "config"
+        plain = config.read_text()
+        fake = '[alias]\n\tx = a \\\n[remote "origin"]\n\turl = https://github.com/other/repo\n'
+        config.write_text(plain + fake)
+        self.assertEqual(1, self.git_reads(config, "--get", "remote.origin.url").returncode)
+        found = self.checkout(self.repo)
+        assert found is not None
+        # The config was read through and names no origin; the look-alike is part of an alias.
+        self.assertEqual((None, True), (found.origin, found.origin_absent))
+        # Beside a real origin, the look-alike is not a second url that makes it unknown.
+        upstream = "https://github.com/paper-kite/atlas"
+        config.write_text(plain + f'[remote "origin"]\n\turl = {upstream}\n' + fake)
+        self.assertEqual(
+            upstream, self.git_reads(config, "--get", "remote.origin.url").stdout.strip()
+        )
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual(
+            (("github.com", "paper-kite/atlas"), False), (found.origin, found.origin_absent)
+        )
+
+    def test_a_continued_url_is_read_as_the_one_value_git_joins(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        config = self.repo / ".git" / "config"
+        config.write_text(
+            config.read_text()
+            + '[remote "origin"]\n\turl = https://github.com/paper-kite/\\\natlas.git\n'
+        )
+        self.assertEqual(
+            "https://github.com/paper-kite/atlas.git",
+            self.git_reads(config, "--get", "remote.origin.url").stdout.strip(),
+        )
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual(
+            (("github.com", "paper-kite/atlas"), False), (found.origin, found.origin_absent)
+        )
+
+    def test_a_continued_rewrite_is_read_whole_and_a_look_alike_inside_a_value_is_not_one(
+        self,
+    ) -> None:
+        upstream = "https://github.com/paper-kite/atlas"
+        git(self.repo, "remote", "set-url", "origin", upstream)
+        config = self.repo / ".git" / "config"
+        plain = config.read_text()
+        atlas = ("github.com", "paper-kite/atlas")
+        for text, fetched, origin in (
+            # The joined prefix covers origin, so Git fetches from the fork.
+            (
+                '[url "git@github.com:me/"]\n\tinsteadOf = https://github.com/\\\npaper-kite/\n',
+                "git@github.com:me/atlas",
+                None,
+            ),
+            # The joined prefix is another address, so origin stays.
+            (
+                '[url "git@gitlab.com:me/"]\n\tinsteadOf = https://gitlab.com/\\\nfoo/\n',
+                upstream,
+                atlas,
+            ),
+            # A line that looks like an insteadOf is the tail of another key's value.
+            (
+                '[url "git@github.com:me/"]\n\tpushInsteadOf = x \\\n\tinsteadOf = https://github.com/\n',
+                upstream,
+                atlas,
+            ),
+        ):
+            with self.subTest(text=text):
+                config.write_text(plain + text)
+                self.assertEqual(fetched, git_quiet(self.repo, "remote", "get-url", "origin"))
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual((origin, False), (found.origin, found.origin_absent))
+
+    def test_a_config_git_rejects_never_says_there_is_no_origin(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        config = self.repo / ".git" / "config"
+        plain = config.read_text()
+        for text in (
+            '[core]\n\tx = "unterminated\n',
+            "[core]\n\tx = a\\q\n",
+            '[remote "origin"\n\turl = https://github.com/paper-kite/atlas\n',
+        ):
+            with self.subTest(text=text):
+                config.write_text(plain + text)
+                self.assertNotEqual(0, self.git_reads(config, "--list").returncode)
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual((None, False), (found.origin, found.origin_absent))
+
+    def test_a_worktree_config_that_defines_origin_makes_it_unknown_not_absent(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        worktree = self.root / "wt-1238"
+        git(self.repo, "worktree", "add", "-q", "-b", "1238-links", str(worktree))
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        git(
+            worktree,
+            "config",
+            "--worktree",
+            "remote.origin.url",
+            "https://github.com/paper-kite/atlas",
+        )
+        # Git reads the worktree's origin, though the common config names none.
+        self.assertEqual(
+            "https://github.com/paper-kite/atlas",
+            git_quiet(worktree, "remote", "get-url", "origin"),
+        )
+        found = self.checkout(worktree)
+        assert found is not None
+        self.assertEqual(
+            ("1238-links", None, False), (found.branch, found.origin, found.origin_absent)
+        )
+
+    def test_a_config_with_a_byte_order_mark_or_crlf_lines_keeps_its_origin(self) -> None:
+        upstream = "https://github.com/paper-kite/atlas"
+        git(self.repo, "remote", "remove", "origin")
+        config = self.repo / ".git" / "config"
+        plain = config.read_bytes()
+        atlas = (("github.com", "paper-kite/atlas"), False)
+        for label, data in (
+            (
+                "a byte order mark",
+                b"\xef\xbb\xbf" + b'[remote "origin"]\n\turl = ' + upstream.encode() + b"\n",
+            ),
+            (
+                "CRLF lines",
+                (plain + b'[remote "origin"]\n\turl = ' + upstream.encode() + b"\n").replace(
+                    b"\n", b"\r\n"
+                ),
+            ),
+            (
+                "CRLF and a continued url",
+                (
+                    plain + b'[remote "origin"]\n\turl = https://github.com/paper-kite/\\\natlas\n'
+                ).replace(b"\n", b"\r\n"),
+            ),
+        ):
+            with self.subTest(label=label):
+                config.write_bytes(data)
+                self.assertEqual(
+                    upstream, self.git_reads(config, "--get", "remote.origin.url").stdout.strip()
+                )
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual(atlas, (found.origin, found.origin_absent))
+
+    def test_a_url_or_rewrite_with_no_value_makes_the_origin_unknown(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        config = self.repo / ".git" / "config"
+        plain = config.read_text()
+        good = '[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        for text in (
+            '[remote "origin"]\n\turl\n',
+            good + '[remote "origin"]\n\turl\n',
+            good + '[url "git@github.com:me/"]\n\tinsteadOf\n',
+        ):
+            with self.subTest(text=text):
+                config.write_text(plain + text)
+                # Git is fatal on the valueless key when it resolves origin, so none can be named.
+                fetched = subprocess.run(
+                    [GIT or "git", "remote", "get-url", "origin"],
+                    cwd=self.repo,
+                    check=False,
+                    capture_output=True,
+                    env={
+                        **os.environ,
+                        "GIT_CONFIG_GLOBAL": os.devnull,
+                        "GIT_CONFIG_SYSTEM": os.devnull,
+                    },
+                )
+                self.assertNotEqual(0, fetched.returncode)
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual((None, False), (found.origin, found.origin_absent))
 
 
 class ConfigReadTimeTest(unittest.TestCase):
@@ -977,6 +1187,20 @@ class LaneJoinPublicationTest(unittest.TestCase):
         lanes = self.lanes((("s1", both), ("s2", self.repo)))
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_person_whose_checkout_config_has_a_continued_alias_still_joins_the_lane(
+        self,
+    ) -> None:
+        folder = self.clone("alias-continued", "https://github.com/paper-kite/atlas", "1180-links")
+        config = folder / ".git" / "config"
+        config.write_text(
+            config.read_text() + '[alias]\n\tx = "!f() { \\\n[ -n \\"$1\\" ] && echo ok; }; f"\n'
+        )
+        self.assertEqual(
+            "https://github.com/paper-kite/atlas", git_quiet(folder, "remote", "get-url", "origin")
+        )
+        lanes = self.lanes((("s1", folder), ("s2", self.repo)))
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
 
     def test_a_person_in_a_reftable_checkout_with_an_unknown_origin_sees_compass_cannot_tell(
         self,

@@ -1527,13 +1527,15 @@ which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a
 or no `HEAD`, makes the checkout unreadable, because Git would then use the checkout above it.
 From the remote, only its host and repository are kept, and only when the config names exactly
 one plain URL for the remote named exactly `origin`, includes no other file, and no `insteadOf`
-rewrite in that config or the worktree's own config covers the URL. A config that names no
-`origin` remote means the checkout has none. Any other config, including one with an include, a
-rewrite or section header Compass cannot parse, or an `origin` it cannot read, leaves the origin
-unknown, and so does an `origin` on a host other than github.com, such as an SSH host alias. A
-rewrite in the user's global or system Git config is not read. A branch that names exactly one lane's issue links the session to that lane; one that names
-none or two links nowhere. A session whose end the board recorded joins by folder only, because a
-shared checkout's current branch says nothing about what an ended session worked on. Several live
+rewrite in that config or the worktree's own config covers the URL. Values are read as Git joins
+them, so a continued `url` or `insteadOf` is one value and a continued line that begins with `[` is
+never a header. A config that names no `origin` remote means the checkout has none. Any other
+config, including one with an include, a rewrite or section header Compass cannot parse, an `origin`
+it cannot read, or a file Git's grammar rejects, leaves the origin unknown, and so does an `origin`
+on a host other than github.com, such as an SSH host alias. A rewrite in the user's global or system
+Git config is not read. A branch that names exactly one lane's issue links the session to that lane;
+one that names none or two links nowhere. A session whose end the board recorded joins by folder
+only, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
 Linear key counts as a separate word in the branch, in any case: `orc-3-fix` names ORC-3 and
 `orc-3x` names nothing. A GitHub number counts when it opens a path segment

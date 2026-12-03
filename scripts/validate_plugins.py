@@ -451,6 +451,8 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/entry.py",
     "skills/compass/compass_runtime/terminal_client.py",
     "skills/compass/compass_runtime/loopback_transport.py",
+    # `io.py` and `plan/sources.py` both read Git config through it.
+    "skills/compass/compass_runtime/git_config.py",
     "skills/compass/compass_runtime/terminal_monitor.py",
     "skills/compass/compass_runtime/monitor_store.py",
     # `--drift`, which `terminal_client` imports at the top, so a missing copy breaks every command.
