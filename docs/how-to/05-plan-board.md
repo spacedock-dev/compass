@@ -132,8 +132,9 @@ repository. To limit it, add `"branch_repos"` to the source, listing each reposi
 ```
 
 With the list, a key in a branch names its lane only in a checkout whose `origin` is one of those
-repositories on github.com. Case does not matter. A checkout with no `origin`, or one on another
-repository, names nothing for that source. A checkout whose repository Compass cannot place, such
+repositories on github.com. Case does not matter. Compass reads only `origin`, so if you work from
+a fork, list the fork too. A checkout with no `origin`, or one on another repository, names nothing
+for that source. A checkout whose repository Compass cannot place, such
 as one on an SSH host alias, might be one of yours, so the lane says Compass can't tell instead of
 saying it found no session. [The limits below](#branch-matching-limits) list when that happens.
 
@@ -143,8 +144,9 @@ sources take it. Leave it out and matching stays as before.
 
 When two Linear sources read the same issue, such as a project and one of its milestones, Compass
 combines their lists. The key names its lane in a repository either source lists. If one of them
-has no `branch_repos`, the key counts in any repository. Compass reads the list from your
-settings file and never publishes it.
+has no `branch_repos`, the key counts in any repository. Declare each project once, by name or by
+ID: when one project is declared twice, only the newer read's list applies. Compass reads the list
+from your settings file and never publishes it.
 
 ## Show tracker asks
 
@@ -306,9 +308,9 @@ Branch matching has limits, and these are known:
   repository joins your ENG-12 lane. [List your repositories](#limit-linear-branch-keys) to stop
   that.
 - With `branch_repos`, a checkout Compass cannot place makes the lane say Compass can't tell when
-  its branch names that lane's key, or when its branch could not be read. A listed source's lane
-  also cannot say Compass found no session until a session in one of the listed repositories has
-  been checked.
+  its branch names that lane's key, or when its branch could not be read. Unless the lane has a
+  lane folder, a listed source's lane also cannot say Compass found no session until a session in
+  one of the listed repositories has been checked.
 - Compass reads only the checkout's own Git config and its worktree config. When an `insteadOf`
   rewrite there could change where `origin` points, or Compass cannot parse a rewrite, an include
   or the `origin` setting, Compass does not know the checkout's repository. So does an `origin` on
@@ -372,6 +374,7 @@ or unreadable draft sources and refused lane folders.
 | Refusal | Fix |
 |---|---|
 | Invalid tracker `ask_labels` | Use 1 to 32 distinct, nonblank labels of up to 128 characters each, or omit the setting. |
+| Invalid tracker `branch_repos` | On a Linear source, use 1 to 32 distinct `owner/repo` names, or omit the setting. |
 | A file entry or label breaks a rule above | Fix the entry in `files`. |
 | A tracker table lacks your declared lane, title or status column, or misspells one, such as `Statuz` | Fix the header so the table has all three. |
 | Adjacent tracker tables Compass cannot tell apart | Add a blank line and check both headers. |
