@@ -2429,14 +2429,13 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # The coarse store probe: stat only, no globbing and no reads. Imports
         # config for typing alone, which is why it sits at the bottom layer with
         # sessions and state rather than beside the collectors.
-        # The end-of-session git probe. A leaf on purpose: it imports no runtime
-        # module, holds no state and takes no lock, which is what lets the
-        # coordinator call it from a thread of its own without ordering concerns.
-        # The focus command. A leaf for `git_status`'s reason and with the same
-        # consequence: the coordinator runs it from a request thread with no
-        # ordering to think about, and nothing it does can reach back into state.
+        # Focus runs from a request thread without reaching into state.
         "compass_runtime.focus": {"compass_runtime.rooted_path"},
-        "compass_runtime.git_status": {"compass_runtime.rooted_path"},
+        # The committed-file readers share the supervisor's output limits and group cleanup.
+        "compass_runtime.git_status": {
+            "compass_runtime.rooted_path",
+            "compass_runtime.supervise",
+        },
         # Git's config grammar for the Plan page's two config readers: a leaf, so `io` and
         # `plan.sources` share one reading without either importing the other.
         "compass_runtime.git_config": set(),
