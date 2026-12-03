@@ -151,8 +151,8 @@ flowchart LR
 The server reads your agents' session records (transcripts, task files and SQLite databases)
 without changing them. It serves the dashboard and its bundled assets to your browser. If you set
 up the plan board, the server uses local Git for declared committed files and the installed CLI
-for each declared tracker. For tracker lanes it also reads the `HEAD` file and the repository
-`config` in each session's checkout, or a reftable checkout's ref tables, so it can match a session
+for each declared tracker. For tracker lanes it also reads the `HEAD` file, the branch's own ref
+and the repository `config` in each session's checkout (in a reftable checkout, its ref tables), so it can match a session
 to the lane its branch names; it runs no program for that, and the branch and remote never leave the machine. `--no-git` stops
 those reads. The dashboard can refresh those sources even while you view another tab. Only a browser on the Compass computer can open Plan. The server listens only on `127.0.0.1`.
 `--host 0.0.0.0` exposes it on every network interface with no password; read
