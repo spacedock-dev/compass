@@ -812,6 +812,91 @@ class SessionCheckoutTest(unittest.TestCase):
                 assert found is not None
                 self.assertEqual((None, False), (found.origin, found.origin_absent))
 
+    def test_a_worktree_config_that_defines_origin_makes_it_unknown_not_absent(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        worktree = self.root / "wt-1238"
+        git(self.repo, "worktree", "add", "-q", "-b", "1238-links", str(worktree))
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        git(
+            worktree,
+            "config",
+            "--worktree",
+            "remote.origin.url",
+            "https://github.com/paper-kite/atlas",
+        )
+        # Git reads the worktree's origin, though the common config names none.
+        self.assertEqual(
+            "https://github.com/paper-kite/atlas",
+            git_quiet(worktree, "remote", "get-url", "origin"),
+        )
+        found = self.checkout(worktree)
+        assert found is not None
+        self.assertEqual(
+            ("1238-links", None, False), (found.branch, found.origin, found.origin_absent)
+        )
+
+    def test_a_config_with_a_byte_order_mark_or_crlf_lines_keeps_its_origin(self) -> None:
+        upstream = "https://github.com/paper-kite/atlas"
+        git(self.repo, "remote", "remove", "origin")
+        config = self.repo / ".git" / "config"
+        plain = config.read_bytes()
+        atlas = (("github.com", "paper-kite/atlas"), False)
+        for label, data in (
+            (
+                "a byte order mark",
+                b"\xef\xbb\xbf" + b'[remote "origin"]\n\turl = ' + upstream.encode() + b"\n",
+            ),
+            (
+                "CRLF lines",
+                (plain + b'[remote "origin"]\n\turl = ' + upstream.encode() + b"\n").replace(
+                    b"\n", b"\r\n"
+                ),
+            ),
+            (
+                "CRLF and a continued url",
+                (
+                    plain + b'[remote "origin"]\n\turl = https://github.com/paper-kite/\\\natlas\n'
+                ).replace(b"\n", b"\r\n"),
+            ),
+        ):
+            with self.subTest(label=label):
+                config.write_bytes(data)
+                self.assertEqual(
+                    upstream, self.git_reads(config, "--get", "remote.origin.url").stdout.strip()
+                )
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual(atlas, (found.origin, found.origin_absent))
+
+    def test_a_url_or_rewrite_with_no_value_makes_the_origin_unknown(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        config = self.repo / ".git" / "config"
+        plain = config.read_text()
+        good = '[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        for text in (
+            '[remote "origin"]\n\turl\n',
+            good + '[remote "origin"]\n\turl\n',
+            good + '[url "git@github.com:me/"]\n\tinsteadOf\n',
+        ):
+            with self.subTest(text=text):
+                config.write_text(plain + text)
+                # Git is fatal on the valueless key when it resolves origin, so none can be named.
+                fetched = subprocess.run(
+                    [GIT or "git", "remote", "get-url", "origin"],
+                    cwd=self.repo,
+                    check=False,
+                    capture_output=True,
+                    env={
+                        **os.environ,
+                        "GIT_CONFIG_GLOBAL": os.devnull,
+                        "GIT_CONFIG_SYSTEM": os.devnull,
+                    },
+                )
+                self.assertNotEqual(0, fetched.returncode)
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual((None, False), (found.origin, found.origin_absent))
+
 
 class ConfigReadTimeTest(unittest.TestCase):
     # Measures how long one config parse takes on a long run of spaces.
