@@ -65,4 +65,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "20477add4787fe61a20d5eb9bed59f922d5aeadac07b083a4d3b4851a64bba73": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # reftable branch read for the Plan page lane join (#1237); no Codex derivation path calls it
+    "df2291e3ae2ec17f8711c5e7b384a15e7c95fa9956a72302c3b3012df8772fae": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "d7534a4394fcc76f950aac80edbfaeaaf1760538181ef72ab70ec152dad4ab29": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "cdb758a1b08400fb352bae9e573185ef6676d3911235a45c7b93189c0454f300": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
