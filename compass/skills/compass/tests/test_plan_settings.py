@@ -222,10 +222,45 @@ class PlanSettingsTest(unittest.TestCase):
                 self.assertEqual(expected, settings.report(loaded)["reason"])
                 self.assertNotIn(canary, repr(loaded))
 
-    def test_diagnosis_does_not_echo_an_unknown_key_past_forty_characters(self) -> None:
+    def _unknown_key_detail(self, *names: str) -> str | None:
         good = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
-        loaded = self.load({"version": 1, "trackers": [{**good, "k" * 200: 1}]})
-        self.assertEqual(f'Tracker 1: Compass does not know the key "{"k" * 40}"', loaded.detail)
+        loaded = self.load({"version": 1, "trackers": [{**good, **dict.fromkeys(names, 1)}]})
+        return loaded.detail
+
+    def test_diagnosis_does_not_echo_a_key_shaped_like_a_credential(self) -> None:
+        token_like = "ghp_" + "Z9" * 18
+        for name in (token_like, "Mixed", "has space", "k" * 33, "\u202eevil"):
+            with self.subTest(name=name):
+                detail = self._unknown_key_detail(name)
+                self.assertEqual("Tracker 1: Compass does not know a key in this entry", detail)
+                report = json.dumps(settings.report(self.load(self._payload_with(name))))
+                self.assertNotIn(name, report)
+                self.assertNotIn(token_like, report)
+
+    def _payload_with(self, name: str) -> dict[str, object]:
+        good = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
+        return {"version": 1, "trackers": [{**good, name: 1}]}
+
+    def test_diagnosis_names_up_to_three_plain_unknown_keys_and_counts_the_rest(self) -> None:
+        self.assertEqual(
+            'Tracker 1: Compass does not know the keys "a_1", "b", "c"',
+            self._unknown_key_detail("a_1", "b", "c"),
+        )
+        self.assertEqual(
+            'Tracker 1: Compass does not know the keys "a", "b", "c" and 2 more',
+            self._unknown_key_detail("a", "b", "c", "d", "e"),
+        )
+
+    def test_diagnosis_names_a_key_that_belongs_to_the_other_provider(self) -> None:
+        github = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
+        linear = {"provider": "linear", "workspace": "acme", "project": "plan"}
+        for entry, expected in (
+            ({**github, "workspace": "acme"}, "Tracker 1: workspace is only for Linear sources"),
+            ({**linear, "repo": "owner/repo"}, "Tracker 1: repo is only for GitHub sources"),
+        ):
+            with self.subTest(expected=expected):
+                loaded = self.load({"version": 1, "trackers": [entry]})
+                self.assertEqual(expected, loaded.detail)
 
     def test_a_valid_tracker_list_still_loads(self) -> None:
         good = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}

@@ -138,7 +138,7 @@ for that source. A checkout whose repository Compass cannot place, such
 as one on an SSH host alias, might be one of yours, so the lane says Compass can't tell instead of
 saying it found no session. [The limits below](#branch-matching-limits) list when that happens.
 
-Compass refuses the settings file, and the diagnosis says "Tracker N: invalid branch_repos", when the
+Compass refuses the settings file, and the diagnosis says "Tracker N: invalid branch_repos ...", when the
 value is not a list of one to 32 `owner/repo` names, or repeats a name in any case. Only Linear
 sources take it. Leave it out and matching stays as before.
 
@@ -386,20 +386,20 @@ matches `my-org/atlas`. It does not hide the owner's projects; a marker on the o
 
 ### When --diagnose refuses something
 
-The **Plan settings** section of `--diagnose` names each refused source, its kind and the reason.
-In diagnosis, `Tracker 2` identifies the second entry in the `trackers` list. When Compass refuses
-the file because of one entry, the diagnosis says which, as in `Tracker 2: branch_repos is only for
-Linear sources`. It names a setting by its key and never quotes a value from your file. The board
-still says only that the settings are malformed. On Plan, source
-numbers count entries of the same provider and kind. For file plans, diagnosis includes missing
-or unreadable draft sources and refused lane folders.
+The **Plan settings** section of `--diagnose` names each source by its kind and position, and
+gives the reason for a refusal. In diagnosis, `Tracker 2` identifies the second entry in the
+`trackers` list. When Compass refuses the file because of one entry, the diagnosis says which, as
+in `Tracker 2: branch_repos is only for Linear sources`. It names a setting by its key and never
+quotes a value from your file. The board still says only that the settings are malformed. On Plan,
+source numbers count entries of the same provider and kind. For file plans, diagnosis includes
+missing or unreadable draft sources and refused lane folders.
 
 | Refusal | Fix |
 |---|---|
-| `Tracker N: invalid ask_labels` | Use 1 to 32 distinct, nonblank labels of up to 128 characters each, or omit the setting. |
-| `Tracker N: invalid branch_repos` | Use 1 to 32 distinct `owner/repo` names, or omit the setting. |
-| `Tracker N: branch_repos is only for Linear sources` | Remove `branch_repos` from that GitHub source. |
-| `Tracker N: Compass does not know the key "..."` | Fix the spelling of that key or remove it. A setting that source's kind does not take counts as unknown. |
+| `Tracker N: invalid ask_labels (a list of 1 to 32 different labels, each not blank and at most 128 characters)` | Use 1 to 32 distinct, nonblank labels of up to 128 characters each, or omit the setting. |
+| `Tracker N: invalid branch_repos (a list of 1 to 32 different owner/repo names)` | Use 1 to 32 distinct `owner/repo` names, or omit the setting. |
+| `Tracker N: branch_repos is only for Linear sources` | Remove `branch_repos` from that GitHub source. The same wording covers `workspace`, `project` and `milestone` on a GitHub source, and `repo`, `owner` and `status_field` on a Linear one ("only for GitHub sources"). |
+| `Tracker N: Compass does not know the key "..."` | Fix the spelling of that key or remove it. Up to three keys are named, then "and N more". A key that is not plain lower-case letters, digits and underscores is not named: the line says `Compass does not know a key in this entry`. |
 | `Tracker N: not a valid source` | Check that entry against the source examples above. |
 | A file entry or label breaks a rule above | Fix the entry in `files`. |
 | A tracker table lacks your declared lane, title or status column, or misspells one, such as `Statuz` | Fix the header so the table has all three. |

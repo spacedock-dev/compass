@@ -44,20 +44,30 @@ class InvalidBranchRepos(grammar.SettingsError):
     """Report the refused field without exposing its values."""
 
 
-class LinearOnly(grammar.SettingsError):
-    """A setting only Linear sources take, found on a GitHub source."""
+class OtherProviderKey(grammar.SettingsError):
+    """A key the other provider takes, found on this source: its name and who takes it."""
 
-    def __init__(self, key: str) -> None:
+    def __init__(self, key: str, provider: str) -> None:
         super().__init__()
         self.key = key
+        self.provider = provider
+
+
+_LINEAR_KEYS = ("branch_repos", "workspace", "project", "milestone")
+_GITHUB_KEYS = ("repo", "owner", "status_field")
+
+
+def _other_provider_key(exc: grammar.UnknownKeyError, keys: tuple[str, ...], provider: str) -> None:
+    for name in exc.names:
+        if name in keys:
+            raise OtherProviderKey(name, provider) from None
 
 
 def _github_keys(raw: dict[str, object], required: str, optional: str) -> dict[str, object]:
     try:
         return grammar.keys(raw, required, optional=optional)
     except grammar.UnknownKeyError as exc:
-        if "branch_repos" in exc.names:
-            raise LinearOnly("branch_repos") from None
+        _other_provider_key(exc, _LINEAR_KEYS, "Linear")
         raise
 
 
@@ -76,14 +86,20 @@ class EntryRefused(grammar.SettingsError):
         return f"Tracker {self.number}: {self.problem}"
 
 
-_KEY_NAME_CHARS = 40
+# Every key Compass knows is lower-case snake_case. A key outside this shape is never echoed:
+# it may be a credential pasted as a name, and lower-case text cannot hold the common token shapes.
+_PLAIN_KEY = re.compile(r"[a-z][a-z0-9_]{0,31}")
+_KEY_NAMES_SHOWN = 3
 
 
-def _key_names(names: tuple[str, ...]) -> str:
-    shown = [
-        "".join(ch if ch.isprintable() else "?" for ch in name[:_KEY_NAME_CHARS]) for name in names
-    ]
-    return ", ".join(f'"{name}"' for name in shown)
+def _unknown_key_problem(names: tuple[str, ...]) -> str:
+    plain = [name for name in names if _PLAIN_KEY.fullmatch(name)]
+    if len(plain) != len(names) or not plain:
+        return "Compass does not know a key in this entry"
+    shown = ", ".join(f'"{name}"' for name in plain[:_KEY_NAMES_SHOWN])
+    more = f" and {len(plain) - _KEY_NAMES_SHOWN} more" if len(plain) > _KEY_NAMES_SHOWN else ""
+    noun = "key" if len(plain) == 1 else "keys"
+    return f"Compass does not know the {noun} {shown}{more}"
 
 
 def _problem(exc: grammar.SettingsError) -> str:
@@ -96,11 +112,10 @@ def _problem(exc: grammar.SettingsError) -> str:
         return (
             f"invalid branch_repos (a list of 1 to {MAX_BRANCH_REPOS} different owner/repo names)"
         )
-    if isinstance(exc, LinearOnly):
-        return f"{exc.key} is only for Linear sources"
+    if isinstance(exc, OtherProviderKey):
+        return f"{exc.key} is only for {exc.provider} sources"
     if isinstance(exc, grammar.UnknownKeyError):
-        noun = "key" if len(exc.names) == 1 else "keys"
-        return f"Compass does not know the {noun} {_key_names(exc.names)}"
+        return _unknown_key_problem(exc.names)
     return "not a valid source"
 
 
@@ -273,11 +288,15 @@ def _branch_repos(raw: dict[str, object]) -> tuple[str, ...] | None:
 
 
 def _linear_declaration(value: object) -> LinearDeclaration:
-    raw = grammar.keys(
-        value,
-        "provider kind workspace project",
-        optional="milestone words ask_labels branch_repos",
-    )
+    try:
+        raw = grammar.keys(
+            value,
+            "provider kind workspace project",
+            optional="milestone words ask_labels branch_repos",
+        )
+    except grammar.UnknownKeyError as exc:
+        _other_provider_key(exc, _GITHUB_KEYS, "GitHub")
+        raise
     workspace = grammar.string(raw["workspace"], 63)
     if _WORKSPACE.fullmatch(workspace) is None:
         raise grammar.SettingsError
