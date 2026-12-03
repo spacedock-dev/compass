@@ -289,6 +289,9 @@ def act(args: argparse.Namespace, rows: list[Row], problems: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0] if __doc__ else None)
     parser.add_argument("--here", action="store_true", help="print this interpreter only")
+    parser.add_argument(
+        "--files", action="store_true", help="print the fingerprinted files, one per line"
+    )
     parser.add_argument("--json", action="store_true", help="with --here: one JSON object")
     parser.add_argument(
         "--python", action="append", default=[], metavar="PATH", help="an interpreter; repeatable"
@@ -298,6 +301,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--fixture", type=Path, default=FIXTURE, help="the frozen-stamp fixture")
     args = parser.parse_args(argv)
 
+    if args.files:
+        print("\n".join(fingerprinted_files()))
+        return 0
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     if args.here:
         stamp = raw_stamp()

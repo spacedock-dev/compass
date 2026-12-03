@@ -111,6 +111,12 @@ class StampHelperTest(unittest.TestCase):
             self.assertIn(expected, files)
         self.assertNotIn("scripts/codex_case_source_compat.py", files)
 
+    def test_files_prints_every_fingerprinted_file_for_the_callers_search(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, stamp.main(["--files"]))
+        self.assertEqual(stamp.fingerprinted_files(), out.getvalue().split())
+
     def test_the_guidance_names_the_files_the_ruling_and_the_procedure(self) -> None:
         text = stamp.guidance()
         self.assertIn("compass_runtime/reading.py", text)

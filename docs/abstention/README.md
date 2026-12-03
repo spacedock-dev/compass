@@ -1572,13 +1572,11 @@ to 3.15. The pull request body must say so, and review checks it. In every other
 packets go stale and need a re-freeze.
 
 1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
-   it from the Codex side. For each name, search the fingerprinted Codex modules and what they
-   import:
+   it from the Codex side. For each name, search every fingerprinted file, since the derivation
+   runs through all of them:
 
    ```bash
-   grep -rnw "changed_name" compass/skills/compass/compass_runtime/collectors/codex.py \
-     compass/skills/compass/compass_runtime/{records,observer,transcripts,reader_checks,reading_maps}.py \
-     scripts/codex_case_sources.py scripts/mark_abstention.py
+   grep -nw "changed_name" $(python3 scripts/codex_parser_stamp.py --files)
    ```
 
    Repeat for any function that calls the changed one, until every path ends outside the Codex
