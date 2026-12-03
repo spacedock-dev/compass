@@ -1598,7 +1598,9 @@ could not be read and its origin allows the lane (every Linear lane, and a GitHu
 origin's repository, or every GitHub lane when the origin is unknown or not on github.com);
 when a session checkout's origin is unknown or not on github.com and its branch names the
 lane's GitHub number, or names this lane beside such a number; when a session folder that could
-be in the lane could not be looked up; or for every tracker lane without a folder under `--no-git`. It is null with `not-checked` only for a
+be in the lane could not be looked up; when the lane's tracker sources name different issues for
+it, or one names an issue and another none (sessions in its folder are still listed); or for every
+tracker lane without a folder under `--no-git`. It is null with `not-checked` only for a
 cold snapshot. A private or deleted session folder joins no lane and its checkout is never read, and
 the same holds for one whose ancestry Compass could look up but not clear: a folder that fails the ownership rule,
 or one whose marker scan is over the cap. Folders above the user's own, such as `/` or `/tmp`,
