@@ -20,7 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from urllib.parse import quote
 
-from . import git_config, git_status
+from . import git_config, git_status, reftable
 from . import state as runtime_state
 from .terminal_sessions import printable, printable_text
 
@@ -1450,7 +1450,14 @@ def inspect_plan_git(
 _GIT_HEAD_BYTES = 256
 # How far above a session folder its checkout's root may sit.
 _CHECKOUT_DEPTH = 64
-_HEAD_REF = b"ref: refs/heads/"
+_HEADS = b"refs/heads/"
+_HEAD_REF = b"ref: " + _HEADS
+# A reftable checkout's stack (`reftable.py`): its list names at most `reftable.MAX_TABLES`
+# tables. A table holds every ref, so the main worktree's can be large; the cap on one table
+# and on the stack keeps a refresh's read bounded, and a larger stack's branch goes unread.
+_REFTABLE_LIST_BYTES = 16 * 1024
+_REFTABLE_TABLE_BYTES = 4 * 1024 * 1024
+_REFTABLE_TOTAL_BYTES = 8 * 1024 * 1024
 # Git takes a folder as a checkout when its HEAD is a commit or any `ref: refs/` line, and
 # otherwise passes over it to the checkout above (setup.c `validate_headref`).
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
@@ -1461,9 +1468,9 @@ _LEGACY_REMOTES = ("remotes", "branches")
 # `\s` takes the vertical tab and form feed that Git keeps in a value, and the NUL excluded here is
 # where Git cuts a value short: either one makes the URL something this read does not name.
 _PLAIN_URL = re.compile(rb'"?([^\s"#;\\\x00]+)"?')
-# What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
-# names `.invalid`, so a refused name says the real branch lives where this read cannot see,
-# while the folder is still that checkout and its origin still names its repository.
+# What `git check-ref-format` refuses in a branch name. A refused name says the real branch is
+# one this read cannot name, while the folder is still that checkout and its origin still names
+# its repository. A reftable repository's HEAD file names `.invalid`; its branch is in its tables.
 _REFUSED_REF = re.compile(
     r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^/|/$|\.$|^@$|(?:^|/)\.|\.lock(?:/|$)"
 )
@@ -1476,7 +1483,8 @@ class PlanCheckout:
     Neither is published, logged or sent (SECURITY.md#plan-session-join), so neither shows
     in a repr. A None branch is a detached HEAD or no checkout: no evidence either way.
     `branch_read` False is a checkout whose HEAD names a branch this read cannot see, such as
-    a reftable checkout's: its branch might name any issue its origin allows. A None origin is
+    a name Git would refuse or a reftable stack it cannot place: its branch might name any
+    issue its origin allows. A None origin is
     unknown unless `origin_absent` says the config was read through and names no origin.
     """
 
@@ -1503,13 +1511,57 @@ def _head_branch(data: bytes) -> tuple[str | None, bool]:
         raise PlanReadError(PlanRefusal.UNREADABLE)
     if not data.startswith(_HEAD_REF):
         return None, False
+    return _branch_name(data[len(_HEAD_REF) :].removesuffix(b"\n"))
+
+
+def _branch_name(raw: bytes) -> tuple[str | None, bool]:
+    """The branch a name under `refs/heads/` is, or (None, False) for one Git would refuse."""
     try:
-        name = data[len(_HEAD_REF) :].removesuffix(b"\n").decode("utf-8")
+        name = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None, False
     if not name or not name.isprintable() or _REFUSED_REF.search(name):
         return None, False
     return name, True
+
+
+def _reftable_branch(head: reftable.Head | None) -> tuple[str | None, bool]:
+    """The branch a reftable stack's HEAD names, under the same rules as a HEAD file's."""
+    if head is None:
+        return None, False
+    if head.target is None:
+        return None, True
+    if not head.target.startswith(_HEADS):
+        return None, False
+    return _branch_name(head.target[len(_HEADS) :])
+
+
+def _ref_storage(config: bytes | None) -> bytes | None:
+    """Where Git keeps a repository's refs, from its common config: `files` or `reftable`.
+
+    Git reads `extensions.refStorage` from that one file, includes not followed, and takes it
+    only with `core.repositoryformatversion` 1. None is a value Git refuses, a location after
+    `://` (the refs are elsewhere), or a version Git refuses with it. A config this read cannot
+    parse, or none, keeps the HEAD file's answer: Git writes `.invalid` there for reftable.
+    """
+    items = None if config is None else git_config.config_items(config)
+    if items is None:
+        return b"files"
+    storage: list[bytes | None] = []
+    version: bytes | None = None
+    for item in items:
+        if item.key is None or item.subsection is not None:
+            continue
+        if item.section == b"extensions" and item.key == b"refstorage":
+            storage.append(item.value)
+        elif item.section == b"core" and item.key == b"repositoryformatversion":
+            version = item.value
+    if not storage:
+        return b"files"
+    # Git keeps the last value; any explicit one needs format version 1.
+    if storage[-1] not in {b"files", b"reftable"} or version != b"1":
+        return None
+    return storage[-1]
 
 
 def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
@@ -1638,11 +1690,12 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
 def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
     """The branch a session folder's checkout is on, and for GitHub where its origin points.
 
-    Reads only `HEAD` and the repository's `config` files, and looks for an `origin` entry in its
-    `remotes` and `branches` folders without opening it, through the same guards as a plan
-    source: held directories, the privacy policy on every folder walked (including the Git
-    directory a linked worktree points to), no links and a byte cap. The caller runs it only
-    for a folder whose ancestry was admitted. None means the checkout could not be read.
+    Reads only `HEAD` (a reftable repository's stack instead, see `_reftable_tables`) and the
+    repository's `config` files, and looks for an `origin` entry in its `remotes` and `branches`
+    folders without opening it, through the same guards as a plan source: held directories, the
+    privacy policy on every folder walked (including the Git directory a linked worktree points
+    to), no links and a byte cap. The caller runs it only for a folder whose ancestry was
+    admitted. None means the checkout could not be read.
     """
     if os.name == "nt" or not os.path.isabs(path):
         return None
@@ -1677,9 +1730,50 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
             return None
         branch, read = _head_branch(head)
         if read and branch is None:
+            # A detached HEAD file is no evidence, so no config is read for it (SECURITY.md). A
+            # reftable repository Git wrote keeps `.invalid` there, never a commit.
             return PlanCheckout(None)
-        origin, absent = _checkout_origin(gitdir, policy)
+        configs = _checkout_configs(gitdir, policy)
+        storage = _ref_storage(None if configs is None else configs[0])
+        if storage == b"reftable":
+            tables = _reftable_tables(gitdir, policy)
+            branch, read = _reftable_branch(None if tables is None else reftable.head(tables))
+        elif storage is None:
+            branch, read = None, False
+        if read and branch is None:
+            return PlanCheckout(None)
+        origin, absent = _checkout_origin(configs)
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
+
+
+def _reftable_tables(gitdir: int, policy: PlanPathPolicy) -> list[bytes] | None:
+    """The tables of a Git directory's own reftable stack, oldest first, or None if unread.
+
+    A linked worktree keeps its HEAD in its own Git directory's stack, the main worktree in the
+    common one, so either way it is `<gitdir>/reftable`. Each file goes through the same guards
+    as the HEAD read, with a cap per table and on the stack; a link, a refused folder, a missing
+    table or a name that could leave the folder is None.
+    """
+    try:
+        folder = _plan_subdirectory(gitdir, "reftable", policy)
+        if folder is None:
+            return None
+        try:
+            listing = _read_plan_leaf_at(folder, "tables.list", _REFTABLE_LIST_BYTES)
+            names = None if listing is None else reftable.table_names(listing)
+            if names is None:
+                return None
+            tables: list[bytes] = []
+            for name in names:
+                data = _read_plan_leaf_at(folder, name, _REFTABLE_TABLE_BYTES)
+                if data is None or sum(map(len, tables)) + len(data) > _REFTABLE_TOTAL_BYTES:
+                    return None
+                tables.append(data)
+            return tables
+        finally:
+            os.close(folder)
+    except (PlanReadError, NotOwnedError, OSError):
+        return None
 
 
 def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
@@ -1697,21 +1791,28 @@ def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
         os.close(directory)
 
 
-def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
-    # An unreadable config leaves the branch readable: a Linear key needs no repository.
+# The common config, the worktree's own config, and whether a legacy remote file names origin.
+type _Configs = tuple[bytes | None, bytes | None, bool]
+
+
+def _checkout_configs(gitdir: int, policy: PlanPathPolicy) -> _Configs | None:
+    """A checkout's config files, or None when they could not be read."""
     try:
         common = _plan_common_dir(gitdir, policy)
         try:
-            configs = [
-                _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES),
-                _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES),
-            ]
+            config = _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES)
+            worktree = _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES)
             legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
         finally:
             os.close(common)
     except (PlanReadError, NotOwnedError, OSError):
-        return _UNKNOWN_ORIGIN
-    if configs[0] is None or legacy:
+        return None
+    return config, worktree, legacy
+
+
+def _checkout_origin(configs: _Configs | None) -> _Origin:
+    # An unreadable config leaves the branch readable: a Linear key needs no repository.
+    if configs is None or configs[0] is None or configs[2]:
         # A remote kept in a legacy file is as unknown here as one the config could not place.
         return _UNKNOWN_ORIGIN
     return _config_origin(configs[0], configs[1])

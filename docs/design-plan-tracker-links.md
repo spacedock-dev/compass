@@ -45,9 +45,10 @@ AGENTS.md applied to a new field.
 The same rule covers every session Compass could not place. A lane whose declared folder was
 refused might hold a session Compass cannot see. A session inside two lane folders, or on a branch
 naming two lanes' issues, might be working on either. Each of those lanes says "can't tell" unless
-another session joined it. A `HEAD` naming a branch Git would refuse, such as the `.invalid` a
-reftable repository writes there, is a checkout whose branch is unread rather than a checkout on
-no branch (see [the 2026-12-03 edge cases](#branch-matching-edge-cases-2026-12-03)).
+another session joined it. A `HEAD` naming a branch Git would refuse, or a reftable stack Compass
+cannot place, is a checkout whose branch is unread rather than a checkout on no branch (see
+[the 2026-12-03 edge cases](#branch-matching-edge-cases-2026-12-03) and
+[reading reftable](#reading-reftable-2026-12-03)).
 
 "None found" is also worded for what it measures. A session on `main` is checked evidence, yet
 its branch names no issue, so the lane says Compass found no session for it, not that nobody is
@@ -310,6 +311,62 @@ a key names its lane in any checkout.
   a listed repository say none found while a session works there, the measured-invariant failure
   the GitHub rule exists to avoid.
 
+## Reading reftable, 2026-12-03
+
+Owner ruling, 2026-12-03: build it. Compass reads a reftable checkout's branch itself, without
+running Git, under the same read limits and private-folder checks as other checkout reads. Before
+this, such a checkout kept its origin and its branch went unread, so every lane it could name said
+"can't tell" (the rejected alternative below records that choice).
+
+What changed the answer is the ruling, and where Git is going. Git's own list of planned breaking
+changes (`Documentation/BreakingChanges.adoc`, under Git 3.0) makes `reftable` the default ref
+storage for new repositories. A limit that covered one opt-in format would then cover most new
+checkouts. The same list makes SHA-256 the default object format, so the reader takes version 2
+tables and their 32-byte object names too.
+
+How it reads, following Git's format description (`Documentation/technical/reftable.adoc`) and
+its source where the description is silent:
+
+- The config decides, as it does for Git: `extensions.refStorage` in the common config, with
+  `core.repositoryformatversion` 1. Git never reads a reftable repository's `HEAD` file for the
+  branch, so a decoy name there is ignored. A value Git would refuse, a location after `://`
+  (the refs live elsewhere) or the wrong format version leaves the branch unread. A config Compass
+  cannot parse, or none, keeps the `HEAD` file's answer, which for a reftable repository Git wrote
+  is `.invalid`, so its branch stays unread.
+- The stack is `<gitdir>/reftable`. A linked worktree keeps `HEAD` in its own Git directory's
+  stack and the main worktree in the common one, so that one path serves both
+  (`refs/reftable-backend.c`). `tables.list` names the tables oldest first; each name must be a
+  plain file name in that folder, and the list may name at most 64.
+- The newest table with a `HEAD` record decides, as in Git's merged read. A deletion there, no
+  record anywhere, or tables whose update indexes do not rise with their place in the stack leave
+  the branch unread. Git orders by stack position alone; a stack where the two disagree is one Git
+  would never write, so Compass does not choose between them.
+- Within a table, the scan starts at the first ref block and stops at the end of the first block
+  that reaches a name at or past `HEAD`. `HEAD` sorts before every `refs/` name, so that is nearly
+  always the first block. Each block it reads is checked whole: the restart table, prefix
+  compression, strict name order, each record's update index against the table's range, and the
+  value types. The footer must repeat the header and match its CRC-32, and the sections it names
+  must start in order with the block type they claim. Obj and log blocks are never read; a table
+  whose first block is a log block holds no refs, as Git takes it.
+- A symbolic `HEAD` under `refs/heads/` goes through the same name rules as a `HEAD` file. An
+  object is a detached `HEAD`.
+
+Two things the read does not check. Bytes after the block that holds `HEAD` are not read, just as
+Git's own lookup seeks to that block and reads no further. And no checksum covers the records, so a
+damaged branch name reads as the damaged name, which is also what Git reads. A test damages real
+tables byte by byte and asks Git which branch each damaged stack names whenever Compass reads one
+other than the original.
+
+Alternatives weighed for the read itself:
+
+- **Seeking through the ref index.** Git binary-searches the restart points and uses the index for
+  a large table. Under the caps, a linear scan from the first block reaches `HEAD` at once and
+  needs no second code path to get wrong.
+- **Reading only the first block.** It would avoid reading a whole table, but it needs a
+  partial-read primitive beside the guarded whole-file read that every plan file uses. The caps
+  bound the whole-file read instead, and a stack over them leaves its branch unread, which the
+  guide records as a limit.
+
 ## Ended sessions and shared checkouts
 
 A checkout has one current branch. A session whose end the board recorded joins by folder only,
@@ -348,6 +405,8 @@ followed through the guarded reads, not the climb.
   scope shipped as an opt-in setting on 2026-12-03 (below), never as a default.
 - **Parsing reftable.** Reading a reftable checkout's branch means a binary table parser and new
   reads under the Git directory, for one storage format. Its checkout keeps its origin instead.
+  Superseded on 2026-12-03 by the owner's ruling to build it, with Git 3.0 set to make reftable the
+  default: see [reading reftable](#reading-reftable-2026-12-03).
 - **Running `git` for the branch.** `git rev-parse` would add a subprocess per session folder
   inside the plan reply's deadline and run Git in a folder the plan settings never named. Two
   guarded file reads give the same answer for the only forms that count (`refs/heads/<name>`,

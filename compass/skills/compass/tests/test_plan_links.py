@@ -5,16 +5,18 @@ from __future__ import annotations
 import functools
 import json
 import os
+import random
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+import zlib
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import git_config
+from compass_runtime import git_config, reftable
 from compass_runtime import io as runtime_io
 from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
 
@@ -311,6 +313,17 @@ def require_reftable(test: unittest.TestCase) -> None:
         test.skipTest("This Git cannot make a reftable repository")
 
 
+def keep_tables(test: unittest.TestCase) -> None:
+    """Stop Git compacting the stack after each write, so a test sees several tables.
+
+    Git reads only this variable for it (refs/reftable-backend.c); `reftable.autoCompaction`
+    left its geometric compaction running.
+    """
+    patcher = mock.patch.dict(os.environ, {"GIT_TEST_REFTABLE_AUTOCOMPACTION": "false"})
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 def git_quiet(root: Path, *args: str) -> str:
     return subprocess.run(
         [GIT or "git", *args],
@@ -395,7 +408,7 @@ class SessionCheckoutTest(unittest.TestCase):
         head = self.repo / ".git" / "HEAD"
         original = head.read_bytes()
         atlas = ("github.com", "paper-kite/atlas")
-        # A reftable repository's HEAD always names `.invalid`; the real branch is elsewhere.
+        # Git refuses each name. `.invalid` is what a reftable repository's HEAD file holds.
         for name in (
             b".invalid",
             b"feature/.hidden",
@@ -435,7 +448,7 @@ class SessionCheckoutTest(unittest.TestCase):
         found = self.checkout(path)
         return None if found is None else (found.branch, found.branch_read, found.origin)
 
-    def test_a_person_in_a_reftable_checkout_keeps_its_origin_but_not_its_branch(self) -> None:
+    def test_a_person_in_a_reftable_checkout_keeps_its_origin_and_its_branch(self) -> None:
         require_reftable(self)
         table = self.root / "table"
         git(self.root, "init", "-q", "--ref-format=reftable", "-b", "1180-links", str(table))
@@ -443,7 +456,7 @@ class SessionCheckoutTest(unittest.TestCase):
         self.assertEqual(b"ref: refs/heads/.invalid\n", (table / ".git" / "HEAD").read_bytes())
         self.assertEqual("1180-links", git_quiet(table, "branch", "--show-current"))
         self.assertEqual(
-            (None, False, ("github.com", "other-harbor/signal")),
+            ("1180-links", True, ("github.com", "other-harbor/signal")),
             self.branch_read_and_origin(table / "."),
         )
 
@@ -1497,6 +1510,744 @@ class SessionCheckoutTest(unittest.TestCase):
                 self.assertTrue(accepted, (key, value))
 
 
+def rt_varint(value: int) -> bytes:
+    """Git's ofs-delta varint, as `put_var_int` writes it."""
+    out = [value & 0x7F]
+    value >>= 7
+    while value:
+        value -= 1
+        out.append(0x80 | (value & 0x7F))
+        value >>= 7
+    return bytes(reversed(out))
+
+
+def rt_record(
+    name: bytes, kind: int, value: bytes = b"", *, delta: int = 0, prefix: int = 0
+) -> bytes:
+    """One ref record. `name` is the suffix after `prefix` bytes of the record before it."""
+    return rt_varint(prefix) + rt_varint(len(name) << 3 | kind) + name + rt_varint(delta) + value
+
+
+def rt_symref(name: bytes, target: bytes, *, delta: int = 0) -> bytes:
+    return rt_record(name, 3, rt_varint(len(target)) + target, delta=delta)
+
+
+def rt_object(name: bytes, *, delta: int = 0, hash_len: int = 20) -> bytes:
+    return rt_record(name, 1, b"\x11" * hash_len, delta=delta)
+
+
+def rt_deleted(name: bytes, *, delta: int = 0) -> bytes:
+    return rt_record(name, 0, delta=delta)
+
+
+def rt_block(records: list[bytes], start: int, restarts: list[int] | None = None) -> bytes:
+    """A ref block's body after its 4-byte header, for a block whose records begin at `start`."""
+    offsets, body = [], b""
+    for index, record in enumerate(records):
+        if restarts is None or index in restarts:
+            offsets.append(start + len(body))
+        body += record
+    tail = b"".join(offset.to_bytes(3, "big") for offset in offsets)
+    return body + tail + len(offsets).to_bytes(2, "big")
+
+
+def rt_table(
+    blocks: list[list[bytes]],
+    *,
+    low: int = 1,
+    high: int = 1,
+    version: int = 1,
+    hash_id: bytes = b"sha1",
+    block_size: int = 0,
+    restarts: list[int] | None = None,
+) -> bytes:
+    """A reftable file of ref blocks, unaligned unless `block_size` pads each block but the last."""
+    header = b"REFT" + bytes([version]) + block_size.to_bytes(3, "big")
+    header += low.to_bytes(8, "big") + high.to_bytes(8, "big")
+    if version == 2:
+        header += hash_id
+    data = header
+    for index, records in enumerate(blocks):
+        begin = 0 if index == 0 else len(data)
+        body = rt_block(records, len(header) + 4 if index == 0 else 4, restarts)
+        length = len(data) - begin + 4 + len(body)
+        data += b"r" + length.to_bytes(3, "big") + body
+        if block_size and index < len(blocks) - 1:
+            data += bytes(begin + block_size - len(data))
+    footer = header + bytes(40)
+    return data + footer + zlib.crc32(footer).to_bytes(4, "big")
+
+
+def rt_reseal(data: bytes, version: int = 1) -> bytes:
+    """The same table with its footer CRC recomputed, so a test reaches the part it damaged."""
+    size = 68 if version == 1 else 72
+    footer = data[-size:-4]
+    return data[:-size] + footer + zlib.crc32(footer).to_bytes(4, "big")
+
+
+BRANCH_HEAD = rt_symref(b"HEAD", b"refs/heads/1180-links")
+BRANCH = reftable.Head(b"refs/heads/1180-links")
+
+
+class ReftableFormatTest(unittest.TestCase):
+    """Git's reftable format, read only as far as `HEAD`, on tables built byte by byte."""
+
+    def test_a_head_naming_a_branch_reads_as_that_symbolic_ref(self) -> None:
+        self.assertEqual(BRANCH, reftable.head([rt_table([[BRANCH_HEAD]])]))
+
+    def test_a_head_naming_an_object_reads_as_detached(self) -> None:
+        for record in (rt_object(b"HEAD"), rt_record(b"HEAD", 2, b"\x22" * 40)):
+            with self.subTest(record=record):
+                self.assertEqual(reftable.Head(None), reftable.head([rt_table([[record]])]))
+
+    def test_a_sha256_table_reads_its_thirty_two_byte_object_names(self) -> None:
+        records = [BRANCH_HEAD, rt_object(b"refs/heads/1180-links", hash_len=32)]
+        table = rt_table([records], version=2, hash_id=b"s256")
+        self.assertEqual(BRANCH, reftable.head([table]))
+        detached = rt_table([[rt_object(b"HEAD", hash_len=32)]], version=2, hash_id=b"s256")
+        self.assertEqual(reftable.Head(None), reftable.head([detached]))
+        # Read as SHA-1, the same bytes no longer line up.
+        short = rt_table([[rt_object(b"HEAD", hash_len=32), BRANCH_HEAD]], version=1)
+        self.assertIsNone(reftable.head([short]))
+
+    def test_the_newest_table_that_holds_head_decides(self) -> None:
+        old = rt_table([[rt_symref(b"HEAD", b"refs/heads/main")]], low=1, high=3)
+        new = rt_table([[BRANCH_HEAD]], low=4, high=4)
+        self.assertEqual(BRANCH, reftable.head([old, new]))
+        self.assertEqual(reftable.Head(b"refs/heads/main"), reftable.head([old]))
+        # A newer table that does not mention HEAD leaves the older one's answer.
+        other = rt_table([[rt_object(b"refs/heads/zz")]], low=5, high=5)
+        self.assertEqual(BRANCH, reftable.head([old, new, other]))
+
+    def test_a_deletion_of_head_in_a_newer_table_cannot_tell(self) -> None:
+        old = rt_table([[BRANCH_HEAD]], low=1, high=1)
+        gone = rt_table([[rt_deleted(b"HEAD")]], low=2, high=2)
+        self.assertIsNone(reftable.head([old, gone]))
+        # A deletion of another ref is read through.
+        branch = rt_table([[rt_deleted(b"refs/heads/old")]], low=2, high=2)
+        self.assertEqual(BRANCH, reftable.head([old, branch]))
+
+    def test_tables_out_of_update_index_order_cannot_tell(self) -> None:
+        first = rt_table([[rt_symref(b"HEAD", b"refs/heads/main")]], low=1, high=3)
+        for label, second in (
+            ("older", rt_table([[BRANCH_HEAD]], low=1, high=1)),
+            ("overlapping", rt_table([[BRANCH_HEAD]], low=3, high=4)),
+            ("backwards", rt_table([[BRANCH_HEAD]], low=5, high=4)),
+        ):
+            with self.subTest(label=label):
+                self.assertIsNone(reftable.head([first, second]))
+        self.assertEqual(BRANCH, reftable.head([first, rt_table([[BRANCH_HEAD]], low=4, high=4)]))
+
+    def test_a_record_whose_update_index_falls_outside_its_table_cannot_tell(self) -> None:
+        self.assertEqual(
+            BRANCH,
+            reftable.head(
+                [rt_table([[rt_symref(b"HEAD", BRANCH.target or b"", delta=2)]], high=3)]
+            ),
+        )
+        late = rt_symref(b"HEAD", b"refs/heads/1180-links", delta=3)
+        self.assertIsNone(reftable.head([rt_table([[late]], low=1, high=3)]))
+
+    def test_tables_of_different_hashes_cannot_tell(self) -> None:
+        sha1 = rt_table([[rt_symref(b"HEAD", b"refs/heads/main")]], low=1, high=1)
+        sha256 = rt_table([[BRANCH_HEAD]], low=2, high=2, version=2, hash_id=b"s256")
+        self.assertIsNone(reftable.head([sha1, sha256]))
+
+    def test_a_prefix_compressed_head_record_is_found(self) -> None:
+        records = [
+            rt_object(b"HEAC"),
+            rt_record(b"D", 3, rt_varint(21) + b"refs/heads/1180-links", prefix=3),
+        ]
+        self.assertEqual(BRANCH, reftable.head([rt_table([records], restarts=[0])]))
+        # A prefix longer than the name before it is a table this read cannot place.
+        wrong = [rt_object(b"HEAC"), rt_record(b"EAD", 3, rt_varint(4) + b"refs", prefix=5)]
+        self.assertIsNone(reftable.head([rt_table([wrong], restarts=[0])]))
+        # A restart point must hold a full name.
+        self.assertIsNone(reftable.head([rt_table([records], restarts=[0, 1])]))
+
+    def test_head_in_a_later_aligned_block_is_found_past_the_padding(self) -> None:
+        names = [b"AUTO_%03d" % index for index in range(12)]
+        first = [rt_object(name) for name in names]
+        table = rt_table([first, [BRANCH_HEAD]], block_size=512)
+        self.assertGreater(len(table), 512)
+        self.assertEqual(BRANCH, reftable.head([table]))
+        # The padding must be NUL bytes.
+        padded = bytearray(table)
+        padded[500] = 1
+        self.assertIsNone(reftable.head([bytes(padded)]))
+        # Unaligned, the second block follows the first directly.
+        self.assertEqual(BRANCH, reftable.head([rt_table([first, [BRANCH_HEAD]])]))
+
+    def test_names_out_of_order_or_repeated_cannot_tell(self) -> None:
+        for records in (
+            [BRANCH_HEAD, rt_object(b"AUTO_MERGE")],
+            [BRANCH_HEAD, BRANCH_HEAD],
+        ):
+            with self.subTest(records=records):
+                self.assertIsNone(reftable.head([rt_table([records])]))
+        across = rt_table([[rt_object(b"ORIG_HEAD")], [BRANCH_HEAD]])
+        self.assertIsNone(reftable.head([across]))
+
+    def test_a_log_only_table_holds_no_head_and_is_read_through(self) -> None:
+        old = rt_table([[BRANCH_HEAD]], low=1, high=1)
+        header = rt_table([], low=2, high=2)[:24]
+        # A log block's bytes are never inflated: only its type says the table holds no refs.
+        log = b"g\x00\x00\x10" + b"\x78\x9c" + bytes(10)
+        for position in (0, 24):
+            with self.subTest(position=position):
+                footer = header + bytes(24) + position.to_bytes(8, "big") + bytes(8)
+                only = header + log + footer + zlib.crc32(footer).to_bytes(4, "big")
+                self.assertEqual(BRANCH, reftable.head([old, only]))
+        footer = header + bytes(24) + (30).to_bytes(8, "big") + bytes(8)
+        moved = header + log + footer + zlib.crc32(footer).to_bytes(4, "big")
+        self.assertIsNone(reftable.head([old, moved]))
+
+    def test_an_empty_stack_or_a_table_without_head_cannot_tell(self) -> None:
+        self.assertIsNone(reftable.head([]))
+        self.assertIsNone(reftable.head([rt_table([])]))
+        # An empty table above the one that holds HEAD changes nothing.
+        empty = rt_table([], low=2, high=2)
+        self.assertEqual(BRANCH, reftable.head([rt_table([[BRANCH_HEAD]]), empty]))
+        self.assertIsNone(reftable.head([rt_table([[rt_object(b"refs/heads/main")]])]))
+
+    def test_a_stack_over_the_table_cap_cannot_tell(self) -> None:
+        tables = [
+            rt_table([[BRANCH_HEAD]], low=index, high=index)
+            for index in range(1, reftable.MAX_TABLES + 2)
+        ]
+        self.assertIsNone(reftable.head(tables))
+        self.assertEqual(BRANCH, reftable.head(tables[: reftable.MAX_TABLES]))
+
+    def test_table_names_are_plain_names_inside_the_reftable_folder(self) -> None:
+        self.assertEqual(
+            ("0x000000000001-0x000000000004-8ee2d23a.ref", "b.ref"),
+            reftable.table_names(b"0x000000000001-0x000000000004-8ee2d23a.ref\n\nb.ref\n"),
+        )
+        self.assertEqual((), reftable.table_names(b""))
+        for listing in (
+            b"../config\n",
+            b"/etc/hosts\n",
+            b"sub/x.ref\n",
+            b".\n",
+            b"..\n",
+            b".hidden.ref\n",
+            b"a\x00b.ref\n",
+            b"a b.ref\n",
+            b"a.ref\r\n",
+            b"caf\xc3\xa9.ref\n",
+            b"x" * 256 + b"\n",
+            b"".join(b"t%d.ref\n" % index for index in range(reftable.MAX_TABLES + 1)),
+        ):
+            with self.subTest(listing=listing[:40]):
+                self.assertIsNone(reftable.table_names(listing))
+
+
+class ReftableHostileInputTest(unittest.TestCase):
+    """A damaged or hostile table is a table this read cannot place, and says so at once."""
+
+    # Times the whole hostile set against a bound.
+    REAL_TIME_TESTS = True
+
+    def setUp(self) -> None:
+        self.good = rt_table(
+            [[rt_object(b"AUTO_MERGE"), BRANCH_HEAD, rt_object(b"refs/heads/1180-links")]],
+            high=2,
+        )
+        self.assertEqual(BRANCH, reftable.head([self.good]))
+        self.started = time.monotonic()
+
+    def tearDown(self) -> None:
+        self.assertLess(time.monotonic() - self.started, 5.0)
+
+    def unread(self, data: bytes) -> None:
+        self.assertIsNone(reftable.head([data]))
+
+    def test_every_truncation_cannot_tell(self) -> None:
+        block_end = int.from_bytes(self.good[25:28], "big")
+        for size in range(len(self.good)):
+            with self.subTest(size=size):
+                self.unread(self.good[:size])
+                resealed = rt_reseal(self.good[:size] + self.good[-68:])
+                if size < block_end:
+                    self.unread(resealed)
+                else:
+                    # Bytes after the block that holds HEAD are never read, as Git's lookup
+                    # seeks to HEAD's block and reads no further.
+                    self.assertEqual(BRANCH, reftable.head([resealed]))
+        self.unread(self.good + b"\x00")
+
+    def test_a_bad_magic_version_or_checksum_cannot_tell(self) -> None:
+        for offset, byte in ((0, b"X"), (3, b"S"), (4, b"\x00"), (4, b"\x03"), (4, b"\x02")):
+            with self.subTest(offset=offset, byte=byte):
+                damaged = self.good[:offset] + byte + self.good[offset + 1 :]
+                self.unread(damaged)
+                self.unread(rt_reseal(damaged[:-68] + damaged[:24] + damaged[-44:]))
+        crc = bytearray(self.good)
+        crc[-1] ^= 1
+        self.unread(bytes(crc))
+        # A footer that disagrees with the header, even sealed, is not the same table.
+        footer = bytearray(self.good)
+        footer[-68 + 23] = 9
+        self.unread(rt_reseal(bytes(footer)))
+        self.unread(rt_table([[BRANCH_HEAD]], version=2, hash_id=b"md5!"))
+
+    def test_out_of_range_lengths_and_offsets_cannot_tell(self) -> None:
+        block_len = int.from_bytes(self.good[25:28], "big")
+        for length in (0, 4, 27, 29, block_len - 1, block_len + 1, len(self.good), 0xFFFFFF):
+            with self.subTest(block_len=length):
+                self.unread(self.good[:25] + length.to_bytes(3, "big") + self.good[28:])
+        for position in range(5):
+            # Each footer position pointing past the footer, or into the header.
+            for value in (len(self.good), 2**58, 3):
+                with self.subTest(position=position, value=value):
+                    raw = value << 5 if position == 1 else value
+                    footer = bytearray(self.good[-68:-4])
+                    footer[24 + 8 * position : 32 + 8 * position] = raw.to_bytes(8, "big")
+                    self.unread(rt_reseal(self.good[:-68] + bytes(footer) + bytes(4)))
+        # A block that names a type other than a ref block where the refs begin.
+        self.unread(self.good[:24] + b"g" + self.good[25:])
+        self.unread(self.good[:24] + b"i" + self.good[25:])
+        # A symbolic ref whose target runs past the block.
+        long_target = rt_record(b"HEAD", 3, rt_varint(4000) + b"refs/heads/x")
+        self.unread(rt_table([[long_target]]))
+        # Reserved value types, with or without bytes after them.
+        for kind in range(4, 8):
+            for tail in (b"", b"x" * 40):
+                with self.subTest(kind=kind, tail=tail[:1]):
+                    self.unread(rt_table([[rt_record(b"HEAD", kind, tail)]]))
+        # A section the footer places inside the ref block: the block would run past it.
+        good = rt_table([[rt_object(b"AUTO_MERGE"), rt_symref(b"HEAD", b"refs/heads/g-1180")]])
+        inside = good.index(b"g-1180")
+        footer = bytearray(good[-68:-4])
+        footer[24 + 24 : 24 + 32] = inside.to_bytes(8, "big")
+        self.unread(rt_reseal(good[:-68] + bytes(footer) + bytes(4)))
+
+    def test_huge_varints_cannot_tell(self) -> None:
+        for varint in (b"\xff" * 9 + b"\x7f", b"\xff" * 64, b"\x80" * 12 + b"\x00", b"\xff"):
+            for field in ("prefix", "suffix", "delta", "target"):
+                with self.subTest(varint=varint[:4], field=field):
+                    if field == "prefix":
+                        record = varint + rt_varint(4 << 3 | 3) + b"HEAD" + b"\x00\x04refs"
+                    elif field == "suffix":
+                        record = b"\x00" + varint + b"HEAD"
+                    elif field == "delta":
+                        record = b"\x00" + rt_varint(4 << 3 | 3) + b"HEAD" + varint + b"\x04refs"
+                    else:
+                        record = b"\x00" + rt_varint(4 << 3 | 3) + b"HEAD\x00" + varint + b"refs"
+                    self.unread(rt_table([[record]]))
+
+    def test_a_varint_that_runs_on_through_the_block_cannot_tell_at_once(self) -> None:
+        # Without a length cap each continuation byte would grow the value further, and the
+        # work with it: this run is one block of continuation bytes.
+        for run in (b"\x80" * 200_000, b"\xff" * 200_000):
+            with self.subTest(byte=run[:1]):
+                record = b"\x00" + rt_varint(4 << 3 | 3) + b"HEAD" + run + b"\x00\x04refs"
+                started = time.monotonic()
+                self.unread(rt_table([[record]]))
+                self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_cyclic_overlapping_or_misplaced_restart_points_cannot_tell(self) -> None:
+        records = [rt_object(b"AUTO_MERGE"), BRANCH_HEAD, rt_object(b"refs/heads/1180-links")]
+        body = b"".join(records)
+        starts = [28, 28 + len(records[0]), 28 + len(records[0]) + len(records[1])]
+        for label, offsets in (
+            ("descending", [starts[1], starts[0]]),
+            ("repeated", [starts[0], starts[0]]),
+            ("mid-record", [starts[0], starts[1] + 2]),
+            ("before the records", [4, starts[0]]),
+            ("into the restart table", [starts[0], 28 + len(body)]),
+            ("past the block", [starts[0], 0xFFFFFF]),
+            ("first record left out", [starts[1]]),
+        ):
+            with self.subTest(label=label):
+                tail = b"".join(offset.to_bytes(3, "big") for offset in offsets)
+                tail += len(offsets).to_bytes(2, "big")
+                length = 28 + len(body) + len(tail)
+                header = self.good[:24]
+                block = b"r" + length.to_bytes(3, "big") + body + tail
+                footer = header + bytes(40)
+                self.unread(header + block + footer + zlib.crc32(footer).to_bytes(4, "big"))
+        for count in (0, 0xFFFF):
+            with self.subTest(count=count):
+                damaged = bytearray(self.good)
+                block_end = int.from_bytes(self.good[25:28], "big")
+                damaged[block_end - 2 : block_end] = count.to_bytes(2, "big")
+                self.unread(bytes(damaged))
+
+    def test_a_large_table_is_scanned_in_linear_time(self) -> None:
+        # Many records before HEAD in one block, each a restart point.
+        names = [b"A%07d" % index for index in range(20000)]
+        table = rt_table([[*[rt_object(name) for name in names], BRANCH_HEAD]])
+        started = time.monotonic()
+        self.assertEqual(BRANCH, reftable.head([table]))
+        self.assertLess(time.monotonic() - started, 2.0)
+
+
+@unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
+class ReftableCheckoutTest(unittest.TestCase):
+    """A reftable checkout's branch, read from its tables the way Git reads it."""
+
+    ATLAS = ("github.com", "paper-kite/atlas")
+
+    def setUp(self) -> None:
+        require_reftable(self)
+        temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.repo = self.root / "atlas"
+        keep_tables(self)
+        git(self.root, "init", "-q", "--ref-format=reftable", "-b", "main", str(self.repo))
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(self.repo, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
+        self.gitdir = self.repo / ".git"
+        self.policy = runtime_io.PlanPathPolicy()
+
+    def read(
+        self, path: Path, policy: runtime_io.PlanPathPolicy | None = None
+    ) -> tuple[str | None, bool, tuple[str, str] | None] | None:
+        found = runtime_io.plan_session_checkout(str(path), policy or self.policy)
+        return None if found is None else (found.branch, found.branch_read, found.origin)
+
+    def tables(self, gitdir: Path | None = None) -> list[Path]:
+        folder = (gitdir or self.gitdir) / "reftable"
+        return [folder / name for name in (folder / "tables.list").read_text().split()]
+
+    def append_table(self, *records: bytes) -> None:
+        """A newer table on top of the stack, as a writer Compass does not know might add."""
+        last = self.tables()[-1].read_bytes()
+        index = int.from_bytes(last[16:24], "big") + 1
+        name = f"0x{index:012x}-0x{index:012x}-c0ffee00.ref"
+        (self.gitdir / "reftable" / name).write_bytes(
+            rt_table([list(records)], low=index, high=index)
+        )
+        with (self.gitdir / "reftable" / "tables.list").open("a") as listing:
+            listing.write(name + "\n")
+
+    def test_a_person_on_a_reftable_branch_naming_an_issue_has_that_branch_read(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "jared/1180-links")
+        (self.repo / "deep" / "er").mkdir(parents=True)
+        self.assertEqual(b"ref: refs/heads/.invalid\n", (self.gitdir / "HEAD").read_bytes())
+        for folder in (self.repo, self.repo / "deep" / "er"):
+            with self.subTest(folder=folder):
+                self.assertEqual(("jared/1180-links", True, self.ATLAS), self.read(folder))
+
+    def test_switching_branches_in_a_reftable_checkout_reads_each_branch_in_turn(self) -> None:
+        for branch, create in (("1180-links", True), ("ORC-3-catalogue", True), ("main", False)):
+            with self.subTest(branch=branch):
+                git(self.repo, "switch", "-q", *(("-c",) if create else ()), branch)
+                self.assertEqual(branch, git_quiet(self.repo, "branch", "--show-current"))
+                self.assertEqual((branch, True, self.ATLAS), self.read(self.repo))
+
+    def test_a_detached_head_in_a_reftable_checkout_is_no_branch_evidence(self) -> None:
+        git(self.repo, "switch", "-q", "--detach")
+        self.assertEqual(
+            runtime_io.PlanCheckout(None),
+            runtime_io.plan_session_checkout(str(self.repo), self.policy),
+        )
+
+    def test_a_reftable_branch_is_read_across_several_tables_and_after_compaction(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        for name in ("a", "b", "c"):
+            git(self.repo, "branch", name)
+        self.assertGreater(len(self.tables()), 1)
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+        git(self.repo, "pack-refs", "--all")
+        self.assertEqual(1, len(self.tables()))
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+
+    def test_a_reftable_with_many_ref_blocks_and_an_index_reads_its_branch(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        commit = git_quiet(self.repo, "rev-parse", "HEAD")
+        lines = "".join(f"create refs/tags/t{index:05d} {commit}\n" for index in range(4000))
+        subprocess.run(
+            [GIT or "git", "update-ref", "--stdin"],
+            cwd=self.repo,
+            input=lines,
+            text=True,
+            check=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+        git(self.repo, "pack-refs", "--all")
+        (table,) = self.tables()
+        data = table.read_bytes()
+        self.assertGreater(len(data), 8 * 4096)
+        # The footer names a ref index: the table has more ref blocks than a reader would scan.
+        self.assertGreater(int.from_bytes(data[-68 + 24 : -68 + 32], "big"), 0)
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+
+    def test_a_deleted_ref_is_read_through_and_a_deleted_head_cannot_tell(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        git(self.repo, "branch", "gone")
+        git(self.repo, "branch", "-q", "-D", "gone")
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+        self.append_table(rt_deleted(b"HEAD"))
+        self.assertEqual("", git_quiet(self.repo, "branch", "--show-current"))
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+
+    def test_a_linked_worktree_of_a_reftable_repository_reads_its_own_head(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        worktree = self.root / "wt"
+        git(self.repo, "worktree", "add", "-q", "-b", "ORC-3-catalogue", str(worktree))
+        own = self.gitdir / "worktrees" / "wt"
+        self.assertTrue((own / "reftable" / "tables.list").is_file())
+        self.assertEqual(b"ref: refs/heads/.invalid\n", (own / "HEAD").read_bytes())
+        self.assertEqual(("ORC-3-catalogue", True, self.ATLAS), self.read(worktree))
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+        git(worktree, "switch", "-q", "-c", "1181-next")
+        self.assertEqual(("1181-next", True, self.ATLAS), self.read(worktree))
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+
+    def test_a_long_reftable_branch_name_is_read_whole(self) -> None:
+        name = "1180-" + "long-" * 80 + "links"
+        git(self.repo, "switch", "-q", "-c", name)
+        self.assertEqual((name, True, self.ATLAS), self.read(self.repo))
+
+    def test_a_reftable_head_naming_a_branch_git_would_refuse_is_unread_and_keeps_its_origin(
+        self,
+    ) -> None:
+        for target in (
+            b"refs/heads/.invalid",
+            b"refs/heads/a..b",
+            b"refs/heads/topic.lock",
+            b"refs/heads/bad\x01name",
+            b"refs/heads/caf\xe9",
+            b"refs/heads/",
+            b"refs/remotes/origin/main",
+            b"HEAD",
+        ):
+            with self.subTest(target=target):
+                self.append_table(rt_symref(b"HEAD", target))
+                self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        self.append_table(rt_symref(b"HEAD", b"refs/heads/ORC-3-catalogue"))
+        self.assertEqual("ORC-3-catalogue", git_quiet(self.repo, "branch", "--show-current"))
+        self.assertEqual(("ORC-3-catalogue", True, self.ATLAS), self.read(self.repo))
+
+    def test_a_linked_reftable_folder_list_or_table_is_not_followed(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        folder = self.gitdir / "reftable"
+        moved = self.root / "elsewhere"
+        for label, original in (
+            ("folder", folder),
+            ("list", folder / "tables.list"),
+            ("table", self.tables()[-1]),
+        ):
+            with self.subTest(label=label):
+                original.rename(moved)
+                original.symlink_to(moved)
+                self.assertEqual("1180-links", git_quiet(self.repo, "branch", "--show-current"))
+                self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+                original.unlink()
+                moved.rename(original)
+                self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+        table = self.tables()[-1]
+        os.link(table, self.root / "second-name")
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+
+    def test_a_private_reftable_folder_is_not_read(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        private = runtime_io.PlanPathPolicy(
+            private_ids=runtime_io.plan_private_identities((str(self.gitdir / "reftable"),))
+        )
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo, private))
+        marked = runtime_io.PlanPathPolicy(
+            marked_name=sources.Privacy((sources.Marker("reftable", "component"),), ()).marked
+        )
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo, marked))
+
+    def test_the_config_decides_the_ref_storage_not_the_head_file(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        head = self.gitdir / "HEAD"
+        head.write_bytes(b"ref: refs/heads/9999-decoy\n")
+        # Git reads the tables, never the HEAD file, in a reftable repository.
+        self.assertEqual("1180-links", git_quiet(self.repo, "branch", "--show-current"))
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+        head.write_bytes(b"ref: refs/heads/.invalid\n")
+        config = self.gitdir / "config"
+        original = config.read_bytes()
+        for label, change in (
+            ("another location", b"reftable://elsewhere"),
+            ("another spelling", b"Reftable"),
+            ("a comment", b"reftable ; note"),
+            ("files", b"files"),
+        ):
+            with self.subTest(label=label):
+                config.write_bytes(
+                    original.replace(b"refstorage = reftable", b"refstorage = " + change)
+                )
+                self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+                if change != b"files":
+                    # A storage Git would not take leaves even a plain HEAD file unread.
+                    head.write_bytes(b"ref: refs/heads/9999-decoy\n")
+                    self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+                    head.write_bytes(b"ref: refs/heads/.invalid\n")
+        config.write_bytes(
+            original.replace(b"repositoryformatversion = 1", b"repositoryformatversion = 0")
+        )
+        self.assertNotEqual(
+            0,
+            subprocess.run(
+                [GIT or "git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, check=False
+            ).returncode,
+        )
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        config.write_bytes(original)
+        self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
+
+    def test_a_files_checkout_with_a_stray_reftable_folder_keeps_its_head_file(self) -> None:
+        files = self.root / "files"
+        git(self.root, "init", "-q", "-b", "1181-files", str(files))
+        git(files, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
+        (files / ".git" / "reftable").mkdir()
+        (files / ".git" / "reftable" / "tables.list").write_bytes(b"")
+        self.assertEqual(("1181-files", True, self.ATLAS), self.read(files))
+
+    def test_a_sha256_reftable_checkout_reads_its_branch(self) -> None:
+        sha = self.root / "sha"
+        git(
+            self.root,
+            "init",
+            "-q",
+            "--object-format=sha256",
+            "--ref-format=reftable",
+            "-b",
+            "1180-sha",
+            str(sha),
+        )
+        git(sha, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        self.assertEqual(b"REFT\x02", self.tables(sha / ".git")[0].read_bytes()[:5])
+        self.assertEqual(("1180-sha", True, None), self.read(sha))
+        git(sha, "switch", "-q", "--detach")
+        self.assertEqual(
+            runtime_io.PlanCheckout(None), runtime_io.plan_session_checkout(str(sha), self.policy)
+        )
+
+    def test_an_oversized_or_missing_table_cannot_tell(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        sizes = [table.stat().st_size for table in self.tables()]
+        for name, cap in (
+            ("_REFTABLE_TABLE_BYTES", max(sizes) - 1),
+            ("_REFTABLE_TOTAL_BYTES", sum(sizes) - 1),
+            (
+                "_REFTABLE_LIST_BYTES",
+                len((self.gitdir / "reftable" / "tables.list").read_bytes()) - 1,
+            ),
+        ):
+            with self.subTest(cap=name), mock.patch.object(runtime_io, name, cap):
+                self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        with (self.gitdir / "reftable" / "tables.list").open("a") as listing:
+            listing.write("0x0000000000ff-0x0000000000ff-00000000.ref\n")
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+
+    def test_a_table_list_naming_a_path_outside_the_reftable_folder_cannot_tell(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        listing = self.gitdir / "reftable" / "tables.list"
+        good = listing.read_bytes()
+        # A table Compass could open by that path, if it followed it.
+        (self.gitdir / "decoy.ref").write_bytes(
+            rt_table([[rt_symref(b"HEAD", b"refs/heads/9999-decoy")]], low=99, high=99)
+        )
+        for line in (b"../decoy.ref", str(self.gitdir / "decoy.ref").encode(), b"sub/x.ref"):
+            with self.subTest(line=line):
+                started = time.monotonic()
+                listing.write_bytes(good + line + b"\n")
+                self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+                self.assertLess(time.monotonic() - started, 2.0)
+        listing.write_bytes(good)
+
+
+@unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
+class ReftableFuzzTest(unittest.TestCase):
+    """Damage real tables byte by byte: no exception, no hang, and no branch Git would not read."""
+
+    # Bounds the whole pass in wall time.
+    REAL_TIME_TESTS = True
+
+    def setUp(self) -> None:
+        require_reftable(self)
+        temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
+        self.addCleanup(temp.cleanup)
+        self.repo = Path(temp.name).resolve() / "atlas"
+        keep_tables(self)
+        git(self.repo.parent, "init", "-q", "--ref-format=reftable", "-b", "main", str(self.repo))
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(self.repo, "tag", "-a", "-m", "Annotated", "v1")
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        for name in ("ORC-3-catalogue", "feature/a", "feature/b"):
+            git(self.repo, "branch", name)
+        folder = self.repo / ".git" / "reftable"
+        self.paths = [folder / name for name in (folder / "tables.list").read_text().split()]
+        self.assertGreater(len(self.paths), 1)
+        self.tables = [path.read_bytes() for path in self.paths]
+        self.truth = reftable.head(self.tables)
+        self.assertEqual(BRANCH, self.truth)
+
+    def git_branch(self, index: int, data: bytes) -> tuple[str | None, bool]:
+        """The branch Git itself reads with one table replaced, under Compass's branch rules."""
+        original = self.tables[index]
+        self.paths[index].write_bytes(data)
+        environment = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+        }
+        try:
+            symbolic = subprocess.run(
+                [GIT or "git", "symbolic-ref", "-q", "HEAD"],
+                cwd=self.repo,
+                capture_output=True,
+                check=False,
+                env=environment,
+            )
+            if symbolic.returncode == 0:
+                return runtime_io._reftable_branch(reftable.Head(symbolic.stdout.rstrip(b"\n")))
+            parsed = subprocess.run(
+                [GIT or "git", "rev-parse", "-q", "--verify", "HEAD"],
+                cwd=self.repo,
+                capture_output=True,
+                check=False,
+                env=environment,
+            )
+            detached = symbolic.returncode == 1 and parsed.returncode == 0
+            return (None, True) if detached else (None, False)
+        finally:
+            self.paths[index].write_bytes(original)
+
+    def check(self, index: int, data: bytes, seen: dict[bytes, tuple[str | None, bool]]) -> None:
+        tables = [*self.tables[:index], data, *self.tables[index + 1 :]]
+        started = time.monotonic()
+        found = runtime_io._reftable_branch(reftable.head(tables))
+        self.assertLess(time.monotonic() - started, 0.5)
+        if not found[1] or found == ("1180-links", True):
+            return
+        # A branch (or a detached HEAD) read from damaged bytes must be the one Git reads there.
+        if data not in seen:
+            seen[data] = self.git_branch(index, data)
+        self.assertEqual(seen[data], found, (index, data))
+
+    def test_a_damaged_table_never_reads_as_a_branch_git_would_not_read(self) -> None:
+        started = time.monotonic()
+        seen: dict[bytes, tuple[str | None, bool]] = {}
+        for index, table in enumerate(self.tables):
+            for offset in range(len(table)):
+                for flip in (0x01, 0x20, 0x80, 0xFF):
+                    damaged = bytearray(table)
+                    damaged[offset] ^= flip
+                    self.check(index, bytes(damaged), seen)
+                    # The same damage behind a resealed footer reaches past the checksum.
+                    if offset < len(table) - 68:
+                        self.check(index, rt_reseal(bytes(damaged)), seen)
+        chance = random.Random(1237)
+        for _ in range(3000):
+            index = chance.randrange(len(self.tables))
+            damaged = bytearray(self.tables[index])
+            for _ in range(chance.randint(1, 6)):
+                damaged[chance.randrange(len(damaged))] = chance.randrange(256)
+            if chance.random() < 0.2:
+                del damaged[chance.randrange(len(damaged)) :]
+            self.check(index, rt_reseal(bytes(damaged)), seen)
+        self.assertLess(time.monotonic() - started, 120.0)
+
+
 class ConfigReadTimeTest(unittest.TestCase):
     # Measures how long one config parse takes on a long run of spaces.
     REAL_TIME_TESTS = True
@@ -1945,7 +2696,9 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
-    def reftable(self, name: str, origin: str | None, *settings: tuple[str, str]) -> Path:
+    def reftable(
+        self, name: str, origin: str | None, *settings: tuple[str, str], readable: bool = True
+    ) -> Path:
         require_reftable(self)
         folder = self.root / name
         git(self.root, "init", "-q", "--ref-format=reftable", "-b", "1180-links", str(folder))
@@ -1953,6 +2706,13 @@ class LaneJoinPublicationTest(unittest.TestCase):
             git(folder, "remote", "add", "origin", origin)
         for setting, value in settings:
             git(folder, "config", setting, value)
+        if not readable:
+            # Git follows a linked table list; Compass does not, so it cannot read the branch.
+            listing = folder / ".git" / "reftable" / "tables.list"
+            moved = self.root / f"{name}-tables.list"
+            listing.rename(moved)
+            listing.symlink_to(moved)
+            self.assertEqual("1180-links", git_quiet(folder, "branch", "--show-current"))
         return folder
 
     def clone(self, name: str, origin: str, branch: str, *settings: tuple[str, str]) -> Path:
@@ -2012,43 +2772,59 @@ class LaneJoinPublicationTest(unittest.TestCase):
         lanes = self.lanes((("s1", folder), ("s2", self.repo)))
         self.assertEqual(([key("s1")], None), lanes[GH_LANE])
 
-    def test_a_person_in_a_reftable_checkout_with_an_unknown_origin_sees_compass_cannot_tell(
+    def test_a_person_in_an_unread_reftable_checkout_with_an_unknown_origin_cannot_tell(
         self,
     ) -> None:
         upstream = "https://github.com/paper-kite/atlas.git"
+        fork = ("url.git@github.com:me/.insteadOf", "https://github.com/")
         for name, folder in (
-            ("ssh alias", self.reftable("t-alias", "git@github-work:paper-kite/atlas.git")),
             (
-                "rewrite to a fork",
-                self.reftable(
-                    "t-fork", upstream, ("url.git@github.com:me/.insteadOf", "https://github.com/")
-                ),
+                "ssh alias",
+                self.reftable("t-alias", "git@github-work:paper-kite/atlas.git", readable=False),
             ),
-            ("include", self.reftable("t-include", upstream, ("include.path", "x"))),
+            ("rewrite to a fork", self.reftable("t-fork", upstream, fork, readable=False)),
+            (
+                "include",
+                self.reftable("t-include", upstream, ("include.path", "x"), readable=False),
+            ),
         ):
             with self.subTest(name=name):
                 lanes = self.lanes((("s1", folder), ("s2", self.repo)))
                 self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
                 self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
-    def test_a_person_in_another_repository_s_reftable_checkout_leaves_this_one_measured(
+    def test_a_person_in_another_repository_s_unread_reftable_checkout_leaves_this_one_measured(
         self,
     ) -> None:
-        signal = self.reftable("table-signal", "https://github.com/other-harbor/signal")
+        signal = self.reftable(
+            "table-signal", "https://github.com/other-harbor/signal", readable=False
+        )
         lanes = self.lanes((("s1", signal), ("s2", self.repo)))
         # Its branch could name any Linear issue, but no issue of the atlas repository.
         self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
-        atlas = self.reftable("table-atlas", "git@github.com:paper-kite/atlas.git")
+        atlas = self.reftable("table-atlas", "git@github.com:paper-kite/atlas.git", readable=False)
         lanes = self.lanes((("s1", atlas), ("s2", self.repo)))
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
-    def test_a_person_in_a_reftable_checkout_with_no_origin_remote_leaves_github_measured(
+    def test_a_person_on_a_reftable_branch_naming_the_issue_joins_its_lane(self) -> None:
+        atlas = self.reftable("table-atlas", "git@github.com:paper-kite/atlas.git")
+        lanes = self.lanes((("s1", atlas), ("s2", self.repo)))
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+        # The branch names no Linear issue, and Compass read it, so that lane is measured.
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+        self.assertNotIn(b"1180-links", self.body)
+        signal = self.reftable("table-signal", "https://github.com/other-harbor/signal")
+        lanes = self.lanes((("s1", signal), ("s2", self.repo)))
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_a_person_in_an_unread_reftable_checkout_with_no_origin_leaves_github_measured(
         self,
     ) -> None:
         # Without a repository its branch could never name a GitHub issue, read or not.
-        nowhere = self.reftable("table-nowhere", None)
+        nowhere = self.reftable("table-nowhere", None, readable=False)
         lanes = self.lanes((("s1", nowhere), ("s2", self.repo)))
         self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])

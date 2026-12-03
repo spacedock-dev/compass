@@ -1513,17 +1513,24 @@ device and inode to the declared lane folders. It links a session when exactly o
 appears in the admitted ancestry, and links it to no lane when two do. A session below no lane
 folder, whose board row has not recorded its end, may join a tracker lane by its checkout's
 branch: for those folders only, after the ancestry check admits them, Compass reads the
-checkout's `HEAD` and, unless `HEAD` is detached, the repository's `config` and the worktree's own
-config, for the `origin` URL and any `insteadOf` rewrite. It reads both for every such checkout,
-whichever tracker the lanes come from and whether or not a source lists `branch_repos`. Both
+checkout's `HEAD` and, unless that file is detached, the repository's `config` and the worktree's
+own config, for where Git keeps the refs, the `origin` URL and any `insteadOf` rewrite. For a
+repository whose config sets `extensions.refStorage` to `reftable`, it reads the branch from the
+`reftable/tables.list` in the checkout's own Git directory and the tables it names instead of
+`HEAD`. It reads both for every such checkout, whichever tracker the lanes come from and whether
+or not a source lists `branch_repos`. Both
 reads use the guarded plan file primitives: held directories, the privacy rules on every folder
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
-byte cap (256 bytes for `HEAD`, 256 KB for a config). Compass finds the checkout by climbing from
+byte cap (256 bytes for `HEAD`, 256 KB for a config, 16 KB for `tables.list`, 4 MB for one table
+and 8 MB for a stack of at most 64 tables). A table name must be a plain name inside the
+`reftable` folder. Compass finds the checkout by climbing from
 the session folder, and stops at any parent the privacy walk to that folder did not admit, so a
 folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
 stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence. A
-`HEAD` naming a branch Git would refuse, such as the `.invalid` a reftable repository keeps there,
-or a ref outside `refs/heads`, leaves the branch unread; the origin is still read, and it limits
+`HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread,
+and so does a reftable stack Compass cannot place: a table over a cap, missing, linked or damaged,
+a deleted `HEAD`, tables out of update-index order, or a ref storage value Git would refuse or that
+keeps the refs elsewhere; the origin is still read, and it limits
 which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a ref nor a commit,
 or no `HEAD`, makes the checkout unreadable, because Git would then use the checkout above it.
 From the remote, only its host and repository are kept, and only when the config names exactly

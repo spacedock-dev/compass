@@ -2258,6 +2258,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.git_config",
             # The Plan lane join keeps only an origin's host and repository (`parse_remote`).
             "compass_runtime.git_status",
+            # The Plan checkout read takes a reftable checkout's branch from its tables.
+            "compass_runtime.reftable",
             "compass_runtime.state",
             # Diagnostics reuse the stdlib-only terminal sanitizer at the sink boundary.
             "compass_runtime.terminal_sessions",
@@ -2438,6 +2440,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Git's config grammar for the Plan page's two config readers: a leaf, so `io` and
         # `plan.sources` share one reading without either importing the other.
         "compass_runtime.git_config": set(),
+        # Git's reftable format, bytes in and HEAD out: a leaf, so `io` owns every file read.
+        "compass_runtime.reftable": set(),
         "compass_runtime.rooted_path": set(),
         # A project's declaring files as the commit a session began on held them: it reads them
         # through `git_status`'s committed-file read and owns every bound on what it parses.
