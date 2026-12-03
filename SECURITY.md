@@ -1185,8 +1185,9 @@ configured cap. The templates use literal tokens and bounded named fields.
 The local reader checks the device and inode of each parent directory against the declared
 private roots. It checks each directory name's NFC-normalised, casefolded text against the declared
 markers. A marker can match a whole name, a token split at hyphens, underscores, periods or spaces,
-or a substring. A marker containing `/` never matches a directory name; it can match only a
-tracker link's `owner/repository`. Homoglyphs remain distinct. A configured marker filename can also mark any parent
+or a substring. A marker containing `/` never matches a directory name, apart from `/` itself, which matches
+the root folder and so makes every folder private; otherwise it can match only a tracker link's
+`owner/repository`. Homoglyphs remain distinct. A configured marker filename can also mark any parent
 directory. Compass checks for an exact match and scans up to 4,096 directory entries for an
 NFC-normalised, casefolded match. It checks the name without reading the entry. An unreadable
 scan or one that exceeds the cap refuses the source. Within one read of the plan, Compass keeps
@@ -1512,7 +1513,8 @@ device and inode to the declared lane folders. It links a session when exactly o
 appears in the admitted ancestry, and links it to no lane when two do. A session below no lane
 folder, whose board row has not recorded its end, may join a tracker lane by its checkout's
 branch: for those folders only, after the ancestry check admits them, Compass reads the
-checkout's `HEAD` and, for a GitHub issue, the `origin` URL in the repository's `config`. Both
+checkout's `HEAD` and, for a GitHub issue, the `origin` URL and any `insteadOf` rewrite in the
+repository's `config` and the worktree's own config. Both
 reads use the guarded plan file primitives: held directories, the privacy rules on every folder
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
 byte cap (256 bytes for `HEAD`, 256 KB for a config). Compass finds the checkout by climbing from
@@ -1525,8 +1527,11 @@ which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a
 or no `HEAD`, makes the checkout unreadable, because Git would then use the checkout above it.
 From the remote, only its host and repository are kept, and only when the config names exactly
 one plain URL for the remote named exactly `origin`, includes no other file, and no `insteadOf`
-rewrite in that config or the worktree's own config covers the URL. A rewrite in the user's
-global Git config is not read. A branch that names exactly one lane's issue links the session to that lane; one that names
+rewrite in that config or the worktree's own config covers the URL. A config that names no
+`origin` remote means the checkout has none. Any other config, including one with an include, a
+rewrite or section header Compass cannot parse, or an `origin` it cannot read, leaves the origin
+unknown, and so does an `origin` on a host other than github.com, such as an SSH host alias. A
+rewrite in the user's global or system Git config is not read. A branch that names exactly one lane's issue links the session to that lane; one that names
 none or two links nowhere. A session whose end the board recorded joins by folder only, because a
 shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
@@ -1534,9 +1539,10 @@ Linear key counts as a separate word in the branch, in any case: `orc-3-fix` nam
 `orc-3x` names nothing. A GitHub number counts when it opens a path segment
 (`1180-x`, `name/1180-x`), follows `issue`, `issues` or `gh`, or is written `#1180`, and only
 in a checkout whose origin is that issue's repository on github.com. Dates and versions such as
-`2026-12-01`, `1.2` and `2.x` name no issue, and nor does a number or Linear key followed by `.`,
-such as `py-3.12`. The branch and the remote are never published, logged,
-stored or sent: only the matched session keys leave the read. The JSON excludes the working
+`2026-12-01`, `1.2` and `2.x` name no issue, and nor does a number, `#` number or Linear key
+followed by `.`, such as `py-3.12` or `#2.x`, unless a word of letters other than a lone `x`
+follows the `.`: `1180.fix-typo` and `orc-3.wip` still name their issues. The branch and the
+remote are never published, logged, stored or sent: only the matched session keys leave the read. The JSON excludes the working
 folders. `sessions` is a list of keys when any session matched. Otherwise it is `[]` with
 `sessionsReason` `none-found` when the lane could have been matched and every session was
 placed: the lane has an admitted folder, or some session's checkout had a branch that could
@@ -1545,8 +1551,10 @@ have named its issue (for GitHub, a checkout of that issue's repository). It is 
 session sat in two lane folders, or on a branch naming two lanes' issues, one of them this lane's;
 when a session checkout that might name it could not be read; when a session checkout's branch
 could not be read and its origin allows the lane (every Linear lane, and a GitHub lane of that
-origin's repository); when a session folder that could be in the lane could not be looked up; or
-for every tracker lane without a folder under `--no-git`. It is null with `not-checked` only for a
+origin's repository, or every GitHub lane when the origin is unknown or not on github.com);
+when a session checkout's origin is unknown or not on github.com and its branch names the
+lane's GitHub number, or names this lane beside such a number; when a session folder that could
+be in the lane could not be looked up; or for every tracker lane without a folder under `--no-git`. It is null with `not-checked` only for a
 cold snapshot. A private or deleted session folder joins no lane and its checkout is never read, and
 the same holds for one whose ancestry Compass could look up but not clear: a folder that fails the ownership rule,
 or one whose marker scan is over the cap. Folders above the user's own, such as `/` or `/tmp`,

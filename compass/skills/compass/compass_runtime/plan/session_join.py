@@ -25,23 +25,28 @@ CANNOT_MATCH: Final = "cannot-match"
 NOT_CHECKED: Final = "not-checked"
 REASONS: Final = (NONE_FOUND, CANNOT_MATCH, NOT_CHECKED)
 
-# A key counts as a separate word: `drc-5675-fix` names DRC-5675, `drc-5675abc` names nothing,
-# and `py-3.12` is a version, not PY-3.
-_LINEAR = re.compile(r"(?<![a-z0-9])([a-z][a-z0-9]{0,9}-[1-9][0-9]{0,8})(?![a-z0-9.])")
+# A `.` after a key or number marks a version (`py-3.12`, `release/2.x`) unless a word other
+# than a lone `x` follows it, as in `orc-3.wip` or `1180.fix-typo`.
+_NOT_VERSION = r"(?!\.(?:[^a-z]|x(?![a-z0-9])|$))"
+# A key counts as a separate word: `drc-5675-fix` names DRC-5675, `drc-5675abc` names nothing.
+_LINEAR = re.compile(
+    r"(?<![a-z0-9])([a-z][a-z0-9]{0,9}-[1-9][0-9]{0,8})(?![a-z0-9])" + _NOT_VERSION
+)
 _NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 _DIGITS = re.compile(r"[0-9]+")
-_HASH = re.compile(r"(?<![0-9a-z])#([1-9][0-9]{0,8})(?![0-9])")
+_HASH = re.compile(r"(?<![0-9a-z])#([1-9][0-9]{0,8})(?![0-9])" + _NOT_VERSION)
 _TOKEN = re.compile(r"([-_.])")
 _ISSUE_WORDS = frozenset({"issue", "issues", "gh"})
 
 
 def _number(tokens: list[str], separators: list[str], index: int) -> int | None:
-    # A run of numbers is a date or a version, not an issue: 2026-12-01, 1.2. A number
-    # followed by `.` is a version too: release/2.x.
+    # A run of numbers is a date or a version, not an issue: 2026-12-01, 1.2. So is a number
+    # followed by `.` and anything but a word: release/2.x, 1180.-x (see _NOT_VERSION).
     token = tokens[index]
     following = tokens[index + 1] if index + 1 < len(tokens) else ""
     separator = separators[index] if index < len(separators) else ""
-    if _NUMBER.fullmatch(token) and separator != "." and not _DIGITS.fullmatch(following):
+    version = separator == "." and not (following[:1].isalpha() and following != "x")
+    if _NUMBER.fullmatch(token) and not version and not _DIGITS.fullmatch(following):
         return int(token)
     return None
 
@@ -52,7 +57,8 @@ def issue_keys(branch: str) -> tuple[set[str], set[int]]:
     A number counts when it opens a path segment (`1180-x`, `jared/1180-x`), follows `issue`,
     `issues` or `gh`, or is written `#1180`. `fix-1180` and `drc-1180` name no GitHub issue:
     a word before the number could be anything, including another tracker's key. A number or
-    key followed by `.` is a version and names nothing.
+    key followed by `.` is a version and names nothing, unless a word other than `x` follows the
+    `.`: `release/2.x` and `py-3.12` name nothing, `orc-3.wip` names ORC-3.
     """
     folded = branch.casefold()
     keys = set(_LINEAR.findall(folded))
@@ -71,15 +77,37 @@ def issue_keys(branch: str) -> tuple[set[str], set[int]]:
 def could_name(checkout: PlanCheckout, issue: IssueRef) -> bool:
     """Whether a branch of this checkout, read or not, could name the issue.
 
-    Any branch could name a Linear issue; a GitHub one only in its own repository's checkout,
-    so a checkout with no known origin names no GitHub issue.
+    Any branch could name a Linear issue. A GitHub one only in a checkout of its own repository,
+    or of one Compass cannot place: an origin it could not read or that is not on github.com,
+    such as an SSH host alias. A checkout with no origin remote names no GitHub issue.
     """
-    return issue.provider == "linear" or checkout.origin == ("github.com", issue.scope)
+    if issue.provider == "linear":
+        return True
+    if checkout.origin is None:
+        return not checkout.origin_absent
+    return checkout.origin == ("github.com", issue.scope) or checkout.origin[0] != "github.com"
 
 
 def has_evidence(checkout: PlanCheckout, issue: IssueRef) -> bool:
     """Whether this checkout could have named the issue: a branch, and for GitHub its repository."""
-    return checkout.branch is not None and could_name(checkout, issue)
+    return checkout.branch is not None and (
+        issue.provider == "linear" or checkout.origin == ("github.com", issue.scope)
+    )
+
+
+def unsure_lanes(checkout: PlanCheckout, issues: Mapping[str, IssueRef]) -> set[str]:
+    """The GitHub lanes whose number a read branch spells out in a checkout Compass cannot place."""
+    if checkout.branch is None:
+        return set()
+    _, numbers = issue_keys(checkout.branch)
+    return {
+        slug
+        for slug, issue in issues.items()
+        if issue.provider == "github"
+        and int(issue.key) in numbers
+        and could_name(checkout, issue)
+        and not has_evidence(checkout, issue)
+    }
 
 
 def named_lanes(checkout: PlanCheckout, issues: Mapping[str, IssueRef]) -> set[str]:

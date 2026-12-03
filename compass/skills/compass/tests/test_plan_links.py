@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import subprocess
@@ -239,6 +240,25 @@ class BranchEvidenceTest(unittest.TestCase):
             with self.subTest(branch=branch):
                 self.assertEqual((keys, numbers), session_join.issue_keys(branch))
 
+    def test_a_person_whose_branch_adds_a_word_after_a_dot_is_still_on_that_issue(self) -> None:
+        # A `.` marks a version unless a word other than a lone `x` follows it.
+        for branch, keys, numbers in (
+            ("jared/orc-3.wip", {"orc-3"}, set()),
+            ("drc-12.fix", {"drc-12"}, set()),
+            ("eng-12.final", {"eng-12"}, set()),
+            ("1180.fix-typo", set(), {1180}),
+            ("1180.links-cleanup", set(), {1180}),
+            ("orc-3.1", set(), set()),
+            ("node-18.x", set(), set()),
+            ("orc-3.x-port", set(), set()),
+            ("1180.x", set(), set()),
+            ("#2.x", set(), set()),
+            ("fix-#12.1", set(), set()),
+            ("release/#2.x", set(), set()),
+        ):
+            with self.subTest(branch=branch):
+                self.assertEqual((keys, numbers), session_join.issue_keys(branch))
+
     def test_a_person_on_a_year_or_category_branch_is_read_as_naming_that_number(self) -> None:
         # The guide's accepted limit: no shape tells these from `1180-links`.
         for branch, keys, numbers in (
@@ -270,6 +290,24 @@ class BranchEvidenceTest(unittest.TestCase):
         self.assertEqual({"orc3"}, named("ORC-3-catalogue", None))
         self.assertEqual({"orc3", "orc4"}, named("orc-3-orc-4", None))
         self.assertEqual(set(), named("main", atlas))
+
+
+@functools.cache
+def reftable_supported() -> bool:
+    """Whether this Git can make a reftable repository (`--ref-format` arrived in Git 2.45)."""
+    with tempfile.TemporaryDirectory() as scratch:
+        made = subprocess.run(
+            [GIT or "git", "init", "-q", "--ref-format=reftable", scratch],
+            capture_output=True,
+            check=False,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+    return made.returncode == 0
+
+
+def require_reftable(test: unittest.TestCase) -> None:
+    if not reftable_supported():
+        test.skipTest("This Git cannot make a reftable repository")
 
 
 def git_quiet(root: Path, *args: str) -> str:
@@ -397,6 +435,7 @@ class SessionCheckoutTest(unittest.TestCase):
         return None if found is None else (found.branch, found.branch_read, found.origin)
 
     def test_a_person_in_a_reftable_checkout_keeps_its_origin_but_not_its_branch(self) -> None:
+        require_reftable(self)
         table = self.root / "table"
         git(self.root, "init", "-q", "--ref-format=reftable", "-b", "1180-links", str(table))
         git(table, "remote", "add", "origin", "git@github.com:other-harbor/signal.git")
@@ -538,6 +577,14 @@ class SessionCheckoutTest(unittest.TestCase):
             (upstream, atlas),
             origin(("url.ssh://git@github.com/.pushInsteadOf", "https://github.com/")),
         )
+        # Nor does a rewrite someone commented out.
+        config.write_text(
+            plain + '[url "git@github.com:me/"]\n\t# insteadOf = https://github.com/\n'
+        )
+        self.assertEqual(upstream, git_quiet(self.repo, "remote", "get-url", "origin"))
+        commented = self.checkout(self.repo)
+        assert commented is not None
+        self.assertEqual(atlas, commented.origin)
         # Git reads the section and key names in any case.
         config.write_text(
             plain + '[URL "git@github.com:me/"]\n\tInsteadOf = "https://github.com/"\n'
@@ -549,6 +596,63 @@ class SessionCheckoutTest(unittest.TestCase):
         rewritten = self.checkout(self.repo)
         assert rewritten is not None
         self.assertEqual(("main", None), (rewritten.branch, rewritten.origin))
+
+    def test_a_person_whose_rewrite_this_read_cannot_parse_has_an_unknown_origin(self) -> None:
+        upstream = "https://github.com/paper-kite/atlas"
+        git(self.repo, "remote", "set-url", "origin", upstream)
+        config = self.repo / ".git" / "config"
+        plain = config.read_text()
+        fork = "git@github.com:me/"
+        for text in (
+            f'[url "{fork}"]\n\tinsteadOf = https://github.com/paper-kite/ ; fork\n',
+            f'[url "{fork}"]\n\tinsteadOf = https://github.com/paper-kite/ # fork\n',
+            f'[url "{fork}"] insteadOf = https://github.com/paper-kite/\n',
+            f'[url "{fork}"]\n\tinsteadOf = https://github.com/\\\npaper-kite/\n',
+            f'[url "{fork}"]\n\tinsteadOf = "https://github.com/""paper-kite/"\n',
+            f'[url "{fork}"]\n\tinsteadOf = "https://github.com/paper-kite/" # c\n',
+            f'[url "{fork}"]\n\tinsteadOf =\n',
+            "[url.me]\n\tinsteadOf = https://github.com/\n",
+        ):
+            with self.subTest(text=text):
+                config.write_text(plain + text)
+                # Git fetches from somewhere else; this read does not follow how.
+                self.assertNotEqual(upstream, git_quiet(self.repo, "remote", "get-url", "origin"))
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual(
+                    ("main", None, False), (found.branch, found.origin, found.origin_absent)
+                )
+
+    def test_only_a_config_naming_no_origin_says_there_is_no_origin_remote(self) -> None:
+        config = self.repo / ".git" / "config"
+        git(self.repo, "remote", "remove", "origin")
+        plain = config.read_text()
+        self.assertEqual("", git_quiet(self.repo, "remote"))
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual((None, True), (found.origin, found.origin_absent))
+        for text in (
+            # Git reads an origin from each of these, or might.
+            "[remote.origin]\n\turl = https://github.com/paper-kite/atlas\n",
+            '[remote "origin"] url = https://github.com/paper-kite/atlas\n',
+            '[remote "origin"]\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n',
+            "[include]\n\tpath = elsewhere\n",
+        ):
+            with self.subTest(text=text):
+                config.write_text(plain + text)
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual((None, False), (found.origin, found.origin_absent))
+        config.write_text(plain + "[remote.origin]\n\turl = https://github.com/paper-kite/atlas\n")
+        self.assertEqual(
+            "https://github.com/paper-kite/atlas",
+            git_quiet(self.repo, "remote", "get-url", "origin"),
+        )
+        config.write_text(plain + "#" * (300 * 1024))
+        found = self.checkout(self.repo)
+        assert found is not None
+        # A config over the cap was not read through, so it may name one.
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
 
     def test_a_person_whose_worktree_config_rewrites_origin_names_no_repository(self) -> None:
         git(self.repo, "remote", "set-url", "origin", "https://github.com/paper-kite/atlas")
@@ -569,6 +673,37 @@ class SessionCheckoutTest(unittest.TestCase):
         main = self.checkout(self.repo)
         assert main is not None
         self.assertEqual(("github.com", "paper-kite/atlas"), main.origin)
+        # An include in the worktree's config could hold the rewrite instead.
+        rewrite = self.root / "rewrite.cfg"
+        rewrite.write_text('[url "git@github.com:me/"]\n\tinsteadOf = https://github.com/\n')
+        gitdir = Path(git_quiet(worktree, "rev-parse", "--git-dir"))
+        (gitdir / "config.worktree").write_text(f"[include]\n\tpath = {rewrite}\n")
+        self.assertEqual(
+            "git@github.com:me/paper-kite/atlas", git_quiet(worktree, "remote", "get-url", "origin")
+        )
+        found = self.checkout(worktree)
+        assert found is not None
+        self.assertEqual(
+            ("1180-links", None, False), (found.branch, found.origin, found.origin_absent)
+        )
+
+
+class ConfigReadTimeTest(unittest.TestCase):
+    # Measures how long one config parse takes on a long run of spaces.
+    REAL_TIME_TESTS = True
+
+    def test_a_person_s_config_with_a_long_run_of_spaces_is_read_at_once(self) -> None:
+        spaces = b" " * 64 * 1024
+        for config in (
+            b'[remote "origin"]\n\turl = a' + spaces + b"b\n",
+            b'[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+            b'[url "git@github.com:me/"]\n\tinsteadOf = a' + spaces + b"b\n",
+        ):
+            with self.subTest(line=config.splitlines()[-1][:16]):
+                started = time.perf_counter()
+                self.assertEqual((None, False), runtime_io._config_origin(config))
+                # A lazy pattern took about 13 seconds here; a linear one takes well under 1 ms.
+                self.assertLess(time.perf_counter() - started, 1.0)
 
 
 GH_LANE = "lane-gh"
@@ -746,6 +881,10 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 lanes = self.lanes((("s1", self.worktree(branch)),))
                 self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
 
+    def test_a_person_on_a_key_with_a_dotted_word_joins_that_lane(self) -> None:
+        lanes = self.lanes((("s1", self.worktree("jared/orc-3.wip")),))
+        self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+
     def test_one_lane_folder_wins_over_the_branch(self) -> None:
         github = self.worktree("1180-links")
         lanes = self.lanes((("s1", github),), lane_folders={ORC_LANE: str(github)})
@@ -786,12 +925,77 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
-    def reftable(self, name: str, origin: str | None) -> Path:
+    def reftable(self, name: str, origin: str | None, *settings: tuple[str, str]) -> Path:
+        require_reftable(self)
         folder = self.root / name
         git(self.root, "init", "-q", "--ref-format=reftable", "-b", "1180-links", str(folder))
         if origin is not None:
             git(folder, "remote", "add", "origin", origin)
+        for setting, value in settings:
+            git(folder, "config", setting, value)
         return folder
+
+    def clone(self, name: str, origin: str, branch: str, *settings: tuple[str, str]) -> Path:
+        folder = self.root / name
+        git(self.root, "init", "-q", "-b", branch, str(folder))
+        git(folder, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(folder, "remote", "add", "origin", origin)
+        for setting, value in settings:
+            git(folder, "config", setting, value)
+        return folder
+
+    def test_a_person_whose_checkout_rewrites_origin_and_names_the_issue_sees_compass_cannot_tell(
+        self,
+    ) -> None:
+        upstream = "https://github.com/paper-kite/atlas.git"
+        same = ("url.git@github.com:.insteadOf", "https://github.com/")
+        fork = ("url.git@github.com:me/.insteadOf", "https://github.com/paper-kite/")
+        for name, folder in (
+            ("same repository", self.clone("same", upstream, "1180-links", same)),
+            ("fork", self.clone("fork", upstream, "1180-links", fork)),
+            (
+                "ssh alias",
+                self.clone("alias", "git@github-work:paper-kite/atlas.git", "1180-links"),
+            ),
+            ("include", self.clone("include", upstream, "1180-links", ("include.path", "x"))),
+        ):
+            with self.subTest(name=name):
+                # Compass cannot tell which repository this is, and its branch names #1180.
+                lanes = self.lanes((("s1", folder), ("s2", self.repo)))
+                self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        # A branch that names no issue is still checked evidence.
+        for name, folder in (
+            ("rewrite on main", self.clone("fork-main", upstream, "main", fork)),
+            ("alias on main", self.clone("alias-main", "git@github-work:x/atlas.git", "main")),
+        ):
+            with self.subTest(name=name):
+                lanes = self.lanes((("s1", folder), ("s2", self.repo)))
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+        # A branch that may also name the GitHub lane may be working on either lane.
+        both = self.clone("alias-both", "git@github-work:x/atlas.git", "1180-and-orc-3")
+        lanes = self.lanes((("s1", both), ("s2", self.repo)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_person_in_a_reftable_checkout_with_an_unknown_origin_sees_compass_cannot_tell(
+        self,
+    ) -> None:
+        upstream = "https://github.com/paper-kite/atlas.git"
+        for name, folder in (
+            ("ssh alias", self.reftable("t-alias", "git@github-work:paper-kite/atlas.git")),
+            (
+                "rewrite to a fork",
+                self.reftable(
+                    "t-fork", upstream, ("url.git@github.com:me/.insteadOf", "https://github.com/")
+                ),
+            ),
+            ("include", self.reftable("t-include", upstream, ("include.path", "x"))),
+        ):
+            with self.subTest(name=name):
+                lanes = self.lanes((("s1", folder), ("s2", self.repo)))
+                self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+                self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
     def test_a_person_in_another_repository_s_reftable_checkout_leaves_this_one_measured(
         self,
@@ -806,7 +1010,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
-    def test_a_person_in_a_reftable_checkout_with_no_known_origin_leaves_github_measured(
+    def test_a_person_in_a_reftable_checkout_with_no_origin_remote_leaves_github_measured(
         self,
     ) -> None:
         # Without a repository its branch could never name a GitHub issue, read or not.

@@ -209,7 +209,14 @@ def _checkout_lanes(
             slug for slug, issue in issues.items() if session_join.could_name(found, issue)
         )
         return set()
-    return _branch_lanes(found, issues, evidence)
+    maybe = session_join.unsure_lanes(found, issues)
+    named = _branch_lanes(found, issues, evidence)
+    if maybe:
+        # Its branch names a GitHub lane in a repository Compass cannot place, so the session
+        # may be working on that lane or on any lane the branch also names.
+        unsure.update(maybe | named)
+        return set()
+    return named
 
 
 def _settled(
