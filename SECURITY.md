@@ -1424,7 +1424,7 @@ A configured reply has `state: ready` and the following fields.
 | `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys or null), `sessionsReason` (why no session is listed: `none-found`, `cannot-match` or `not-checked`, or null when sessions are listed; see the session join below) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
 | `asks` | `id`, `text`, `at` (the log time or null), `timeLabel` (`from the log` when timestamped, otherwise null), `source` and `lane` (its `id` and `title`, or null). |
 | `trackerAsksEnabled` | Whether any tracker source declares `ask_labels`. |
-| `trackerAsks` | Null when no source declares `ask_labels`, any such source lacks a complete ask read, signed-in accounts differ or come from different providers, or issue observations conflict about whether a rule matches. Otherwise one row per matching open issue, with `title`, `linkHost` (the tracker web hostname), `source` (the source label), `lane` (published lane ID) and `goals` (published goal IDs). An empty list means a complete read found no matches. |
+| `trackerAsks` | Null when no source declares `ask_labels`, any such source lacks a complete ask read, signed-in accounts differ or come from different providers, or issue observations conflict about whether a rule matches. Otherwise one row per matching open issue, with `title`, `linkHost` (the tracker web hostname), `source` (the source label), `lane` (published lane ID), `goals` (published goal IDs) and `link` (the issue's address under the [host rule](#tracker-links), the same one its lane row publishes, or null when none was validated, in which case the page links `linkHost`). An empty list means a complete read found no matches. |
 | `trackerAsksFreshForMs` | Null when tracker asks are unmeasured. Otherwise the remaining lifetime in milliseconds of the earliest-expiring source with `ask_labels`, including when the measured list is empty. |
 | `design` | `title`, `summary` (always null), `decided`, `source` and `date`. |
 | `tracker`, `inventory` | `title`, `group` (including the closed fallback `Status not recognised`), `source` and `date`. |
@@ -1436,12 +1436,11 @@ A configured reply has `state: ready` and the following fields.
 
 <a name="tracker-links"></a>
 
-A tracker `link` is an `https` address on `github.com` or on Linear's own web domain, and nothing
-else. Compass rebuilds
-it from parts it has already validated: the declared GitHub repository, owner and number, the issue
-number and repository from the issue's own checked URL, whether a project's checked URL was an
-organisation's or a user's, and for Linear the declared workspace with the issue key (checked
-against the issue's URL) or the project's short ID (checked against the project's URL). It never
+A tracker `link`, on a source, a lane or a tracker ask, is an `https` address on `github.com` or
+on Linear's own web domain, and nothing else. Compass rebuilds it from parts it has already
+validated: the declared GitHub repository, owner and number, the issue number and repository
+from the issue's own checked URL, whether a project's checked URL was an organisation's or a
+user's, and for Linear the declared workspace with the issue key (checked against the issue's URL) or the project's short ID (checked against the project's URL). It never
 copies a URL from tracker output, and a Linear link never carries the name-bearing part of
 Linear's own URL. A Linear milestone has no page of its own, so its source links to its project.
 Every path part must be letters, digits, `.`, `_` or `-`. A link is dropped, and its row kept

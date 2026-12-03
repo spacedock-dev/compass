@@ -76,7 +76,7 @@ PLAN_ITEM_FIELDS: Final = MappingProxyType(
         ),
         "asks": frozenset({"id", "text", "at", "timeLabel", "source", "lane"}),
         "asks.lane": frozenset({"id", "title"}),
-        "trackerAsks": frozenset({"title", "linkHost", "source", "lane", "goals"}),
+        "trackerAsks": frozenset({"title", "linkHost", "source", "lane", "goals", "link"}),
         "design": frozenset({"title", "summary", "decided", "source", "date"}),
         "tracker": frozenset({"title", "group", "source", "date"}),
         "inventory": frozenset({"title", "group", "source", "date"}),
@@ -605,6 +605,7 @@ def _tracker_asks(
     reads: dict[int, _FreshTrackerRead],
     sources: list[dict[str, Any]],
     lanes: tuple[model.Lane, ...],
+    marked: _Marked = None,
 ) -> list[dict[str, Any]] | None:
     freshest = _freshest_goals(reads)
     copies: dict[str, list[model.TrackerAskIssue]] = defaultdict(list)
@@ -630,7 +631,7 @@ def _tracker_asks(
             candidates[issue.lane.slug].append((issue, declaration.ask_labels, source_label))
 
     link_host = "linear.app" if account is not None and account[0] == "linear" else "github.com"
-    return _publish_tracker_asks(candidates, copies, lanes, link_host)
+    return _publish_tracker_asks(candidates, copies, lanes, link_host, marked)
 
 
 def _publish_tracker_asks(
@@ -638,6 +639,7 @@ def _publish_tracker_asks(
     copies: dict[str, list[model.TrackerAskIssue]],
     lanes: tuple[model.Lane, ...],
     link_host: str,
+    marked: _Marked = None,
 ) -> list[dict[str, Any]] | None:
     asks: dict[str, tuple[model.Lane, str]] = {}
     for slug, rules in candidates.items():
@@ -664,6 +666,10 @@ def _publish_tracker_asks(
                 "source": _text(source_label),
                 "lane": lane.slug,
                 "goals": [_text(goal_id) for goal_id in lane.serves],
+                # The merged lane, so an ask and its lane row can never name different issues.
+                "link": links.published(links.issue_address(lane.issue), marked)
+                if lane.issue is not None
+                else None,
             }
         )
     return published
@@ -784,7 +790,9 @@ def _with_tracker_reads(
                 },
             )
             if asks_enabled:
-                asks = _tracker_asks(settings.trackers, still_fresh, tracker_sources, merged.lanes)
+                asks = _tracker_asks(
+                    settings.trackers, still_fresh, tracker_sources, merged.lanes, marked
+                )
                 if asks is not None:
                     projected.update(trackerAsks=asks, trackerAsksFreshForMs=next_ask_lifetime)
             return projected

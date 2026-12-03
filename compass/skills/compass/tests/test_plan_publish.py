@@ -662,12 +662,17 @@ class PlanPublicationTest(PlanRepoTestCase):
         return replace(data, ask_read=model.TrackerAskRead("reader", (issue,)))
 
     def tracker_ask_payload(
-        self, *reads: tuple[dict[str, Any], tuple[dict[str, Any], ...]]
+        self,
+        *reads: tuple[dict[str, Any], tuple[dict[str, Any], ...]],
+        private: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], bytes]:
-        (self.home / settings.FILENAME).write_text(
-            json.dumps({"version": 1, "trackers": [declaration for declaration, _ in reads]}),
-            encoding="utf-8",
-        )
+        document: dict[str, Any] = {
+            "version": 1,
+            "trackers": [declaration for declaration, _ in reads],
+        }
+        if private is not None:
+            document["private"] = private
+        (self.home / settings.FILENAME).write_text(json.dumps(document), encoding="utf-8")
         app = self.application()
         results = []
         for declaration, responses in reads:
@@ -750,6 +755,74 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertEqual(
                     payload["sources"][0]["label"], payload["trackerAsks"][0]["source"]
                 )
+
+    def test_a_github_ask_links_the_issue_its_lane_links(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        payload, _ = self.tracker_ask_payload(
+            (
+                {**github.MILESTONE, "ask_labels": [github.ASK_LABEL]},
+                (
+                    github.MILESTONE_INFO,
+                    github.with_viewer(github.milestone_page(github.ask_issue())),
+                ),
+            )
+        )
+        (ask,) = payload["trackerAsks"]
+        (lane,) = (row for row in payload["lanes"] if row["id"] == ask["lane"])
+        self.assertEqual("https://github.com/paper-kite/atlas/issues/21", ask["link"])
+        self.assertEqual(lane["link"], ask["link"])
+        self.assertEqual("github.com", ask["linkHost"])
+
+    def test_a_linear_ask_links_the_issue_its_lane_links(self) -> None:
+        project = {**linear.DECLARATION, "ask_labels": [linear.ASK_LABEL]}
+        payload = self.linear_ask_payload(
+            (project, self.read_linear_plan(project, [linear.ask_issue()]), 110)
+        )
+        (ask,) = payload["trackerAsks"]
+        self.assertEqual("https://linear.app/orchard-labs/issue/ORC-3", ask["link"])
+        self.assertEqual(payload["lanes"][0]["link"], ask["link"])
+        self.assertEqual("linear.app", ask["linkHost"])
+
+    def test_a_marked_owner_keeps_the_ask_but_drops_its_address(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        payload, _ = self.tracker_ask_payload(
+            (
+                {**github.MILESTONE, "ask_labels": [github.ASK_LABEL]},
+                (
+                    github.MILESTONE_INFO,
+                    github.with_viewer(github.milestone_page(github.ask_issue())),
+                ),
+            ),
+            private={
+                "roots": [],
+                "markers": [{"value": "paper-kite", "mode": "component"}],
+                "marker_files": [],
+            },
+        )
+        (ask,) = payload["trackerAsks"]
+        self.assertIsNone(ask["link"])
+        self.assertEqual("github.com", ask["linkHost"])
+        (lane,) = [lane for lane in payload["lanes"] if lane["id"] == ask["lane"]]
+        self.assertIsNone(lane["link"])
+
+    def test_an_ask_whose_lane_has_no_issue_address_has_no_link(self) -> None:
+        data = self.measured_tracker_data()
+        lane = replace(data.lanes[0], issue=None)
+        issue = model.TrackerAskIssue(lane, True, frozenset({"needs-material-review"}))
+        rule = ("needs-material-review",)
+        asks = publish._publish_tracker_asks(
+            {lane.slug: [(issue, rule, "Source")]},
+            {lane.slug: [issue]},
+            (lane,),
+            "github.com",
+            None,
+        )
+        assert asks is not None
+        (ask,) = asks
+        self.assertIsNone(ask["link"])
+        self.assertEqual("github.com", ask["linkHost"])
 
     def test_triage_and_backlog_issues_can_be_asks(self) -> None:
         project = {**linear.DECLARATION, "ask_labels": [linear.ASK_LABEL]}
@@ -1015,6 +1088,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                     "source": "GitHub milestone",
                     "lane": "hull",
                     "goals": ["remote-a", "remote-b"],
+                    "link": None,
                 }
             ],
         )
@@ -1169,7 +1243,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             },
             "asks": {"id", "text", "at", "timeLabel", "source", "lane"},
             "asks.lane": {"id", "title"},
-            "trackerAsks": {"title", "linkHost", "source", "lane", "goals"},
+            "trackerAsks": {"title", "linkHost", "source", "lane", "goals", "link"},
             "design": {"title", "summary", "decided", "source", "date"},
             "tracker": {"title", "group", "source", "date"},
             "inventory": {"title", "group", "source", "date"},

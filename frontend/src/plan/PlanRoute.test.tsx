@@ -662,12 +662,12 @@ describe('tracker plans on Plan', () => {
       expect(sources.getAllByText('Read')).toHaveLength(second.sources.length);
       expect(screen.queryByRole('article', { name: firstTitle })).toBeNull();
       expect(screen.getByRole('article', { name: secondTitle })).toBe(survivingCard);
-      const ask = waiting.queryByRole('link', { name: 'Approve the sign lettering' });
+      const ask = waiting.queryByRole('link', { name: /^Approve the sign lettering/ });
       if (linearFirst) expect(ask).toBeVisible();
       else expect(ask).toBeNull();
       await act(async () => page.clock.advance(29_000));
       expect(screen.queryByRole('article', { name: secondTitle })).toBeNull();
-      expect(waiting.queryByRole('link', { name: 'Approve the sign lettering' })).toBeNull();
+      expect(waiting.queryByRole('link', { name: /^Approve the sign lettering/ })).toBeNull();
       expect(waiting.getByText('Tracker asks are not measured.')).toBeVisible();
     },
   );
@@ -911,29 +911,46 @@ describe('tracker plans on Plan', () => {
     },
   );
 
-  it('shows the issue title as a host-only link in Waiting on you', async () => {
+  it('links a GitHub ask to its issue in Waiting on you', async () => {
     const page = mountPlan(githubAsksPlan('present'));
     await page.settle();
     const waiting = within(screen.getByRole('region', { name: 'Waiting on you' }));
     const asks = within(waiting.getByRole('list', { name: 'Tracker asks' }));
-    const link = asks.getByRole('link', { name: 'Approve the sign lettering' });
+    const link = asks.getByRole('link', {
+      name: 'Approve the sign lettering, opens the issue on GitHub',
+    });
     expect(link).toBeVisible();
-    expect(link).toHaveAttribute('href', 'https://github.com');
+    expect(link).toHaveAttribute('href', 'https://github.com/paper-kite/atlas/issues/21');
     expect(asks.getByText('GitHub milestone · github.com')).toBeVisible();
     expect(waiting.queryByText('Tracker asks are not measured.')).toBeNull();
   });
 
-  it('shows Linear asks with host-only links', async () => {
+  it('links a Linear ask to its issue', async () => {
     const page = mountPlan(linearAsksPlan);
     await page.settle();
     const waiting = within(screen.getByRole('region', { name: 'Waiting on you' }));
     const asks = within(waiting.getByRole('list', { name: 'Tracker asks' }));
-    expect(asks.getByRole('link', { name: 'Map the old apple trees' })).toHaveAttribute(
-      'href',
-      'https://linear.app',
-    );
+    expect(
+      asks.getByRole('link', { name: 'Map the old apple trees, opens the issue in Linear' }),
+    ).toHaveAttribute('href', 'https://linear.app/orchard-labs/issue/ORC-3');
     expect(asks.getByText('Linear project milestone · linear.app')).toBeVisible();
   });
+
+  it.each([
+    ['GitHub', githubAsksPlan('present'), 'Approve the sign lettering', 'https://github.com'],
+    ['Linear', linearAsksPlan, 'Map the old apple trees', 'https://linear.app'],
+  ] as const)(
+    'keeps the host link for a %s ask with no validated address',
+    async (_, plan, title, href) => {
+      const page = mountPlan({
+        ...plan,
+        trackerAsks: plan.trackerAsks?.map((ask) => ({ ...ask, link: null })),
+      });
+      await page.settle();
+      const asks = within(screen.getByRole('list', { name: 'Tracker asks' }));
+      expect(asks.getByRole('link', { name: title })).toHaveAttribute('href', href);
+    },
+  );
 
   it('shows a measured absence when no issues match', async () => {
     const page = mountPlan(githubAsksPlan('none'));
@@ -961,7 +978,7 @@ describe('tracker plans on Plan', () => {
     await page.settle();
     expect(screen.getByText('Tracker asks are not measured.')).toBeVisible();
     expect(screen.getByText('Who can check the entrance signs?')).toBeVisible();
-    expect(screen.queryByRole('link', { name: 'Approve the sign lettering' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Approve the sign lettering/ })).toBeNull();
   });
 
   it.each(['present', 'none'] as const)(
@@ -1141,7 +1158,7 @@ describe('tracker plans on Plan', () => {
     page.getResponses['/api/plan'] = () => new Promise<Response>((resolve) => (respond = resolve));
     await act(async () => page.clock.advance(100));
     const waiting = within(screen.getByRole('region', { name: 'Waiting on you' }));
-    expect(waiting.getByRole('link', { name: 'Approve the sign lettering' })).toBeVisible();
+    expect(waiting.getByRole('link', { name: /^Approve the sign lettering/ })).toBeVisible();
     await act(async () => respond(new Response(null, { status: 503 })));
     expect(waiting.queryByRole('list', { name: 'Tracker asks' })).toBeNull();
     expect(waiting.getByText('Tracker asks are not measured.')).toBeVisible();

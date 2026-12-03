@@ -350,6 +350,7 @@ export function githubAsksPlan(state: 'present' | 'none' | 'not measured') {
               linkHost: 'github.com' as const,
               lane: 'github-issue',
               goals: ['github-milestone'],
+              link: 'https://github.com/paper-kite/atlas/issues/21' as string | null,
             },
           ]
         : state === 'none'
@@ -420,6 +421,7 @@ export const linearAsksPlan = {
       linkHost: 'linear.app',
       lane: 'linear-issue-plot',
       goals: ['linear-milestone-north', 'linear-project-orchard'],
+      link: 'https://linear.app/orchard-labs/issue/ORC-3' as string | null,
     },
   ],
 } as const;

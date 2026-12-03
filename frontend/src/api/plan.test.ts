@@ -85,6 +85,35 @@ describe('tracker links', () => {
     }
   });
 
+  describe('on a tracker ask', () => {
+    const [ask] = linearAsksPlan.trackerAsks;
+    const withAskLink = (link: unknown) =>
+      usablePlan({ ...linearAsksPlan, trackerAsks: [{ ...ask, link }] }) as ReadyPlan;
+
+    it('keeps an issue address exactly as published', () => {
+      const link = 'https://linear.app/orchard-labs/issue/ORC-3';
+      expect(withAskLink(link).trackerAsks?.[0]?.link).toBe(link);
+    });
+
+    it('turns a hostile, off-host or absent address into null without losing the measurement', () => {
+      for (const link of [
+        'javascript:alert(1)',
+        'http://github.com/paper-kite/atlas/issues/1',
+        'https://github.com.evil.example/paper-kite/atlas/issues/1',
+        'https://user@github.com/paper-kite/atlas/issues/1',
+        'https://github.com:8443/paper-kite/atlas/issues/1',
+        'https://github.com/paper-kite/atlas/issues/1?next=x',
+        42,
+        undefined,
+      ]) {
+        const plan = withAskLink(link);
+        expect(plan.trackerAsks).toHaveLength(1);
+        expect(plan.trackerAsks?.[0]?.link).toBeNull();
+        expect(plan.trackerAsks?.[0]?.title).toBe(ask.title);
+      }
+    });
+  });
+
   it('reads a closed set of session absences and nothing else', () => {
     for (const reason of ['none-found', 'cannot-match', 'not-checked'] as const) {
       expect(withLinks(null, reason).lanes[0]?.sessionsReason).toBe(reason);

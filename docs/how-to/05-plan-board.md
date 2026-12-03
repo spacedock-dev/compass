@@ -118,7 +118,8 @@ Add `"ask_labels": ["needs-me"]` to a GitHub or Linear source. An issue appears 
 **Waiting on you** when it is open, has one of the listed labels and is assigned to your
 signed-in account for that source. Use the exact spelling and case of each label. Omit
 `ask_labels` to leave asks off for that source. Each matching issue appears once even if several
-sources include it.
+sources include it. The title opens the issue when Compass has a validated address for it, and
+the tracker's home page otherwise, for example when a privacy marker matches the repository.
 
 Every source with `ask_labels` needs a complete read and must identify the same signed-in account.
 Compass cannot establish that account match across providers. When a read is incomplete or
