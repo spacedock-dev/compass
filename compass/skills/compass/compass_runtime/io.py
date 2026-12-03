@@ -1037,7 +1037,7 @@ def _marker_scan(directory: int, markers: tuple[str, ...]) -> bool:
 def _present_at(directory: int, name: str) -> bool:
     try:
         os.stat(name, dir_fd=directory, follow_symlinks=False)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return False
     return True
 
@@ -1456,7 +1456,11 @@ _HEAD_REF = b"ref: refs/heads/"
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
 _DETACHED = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n?")
 _DOTTED_SECTIONS = frozenset({b"remote", b"url"})
-_PLAIN_URL = re.compile(rb'"?([^\s"#;\\]+)"?')
+# Where Git keeps a remote defined outside the config, in its common directory.
+_LEGACY_REMOTES = ("remotes", "branches")
+# `\s` takes the vertical tab and form feed that Git keeps in a value, and the NUL excluded here is
+# where Git cuts a value short: either one makes the URL something this read does not name.
+_PLAIN_URL = re.compile(rb'"?([^\s"#;\\\x00]+)"?')
 # What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
 # names `.invalid`, so a refused name says the real branch lives where this read cannot see,
 # while the folder is still that checkout and its origin still names its repository.
@@ -1516,7 +1520,8 @@ def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
     older names), and a key on its header's line.
     """
     items = git_config.config_items(data)
-    if items is None or git_config.config_reaches_outside(data):
+    # Dotted include spellings are not includes to Git, so only the ones it follows count here.
+    if items is None or git_config.includes_in(items, dotted=False):
         return None
     for item in items:
         dotted = b"." in item.section and item.section.split(b".")[0] in _DOTTED_SECTIONS
@@ -1666,11 +1671,14 @@ def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
                 _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES),
                 _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES),
             ]
+            # Git still reads an origin from these older files, which are only looked for, never
+            # read: a remote kept in one is as unknown here as one the config could not place.
+            legacy = any(_present_at(common, f"{folder}/origin") for folder in _LEGACY_REMOTES)
         finally:
             os.close(common)
     except (PlanReadError, NotOwnedError, OSError):
         return _UNKNOWN_ORIGIN
-    if configs[0] is None:
+    if configs[0] is None or legacy:
         return _UNKNOWN_ORIGIN
     return _config_origin(configs[0], configs[1])
 

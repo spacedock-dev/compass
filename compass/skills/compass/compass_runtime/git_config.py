@@ -12,7 +12,9 @@ from __future__ import annotations
 from typing import NamedTuple
 
 _INCLUDE_SECTIONS = frozenset({b"include", b"includeif"})
-_SPACE = b" \t\r\v\f"
+# Git's `isspace` is these three and the newline: a vertical tab or form feed is an ordinary
+# byte to it, refused at a line's start and kept at a value's edge.
+_SPACE = b" \t\r"
 
 
 class ConfigItem(NamedTuple):
@@ -46,6 +48,9 @@ def _subsection_end(data: bytes, index: int) -> int | None:
         return None
     index += 1
     while index < len(data) and data[index] != ord('"'):
+        # Git reads a NUL here as part of a name and then cuts the name short at it.
+        if data[index] == 0:
+            return None
         index += 2 if data[index] == ord("\\") else 1
         if index > len(data) or b"\n" in data[index - 2 : index]:
             return None
@@ -64,7 +69,9 @@ def _unescape(raw: bytes) -> bytes:
     return bytes(out)
 
 
-def _config_header(data: bytes, index: int) -> tuple[bytes, bytes | None, int] | None:
+def _config_header(
+    data: bytes, index: int, *, lenient: bool
+) -> tuple[bytes, bytes | None, int] | None:
     """The section name and subsection of a header starting after "[", and the index after "]"."""
     end = _name_end(data, index, b"-.")
     name = data[index:end].lower()
@@ -72,9 +79,11 @@ def _config_header(data: bytes, index: int) -> tuple[bytes, bytes | None, int] |
         return None
     if data[end : end + 1] == b"]":
         return name, None, end + 1
-    if data[end : end + 1] not in {b" ", b"\t"}:
+    # Git skips any run of these, a lone carriage return included, before the quote.
+    blank = {b" ", b"\t", b"\r"} if lenient else {b" ", b"\t"}
+    if data[end : end + 1] not in blank:
         return None
-    while data[end : end + 1] in {b" ", b"\t"}:
+    while data[end : end + 1] in blank:
         end += 1
     close = _subsection_end(data, end)
     return None if close is None else (name, _unescape(data[end + 1 : close - 2]), close)
@@ -125,16 +134,17 @@ def _entry(data: bytes, index: int) -> tuple[bytes, bytes | None, int] | None:
     return None if end is None else (key, _join(data[index + 1 : end]), end)
 
 
-def config_items(data: bytes) -> tuple[ConfigItem, ...] | None:
+def config_items(data: bytes, *, lenient: bool = True) -> tuple[ConfigItem, ...] | None:
     """Every header and key of a config, or None when Git's grammar would reject the file.
 
     Comments, quoted values and line continuations are honoured, so a continued line that
     begins with "[" is part of its value and not a header. A None is never "no entries": a caller
-    that cannot read the file must say it cannot tell.
+    that cannot read the file must say it cannot tell. A NUL byte is read where Git accepts one,
+    in a comment or a value (which keeps it), and refused anywhere else. A lone carriage return
+    between a header's section and subsection is read as Git reads it, unless `lenient` is False,
+    which is the narrower reading that `config_reaches_outside` has always taken.
     """
     data = data.removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
-    if b"\0" in data:
-        return None
     items: list[ConfigItem] = []
     section, subsection = b"", None
     index, comment, inline = 0, False, False
@@ -147,7 +157,7 @@ def config_items(data: bytes) -> tuple[ConfigItem, ...] | None:
             index += 1
             continue
         if char == b"[":
-            header = _config_header(data, index + 1)
+            header = _config_header(data, index + 1, lenient=lenient)
             if header is None:
                 return None
             section, subsection, index = header
@@ -163,12 +173,28 @@ def config_items(data: bytes) -> tuple[ConfigItem, ...] | None:
     return tuple(items)
 
 
+def includes_in(items: tuple[ConfigItem, ...], *, dotted: bool = True) -> bool:
+    """True when a parsed config has a header that Git could read as an include.
+
+    Git follows `[include]` and `[includeIf "<condition>"]` and no dotted spelling of either:
+    `[include.path]` is a section of its own, and a dotted name cannot hold the `:` that every
+    `includeIf` condition needs. With `dotted` (the default) those spellings count too, which is
+    the answer for refusing a source; a caller that wants Git's own answer passes False.
+    """
+    return any(
+        item.key is None
+        and item.section.split(b".")[0] in _INCLUDE_SECTIONS
+        and (dotted or b"." not in item.section)
+        for item in items
+    )
+
+
 def config_reaches_outside(data: bytes) -> bool:
     """True when Git could include another file, or when this reading of it is unsure.
 
-    Anything the grammar would reject counts as an include, because Git would refuse it too.
+    Anything the grammar would reject counts as an include, because Git would refuse it too, and
+    so does a NUL byte anywhere: this answer guards the plan source refusal, where refusing on
+    doubt is intended, so it stays at its widest while `config_items` reads what Git accepts.
     """
-    items = config_items(data)
-    return items is None or any(
-        item.key is None and item.section.split(b".")[0] in _INCLUDE_SECTIONS for item in items
-    )
+    items = config_items(data, lenient=False)
+    return items is None or b"\0" in data or includes_in(items)

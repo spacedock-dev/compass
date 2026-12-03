@@ -70,6 +70,50 @@ unknown origin and never "no origin", and includes, dotted sections, a key on it
 alternative of joining continuations with one more pattern was rejected: it would have been a
 second reading of the same grammar, which is how the two readers drifted apart.
 
+## Config forms Git reads that the origin read left unknown, 2026-12-03
+
+Review of the continued-value change found cases where the origin read said it could not tell
+and Git read the config fine, and two older ones where it named something Git would not fetch
+from or called a checkout originless. Each was confirmed with Git 2.56 (`git config -f FILE
+--list -z`, `git remote get-url origin`).
+
+Now read as Git reads them:
+
+- A NUL byte in a comment, after a header or in another key's value. Git accepts those, and the
+  grammar refused the whole file.
+- A lone carriage return, alone or among spaces and tabs, between a header's section and
+  subsection.
+- Dotted `[include.path]` and `[includeIf.x]`. Git does not follow them: the first is a section
+  of its own, and a dotted name cannot hold the `:` every `includeIf` condition needs. The origin
+  read now checks the items it already parsed (`git_config.includes_in`, with its dotted
+  spellings off), so each config is parsed once. `config_reaches_outside`, which the plan source
+  refusal uses, keeps its dotted spellings on and refuses on a NUL byte and a lone carriage
+  return in a header, as before. It is only more conservative than before for one input: a line
+  that starts with a vertical tab or form feed is now a file the grammar rejects, so it refuses.
+
+Now read as unknown where the origin read used to name one:
+
+- A line that starts with a vertical tab or form feed, which Git rejects. Whitespace here is
+  space, tab and carriage return, as in Git. A vertical tab or form feed at a value's edge is now
+  part of the value, as Git keeps it, and a URL that holds one is not a plain URL.
+- A `remotes/origin` or `branches/origin` entry in the common Git directory, which is where Git
+  looks, linked worktrees included. Compass looks for the entry and never opens it, through the
+  same held-directory stat the other plan reads use, so no file operation was added. The origin
+  is unknown even when the config defines one as well.
+
+Accepted limits, each left unknown rather than matched:
+
+- A NUL byte inside a `url` or `insteadOf` value. Git cuts the value at the NUL and fetches from
+  the part before it. Matching that would be one more rule for a file nobody writes, and unknown
+  is the safe answer.
+- A NUL byte inside a header's subsection. Git cuts the name at the NUL, so `[remote "origin\0x"]`
+  becomes `remote.origin`. The grammar rejects it, so the origin is unknown.
+- A `url` with a vertical tab or form feed at an edge. Git fetches from that URL, byte included.
+- Reading the origin out of a `remotes/origin` or `branches/origin` file. Git's own manual
+  nominates them for removal.
+- `[include "x"]` and a bare `[includeIf]`. Git does not follow either, but both are headers a
+  person could mean as an include, and a dotted spelling is the only form worth the separate rule.
+
 ## Branch matching edge cases, 2026-12-03
 
 A review of the branch join found eight edge cases. Five changed the runtime, one changed the
