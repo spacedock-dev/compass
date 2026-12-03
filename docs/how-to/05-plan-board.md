@@ -350,6 +350,11 @@ Branch matching has limits, and these are known:
   keeps its own small stack, so this limit is about the main checkout. Compass also cannot read
   the branch when any table in the stack is damaged, since Git reads them all, or when a table
   written with a `reftable.blockSize` as large as the table holds more than about 100,000 refs.
+  When Git compacts the tables during a refresh and a table is gone, Compass reads the list once
+  more (Git keeps trying for a few seconds), and says it can't tell if the table is still missing.
+  Compass also cannot read the branch of any checkout, in either ref storage, whose config sets
+  `extensions.compatObjectFormat`, because whether Git accepts a second object format depends on
+  how it was built, or whose config Git cannot parse.
   Such a checkout makes
   each lane it could name say Compass can't tell: every Linear lane, and the GitHub lanes of its `origin` repository, or every GitHub lane
   when Compass does not know its repository.

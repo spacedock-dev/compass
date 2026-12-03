@@ -2781,6 +2781,162 @@ class ReftableCheckoutTest(unittest.TestCase):
             listing.write("0x0000000000ff-0x0000000000ff-00000000.ref\n")
         self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
 
+    def compacting_stack(self) -> tuple[Path, bytes, bytes]:
+        """A stack Git has compacted: its folder, the list before it, and the list after it."""
+        git(self.repo, "switch", "-q", "-c", "1255-retry")
+        for number in range(3):
+            git(self.repo, "branch", f"spare-{number}")
+        folder = self.gitdir / "reftable"
+        before = (folder / "tables.list").read_bytes()
+        git(self.repo, "pack-refs", "--all")
+        after = (folder / "tables.list").read_bytes()
+        self.assertNotEqual(before, after)
+        self.assertFalse(all((folder / name).exists() for name in before.decode().split()))
+        return folder, before, after
+
+    def test_a_refresh_during_compaction_reads_the_branch_once_the_list_is_read_again(self) -> None:
+        folder, before, after = self.compacting_stack()
+        listing = folder / "tables.list"
+        listing.write_bytes(before)
+        opens = []
+        real = runtime_io._table_identities
+
+        def compacted_meanwhile(directory: int, names: tuple[str, ...]) -> Any:
+            opens.append(names)
+            try:
+                return real(directory, names)
+            except FileNotFoundError:
+                # Git has finished by the time the list is read a second time.
+                listing.write_bytes(after)
+                raise
+
+        with mock.patch.object(runtime_io, "_table_identities", compacted_meanwhile):
+            self.assertEqual(("1255-retry", True, self.ATLAS), self.read(self.repo))
+        self.assertEqual(2, len(opens))
+
+    def test_a_table_that_is_gone_again_on_the_second_try_leaves_the_branch_unread(self) -> None:
+        folder, before, _ = self.compacting_stack()
+        (folder / "tables.list").write_bytes(before)
+        opens = []
+        real = runtime_io._table_identities
+
+        def counted(directory: int, names: tuple[str, ...]) -> Any:
+            opens.append(names)
+            return real(directory, names)
+
+        with mock.patch.object(runtime_io, "_table_identities", counted):
+            self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        # One try and one retry, never a third.
+        self.assertEqual(2, len(opens))
+
+    def test_a_table_that_vanishes_after_the_list_is_checked_is_retried_once(self) -> None:
+        folder, before, after = self.compacting_stack()
+        listing = folder / "tables.list"
+        listing.write_bytes(before)
+        # The tables exist when the list is checked and are gone when they are opened.
+        for name in before.decode().split():
+            (folder / name).write_bytes(b"x")
+        reads = []
+        real = runtime_io._read_plan_leaf_at
+
+        def vanishing(directory: int, name: str, limit: int) -> bytes | None:
+            reads.append(name)
+            if name.endswith(".ref") and (folder / name).read_bytes() == b"x":
+                (folder / name).unlink()
+                listing.write_bytes(after)
+            return real(directory, name, limit)
+
+        with mock.patch.object(runtime_io, "_read_plan_leaf_at", vanishing):
+            self.assertEqual(("1255-retry", True, self.ATLAS), self.read(self.repo))
+        self.assertEqual(2, reads.count("tables.list"))
+
+    def test_a_stack_kept_before_compaction_is_not_served_once_its_tables_are_gone(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1255-retry")
+        for number in range(3):
+            git(self.repo, "branch", f"spare-{number}")
+        listing = self.gitdir / "reftable" / "tables.list"
+        before = listing.read_bytes()
+        shared = runtime_io.PlanPathPolicy()
+        self.assertEqual(("1255-retry", True, self.ATLAS), self.read(self.repo, shared))
+        git(self.repo, "pack-refs", "--all")
+        git(self.repo, "switch", "-q", "-c", "1255-after")
+        after = listing.read_bytes()
+        # The list Git replaced names tables it has deleted, though a stack for it is kept.
+        listing.write_bytes(before)
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo, shared))
+        listing.write_bytes(after)
+        self.assertEqual(("1255-after", True, self.ATLAS), self.read(self.repo, shared))
+
+    def test_a_listed_table_deleted_after_its_stack_was_kept_leaves_the_branch_unread(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1255-kept")
+        shared = runtime_io.PlanPathPolicy()
+        self.assertEqual(("1255-kept", True, self.ATLAS), self.read(self.repo, shared))
+        # The list is unchanged, so only each table's own check can tell the kept stack is stale.
+        self.tables()[-1].unlink()
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo, shared))
+
+    def test_a_listing_replaced_or_a_table_removed_while_being_read_is_retried_once(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1255-race")
+        changed = runtime_io.PlanReadError(runtime_io.PlanRefusal.CHANGED)
+        for label, error in (
+            ("the list replaced between its check and its read", changed),
+            ("a table removed between its check and its open", FileNotFoundError()),
+        ):
+            for persistent in (False, True):
+                with self.subTest(label=label, persistent=persistent):
+                    real = runtime_io._read_plan_leaf_at
+                    reads: list[str] = []
+
+                    def racing(
+                        directory: int,
+                        name: str,
+                        limit: int,
+                        error: Exception = error,
+                        real: Callable[[int, str, int], bytes | None] = real,
+                        reads: list[str] = reads,
+                        persistent: bool = persistent,
+                    ) -> bytes | None:
+                        reads.append(name)
+                        if name == "tables.list" and (persistent or reads.count(name) == 1):
+                            raise error
+                        return real(directory, name, limit)
+
+                    with mock.patch.object(runtime_io, "_read_plan_leaf_at", racing):
+                        found = self.read(self.repo)
+                    expected = (
+                        (None, False, self.ATLAS)
+                        if persistent
+                        else (
+                            "1255-race",
+                            True,
+                            self.ATLAS,
+                        )
+                    )
+                    self.assertEqual(expected, found)
+                    self.assertEqual(2, reads.count("tables.list"))
+
+    def test_a_stack_over_the_size_cap_or_beside_a_hard_link_is_read_once_not_twice(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1255-cap")
+        sizes = [table.stat().st_size for table in self.tables()]
+        real = runtime_io._read_plan_leaf_at
+        reads: list[str] = []
+
+        def counted(directory: int, name: str, limit: int) -> bytes | None:
+            reads.append(name)
+            return real(directory, name, limit)
+
+        with (
+            mock.patch.object(runtime_io, "_REFTABLE_TOTAL_BYTES", sum(sizes) - 1),
+            mock.patch.object(runtime_io, "_read_plan_leaf_at", counted),
+        ):
+            self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        self.assertEqual(1, reads.count("tables.list"))
+        reads.clear()
+        os.link(self.tables()[-1], self.root / "second-name")
+        with mock.patch.object(runtime_io, "_read_plan_leaf_at", counted):
+            self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        self.assertEqual(1, reads.count("tables.list"))
+
     def test_a_table_list_naming_a_path_outside_the_reftable_folder_cannot_tell(self) -> None:
         git(self.repo, "switch", "-q", "-c", "1180-links")
         listing = self.gitdir / "reftable" / "tables.list"
@@ -3733,6 +3889,45 @@ class LaneJoinPublicationTest(unittest.TestCase):
             (None, session_join.CANNOT_MATCH),
             self.lanes((("s1", table), ("s2", self.repo)))[ORC_LANE],
         )
+
+    def test_a_files_checkout_with_a_second_object_format_cannot_say_who_works_on_a_lane(
+        self,
+    ) -> None:
+        folder = self.worktree("ORC-3-catalogue")
+        # Packed refs leave no loose branch file for the read to trip on.
+        git(self.repo, "pack-refs", "--all")
+        config = self.repo / ".git" / "config"
+        original = config.read_bytes()
+        version_1 = original.replace(b"repositoryformatversion = 0", b"repositoryformatversion = 1")
+        self.assertNotEqual(original, version_1)
+        config.write_bytes(version_1)
+        # The control: with no second format the branch is read and the lane lists the session.
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", folder),))[ORC_LANE])
+        # Whether Git takes it depends on how it was built, so the lane cannot say none works on
+        # it, in a linked worktree or the main checkout and however the key is spelled.
+        for spelling in (
+            b"[extensions]\n\tcompatObjectFormat = sha256\n",
+            b"[EXTENSIONS]\n\tcompatobjectformat = sha256\n",
+        ):
+            for label, session in (("a linked worktree", folder), ("the main checkout", self.repo)):
+                with self.subTest(spelling=spelling, label=label):
+                    config.write_bytes(version_1 + spelling)
+                    lanes = self.lanes((("s1", session),))
+                    self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_files_checkout_whose_config_git_cannot_parse_cannot_say_who_works_on_a_lane(
+        self,
+    ) -> None:
+        folder = self.worktree("ORC-3-catalogue")
+        git(self.repo, "pack-refs", "--all")
+        config = self.repo / ".git" / "config"
+        original = config.read_bytes()
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", folder),))[ORC_LANE])
+        # Git stops with "bad config line" on a header with spaces inside the brackets.
+        config.write_bytes(original + b"[ extensions ]\n\tnoop = 1\n")
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes((("s1", folder),))[ORC_LANE])
+        config.write_bytes(original)
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", folder),))[ORC_LANE])
 
     def test_a_listed_repository_joins_a_key_and_another_repository_names_nothing(self) -> None:
         self.listed("paper-kite/atlas", "synthetic-owner/synthetic-listed")
