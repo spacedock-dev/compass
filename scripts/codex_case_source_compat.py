@@ -40,4 +40,16 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "8a85da22e4dc0c56084d62a3107f81d2550e5549dada123a66731aab946bb2ed": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # The Plan page's checkout reader in io.py now reads the config forms Git accepts and looks for
+    # legacy remote files (#1241, #1242). Only the plan session join calls it, the Codex
+    # derivation reads none of it, and the frozen cases revalidate.
+    "0717c47df353275211f45debdb7ef22aac579af32168b322e971675e4a98ae6e": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "88e3004af912dc19011485435d22f26c1ec3661445cd3fa1d37cc7da899f0b4c": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "4b5fe85ab4de0619de3ff68cfdf717521b2d6da6638c5c06701d49bef1e34680": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }

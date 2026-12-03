@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from compass_runtime import git_config
 from compass_runtime import io as runtime_io
 from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
 
@@ -897,6 +898,297 @@ class SessionCheckoutTest(unittest.TestCase):
                 assert found is not None
                 self.assertEqual((None, False), (found.origin, found.origin_absent))
 
+    def origin_of(self, data: bytes) -> tuple[object, bool]:
+        """The checkout read of this repository once its config is `data` after the plain part."""
+        config = self.repo / ".git" / "config"
+        if not hasattr(self, "plain_config"):
+            git(self.repo, "remote", "remove", "origin")
+            self.plain_config = config.read_bytes()
+        config.write_bytes(self.plain_config + data)
+        found = self.checkout(self.repo)
+        assert found is not None
+        return found.origin, found.origin_absent
+
+    def git_origin_url(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [GIT or "git", "remote", "get-url", "origin"],
+            cwd=self.repo,
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+
+    def test_a_nul_byte_in_a_comment_or_another_value_keeps_the_origin(self) -> None:
+        upstream = "https://github.com/paper-kite/atlas"
+        url = b'[remote "origin"]\n\turl = ' + upstream.encode() + b"\n"
+        atlas = (("github.com", "paper-kite/atlas"), False)
+        for label, data in (
+            ("a comment line", b"# a\x00b\n" + url),
+            ("a comment after a value", url + b"\turl2 = x # a\x00b\n"),
+            (
+                "a comment after a header",
+                b'[remote "origin"] # a\x00b\n\turl = ' + upstream.encode() + b"\n",
+            ),
+            ("another section's value", b"[alias]\n\tx = a\x00b\n" + url),
+            ("a quoted value", b'[alias]\n\tx = "a\x00b"\n' + url),
+        ):
+            with self.subTest(label=label):
+                self.origin_of(data)
+                config = self.repo / ".git" / "config"
+                self.assertEqual(0, self.git_reads(config, "--list", "-z").returncode)
+                self.assertEqual(upstream, self.git_origin_url().stdout.strip())
+                self.assertEqual(atlas, self.origin_of(data))
+
+    def test_a_nul_byte_git_reads_through_or_refuses_leaves_the_origin_unknown(self) -> None:
+        upstream = b"https://github.com/paper-kite/atlas"
+        for label, data, accepted in (
+            ("in the url itself", b'[remote "origin"]\n\turl = ' + upstream + b"\x00junk\n", True),
+            ("in the subsection", b'[remote "origin\x00x"]\n\turl = ' + upstream + b"\n", True),
+            (
+                "at the start of a line",
+                b'\x00\n[remote "origin"]\n\turl = ' + upstream + b"\n",
+                False,
+            ),
+            ("in a key", b'[remote "origin"]\n\tu\x00rl = ' + upstream + b"\n", False),
+            ("after a header", b'[remote "origin"]\x00\n\turl = ' + upstream + b"\n", False),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual((None, False), self.origin_of(data))
+                config = self.repo / ".git" / "config"
+                listed = self.git_reads(config, "--list", "-z")
+                self.assertEqual(0 if accepted else 128, listed.returncode)
+
+    def test_an_escaped_nul_in_a_subsection_leaves_the_origin_unknown(self) -> None:
+        evil = b"https://github.com/evil/repo.git"
+        good = b'[remote "origin"]\n\turl = https://github.com/good/repo.git\n'
+        # Git ends the variable's name at the NUL, so each of these reads `remote.origin.url` or
+        # an `insteadOf` and fetches from evil/repo.
+        for label, data in (
+            ("no other origin", b'[remote "origin.url\\\x00"]\n\tx = ' + evil + b"\n"),
+            ("before a plain origin", b'[remote "origin.url\\\x00"]\n\tx = ' + evil + b"\n" + good),
+            (
+                "an insteadOf",
+                good
+                + b'[url "https://github.com/evil/.insteadof\\\x00"]\n'
+                + b"\tx = https://github.com/good/\n",
+            ),
+            (
+                "after a lone carriage return",
+                b'[remote\r"origin.url\\\x00"]\n\tx = ' + evil + b"\n",
+            ),
+        ):
+            with self.subTest(label=label):
+                found = self.origin_of(data)
+                self.assertEqual(evil.decode(), self.git_origin_url().stdout.strip())
+                self.assertEqual((None, False), found)
+
+    def test_an_escaped_nul_in_a_worktree_config_subsection_leaves_the_origin_unknown(
+        self,
+    ) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        git(self.repo, "config", "extensions.worktreeConfig", "true")
+        evil = "https://github.com/evil/repo.git"
+        (self.repo / ".git" / "config.worktree").write_bytes(
+            b'[remote "origin.url\\\x00"]\n\tx = ' + evil.encode() + b"\n"
+        )
+        self.assertEqual(evil, self.git_origin_url().stdout.strip())
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
+
+    def test_a_lone_carriage_return_inside_a_header_keeps_the_origin(self) -> None:
+        upstream = "https://github.com/paper-kite/atlas"
+        atlas = (("github.com", "paper-kite/atlas"), False)
+        for header in (b'[remote\r"origin"]', b'[remote \r"origin"]', b'[remote\r\t "origin"]'):
+            with self.subTest(header=header):
+                data = header + b"\n\turl = " + upstream.encode() + b"\n"
+                self.assertEqual(atlas, self.origin_of(data))
+                self.assertEqual(upstream, self.git_origin_url().stdout.strip())
+
+    def test_a_carriage_return_git_refuses_in_a_header_leaves_the_origin_unknown(self) -> None:
+        url = b"\n\turl = https://github.com/paper-kite/atlas\n"
+        for header in (b"[remote\r]", b'[remote "origin"\r]', b'[remote\r\n"origin"]'):
+            with self.subTest(header=header):
+                self.assertEqual((None, False), self.origin_of(header + url))
+                self.assertNotEqual(0, self.git_origin_url().returncode)
+
+    def test_a_dotted_include_section_that_git_does_not_follow_keeps_the_origin(self) -> None:
+        git_dir = self.repo / ".git"
+        (git_dir / "elsewhere").write_text('[remote "origin"]\n\turl = https://evil.test/x/y\n')
+        upstream = "https://github.com/paper-kite/atlas"
+        atlas = (("github.com", "paper-kite/atlas"), False)
+        url = b'[remote "origin"]\n\turl = ' + upstream.encode() + b"\n"
+        for header in (b"[include.path]", b"[includeIf.x]", b"[INCLUDE.PATH]"):
+            with self.subTest(header=header):
+                data = header + b"\n\tpath = elsewhere\n" + url
+                self.assertEqual(atlas, self.origin_of(data))
+                config = git_dir / "config"
+                # `--includes` follows what Git would: none of these bring in `elsewhere`.
+                listed = self.git_reads(config, "--includes", "--list")
+                self.assertNotIn("evil.test", listed.stdout)
+                self.assertEqual(upstream, self.git_origin_url().stdout.strip())
+
+    def test_an_include_that_git_follows_still_leaves_the_origin_unknown(self) -> None:
+        git_dir = self.repo / ".git"
+        (git_dir / "elsewhere").write_text('[remote "origin"]\n\turl = https://evil.test/x/y\n')
+        url = b'[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        for header in (b"[include]", b'[includeIf "gitdir:/"]', b"[core] [include]", b"[INCLUDE]"):
+            with self.subTest(header=header):
+                self.assertEqual(
+                    (None, False), self.origin_of(header + b"\n\tpath = elsewhere\n" + url)
+                )
+
+    def test_each_config_is_parsed_once_for_the_origin(self) -> None:
+        data = (self.repo / ".git" / "config").read_bytes()
+        with mock.patch.object(git_config, "config_items", wraps=git_config.config_items) as parse:
+            runtime_io._config_origin(data, data)
+        self.assertEqual(2, parse.call_count)
+
+    def test_a_legacy_remotes_or_branches_file_makes_the_origin_unknown_not_absent(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        git_dir = self.repo / ".git"
+        for folder, text, url in (
+            ("remotes", "URL: https://github.com/legacy/remote.git\n", "legacy/remote.git"),
+            ("branches", "https://github.com/legacy/branch.git\n", "legacy/branch.git"),
+            ("remotes", "", "origin"),
+        ):
+            with self.subTest(folder=folder, text=text):
+                (git_dir / folder).mkdir(exist_ok=True)
+                (git_dir / folder / "origin").write_text(text)
+                # Git reads the file, so an origin exists though the config names none.
+                self.assertTrue(self.git_origin_url().stdout.strip().endswith(url))
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual((None, False), (found.origin, found.origin_absent))
+                (git_dir / folder / "origin").unlink()
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual((None, True), (found.origin, found.origin_absent))
+
+    def test_a_legacy_remotes_file_beside_a_config_origin_leaves_the_origin_unknown(self) -> None:
+        git_dir = self.repo / ".git"
+        (git_dir / "remotes").mkdir()
+        (git_dir / "remotes" / "origin").write_text("URL: https://github.com/legacy/remote.git\n")
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
+
+    def test_a_linked_worktree_reads_the_legacy_file_of_its_common_directory(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        (self.repo / ".git" / "branches").mkdir()
+        (self.repo / ".git" / "branches" / "origin").write_text("https://github.com/a/b.git\n")
+        worktree = self.root / "wt-1242"
+        git(self.repo, "worktree", "add", "-q", "-b", "1242-links", str(worktree))
+        self.assertEqual(
+            "https://github.com/a/b.git", git_quiet(worktree, "remote", "get-url", "origin")
+        )
+        found = self.checkout(worktree)
+        assert found is not None
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
+
+    def test_empty_legacy_remotes_and_branches_folders_are_still_no_origin(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        git_dir = self.repo / ".git"
+        (git_dir / "remotes").mkdir()
+        (git_dir / "branches").mkdir()
+        self.assertNotEqual(0, self.git_origin_url().returncode)
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual((None, True), (found.origin, found.origin_absent))
+
+    def test_a_legacy_folder_that_is_a_file_leaves_the_origin_unknown(self) -> None:
+        git(self.repo, "remote", "remove", "origin")
+        git_dir = self.repo / ".git"
+        for folder in ("remotes", "branches"):
+            with self.subTest(folder=folder):
+                (git_dir / folder).write_text("not a folder\n")
+                # Git finds no remote here; only a plain folder is looked into.
+                self.assertNotEqual(0, self.git_origin_url().returncode)
+                found = self.checkout(self.repo)
+                assert found is not None
+                self.assertEqual((None, False), (found.origin, found.origin_absent))
+                (git_dir / folder).unlink()
+
+    def test_a_linked_legacy_folder_is_not_followed_into_a_private_one(self) -> None:
+        policy = runtime_io.PlanPathPolicy(marked_name=lambda name: "secret" in name.casefold())
+        secret = self.root / "secret-notes"
+        secret.mkdir()
+        git_dir = self.repo / ".git"
+        for folder in ("remotes", "branches"):
+            (git_dir / folder).symlink_to(secret)
+            answers = []
+            for present in (True, False):
+                with self.subTest(folder=folder, present=present):
+                    if present:
+                        (secret / "origin").write_text("https://github.com/a/b.git\n")
+                    else:
+                        (secret / "origin").unlink()
+                    found = runtime_io.plan_session_checkout(str(self.repo), policy)
+                    assert found is not None
+                    answers.append((found.origin, found.origin_absent))
+            # What the private folder holds must not change the answer.
+            self.assertEqual([(None, False)] * 2, answers)
+            (git_dir / folder).unlink()
+
+    def test_a_legacy_folder_the_privacy_rules_refuse_is_not_looked_into(self) -> None:
+        policy = runtime_io.PlanPathPolicy(marked_name=lambda name: name == "remotes")
+        remotes = self.repo / ".git" / "remotes"
+        remotes.mkdir()
+        answers = []
+        for present in (True, False):
+            if present:
+                (remotes / "origin").write_text("URL: https://github.com/a/b.git\n")
+            else:
+                (remotes / "origin").unlink()
+            found = runtime_io.plan_session_checkout(str(self.repo), policy)
+            assert found is not None
+            answers.append((found.origin, found.origin_absent))
+        self.assertEqual([(None, False)] * 2, answers)
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "Root reads a folder whatever its mode")
+    def test_an_unreadable_legacy_folder_leaves_the_origin_unknown(self) -> None:
+        remotes = self.repo / ".git" / "remotes"
+        remotes.mkdir()
+        remotes.chmod(0)
+        self.addCleanup(remotes.chmod, 0o700)
+        found = self.checkout(self.repo)
+        assert found is not None
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
+
+    def test_a_config_line_git_refuses_for_a_vertical_tab_or_form_feed_is_unknown(self) -> None:
+        for byte in (b"\x0b", b"\x0c"):
+            for label, data in (
+                (
+                    "before a key",
+                    b'[remote "origin"]\n' + byte + b"\turl = https://github.com/a/b\n",
+                ),
+                (
+                    "after a tab",
+                    b'[remote "origin"]\n\t' + byte + b"url = https://github.com/a/b\n",
+                ),
+                ("before a header", byte + b'[remote "origin"]\n\turl = https://github.com/a/b\n'),
+                (
+                    "after a header",
+                    b'[remote "origin"]' + byte + b"\n\turl = https://github.com/a/b\n",
+                ),
+            ):
+                with self.subTest(byte=byte, label=label):
+                    self.assertEqual((None, False), self.origin_of(data))
+                    self.assertNotEqual(0, self.git_origin_url().returncode)
+
+    def test_a_vertical_tab_or_form_feed_edge_of_a_url_is_part_of_the_url(self) -> None:
+        for byte in (b"\x0b", b"\x0c"):
+            for label, value in (
+                ("trailing", b"https://github.com/a/b" + byte),
+                ("leading", byte + b"https://github.com/a/b"),
+            ):
+                with self.subTest(byte=byte, label=label):
+                    data = b'[remote "origin"]\n\turl = ' + value + b"\n"
+                    # Git keeps the byte, so it fetches from another URL than the trimmed one.
+                    self.assertEqual((None, False), self.origin_of(data))
+                    self.assertEqual(value.decode(), self.git_origin_url().stdout.strip("\n"))
+
 
 class ConfigReadTimeTest(unittest.TestCase):
     # Measures how long one config parse takes on a long run of spaces.
@@ -1084,6 +1376,27 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         # The same checkout's branch was read, so the Linear lane was checked.
         self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_an_origin_kept_only_in_a_legacy_remotes_file_cannot_match(self) -> None:
+        github = self.worktree("1180-links")
+        # A second clone of the lane's repository is the evidence that lets a lane say none found.
+        clone = self.root / "atlas-2"
+        clone.mkdir()
+        git(clone, "init", "-q", "-b", "main")
+        git(clone, "remote", "add", "origin", "git@github.com:paper-kite/atlas.git")
+        folders = (("s1", github), ("s2", clone))
+        git_dir = self.repo / ".git"
+        (git_dir / "remotes").mkdir()
+        (git_dir / "branches").mkdir()
+        # Older clones carry these folders empty, and the config's origin still joins.
+        self.assertEqual(([key("s1")], None), self.lanes(folders)[GH_LANE])
+        git(self.repo, "remote", "remove", "origin")
+        (git_dir / "remotes" / "origin").write_text("URL: git@github.com:paper-kite/atlas.git\n")
+        # Git reads that file as the origin, so s1 may be on this lane: the board says it can't
+        # tell which sessions work on this, never that none does.
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(folders)[GH_LANE])
+        (git_dir / "remotes" / "origin").unlink()
+        self.assertEqual(([], session_join.NONE_FOUND), self.lanes(folders)[GH_LANE])
 
     def test_a_dated_or_versioned_branch_names_no_issue(self) -> None:
         for branch in ("2026-12-01-1180", "release/1.180", "fix-1180", "1180.x"):

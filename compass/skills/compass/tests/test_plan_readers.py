@@ -450,6 +450,16 @@ class PlanReadersTest(PlanRepoTestCase):
             ),
             ("byte order mark", f"\ufeff[include]\n\tpath = {outside}\n", include),
             ("NUL byte", f"[core]\n\tname = a\x00\n[include]\n\tpath = {outside}\n", include),
+            # Git reads these three without an include; the refusal still declines on doubt.
+            ("NUL byte alone", "[core]\n\tname = a\x00\n", include),
+            (
+                "lone CR in a header",
+                '[remote\r"origin"]\n\turl = https://github.com/a/b\n',
+                include,
+            ),
+            ("dotted include header", "[include.path]\n\tx = 1\n", include),
+            ("vertical tab line", "[core]\n\x0b\tname = x\n", include),
+            ("form feed line", "[core]\n\x0c\tname = x\n", include),
         ):
             with self.subTest(name=name):
                 fresh = name in {"worktree config", "byte order mark"}

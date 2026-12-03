@@ -1456,7 +1456,11 @@ _HEAD_REF = b"ref: refs/heads/"
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
 _DETACHED = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n?")
 _DOTTED_SECTIONS = frozenset({b"remote", b"url"})
-_PLAIN_URL = re.compile(rb'"?([^\s"#;\\]+)"?')
+# Where Git keeps a remote defined outside the config, in its common directory.
+_LEGACY_REMOTES = ("remotes", "branches")
+# `\s` takes the vertical tab and form feed that Git keeps in a value, and the NUL excluded here is
+# where Git cuts a value short: either one makes the URL something this read does not name.
+_PLAIN_URL = re.compile(rb'"?([^\s"#;\\\x00]+)"?')
 # What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
 # names `.invalid`, so a refused name says the real branch lives where this read cannot see,
 # while the folder is still that checkout and its origin still names its repository.
@@ -1516,7 +1520,8 @@ def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
     older names), and a key on its header's line.
     """
     items = git_config.config_items(data)
-    if items is None or git_config.config_reaches_outside(data):
+    # Dotted include spellings are not includes to Git, so only the ones it follows count here.
+    if items is None or git_config.includes_in(items, dotted=False):
         return None
     for item in items:
         dotted = b"." in item.section and item.section.split(b".")[0] in _DOTTED_SECTIONS
@@ -1614,7 +1619,8 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
 def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
     """The branch a session folder's checkout is on, and for GitHub where its origin points.
 
-    Reads only `HEAD` and the repository's `config` files, through the same guards as a plan
+    Reads only `HEAD` and the repository's `config` files, and looks for an `origin` entry in its
+    `remotes` and `branches` folders without opening it, through the same guards as a plan
     source: held directories, the privacy policy on every folder walked (including the Git
     directory a linked worktree points to), no links and a byte cap. The caller runs it only
     for a folder whose ancestry was admitted. None means the checkout could not be read.
@@ -1657,6 +1663,21 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
 
 
+def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
+    """Whether a `remotes` or `branches` folder holds an `origin` entry, which Git still reads.
+
+    The entry is only looked for, never read. The folder is held like every other one walked, so
+    a link or anything but a plain folder raises rather than being followed.
+    """
+    directory = _plan_subdirectory(common, folder, policy)
+    if directory is None:
+        return False
+    try:
+        return _present_at(directory, "origin")
+    finally:
+        os.close(directory)
+
+
 def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
     # An unreadable config leaves the branch readable: a Linear key needs no repository.
     try:
@@ -1666,11 +1687,13 @@ def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
                 _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES),
                 _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES),
             ]
+            legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
         finally:
             os.close(common)
     except (PlanReadError, NotOwnedError, OSError):
         return _UNKNOWN_ORIGIN
-    if configs[0] is None:
+    if configs[0] is None or legacy:
+        # A remote kept in a legacy file is as unknown here as one the config could not place.
         return _UNKNOWN_ORIGIN
     return _config_origin(configs[0], configs[1])
 
