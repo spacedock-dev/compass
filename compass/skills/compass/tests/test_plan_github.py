@@ -856,13 +856,17 @@ class GitHubAdapterTest(TrackerTestCase):
         )
         self.assertEqual(
             model.Address(
-                "github.com", ("paper-kite", "atlas", "milestone", "7"), ("paper-kite", "atlas")
+                "github.com",
+                ("paper-kite", "atlas", "milestone", "7"),
+                ("paper-kite", "atlas", "paper-kite/atlas"),
             ),
             milestone.source_address,
         )
         self.assertEqual(
             model.Address(
-                "github.com", ("paper-kite", "atlas", "issues", "18"), ("paper-kite", "atlas")
+                "github.com",
+                ("paper-kite", "atlas", "issues", "18"),
+                ("paper-kite", "atlas", "paper-kite/atlas"),
             ),
             parent.source_address,
         )

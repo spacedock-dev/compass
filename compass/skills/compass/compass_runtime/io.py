@@ -1461,7 +1461,7 @@ _ORIGIN_SECTION = re.compile(rb'(?i:remote)\s+"origin"')
 _INCLUDE_SECTION = re.compile(rb"include(?:if)?(?:\s.*)?", re.IGNORECASE)
 _CONFIG_URL = re.compile(rb"\s*url\s*=\s*(.*?)\s*", re.IGNORECASE)
 # A `[url "<base>"]` section's `insteadOf` rewrites a fetch URL; `pushInsteadOf` only a push.
-_URL_SECTION = re.compile(rb'(?i:url)(?:\s+".*"|\..*)')
+_URL_SECTION = re.compile(rb'(?i:url)\s+".*"')
 _CONFIG_INSTEAD_OF = re.compile(rb"\s*insteadof\s*=\s*(.*?)\s*", re.IGNORECASE)
 _PLAIN_URL = re.compile(rb'"?([^\s"#;\\]+)"?')
 # What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
