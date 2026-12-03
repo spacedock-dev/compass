@@ -176,8 +176,62 @@ class PlanSettingsTest(unittest.TestCase):
                 loaded = self.load({"version": 1, "trackers": [{**linear, "branch_repos": value}]})
                 self.assertIsNone(loaded.settings)
                 self.assertEqual("malformed settings", loaded.reason)
-                self.assertEqual("invalid tracker branch_repos", loaded.detail)
+                self.assertEqual(
+                    "Tracker 1: invalid branch_repos (a list of 1 to 32 different owner/repo names)",
+                    loaded.detail,
+                )
                 self.assertNotIn(canary, repr(loaded))
+
+    def test_diagnosis_names_the_tracker_entry_and_what_is_wrong_with_it(self) -> None:
+        canary = "synthetic-private-value"
+        good = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
+        linear = {
+            "provider": "linear",
+            "kind": "project",
+            "workspace": "orchard-labs",
+            "project": "Orchard",
+        }
+        cases = (
+            (
+                {**good, "number": 8, "ask_labels": [canary, canary]},
+                (
+                    "Tracker 3: invalid ask_labels (a list of 1 to 32 different labels, each not "
+                    "blank and at most 128 characters)"
+                ),
+            ),
+            (
+                {**linear, "branch_repos": [canary]},
+                "Tracker 3: invalid branch_repos (a list of 1 to 32 different owner/repo names)",
+            ),
+            (
+                {**good, "number": 8, "branch_repos": [canary]},
+                "Tracker 3: branch_repos is only for Linear sources",
+            ),
+            (
+                {**good, "number": 8, "ask_label": [canary]},
+                'Tracker 3: Compass does not know the key "ask_label"',
+            ),
+            ({**good, "number": 8, "repo": 5}, "Tracker 3: not a valid source"),
+        )
+        for entry, expected in cases:
+            with self.subTest(expected=expected):
+                loaded = self.load({"version": 1, "trackers": [good, {**good, "number": 9}, entry]})
+                self.assertIsNone(loaded.settings)
+                self.assertEqual("malformed settings", loaded.reason)
+                self.assertEqual(expected, loaded.detail)
+                self.assertEqual(expected, settings.report(loaded)["reason"])
+                self.assertNotIn(canary, repr(loaded))
+
+    def test_diagnosis_does_not_echo_an_unknown_key_past_forty_characters(self) -> None:
+        good = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
+        loaded = self.load({"version": 1, "trackers": [{**good, "k" * 200: 1}]})
+        self.assertEqual(f'Tracker 1: Compass does not know the key "{"k" * 40}"', loaded.detail)
+
+    def test_a_valid_tracker_list_still_loads(self) -> None:
+        good = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
+        loaded = self.load({"version": 1, "trackers": [good]})
+        self.assertIsNotNone(loaded.settings)
+        self.assertIsNone(loaded.detail)
 
     def test_branch_repos_belong_to_a_linear_source_only(self) -> None:
         github = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}

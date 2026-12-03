@@ -797,10 +797,8 @@ def load(home: str, *, enabled: bool = True, git_enabled: bool = True) -> Loaded
         )
     try:
         declared = _declarations(data)
-    except tracker_source.InvalidAskLabels:
-        return Loaded(path, reason=MALFORMED, detail="invalid tracker ask_labels")
-    except tracker_source.InvalidBranchRepos:
-        return Loaded(path, reason=MALFORMED, detail="invalid tracker branch_repos")
+    except tracker_source.EntryRefused as exc:
+        return Loaded(path, reason=MALFORMED, detail=str(exc))
     except (ValueError, RecursionError):
         return Loaded(path, reason=MALFORMED)
     return _make_settings(

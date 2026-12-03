@@ -44,6 +44,66 @@ class InvalidBranchRepos(grammar.SettingsError):
     """Report the refused field without exposing its values."""
 
 
+class LinearOnly(grammar.SettingsError):
+    """A setting only Linear sources take, found on a GitHub source."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__()
+        self.key = key
+
+
+def _github_keys(raw: dict[str, object], required: str, optional: str) -> dict[str, object]:
+    try:
+        return grammar.keys(raw, required, optional=optional)
+    except grammar.UnknownKeyError as exc:
+        if "branch_repos" in exc.names:
+            raise LinearOnly("branch_repos") from None
+        raise
+
+
+class EntryRefused(grammar.SettingsError):
+    """One entry of the `trackers` list is refused: its 1-based number and a closed reason.
+
+    The reason may name a key, never a value: settings can hold private names and paths.
+    """
+
+    def __init__(self, number: int, problem: str) -> None:
+        super().__init__()
+        self.number = number
+        self.problem = problem
+
+    def __str__(self) -> str:
+        return f"Tracker {self.number}: {self.problem}"
+
+
+_KEY_NAME_CHARS = 40
+
+
+def _key_names(names: tuple[str, ...]) -> str:
+    shown = [
+        "".join(ch if ch.isprintable() else "?" for ch in name[:_KEY_NAME_CHARS]) for name in names
+    ]
+    return ", ".join(f'"{name}"' for name in shown)
+
+
+def _problem(exc: grammar.SettingsError) -> str:
+    if isinstance(exc, InvalidAskLabels):
+        return (
+            f"invalid ask_labels (a list of 1 to {MAX_ASK_LABELS} different labels, each not "
+            f"blank and at most {MAX_ASK_LABEL_CHARS} characters)"
+        )
+    if isinstance(exc, InvalidBranchRepos):
+        return (
+            f"invalid branch_repos (a list of 1 to {MAX_BRANCH_REPOS} different owner/repo names)"
+        )
+    if isinstance(exc, LinearOnly):
+        return f"{exc.key} is only for Linear sources"
+    if isinstance(exc, grammar.UnknownKeyError):
+        noun = "key" if len(exc.names) == 1 else "keys"
+        return f"Compass does not know the {noun} {_key_names(exc.names)}"
+    return "not a valid source"
+
+
 @dataclass(frozen=True)
 class RepositoryDeclaration:
     provider: Literal["github"]
@@ -119,9 +179,7 @@ def declaration(value: object) -> Declaration:
     number = grammar.integer(raw.get("number"), MAX_NUMBER)
     kind = raw.get("kind")
     if kind == "project":
-        raw = grammar.keys(
-            raw, "provider kind owner number status_field words", optional="ask_labels"
-        )
+        raw = _github_keys(raw, "provider kind owner number status_field words", "ask_labels")
         owner = grammar.string(raw["owner"], 39)
         if not _OWNER.fullmatch(owner):
             raise grammar.SettingsError
@@ -136,7 +194,7 @@ def declaration(value: object) -> Declaration:
             _ask_labels(raw),
         )
     if kind in ("milestone", "parent-issue"):
-        raw = grammar.keys(raw, "provider kind repo number", optional="ask_labels")
+        raw = _github_keys(raw, "provider kind repo number", "ask_labels")
         return RepositoryDeclaration(
             "github", kind, repository(raw["repo"]), number, _ask_labels(raw)
         )
@@ -144,10 +202,15 @@ def declaration(value: object) -> Declaration:
 
 
 def declarations(value: object) -> tuple[Declaration, ...]:
-    declared = tuple(declaration(item) for item in grammar.array(value, MAX_SOURCES, min_items=1))
+    declared = []
+    for number, item in enumerate(grammar.array(value, MAX_SOURCES, min_items=1), start=1):
+        try:
+            declared.append(declaration(item))
+        except grammar.SettingsError as exc:
+            raise EntryRefused(number, _problem(exc)) from None
     if len({item.key for item in declared}) != len(declared):
         raise grammar.SettingsError
-    return declared
+    return tuple(declared)
 
 
 _WORKSPACE = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")

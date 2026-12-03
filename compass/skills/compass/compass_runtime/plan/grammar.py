@@ -18,6 +18,14 @@ class SettingsError(ValueError):
     """The settings file is malformed. Details are intentionally kept out of reports."""
 
 
+class UnknownKeyError(SettingsError):
+    """A record carries keys its kind does not take. Names only, never values."""
+
+    def __init__(self, names: tuple[str, ...]) -> None:
+        super().__init__()
+        self.names = names
+
+
 _BIDI_CONTROLS = frozenset(
     "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 )
@@ -83,7 +91,11 @@ def dictionary(value: object) -> dict[str, object]:
 def keys(value: object, required: str, *, optional: str = "") -> dict[str, object]:
     record = dictionary(value)
     needed = set(required.split())
-    if not needed <= record.keys() <= needed.union(optional.split()):
+    allowed = needed.union(optional.split())
+    if not needed <= record.keys() <= allowed:
+        extra = sorted(record.keys() - allowed)
+        if extra:
+            raise UnknownKeyError(tuple(extra))
         raise SettingsError
     return record
 
