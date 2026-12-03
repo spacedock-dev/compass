@@ -2,9 +2,8 @@
 
 A repository made with `git init --ref-format=reftable` keeps its refs, `HEAD` among them, in
 binary tables under its Git directory, and leaves `HEAD` itself naming `.invalid`. The Plan page's
-branch join needs the one ref, so this looks `HEAD` up in every table `tables.list` names, reading
-each as far as Git's own lookup reads it and one block further, and the newest table that holds a
-`HEAD` record decides. It follows Git's description of the format
+branch join looks up `HEAD` and the branch it names in every table `tables.list` lists. The newest
+table that holds the ref decides. It follows Git's description of the format
 (Documentation/technical/reftable.adoc) and, where that is silent, Git's lookup in `reftable/`; see
 [the reftable decision](../../../../docs/design-plan-tracker-links.md#reading-reftable-2026-12-03).
 
@@ -110,12 +109,10 @@ def ref(tables: Sequence[bytes], hash_len: int, name: bytes) -> Ref | None:
 class Stack:
     """A stack of tables, oldest first, read for as many lookups as its reader makes.
 
-    Each lookup reads every table as Git's own lookup reads it, and the newest record wins. A
-    table's ref blocks are read in order, once: a later lookup starts where the earlier ones
-    stopped, and for a block they already read, reads that one block again for its record. So a
-    chain of symbolic branches, or several checkouts of one repository, scan the blocks once.
-    Reading on through the blocks spends one work budget for the stack; what a lookup reads
-    again, and the ref index it checks, spend one budget of its own.
+    Each lookup reads every table, and the newest record wins. Indexed tables seek directly
+    to the relevant blocks. Unindexed tables scan their ref blocks in order and keep the
+    progress for later lookups. The scan spends one work budget for the stack. Indexed seeks
+    and rereads of scanned blocks share one budget per lookup.
     """
 
     def __init__(self, tables: list[_Table]) -> None:
@@ -158,7 +155,12 @@ class Stack:
         """The newest table's record for `want` (a deletion is a record of None), None if unread."""
         lookup = _Budget()
         try:
-            records = [scan.find(want, self._budget, lookup) for scan in self._scans]
+            records = [
+                scan.table.indexed_ref(want, lookup)
+                if scan.table.index_root
+                else scan.find(want, self._budget, lookup)
+                for scan in self._scans
+            ]
         except _MalformedError:
             return None
         for found in reversed(records):
@@ -282,8 +284,11 @@ class _Block(NamedTuple):
     reached: bool
 
 
+type _IndexEntry = tuple[bytes, int]
+
+
 class _Scan:
-    """How far one table's ref blocks have been read: where each block starts, its last name."""
+    """How far an unindexed table's ref blocks have been read."""
 
     def __init__(self, table: _Table) -> None:
         self.table = table
@@ -300,9 +305,7 @@ class _Scan:
         Refs are sorted (`HEAD` before every `refs/` name), so the scan reads the ref blocks in
         order up to the first block that reaches a name at or past `want`, and then the block
         after it: Git's lookup peeks at that block's first name, and reads on into it for the
-        record after `want`. A table with a ref index must send Git's lookup to the same
-        block, or run off the index when no block reaches `want`. Each block read is checked
-        whole.
+        record after `want`. Each block read is checked whole.
         """
         table = self.table
         if self.next is None and not self.starts:
@@ -315,11 +318,6 @@ class _Scan:
         else:
             while True:
                 if self.next is None:
-                    if table.index_root and table.index_seek(want, lookup) is not None:
-                        # Every name sorts before `want`, so Git's indexed lookup runs off the
-                        # top of the index and reports the table does not hold it. An index
-                        # that sends it to a block disagrees with the blocks.
-                        raise _MalformedError
                     return None
                 block = self._read_on(want, shared)
                 if block.reached:
@@ -328,8 +326,6 @@ class _Scan:
             index = len(self.lasts) - 1
         if index + 1 == len(self.lasts) and self.next is not None:
             self._read_on(want, shared)
-        if table.index_root and table.index_seek(want, lookup) != self.starts[index]:
-            raise _MalformedError
         return found
 
     def _read_on(self, want: bytes, budget: _Budget) -> _Block:
@@ -401,52 +397,83 @@ class _Table:
             return None
         return following
 
-    def index_seek(self, want: bytes, budget: _Budget) -> int | None:
-        """The ref block Git's indexed lookup for `want` lands in, reading each index block whole.
+    def indexed_ref(self, want: bytes, budget: _Budget) -> _Record | None:
+        """The record for `want`, if the index and adjacent ref blocks agree on its place."""
+        (last, pos), previous, ran_off = self.index_seek(want, budget)
+        if previous is None:
+            if pos != 0:
+                raise _MalformedError
+            prior = b""
+        else:
+            (prior, prior_pos), _ = self._index_leaf(previous, None, previous[0], budget)
+            before = self.ref_block(prior_pos, b"", want, budget)
+            if before.last != prior or self.next_block(prior_pos, before.end, _REF) != pos:
+                raise _MalformedError
+        block = self.ref_block(pos, prior, want, budget)
+        if block.last != last:
+            raise _MalformedError
+        following = self.next_block(pos, block.end, _REF)
+        if following is not None:
+            if ran_off:
+                # An incomplete index must not hide a ref in a later block.
+                raise _MalformedError
+            self.ref_block(following, block.last, want, budget)
+        return block.found
 
-        Git scans the top level from the root the footer names, moving on while the next index
-        block's first key is at or before `want`; then, level by level, takes the first record
-        whose key (the last name in the block it points to) is at or past `want`, until that
-        record points to a ref block. A name past every key of the last top-level block runs off
-        the index, which Git reports as a table that does not hold it: None. Each level sits
-        before the one above it, so a pointer that does not go back is a table this read cannot
-        place.
+    def index_seek(
+        self, want: bytes, budget: _Budget
+    ) -> tuple[_IndexEntry, _IndexEntry | None, bool]:
+        """Seek to the first leaf at or above `want`, retaining the preceding index entry.
+
+        Git scans the top level from the footer's root, then descends by each child's last key.
+        When the lookup runs off the top, keep the last entry to check where the ref blocks end.
         """
         pos = self.index_root
         end, records = self._index_block(pos, budget)
-        last_top = False
-        while True:
-            following = self.next_block(pos, end, _INDEX)
-            if following is None:
-                last_top = True
-                break
+        previous: _IndexEntry | None = None
+        while (following := self.next_block(pos, end, _INDEX)) is not None:
             following_end, following_records = self._index_block(following, budget)
+            if records[-1][0] >= following_records[0][0]:
+                raise _MalformedError
+            if following_records[0][0] > want and records[-1][0] >= want:
+                break
+            previous = records[-1]
+            pos, end, records = following, following_end, following_records
             if following_records[0][0] > want:
                 break
-            pos, end, records = following, following_end, following_records
-        top = True
-        while True:
-            target = next((offset for key, offset in records if key >= want), None)
-            if target is None and top and last_top:
-                return None
-            top = False
-            if target is None or target >= pos:
-                raise _MalformedError
-            kind = self.data[self.header_len if target == 0 else target]
-            if kind == _REF:
-                return target
-            # Any other block is no index block, which `_index_block` refuses.
-            pos = target
-            _, records = self._index_block(pos, budget)
+        seek = min(want, records[-1][0])
+        entry, previous = self._index_entry(records, previous, seek)
+        leaf, previous = self._index_leaf(entry, previous, seek, budget)
+        return leaf, previous, seek != want
 
-    def _index_block(self, pos: int, budget: _Budget) -> tuple[int, list[tuple[bytes, int]]]:
+    @staticmethod
+    def _index_entry(
+        records: list[_IndexEntry], previous: _IndexEntry | None, want: bytes
+    ) -> tuple[_IndexEntry, _IndexEntry | None]:
+        index = bisect.bisect_left(records, want, key=lambda record: record[0])
+        return records[index], records[index - 1] if index else previous
+
+    def _index_leaf(
+        self, entry: _IndexEntry, previous: _IndexEntry | None, want: bytes, budget: _Budget
+    ) -> tuple[_IndexEntry, _IndexEntry | None]:
+        """Descend through earlier blocks whose last key agrees with their parent entry."""
+        while True:
+            last, pos = entry
+            if self.data[self.header_len if pos == 0 else pos] == _REF:
+                return entry, previous
+            _, records = self._index_block(pos, budget)
+            if records[-1][0] != last:
+                raise _MalformedError
+            entry, previous = self._index_entry(records, previous, want)
+
+    def _index_block(self, pos: int, budget: _Budget) -> tuple[int, list[_IndexEntry]]:
         """An index block read whole: its end and its records, each a last name and an offset."""
         data = self.data
         block_end, cursor, records_end, restarts = self._restart_points(pos, _INDEX, self.index_end)
         waiting = iter(restarts)
         restart = next(waiting, None)
         name = b""
-        records: list[tuple[bytes, int]] = []
+        records: list[_IndexEntry] = []
         while cursor < records_end:
             if restart is not None and restart < cursor:
                 raise _MalformedError
@@ -467,6 +494,8 @@ class _Table:
             name = key
             cursor += suffix_len
             offset, cursor = _varint(data, cursor, records_end)
+            if offset >= pos or (0 < offset < self.header_len):
+                raise _MalformedError
             records.append((key, offset))
         if cursor != records_end or restart is not None:
             raise _MalformedError

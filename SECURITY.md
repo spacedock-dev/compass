@@ -1551,10 +1551,11 @@ stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is n
 `HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread.
 So does a branch that is a symbolic ref to a ref outside `refs/heads` or to a name Git would
 refuse, a chain that loops or runs past the limit, and a loose ref file that is neither an object
-name of the repository's length nor a symbolic ref, or cannot be read (a symbolic or hard link, an
-oversized file, a folder or other non-regular file in its place, a file where a folder should be,
-or a folder on the way that the privacy rules refuse, including one with more than 4,096 entries
-when marker files are set).
+name of the repository's length nor a symbolic ref, or cannot be read. Reasons include a symbolic
+or hard link, an oversized file, a special file, a file where a folder should be, or a folder that
+the privacy rules refuse, including one with more than 4,096 entries when marker files are set.
+A directory at the exact ref path goes through the same guarded directory walk. If admitted, it
+counts as an absent loose ref, as it does in Git.
 So does a repository whose `config` sets `extensions.compatObjectFormat`, in either ref storage,
 because some builds of Git refuse it, and one whose `config` Git's grammar rejects. So does a
 repository whose `config` Git would refuse for its format, in either ref storage: a format version

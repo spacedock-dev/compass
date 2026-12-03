@@ -1472,7 +1472,7 @@ _GIT_SPACE = b" \t\n\r"
 # A loose ref Git reads as a value, by the repository's object name length: an object name of
 # exactly that length, then the end, a NUL or whitespace (refs/files-backend.c).
 _LOOSE_OBJECTS = {
-    length: re.compile(rb"[0-9a-f]{%d}(?:[\0 \t\n\r].*)?" % (2 * length), re.DOTALL)
+    length: re.compile(rb"[0-9a-fA-F]{%d}(?:[\0 \t\n\r].*)?" % (2 * length), re.DOTALL)
     for length in (20, 32)
 }
 # Git takes a folder as a checkout when its HEAD is a commit or any `ref: refs/` line, and
@@ -1875,17 +1875,31 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
             # ignores a HEAD file that holds one: the stack decides. Whether there is a stack is
             # one look for its folder; with one, the branch is one this read cannot place.
             return PlanCheckout(None, branch_read=not _present_at(gitdir, "reftable"))
-        configs = _checkout_configs(gitdir, policy)
+        return _checkout_on_ref(gitdir, (branch, read), policy)
+
+
+def _checkout_on_ref(
+    gitdir: int, from_head_file: tuple[str | None, bool], policy: PlanPathPolicy
+) -> PlanCheckout:
+    try:
+        common = _plan_common_dir(gitdir, policy)
+    except (PlanReadError, NotOwnedError, OSError):
+        return PlanCheckout(None, branch_read=False)
+    try:
+        configs = _checkout_configs(gitdir, common, policy)
         storage = _ref_storage(None if configs is None else configs[0])
-        branch, read = _stored_branch(gitdir, configs, storage, (branch, read), policy)
+        branch, read = _stored_branch(gitdir, common, configs, storage, from_head_file, policy)
         if read and branch is None:
             return PlanCheckout(None)
         origin, absent = _checkout_origin(configs)
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
+    finally:
+        os.close(common)
 
 
 def _stored_branch(
     gitdir: int,
+    common: int,
     configs: _Configs | None,
     storage: bytes | None,
     from_head_file: tuple[str | None, bool],
@@ -1898,10 +1912,13 @@ def _stored_branch(
     """
     if storage == b"reftable":
         hash_len = _object_hash_len(None if configs is None else configs[0])
-        own = None if hash_len is None else _reftable_stack(gitdir, hash_len, policy)
+        if hash_len is None:
+            return None, False
+        own = _reftable_stack(gitdir, hash_len, policy)
         branch, read = _reftable_branch(None if own is None else own.head())
-        if branch is not None and own is not None and hash_len is not None:
-            shared = _shared_reftable_stack(gitdir, own, hash_len, policy)
+        if branch is not None:
+            same_dir = os.path.samestat(os.fstat(gitdir), os.fstat(common))
+            shared = own if same_dir else _reftable_stack(common, hash_len, policy)
             return _reftable_symref_end(branch, shared)
         return branch, read
     if storage is None:
@@ -1910,23 +1927,7 @@ def _stored_branch(
     if branch is None:
         return branch, read
     hash_len = _object_hash_len(None if configs is None else configs[0])
-    return _loose_symref_end(gitdir, branch, hash_len, policy)
-
-
-def _shared_reftable_stack(
-    gitdir: int, own: reftable.Stack, hash_len: int, policy: PlanPathPolicy
-) -> reftable.Stack | None:
-    """The stack that holds the branches: a linked worktree's are in the common directory's."""
-    try:
-        if _read_plan_leaf_at(gitdir, "commondir", _GIT_POINTER_BYTES) is None:
-            return own
-        common = _plan_common_dir(gitdir, policy)
-        try:
-            return _reftable_stack(common, hash_len, policy)
-        finally:
-            os.close(common)
-    except (PlanReadError, NotOwnedError, OSError):
-        return None
+    return _loose_symref_end(common, branch, hash_len, policy)
 
 
 def _symref_branch(target: bytes) -> tuple[str | None, bool]:
@@ -1960,7 +1961,7 @@ def _reftable_symref_end(branch: str, stack: reftable.Stack | None) -> tuple[str
 
 
 def _loose_symref_end(
-    gitdir: int, branch: str, hash_len: int | None, policy: PlanPathPolicy
+    common: int, branch: str, hash_len: int | None, policy: PlanPathPolicy
 ) -> tuple[str | None, bool]:
     """The branch Git reports when `branch` is itself a loose symbolic ref, followed as Git does.
 
@@ -1973,26 +1974,22 @@ def _loose_symref_end(
     """
     value = None if hash_len is None else _LOOSE_OBJECTS.get(hash_len)
     try:
-        common = _plan_common_dir(gitdir, policy)
-        try:
-            name = branch
-            for _ in range(_BRANCH_READS):
-                data = _loose_ref(common, name, policy)
-                if data is None or (value is not None and value.fullmatch(data)):
-                    return name, True
-                trimmed = data.rstrip(_GIT_SPACE)
-                if not trimmed.startswith(b"ref:"):
-                    return None, False
-                target = trimmed[len(b"ref:") :].lstrip(_GIT_SPACE).partition(b"\0")[0]
-                following, read = _symref_branch(target)
-                if following is None:
-                    return None, read
-                name = following
-            return None, False
-        finally:
-            os.close(common)
+        name = branch
+        for _ in range(_BRANCH_READS):
+            data = _loose_ref(common, name, policy)
+            if data is None or (value is not None and value.fullmatch(data)):
+                return name, True
+            trimmed = data.rstrip(_GIT_SPACE)
+            if not trimmed.startswith(b"ref:"):
+                return None, False
+            target = trimmed[len(b"ref:") :].lstrip(_GIT_SPACE).partition(b"\0")[0]
+            following, read = _symref_branch(target)
+            if following is None:
+                return None, read
+            name = following
     except (PlanReadError, NotOwnedError, OSError):
         return None, False
+    return None, False
 
 
 def _loose_ref(common: int, branch: str, policy: PlanPathPolicy) -> bytes | None:
@@ -2007,7 +2004,18 @@ def _loose_ref(common: int, branch: str, policy: PlanPathPolicy) -> bytes | None
                 return None
             held.callback(os.close, child)
             directory = child
-        return _read_plan_leaf_at(directory, leaf, _GIT_HEAD_BYTES)
+        try:
+            return _read_plan_leaf_at(directory, leaf, _GIT_HEAD_BYTES)
+        except PlanReadError as exc:
+            if exc.reason != PlanRefusal.NOT_REGULAR:
+                raise
+            # Git falls back to packed refs (or names an unborn branch) for a directory leaf.
+            # Apply the same privacy walk as for a directory in the middle of the ref name.
+            child = _plan_subdirectory(directory, leaf, policy)
+            if child is None:
+                raise PlanReadError(PlanRefusal.CHANGED) from None
+            os.close(child)
+            return None
 
 
 # What a read holds for reuse: the stacks it used last, up to two of the largest stack read. A
@@ -2142,16 +2150,12 @@ def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
 type _Configs = tuple[bytes | None, bytes | None, bool]
 
 
-def _checkout_configs(gitdir: int, policy: PlanPathPolicy) -> _Configs | None:
+def _checkout_configs(gitdir: int, common: int, policy: PlanPathPolicy) -> _Configs | None:
     """A checkout's config files, or None when they could not be read."""
     try:
-        common = _plan_common_dir(gitdir, policy)
-        try:
-            config = _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES)
-            worktree = _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES)
-            legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
-        finally:
-            os.close(common)
+        config = _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES)
+        worktree = _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES)
+        legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
     except (PlanReadError, NotOwnedError, OSError):
         return None
     return config, worktree, legacy

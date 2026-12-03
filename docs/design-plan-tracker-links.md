@@ -362,7 +362,7 @@ its source where the description is silent:
 - Every table must carry the repository's hash: SHA-1, or SHA-256 when `extensions.objectFormat`
   in the common config says `sha256`. Git refuses a stack holding a table of another hash, and a
   value Git refuses leaves the branch unread.
-- Within a table, Compass reads at least what Git's lookup reads (`reftable/table.c` and
+- In an unindexed table, Compass reads at least what Git's lookup reads (`reftable/table.c` and
   `block.c`). Git scans the ref blocks from the first, peeking at each next block's first name and
   moving into that block while the name sorts at or before `HEAD`. It then reads the record at
   `HEAD`'s place and the record after it, which can sit in the next block. Compass reads the ref
@@ -371,11 +371,9 @@ its source where the description is silent:
   steps from block to block by Git's rule: a whole block size from a padded block's start, or to
   the block's end when the table is unaligned or a non-NUL byte follows the block. A byte there
   that is no block type is a table Git refuses, and a block of another type ends the refs.
-- A table with a ref index sends Git's lookup through the index rather than the scan. Compass
-  walks the index the same way: the top level from the root the footer names, peeking at the next
-  index block there, then down one level at a time to a ref block. That walk must land on the
-  block the scan found. An index whose keys are out of order, or that points anywhere else, leaves
-  the branch unread.
+- A table with a ref index sends both Git and Compass through the index. Compass checks the
+  landing point against nearby blocks, as described under
+  [following a branch](#a-branch-that-is-a-symbolic-ref-and-a-detached-reftable-head-file).
 - Each block read is checked whole: the restart table, prefix compression, strict name order, each
   record's update index against the table's range, and the value types. The footer must repeat the
   header and match its CRC-32, and the sections it names must start in order with the block type
@@ -392,13 +390,11 @@ its source where the description is silent:
 - A symbolic `HEAD` under `refs/heads/` goes through the same name rules as a `HEAD` file. An
   object is a detached `HEAD`.
 
-What the read does not check. No checksum covers the records, so a damaged branch name reads as the
-damaged name, which is also what Git reads. A read that falls between Git replacing `tables.list`
-and deleting the tables it compacted finds a table missing and says it can't tell for that one
-refresh; Git reloads the list and retries there, and Compass does not. Measured with commits made
-as fast as Git could write them, 0.1% to 0.4% of reads hit that window. And Git goes on to look up
-the branch `HEAD` names, which Compass does not: when that branch is itself a symbolic ref, or its
-own block is one Git cannot read, Git's answer differs from the one read here.
+No checksum covers the records, so a damaged branch name can read as the damaged name, which
+is also what Git reads. If a table goes missing during compaction, Compass reloads the list and
+retries once. In the original reader, commits made as fast as Git could write them left 0.1% to
+0.4% of reads without a table. Compass also looks up the branch `HEAD` names, using the same
+indexed or unindexed search for each hop.
 
 Tests damage real tables, including tables of several ref blocks, a ref index of one level, two
 top-level blocks or two levels, several tables and SHA-256. Every damaged stack Compass reads a
@@ -408,8 +404,9 @@ Alternatives weighed for the read itself:
 
 - **Scanning the ref blocks and ignoring the index.** The first version did this: a linear scan
   reaches `HEAD` at once and needs no second code path. But the index decides which block Git
-  reads, so one damaged index byte made Git name another branch than the scan found. The scan
-  stays, because it checks the blocks in order, and the index walk must agree with it.
+  reads, so one damaged index byte made Git name another branch than the scan found. Compass
+  first checked the index walk against a scan, then replaced the scan for indexed tables with
+  checks on the blocks the seek lands near.
 - **Reading only the newest table that holds `HEAD`, and only as far as its block.** The first
   version did this too. Git reads every table and the block after `HEAD`'s, so damage there made
   Git fail, or name the older table's branch, while Compass named the newest one's.
@@ -436,9 +433,8 @@ branch has no loose file, which is nearly all of them.
 - In a `files` repository a branch is a plain ref unless it has a loose file under `refs/heads`
   that reads `ref: <name>`; `packed-refs` never holds a symbolic ref. No file means a plain branch,
   packed or not yet born, and Git reports its own name. A file that is an object name is plain
-  too. Anything else, or a file that cannot be read through the guarded plan primitives (a link, a
-  hard link, an oversized file, a folder in its place, a file where a folder should be), leaves the
-  branch unread: the safe answer is never the name Git would not report.
+  too. A file that cannot be read through the guarded plan primitives leaves the branch unread.
+  That includes symbolic and hard links, oversized files and a file where a folder should be.
 - In a reftable repository the branch's record is looked up in the stack the way `HEAD`'s is, by
   the same lookup for another name (`reftable.ref`). A branch no table holds, or whose newest
   record is a deletion, is a plain branch, as it is when `HEAD` names a branch not yet born. A
@@ -452,17 +448,25 @@ branch has no loose file, which is nearly all of them.
   the follow reads that one.
 - Following a branch costs a lookup per hop, and every checkout on a branch makes at least one, so
   a reftable stack is read once per board refresh and kept for the rest of it (`reftable.Stack`,
-  held by the refresh's privacy policy). A table's ref blocks are scanned in order once, and a
-  later lookup starts where the earlier ones stopped, reading again only the block that holds its
-  name. Measured on 30,000 packed branches with eight linked worktrees: one refresh fell from about
-  460 ms to about 60 ms, and a two-hop chain in the main checkout from about 96 ms to about 49 ms.
-  One lookup past most of a large table still scans it; seeking through the ref index as Git does
-  would cut that and is left for later. The stack is kept by its folder, its `tables.list` and each
+  held by the refresh's privacy policy). The stack is kept by its folder, its `tables.list` and each
   table's identity, size and times, and the refresh holds at most two of the largest stacks' bytes.
+  Unindexed ref blocks are scanned once in order. The earlier scan also walked indexed tables
+  and used their indexes to cross-check its answer. On 30,000 packed branches with eight linked
+  worktrees, sharing that scan brought a refresh from about 460 ms to about 60 ms.
+- Indexed tables now seek from the footer's root, across the top level and through any lower levels.
+  Each selected entry gives the last key of the block it points to. The reader checks those keys,
+  checks the blocks adjacent to the selected ref block, and verifies the last indexed leaf ends the
+  ref section before accepting an index run-off as absence. These reads fit under the existing
+  lookup work bound. Measured on macOS with Git 2.56.1, 30,000 packed branches at the default block
+  size, and checkout branches sorting after them. Across 11 warm-file runs with a fresh Plan policy
+  each time, median checkout read time fell from 47.73 ms to 1.97 ms for the main checkout, and from
+  56.81 ms to 14.38 ms for the main checkout and eight linked worktrees together.
 - In a `files` repository the loose ref is parsed as Git parses it: trailing space, tab, CR and LF
   are trimmed, `ref:` may be followed by any of them before the target, the target ends at a NUL,
-  and a value must be an object name of exactly the repository's length (from
-  `extensions.objectFormat`) followed by the end, a NUL or one of those spaces. A value of the
+  and a value must be a hexadecimal object name of exactly the repository's length (from
+  `extensions.objectFormat`) followed by the end, a NUL or one of those spaces. Hexadecimal digits
+  are accepted in either case. An admitted directory at the exact ref path counts as an absent
+  loose file, so an unborn branch there is named like any other unborn branch. A value of the
   other length, or one followed by a form feed or vertical tab, is one Git refuses, and leaves the
   branch unread; so does any value when the config cannot be read for that length.
 - A symbolic ref to a name outside `refs/heads`, or one Git would refuse, names no branch, as when

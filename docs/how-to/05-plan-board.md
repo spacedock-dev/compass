@@ -351,7 +351,7 @@ Branch matching has limits, and these are known:
   table reaches 4 MB at somewhere around 90,000 to 120,000 refs, depending on how long the names
   are, and sooner when the reflog is long, because the same tables hold it. A linked worktree
   keeps its own small stack, so this limit is about the main checkout. Compass also cannot read
-  the branch when any table in the stack is damaged, since Git reads them all, or when a table
+  the branch when it encounters damage in any table in the stack, since Git reads them all, or when a table
   written with a `reftable.blockSize` as large as the table holds more than about 100,000 refs.
   When Git compacts the tables during a refresh and a table is gone, Compass reads the list once
   more (Git keeps trying for a few seconds), and says it can't tell if the table is still missing.
@@ -365,15 +365,21 @@ Branch matching has limits, and these are known:
 - A branch that is itself a symbolic ref (`git symbolic-ref refs/heads/old refs/heads/b5`) is
   followed the way Git follows it, for up to four branches. Compass cannot read the branch when
   the chain loops, runs longer than Git allows, ends outside `refs/heads` or at a name Git would
-  refuse, or when a loose ref file on the way is damaged, oversized, a link or a folder, or holds
-  a commit id of another length than the repository's. It also cannot read a branch whose loose
-  ref sits in a folder your privacy settings refuse: a folder under `.git/refs/heads` matching a
-  privacy marker or holding a marker file, as in a branch named `restricted/fix` with the marker
+  refuse, or when a loose ref file on the way is damaged, oversized or holds an object name of
+  another length than the repository's. A missing config or one over the 256 KB read cap leaves
+  Compass without the hash length it needs to read a loose object name. A packed branch can still
+  be named. Compass refuses old-style symbolic refs stored as symlinks and hard-linked loose refs
+  because either kind of link can lead to files outside the admitted checkout. It also cannot read
+  a branch whose loose ref sits in a folder your privacy settings refuse, such as a folder under
+  `.git/refs/heads` matching a privacy marker or holding a marker file, as in a branch named
+  `restricted/fix` with the marker
   `restricted`, or, when you list marker files, a branch folder (including `refs/heads` itself)
   holding more than 4,096 entries, which Compass will not scan for them. `git pack-refs` or
-  `git gc` packs loose branches and lifts that last limit. A
-  repository with a `reftable` folder whose `HEAD` file holds a commit id, which Git itself never
-  writes and ignores there, also leaves the branch unread, instead of counting as detached.
+  `git gc` packs loose branches and lifts that last limit.
+- A detached checkout using files storage can appear unread if someone puts a `reftable`
+  entry in its Git directory. Compass checks for the entry without opening it or reading
+  config. The same check protects reftable checkouts whose ignored `HEAD` file has been edited
+  to hold a commit id.
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every open tracker
   lane say Compass can't tell while that session runs. Any known matches still appear.
 - A session folder Compass cannot look up makes every lane the session could be in say Compass
