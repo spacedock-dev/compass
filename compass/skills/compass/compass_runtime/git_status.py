@@ -54,6 +54,7 @@ import os
 import re
 import stat
 import subprocess
+import tempfile
 import threading
 import time
 import unicodedata
@@ -61,7 +62,7 @@ from array import array
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from . import rooted_path
+from . import rooted_path, supervise
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -525,6 +526,9 @@ _TREE_ENTRY = re.compile(rb"^(\d{6}) (\w+) ([0-9a-f]+) +(\d+|-)\t(.+)$", re.DOTA
 _PATH_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
 # The least a repository can be asked to name: a regular file (100644 or 100755).
 _REGULAR_MODES: Final = frozenset({"100644", "100755"})
+# A rooted path, a named tree entry or 64 SHA-256 IDs with timestamps fits well below this.
+_READ_STDOUT_LIMIT: Final = 32 * 1024
+_READ_STDERR_LIMIT: Final = 64 * 1024
 # Same closed reason as io.PlanRefusal.CHANGED. The Git reader stays independent of io.
 _PLAN_CWD_CHANGED: Final = "file changed before it could be read"
 
@@ -555,10 +559,19 @@ def _read(
     resolved: str,
     *,
     deadline: float,
-    runner: Callable[..., Any],
+    runner: Callable[..., Any] | None,
+    stdout_limit: int = _READ_STDOUT_LIMIT,
 ) -> bytes | None:
     try:
-        return _run_read(args, cwd, environ, resolved, deadline=deadline, runner=runner)
+        return _run_read(
+            args,
+            cwd,
+            environ,
+            resolved,
+            deadline=deadline,
+            runner=runner,
+            stdout_limit=stdout_limit,
+        )
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
@@ -576,14 +589,50 @@ def _require_plan_cwd(cwd: str, directory: int) -> None:
         raise PlanGitError(_PLAN_CWD_CHANGED)
 
 
-def _run_read(
+def _capture_read(
+    command: tuple[str, ...],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    deadline: float,
+    stdout_limit: int,
+    verify: Callable[[], None],
+) -> subprocess.CompletedProcess[bytes]:
+    # The supervisor checks sizes while Git runs and kills the group on overflow.
+    # Check the open handles before loading any bytes, even if a poll missed the last write.
+    with (
+        tempfile.TemporaryDirectory(prefix="compass-git-out-") as output_dir,
+        tempfile.NamedTemporaryFile(dir=output_dir, delete=False) as stdout,
+        tempfile.NamedTemporaryFile(dir=output_dir, delete=False) as stderr,
+    ):
+        result = supervise.run(
+            command,
+            cwd=cwd,
+            input=b"",
+            stdout=stdout,
+            stderr=stderr,
+            env=env,
+            deadline=deadline,
+            prepare_spawn=verify,
+            output_limits=((stdout.name, stdout_limit), (stderr.name, _READ_STDERR_LIMIT)),
+        )
+        size = os.fstat(stdout.fileno()).st_size
+        if size > stdout_limit or os.fstat(stderr.fileno()).st_size > _READ_STDERR_LIMIT:
+            raise supervise.OversizedError
+        stdout.seek(0)
+        out = stdout.read(size + 1) if result.returncode == 0 else b""
+        return subprocess.CompletedProcess(command, result.returncode, out)
+
+
+def _run_read(  # noqa: PLR0913 - the command, deadline, output allowance and cwd checks
     args: tuple[str, ...],
     cwd: str,
     environ: Mapping[str, str],
     resolved: str,
     *,
     deadline: float,
-    runner: Callable[..., Any],
+    runner: Callable[..., Any] | None,
+    stdout_limit: int = _READ_STDOUT_LIMIT,
     directory: int | None = None,
     verify_cwd: Callable[[tuple[str, ...]], None] | None = None,
 ) -> bytes | None:
@@ -598,24 +647,35 @@ def _run_read(
         elif directory is not None:
             _require_plan_cwd(cwd, directory)
 
-    verify()
-    # Measured after the check, which walks the folder's ancestry and can take a while.
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise subprocess.TimeoutExpired(args, 0)
-    result = runner(
-        command,
-        cwd=cwd,
-        capture_output=True,
-        stdin=subprocess.DEVNULL,
-        timeout=remaining,
-        check=False,
-        env=env,
-    )
+    if runner is None:
+        result = _capture_read(
+            command, cwd=cwd, env=env, deadline=deadline, stdout_limit=stdout_limit, verify=verify
+        )
+    else:
+        # Injected test runners keep the subprocess.run calling convention.
+        verify()
+        # The check walks the folder's ancestry and can take a while.
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(args, 0)
+        result = runner(
+            command,
+            cwd=cwd,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=remaining,
+            check=False,
+            env=env,
+        )
     verify()
     if getattr(result, "returncode", 1) != 0:
         return None
     out = getattr(result, "stdout", b"")
+    err = getattr(result, "stderr", None)
+    if (isinstance(out, (bytes, bytearray)) and len(out) > stdout_limit) or (
+        isinstance(err, (bytes, bytearray)) and len(err) > _READ_STDERR_LIMIT
+    ):
+        raise supervise.OversizedError
     return bytes(out) if isinstance(out, (bytes, bytearray)) else None
 
 
@@ -626,7 +686,7 @@ def read_committed(
     *,
     max_bytes: int,
     timeout_sec: float,
-    runner: Callable[..., Any] = subprocess.run,
+    runner: Callable[..., Any] | None = None,
 ) -> CommittedFiles | None:
     """The named files at the toplevel of `cwd`'s work tree, as the commit HEAD named at time `at`.
 
@@ -651,8 +711,18 @@ def read_committed(
         return None
     deadline = time.monotonic() + timeout_sec
 
-    def run(args: tuple[str, ...], where: str) -> bytes | None:
-        return _read(args, where, environ, resolved, deadline=deadline, runner=runner)
+    def run(
+        args: tuple[str, ...], where: str, *, stdout_limit: int = _READ_STDOUT_LIMIT
+    ) -> bytes | None:
+        return _read(
+            args,
+            where,
+            environ,
+            resolved,
+            deadline=deadline,
+            runner=runner,
+            stdout_limit=stdout_limit,
+        )
 
     top = run(("rev-parse", "--show-toplevel"), cwd)
     toplevel = top.decode("utf-8", "replace").strip() if top else ""
@@ -681,7 +751,7 @@ def read_committed(
             and size <= max_bytes
             and _OBJECT_ID.fullmatch(oid)
         ):
-            content = run(("cat-file", "blob", oid), toplevel)
+            content = run(("cat-file", "blob", oid), toplevel, stdout_limit=max_bytes)
         entries.append(CommittedEntry(name, mode, size, content))
     return CommittedFiles(toplevel, commit, tuple(entries))
 
@@ -699,6 +769,10 @@ _MAX_UTC_TIMESTAMP = 253402300799
 # 64 full SHA-256 IDs fit in Windows' command line even with the fixed flags.
 _PLAN_LOG_BATCH = 64
 _PLAN_MARKER_ENTRIES = 4096
+# Include the directory prefix, entry name and SHA-256 metadata for all admitted entries.
+_PLAN_MARKER_STDOUT_LIMIT: Final = 8 * 1024 * 1024
+# Short blame repeats an object ID and line number for each line, plus the old path on renames.
+_PLAN_BLAME_STDOUT_LIMIT: Final = 32 * 1024 * 1024
 _PLAN_TREE_METADATA = re.compile(rb"\d{6} (?:blob|tree|commit) [0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
@@ -710,7 +784,7 @@ class PlanTreeReader:
     timeout_sec: float
     _environ: Mapping[str, str]
     _resolved: str | None
-    _runner: Callable[..., Any]
+    _runner: Callable[..., Any] | None
     request_deadline: float | None = None
     directory: int | None = None
     # Raises PlanGitError when the working folder no longer passes its admission checks.
@@ -719,7 +793,9 @@ class PlanTreeReader:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
-    def _run(self, args: tuple[str, ...], deadline: float) -> bytes:
+    def _run(
+        self, args: tuple[str, ...], deadline: float, *, stdout_limit: int = _READ_STDOUT_LIMIT
+    ) -> bytes:
         if self.request_deadline is not None:
             deadline = min(deadline, self.request_deadline)
         if time.monotonic() >= deadline:
@@ -734,6 +810,7 @@ class PlanTreeReader:
                 self._resolved,
                 deadline=deadline,
                 runner=self._runner,
+                stdout_limit=stdout_limit,
                 directory=self.directory,
                 verify_cwd=self.verify_cwd,
             )
@@ -801,7 +878,7 @@ class PlanTreeReader:
             raise PlanGitError("unreadable")
         if len(size) > 19 or int(size) > max_bytes:
             raise PlanGitError("over the byte cap")
-        data = self._run(("cat-file", "blob", oid), deadline)
+        data = self._run(("cat-file", "blob", oid), deadline, stdout_limit=max_bytes)
         if len(data) != int(size):
             raise PlanGitError("unreadable")
         return data
@@ -827,7 +904,11 @@ class PlanTreeReader:
 
     def _tree_names(self, tip: str, parent: str, deadline: float) -> frozenset[str]:
         args = ("ls-tree", "-z", tip)
-        listing = self._run((*args, "--", parent) if parent else args, deadline)
+        listing = self._run(
+            (*args, "--", parent) if parent else args,
+            deadline,
+            stdout_limit=_PLAN_MARKER_STDOUT_LIMIT,
+        )
         entries = listing.split(b"\0", _PLAN_MARKER_ENTRIES + 1)
         if entries[-1] or len(entries) > _PLAN_MARKER_ENTRIES + 1:
             raise PlanGitError("unreadable")
@@ -877,6 +958,7 @@ class PlanTreeReader:
                 path,
             ),
             deadline,
+            stdout_limit=_PLAN_BLAME_STDOUT_LIMIT,
         )
         lines = output.removesuffix(b"\n").split(b"\n")
         if len(lines) != line_count:
@@ -941,7 +1023,7 @@ class PlanTreeReader:
 
 
 def plan_reader(
-    cwd: str, *, timeout_sec: float, runner: Callable[..., Any] = subprocess.run
+    cwd: str, *, timeout_sec: float, runner: Callable[..., Any] | None = None
 ) -> PlanTreeReader:
     environ = probe_environment(
         {

@@ -2010,12 +2010,13 @@ class PlanPublicationTest(PlanRepoTestCase):
                     args: tuple[str, ...],
                     deadline: float,
                     listing: bytes | None = listing,
+                    **kwargs: Any,
                 ) -> bytes:
                     if args[:2] == ("ls-tree", "-z") and args[-1] == "plan/":
                         if listing is None:
                             raise git_status.PlanGitError("unreadable")
                         return listing
-                    return run(tree, args, deadline)
+                    return run(tree, args, deadline, **kwargs)
 
                 with mock.patch.object(
                     git_status.PlanTreeReader, "_run", autospec=True, side_effect=broken_listing

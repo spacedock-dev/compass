@@ -259,19 +259,26 @@ class TheLiveEstimateTest(_Replay):
         self.session.save(self.path)
         before = sorted(p.name for p in self.root.rglob("*"))
         real_popen = subprocess.Popen
+        real_supervise = supervise.run
 
-        def only_a_committed_file_read(argv: Any, *args: Any, **kwargs: Any) -> Any:
-            # The one process the live estimate may start: git reading a project's declaring
-            # files as a commit held them, so a declared script counts as a check here as it does
-            # in the published facts. `subprocess.run` starts its child through `Popen`.
+        def is_committed_file_read(argv: Any) -> bool:
             words = [str(word) for word in argv] if isinstance(argv, (list, tuple)) else []
             reads = {"rev-parse", "rev-list", "ls-tree", "cat-file"}
-            if not words or Path(words[0]).name != "git" or not reads & set(words):
+            return bool(words and Path(words[0]).name in {"git", "git.exe"} and reads & set(words))
+
+        def only_a_committed_file_read(argv: Any, **kwargs: Any) -> Any:
+            if not is_committed_file_read(argv):
+                raise AssertionError("a supervised process other than the Git read")
+            return real_supervise(argv, **kwargs)
+
+        def only_git_or_its_group_check(argv: Any, *args: Any, **kwargs: Any) -> Any:
+            # The supervisor uses this fixed process-table read when reaping Git on macOS.
+            if argv != ["/bin/ps", "-axo", "pgid=,stat="] and not is_committed_file_read(argv):
                 raise AssertionError("a process")
             return real_popen(argv, *args, **kwargs)
 
         with (
-            mock.patch.object(subprocess, "Popen", side_effect=only_a_committed_file_read),
+            mock.patch.object(subprocess, "Popen", side_effect=only_git_or_its_group_check),
             mock.patch.object(socket, "create_connection", side_effect=AssertionError("a socket")),
             # Every model class the runtime can start: the goal summary and both reading
             # producers. Only the first was patched, so a Claude reading started from the
@@ -289,7 +296,7 @@ class TheLiveEstimateTest(_Replay):
             # above passes on a machine with no `claude` on PATH, where its lookup returns
             # before anything is started.
             mock.patch.object(observer, "claude_exec", side_effect=AssertionError("a model")),
-            mock.patch.object(supervise, "run", side_effect=AssertionError("a process")),
+            mock.patch.object(supervise, "run", side_effect=only_a_committed_file_read),
         ):
             answer = live_estimate.for_session(
                 self.config, saved_row(), str(self.path), [], floor=None, now=1.0

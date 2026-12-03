@@ -64,6 +64,10 @@ PROCESSES = {
             "API command is linear --workspace <slug> api 'query { viewer { id } }'."
         ),
     ),
+    ("compass_runtime/git_status.py", "_capture_read"): (
+        ("command",),
+        "Rooted Git and admitted read argv, with a supervised deadline and separate output caps.",
+    ),
     ("compass_runtime/supervise.py", "_spawn"): (
         ("command", "command"),
         "Group-containment primitive; callers resolve argv (review obligation).",
@@ -94,19 +98,11 @@ RUNNERS = {
     ): "Local git_status.executable delegates to rooted_path.which.",
     (
         "compass_runtime/git_status.py",
-        "plan_reader",
-    ): "Uses the rooted Git executable for fixed local-ref, object, blame and timestamp reads.",
-    (
-        "compass_runtime/git_status.py",
         "identity",
     ): "Local git_status.executable delegates to rooted_path.which.",
     (
         "compass_runtime/git_status.py",
         "is_ancestor",
-    ): "Local git_status.executable delegates to rooted_path.which.",
-    (
-        "compass_runtime/git_status.py",
-        "read_committed",
     ): "Local git_status.executable delegates to rooted_path.which.",
     (
         "compass_runtime/project_context.py",
@@ -116,10 +112,6 @@ RUNNERS = {
         "compass_runtime/project_context.py",
         "_project_workflow_discovery",
     ): "Forwards the rooted workflow-discovery runner.",
-    (
-        "compass_runtime/project_scripts.py",
-        "load",
-    ): "Committed-file reader resolves git through git_status.executable.",
     (
         "compass_runtime/quota.py",
         "fetch_usage",

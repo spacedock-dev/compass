@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import git_status, io
+from compass_runtime import git_status, io, supervise
 from compass_runtime.plan import readers, settings, sources
 
 from .test_project_script_checks import BEFORE_THE_SESSION, GIT, git
@@ -105,6 +105,28 @@ class PlanRepoTestCase(unittest.TestCase):
 
 @unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
 class PlanReadersTest(PlanRepoTestCase):
+    def test_the_reader_sees_an_unreadable_source_when_the_final_git_capture_is_too_large(
+        self,
+    ) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        git_with_large_stderr = (
+            "import subprocess, sys\n"
+            "args = sys.argv[1:]\n"
+            "result = subprocess.run(args, check=False)\n"
+            "if result.returncode == 0 and 'cat-file' in args:\n"
+            "    sys.stderr.buffer.write(b'x' * (96 * 1024))\n"
+            "sys.exit(result.returncode)\n"
+        )
+        with (
+            mock.patch.object(git_status, "_executable", return_value=sys.executable),
+            mock.patch.object(git_status, "_SAFE_READ", ("-c", git_with_large_stderr, GIT)),
+            mock.patch.object(supervise.Group, "_over_limit", return_value=False),
+        ):
+            plan = readers.read_plan(config).model
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "unreadable")
+
     def assert_private_without_tree_read(self, config: settings.Settings) -> None:
         with mock.patch.object(git_status.PlanTreeReader, "_run", autospec=True) as run:
             self.assertEqual(readers.read_plan(config).model.sources[0].reason, "private")
@@ -248,9 +270,11 @@ class PlanReadersTest(PlanRepoTestCase):
         calls: list[tuple[str, ...]] = []
         run = git_status.PlanTreeReader._run
 
-        def record(tree: git_status.PlanTreeReader, args: tuple[str, ...], at: float) -> bytes:
+        def record(
+            tree: git_status.PlanTreeReader, args: tuple[str, ...], at: float, **kwargs: Any
+        ) -> bytes:
             calls.append(args)
-            return run(tree, args, at)
+            return run(tree, args, at, **kwargs)
 
         for marker in (".restricted", "plan/.restricted"):
             with self.subTest(marker=marker):

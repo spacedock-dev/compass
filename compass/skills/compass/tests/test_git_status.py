@@ -1368,6 +1368,42 @@ if __name__ == "__main__":
 
 
 class PlanTreeGitTest(unittest.TestCase):
+    def _assert_plan_reader_stops_oversized_output(self, fd: int) -> None:
+        writer = (
+            "import os, sys, time; from pathlib import Path; "
+            "Path(sys.argv[2]).touch(); "
+            "os.write(int(sys.argv[1]), b'x' * (96 * 1024)); "
+            "time.sleep(2); Path(sys.argv[3]).touch()"
+        )
+        git = (
+            "import subprocess, sys\n"
+            "if sys.argv[-1] == '--show-prefix':\n"
+            "    print(flush=True)\n"
+            "    subprocess.run([sys.executable, '-c', *sys.argv[1:5]], check=True)\n"
+            "else:\n"
+            "    print('refs/heads/main\\0' + '1' * 40 + '\\0commit\\0')\n"
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            started = Path(temp) / "started"
+            finished = Path(temp) / "finished"
+            prefix = ("-c", git, writer, str(fd), str(started), str(finished))
+            with (
+                mock.patch.object(git_status, "_executable", return_value=sys.executable),
+                mock.patch.object(git_status, "_SAFE_READ", prefix),
+            ):
+                reader = git_status.plan_reader(temp, timeout_sec=10)
+                with self.assertRaises(git_status.PlanGitError) as error:
+                    reader.tip("main")
+            self.assertTrue(started.exists(), "the test Git must have reached the write")
+            self.assertFalse(finished.exists(), "the Git helper ran past the output limit")
+            self.assertEqual(error.exception.reason, "unreadable")
+
+    def test_the_reader_gets_no_branch_when_git_stdout_exceeds_its_budget(self) -> None:
+        self._assert_plan_reader_stops_oversized_output(1)
+
+    def test_the_reader_gets_no_branch_when_git_stderr_exceeds_its_budget(self) -> None:
+        self._assert_plan_reader_stops_oversized_output(2)
+
     def test_nonempty_git_prefix_refuses_before_ref_lookup(self) -> None:
         runner = mock.Mock(return_value=subprocess.CompletedProcess([], 0, b"subdir/\n"))
         with mock.patch.object(git_status, "_executable", return_value="/bin/git"):

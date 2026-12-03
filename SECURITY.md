@@ -604,7 +604,7 @@ longer resolves, so a renamed pin cannot leave this table citing nothing.
 | A press on Find goal | The prompts you typed in one session, masked and bounded, through the Claude Code or Codex CLI that Compass starts as a supervised child. Nothing from the agent, no tool output and no correction Compass wrote. The answer is stored nowhere. | `--no-observer-model`, the stored pause (Pause all AI use) and the rolling cap, all checked before the prompts are read | `test_goal_find.FindGoalRouteTest.test_nothing_runs_without_a_press`, `test_goal_find.FindGoalRouteTest.test_nothing_runs_while_model_calls_are_paused`, `test_goal_find.FindGoalRouteTest.test_a_spent_day_refuses_before_the_model_and_a_press_counts_against_it` |
 | An optional goal summary | A Codex goal call, on by default for a focused refresh with a notice. | The same refusal | `test_documentation.LightHarnessUsageContractDocumentationTest.test_the_observer_pathway_defaults_on_and_has_both_rollback_spellings` checks that the switch reaches the configuration. None runs a goal summary with a process patched to raise, so that half rests on the shared runner above. |
 | A session summary, on open of a finished session or on a press | Session content, through the Claude Code CLI that Compass starts as a supervised child, under its own grant and rolling cap. [Session summary calls](#session-summary-calls) owns what it sends. | The same refusal, Pause all AI use, and Turn off summaries | `test_summary_jobs.SummaryJobTest.test_summary_off_makes_no_call_until_on_and_no_model_switch_always_refuses`; `test_summary_jobs.SummaryJobTest.test_readings_off_refuses_summary_start_and_stops_a_running_job`; `test_summary_jobs.SummaryGrantTest.test_run_disabled_refuses_summary_charge` |
-| The model-free live estimate, the Live monitor's fallback level | Nothing. It is computed from checks and file paths, with no model, and writes nothing. Its processes are the read-only committed-file `git` read of a project's check scripts and, for a recorded CI poll, the two fixed identity `git` commands (`rev-parse HEAD`, `config --get remote.origin.url`). | `--no-git` stops both reads | `test_live_estimate.TheLiveEstimateTest.test_no_model_is_launched_and_nothing_is_written` patches every model class and connection, and refuses any process but the four committed-file `git` reads (`rev-parse`, `rev-list`, `ls-tree`, `cat-file`); its session holds no CI poll, so it does not reach the identity commands. For a session that holds a poll, `test_command_tiers.ACiPollReadsTheSessionFoldersRepository.test_no_git_launches_nothing_for_a_session_holding_a_poll` pins that `--no-git` starts no process, and `test_command_tiers.ACiPollInRealCheckouts` runs the identity reads against real repositories |
+| The model-free live estimate, the Live monitor's fallback level | Nothing. It is computed from checks and file paths, with no model or stored output. It can run the [committed-file read](#the-committed-file-read-project-check-scripts) and, for a recorded CI poll, the two fixed identity `git` commands (`rev-parse HEAD`, `config --get remote.origin.url`). | `--no-git` stops both reads | `test_live_estimate.TheLiveEstimateTest.test_no_model_is_launched_and_nothing_is_written` patches every model class and connection, and permits the four committed-file `git` reads (`rev-parse`, `rev-list`, `ls-tree`, `cat-file`) and the supervisor's fixed process-table check. Its session holds no CI poll, so it does not reach the identity commands. For a session that holds a poll, `test_command_tiers.ACiPollReadsTheSessionFoldersRepository.test_no_git_launches_nothing_for_a_session_holding_a_poll` pins that `--no-git` starts no process, and `test_command_tiers.ACiPollInRealCheckouts` runs the identity reads against real repositories |
 | A Live monitor check, about once a minute while you view a Claude Code session with the switch on or a terminal holder keeps the lease | Session text, through the Claude Code CLI that Compass starts as a supervised child, to Haiku: your saved goal, and your recent messages, the agent's replies, the commands of checks with their result, every other command as its masked line with its exit status, and the paths of files written. [The Live monitor](#the-live-monitor) owns what it sends. | `--no-observer-model`, Pause all AI use (`--pause-model-calls`), the last holder leaving or lapsing, session end and caps; browser holders also stop at their consent deadline or No, and a hidden tab cannot drive checks | `test_live_monitor.RefusalsPrecedeEverything.test_pause_refuses_without_a_call_a_charge_or_a_notice`; `test_live_lease.ALeaseThatIsAbandoned.test_a_killed_tab_ends_the_lease_left_within_the_grace_and_no_check_follows`; `test_live_lease_http.PauseAndShutdown.test_pause_ends_every_lease_paused`; `test_live_monitor.TheMonitorNeverTouchesTheUnaskedLaneOrNotifications.test_the_module_imports_neither_the_lane_nor_notifications` |
 | The page and its stylesheet | Nothing. The page names no host, and its fonts and the optional terminal are packaged with it. The response forbids framing, objects and base tags; it has no fetch restrictions, so the page's own bytes are what keep it local. | None to switch off | `test_launch_and_send_pins.ThePageMakesNoAbsoluteRequestTest` |
 | `--footer`, the status line segment | Nothing. It launches no program and opens no socket: it reads the JSON a Claude Code status line passes on standard input and one file the dashboard wrote, and prints one line. [The status line files](#the-status-line-files) owns what that file holds. | Not putting it in a status line | `test_footer.RunFooterTest.test_it_opens_no_socket`, `test_footer.FooterLightPathTest.test_footer_through_server_py_imports_neither_the_cli_nor_an_http_client` |
@@ -1103,8 +1103,13 @@ Every argument is a constant, an object id the module checked as hex, or a name 
 pattern, and the environment sets `GIT_NO_REPLACE_OBJECTS=1`, so a replace ref cannot swap a blob
 for the bytes the work tree now holds. None reads the index, runs a filter or an fsmonitor, or writes. Measured 2026-10-27:
 `--before=<digits>` is not a timestamp (git matched a commit newer than the bound), which is why the
-date is written out. One five second deadline covers all four, and a failure means no declarations,
-never a guess.
+date is written out. One five second deadline covers all four. Each command has a 64 KiB stderr
+budget. Stdout has a 32 KiB budget for metadata and 256 KiB for each blob. Compass checks both
+streams while Git runs and stops the process group, or the Windows Job Object, if either goes over.
+Output goes to private temporary files, which can grow past the budget between checks. On macOS
+the supervisor can read the process table with `/bin/ps` to confirm that the group has stopped.
+Compass discards oversized output. A failed metadata read leaves the project without declarations. A
+failed blob read leaves that file without declarations.
 
 What bounds the content: only the toplevel of the work tree the session began in; a link or special
 file in the commit's tree is refused by its mode, and one in the work tree by `lstat` before any open,
@@ -1332,8 +1337,13 @@ user configuration file either. It also sets `GIT_NO_REPLACE_OBJECTS=1`, `GIT_LI
 `GIT_NO_LAZY_FETCH=1`. An empty `GIT_ALLOW_PROTOCOL` also prevents transport on older Git versions.
 `GIT_CEILING_DIRECTORIES` stops discovery at the declared repository's parent. Tip resolution and
 each file read have their own timeout. For `GET /api/plan`, all Git commands also share one
-monotonic deadline of ten seconds. `--no-git` stops these commands while leaving the brief
-and log readers available. `--no-plan` disables the entire plan read.
+monotonic deadline of ten seconds. Each command has a 64 KiB stderr budget. Stdout has a 32 KiB
+budget for short metadata, 8 MiB for marker directory listings, 256 KiB for a blob and 32 MiB
+for blame. Compass checks both streams during capture and stops the process group on overflow
+as it does for [project check scripts](#the-committed-file-read-project-check-scripts). An
+oversized capture makes that Git read unreadable. A failed date lookup leaves the item undated.
+`--no-git` stops these commands while leaving the brief and log readers available. `--no-plan`
+disables the entire plan read.
 
 ### Plan reads from GitHub
 
@@ -3502,8 +3512,10 @@ an instruction in that output is held to the same shape rules as any other. The 
 it for a failed result alone. The live drift estimate (DEC-26) reads
 the check results and written paths on this machine, never the output tail, and publishes a derived
 level on the focused session's project context only: never on a row, in history, in the reading
-route's context or in any off-machine payload. It starts no model and writes nothing, and its only processes are the read-only committed-file
-git read of a project's check scripts and, for a recorded CI poll, the two identity git commands, which `--no-git` stops. Whether the reader turned it on is kept in the browser and never sent.
+route's context or in any off-machine payload. It starts no model and stores no result. It can run
+the [committed-file read](#the-committed-file-read-project-check-scripts) for a project's check
+scripts and the two identity Git commands for a recorded CI poll. `--no-git` stops both reads.
+Whether the reader turned it on is kept in the browser and never sent.
 
 What it cannot remove: a reported success is what the tool said, not an inspection of the work, and
 a reading labels it that way. Two settings sources are not read and so cannot be named or refused:
@@ -7025,7 +7037,7 @@ boundary could not keep.
 
 `--diagnose` runs the same collection a served page does, so unless `--no-git` is given it may run the
 read-only `git` commands of [the committed-file read](#the-committed-file-read-project-check-scripts)
-for a Claude Code session's project. It still writes nothing and transmits nothing.
+for a Claude Code session's project. Its Git captures are temporary. It transmits nothing.
 
 `--diagnose` output is sensitive. It prints the home directory, the interpreter path, the *values* of
 the store relocation variables, every candidate store path, and per-path read errors. A recorded
