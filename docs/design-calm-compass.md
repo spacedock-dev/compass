@@ -367,7 +367,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | An open ask with no text | New label | A log ask whose words the Plan settings keep off the board | No open asks | Open asks on Plan |
 | Blocked | New label | A lane with work that cannot continue | A session waiting for a reply | Plan lane and tracker group |
 | Compass can't tell which sessions work on this | New label | A lane with no usable lane folder and no readable branch that could name its issue, or a session that could be working on it or another lane | Compass found no session for this | Plan lane |
-| Compass found no session for this | New label | Compass checked each session's folder and branch and found none in the lane folder or on a branch naming its issue | Compass can't tell which sessions work on this | Plan lane |
+| Compass found no session for this | New label | Compass checked each session's folder, and the branch of each session that has not ended, and found none in the lane folder or on a branch naming its issue | Compass can't tell which sessions work on this | Plan lane |
 | Completed | New label | When the tracker recorded completion | Target, a planned date | Plan goal and lane dates |
 | Done | New label | A lane whose tracker row is done | Ended, a session state | Plan lane and tracker group; the only group the progress count counts as done |
 | Dropped | New label | A lane set aside and left out of the progress count | Done, a finished lane | Plan lane and tracker group |
@@ -382,7 +382,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Read the full guide | New label | The link from Plan setup to the public setup guide | Set up the plan board, the setup heading | Plan setup, before a settings file exists, and Plan when its settings are refused |
 | Reading GitHub… | New label | A GitHub read is queued or running | A complete empty read | Tracker source on Plan |
 | Reading Linear… | New label | A Linear read is queued or running | A complete empty read | Tracker source on Plan |
-| Sessions not checked yet | New label | The board has not listed sessions yet, a session folder could not be looked at, or the board does not list a matched session yet | Compass found no session for this | Plan lane |
+| Sessions not checked yet | New label | The board has not listed sessions yet, or the board does not list a matched session yet | Compass found no session for this | Plan lane |
 | Set up the plan board | New label | The heading over the prompt that has a coding agent write the Plan settings | Read the full guide, the link to the manual steps | Plan setup, before a settings file exists |
 | Status not recognised | New label | A tracker status word the settings do not list, never echoed | Not measured | Plan lane group and tracker row |
 | Target | New label | The tracker’s planned date for a goal | Completed, a recorded outcome | Plan goal dates |

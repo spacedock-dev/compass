@@ -1185,7 +1185,8 @@ configured cap. The templates use literal tokens and bounded named fields.
 The local reader checks the device and inode of each parent directory against the declared
 private roots. It checks each directory name's NFC-normalised, casefolded text against the declared
 markers. A marker can match a whole name, a token split at hyphens, underscores, periods or spaces,
-or a substring. Homoglyphs remain distinct. A configured marker filename can also mark any parent
+or a substring. A marker containing `/` never matches a directory name; it can match only a
+tracker link's `owner/repository`. Homoglyphs remain distinct. A configured marker filename can also mark any parent
 directory. Compass checks for an exact match and scans up to 4,096 directory entries for an
 NFC-normalised, casefolded match. It checks the name without reading the entry. An unreadable
 scan or one that exceeds the cap refuses the source. Within one read of the plan, Compass keeps
@@ -1445,7 +1446,10 @@ copies a URL from tracker output, and a Linear link never carries the name-beari
 Linear's own URL. A Linear milestone has no page of its own, so its source links to its project.
 Every path part must be letters, digits, `.`, `_` or `-`. A link is dropped, and its row kept
 without one, when credential redaction would change it or when a plan privacy marker matches its
-owner, repository or workspace. The page checks each link again before rendering it: an address
+owner, repository, `owner/repository` or workspace. A GitHub repository's `owner/repository` is
+one more name a marker is checked against, so a marker without `/` drops exactly the links it
+dropped before, and a `token` or `substring` marker such as `org/atlas` also drops
+`my-org/atlas`. The page checks each link again before rendering it: an address
 that is not `https`, names another host, or carries a user, password, port, query or fragment
 renders as plain text. Opening a link is the reader's own visit to the tracker.
 
@@ -1514,11 +1518,15 @@ walked, including the Git directory a linked worktree points to, no symbolic or 
 byte cap (256 bytes for `HEAD`, 256 KB for a config). Compass finds the checkout by climbing from
 the session folder, and stops at any parent the privacy walk to that folder did not admit, so a
 folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
-stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence, and a
-name Git would refuse, such as the `.invalid` a reftable repository keeps in `HEAD`, makes the
-checkout unreadable. From the remote, only its host and repository are kept, and only when the
-config names exactly one plain URL for the remote named exactly `origin` and includes no other
-file. A branch that names exactly one lane's issue links the session to that lane; one that names
+stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence. A
+`HEAD` naming a branch Git would refuse, such as the `.invalid` a reftable repository keeps there,
+or a ref outside `refs/heads`, leaves the branch unread; the origin is still read, and it limits
+which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a ref nor a commit,
+or no `HEAD`, makes the checkout unreadable, because Git would then use the checkout above it.
+From the remote, only its host and repository are kept, and only when the config names exactly
+one plain URL for the remote named exactly `origin`, includes no other file, and no `insteadOf`
+rewrite in that config or the worktree's own config covers the URL. A rewrite in the user's
+global Git config is not read. A branch that names exactly one lane's issue links the session to that lane; one that names
 none or two links nowhere. A session whose end the board recorded joins by folder only, because a
 shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
@@ -1526,7 +1534,8 @@ Linear key counts as a separate word in the branch, in any case: `orc-3-fix` nam
 `orc-3x` names nothing. A GitHub number counts when it opens a path segment
 (`1180-x`, `name/1180-x`), follows `issue`, `issues` or `gh`, or is written `#1180`, and only
 in a checkout whose origin is that issue's repository on github.com. Dates and versions such as
-`2026-12-01` and `1.2` name no issue. The branch and the remote are never published, logged,
+`2026-12-01`, `1.2` and `2.x` name no issue, and nor does a number or Linear key followed by `.`,
+such as `py-3.12`. The branch and the remote are never published, logged,
 stored or sent: only the matched session keys leave the read. The JSON excludes the working
 folders. `sessions` is a list of keys when any session matched. Otherwise it is `[]` with
 `sessionsReason` `none-found` when the lane could have been matched and every session was
@@ -1534,15 +1543,19 @@ placed: the lane has an admitted folder, or some session's checkout had a branch
 have named its issue (for GitHub, a checkout of that issue's repository). It is null with
 `cannot-match` when the lane has neither; when its declared lane folder was refused; when a
 session sat in two lane folders, or on a branch naming two lanes' issues, one of them this lane's;
-when a session checkout that might name it could not be read; or for every tracker lane without a
-folder under `--no-git`. It is null with `not-checked` for a cold snapshot or a session folder that
-could not be looked up. A private or deleted session folder joins no lane and its checkout is never read, and
+when a session checkout that might name it could not be read; when a session checkout's branch
+could not be read and its origin allows the lane (every Linear lane, and a GitHub lane of that
+origin's repository); when a session folder that could be in the lane could not be looked up; or
+for every tracker lane without a folder under `--no-git`. It is null with `not-checked` only for a
+cold snapshot. A private or deleted session folder joins no lane and its checkout is never read, and
 the same holds for one whose ancestry Compass could look up but not clear: a folder that fails the ownership rule,
 or one whose marker scan is over the cap. Folders above the user's own, such as `/` or `/tmp`,
 are checked under the privacy rules without the ownership rule; lane folders keep it, so they
 never match one. If any session folder's path cannot be looked up, and no private folder on
-that path explains it, every lane that could be matched publishes null `sessions` with
-`not-checked`, because that session could belong to any of them. That covers a folder the system refuses to open or list, and any error other than a
+that path explains it, every lane that session could be in publishes null `sessions` with
+`cannot-match`: every lane that could be matched for a session whose end the board has not
+recorded, and every lane with a folder for one whose end it has. The folder may refuse at every
+refresh, so the lane does not say it has not been checked yet. That covers a folder the system refuses to open or list, and any error other than a
 missing folder, a file in place of a folder or a link.
 
 Plan text and its source diagnostics stay out of the board's session rows, event stream and
