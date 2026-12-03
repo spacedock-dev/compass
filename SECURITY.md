@@ -1534,15 +1534,18 @@ so a config line that starts with one is a file Git rejects, and one at the edge
 of the value. A NUL byte is accepted in a comment or a value, as Git accepts it. A config that
 names no `origin` remote means the checkout has none, unless the repository's common Git
 directory holds a `remotes/origin` or `branches/origin` entry, which Git still reads as a remote
-and Compass only looks for, never reads. Any other config, including one with an include Git
-follows (`[include]` and `[includeIf "..."]`, not a dotted `[include.path]`, which Git does not
-follow), a rewrite or section header Compass cannot parse, an `origin` it cannot read, a URL with a
-NUL byte or a vertical tab or form feed at its edge, or a file Git's grammar rejects, leaves the
-origin unknown, and so does an `origin` on a host other than github.com, such as an SSH host alias.
-A rewrite in the user's global or system Git config is not read. The plan source refusal reads
-the same grammar more widely: it still declines on a NUL byte, a lone carriage return inside a
-header and every dotted include spelling, because there declining on doubt is the intent. A branch that names exactly one lane's issue links the session to that lane;
-one that names none or two links nowhere. A session whose end the board recorded joins by folder
+and Compass only looks for, never reads. Those two folders are held like every other folder the
+read walks, so a `remotes` or `branches` entry that is a link, a file, a folder the privacy rules
+refuse or one that cannot be read leaves the origin unknown. Any other config, including one with
+an include Git follows (`[include]` and `[includeIf "..."]`, not a dotted `[include.path]`, which
+Git does not follow), a rewrite or section header Compass cannot parse, an `origin` it cannot
+read, a URL with a NUL byte or a vertical tab or form feed at its edge, or a file Git's grammar
+rejects, leaves the origin unknown, and so does an `origin` on a host other than github.com, such
+as an SSH host alias. A rewrite in the user's global or system Git config is not read. The plan
+source refusal reads the same grammar more widely: it still declines on a NUL byte, a lone carriage
+return inside a header and every dotted include spelling, because there declining on doubt is the
+intent. A branch that names exactly one lane's issue links the session to that lane; one that names
+none or two links nowhere. A session whose end the board recorded joins by folder
 only, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
 Linear key counts as a separate word in the branch, in any case: `orc-3-fix` names ORC-3 and

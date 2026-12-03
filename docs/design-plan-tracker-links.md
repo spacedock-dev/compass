@@ -79,8 +79,8 @@ from or called a checkout originless. Each was confirmed with Git 2.56 (`git con
 
 Now read as Git reads them:
 
-- A NUL byte in a comment, after a header or in another key's value. Git accepts those, and the
-  grammar refused the whole file.
+- A NUL byte in a comment, including one after a header, or in another key's value. Git accepts
+  those, and the grammar refused the whole file.
 - A lone carriage return, alone or among spaces and tabs, between a header's section and
   subsection.
 - Dotted `[include.path]` and `[includeIf.x]`. Git does not follow them: the first is a section
@@ -88,8 +88,9 @@ Now read as Git reads them:
   read now checks the items it already parsed (`git_config.includes_in`, with its dotted
   spellings off), so each config is parsed once. `config_reaches_outside`, which the plan source
   refusal uses, keeps its dotted spellings on and refuses on a NUL byte and a lone carriage
-  return in a header, as before. It is only more conservative than before for one input: a line
-  that starts with a vertical tab or form feed is now a file the grammar rejects, so it refuses.
+  return in a header, as before. It is more conservative than before only where a vertical tab
+  or form feed stands where the grammar allows only whitespace: at a line's start, or after a
+  header, alone or among blanks. Git rejects those files too, so it refuses.
 
 Now read as unknown where the origin read used to name one:
 
@@ -97,20 +98,32 @@ Now read as unknown where the origin read used to name one:
   space, tab and carriage return, as in Git. A vertical tab or form feed at a value's edge is now
   part of the value, as Git keeps it, and a URL that holds one is not a plain URL.
 - A `remotes/origin` or `branches/origin` entry in the common Git directory, which is where Git
-  looks, linked worktrees included. Compass looks for the entry and never opens it, through the
-  same held-directory stat the other plan reads use, so no file operation was added. The origin
-  is unknown even when the config defines one as well.
+  looks, linked worktrees included. Compass looks for the entry and never opens it. Each folder is
+  held first, as the other plan reads hold theirs (`_plan_subdirectory`, with the privacy rules,
+  never through a link), and the entry is then looked for with the same held-directory stat. That
+  adds one held folder open for each of the two folders that exists. The first version stat'd
+  `remotes/origin` as one path, which followed a linked `remotes` folder and looked inside a
+  folder the privacy rules never admitted. The origin is unknown even when the config defines
+  one as well.
 
 Accepted limits, each left unknown rather than matched:
 
 - A NUL byte inside a `url` or `insteadOf` value. Git cuts the value at the NUL and fetches from
   the part before it. Matching that would be one more rule for a file nobody writes, and unknown
   is the safe answer.
-- A NUL byte inside a header's subsection. Git cuts the name at the NUL, so `[remote "origin\0x"]`
-  becomes `remote.origin`. The grammar rejects it, so the origin is unknown.
+- A NUL byte inside a header's subsection, escaped or not. Git cuts the name at the NUL, so
+  `[remote "origin\0x"]` becomes `remote.origin`, and `[remote "origin.url\<NUL>"]` followed by
+  `x = URL` reads as `remote.origin.url`. The grammar rejects both, so the origin is unknown. The
+  first version refused only an unescaped NUL there, and called such a checkout originless or
+  named an origin Git does not fetch from.
 - A `url` with a vertical tab or form feed at an edge. Git fetches from that URL, byte included.
 - Reading the origin out of a `remotes/origin` or `branches/origin` file. Git's own manual
   nominates them for removal.
+- An origin left unknown where Git reads the config's origin or finds none: a legacy file beside a
+  config origin, a `remotes/origin` that is a folder or a dangling link, an empty `branches/origin`,
+  and a `remotes` or `branches` entry that is a link, a file, a folder the privacy rules refuse or
+  one that cannot be read. Each costs a match, never names a wrong repository, and the first is the
+  one a real checkout could hit, after a hand-added or renamed remote.
 - `[include "x"]` and a bare `[includeIf]`. Git does not follow either, but both are headers a
   person could mean as an include, and a dotted spelling is the only form worth the separate rule.
 

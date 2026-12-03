@@ -276,9 +276,9 @@ Branch matching has limits, and these are known:
   number say Compass can't tell, and so does every other lane that branch names. If its branch
   could not be read, every GitHub lane says that. A branch that names no issue, such as `main`,
   changes nothing.
-- A checkout whose `origin` lives in an older `remotes/origin` or `branches/origin` file inside
-  its Git folder, rather than in its config, counts as one whose repository Compass does not know.
-  Compass looks for the file and does not read it.
+- A checkout with an older `remotes/origin` or `branches/origin` file in its Git folder counts as
+  one whose repository Compass does not know, even if its config names an origin too. Compass
+  looks for the file and does not read it.
 - A rewrite in your global or system Git config is not seen, so the checkout counts as the
   repository its `origin` URL names.
 - A fork whose `origin` is your fork counts as another repository. Its sessions do not join the
