@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -63,6 +65,7 @@ class StampHelperTest(unittest.TestCase):
         ]
         with (
             mock.patch.object(stamp, "probe", side_effect=lambda path: probes[path]),
+            mock.patch.object(stamp, "interpreters", side_effect=lambda _explicit: list(probes)),
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
@@ -124,6 +127,87 @@ class StampHelperTest(unittest.TestCase):
         self.assertIn("docs/abstention/README.md", text)
         self.assertIn(stamp.HEADING, text)
         self.assertIn("re-freeze", text)
+
+    def test_the_guidance_sends_the_reader_to_the_callers_check_before_adding_entries(self) -> None:
+        text = stamp.guidance()
+        self.assertIn("step 1", text)
+        self.assertLess(text.index("step 1"), text.index("--add"))
+
+    def test_an_interpreter_passed_by_path_adds_to_discovery_instead_of_replacing_it(self) -> None:
+        with (
+            mock.patch.object(stamp, "discover", return_value=["/x/python3.12", "/x/python3.13"]),
+            mock.patch.object(sys, "executable", "/x/python3.12"),
+        ):
+            found = stamp.interpreters(["/y/python3.15"])
+        self.assertEqual(["/y/python3.15", "/x/python3.12", "/x/python3.13"], found)
+
+    def test_main_probes_the_discovered_interpreters_beside_one_passed_by_path(self) -> None:
+        probes = self.answers(p312=F12, p313=F13, p314=F13, p315=F15)
+        out = io.StringIO()
+        with (
+            mock.patch.object(stamp, "probe", side_effect=lambda path: probes[path]),
+            mock.patch.object(stamp, "discover", return_value=["p312", "p313", "p314"]),
+            mock.patch.object(sys, "executable", "p312"),
+            contextlib.redirect_stdout(out),
+        ):
+            code = stamp.main(
+                ["--python", "p315", "--compat", str(self.compat), "--fixture", str(self.fixture)]
+            )
+        self.assertEqual(0, code, out.getvalue())
+        self.assertNotIn("missing-interpreter", out.getvalue())
+
+    def test_the_fingerprint_list_refuses_a_file_parser_digest_reads_another_way(self) -> None:
+        def reads_one_file_by_open() -> str:
+            ast.parse(Path(stamp.__file__).read_bytes())
+            with (stamp.SCRIPTS / "mark_abstention.py").open("rb") as handle:
+                ast.parse(handle.read())
+            return "0" * 64
+
+        with (
+            mock.patch.object(codex_case_sources, "parser_digest", reads_one_file_by_open),
+            self.assertRaises(stamp.StampError),
+        ):
+            stamp.fingerprinted_files()
+
+    def test_the_guidance_says_all_four_interpreters_not_a_range(self) -> None:
+        self.assertIn("3.12, 3.13, 3.14 and 3.15", stamp.guidance())
+
+    def test_a_family_with_only_one_of_its_versions_probed_is_refused(self) -> None:
+        answers = self.answers(p312=R12, p313=R13, p315=R15)
+        code, out = self.run_main(answers, "--add", "why")
+        self.assertEqual(2, code, out)
+        self.assertIn("3.14", out)
+        self.assertIn("pass --python PATH", out)
+        self.assertEqual(SEED, self.compat.read_text())
+
+    def test_add_refuses_text_it_cannot_parse_back_instead_of_writing_it(self) -> None:
+        no_trailing_comma = (
+            f'COMPATIBLE_PARSER_STAMPS: dict[str, str] = {{\n    "{A12}": "{F12}"\n}}\n'
+        )
+        with self.assertRaises(stamp.StampError):
+            stamp.add_entries(no_trailing_comma, [(R12, F12)], "why")
+
+    def test_a_table_that_is_not_a_literal_dict_is_a_refusal_not_a_traceback(self) -> None:
+        with self.assertRaises(stamp.StampError):
+            stamp.read_table("COMPATIBLE_PARSER_STAMPS: dict[str, str] = dict(a=b)\n")
+
+    def test_add_skips_an_entry_the_table_already_maps(self) -> None:
+        self.assertEqual(SEED, stamp.add_entries(SEED, [(A12, F12)], "again"))
+
+    def test_a_reason_with_characters_that_split_lines_is_refused(self) -> None:
+        for reason in ("bad\x85line", "bad\u2028line", "tab\there"):
+            with self.subTest(reason=reason), self.assertRaises(stamp.StampError):
+                stamp.add_entries(SEED, [(R12, F12)], reason)
+
+    def test_probe_refuses_a_stamp_that_is_not_sixty_four_lowercase_hex(self) -> None:
+        for bad in ("xyz", "A" * 64, "a" * 63, '"; import os #'):
+            done = mock.Mock(returncode=0, stdout=json.dumps({"version": "3.12", "stamp": bad}))
+            with (
+                self.subTest(stamp=bad),
+                mock.patch.object(subprocess, "run", return_value=done),
+                self.assertRaises(stamp.StampError),
+            ):
+                stamp.probe("python")
 
     def test_a_report_with_nothing_changed_needs_no_entries(self) -> None:
         code, out = self.run_main(self.answers(p312=F12, p313=F13, p314=F13, p315=F15))

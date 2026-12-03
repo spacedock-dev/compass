@@ -21,12 +21,14 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 import shutil
 import subprocess
 import sys
 import textwrap
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -80,18 +82,33 @@ def fingerprinted_files() -> list[str]:
     sys.path.insert(0, str(SCRIPTS))
     import codex_case_sources as sources  # noqa: PLC0415 - path set just above
 
-    read_bytes = Path.read_bytes
+    read_bytes, parse = Path.read_bytes, ast.parse
     seen: list[str] = []
+    parsed = 0
 
     def record(path: Path) -> bytes:
         seen.append(str(path.resolve().relative_to(REPO.resolve())))
         return read_bytes(path)
 
+    def count(*args: Any, **kwargs: Any) -> Any:
+        nonlocal parsed
+        parsed += 1
+        return parse(*args, **kwargs)
+
     Path.read_bytes = record  # type: ignore[method-assign,assignment]
+    ast.parse = count
     try:
         sources.parser_digest()
     finally:
         Path.read_bytes = read_bytes  # type: ignore[method-assign]
+        ast.parse = parse
+    # A file parser_digest parses without Path.read_bytes would be fingerprinted but missing
+    # from this list, and the callers search would never look in it.
+    if parsed != len(seen):
+        raise StampError(
+            f"parser_digest parsed {parsed} files but read {len(seen)} through Path.read_bytes; "
+            "teach fingerprinted_files() the new way it reads"
+        )
     return seen
 
 
@@ -105,9 +122,11 @@ def guidance() -> str:
         "A compatible stamp in scripts/codex_case_source_compat.py claims the frozen Codex "
         "evidence is still valid for the new code. Add one only when no Codex derivation path "
         "calls what you changed. Otherwise the packets are stale and need a re-freeze.\n\n"
-        f'Procedure: {DOC}, section "{HEADING}", step 3: '
-        "python3 scripts/codex_parser_stamp.py --add REASON, then run this test on Python 3.12 "
-        "to 3.15."
+        f'Procedure: {DOC}, section "{HEADING}". Do step 1 first: check the callers of what '
+        "you changed, with python3 scripts/codex_parser_stamp.py --files and grep, and say so in "
+        "the pull request (step 2). Only if no Codex path calls it, run "
+        "python3 scripts/codex_parser_stamp.py --add REASON (step 3), then run this test on "
+        "Python 3.12, 3.13, 3.14 and 3.15."
     )
 
 
@@ -136,9 +155,12 @@ def probe(python: str) -> Probe:
         raise StampError(f"{python}: exited {done.returncode}: {done.stderr.strip()[-300:]}")
     try:
         row = json.loads(done.stdout)
-        return Probe(python, str(row["version"]), str(row["stamp"]))
+        answer = Probe(python, str(row["version"]), str(row["stamp"]))
     except (ValueError, KeyError, TypeError) as error:
         raise StampError(f"{python}: unreadable answer") from error
+    if not re.fullmatch(r"[0-9a-f]{64}", answer.stamp):
+        raise StampError(f"{python}: the stamp it printed is not 64 lowercase hex digits")
+    return answer
 
 
 def discover() -> list[str]:
@@ -150,10 +172,22 @@ def discover() -> list[str]:
     return found
 
 
+def interpreters(explicit: list[str]) -> list[str]:
+    """Interpreters named with `--python` first, then the ones found on PATH, then this one."""
+    return list(dict.fromkeys([*explicit, *discover(), sys.executable]))
+
+
 def read_table(text: str) -> dict[str, str]:
-    for node in ast.parse(text).body:
+    try:
+        body = ast.parse(text).body
+    except SyntaxError as error:
+        raise StampError(f"the compatibility file does not parse: {error}") from error
+    for node in body:
         if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == TABLE:
-            value = ast.literal_eval(node.value) if node.value else None
+            try:
+                value = ast.literal_eval(node.value) if node.value else None
+            except ValueError as error:
+                raise StampError(f"{TABLE} is not a literal dict") from error
             if isinstance(value, dict):
                 return {str(key): str(item) for key, item in value.items()}
     raise StampError(f"{TABLE} not found in the compatibility file")
@@ -203,6 +237,7 @@ def plan(
 ) -> tuple[list[Row], list[str]]:
     """One row per family the fixture records or an interpreter answered for, plus refusals."""
     by_family: dict[str, Probe] = {}
+    probed: dict[str, set[str]] = {}
     problems: list[str] = []
     for item in probes:
         family = family_of(item.version)
@@ -212,13 +247,20 @@ def plan(
                 f"{earlier.python} and {item.python} are both {family} but disagree on the stamp"
             )
         by_family.setdefault(family, item)
+        probed.setdefault(family, set()).add(item.version)
     rows: list[Row] = []
-    for family in FAMILIES:
+    for family, versions in FAMILIES.items():
         answered, target = by_family.get(family), frozen.get(family)
         if target is None:
             if answered:
                 rows.append(Row(family, "unrecorded", answered.stamp, "", answered.python))
             continue
+        unprobed = [v for v in versions if answered and v not in probed[family]]
+        if unprobed:
+            problems.append(
+                f"{family}: no interpreter for {', '.join(unprobed)}; pass --python PATH, since "
+                "the AST of every version in a family must agree"
+            )
         row, problem = _row(family, answered, target, frozen, table)
         rows.append(row)
         if problem:
@@ -228,8 +270,8 @@ def plan(
 
 def add_entries(text: str, entries: list[tuple[str, str]], reason: str) -> str:
     """Insert entries, under one comment, before the closing brace of the table."""
-    if not reason.strip() or "\n" in reason or "\r" in reason:
-        raise StampError("--add needs a one-line reason")
+    if not reason.strip() or not reason.isprintable():
+        raise StampError("--add needs a one-line reason of printable characters")
     table = read_table(text)
     fresh = [(raw, frozen) for raw, frozen in entries if raw not in table]
     if not fresh:
@@ -249,7 +291,10 @@ def add_entries(text: str, entries: list[tuple[str, str]], reason: str) -> str:
     ]
     for raw, frozen in fresh:
         block += [f'    "{raw}": (\n', f'        "{frozen}"\n', "    ),\n"]
-    return "".join(lines[:close] + block + lines[close:])
+    result = "".join(lines[:close] + block + lines[close:])
+    if read_table(result) != {**table, **dict(fresh)}:
+        raise StampError("the edited table does not read back as the old table plus the entries")
+    return result
 
 
 def report(rows: list[Row], problems: list[str]) -> list[str]:
@@ -314,8 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        pythons = args.python or [*discover(), sys.executable]
-        probes = [probe(python) for python in dict.fromkeys(pythons)]
+        probes = [probe(python) for python in interpreters(args.python)]
         rows, problems = plan(
             probes, read_frozen(args.fixture), read_table(args.compat.read_text())
         )

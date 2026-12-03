@@ -1554,7 +1554,7 @@ study needs a new prospective decision, with the failed record retained.
 ## Changing a runtime file in the Codex parser fingerprint
 
 `scripts/codex_case_sources.py::parser_digest()` stamps the code that derives a Codex case: the
-AST of about twenty runtime files under `compass_runtime/`, plus `scripts/codex_case_sources.py`
+AST of eighteen runtime files under `compass_runtime/`, plus `scripts/codex_case_sources.py`
 and `scripts/mark_abstention.py`. Comments and layout do not change it; any other edit does. A
 frozen Codex packet carries the stamp it was frozen under, and a packet whose stamp differs from
 the checkout's is refused as `frozen-on-another-parser`. That is why
@@ -1581,7 +1581,7 @@ packets go stale and need a re-freeze.
 
    Repeat for any function that calls the changed one, until every path ends outside the Codex
    derivation or reaches it. A hit that the Codex path executes means the evidence is stale:
-   stop here and re-freeze. No hit means no Codex derivation path calls the code.
+   stop here and re-freeze. No hit other than the definition itself means no Codex derivation path calls the code.
 2. **Say so in the pull request body**: which names changed and why no Codex path calls them.
 3. **Add the entries.** The AST renders differently on Python 3.12, 3.13 and 3.14, and 3.15, so
    each family needs its own entry. The helper computes them:
@@ -1591,8 +1591,9 @@ packets go stale and need a re-freeze.
    python3 scripts/codex_parser_stamp.py --add "one-line reason"   # write the missing entries
    ```
 
-   It finds `python3.12` to `python3.15` on `PATH`. Pass `--python PATH` (repeatable) for any it
-   cannot find. It reports a missing interpreter and writes nothing until every family the
+   It finds `python3.12` to `python3.15` on `PATH`. `--python PATH` (repeatable) adds an
+   interpreter to those it finds. It needs every version in a family, so both 3.13 and 3.14, and
+   refuses with the version it lacks. It reports a missing interpreter and writes nothing until every family the
    fixture records has one. It never repeats an entry, never adds one for a family the fixture
    does not record, and refuses a stamp that is already a frozen value. `--here` prints this
    interpreter's raw stamp and family.
@@ -1602,4 +1603,4 @@ packets go stale and need a re-freeze.
    python3 -m unittest scripts.tests.test_codex_case_sources
    ```
 
-   under Python 3.12, 3.13 or 3.14, and 3.15. Commit the compat file with the change.
+   under Python 3.12, 3.13, 3.14 and 3.15. Commit the compat file with the change.
