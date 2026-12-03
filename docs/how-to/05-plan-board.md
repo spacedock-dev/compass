@@ -278,7 +278,7 @@ session working in a checkout whose branch names exactly one lane's issue appear
   branch now. Several live sessions in one checkout share its current branch, so each of them
   appears under the lane that branch names.
 
-Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), its `origin`
+Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables, and the branch's own ref when it is a symbolic ref), its `origin`
 setting and any `insteadOf` rewrite in its own Git config for this, and only for folders your privacy settings allow. It never shows or sends the branch or the remote. `--no-git` stops
 these reads, and tracker lanes without a lane folder then say Compass can't tell.
 
@@ -351,6 +351,10 @@ Branch matching has limits, and these are known:
   Such a checkout makes
   each lane it could name say Compass can't tell: every Linear lane, and the GitHub lanes of its `origin` repository, or every GitHub lane
   when Compass does not know its repository.
+- A branch that is itself a symbolic ref (`git symbolic-ref refs/heads/old refs/heads/b5`) is
+  followed the way Git follows it, for up to four branches. Compass cannot read the branch when
+  the chain loops, runs longer than Git allows, ends outside `refs/heads` or at a name Git would
+  refuse, or when a loose ref file on the way is damaged, oversized, a link or a folder.
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every tracker lane
   without a session say Compass can't tell while that session runs.
 - A session folder Compass cannot look at makes every lane the session could be in say Compass

@@ -1458,6 +1458,12 @@ _HEAD_REF = b"ref: " + _HEADS
 _REFTABLE_LIST_BYTES = 16 * 1024
 _REFTABLE_TABLE_BYTES = 4 * 1024 * 1024
 _REFTABLE_TOTAL_BYTES = 8 * 1024 * 1024
+# Git follows a symbolic ref at most five levels (refs.c `SYMREF_MAXDEPTH`), counting HEAD
+# itself: so HEAD and three symbolic branches, with the branch at the end read as the fourth.
+# A longer chain is one Git refuses, and this read names no branch for it.
+_BRANCH_READS = 4
+# A loose ref Git reads as a value: an object name, then the end or whitespace.
+_LOOSE_OBJECT = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?(?:\s.*)?", re.DOTALL)
 # Git takes a folder as a checkout when its HEAD is a commit or any `ref: refs/` line, and
 # otherwise passes over it to the checkout above (setup.c `validate_headref`).
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
@@ -1797,7 +1803,8 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
 def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
     """The branch a session folder's checkout is on, and for GitHub where its origin points.
 
-    Reads only `HEAD` (a reftable repository's stack instead, see `_reftable_tables`) and the
+    Reads only `HEAD` (a reftable repository's stack instead, see `_reftable_tables`), a branch's
+    own ref when it might be a symbolic ref (`_loose_symref_end`, `_reftable_symref_end`) and the
     repository's `config` files, and looks for an `origin` entry in its `remotes` and `branches`
     folders without opening it, through the same guards as a plan source: held directories, the
     privacy policy on every folder walked (including the Git directory a linked worktree points
@@ -1842,17 +1849,132 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
             return PlanCheckout(None)
         configs = _checkout_configs(gitdir, policy)
         storage = _ref_storage(None if configs is None else configs[0])
-        if storage == b"reftable":
-            tables = _reftable_tables(gitdir, policy)
-            hash_len = _object_hash_len(None if configs is None else configs[0])
-            found = None if tables is None or hash_len is None else reftable.head(tables, hash_len)
-            branch, read = _reftable_branch(found)
-        elif storage is None:
-            branch, read = None, False
+        branch, read = _stored_branch(gitdir, configs, storage, (branch, read), policy)
         if read and branch is None:
             return PlanCheckout(None)
         origin, absent = _checkout_origin(configs)
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
+
+
+def _stored_branch(
+    gitdir: int,
+    configs: _Configs | None,
+    storage: bytes | None,
+    from_head_file: tuple[str | None, bool],
+    policy: PlanPathPolicy,
+) -> tuple[str | None, bool]:
+    """The branch Git reports for a checkout whose HEAD file did not say it was detached.
+
+    A reftable repository's HEAD is in its stack, and either storage's branch may itself be a
+    symbolic ref, which Git follows to the branch at its end.
+    """
+    if storage == b"reftable":
+        tables = _reftable_tables(gitdir, policy)
+        hash_len = _object_hash_len(None if configs is None else configs[0])
+        found = None if tables is None or hash_len is None else reftable.head(tables, hash_len)
+        branch, read = _reftable_branch(found)
+        if branch is not None and tables is not None and hash_len is not None:
+            shared = _shared_reftable_tables(gitdir, tables, policy)
+            return _reftable_symref_end(branch, shared, hash_len)
+        return branch, read
+    if storage is None:
+        return None, False
+    branch, read = from_head_file
+    if branch is None:
+        return branch, read
+    return _loose_symref_end(gitdir, branch, policy)
+
+
+def _shared_reftable_tables(
+    gitdir: int, own: list[bytes], policy: PlanPathPolicy
+) -> list[bytes] | None:
+    """The stack that holds the branches: a linked worktree's are in the common directory's."""
+    try:
+        if _read_plan_leaf_at(gitdir, "commondir", _GIT_POINTER_BYTES) is None:
+            return own
+        common = _plan_common_dir(gitdir, policy)
+        try:
+            return _reftable_tables(common, policy)
+        finally:
+            os.close(common)
+    except (PlanReadError, NotOwnedError, OSError):
+        return None
+
+
+def _symref_branch(target: bytes) -> tuple[str | None, bool]:
+    """The branch a symbolic ref's target names, unread for a target outside `refs/heads/`."""
+    if not target.startswith(_HEADS):
+        return None, False
+    return _branch_name(target[len(_HEADS) :])
+
+
+def _reftable_symref_end(
+    branch: str, tables: list[bytes] | None, hash_len: int
+) -> tuple[str | None, bool]:
+    """The branch Git reports when `branch` is itself a symbolic ref, followed as Git does.
+
+    A branch no table holds, a deleted one or one holding an object is a plain branch: Git
+    names it, even before it is born. Past `_BRANCH_READS` reads, or for a stack this read
+    cannot place, no branch is named.
+    """
+    if tables is None:
+        return None, False
+    name = branch
+    for _ in range(_BRANCH_READS):
+        found = reftable.ref(tables, hash_len, _HEADS + name.encode())
+        if found is None:
+            return None, False
+        if found.target is None:
+            return name, True
+        following, read = _symref_branch(found.target)
+        if following is None:
+            return None, read
+        name = following
+    return None, False
+
+
+def _loose_symref_end(gitdir: int, branch: str, policy: PlanPathPolicy) -> tuple[str | None, bool]:
+    """The branch Git reports when `branch` is itself a loose symbolic ref, followed as Git does.
+
+    A branch with no loose file is a plain one (packed refs hold no symbolic ref, and a branch
+    not yet born is named as it is). A file that is no object name or symbolic ref, one that
+    cannot be read, or a chain past `_BRANCH_READS` names no branch. Reads go through the same
+    held directories as the HEAD read, in the common directory a linked worktree shares.
+    """
+    try:
+        common = _plan_common_dir(gitdir, policy)
+        try:
+            name = branch
+            for _ in range(_BRANCH_READS):
+                data = _loose_ref(common, name, policy)
+                if data is None or _LOOSE_OBJECT.fullmatch(data):
+                    return name, True
+                if not data.startswith(b"ref: "):
+                    return None, False
+                following, read = _symref_branch(data[len(b"ref: ") :].rstrip(b"\r\n"))
+                if following is None:
+                    return None, read
+                name = following
+            return None, False
+        finally:
+            os.close(common)
+    except (PlanReadError, NotOwnedError, OSError):
+        return None, False
+
+
+def _loose_ref(common: int, branch: str, policy: PlanPathPolicy) -> bytes | None:
+    """A branch's loose ref file under a held common directory, or None when it has none."""
+    parts = ["refs", "heads", *branch.split("/")]
+    folders, leaf = parts[:-1], parts[-1]
+    with contextlib.ExitStack() as held:
+        directory = common
+        for name in folders:
+            child = _plan_subdirectory(directory, name, policy)
+            if child is None:
+                return None
+            held.callback(os.close, child)
+            directory = child
+        return _read_plan_leaf_at(directory, leaf, _GIT_HEAD_BYTES)
 
 
 def _reftable_tables(gitdir: int, policy: PlanPathPolicy) -> list[bytes] | None:

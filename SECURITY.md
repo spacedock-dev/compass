@@ -1520,7 +1520,12 @@ checkout's `HEAD` and, unless that file is detached, the repository's `config` a
 own config, for where Git keeps the refs, the `origin` URL and any `insteadOf` rewrite. For a
 repository whose config sets `extensions.refStorage` to `reftable`, it reads the branch from the
 `reftable/tables.list` in the checkout's own Git directory and the tables it names instead of
-`HEAD`. It reads both for every such checkout, whichever tracker the lanes come from and whether
+`HEAD`. When the branch `HEAD` names is itself a symbolic ref, as Git does it follows the chain
+(at most four branches, the limit Git's five levels leave after `HEAD`) to the branch at its end:
+through the loose ref files under the Git directory's `refs/heads` in a `files` repository (no
+symbolic ref lives in `packed-refs`), and through the same tables, those of the common Git
+directory for a linked worktree, in a reftable one. These are the same guarded reads, with the
+same 256-byte cap on a loose ref file and the same table caps, and nothing else is opened. It reads both for every such checkout, whichever tracker the lanes come from and whether
 or not a source lists `branch_repos`. Both
 reads use the guarded plan file primitives: held directories, the privacy rules on every folder
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
@@ -1531,6 +1536,9 @@ the session folder, and stops at any parent the privacy walk to that folder did 
 folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
 stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence. A
 `HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread.
+So does a branch that is a symbolic ref to a ref outside `refs/heads` or to a name Git would
+refuse, a chain that loops or runs past the limit, and a loose ref file that is neither an object
+name nor a symbolic ref, or cannot be read (a link, an oversized file, a folder in its place).
 So does a repository whose `config` Git would refuse for its format, in either ref storage: a
 format version above 1, any `extensions` value Git refuses (even with a valid one on a later line),
 with version 1 an extension Git does not know, or with version 0 one only version 1 allows. So

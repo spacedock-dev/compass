@@ -415,6 +415,37 @@ Alternatives weighed for the read itself:
   bound the whole-file read instead, and a stack over them leaves its branch unread, which the
   guide records as a limit.
 
+### A branch that is a symbolic ref
+
+A checkout could be named on a branch Git does not report. This was found by reading the reader
+against Git rather than from a report of a wrong lane.
+
+**A branch that is itself a symbolic ref.** With `HEAD` naming `refs/heads/old` and `old` made by
+`git symbolic-ref refs/heads/old refs/heads/b5`, Git reports `b5`. The reader named `old`. It now
+follows the chain as Git does, rather than leaving the branch unread whenever it might be a symbolic
+ref, because the follow is small and bounded and a blanket refusal would hide every checkout whose
+branch has no loose file, which is nearly all of them.
+
+- Git resolves at most five levels counting `HEAD` (`SYMREF_MAXDEPTH`). Measured against real Git
+  for both storages: `HEAD` plus three symbolic branches resolves to a fourth, plain branch, and one
+  more link fails. So at most four branches are read, and a longer chain, a loop or a branch
+  pointing at itself names no branch.
+- In a `files` repository a branch is a plain ref unless it has a loose file under `refs/heads`
+  that reads `ref: <name>`; `packed-refs` never holds a symbolic ref. No file means a plain branch,
+  packed or not yet born, and Git reports its own name. A file that is an object name is plain
+  too. Anything else, or a file that cannot be read through the guarded plan primitives (a link, a
+  hard link, an oversized file, a folder in its place, a file where a folder should be), leaves the
+  branch unread: the safe answer is never the name Git would not report.
+- In a reftable repository the branch's record is looked up in the stack the way `HEAD`'s is, by
+  the same lookup for another name (`reftable.ref`). A branch no table holds, or whose newest
+  record is a deletion, is a plain branch, as it is when `HEAD` names a branch not yet born. A
+  lookup the reader cannot place leaves the branch unread. A name that sorts past every ref in a
+  table that has a ref index is one Git's indexed lookup would run off, so it too is unread rather
+  than absent. A linked worktree's `HEAD` is in its own stack, and the branches are in the common
+  directory's, so the follow reads that one.
+- A symbolic ref to a name outside `refs/heads`, or one Git would refuse, names no branch, as when
+  `HEAD` itself names one.
+
 ## Ended sessions and shared checkouts
 
 A checkout has one current branch. A session whose end the board recorded joins by folder only,

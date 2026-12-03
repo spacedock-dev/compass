@@ -27,7 +27,7 @@ from .test_plan_publish import request
 from .test_project_script_checks import GIT, git
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 CREDENTIAL = "ghp_" + "Q" * 36
 
@@ -2830,6 +2830,253 @@ class ReftableFuzzTest(unittest.TestCase):
                         self.assertEqual(seen[data], found, (index, data))
 
 
+# Type checkers see the shared tests as a test case; the loader sees a plain mixin.
+if TYPE_CHECKING:
+
+    class _MixinBase(unittest.TestCase): ...
+
+else:
+
+    class _MixinBase: ...
+
+
+class SymbolicBranchMixin(_MixinBase):
+    """A checkout on a branch that is itself a symbolic ref, held to what Git reports."""
+
+    storage = "files"
+    ATLAS = ("github.com", "paper-kite/atlas")
+
+    def setUp(self) -> None:
+        if self.storage == "reftable":
+            require_reftable(self)
+            keep_tables(self)
+        temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.repo = self.root / "atlas"
+        git(self.root, "init", "-q", f"--ref-format={self.storage}", "-b", "main", str(self.repo))
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(self.repo, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
+        self.gitdir = self.repo / ".git"
+        self.policy = runtime_io.PlanPathPolicy()
+
+    def read(self, path: Path) -> tuple[str | None, bool, tuple[str, str] | None] | None:
+        found = runtime_io.plan_session_checkout(str(path), self.policy)
+        return None if found is None else (found.branch, found.branch_read, found.origin)
+
+    def symref(self, name: str, target: str, repo: Path | None = None) -> None:
+        git(repo or self.repo, "symbolic-ref", f"refs/heads/{name}", target)
+
+    def head_on(self, name: str, repo: Path | None = None) -> None:
+        git(repo or self.repo, "symbolic-ref", "HEAD", f"refs/heads/{name}")
+
+    def git_says(self, repo: Path | None = None) -> str | None:
+        """The branch Git reports for HEAD, or None when Git refuses to resolve it."""
+        done = subprocess.run(
+            [GIT or "git", "symbolic-ref", "-q", "--short", "HEAD"],
+            cwd=repo or self.repo,
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+        return done.stdout.strip() if done.returncode == 0 else None
+
+    def assert_names_what_git_reports(self, repo: Path | None = None) -> None:
+        """Compass names the branch Git reports, or says it cannot tell; never another name."""
+        said = self.git_says(repo)
+        expected = (said, True, self.ATLAS) if said else (None, False, self.ATLAS)
+        self.assertEqual(expected, self.read(repo or self.repo))
+
+    def expect(self, branch: str | None, repo: Path | None = None) -> None:
+        expected = (branch, branch is not None, self.ATLAS)
+        self.assertEqual(expected, self.read(repo or self.repo))
+
+    def test_a_branch_that_is_a_symbolic_ref_names_the_branch_git_reports(self) -> None:
+        git(self.repo, "branch", "b5")
+        self.symref("old", "refs/heads/b5")
+        self.head_on("old")
+        self.assertEqual("b5", self.git_says())
+        self.expect("b5")
+
+    def test_a_chain_of_two_symbolic_branches_names_the_branch_at_its_end(self) -> None:
+        git(self.repo, "branch", "b5")
+        self.symref("mid", "refs/heads/b5")
+        self.symref("old", "refs/heads/mid")
+        self.head_on("old")
+        self.assertEqual("b5", self.git_says())
+        self.expect("b5")
+
+    def test_a_chain_to_a_branch_not_yet_born_names_that_branch(self) -> None:
+        self.symref("old", "refs/heads/unborn-1180")
+        self.head_on("old")
+        self.assertEqual("unborn-1180", self.git_says())
+        self.expect("unborn-1180")
+
+    def test_a_branch_inside_a_folder_is_followed_through_that_folder(self) -> None:
+        git(self.repo, "branch", "feature/b5")
+        self.symref("topic/old", "refs/heads/feature/b5")
+        self.head_on("topic/old")
+        self.assertEqual("feature/b5", self.git_says())
+        self.expect("feature/b5")
+
+    def test_a_chain_that_loops_never_names_a_branch(self) -> None:
+        self.symref("one", "refs/heads/two")
+        self.symref("two", "refs/heads/one")
+        self.head_on("one")
+        self.assertIsNone(self.git_says())
+        self.expect(None)
+
+    def test_a_branch_pointing_at_itself_never_names_a_branch(self) -> None:
+        self.symref("selfish", "refs/heads/selfish")
+        self.head_on("selfish")
+        self.assertIsNone(self.git_says())
+        self.expect(None)
+
+    def test_chains_around_git_symref_depth_limit_never_name_another_branch(self) -> None:
+        git(self.repo, "branch", "end")
+        previous = "end"
+        # A chain of each length from one link to well past Git's five levels.
+        for depth in range(1, 9):
+            name = f"link{depth}"
+            self.symref(name, f"refs/heads/{previous}")
+            previous = name
+            self.head_on(name)
+            with self.subTest(depth=depth):
+                self.assert_names_what_git_reports()
+
+    def test_a_symbolic_branch_pointing_outside_refs_heads_is_unread(self) -> None:
+        for target in ("refs/remotes/origin/main", "refs/tags/v1", "refs/custom/x"):
+            with self.subTest(target=target):
+                self.symref("old", target)
+                self.head_on("old")
+                self.expect(None)
+
+    def test_a_linked_worktree_follows_the_symbolic_branch_in_the_shared_refs(self) -> None:
+        git(self.repo, "branch", "b5")
+        self.symref("old", "refs/heads/b5")
+        worktree = self.root / "wt"
+        git(self.repo, "worktree", "add", "-q", "-b", "scratch", str(worktree))
+        self.head_on("old", worktree)
+        self.assertEqual("b5", self.git_says(worktree))
+        self.expect("b5", worktree)
+        self.expect("main")
+
+    def test_a_plain_branch_and_a_packed_branch_keep_their_own_name(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        self.expect("1180-links")
+        git(self.repo, "pack-refs", "--all")
+        self.expect("1180-links")
+
+
+@unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
+class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
+    """The loose ref files of a files repository."""
+
+    def loose(self, name: str = "old") -> Path:
+        return self.gitdir / "refs" / "heads" / name
+
+    def test_a_loose_branch_file_that_cannot_be_read_never_names_the_branch(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "old")
+        loose = self.loose()
+        outside = self.root / "elsewhere-ref"
+        outside.write_bytes(loose.read_bytes())
+
+        def replace(data: bytes) -> None:
+            loose.write_bytes(data)
+
+        def link() -> None:
+            loose.unlink()
+            loose.symlink_to(outside)
+
+        def hard() -> None:
+            loose.unlink()
+            os.link(outside, loose)
+
+        def folder() -> None:
+            loose.unlink()
+            loose.mkdir()
+
+        steps: tuple[tuple[str, Callable[[], object]], ...] = (
+            ("notes", lambda: replace(b"not a ref at all\n")),
+            ("short id", lambda: replace(b"abc123\n")),
+            ("empty", lambda: replace(b"")),
+            ("oversized", lambda: replace(b"ref: refs/heads/" + b"a" * 400 + b"\n")),
+            ("linked", link),
+            ("hard link", hard),
+            ("folder", folder),
+        )
+        for label, make in steps:
+            with self.subTest(label=label):
+                if loose.is_dir():
+                    loose.rmdir()
+                loose.unlink(missing_ok=True)
+                loose.write_bytes(outside.read_bytes())
+                make()
+                self.expect(None)
+
+    def test_a_symbolic_branch_file_naming_nothing_usable_is_unread(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "old")
+        for content in (
+            b"ref: refs/heads/\n",
+            b"ref:\n",
+            b"ref: HEAD\n",
+            b"ref: refs/heads/a..b\n",
+            b"ref: refs/heads/b5\0\n",
+            b"xxxxxrefs/heads/b5\n",
+            b"ref:refs/heads/b5\n",
+        ):
+            with self.subTest(content=content):
+                self.loose().write_bytes(content)
+                self.expect(None)
+
+    def test_a_branch_whose_folder_is_a_file_is_unread(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "topic/x")
+        self.loose("topic/x").unlink()
+        self.loose("topic").rmdir()
+        self.loose("topic").write_bytes(b"x")
+        self.expect(None)
+
+
+@unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
+class ReftableSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
+    """The symref records of a reftable stack."""
+
+    storage = "reftable"
+
+    def test_a_branch_made_symbolic_after_head_named_it_is_read_from_the_newer_table(self) -> None:
+        git(self.repo, "branch", "b5")
+        git(self.repo, "branch", "old")
+        self.head_on("old")
+        self.expect("old")
+        git(self.repo, "update-ref", "--no-deref", "-d", "refs/heads/old")
+        self.symref("old", "refs/heads/b5")
+        self.expect("b5")
+
+    def test_a_deleted_branch_head_still_names_stays_named(self) -> None:
+        git(self.repo, "branch", "old")
+        self.head_on("old")
+        git(self.repo, "update-ref", "-d", "refs/heads/old")
+        self.assertEqual("old", self.git_says())
+        self.expect("old")
+
+    def test_a_stack_the_lookup_cannot_place_leaves_a_symbolic_branch_unread(self) -> None:
+        git(self.repo, "branch", "b5")
+        self.symref("old", "refs/heads/b5")
+        self.head_on("old")
+        with mock.patch.object(reftable, "ref", return_value=None):
+            self.expect(None)
+
+    def test_a_symbolic_branch_among_many_branches_and_tables_is_followed(self) -> None:
+        git(self.repo, "branch", "b5")
+        for index in range(6):
+            git(self.repo, "branch", f"pad{index}")
+        self.symref("old", "refs/heads/b5")
+        self.head_on("old")
+        self.assertGreater(len(list((self.gitdir / "reftable").glob("*.ref"))), 3)
+        self.expect("b5")
+
+
 class ConfigReadTimeTest(unittest.TestCase):
     # Measures how long one config parse takes on a long run of spaces.
     REAL_TIME_TESTS = True
@@ -3156,6 +3403,23 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 self.also_read(second)
                 lanes = self.lanes((("s1", inside),), lane_folders={ORC_LANE: str(self.other)})
                 self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+
+    def test_a_session_on_a_branch_that_is_a_symbolic_ref_joins_the_lane_git_reports(self) -> None:
+        git(self.repo, "branch", "ORC-3-catalogue")
+        git(self.repo, "symbolic-ref", "refs/heads/old", "refs/heads/ORC-3-catalogue")
+        folder = self.worktree("scratch-1251")
+        git(folder, "symbolic-ref", "HEAD", "refs/heads/old")
+        self.assertEqual("ORC-3-catalogue", git_quiet(folder, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", folder),))[ORC_LANE])
+
+    def test_a_branch_that_may_be_another_never_lets_a_lane_say_none_found(self) -> None:
+        folder = self.worktree("scratch-1251")
+        git(self.repo, "branch", "ORC-3-catalogue")
+        loose = self.repo / ".git" / "refs" / "heads" / "old"
+        # A loose branch file Compass cannot read, where Git may well follow it.
+        loose.write_bytes(b"ref: refs/heads/a" + b"a" * 400 + b"\n")
+        git(folder, "symbolic-ref", "HEAD", "refs/heads/old")
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes((("s1", folder),))[ORC_LANE])
 
     def test_a_listed_repository_joins_a_key_and_another_repository_names_nothing(self) -> None:
         self.listed("paper-kite/atlas", "synthetic-owner/synthetic-listed")
