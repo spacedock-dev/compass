@@ -1436,12 +1436,11 @@ A configured reply has `state: ready` and the following fields.
 
 <a name="tracker-links"></a>
 
-A tracker `link`, on a source, a lane or a tracker ask, is an `https` address on `github.com` or on Linear's own web domain, and nothing
-else. Compass rebuilds
-it from parts it has already validated: the declared GitHub repository, owner and number, the issue
-number and repository from the issue's own checked URL, whether a project's checked URL was an
-organisation's or a user's, and for Linear the declared workspace with the issue key (checked
-against the issue's URL) or the project's short ID (checked against the project's URL). It never
+A tracker `link`, on a source, a lane or a tracker ask, is an `https` address on `github.com` or
+on Linear's own web domain, and nothing else. Compass rebuilds it from parts it has already
+validated: the declared GitHub repository, owner and number, the issue number and repository
+from the issue's own checked URL, whether a project's checked URL was an organisation's or a
+user's, and for Linear the declared workspace with the issue key (checked against the issue's URL) or the project's short ID (checked against the project's URL). It never
 copies a URL from tracker output, and a Linear link never carries the name-bearing part of
 Linear's own URL. A Linear milestone has no page of its own, so its source links to its project.
 Every path part must be letters, digits, `.`, `_` or `-`. A link is dropped, and its row kept

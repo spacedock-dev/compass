@@ -804,6 +804,8 @@ class PlanPublicationTest(PlanRepoTestCase):
         (ask,) = payload["trackerAsks"]
         self.assertIsNone(ask["link"])
         self.assertEqual("github.com", ask["linkHost"])
+        (lane,) = [lane for lane in payload["lanes"] if lane["id"] == ask["lane"]]
+        self.assertIsNone(lane["link"])
 
     def test_an_ask_whose_lane_has_no_issue_address_has_no_link(self) -> None:
         data = self.measured_tracker_data()
