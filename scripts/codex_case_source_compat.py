@@ -75,4 +75,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "d60dc38ad67ab410115d92ea72999a71ef0949fea68497faf51f63010b37d3ca": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # Plan checkout read: follow a branch's symbolic ref as Git does, read a reftable stack once per
+    # reply; no Codex derivation path calls the changed io.py names
+    "b884774a06e03d92de15d25f23d3be15ddd1c9b971fd0b69889271122e5cef84": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "8aadaadeb764d6bc4e10804ced65356c8faa09b4f5b7eede31c249598346c005": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "d943d48b93d1d3a27cf1d063e696f193d0fe7f997520ad70ae719cbbe04e2d8e": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }

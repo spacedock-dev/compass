@@ -415,6 +415,66 @@ Alternatives weighed for the read itself:
   bound the whole-file read instead, and a stack over them leaves its branch unread, which the
   guide records as a limit.
 
+### A branch that is a symbolic ref, and a detached reftable HEAD file
+
+Two ways a checkout could be named on a branch Git does not report, both found by reading the
+reader against Git rather than from a report of a wrong lane.
+
+**A branch that is itself a symbolic ref.** With `HEAD` naming `refs/heads/old` and `old` made by
+`git symbolic-ref refs/heads/old refs/heads/b5`, Git reports `b5`. The reader named `old`. It now
+follows the chain as Git does, rather than leaving the branch unread whenever it might be a symbolic
+ref, because the follow is small and bounded and a blanket refusal would hide every checkout whose
+branch has no loose file, which is nearly all of them.
+
+- Git resolves at most five levels counting `HEAD` (`SYMREF_MAXDEPTH`). Measured against real Git
+  for both storages: `HEAD` plus three symbolic branches resolves to a fourth, plain branch, and one
+  more link fails. So at most four branches are read, and a longer chain, a loop or a branch
+  pointing at itself names no branch.
+- In a `files` repository a branch is a plain ref unless it has a loose file under `refs/heads`
+  that reads `ref: <name>`; `packed-refs` never holds a symbolic ref. No file means a plain branch,
+  packed or not yet born, and Git reports its own name. A file that is an object name is plain
+  too. Anything else, or a file that cannot be read through the guarded plan primitives (a link, a
+  hard link, an oversized file, a folder in its place, a file where a folder should be), leaves the
+  branch unread: the safe answer is never the name Git would not report.
+- In a reftable repository the branch's record is looked up in the stack the way `HEAD`'s is, by
+  the same lookup for another name (`reftable.ref`). A branch no table holds, or whose newest
+  record is a deletion, is a plain branch, as it is when `HEAD` names a branch not yet born. A
+  lookup the reader cannot place leaves the branch unread. A name that sorts past every ref in a
+  table that has a ref index runs off the top of that index, and Git's indexed lookup reports the
+  table as not holding it and reads on in the others, so the reader does too. Measured with 1,000
+  packed branches, no tag and no remote ref, and `HEAD` on a branch in a newer table: Git names the
+  branch, and an earlier version of this reader, which called that case unread, did not. An index
+  that sends the lookup to a block the ref blocks never reach still leaves the branch unread. A
+  linked worktree's `HEAD` is in its own stack, and the branches are in the common directory's, so
+  the follow reads that one.
+- Following a branch costs a lookup per hop, and every checkout on a branch makes at least one, so
+  a reftable stack is read once per board refresh and kept for the rest of it (`reftable.Stack`,
+  held by the refresh's privacy policy). A table's ref blocks are scanned in order once, and a
+  later lookup starts where the earlier ones stopped, reading again only the block that holds its
+  name. Measured on 30,000 packed branches with eight linked worktrees: one refresh fell from about
+  460 ms to about 60 ms, and a two-hop chain in the main checkout from about 96 ms to about 49 ms.
+  One lookup past most of a large table still scans it; seeking through the ref index as Git does
+  would cut that and is left for later. The stack is kept by its folder, its `tables.list` and each
+  table's identity, size and times, and the refresh holds at most two of the largest stacks' bytes.
+- In a `files` repository the loose ref is parsed as Git parses it: trailing space, tab, CR and LF
+  are trimmed, `ref:` may be followed by any of them before the target, the target ends at a NUL,
+  and a value must be an object name of exactly the repository's length (from
+  `extensions.objectFormat`) followed by the end, a NUL or one of those spaces. A value of the
+  other length, or one followed by a form feed or vertical tab, is one Git refuses, and leaves the
+  branch unread; so does any value when the config cannot be read for that length.
+- A symbolic ref to a name outside `refs/heads`, or one Git would refuse, names no branch, as when
+  `HEAD` itself names one.
+
+**A commit id in a reftable `HEAD` file.** Git ignores the `HEAD` file of a reftable repository, and
+never writes anything but `ref: refs/heads/.invalid` there, so a commit id comes from a hand edit or
+another tool. The reader returned for a detached `HEAD` file before it knew the storage, which is
+what keeps SECURITY.md's promise that a detached checkout reads no config. It now also looks, once,
+for an entry named `reftable` in the Git directory, a presence check that opens nothing and follows
+no link, so a link counts as present. Found, the branch is unread and the origin is not read, so
+the lane says Compass can't tell, not that nothing works there. Rejected: reading the config
+for a detached `HEAD`, which would spend a read on every detached checkout to protect a repository
+shape Git cannot produce.
+
 ## Ended sessions and shared checkouts
 
 A checkout has one current branch. A session whose end the board recorded joins by folder only,
