@@ -1550,3 +1550,58 @@ study needs a new prospective decision, with the failed record retained.
    not authorize revised marks. The owner also approves the precise redacted results for
    GitHub. Acceptance itself sends no session evidence; only the separately approved redacted
    result artifacts may be published. A scorer PASS and owner acceptance are distinct events.
+
+## Changing a runtime file in the Codex parser fingerprint
+
+`scripts/codex_case_sources.py::parser_digest()` stamps the code that derives a Codex case: the
+AST of about twenty runtime files under `compass_runtime/`, plus `scripts/codex_case_sources.py`
+and `scripts/mark_abstention.py`. Comments and layout do not change it; any other edit does. A
+frozen Codex packet carries the stamp it was frozen under, and a packet whose stamp differs from
+the checkout's is refused as `frozen-on-another-parser`. That is why
+`test_revalidation_accepts_the_compatible_packet_frozen_on_main` in
+`scripts/tests/test_codex_case_sources.py` fails after such an edit. Its message lists the files.
+
+`COMPATIBLE_PARSER_STAMPS` in `scripts/codex_case_source_compat.py` maps a new raw stamp to the
+stamp the cases were frozen under. An entry claims that the frozen Codex evidence is still valid
+for the new code.
+
+Owner ruling, 2026-12-03: the change's author decides whether a change to a fingerprinted runtime
+file keeps the frozen Codex evidence valid. The author may add a compatible stamp only when no
+Codex derivation path calls the changed code and `test_codex_case_sources` passes on Python 3.12
+to 3.15. The pull request body must say so, and review checks it. In every other case the frozen
+packets go stale and need a re-freeze.
+
+1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
+   it from the Codex side. For each name, search the fingerprinted Codex modules and what they
+   import:
+
+   ```bash
+   grep -rnw "changed_name" compass/skills/compass/compass_runtime/collectors/codex.py \
+     compass/skills/compass/compass_runtime/{records,observer,transcripts,reader_checks,reading_maps}.py \
+     scripts/codex_case_sources.py scripts/mark_abstention.py
+   ```
+
+   Repeat for any function that calls the changed one, until every path ends outside the Codex
+   derivation or reaches it. A hit that the Codex path executes means the evidence is stale:
+   stop here and re-freeze. No hit means no Codex derivation path calls the code.
+2. **Say so in the pull request body**: which names changed and why no Codex path calls them.
+3. **Add the entries.** The AST renders differently on Python 3.12, 3.13 and 3.14, and 3.15, so
+   each family needs its own entry. The helper computes them:
+
+   ```bash
+   python3 scripts/codex_parser_stamp.py                    # report each family
+   python3 scripts/codex_parser_stamp.py --add "one-line reason"   # write the missing entries
+   ```
+
+   It finds `python3.12` to `python3.15` on `PATH`. Pass `--python PATH` (repeatable) for any it
+   cannot find. It reports a missing interpreter and writes nothing until every family the
+   fixture records has one. It never repeats an entry, never adds one for a family the fixture
+   does not record, and refuses a stamp that is already a frozen value. `--here` prints this
+   interpreter's raw stamp and family.
+4. **Run the test on every family**:
+
+   ```bash
+   python3 -m unittest scripts.tests.test_codex_case_sources
+   ```
+
+   under Python 3.12, 3.13 or 3.14, and 3.15. Commit the compat file with the change.

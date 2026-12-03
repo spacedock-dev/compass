@@ -374,6 +374,11 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
+If your change edits a runtime file in the Codex parser fingerprint, `test_codex_case_sources`
+fails with a message naming the files. The owner's rule for adding a compatible stamp, and the
+helper that computes it, are in
+[docs/abstention/README.md](docs/abstention/README.md#changing-a-runtime-file-in-the-codex-parser-fingerprint).
+
 Then reconcile the docs before you push. Invoke the `sync-docs` skill in your agent — it is not a
 shell command — and let it commit any doc updates onto this same branch. Then:
 

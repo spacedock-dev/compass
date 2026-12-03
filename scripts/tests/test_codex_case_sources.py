@@ -48,6 +48,7 @@ else:
     )
 import abstention_ledger
 import codex_case_sources as sources
+import codex_parser_stamp
 import levels_cases as levels
 import mark_abstention as marker
 import score_abstention as scorer
@@ -571,7 +572,12 @@ class CodexQualificationSourceTest(unittest.TestCase):
         path = rollout(root / "2026/11/07")
         path.write_bytes(path.read_text().encode())
         case = self.main_frozen_case("normal", root, path)
-        self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
+        # A failure here means a fingerprinted file changed: say what to do, not just the reason.
+        self.assertEqual(
+            [],
+            sources.content_refusal(self.config, case, str(path)),
+            codex_parser_stamp.guidance(),
+        )
 
         runtime_file = Path(marker._SKILL) / "compass_runtime/reading.py"
         read_bytes = Path.read_bytes
@@ -586,7 +592,11 @@ class CodexQualificationSourceTest(unittest.TestCase):
                     return data + suffix if path == runtime_file else data
 
                 with mock.patch.object(Path, "read_bytes", new=read):
-                    self.assertEqual(reasons, sources.content_refusal(self.config, case, str(path)))
+                    self.assertEqual(
+                        reasons,
+                        sources.content_refusal(self.config, case, str(path)),
+                        codex_parser_stamp.guidance() if not reasons else None,
+                    )
 
     def test_a_persons_long_message_survives_freeze_and_both_replays(self) -> None:
         root = self.home / "codex/sessions"
