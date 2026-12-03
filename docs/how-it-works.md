@@ -234,7 +234,7 @@ even on a project page.
 | Goal history | none | Search current and older goals by their text or by session title where available. Each goal shows its source and time. Open How long goals are kept for the limits. |
 | Plan | none | Goals and lanes from declared files and trackers. Waiting on you shows log asks, sessions waiting for a reply and issues from configured tracker sources that match your ask settings. Declared files can also supply product decisions, tracker items and diagram captions. Available on the Compass computer. Before [plan setup](how-to/05-plan-board.md), it shows the setup prompt. |
 | Settings | none | AI use controls, browser notifications, progress check limits, and what Forget everything deletes and keeps. Changes save as you make them. |
-| Help | none | How Compass works, See an example, the icon legend, progress check terms and common questions. |
+| Help | none | How Compass works, See an example, the icon legend, progress check terms and common questions, including what the Plan page is. |
 
 `Escape` goes back to where you opened a session from. The example opened from Help returns to
 Help, and a session opened from a pasted link goes back to Sessions. Below 1100 pixels, Menu opens

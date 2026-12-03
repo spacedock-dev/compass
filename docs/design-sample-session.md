@@ -503,6 +503,8 @@ On 2026-12-02, outlining sessions with many helper files and stating helper cove
 
 On 2026-12-02, saying what was read when a Can't tell line cites only unloaded entries, packages at 2,584,015 bytes on the same toolchain, up 52 bytes. The page bound follows that measurement.
 
+On 2026-12-03, saying where a refused Plan settings file is read with a link to the guide, and adding the Plan question to Help, packages at 2,585,327 bytes on the same toolchain, up 1,312 bytes. The page bound follows that measurement.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 

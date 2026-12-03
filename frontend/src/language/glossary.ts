@@ -1230,7 +1230,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'New label',
       'The link from Plan setup to the public setup guide',
       'Set up the plan board, the setup heading',
-      'Plan setup, before a settings file exists',
+      'Plan setup, before a settings file exists, and Plan when its settings are refused',
     ]),
     planReadingGitHub: kept([
       PLAN_WORDS.readingGitHub,

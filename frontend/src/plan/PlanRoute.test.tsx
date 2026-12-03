@@ -140,6 +140,42 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.queryByRole('heading', { name: 'Goals' })).toBeNull();
   });
 
+  it.each([
+    'malformed settings',
+    'could not identify a private root',
+    'settings are inside a repository',
+    'symbolic link',
+    'hard link',
+    'private',
+    'not an owned regular file',
+    'over the byte cap',
+    'file changed before it could be read',
+    'a reason Compass does not know',
+  ])(
+    'says where the settings file lives and links the guide when refused for %s',
+    async (reason) => {
+      const page = mountPlan({ state: 'refused', reason });
+      await page.settle();
+      expect(
+        screen.getByText(/Compass reads compass-plan.json from your Compass home/),
+      ).toBeVisible();
+      const guide = screen.getByRole('link', { name: 'Read the full guide' });
+      expect(guide).toHaveAttribute('href', PLAN_GUIDE_URL);
+      expect(guide).toHaveAttribute('target', '_blank');
+    },
+  );
+
+  it('offers no file location or guide when the platform cannot read Plan settings', async () => {
+    const page = mountPlan({
+      state: 'refused',
+      reason: 'guarded plan reads are unavailable on this platform',
+    });
+    await page.settle();
+    expect(screen.getByText('Compass cannot read Plan settings on this platform.')).toBeVisible();
+    expect(screen.queryByText(/Compass reads compass-plan.json/)).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
+  });
+
   it('joins lane and ask links to board sessions and distinguishes the published absences', async () => {
     const page = mountPlan();
     await page.settle();

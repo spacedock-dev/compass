@@ -9,7 +9,13 @@ import { createFakeClock, createFakeEnvironment } from '../src/transport/testing
 import { headerBoard } from '../test/headerBoard';
 import { fakeBackend } from '../test/storage_backends';
 
-export function HeaderExample({ fragment }: { readonly fragment: string }) {
+export function HeaderExample({
+  fragment,
+  plan,
+}: {
+  readonly fragment: string;
+  readonly plan?: unknown;
+}) {
   const [shell] = useState(() => {
     const backend = fakeBackend();
     const clock = createFakeClock();
@@ -24,7 +30,9 @@ export function HeaderExample({ fragment }: { readonly fragment: string }) {
         Promise.resolve(
           url.startsWith('/api/data')
             ? new Response(JSON.stringify(headerBoard()))
-            : new Response('{}'),
+            : url.startsWith('/api/plan') && plan !== undefined
+              ? new Response(JSON.stringify(plan))
+              : new Response('{}'),
         ),
     });
   });

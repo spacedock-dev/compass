@@ -2,6 +2,8 @@ import { useId, type ReactNode } from 'react';
 import { Disclosure } from '../controls';
 import { EXPLANATIONS, GLOSSARY, SESSION_ROW_WORDS } from '../language/glossary';
 import { SAMPLE_HARNESS, SAMPLE_PROJECT, SAMPLE_SID } from '../sample/ids';
+import { planListed } from '../api/plan';
+import { useDisplayed } from '../shell/context';
 import { RouteLink } from '../shell/RouteLink';
 import { Card } from '../ui/card';
 import { Icon } from '../ui/icons';
@@ -83,6 +85,7 @@ function HelpCard({
 }
 
 export function Help() {
+  const plan = useDisplayed((snapshot) => planListed(snapshot.plan));
   return (
     <div className="mx-auto my-8 grid w-full max-w-[920px] gap-6" data-next-view-body="help">
       <header>
@@ -206,6 +209,18 @@ export function Help() {
             Compass reads your plan’s usage through the sign-ins on this computer. Usage requests
             carry no session text. See the available readings and controls under Usage and alerts on
             a <RouteLink route={{ view: 'projects' }}>project page</RouteLink>.
+          </p>
+        </Disclosure>
+        <Disclosure className="px-6" disclosureKey="help:plan" summary="What is the Plan page?">
+          <p>
+            Plan shows your goals, the lanes of work serving each one, and what is waiting on you.{' '}
+            {plan ? (
+              <>
+                Open <RouteLink route={{ view: 'plan' }}>Plan</RouteLink> to see it or to set it up.
+              </>
+            ) : (
+              'Plan is not available on this board right now.'
+            )}
           </p>
         </Disclosure>
       </HelpCard>
