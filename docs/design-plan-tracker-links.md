@@ -160,7 +160,7 @@ get-url origin` accepts every one. A one-off run of about 18,000 random values w
 written, and a reviewer's run of 5,400 more, found none that Git refused either. The check is
 stricter than Git on purpose, and says "not clear" for what it does not unquote (a quote, `#`, `;`
 or a backslash in the value), for a negative `push`, which Git 2.56 accepts, and for a negative
-`fetch` of 40 or 64 hex digits: Git refuses the one as long as its repository's commit ids and
+`fetch` of 40 or 64 hex digits: Git refuses the length its repository's commit ids have and
 accepts the other, and this read does not look up which hash a repository uses. Booleans are
 stricter the same way: Git takes any integer (`2`, `-1`, `0x10`), and the check counts every
 integer but 0 and 1 as not clear. The control set is every config Git writes itself:
@@ -178,11 +178,11 @@ remotes, and was already the more conservative reader.
 byte from 0x80 to 0xFF named a repository with a replacement character in it. That name matched
 no lane, so it was harmless, but it was not what Git fetches from. The decode is now UTF-8 strict
 where the URL is read. A URL that does not decode, or that holds a space or a control or other
-non-printing character, leaves the origin unknown. That covers U+00A0 and U+0085 and the ASCII
-control bytes 0x01 to 0x1F and 0x7F: a later `strip` would have trimmed one at either end, though
-Git keeps it and fetches from the address with it. A valid non-ASCII name such as `repo-café` is now named as written. An
-alternative of cleaning the name in `git_status.parse_remote` was rejected: by then the evidence
-of undecodable bytes is gone.
+non-printing character, leaves the origin unknown. That covers U+00A0 and U+0085, and the ASCII
+control bytes Git keeps in a value, such as 0x01, 0x1F and 0x7F: a later `strip` would have
+trimmed one at either end, though Git fetches from the address with it. A valid non-ASCII name
+such as `repo-café` is now named as written. An alternative of cleaning the name in
+`git_status.parse_remote` was rejected: by then the evidence of undecodable bytes is gone.
 
 Accepted limits:
 
