@@ -172,7 +172,7 @@ def _lane(
         model.Source("linear issue", "Linear issue", _WEB),
         date=_date("Updated", row["updatedAt"], required=True),
         state=source.words.get(word, _STATE_TYPES.get(group, markdown.STATUS_UNKNOWN)),
-        issue=_issue(row.get("identifier"), url_key, source.workspace),
+        issue=_issue(row.get("identifier"), url_key, source.workspace, source.branch_repos),
         additional_dates=tuple(
             stamp
             for stamp in (
@@ -184,13 +184,15 @@ def _lane(
     )
 
 
-def _issue(identifier: object, url_key: str, workspace: str) -> model.IssueRef | None:
+def _issue(
+    identifier: object, url_key: str, workspace: str, branch_repos: tuple[str, ...] | None
+) -> model.IssueRef | None:
     # A key the issue's own address does not repeat links nothing, and the read still counts.
     if not isinstance(identifier, str) or links.LINEAR_KEY.fullmatch(identifier) is None:
         return None
     if identifier.casefold() != url_key.casefold():
         return None
-    return model.IssueRef("linear", workspace, identifier)
+    return model.IssueRef("linear", workspace, identifier, branch_repos)
 
 
 def _project_address(row: dict[str, object], workspace: str) -> model.Address | None:

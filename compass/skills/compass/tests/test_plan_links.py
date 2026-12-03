@@ -1220,8 +1220,63 @@ def key(sid: str) -> str:
 
 
 @unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
+class ListedRepositoryJoinTest(unittest.TestCase):
+    """What a checkout's origin allows a Linear key to name, when its source lists repositories."""
+
+    issue = model.IssueRef("linear", "orchard-labs", "ORC-3", ("paper-kite/atlas",))
+    unlimited = model.IssueRef("linear", "orchard-labs", "ORC-3")
+
+    def checkout(self, origin: tuple[str, str] | None, *, absent: bool = False) -> Any:
+        return runtime_io.PlanCheckout("orc-3-fix", origin, origin_absent=absent)
+
+    def named(self, checkout: Any, issue: model.IssueRef) -> bool:
+        return bool(session_join.named_lanes(checkout, {"lane": issue}))
+
+    def test_a_listed_repository_matches_whatever_the_case_of_its_origin(self) -> None:
+        for origin in (("github.com", "paper-kite/atlas"), ("github.com", "Paper-Kite/Atlas")):
+            with self.subTest(origin=origin):
+                self.assertTrue(self.named(self.checkout(origin), self.issue))
+
+    def test_only_a_listed_github_repository_names_the_key(self) -> None:
+        for origin, absent in (
+            (("github.com", "other-harbor/signal"), False),
+            (("gitlab.com", "paper-kite/atlas"), False),
+            (None, True),
+            (None, False),
+        ):
+            with self.subTest(origin=origin, absent=absent):
+                self.assertFalse(self.named(self.checkout(origin, absent=absent), self.issue))
+
+    def test_without_a_list_any_checkout_names_the_key(self) -> None:
+        for origin, absent in ((("github.com", "other-harbor/signal"), False), (None, True)):
+            with self.subTest(origin=origin):
+                self.assertTrue(self.named(self.checkout(origin, absent=absent), self.unlimited))
+
+    def test_a_checkout_that_cannot_be_placed_could_name_a_listed_key_but_is_no_evidence(
+        self,
+    ) -> None:
+        for origin, absent, could in (
+            (None, False, True),
+            (("github-work", "paper-kite/atlas"), False, True),
+            (None, True, False),
+            (("github.com", "other-harbor/signal"), False, False),
+        ):
+            with self.subTest(origin=origin, absent=absent):
+                found = self.checkout(origin, absent=absent)
+                self.assertEqual(could, session_join.could_name(found, self.issue))
+                self.assertFalse(session_join.has_evidence(found, self.issue))
+                self.assertEqual(
+                    {"lane"} if could else set(),
+                    session_join.unsure_lanes(found, {"lane": self.issue}),
+                )
+
+
 class LaneJoinPublicationTest(unittest.TestCase):
     """The lane session join and tracker links, through the HTTP reply."""
+
+    orc_issue = ORC_ISSUE
+    # A second Linear source (a milestone of the same project) that reads the same issue.
+    second_orc: model.IssueRef | None = None
 
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
@@ -1261,6 +1316,19 @@ class LaneJoinPublicationTest(unittest.TestCase):
                     "workspace": "orchard-labs",
                     "project": "Orchard",
                 },
+                *(
+                    [
+                        {
+                            "provider": "linear",
+                            "kind": "milestone",
+                            "workspace": "orchard-labs",
+                            "project": "Orchard",
+                            "milestone": "acb05865-94ba-4b5f-b961-6a54c71dc5c2",
+                        }
+                    ]
+                    if self.second_orc is not None
+                    else []
+                ),
             ],
             **extra,
         }
@@ -1275,7 +1343,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
         ) -> tracker_refresh.Observation:
             source = model.Source(kind, label, "https://example.invalid")
             goal = model.Goal(
-                f"goal-{kind.split(maxsplit=1)[0]}",
+                # Each source is its own goal, so two reads of one lane both reach the merge.
+                f"goal-{kind.replace(' ', '-')}",
                 "Chart the bay",
                 None,
                 model.Origin(source),
@@ -1299,7 +1368,19 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 "Linear project",
                 "linear project",
                 links.linear_project("orchard-labs", "25fb972bc19d"),
-                ((ORC_LANE, ORC_ISSUE),),
+                ((ORC_LANE, self.orc_issue),),
+            ),
+            *(
+                ()
+                if self.second_orc is None
+                else (
+                    read(
+                        "Linear milestone",
+                        "linear milestone",
+                        links.linear_project("orchard-labs", "25fb972bc19d"),
+                        ((ORC_LANE, self.second_orc),),
+                    ),
+                )
             ),
         )
 
@@ -1343,6 +1424,115 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 folders, ended=ended, git_probe_enabled=git_probe_enabled, **extra
             )["lanes"]
         }
+
+    def listed(self, *repositories: str) -> None:
+        self.orc_issue = model.IssueRef("linear", "orchard-labs", "ORC-3", repositories)
+
+    def also_read(self, repositories: tuple[str, ...] | None) -> None:
+        self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-3", repositories)
+
+    def orc_link(self) -> str | None:
+        (row,) = (row for row in self.payload(None)["lanes"] if row["id"] == ORC_LANE)
+        link: str | None = row["link"]
+        return link
+
+    def test_two_sources_listing_different_repositories_join_the_issue_from_either(
+        self,
+    ) -> None:
+        self.listed("paper-kite/atlas")
+        self.also_read(("other-harbor/signal",))
+        inside = self.worktree("ORC-3-catalogue")
+        outside = self.worktree("orc-3-signal", self.other)
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", inside),))[ORC_LANE])
+        self.assertEqual(([key("s2")], None), self.lanes((("s2", outside),))[ORC_LANE])
+        self.assertIsNotNone(self.orc_link())
+
+    def test_a_source_with_no_list_lets_the_issue_join_from_any_repository(self) -> None:
+        self.listed("paper-kite/atlas")
+        self.also_read(None)
+        outside = self.worktree("orc-3-signal", self.other)
+        self.assertEqual(([key("s2")], None), self.lanes((("s2", outside),))[ORC_LANE])
+        self.assertIsNotNone(self.orc_link())
+
+    def test_two_sources_listing_the_same_repositories_in_another_order_keep_the_issue(
+        self,
+    ) -> None:
+        self.listed("paper-kite/atlas", "other-harbor/signal")
+        self.also_read(("other-harbor/signal", "paper-kite/atlas"))
+        inside = self.worktree("ORC-3-catalogue")
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", inside),))[ORC_LANE])
+        # The list stays in the process when two sources carry it.
+        self.assertNotIn(b"other-harbor/signal", self.body)
+        self.assertIsNotNone(self.orc_link())
+
+    def test_two_sources_naming_different_issues_for_one_lane_link_nowhere(self) -> None:
+        self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-4")
+        named = self.worktree("ORC-3-catalogue")
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes((("s1", named),))[ORC_LANE])
+        self.assertIsNone(self.orc_link())
+
+    def test_a_lane_with_a_folder_never_says_none_found_while_a_listed_branch_works_on_it(
+        self,
+    ) -> None:
+        inside = self.worktree("ORC-3-catalogue")
+        for second in (("other-harbor/signal",), None):
+            with self.subTest(second=second):
+                self.listed("paper-kite/atlas")
+                self.also_read(second)
+                lanes = self.lanes((("s1", inside),), lane_folders={ORC_LANE: str(self.other)})
+                self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+
+    def test_a_listed_repository_joins_a_key_and_another_repository_names_nothing(self) -> None:
+        self.listed("paper-kite/atlas", "synthetic-owner/synthetic-listed")
+        inside = self.worktree("ORC-3-catalogue")
+        outside = self.worktree("orc-3-signal", self.other)
+        self.assertEqual(
+            ([key("s1")], None), self.lanes((("s1", inside), ("s2", outside)))[ORC_LANE]
+        )
+        # A branch in an unlisted repository is no evidence, so alone it cannot say none was found.
+        self.assertEqual(
+            (None, session_join.CANNOT_MATCH), self.lanes((("s2", outside),))[ORC_LANE]
+        )
+        # With a listed checkout also read, the lane was checked and the other session is no one's.
+        both = self.lanes((("s2", outside), ("s3", self.repo)))
+        self.assertEqual(([], session_join.NONE_FOUND), both[ORC_LANE])
+        # The list stays in the process, like the branch and the remote.
+        self.assertNotIn(b"synthetic-listed", self.body)
+
+    def test_a_checkout_with_no_origin_names_no_key_when_repositories_are_listed(self) -> None:
+        self.listed("paper-kite/atlas")
+        bare = self.root / "bare"
+        bare.mkdir()
+        git(bare, "init", "-q", "-b", "ORC-3-catalogue")
+        lanes = self.lanes((("s1", bare), ("s2", self.repo)))
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_a_checkout_whose_repository_is_unknown_makes_a_listed_key_cant_tell(self) -> None:
+        self.listed("paper-kite/atlas")
+        alias = self.root / "alias"
+        alias.mkdir()
+        git(alias, "init", "-q", "-b", "main")
+        git(alias, "remote", "add", "origin", "git@github-work:paper-kite/atlas.git")
+        named = self.worktree("ORC-3-catalogue", alias)
+        lanes = self.lanes((("s1", named), ("s2", self.repo)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        # A branch that names no key in that checkout changes nothing.
+        quiet = self.worktree("tidy-up", alias)
+        self.assertEqual(
+            ([], session_join.NONE_FOUND), self.lanes((("s1", quiet), ("s2", self.repo)))[ORC_LANE]
+        )
+
+    def test_without_a_list_a_key_joins_from_any_repository(self) -> None:
+        outside = self.worktree("ORC-3-catalogue", self.other)
+        self.assertEqual(([key("s2")], None), self.lanes((("s2", outside),))[ORC_LANE])
+
+    def test_a_listed_key_in_a_listed_repository_is_matched_whatever_the_origin_s_case(
+        self,
+    ) -> None:
+        self.listed("paper-kite/atlas")
+        git(self.repo, "remote", "set-url", "origin", "https://github.com/Paper-Kite/Atlas")
+        inside = self.worktree("ORC-3-catalogue")
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", inside),))[ORC_LANE])
 
     def test_a_branch_naming_one_lane_joins_it_without_lane_folders(self) -> None:
         github = self.worktree("jared/1180-links")

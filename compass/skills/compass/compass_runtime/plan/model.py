@@ -112,6 +112,9 @@ class IssueRef:
     provider: Literal["github", "linear"]
     scope: str
     key: str
+    # A Linear source's `branch_repos`: the github.com repositories (`owner/repo`, lower case)
+    # whose branches may name this issue. None means the source lists none, so any repository does.
+    branch_repos: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

@@ -319,6 +319,12 @@ def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list
 type _Marked = Callable[[str], bool] | None
 
 
+def _published_lanes(lanes: tuple[model.Lane, ...]) -> list[model.Lane]:
+    # The one filter for every row that names a lane, so an ask can never point at a lane the
+    # page did not receive.
+    return [lane for lane in lanes if grammar.is_safe_lane_id(lane.slug)]
+
+
 def _lanes(
     lanes: tuple[model.Lane, ...],
     joins: dict[str, _Join],
@@ -339,8 +345,7 @@ def _lanes(
             if lane.issue is not None
             else None,
         }
-        for lane in lanes
-        if grammar.is_safe_lane_id(lane.slug)
+        for lane in _published_lanes(lanes)
     ]
 
 
@@ -461,9 +466,7 @@ def _merge_tracker_rows(
                 *(date for date in dates if date.label not in local_labels),
             )
         states = explicit.get(slug) or ordinary[slug]
-        # Copies that disagree on the issue they name link nowhere and match no branch.
-        issues = {copy.issue for copy in remote[slug]}
-        lane = replace(lane, issue=issues.pop() if len(issues) == 1 else None)
+        lane = replace(lane, issue=_merged_issue([copy.issue for copy in remote[slug]]))
         folder = lane_folders.get(slug)
         if folder is not None and lane.folder is None and lane.folder_reason is None:
             identity, reason = lane_folder(folder)
@@ -488,6 +491,25 @@ def _merge_tracker_rows(
         for goal in goals
     ]
     return replace(local, goals=tuple(goals), lanes=tuple(lanes.values()), sources=tuple(sources))
+
+
+def _merged_issue(copies: list[model.IssueRef | None]) -> model.IssueRef | None:
+    """The issue every source's copy of a lane names, or None when they disagree.
+
+    Copies that disagree on the issue link nowhere and match no branch. Copies of one issue
+    keep each source's repositories: a source with no list allows any repository, so the
+    merged list is None, and otherwise it is every listed repository.
+    """
+    identities = {(copy.provider, copy.scope, copy.key) if copy else None for copy in copies}
+    first = copies[0]
+    if len(identities) != 1 or first is None:
+        return None
+    repositories = [copy.branch_repos for copy in copies if copy is not None]
+    if None in repositories:
+        return replace(first, branch_repos=None)
+    return replace(
+        first, branch_repos=tuple(sorted({repo for repos in repositories for repo in repos or ()}))
+    )
 
 
 @dataclass(frozen=True)
@@ -684,7 +706,7 @@ def _publish_tracker_asks(
         if qualifying:
             asks[slug] = max(qualifying, key=lambda candidate: _ask_revision(*candidate))
     published = []
-    for lane in lanes:
+    for lane in _published_lanes(lanes):
         if (ask := asks.get(lane.slug)) is None:
             continue
         issue_lane, source_label = ask

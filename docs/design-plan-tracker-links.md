@@ -197,6 +197,46 @@ spells out say "can't tell" instead of joining nothing.
   ended session joins by folder only. "Not checked yet" now means only a cold snapshot, or a matched
   session the board does not list yet.
 
+## Linear keys limited to listed repositories, 2026-12-03
+
+A Linear source may carry `branch_repos`, a list of `owner/repo` names. Without it nothing changes:
+a key names its lane in any checkout.
+
+- **The rule.** With the list, a key in a branch names its lane only when the checkout's origin
+  is on github.com and is one of the listed repositories, compared without regard to case. A
+  checkout with no origin remote, or one in another repository, names nothing for that source,
+  and is no evidence either way, so on its own it cannot make the lane say Compass found no
+  session. A listed source's lane says that only once a checkout in a listed repository was read.
+- **Unknown origins are unsure, as they are for GitHub numbers.** A checkout whose origin
+  Compass could not read, or that is not on github.com (an SSH host alias, say), might be one of
+  the listed repositories, so a branch there naming the key makes the lane say Compass can't tell,
+  never none found and never a match. This is the GitHub rule, reused: one meaning of "Compass
+  cannot place this checkout" across both providers.
+- **Why a setting.** The key alone cannot say which organisation's repository it was typed in,
+  and nothing in the Linear read maps repositories to a workspace. The reader knows, so the reader
+  says.
+- **Where it lives.** The list is attached to each issue as the read builds it, so two sources of
+  one workspace may list different repositories for the same issue. Those copies still name one
+  issue, so the lane keeps its link and its branch match, and the repositories are merged: if any
+  source lists none, the key names its lane in any repository, and otherwise in any repository
+  some source lists. Each source says where that issue's branches may live, so the union keeps
+  every one of them. Treating different lists as disagreement was rejected: it dropped the link,
+  and a lane with a lane folder then fell back to the folder alone and could say Compass found no
+  session while one worked on the issue in a listed repository. Copies that name different issues
+  still name none (they link nowhere and match no branch).
+- **Strict validation.** A non-list, an empty list, an entry that is not `owner/repo` (the GitHub
+  source's repository grammar), a duplicate in any case, or more than 32 refuses the settings
+  file with "invalid tracker branch_repos", as `ask_labels` does. The refusal does not quote the
+  value.
+- **Privacy markers.** None needed. The list is read from the settings file, compared with an
+  origin Compass already keeps private, and published nowhere, so there is no text for a marker
+  to redact. A session folder under a privacy marker is never read, so its origin is never
+  compared with the list. The one repository name a reply can carry is the one in a lane's own
+  link, as before.
+- **Rejected: treating another host as naming nothing.** It would make an SSH-aliased checkout of
+  a listed repository say none found while a session works there, the measured-invariant failure
+  the GitHub rule exists to avoid.
+
 ## Ended sessions and shared checkouts
 
 A checkout has one current branch. A session whose end the board recorded joins by folder only,
@@ -230,9 +270,9 @@ followed through the guarded reads, not the climb.
   rewrite or an SSH host alias, and either widens the read from the session's checkout to files
   in the user's home that carry other repositories' settings and hosts. The guide records both
   as limits instead.
-- **Scoping Linear keys to repositories.** A Linear tracker declares only its workspace, and
-  nothing maps repositories to a workspace, so a key counts in any checkout. A scope needs a new
-  opt-in setting, left to a separate change.
+- **Scoping Linear keys to repositories, by default.** A Linear tracker declares only its
+  workspace, and nothing maps repositories to a workspace, so a key counts in any checkout. The
+  scope shipped as an opt-in setting on 2026-12-03 (below), never as a default.
 - **Parsing reftable.** Reading a reftable checkout's branch means a binary table parser and new
   reads under the Git directory, for one storage format. Its checkout keeps its origin instead.
 - **Running `git` for the branch.** `git rev-parse` would add a subprocess per session folder

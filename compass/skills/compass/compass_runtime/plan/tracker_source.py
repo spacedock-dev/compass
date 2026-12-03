@@ -19,6 +19,7 @@ MAX_SOURCES = 32
 MAX_NUMBER = 10_000_000
 MAX_ASK_LABELS = 32
 MAX_ASK_LABEL_CHARS = 128
+MAX_BRANCH_REPOS = 32
 GITHUB_SOURCE_LABELS = MappingProxyType(
     {
         "milestone": "GitHub milestone",
@@ -36,6 +37,10 @@ type Declaration = GitHubDeclaration | LinearDeclaration
 
 
 class InvalidAskLabels(grammar.SettingsError):
+    """Report the refused field without exposing its values."""
+
+
+class InvalidBranchRepos(grammar.SettingsError):
     """Report the refused field without exposing its values."""
 
 
@@ -158,6 +163,7 @@ class LinearDeclaration:
     milestone: str | None
     words: Mapping[str, str]
     ask_labels: tuple[str, ...] = ()
+    branch_repos: tuple[str, ...] | None = None
 
     @property
     def key(self) -> SourceKey:
@@ -187,9 +193,27 @@ def _linear_selector(value: object) -> str:
     return text.lower() if is_linear_id(text) else text
 
 
+def _branch_repos(raw: dict[str, object]) -> tuple[str, ...] | None:
+    if "branch_repos" not in raw:
+        return None
+    try:
+        repos = tuple(
+            repository(item)
+            for item in grammar.array(raw["branch_repos"], MAX_BRANCH_REPOS, min_items=1)
+        )
+    except grammar.SettingsError:
+        raise InvalidBranchRepos from None
+    # `repository` folds case, so a repeat in another case is a duplicate.
+    if len(set(repos)) != len(repos):
+        raise InvalidBranchRepos
+    return repos
+
+
 def _linear_declaration(value: object) -> LinearDeclaration:
     raw = grammar.keys(
-        value, "provider kind workspace project", optional="milestone words ask_labels"
+        value,
+        "provider kind workspace project",
+        optional="milestone words ask_labels branch_repos",
     )
     workspace = grammar.string(raw["workspace"], 63)
     if _WORKSPACE.fullmatch(workspace) is None:
@@ -209,4 +233,5 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         milestone,
         MappingProxyType(words),
         _ask_labels(raw),
+        _branch_repos(raw),
     )

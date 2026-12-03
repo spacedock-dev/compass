@@ -14,7 +14,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import io
-from compass_runtime.plan import grammar, settings
+from compass_runtime.plan import grammar, settings, tracker_source
 
 from .test_project_script_checks import GIT
 
@@ -129,6 +129,60 @@ class PlanSettingsTest(unittest.TestCase):
             "malformed settings",
             self.load({"version": 1, "trackers": [declaration], "command": "gh"}).reason,
         )
+
+    def test_a_linear_source_may_list_the_repositories_whose_branches_name_its_issues(self) -> None:
+        linear = {
+            "provider": "linear",
+            "kind": "project",
+            "workspace": "orchard-labs",
+            "project": "Orchard",
+        }
+        (plain,) = self.loaded({"version": 1, "trackers": [linear]}).trackers
+        assert isinstance(plain, tracker_source.LinearDeclaration)
+        self.assertIsNone(plain.branch_repos)
+        listed = {**linear, "branch_repos": ["Paper-Kite/Atlas", "paper-kite/signal"]}
+        (tracker,) = self.loaded({"version": 1, "trackers": [listed]}).trackers
+        assert isinstance(tracker, tracker_source.LinearDeclaration)
+        self.assertEqual(("paper-kite/atlas", "paper-kite/signal"), tracker.branch_repos)
+
+    def test_a_bad_branch_repos_list_refuses_the_settings_file_and_names_the_field(self) -> None:
+        linear = {
+            "provider": "linear",
+            "kind": "project",
+            "workspace": "orchard-labs",
+            "project": "Orchard",
+        }
+        canary = "synthetic-private-owner/synthetic-private-repo"
+        invalid: list[object] = [
+            [],
+            canary,
+            None,
+            {"repo": canary},
+            [""],
+            ["   "],
+            ["owner"],
+            ["owner/"],
+            ["/repo"],
+            ["owner/repo/extra"],
+            ["https://github.com/owner/repo"],
+            ["owner/repo.git"],
+            ["owner/repo", "OWNER/Repo"],
+            [canary, canary],
+            [7],
+            [f"owner/repo-{n}" for n in range(33)],
+        ]
+        for value in invalid:
+            with self.subTest(value=value):
+                loaded = self.load({"version": 1, "trackers": [{**linear, "branch_repos": value}]})
+                self.assertIsNone(loaded.settings)
+                self.assertEqual("malformed settings", loaded.reason)
+                self.assertEqual("invalid tracker branch_repos", loaded.detail)
+                self.assertNotIn(canary, repr(loaded))
+
+    def test_branch_repos_belong_to_a_linear_source_only(self) -> None:
+        github = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
+        loaded = self.load({"version": 1, "trackers": [{**github, "branch_repos": ["a/b"]}]})
+        self.assertIsNone(loaded.settings)
 
     def test_settings_refuse_bad_json_and_bounds_as_a_whole(self) -> None:
         valid = json.dumps(self.fixture()).encode()
