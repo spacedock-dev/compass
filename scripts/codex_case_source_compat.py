@@ -17,4 +17,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "0b28dfceb112fd1550ee9b78bed80321cca29ba514302cfd8f883c2b29121c71": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # The Plan page's checkout reader in io.py changed (#1214). Only the plan session join
+    # calls it, the Codex derivation reads none of it, and the frozen cases revalidate.
+    "a090c4040526bb03e0e733f2f7b14309d4c249772c5a1752cfcef8adb141fd03": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "1578b4092c1fc5a262be3572a1aafa4becd7b7f3ced0e17f6c3d23a129538997": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "4323f865fe92fb0dca8d6b8afe59e5108c3c118315947c4b763af35516655448": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
