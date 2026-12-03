@@ -290,7 +290,7 @@ When a lane has no session, it says why:
 | The lane says | Because |
 |---|---|
 | Compass found no session for this | Compass checked every session's folder, and the branch of every session that has not ended, and found none in the lane's folder or on a branch that names its issue. A session on a branch that names no issue, such as `main`, is not counted. |
-| Compass can't tell which sessions work on this | The lane has no usable folder and no session's branch could have named it, for example because no session is in that issue's repository, a session's checkout could not be read, or `--no-git` is on. It also says this when a session sits in two lane folders, or on a branch naming two lanes' issues, and one of them is this lane, and when a session folder that could be in this lane could not be looked at. |
+| Compass can't tell which sessions work on this | The lane has no usable folder and no session's branch could have named it, for example because no session is in that issue's repository, a session's checkout could not be read, or `--no-git` is on. It also says this when a session sits in two lane folders, or on a branch naming two lanes' issues, and one of them is this lane, when a session folder that could be in this lane could not be looked at, and when the lane's tracker sources name different issues for it, or one names an issue and another none. |
 | Sessions not checked yet | The board has not listed its sessions yet, or the board does not list a session the lane was matched to yet. |
 
 A Done or Dropped lane shows none of these, since nobody is expected to be working on it.

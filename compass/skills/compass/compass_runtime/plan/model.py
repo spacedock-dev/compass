@@ -132,6 +132,9 @@ class Lane:
     additional_dates: tuple[ItemDate, ...] = ()
     # Only tracker reads set it; a local lane names no issue.
     issue: IssueRef | None = None
+    # Set when sources named different issues for this lane, so no issue is kept. The lane's
+    # sessions cannot be known, which is not the same as a lane that names no issue.
+    issue_conflict: bool = False
 
 
 @dataclass(frozen=True)
