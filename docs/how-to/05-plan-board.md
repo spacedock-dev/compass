@@ -278,8 +278,8 @@ session working in a checkout whose branch names exactly one lane's issue appear
   branch now. Several live sessions in one checkout share its current branch, so each of them
   appears under the lane that branch names.
 
-Compass reads only the checkout's `HEAD`, its `origin` setting and any `insteadOf` rewrite in its
-own Git config for this, and only for folders your privacy settings allow. It never shows or sends the branch or the remote. `--no-git` stops
+Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), its `origin`
+setting and any `insteadOf` rewrite in its own Git config for this, and only for folders your privacy settings allow. It never shows or sends the branch or the remote. `--no-git` stops
 these reads, and tracker lanes without a lane folder then say Compass can't tell.
 
 A lane folder comes first. A session inside exactly one lane folder goes to that lane whatever its
@@ -337,9 +337,19 @@ Branch matching has limits, and these are known:
 - A fork whose `origin` is your fork counts as another repository. Its sessions do not join the
   upstream repository's lanes, so an upstream lane can say Compass found no session for this
   while someone works on that issue in the fork.
-- Compass cannot read the branch of a reftable checkout (`git init --ref-format=reftable`), or a
-  branch name Git would refuse. Such a checkout makes each lane it could name say Compass can't
-  tell: every Linear lane, and the GitHub lanes of its `origin` repository, or every GitHub lane
+- Compass cannot read a branch name Git would refuse, or any branch in a repository Git refuses to
+  open because of its config, for example one that sets an `extensions` value Git does not know.
+  In a reftable checkout (`git init --ref-format=reftable`) it reads the branch from the ref
+  tables, and cannot read it when the tables are over its limits (64 tables, 4 MB for one table,
+  8 MB in all), are a link, sit elsewhere because `extensions.refStorage` names a location, or use
+  another hash than the repository's `extensions.objectFormat`. At Git's default block size, one
+  table reaches 4 MB at somewhere around 90,000 to 120,000 refs, depending on how long the names
+  are, and sooner when the reflog is long, because the same tables hold it. A linked worktree
+  keeps its own small stack, so this limit is about the main checkout. Compass also cannot read
+  the branch when any table in the stack is damaged, since Git reads them all, or when a table
+  written with a `reftable.blockSize` as large as the table holds more than about 100,000 refs.
+  Such a checkout makes
+  each lane it could name say Compass can't tell: every Linear lane, and the GitHub lanes of its `origin` repository, or every GitHub lane
   when Compass does not know its repository.
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every tracker lane
   without a session say Compass can't tell while that session runs.

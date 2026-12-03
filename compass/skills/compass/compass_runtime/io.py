@@ -20,7 +20,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from urllib.parse import quote
 
-from . import git_config, git_status
+from . import git_config, git_status, reftable
 from . import state as runtime_state
 from .terminal_sessions import printable, printable_text
 
@@ -1450,7 +1450,14 @@ def inspect_plan_git(
 _GIT_HEAD_BYTES = 256
 # How far above a session folder its checkout's root may sit.
 _CHECKOUT_DEPTH = 64
-_HEAD_REF = b"ref: refs/heads/"
+_HEADS = b"refs/heads/"
+_HEAD_REF = b"ref: " + _HEADS
+# A reftable checkout's stack (`reftable.py`): its list names at most `reftable.MAX_TABLES`
+# tables. A table holds every ref, so the main worktree's can be large; the cap on one table
+# and on the stack keeps a refresh's read bounded, and a larger stack's branch goes unread.
+_REFTABLE_LIST_BYTES = 16 * 1024
+_REFTABLE_TABLE_BYTES = 4 * 1024 * 1024
+_REFTABLE_TOTAL_BYTES = 8 * 1024 * 1024
 # Git takes a folder as a checkout when its HEAD is a commit or any `ref: refs/` line, and
 # otherwise passes over it to the checkout above (setup.c `validate_headref`).
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
@@ -1461,9 +1468,9 @@ _LEGACY_REMOTES = ("remotes", "branches")
 # `\s` takes the vertical tab and form feed that Git keeps in a value, and the NUL excluded here is
 # where Git cuts a value short: either one makes the URL something this read does not name.
 _PLAIN_URL = re.compile(rb'"?([^\s"#;\\\x00]+)"?')
-# What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
-# names `.invalid`, so a refused name says the real branch lives where this read cannot see,
-# while the folder is still that checkout and its origin still names its repository.
+# What `git check-ref-format` refuses in a branch name. A refused name says the real branch is
+# one this read cannot name, while the folder is still that checkout and its origin still names
+# its repository. A reftable repository's HEAD file names `.invalid`; its branch is in its tables.
 _REFUSED_REF = re.compile(
     r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^/|/$|\.$|^@$|(?:^|/)\.|\.lock(?:/|$)"
 )
@@ -1476,7 +1483,8 @@ class PlanCheckout:
     Neither is published, logged or sent (SECURITY.md#plan-session-join), so neither shows
     in a repr. A None branch is a detached HEAD or no checkout: no evidence either way.
     `branch_read` False is a checkout whose HEAD names a branch this read cannot see, such as
-    a reftable checkout's: its branch might name any issue its origin allows. A None origin is
+    a name Git would refuse or a reftable stack it cannot place: its branch might name any
+    issue its origin allows. A None origin is
     unknown unless `origin_absent` says the config was read through and names no origin.
     """
 
@@ -1503,13 +1511,164 @@ def _head_branch(data: bytes) -> tuple[str | None, bool]:
         raise PlanReadError(PlanRefusal.UNREADABLE)
     if not data.startswith(_HEAD_REF):
         return None, False
+    return _branch_name(data[len(_HEAD_REF) :].removesuffix(b"\n"))
+
+
+def _branch_name(raw: bytes) -> tuple[str | None, bool]:
+    """The branch a name under `refs/heads/` is, or (None, False) for one Git would refuse."""
     try:
-        name = data[len(_HEAD_REF) :].removesuffix(b"\n").decode("utf-8")
+        name = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None, False
     if not name or not name.isprintable() or _REFUSED_REF.search(name):
         return None, False
     return name, True
+
+
+def _reftable_branch(head: reftable.Head | None) -> tuple[str | None, bool]:
+    """The branch a reftable stack's HEAD names, under the same rules as a HEAD file's."""
+    if head is None:
+        return None, False
+    if head.target is None:
+        return None, True
+    if not head.target.startswith(_HEADS):
+        return None, False
+    return _branch_name(head.target[len(_HEADS) :])
+
+
+def _ref_storage(config: bytes | None) -> bytes | None:
+    """Where Git keeps a repository's refs, from its common config: `files` or `reftable`.
+
+    Git reads `extensions.refStorage` from that one file, includes not followed, and takes it
+    only with `core.repositoryformatversion` 1. None is a value Git refuses, a location after
+    `://` (the refs are elsewhere), a version Git refuses with it, or a config whose extensions
+    Git refuses the whole repository for (`_format_refused`). A config this read cannot
+    parse, or none, keeps the HEAD file's answer: Git writes `.invalid` there for reftable.
+    """
+    items = None if config is None else git_config.config_items(config)
+    if items is None:
+        return b"files"
+    version = _format_version(items)
+    if _format_refused(items, version):
+        return None
+    storage = [
+        item.value
+        for item in items
+        if item.section == b"extensions" and item.subsection is None and item.key == b"refstorage"
+    ]
+    if not storage:
+        return b"files"
+    # Git checks each value as it reads it and keeps the last; any explicit one needs format
+    # version 1.
+    if any(value not in {b"files", b"reftable"} for value in storage) or version != b"1":
+        return None
+    return storage[-1]
+
+
+def _format_version(items: tuple[git_config.ConfigItem, ...]) -> bytes | None:
+    """The last `core.repositoryformatversion` as written, which is the one Git keeps."""
+    version: bytes | None = None
+    for item in items:
+        if (
+            item.section == b"core"
+            and item.subsection is None
+            and item.key == b"repositoryformatversion"
+        ):
+            version = item.value
+    return version
+
+
+# The `extensions.<name>` keys Git 2.56 knows (setup.c): the first set at any format version, the
+# second, which also checks its value as it reads it, only with version 1.
+_V0_EXTENSIONS = frozenset({b"noop", b"preciousobjects", b"partialclone", b"worktreeconfig"})
+_V1_EXTENSIONS = frozenset(
+    {
+        b"noop-v1",
+        b"objectformat",
+        b"compatobjectformat",
+        b"refstorage",
+        b"relativeworktrees",
+        b"submodulepathconfig",
+    }
+)
+# Keys Git refuses without a value, and the values a plain word may take for each (setup.c,
+# hash.c, refs.c). A word in one pair of quotes, or before a comment, is that word to Git; a value
+# quoted any other way is not judged here.
+_EXTENSION_WORDS: dict[bytes, frozenset[bytes] | None] = {
+    b"partialclone": None,
+    b"objectformat": frozenset({b"sha1", b"sha256"}),
+    b"compatobjectformat": frozenset({b"sha1", b"sha256"}),
+    b"refstorage": frozenset({b"files", b"reftable"}),
+}
+_WORD = re.compile(rb'(?:([A-Za-z0-9_-]*)|"([A-Za-z0-9_-]*)")(?:[ \t]*[#;].*)?')
+# Keys Git reads as booleans: a word other than these, in any case, is no number either, so Git
+# refuses it (config.c `git_config_bool`). A value starting with a digit is not judged here.
+_BOOLEAN_EXTENSIONS = frozenset(
+    {b"preciousobjects", b"worktreeconfig", b"relativeworktrees", b"submodulepathconfig"}
+)
+_NOT_BOOLEAN = re.compile(rb"(?!(?i:true|false|yes|no|on|off)\Z)[A-Za-z][A-Za-z0-9_-]*")
+_VERSION_ABOVE_1 = re.compile(rb"[1-9][0-9]+|[2-9]")
+
+
+def _format_refused(items: tuple[git_config.ConfigItem, ...], version: bytes | None) -> bool:
+    """Whether Git certainly refuses the repository for its format version or `extensions`.
+
+    Git refuses a version above 1. It checks every extension as it reads it, so a later valid
+    one does not rescue an earlier one: a key it refuses without a value, or a plain word it
+    does not take. With format version 1 it also refuses any key it does not know, which
+    includes every key under a subsection or a dotted section; with version 0, any key only
+    version 1 knows. Only what Git refuses whatever its build is counted, so a config Git takes
+    is never refused here: another spelling of the version, or a value quoted any other way than
+    one word in one pair of quotes, is left to the callers.
+    """
+    if version is not None and _VERSION_ABOVE_1.fullmatch(version):
+        return True
+    for item in items:
+        named = item.section == b"extensions" and item.subsection is None
+        if item.key is None or not (named or item.section.split(b".")[0] == b"extensions"):
+            continue
+        key = item.key if named else None
+        plain = None if item.value is None else _WORD.fullmatch(item.value)
+        word = None if plain is None else plain[1] if plain[1] is not None else plain[2]
+        if key in _EXTENSION_WORDS:
+            words = _EXTENSION_WORDS[key]
+            if item.value is None or (words is not None and word is not None and word not in words):
+                return True
+        if key in _BOOLEAN_EXTENSIONS and word and _NOT_BOOLEAN.fullmatch(word):
+            return True
+        if version == b"1" and key not in _V0_EXTENSIONS | _V1_EXTENSIONS:
+            return True
+        if version == b"0" and key in _V1_EXTENSIONS:
+            return True
+    return False
+
+
+# The object name length of each `extensions.objectFormat` value Git takes, by exact name (hash.c).
+_OBJECT_HASH_LENS = {b"sha1": 20, b"sha256": 32}
+
+
+def _object_hash_len(config: bytes | None) -> int | None:
+    """The object name length a repository's ref tables must carry, from its common config.
+
+    Git checks every `extensions.objectFormat` as it reads it and keeps the last, SHA-1 without
+    one, and refuses a table of another hash. A value Git might refuse, a config this read
+    cannot parse, or a `compatObjectFormat`, which some builds of Git refuse, is None.
+    """
+    items = None if config is None else git_config.config_items(config)
+    if items is None:
+        return None
+    formats: list[bytes | None] = []
+    for item in items:
+        if item.section != b"extensions" or item.subsection is not None:
+            continue
+        if item.key == b"compatobjectformat":
+            return None
+        if item.key == b"objectformat":
+            formats.append(item.value)
+    if not formats:
+        return _OBJECT_HASH_LENS[b"sha1"]
+    lengths = [None if value is None else _OBJECT_HASH_LENS.get(value) for value in formats]
+    return None if None in lengths else lengths[-1]
 
 
 def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
@@ -1638,11 +1797,12 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
 def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
     """The branch a session folder's checkout is on, and for GitHub where its origin points.
 
-    Reads only `HEAD` and the repository's `config` files, and looks for an `origin` entry in its
-    `remotes` and `branches` folders without opening it, through the same guards as a plan
-    source: held directories, the privacy policy on every folder walked (including the Git
-    directory a linked worktree points to), no links and a byte cap. The caller runs it only
-    for a folder whose ancestry was admitted. None means the checkout could not be read.
+    Reads only `HEAD` (a reftable repository's stack instead, see `_reftable_tables`) and the
+    repository's `config` files, and looks for an `origin` entry in its `remotes` and `branches`
+    folders without opening it, through the same guards as a plan source: held directories, the
+    privacy policy on every folder walked (including the Git directory a linked worktree points
+    to), no links and a byte cap. The caller runs it only for a folder whose ancestry was
+    admitted. None means the checkout could not be read.
     """
     if os.name == "nt" or not os.path.isabs(path):
         return None
@@ -1677,9 +1837,52 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
             return None
         branch, read = _head_branch(head)
         if read and branch is None:
+            # A detached HEAD file is no evidence, so no config is read for it (SECURITY.md). A
+            # reftable repository Git wrote keeps `.invalid` there, never a commit.
             return PlanCheckout(None)
-        origin, absent = _checkout_origin(gitdir, policy)
+        configs = _checkout_configs(gitdir, policy)
+        storage = _ref_storage(None if configs is None else configs[0])
+        if storage == b"reftable":
+            tables = _reftable_tables(gitdir, policy)
+            hash_len = _object_hash_len(None if configs is None else configs[0])
+            found = None if tables is None or hash_len is None else reftable.head(tables, hash_len)
+            branch, read = _reftable_branch(found)
+        elif storage is None:
+            branch, read = None, False
+        if read and branch is None:
+            return PlanCheckout(None)
+        origin, absent = _checkout_origin(configs)
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
+
+
+def _reftable_tables(gitdir: int, policy: PlanPathPolicy) -> list[bytes] | None:
+    """The tables of a Git directory's own reftable stack, oldest first, or None if unread.
+
+    A linked worktree keeps its HEAD in its own Git directory's stack, the main worktree in the
+    common one, so either way it is `<gitdir>/reftable`. Each file goes through the same guards
+    as the HEAD read, with a cap per table and on the stack; a link, a refused folder, a missing
+    table or a name that could leave the folder is None.
+    """
+    try:
+        folder = _plan_subdirectory(gitdir, "reftable", policy)
+        if folder is None:
+            return None
+        try:
+            listing = _read_plan_leaf_at(folder, "tables.list", _REFTABLE_LIST_BYTES)
+            names = None if listing is None else reftable.table_names(listing)
+            if names is None:
+                return None
+            tables: list[bytes] = []
+            for name in names:
+                data = _read_plan_leaf_at(folder, name, _REFTABLE_TABLE_BYTES)
+                if data is None or sum(map(len, tables)) + len(data) > _REFTABLE_TOTAL_BYTES:
+                    return None
+                tables.append(data)
+            return tables
+        finally:
+            os.close(folder)
+    except (PlanReadError, NotOwnedError, OSError):
+        return None
 
 
 def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
@@ -1697,21 +1900,28 @@ def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
         os.close(directory)
 
 
-def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
-    # An unreadable config leaves the branch readable: a Linear key needs no repository.
+# The common config, the worktree's own config, and whether a legacy remote file names origin.
+type _Configs = tuple[bytes | None, bytes | None, bool]
+
+
+def _checkout_configs(gitdir: int, policy: PlanPathPolicy) -> _Configs | None:
+    """A checkout's config files, or None when they could not be read."""
     try:
         common = _plan_common_dir(gitdir, policy)
         try:
-            configs = [
-                _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES),
-                _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES),
-            ]
+            config = _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES)
+            worktree = _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES)
             legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
         finally:
             os.close(common)
     except (PlanReadError, NotOwnedError, OSError):
-        return _UNKNOWN_ORIGIN
-    if configs[0] is None or legacy:
+        return None
+    return config, worktree, legacy
+
+
+def _checkout_origin(configs: _Configs | None) -> _Origin:
+    # An unreadable config leaves the branch readable: a Linear key needs no repository.
+    if configs is None or configs[0] is None or configs[2]:
         # A remote kept in a legacy file is as unknown here as one the config could not place.
         return _UNKNOWN_ORIGIN
     return _config_origin(configs[0], configs[1])

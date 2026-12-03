@@ -118,6 +118,12 @@ read.
 [Plan settings and source admission](SECURITY.md#plan-settings-and-source-admission) owns the
 read rules.
 
+To link a session to a lane by its branch, the plan board reads a checkout in either of Git's ref
+storages: the default `files` format, or the reftable format that `git init --ref-format=reftable`
+writes (Git 2.45 or newer), SHA-1 or SHA-256. It reads the files itself and runs no Git, so the Git
+installed does not change the result. A reftable checkout's limits are under
+[Linking sessions to lanes](docs/how-to/05-plan-board.md#linking-sessions-to-lanes).
+
 Verified by hand: on macOS, a `--daemon` server delivers the native notification with no browser tab
 open at all, since the double-fork keeps the daemon in the user's own login session rather than
 moving it to a new one, which is the main reason daemon mode is worth having. That confirms `osascript`
