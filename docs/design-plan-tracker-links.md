@@ -333,6 +333,16 @@ its source where the description is silent:
   (the refs live elsewhere) or the wrong format version leaves the branch unread. A config Compass
   cannot parse, or none, keeps the `HEAD` file's answer, which for a reftable repository Git wrote
   is `.invalid`, so its branch stays unread.
+- Git refuses the whole repository for some configs, and then names no branch at all, so Compass
+  reads none either, in a reftable or a `files` checkout (`setup.c`). Git checks every
+  `extensions` entry as it reads it, so an invalid value is refused even when a valid one follows;
+  it refuses a format version above 1, and with version 1 any extension it does not know, which
+  includes every key under a subsection or a dotted `[extensions.x]` section; with version 0 it
+  refuses any extension only version 1 allows. Compass refuses only what Git refuses whatever its
+  build, judging a value written as one word, alone or in one pair of quotes, before any comment,
+  so a config Git takes still has its `files` branch read. A reftable checkout is stricter, since
+  its branch comes from the tables: a storage or hash value written any other way, or an
+  `extensions.compatObjectFormat`, which some builds of Git refuse, leaves it unread.
 - The stack is `<gitdir>/reftable`. A linked worktree keeps `HEAD` in its own Git directory's
   stack and the main worktree in the common one, so that one path serves both
   (`refs/reftable-backend.c`). `tables.list` names the tables oldest first; each name must be a
@@ -370,14 +380,19 @@ its source where the description is silent:
   before it, and without a bound one hostile 4 MB table took about 30 seconds to read; within the
   bound any stack under the caps reads in well under a second. A stack Git wrote needs a few
   blocks of each table, or a whole table only when `reftable.blockSize` spans it, so only such a
-  table with more than about 100,000 refs goes unread.
+  table with more than about 100,000 refs goes unread. The tests hold each hostile read to this
+  bound by counting what the budget charges, not by timing it, so a loaded machine cannot fail
+  them.
 - A symbolic `HEAD` under `refs/heads/` goes through the same name rules as a `HEAD` file. An
   object is a detached `HEAD`.
 
-What the read does not check. No checksum covers the records, so a damaged branch name reads as
-the damaged name, which is also what Git reads. And Git goes on to look up the branch `HEAD` names,
-which Compass does not: when that branch is itself a symbolic ref, or its own block is one Git
-cannot read, Git's answer differs from the one read here.
+What the read does not check. No checksum covers the records, so a damaged branch name reads as the
+damaged name, which is also what Git reads. A read that falls between Git replacing `tables.list`
+and deleting the tables it compacted finds a table missing and says it can't tell for that one
+refresh; Git reloads the list and retries there, and Compass does not. Measured with commits made
+as fast as Git could write them, 0.1% to 0.4% of reads hit that window. And Git goes on to look up
+the branch `HEAD` names, which Compass does not: when that branch is itself a symbolic ref, or its
+own block is one Git cannot read, Git's answer differs from the one read here.
 
 Tests damage real tables, including tables of several ref blocks, a ref index of one level, two
 top-level blocks or two levels, several tables and SHA-256. Every damaged stack Compass reads a

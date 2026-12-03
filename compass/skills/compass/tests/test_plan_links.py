@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import os
@@ -13,7 +14,7 @@ import time
 import unittest
 import zlib
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest import mock
 
 from compass_runtime import git_config, reftable
@@ -24,6 +25,9 @@ from .support import make_config
 from .test_history import stub_application
 from .test_plan_publish import request
 from .test_project_script_checks import GIT, git
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 CREDENTIAL = "ghp_" + "Q" * 36
 
@@ -322,6 +326,18 @@ def keep_tables(test: unittest.TestCase) -> None:
     patcher = mock.patch.dict(os.environ, {"GIT_TEST_REFTABLE_AUTOCOMPACTION": "false"})
     patcher.start()
     test.addCleanup(patcher.stop)
+
+
+@functools.cache
+def git_version() -> str:
+    """This Git's version, for the failure message of a test held to what Git writes or reads.
+
+    A runner image's Git can change how it lays out a table, or what config it takes, with no
+    change here, and a failure should say which Git it ran against.
+    """
+    return subprocess.run(
+        [GIT or "git", "--version"], capture_output=True, text=True, check=False
+    ).stdout.strip()
 
 
 def git_quiet(root: Path, *args: str) -> str:
@@ -1611,6 +1627,40 @@ def rt_indexed(
     return refs + index + trailer + footer + zlib.crc32(footer).to_bytes(4, "big")
 
 
+@contextlib.contextmanager
+def rt_counted_work(limit: int, records: int | None = None) -> Iterator[list[int]]:
+    """Count the work stack reads do as their budget charges it: the bytes of every name built,
+    plus the flat charge per record, and the number of charges.
+
+    The tests that use it hold a read to bounded work, which a loaded machine cannot stretch the
+    way it stretches a time. Past `limit` bytes, or `records` charges, the read fails at once
+    rather than running on.
+    """
+    spent = [0, 0]
+    charge = reftable._Budget.spend
+
+    def counting(budget: reftable._Budget, name: bytes) -> None:
+        spent[0] += len(name) + reftable._RECORD_COST
+        spent[1] += 1
+        if spent[0] > limit or (records is not None and spent[1] > records):
+            message = f"{spent[0]} bytes in {spent[1]} charges, past the bound"
+            raise AssertionError(message)
+        charge(budget, name)
+
+    with mock.patch.object(reftable._Budget, "spend", counting):
+        yield spent
+
+
+class RtCountedBytes(bytes):
+    """A table that counts how often a read looks at it by index or slice."""
+
+    looks = 0
+
+    def __getitem__(self, key: Any) -> Any:
+        RtCountedBytes.looks += 1
+        return super().__getitem__(key)
+
+
 def rt_head(tables: list[bytes], hash_len: int = 20) -> reftable.Head | None:
     """What `HEAD` holds in a stack, in a repository of `hash_len`-byte object names."""
     return reftable.head(tables, hash_len)
@@ -1880,10 +1930,10 @@ class ReftableFormatTest(unittest.TestCase):
 
 
 class ReftableHostileInputTest(unittest.TestCase):
-    """A damaged or hostile table is a table this read cannot place, and says so at once."""
+    """A damaged or hostile table is a table this read cannot place, and says so at once.
 
-    # Times the whole hostile set against a bound.
-    REAL_TIME_TESTS = True
+    "At once" is bounded work, counted as the budget charges it, never a time.
+    """
 
     def setUp(self) -> None:
         self.good = rt_table(
@@ -1891,10 +1941,6 @@ class ReftableHostileInputTest(unittest.TestCase):
             high=2,
         )
         self.assertEqual(BRANCH, rt_head([self.good]))
-        self.started = time.monotonic()
-
-    def tearDown(self) -> None:
-        self.assertLess(time.monotonic() - self.started, 5.0)
 
     def unread(self, data: bytes) -> None:
         self.assertIsNone(rt_head([data]))
@@ -1988,13 +2034,14 @@ class ReftableHostileInputTest(unittest.TestCase):
 
     def test_a_varint_that_runs_on_through_the_block_cannot_tell_at_once(self) -> None:
         # Without a length cap each continuation byte would grow the value further, and the
-        # work with it: this run is one block of continuation bytes.
+        # work with it: this run is one block of continuation bytes. The read looks at a few
+        # hundred bytes, not the run.
         for run in (b"\x80" * 200_000, b"\xff" * 200_000):
             with self.subTest(byte=run[:1]):
                 record = b"\x00" + rt_varint(4 << 3 | 3) + b"HEAD" + run + b"\x00\x04refs"
-                started = time.monotonic()
-                self.unread(rt_table([[record]]))
-                self.assertLess(time.monotonic() - started, 1.0)
+                RtCountedBytes.looks = 0
+                self.unread(RtCountedBytes(rt_table([[record]])))
+                self.assertLess(RtCountedBytes.looks, 1000)
 
     def test_cyclic_overlapping_or_misplaced_restart_points_cannot_tell(self) -> None:
         records = [rt_object(b"AUTO_MERGE"), BRANCH_HEAD, rt_object(b"refs/heads/1180-links")]
@@ -2035,9 +2082,8 @@ class ReftableHostileInputTest(unittest.TestCase):
             size += len(records[-1])
             length += 1
         table = rt_table([records], restarts=[0])
-        started = time.monotonic()
-        self.unread(table)
-        self.assertLess(time.monotonic() - started, 1.0)
+        with rt_counted_work(reftable._WORK_BUDGET + len(table) + reftable._RECORD_COST):
+            self.unread(table)
 
     def test_a_prefix_chain_in_a_ref_index_cannot_tell_at_once(self) -> None:
         length = 2 * 1024 * 1024
@@ -2048,31 +2094,34 @@ class ReftableHostileInputTest(unittest.TestCase):
             size += len(records[-1])
             length += 1
         data = rt_indexed(rt_table([[BRANCH_HEAD]]), records, restarts=[0])
-        started = time.monotonic()
-        self.unread(data)
-        self.assertLess(time.monotonic() - started, 1.0)
+        with rt_counted_work(reftable._WORK_BUDGET + len(data) + reftable._RECORD_COST):
+            self.unread(data)
 
     def test_a_ref_index_pointing_at_itself_cannot_tell_at_once(self) -> None:
         # Each index level sits before the one above it. Followed round, this loop would run
-        # until the work bound stopped it, about a third of a second.
+        # until the work bound stopped it, some hundred thousand records later.
         table = rt_table([[BRANCH_HEAD]])
         data = rt_indexed(table, [rt_index_record(b"HEAD", len(table) - 68)])
-        started = time.monotonic()
-        self.unread(data)
-        self.assertLess(time.monotonic() - started, 0.05)
+        with rt_counted_work(reftable._WORK_BUDGET, records=8):
+            self.unread(data)
 
     def test_a_stack_of_tables_full_of_short_records_cannot_tell_at_once(self) -> None:
-        # Two 4 MB tables of seven-byte records, every name before HEAD: about 1.6 seconds of
-        # records to read in full.
+        # Two 4 MB tables of seven-byte records, every name before HEAD: read in full, the
+        # budget would charge them about ten times over.
         records = [rt_record(b"A" + index.to_bytes(3, "big"), 0) for index in range(590_000)]
         tables = [
             rt_table([records], low=1, high=1, restarts=[0]),
             rt_table([records], low=2, high=2, restarts=[0]),
         ]
         self.assertGreater(sum(map(len, tables)), 8 * 1024 * 1024 - 300_000)
-        started = time.monotonic()
-        self.assertIsNone(rt_head(tables))
-        self.assertLess(time.monotonic() - started, 1.0)
+        with rt_counted_work(reftable._WORK_BUDGET + 4 + reftable._RECORD_COST):
+            self.assertIsNone(rt_head(tables))
+
+
+class ReftableScanTimeTest(unittest.TestCase):
+    # Times one large read: work counted per record cannot see a scan that is quadratic in
+    # the records before HEAD.
+    REAL_TIME_TESTS = True
 
     def test_a_large_table_is_scanned_in_linear_time(self) -> None:
         # Many records before HEAD in one block, each a restart point.
@@ -2185,21 +2234,21 @@ class ReftableGitLookupTest(unittest.TestCase):
         repo = rt_two_head_stack(self.root, "indexed", 3000)
         newest = rt_stack_paths(repo)[-1].read_bytes()
         root = int.from_bytes(newest[-68 + 24 : -68 + 32], "big")
-        self.assertEqual(ord("i"), newest[root])
+        self.assertEqual(ord("i"), newest[root], git_version())
         # The first index record's key, rewritten to sort before HEAD: Git's lookup then goes
         # to the second ref block, finds no HEAD in this table, and takes the older table's.
         _, suffix = reftable._varint(
             newest, reftable._varint(newest, root + 4, root + 8)[1], root + 16
         )
-        self.assertEqual(ord("r"), newest[suffix])
+        self.assertEqual(ord("r"), newest[suffix], git_version())
         self.assertEqual((None, False), self.damaged(repo, -1, suffix, ord("A")))
         self.assertEqual(("old", True), rt_git_head(repo))
 
     def test_a_damaged_block_after_head_s_block_cannot_tell(self) -> None:
         repo = rt_two_head_stack(self.root, "blocks", 300)
         newest = rt_stack_paths(repo)[-1].read_bytes()
-        self.assertEqual(0, int.from_bytes(newest[-68 + 24 : -68 + 32], "big"))
-        self.assertEqual(ord("r"), newest[4096])
+        self.assertEqual(0, int.from_bytes(newest[-68 + 24 : -68 + 32], "big"), git_version())
+        self.assertEqual(ord("r"), newest[4096], git_version())
         _, suffix = reftable._varint(newest, reftable._varint(newest, 4100, 4104)[1], 4108)
         for offset, byte, expected in (
             # The second block's first name sorts before HEAD: Git moves into that block.
@@ -2219,11 +2268,11 @@ class ReftableGitLookupTest(unittest.TestCase):
         repo = rt_two_head_stack(self.root, "wide", 500, block_size=256)
         newest = rt_stack_paths(repo)[-1].read_bytes()
         second = int.from_bytes(newest[-68 + 24 : -68 + 32], "big") + 256
-        self.assertEqual(ord("i"), newest[second])
+        self.assertEqual(ord("i"), newest[second], git_version())
         _, suffix = reftable._varint(
             newest, reftable._varint(newest, second + 4, second + 8)[1], second + 16
         )
-        self.assertEqual(ord("r"), newest[suffix])
+        self.assertEqual(ord("r"), newest[suffix], git_version())
         self.assertEqual((None, False), self.damaged(repo, -1, suffix, ord("A")))
         self.assertEqual(("old", True), rt_git_head(repo))
 
@@ -2323,9 +2372,9 @@ class ReftableCheckoutTest(unittest.TestCase):
         git(self.repo, "pack-refs", "--all")
         (table,) = self.tables()
         data = table.read_bytes()
-        self.assertGreater(len(data), 8 * 4096)
+        self.assertGreater(len(data), 8 * 4096, git_version())
         # The footer names a ref index: the table has more ref blocks than a reader would scan.
-        self.assertGreater(int.from_bytes(data[-68 + 24 : -68 + 32], "big"), 0)
+        self.assertGreater(int.from_bytes(data[-68 + 24 : -68 + 32], "big"), 0, git_version())
         self.assertEqual(("1180-links", True, self.ATLAS), self.read(self.repo))
 
     def test_a_deleted_ref_is_read_through_and_a_deleted_head_cannot_tell(self) -> None:
@@ -2467,7 +2516,7 @@ class ReftableCheckoutTest(unittest.TestCase):
             str(sha),
         )
         git(sha, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
-        self.assertEqual(b"REFT\x02", self.tables(sha / ".git")[0].read_bytes()[:5])
+        self.assertEqual(b"REFT\x02", self.tables(sha / ".git")[0].read_bytes()[:5], git_version())
         self.assertEqual(("1180-sha", True, None), self.read(sha))
         git(sha, "switch", "-q", "--detach")
         self.assertEqual(
@@ -2518,6 +2567,97 @@ class ReftableCheckoutTest(unittest.TestCase):
                 self.assertEqual((*read, self.ATLAS), self.read(self.repo))
         config.write_bytes(original)
 
+    def test_a_config_git_refuses_for_any_one_extension_leaves_the_branch_unread(self) -> None:
+        # Git checks every `extensions` entry as it reads it, so a later valid value does not
+        # rescue an earlier invalid one, and with format version 1 it refuses any extension it
+        # does not know, a subsection's or a dotted section's included (setup.c).
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        files = self.root / "files"
+        git(self.root, "init", "-q", "-b", "1180-links", str(files))
+        git(files, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
+        git(files, "config", "core.repositoryformatversion", "1")
+        refused = (
+            b"[extensions]\n\trefStorage = bogus\n\trefStorage = {storage}\n",
+            b"[extensions]\n\tobjectFormat = bogus\n\tobjectFormat = sha1\n",
+            b'[extensions "x"]\n\trefStorage = {storage}\n',
+            b"[extensions.x]\n\trefStorage = {storage}\n",
+            b"[extensions]\n\tnoSuchThing = 1\n",
+            b"[extensions]\n\tpartialClone\n",
+            b"[extensions]\n\tobjectFormat =\n",
+            b"[extensions]\n\tpreciousObjects = garbage\n\tpreciousObjects = true\n",
+            b"[extensions]\n\tworktreeConfig = y\n",
+            b"[core]\n\trepositoryformatversion = 2\n",
+            # Git takes the word inside one pair of quotes.
+            b'[extensions]\n\trefStorage = "bogus"\n\trefStorage = {storage}\n',
+            b'[extensions]\n\tobjectFormat = "bogus"\n\tobjectFormat = sha1\n',
+            b'[extensions]\n\tpreciousObjects = "garbage"\n',
+            # And ends the value at a comment.
+            b"[extensions]\n\trefStorage = bogus;note\n\trefStorage = {storage}\n",
+            b"[extensions]\n\tobjectFormat = bogus ; note\n\tobjectFormat = sha1\n",
+        )
+        accepted = (
+            b'[extensions "x"]\n',
+            b"[extensions]\n\tnoop = 1\n\tnoop-v1 = 1\n\tpreciousObjects = true\n",
+            b"[extensions]\n\tpartialClone = origin\n\tworktreeConfig = true\n",
+            b"[extensions]\n\trelativeWorktrees = true\n\tsubmodulePathConfig = true\n",
+            b"[EXTENSIONS]\n\tNOOP = 1\n",
+            # Git reads a boolean as a word of either case, or as a number.
+            b"[extensions]\n\tpreciousObjects = On\n\tworktreeConfig = 0x0\n",
+            b'[extensions]\n\trelativeWorktrees = "true"\n\tsubmodulePathConfig\n',
+        )
+        for repo, storage in ((self.repo, b"reftable"), (files, b"files")):
+            config = repo / ".git" / "config"
+            original = config.read_bytes()
+            for extra, read in (
+                *((row, (None, False)) for row in refused),
+                *((row, ("1180-links", True)) for row in accepted),
+            ):
+                with self.subTest(storage=storage, extra=extra):
+                    config.write_bytes(original + extra.replace(b"{storage}", storage))
+                    self.assertEqual(read, rt_git_head(repo), git_version())
+                    self.assertEqual((*read, self.ATLAS), self.read(repo))
+            config.write_bytes(original)
+            self.assertEqual(("1180-links", True, self.ATLAS), self.read(repo))
+        config = self.gitdir / "config"
+        original = config.read_bytes()
+        for extra in (
+            # A value quoted another way is not judged as Git reads it, so in a reftable
+            # checkout any such storage or hash value leaves the branch unread.
+            b'[extensions]\n\trefStorage = "bo"gus\n\trefStorage = reftable\n',
+            b'[extensions]\n\tobjectFormat = "bo"gus\n\tobjectFormat = sha1\n',
+        ):
+            with self.subTest(extra=extra):
+                config.write_bytes(original + extra)
+                self.assertEqual((None, False), rt_git_head(self.repo), git_version())
+                self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        # Whether Git takes a second hash depends on how it was built, so a reftable branch is
+        # unread beside one whatever this Git says.
+        config.write_bytes(original + b"[extensions]\n\tcompatObjectFormat = sha256\n")
+        self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
+        config.write_bytes(original)
+
+    def test_a_v1_only_extension_in_a_version_0_files_checkout_leaves_the_branch_unread(
+        self,
+    ) -> None:
+        files = self.root / "files"
+        git(self.root, "init", "-q", "-b", "1180-links", str(files))
+        git(files, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
+        config = files / ".git" / "config"
+        original = config.read_bytes()
+        self.assertIn(b"repositoryformatversion = 0", original)
+        for extra, read in (
+            (b"[extensions]\n\tobjectFormat = sha1\n", (None, False)),
+            (b"[extensions]\n\tnoop-v1 = 1\n", (None, False)),
+            # Version 0 ignores extensions it does not know, subsections included.
+            (b"[extensions]\n\tnoSuchThing = 1\n", ("1180-links", True)),
+            (b'[extensions "x"]\n\trefStorage = bogus\n', ("1180-links", True)),
+            (b"[extensions]\n\tpreciousObjects = true\n", ("1180-links", True)),
+        ):
+            with self.subTest(extra=extra):
+                config.write_bytes(original + extra)
+                self.assertEqual(read, rt_git_head(files), git_version())
+                self.assertEqual((*read, self.ATLAS), self.read(files))
+
     def test_an_oversized_or_missing_table_cannot_tell(self) -> None:
         git(self.repo, "switch", "-q", "-c", "1180-links")
         sizes = [table.stat().st_size for table in self.tables()]
@@ -2545,10 +2685,8 @@ class ReftableCheckoutTest(unittest.TestCase):
         )
         for line in (b"../decoy.ref", str(self.gitdir / "decoy.ref").encode(), b"sub/x.ref"):
             with self.subTest(line=line):
-                started = time.monotonic()
                 listing.write_bytes(good + line + b"\n")
                 self.assertEqual((None, False, self.ATLAS), self.read(self.repo))
-                self.assertLess(time.monotonic() - started, 2.0)
         listing.write_bytes(good)
 
 
@@ -2561,10 +2699,8 @@ class RtCorpus(NamedTuple):
 
 @unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
 class ReftableFuzzTest(unittest.TestCase):
-    """Damage real tables: no exception, no hang, and no branch Git would not read."""
+    """Damage real tables: no exception, no unbounded read, and no branch Git would not read."""
 
-    # Bounds each pass in wall time.
-    REAL_TIME_TESTS = True
     corpora: dict[str, RtCorpus]
 
     @classmethod
@@ -2614,17 +2750,17 @@ class ReftableFuzzTest(unittest.TestCase):
         for label in ("two blocks", "indexed", "wide index", "two levels"):
             newest = self.corpora[label].tables[-1]
             roots[label] = int.from_bytes(newest[-68 + 24 : -68 + 32], "big")
-        self.assertEqual(0, roots["two blocks"])
-        self.assertGreater(len(self.corpora["two blocks"].tables[-1]), 4096 + 68)
-        self.assertGreater(roots["indexed"], 0)
+        self.assertEqual(0, roots["two blocks"], git_version())
+        self.assertGreater(len(self.corpora["two blocks"].tables[-1]), 4096 + 68, git_version())
+        self.assertGreater(roots["indexed"], 0, git_version())
         wide = self.corpora["wide index"].tables[-1]
-        self.assertEqual(ord("i"), wide[roots["wide index"] + 256])
+        self.assertEqual(ord("i"), wide[roots["wide index"] + 256], git_version())
         # A two-level index's root points at index blocks.
         levels = self.corpora["two levels"].tables[-1]
         _, cursor = reftable._varint(levels, roots["two levels"] + 4, len(levels))
         packed, cursor = reftable._varint(levels, cursor, len(levels))
         child, _ = reftable._varint(levels, cursor + (packed >> 3), len(levels))
-        self.assertEqual(ord("i"), levels[child])
+        self.assertEqual(ord("i"), levels[child], git_version())
 
     def git_branch(self, corpus: RtCorpus, index: int, data: bytes) -> tuple[str | None, bool]:
         """The branch Git itself reads with one table replaced, under Compass's branch rules."""
@@ -2636,16 +2772,13 @@ class ReftableFuzzTest(unittest.TestCase):
 
     def reads(self, corpus: RtCorpus, index: int, data: bytes) -> tuple[str | None, bool]:
         tables = [*corpus.tables[:index], data, *corpus.tables[index + 1 :]]
-        started = time.monotonic()
-        found = runtime_io._reftable_branch(rt_head(tables, corpus.hash_len))
-        self.assertLess(time.monotonic() - started, 0.5)
-        return found
+        with rt_counted_work(reftable._WORK_BUDGET + sum(map(len, tables))):
+            return runtime_io._reftable_branch(rt_head(tables, corpus.hash_len))
 
     def test_every_branch_read_from_damaged_tables_is_the_one_git_reads(self) -> None:
         # Every damaged stack Compass reads a branch or a detached HEAD from is put to Git,
         # whether or not the answer changed: the bytes Git reads besides HEAD's record can
         # send it to another table, or fail it.
-        started = time.monotonic()
         chance = random.Random(1237)
         asked = 0
         for label, corpus in self.corpora.items():
@@ -2672,12 +2805,11 @@ class ReftableFuzzTest(unittest.TestCase):
                     asked += 1
                     self.assertEqual(self.git_branch(corpus, index, data), found, (label, index))
         self.assertGreater(asked, 100)
-        self.assertLess(time.monotonic() - started, 60.0)
 
     def test_a_damaged_table_never_reads_as_a_branch_git_would_not_read(self) -> None:
-        # Every byte of the small stack's tables, four ways each: no exception and no hang.
-        # Git is asked whenever the reading changes; the pass above asks on every reading.
-        started = time.monotonic()
+        # Every byte of the small stack's tables, four ways each: no exception and no
+        # unbounded read. Git is asked whenever the reading changes; the pass above asks on
+        # every reading.
         corpus = self.corpora["small"]
         seen: dict[bytes, tuple[str | None, bool]] = {}
         for index, table in enumerate(corpus.tables):
@@ -2696,7 +2828,6 @@ class ReftableFuzzTest(unittest.TestCase):
                         if data not in seen:
                             seen[data] = self.git_branch(corpus, index, data)
                         self.assertEqual(seen[data], found, (index, data))
-        self.assertLess(time.monotonic() - started, 60.0)
 
 
 class ConfigReadTimeTest(unittest.TestCase):

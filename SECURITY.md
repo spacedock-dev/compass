@@ -1527,14 +1527,17 @@ and 8 MB for a stack of at most 64 tables). A table name must be a plain name in
 the session folder, and stops at any parent the privacy walk to that folder did not admit, so a
 folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
 stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence. A
-`HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread,
-and so does a reftable stack Compass cannot place: a table over a cap, missing, linked or damaged
+`HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread.
+So does a repository whose `config` Git would refuse for its format, in either ref storage: a
+format version above 1, any `extensions` value Git refuses (even with a valid one on a later line),
+with version 1 an extension Git does not know, or with version 0 one only version 1 allows. So
+does a reftable stack Compass cannot place: a table over a cap, missing, linked or damaged
 (any table in the stack, as Git reads them all), a table of another hash than the repository's
-`extensions.objectFormat`, a deleted `HEAD`, tables out of update-index order, a stack that would
-take more parsing than a fixed bound (16 MB of names built, each record counted as at least 128
-bytes), or a ref storage value Git would refuse or that keeps the refs elsewhere; the origin is
-still read, and it limits
-which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a ref nor a commit,
+`extensions.objectFormat`, a stack beside an `extensions.compatObjectFormat` (which some builds of
+Git refuse), a deleted `HEAD`, tables out of update-index order, a stack that would take more
+parsing than a fixed bound (16 MB of names built, each record counted as at least 128 bytes), or a
+ref storage value Git would refuse or that keeps the refs elsewhere. In each of these cases the
+origin is still read, and it limits which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a ref nor a commit,
 or no `HEAD`, makes the checkout unreadable, because Git would then use the checkout above it.
 From the remote, only its host and repository are kept, and only when the config names exactly
 one plain URL for the remote named exactly `origin`, includes no other file, and no `insteadOf`

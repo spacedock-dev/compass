@@ -1541,27 +1541,106 @@ def _ref_storage(config: bytes | None) -> bytes | None:
 
     Git reads `extensions.refStorage` from that one file, includes not followed, and takes it
     only with `core.repositoryformatversion` 1. None is a value Git refuses, a location after
-    `://` (the refs are elsewhere), or a version Git refuses with it. A config this read cannot
+    `://` (the refs are elsewhere), a version Git refuses with it, or a config whose extensions
+    Git refuses the whole repository for (`_format_refused`). A config this read cannot
     parse, or none, keeps the HEAD file's answer: Git writes `.invalid` there for reftable.
     """
     items = None if config is None else git_config.config_items(config)
     if items is None:
         return b"files"
-    storage: list[bytes | None] = []
-    version: bytes | None = None
-    for item in items:
-        if item.key is None or item.subsection is not None:
-            continue
-        if item.section == b"extensions" and item.key == b"refstorage":
-            storage.append(item.value)
-        elif item.section == b"core" and item.key == b"repositoryformatversion":
-            version = item.value
+    version = _format_version(items)
+    if _format_refused(items, version):
+        return None
+    storage = [
+        item.value
+        for item in items
+        if item.section == b"extensions" and item.subsection is None and item.key == b"refstorage"
+    ]
     if not storage:
         return b"files"
-    # Git keeps the last value; any explicit one needs format version 1.
-    if storage[-1] not in {b"files", b"reftable"} or version != b"1":
+    # Git checks each value as it reads it and keeps the last; any explicit one needs format
+    # version 1.
+    if any(value not in {b"files", b"reftable"} for value in storage) or version != b"1":
         return None
     return storage[-1]
+
+
+def _format_version(items: tuple[git_config.ConfigItem, ...]) -> bytes | None:
+    """The last `core.repositoryformatversion` as written, which is the one Git keeps."""
+    version: bytes | None = None
+    for item in items:
+        if (
+            item.section == b"core"
+            and item.subsection is None
+            and item.key == b"repositoryformatversion"
+        ):
+            version = item.value
+    return version
+
+
+# The `extensions.<name>` keys Git 2.56 knows (setup.c): the first set at any format version, the
+# second, which also checks its value as it reads it, only with version 1.
+_V0_EXTENSIONS = frozenset({b"noop", b"preciousobjects", b"partialclone", b"worktreeconfig"})
+_V1_EXTENSIONS = frozenset(
+    {
+        b"noop-v1",
+        b"objectformat",
+        b"compatobjectformat",
+        b"refstorage",
+        b"relativeworktrees",
+        b"submodulepathconfig",
+    }
+)
+# Keys Git refuses without a value, and the values a plain word may take for each (setup.c,
+# hash.c, refs.c). A word in one pair of quotes, or before a comment, is that word to Git; a value
+# quoted any other way is not judged here.
+_EXTENSION_WORDS: dict[bytes, frozenset[bytes] | None] = {
+    b"partialclone": None,
+    b"objectformat": frozenset({b"sha1", b"sha256"}),
+    b"compatobjectformat": frozenset({b"sha1", b"sha256"}),
+    b"refstorage": frozenset({b"files", b"reftable"}),
+}
+_WORD = re.compile(rb'(?:([A-Za-z0-9_-]*)|"([A-Za-z0-9_-]*)")(?:[ \t]*[#;].*)?')
+# Keys Git reads as booleans: a word other than these, in any case, is no number either, so Git
+# refuses it (config.c `git_config_bool`). A value starting with a digit is not judged here.
+_BOOLEAN_EXTENSIONS = frozenset(
+    {b"preciousobjects", b"worktreeconfig", b"relativeworktrees", b"submodulepathconfig"}
+)
+_NOT_BOOLEAN = re.compile(rb"(?!(?i:true|false|yes|no|on|off)\Z)[A-Za-z][A-Za-z0-9_-]*")
+_VERSION_ABOVE_1 = re.compile(rb"[1-9][0-9]+|[2-9]")
+
+
+def _format_refused(items: tuple[git_config.ConfigItem, ...], version: bytes | None) -> bool:
+    """Whether Git certainly refuses the repository for its format version or `extensions`.
+
+    Git refuses a version above 1. It checks every extension as it reads it, so a later valid
+    one does not rescue an earlier one: a key it refuses without a value, or a plain word it
+    does not take. With format version 1 it also refuses any key it does not know, which
+    includes every key under a subsection or a dotted section; with version 0, any key only
+    version 1 knows. Only what Git refuses whatever its build is counted, so a config Git takes
+    is never refused here: another spelling of the version, or a value quoted any other way than
+    one word in one pair of quotes, is left to the callers.
+    """
+    if version is not None and _VERSION_ABOVE_1.fullmatch(version):
+        return True
+    for item in items:
+        named = item.section == b"extensions" and item.subsection is None
+        if item.key is None or not (named or item.section.split(b".")[0] == b"extensions"):
+            continue
+        key = item.key if named else None
+        plain = None if item.value is None else _WORD.fullmatch(item.value)
+        word = None if plain is None else plain[1] if plain[1] is not None else plain[2]
+        if key in _EXTENSION_WORDS:
+            words = _EXTENSION_WORDS[key]
+            if item.value is None or (words is not None and word is not None and word not in words):
+                return True
+        if key in _BOOLEAN_EXTENSIONS and word and _NOT_BOOLEAN.fullmatch(word):
+            return True
+        if version == b"1" and key not in _V0_EXTENSIONS | _V1_EXTENSIONS:
+            return True
+        if version == b"0" and key in _V1_EXTENSIONS:
+            return True
+    return False
 
 
 # The object name length of each `extensions.objectFormat` value Git takes, by exact name (hash.c).
@@ -1571,20 +1650,25 @@ _OBJECT_HASH_LENS = {b"sha1": 20, b"sha256": 32}
 def _object_hash_len(config: bytes | None) -> int | None:
     """The object name length a repository's ref tables must carry, from its common config.
 
-    Git takes the last `extensions.objectFormat`, and SHA-1 without one, and refuses a table of
-    another hash. A value Git refuses, or a config this read cannot parse, is None.
+    Git checks every `extensions.objectFormat` as it reads it and keeps the last, SHA-1 without
+    one, and refuses a table of another hash. A value Git might refuse, a config this read
+    cannot parse, or a `compatObjectFormat`, which some builds of Git refuse, is None.
     """
     items = None if config is None else git_config.config_items(config)
     if items is None:
         return None
-    formats = [
-        item.value
-        for item in items
-        if item.section == b"extensions" and item.subsection is None and item.key == b"objectformat"
-    ]
+    formats: list[bytes | None] = []
+    for item in items:
+        if item.section != b"extensions" or item.subsection is not None:
+            continue
+        if item.key == b"compatobjectformat":
+            return None
+        if item.key == b"objectformat":
+            formats.append(item.value)
     if not formats:
         return _OBJECT_HASH_LENS[b"sha1"]
-    return None if formats[-1] is None else _OBJECT_HASH_LENS.get(formats[-1])
+    lengths = [None if value is None else _OBJECT_HASH_LENS.get(value) for value in formats]
+    return None if None in lengths else lengths[-1]
 
 
 def _config_items(data: bytes) -> tuple[git_config.ConfigItem, ...] | None:
