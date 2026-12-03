@@ -234,13 +234,16 @@ session working in a checkout whose branch names exactly one lane's issue appear
   `me/1180-links`), follows `issue`, `issues` or `gh` (`issue-1180`), or is written `#1180`. It
   counts only when the checkout's `origin` is that issue's repository on GitHub.
 - `fix-1180`, dates such as `2026-12-01-notes` and versions such as `release/1.2` name no issue.
+  A number or key followed by `.` is a version too, so `release/2.x`, `py-3.12` and `#2.x` name
+  nothing. A `.` followed by a word other than `x` does not make a version: `1180.fix-typo` and
+  `orc-3.wip` still name their issues.
 - A branch that names two lanes' issues, or none, puts the session under no lane.
 - A session that has ended joins only by lane folder, because the checkout may be on another
   branch now. Several live sessions in one checkout share its current branch, so each of them
   appears under the lane that branch names.
 
-Compass reads only the checkout's `HEAD` and its `origin` setting for this, and only for folders
-your privacy settings allow. It never shows or sends the branch or the remote. `--no-git` stops
+Compass reads only the checkout's `HEAD`, its `origin` setting and any `insteadOf` rewrite in its
+own Git config for this, and only for folders your privacy settings allow. It never shows or sends the branch or the remote. `--no-git` stops
 these reads, and tracker lanes without a lane folder then say Compass can't tell.
 
 A lane folder comes first. A session inside exactly one lane folder goes to that lane whatever its
@@ -250,16 +253,56 @@ When a lane has no session, it says why:
 
 | The lane says | Because |
 |---|---|
-| Compass found no session for this | Compass checked every session's folder and branch and found none in the lane's folder or on a branch that names its issue. A session on a branch that names no issue, such as `main`, is not counted. |
-| Compass can't tell which sessions work on this | The lane has no usable folder and no session's branch could have named it, for example because no session is in that issue's repository, a session's checkout could not be read, or `--no-git` is on. It also says this when a session sits in two lane folders, or on a branch naming two lanes' issues, and one of them is this lane. |
-| Sessions not checked yet | The board has not listed its sessions yet, a session folder could not be looked at, or the board does not list a session the lane was matched to yet. |
+| Compass found no session for this | Compass checked every session's folder, and the branch of every session that has not ended, and found none in the lane's folder or on a branch that names its issue. A session on a branch that names no issue, such as `main`, is not counted. |
+| Compass can't tell which sessions work on this | The lane has no usable folder and no session's branch could have named it, for example because no session is in that issue's repository, a session's checkout could not be read, or `--no-git` is on. It also says this when a session sits in two lane folders, or on a branch naming two lanes' issues, and one of them is this lane, and when a session folder that could be in this lane could not be looked at. |
+| Sessions not checked yet | The board has not listed its sessions yet, or the board does not list a session the lane was matched to yet. |
 
 A Done or Dropped lane shows none of these, since nobody is expected to be working on it.
+
+Branch matching has limits, and these are known:
+
+- A number that starts a part of the branch counts even when it means something else. In a
+  checkout of the lane's repository, `2024-cleanup` names issue #2024 and `deps/3-bump` names #3,
+  if that issue is one of your lanes. A word such as `py-312` or `node-18` reads as a Linear key,
+  and names a lane only if your project has that exact issue.
+- A Linear key counts in any repository, because Compass does not know which repositories belong
+  to your workspace. A session on `eng-12-fix` in another organisation's repository joins your
+  ENG-12 lane.
+- Compass reads only the checkout's own Git config and its worktree config. When an `insteadOf`
+  rewrite there could change where `origin` points, or Compass cannot parse a rewrite, an include
+  or the `origin` setting, Compass does not know the checkout's repository. So does an `origin` on
+  a host other than github.com, such as the SSH host alias `git@github-work:owner/repo.git`. A
+  branch in such a checkout that names a GitHub issue number makes the GitHub lanes with that
+  number say Compass can't tell, and so does every other lane that branch names. If its branch
+  could not be read, every GitHub lane says that. A branch that names no issue, such as `main`,
+  changes nothing.
+- A rewrite in your global or system Git config is not seen, so the checkout counts as the
+  repository its `origin` URL names.
+- A fork whose `origin` is your fork counts as another repository. Its sessions do not join the
+  upstream repository's lanes, so an upstream lane can say Compass found no session for this
+  while someone works on that issue in the fork.
+- Compass cannot read the branch of a reftable checkout (`git init --ref-format=reftable`), or a
+  branch name Git would refuse. Such a checkout makes each lane it could name say Compass can't
+  tell: every Linear lane, and the GitHub lanes of its `origin` repository, or every GitHub lane
+  when Compass does not know its repository.
+- A checkout Compass cannot read at all, for example one with no `HEAD`, makes every tracker lane
+  without a session say Compass can't tell while that session runs.
+- A session folder Compass cannot look at makes every lane the session could be in say Compass
+  can't tell, at every refresh until Compass can look at it. A session that has ended can only be
+  in a lane folder, so it leaves tracker lanes without a folder alone.
+- Compass treats a session as ended only when the board recorded its end. Under `--no-events`,
+  and for harnesses that report no end, every session counts as running and joins by its
+  checkout's current branch.
+- These answers can change from one refresh to the next, as sessions start, stop and switch
+  branches.
 
 When Compass can verify the address, the source name or lane title opens the milestone, issue
 or project on GitHub or Linear in a new tab. A Linear project milestone opens its project.
 File sources stay plain text. So do tracker entries whose address is unavailable or whose
-owner, repository or workspace matches a privacy marker.
+owner, repository or workspace matches a privacy marker. A marker written `owner/repository`,
+such as `paper-kite/atlas`, matches that GitHub repository's links and no folder. Give it mode
+`component` to match exactly that repository: in `token` or `substring` mode, `org/atlas` also
+matches `my-org/atlas`. It does not hide the owner's projects; a marker on the owner's name does.
 
 ### Private folders
 
@@ -268,7 +311,8 @@ owner, repository or workspace matches a privacy marker.
   worktrees (`git worktree add`). It does not cover a separate clone.
 - `private.markers` makes a folder private by its name, such as `restricted`. Each marker's `mode`
   says what must match: the whole name (`component`), one word of it (`token`) or any part
-  (`substring`).
+  (`substring`). A marker containing `/` never matches a folder, apart from `/` itself, which
+  matches the root folder and so makes every folder private.
 - To keep a folder private in every clone, put a marker file in it and list the file's name in
   `private.marker_files`.
 - Compass cannot detect health information or confidential text, so list only files you are happy

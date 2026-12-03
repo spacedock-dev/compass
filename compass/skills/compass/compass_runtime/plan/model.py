@@ -100,7 +100,7 @@ class Address:
 
     host: str
     path: tuple[str, ...]
-    # The owner, repository or workspace a plan privacy marker may match.
+    # The owner, repository, `owner/repository` or workspace a plan privacy marker may match.
     names: tuple[str, ...]
 
 

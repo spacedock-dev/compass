@@ -1451,15 +1451,26 @@ _GIT_HEAD_BYTES = 256
 # How far above a session folder its checkout's root may sit.
 _CHECKOUT_DEPTH = 64
 _HEAD_REF = b"ref: refs/heads/"
+# Git takes a folder as a checkout when its HEAD is a commit or any `ref: refs/` line, and
+# otherwise passes over it to the checkout above (setup.c `validate_headref`).
+_GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
 _DETACHED = re.compile(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?\n?")
 _CONFIG_SECTION = re.compile(rb"\s*\[([^\]\n]*)\]\s*(?:[#;].*)?")
 # Git reads a section name in any case and a subsection, the remote's name, exactly.
 _ORIGIN_SECTION = re.compile(rb'(?i:remote)\s+"origin"')
 _INCLUDE_SECTION = re.compile(rb"include(?:if)?(?:\s.*)?", re.IGNORECASE)
-_CONFIG_URL = re.compile(rb"\s*url\s*=\s*(.*?)\s*", re.IGNORECASE)
+# `(.*\S)?` rather than a lazy `(.*?)\s*`, which takes quadratic time on a long run of spaces.
+_CONFIG_URL = re.compile(rb"\s*url\s*=\s*(.*\S)?\s*", re.IGNORECASE)
+# A `[url "<base>"]` section's `insteadOf` rewrites a fetch URL; `pushInsteadOf` only a push.
+_URL_SECTION = re.compile(rb'(?i:url)\s+".*"')
+_CONFIG_INSTEAD_OF = re.compile(rb"\s*insteadof\s*=\s*(.*\S)?\s*", re.IGNORECASE)
+# Git still reads the older dotted section names, `[remote.origin]` and `[url.<base>]`.
+_DOTTED_SECTION = re.compile(rb"(?i:remote|url)\..*")
+_SECTION_START = re.compile(rb"\s*\[")
 _PLAIN_URL = re.compile(rb'"?([^\s"#;\\]+)"?')
 # What `git check-ref-format` refuses in a branch name. A reftable repository's HEAD always
-# names `.invalid`, so a refused name says the real branch lives where this read cannot see.
+# names `.invalid`, so a refused name says the real branch lives where this read cannot see,
+# while the folder is still that checkout and its origin still names its repository.
 _REFUSED_REF = re.compile(
     r"[\x00-\x20\x7f~^:?*\[\\]|\.\.|@\{|//|^/|/$|\.$|^@$|(?:^|/)\.|\.lock(?:/|$)"
 )
@@ -1471,44 +1482,111 @@ class PlanCheckout:
 
     Neither is published, logged or sent (SECURITY.md#plan-session-join), so neither shows
     in a repr. A None branch is a detached HEAD or no checkout: no evidence either way.
+    `branch_read` False is a checkout whose HEAD names a branch this read cannot see, such as
+    a reftable checkout's: its branch might name any issue its origin allows. A None origin is
+    unknown unless `origin_absent` says the config was read through and names no origin.
     """
 
     branch: str | None = field(repr=False)
     origin: tuple[str, str] | None = field(default=None, repr=False)
+    branch_read: bool = field(default=True, repr=False)
+    origin_absent: bool = field(default=False, repr=False)
 
 
-def _head_branch(data: bytes) -> str | None:
-    if _DETACHED.fullmatch(data):
-        return None
-    if not data.startswith(_HEAD_REF):
-        raise PlanReadError(PlanRefusal.UNREADABLE)
-    name = data[len(_HEAD_REF) :].removesuffix(b"\n").decode("utf-8")
-    if not name or not name.isprintable() or _REFUSED_REF.search(name):
-        raise PlanReadError(PlanRefusal.UNREADABLE)
-    return name
+# A checkout's origin repository and whether it has no origin remote at all: (None, False) is
+# an origin this read cannot place.
+type _Origin = tuple[tuple[str, str] | None, bool]
+_UNKNOWN_ORIGIN: _Origin = (None, False)
 
 
-def _config_origin(data: bytes) -> tuple[str, str] | None:
-    """The host and repository of the one plain `origin` URL, or None when Git might read another.
+def _head_branch(data: bytes) -> tuple[str | None, bool]:
+    """The branch HEAD names and whether this read could see it.
 
-    An include could name another origin, so a config holding one names none here.
+    Raises for a HEAD Git would not take, since Git then reads the checkout above instead.
     """
-    urls: list[bytes] = []
-    in_origin = False
+    if _DETACHED.fullmatch(data):
+        return None, True
+    if not _GIT_HEAD.fullmatch(data):
+        raise PlanReadError(PlanRefusal.UNREADABLE)
+    if not data.startswith(_HEAD_REF):
+        return None, False
+    try:
+        name = data[len(_HEAD_REF) :].removesuffix(b"\n").decode("utf-8")
+    except UnicodeDecodeError:
+        return None, False
+    if not name or not name.isprintable() or _REFUSED_REF.search(name):
+        return None, False
+    return name, True
+
+
+def _config_sections_understood(data: bytes) -> bool:
+    """Whether every section line parses, with no include and no dotted remote or url section.
+
+    Each of those could name an origin, or rewrite one, where this read does not look.
+    """
+    for line in data.split(b"\n"):
+        section = _CONFIG_SECTION.fullmatch(line)
+        if section is None:
+            if _SECTION_START.match(line):
+                return False
+            continue
+        name = section[1].strip()
+        if _INCLUDE_SECTION.fullmatch(name) or _DOTTED_SECTION.fullmatch(name):
+            return False
+    return True
+
+
+def _config_rewrites(data: bytes) -> list[bytes] | None:
+    """Every `insteadOf` prefix a config's `[url]` sections declare, or None for a form not parsed.
+
+    A comment, continuation or quoting this read does not follow could change the prefix.
+    """
+    rewrites: list[bytes] = []
+    in_url = False
     for line in data.split(b"\n"):
         section = _CONFIG_SECTION.fullmatch(line)
         if section is not None:
-            if _INCLUDE_SECTION.fullmatch(section[1].strip()):
+            in_url = _URL_SECTION.fullmatch(section[1].strip()) is not None
+            continue
+        if in_url and (entry := _CONFIG_INSTEAD_OF.fullmatch(line)) is not None:
+            if (plain := _PLAIN_URL.fullmatch(entry[1] or b"")) is None:
                 return None
+            rewrites.append(plain[1])
+    return rewrites
+
+
+def _config_origin(data: bytes, worktree: bytes | None = None) -> _Origin:
+    """The host and repository of the one plain `origin` URL, and whether there is no origin.
+
+    The origin is unknown whenever Git might read another: an include, a section this read does
+    not parse, more or fewer than one plain URL, or an `insteadOf` rewrite in either config that
+    covers the URL, since Git then fetches from somewhere else, such as a fork. A rewrite in the
+    person's global or system config is not read: the guide records it as an accepted limit.
+    """
+    if not _config_sections_understood(data) or (
+        worktree is not None and not _config_sections_understood(worktree)
+    ):
+        return _UNKNOWN_ORIGIN
+    urls: list[bytes] = []
+    in_origin = named = False
+    for line in data.split(b"\n"):
+        section = _CONFIG_SECTION.fullmatch(line)
+        if section is not None:
             in_origin = _ORIGIN_SECTION.fullmatch(section[1].strip()) is not None
+            named = named or in_origin
             continue
         if in_origin and (entry := _CONFIG_URL.fullmatch(line)) is not None:
-            urls.append(entry[1])
+            urls.append(entry[1] or b"")
+    if not named:
+        return None, True
     if len(urls) != 1 or (plain := _PLAIN_URL.fullmatch(urls[0])) is None:
-        return None
+        return _UNKNOWN_ORIGIN
+    for rewrites in (_config_rewrites(config) for config in (data, worktree) if config):
+        if rewrites is None or any(plain[1].startswith(prefix) for prefix in rewrites):
+            return _UNKNOWN_ORIGIN
     # Only the host and repository leave here: the URL can carry a credential.
     host, repository = git_status.parse_remote(plain[1].decode("ascii", "replace"))
-    return (host, repository.lower()) if host and repository else None
+    return ((host, repository.lower()), False) if host and repository else _UNKNOWN_ORIGIN
 
 
 def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None:
@@ -1576,13 +1654,17 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
         gitdir = _plan_git_dir(root, policy)
         held.callback(os.close, gitdir)
         head = _read_plan_leaf_at(gitdir, "HEAD", _GIT_HEAD_BYTES)
-        branch = _head_branch(head) if head is not None else None
-        if head is None or branch is None:
-            return None if head is None else PlanCheckout(None)
-        return PlanCheckout(branch, _checkout_origin(gitdir, policy))
+        if head is None:
+            # Git passes over a folder with no HEAD to the checkout above it.
+            return None
+        branch, read = _head_branch(head)
+        if read and branch is None:
+            return PlanCheckout(None)
+        origin, absent = _checkout_origin(gitdir, policy)
+        return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
 
 
-def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> tuple[str, str] | None:
+def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
     # An unreadable config leaves the branch readable: a Linear key needs no repository.
     try:
         common = _plan_common_dir(gitdir, policy)
@@ -1594,13 +1676,13 @@ def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> tuple[str, str] | N
         finally:
             os.close(common)
     except (PlanReadError, NotOwnedError, OSError):
-        return None
+        return _UNKNOWN_ORIGIN
     if configs[0] is None:
-        return None
+        return _UNKNOWN_ORIGIN
     if configs[1] is not None and _ORIGIN_SECTION.search(configs[1]):
         # A worktree's own config could point origin elsewhere.
-        return None
-    return _config_origin(configs[0])
+        return _UNKNOWN_ORIGIN
+    return _config_origin(configs[0], configs[1])
 
 
 def list_plan_names(

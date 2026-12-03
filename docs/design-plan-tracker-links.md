@@ -46,11 +46,82 @@ The same rule covers every session Compass could not place. A lane whose declare
 refused might hold a session Compass cannot see. A session inside two lane folders, or on a branch
 naming two lanes' issues, might be working on either. Each of those lanes says "can't tell" unless
 another session joined it. A `HEAD` naming a branch Git would refuse, such as the `.invalid` a
-reftable repository writes there, is an unreadable checkout rather than a checkout on no branch.
+reftable repository writes there, is a checkout whose branch is unread rather than a checkout on
+no branch (see [the 2026-12-03 edge cases](#branch-matching-edge-cases-2026-12-03)).
 
 "None found" is also worded for what it measures. A session on `main` is checked evidence, yet
 its branch names no issue, so the lane says Compass found no session for it, not that nobody is
 working on it.
+
+## Branch matching edge cases, 2026-12-03
+
+A review of the branch join found eight edge cases. Five changed the runtime, one changed the
+wording of "Compass found no session for this", and one added a test that the ended mark comes from
+the overlay pass. The [plan board guide](how-to/05-plan-board.md#linking-sessions-to-lanes) records
+the limits that remain. Most of the runtime changes make Compass claim less: a checkout names
+fewer repositories, a marker hides more links, and a folder that keeps refusing says "can't tell".
+Three can make a lane say none was found where it did not before:
+
+- An unread branch lets a lane say none was found where it said "can't tell", and only for lanes
+  that checkout could never have named: those of another github.com repository, or every GitHub
+  lane when the config names no `origin` remote.
+- An ended session whose folder refuses its lookup no longer holds tracker lanes without a folder
+  at "not checked yet", since it could only ever join by folder. Those lanes can now say none was
+  found.
+- The dot rule takes a version-shaped branch off a lane it used to join, so `release/2.x` no longer
+  joins lane #2, which can then say none was found.
+
+A correction round after review kept "no `origin` remote" apart from "origin unknown". A config
+that names no `origin` section says the checkout has none. A rewrite or include that could move it,
+a config line Compass cannot parse, or an `origin` on a host other than github.com, such as an SSH
+host alias, leaves the origin unknown, and that checkout's branch then makes the GitHub lanes it
+spells out say "can't tell" instead of joining nothing.
+
+- A number, `#` number or Linear-shaped key followed by `.` names nothing, so `release/2.x`,
+  `py-3.12` and `#2.x` stay off lanes #2 and PY-3, unless a word of letters other than a lone `x`
+  follows the `.`. The first rule, any `.`, also took `1180.fix-typo` and `jared/orc-3.wip` off
+  issues their sessions were working on, and that confident absence is worse than a missed
+  version. A lone `x` stays a version (`2.x`, `node-18.x`), and so does `orc-3.x-port`, because
+  `x` there is the version's wildcard. Every form the guide documents still names its issue. A year or category
+  prefix (`2024-cleanup`, `deps/3-bump`) still names that number: no shape tells it from
+  `1180-links`, and a year rule would blind issues 1970 to 2099 in every repository that large. A
+  GitHub number still needs a checkout of that repository and that issue as a lane.
+- An `insteadOf` rewrite in the checkout's own config, or its worktree config, that covers the
+  `origin` URL means Git fetches from somewhere else, often a fork, so that checkout's origin is
+  unknown, as an include already made it. So is a rewrite Compass cannot parse (an inline comment,
+  a key on the section line, a continuation, odd quoting), an include in the worktree config, and
+  the dotted section names Git still reads (`[remote.origin]`, `[url.<base>]`), which Compass does
+  not parse. A commented-out `insteadOf` line is not a rewrite: Git ignores it, and treating it as
+  one would take a match away for no reason. `pushInsteadOf` is ignored: it changes only where a
+  push goes, and an HTTPS-fetch, SSH-push setup would otherwise lose its evidence. Applying Git's
+  longest-prefix rewrite and parsing the result was weighed and left out: it would keep a
+  same-repository HTTPS-to-SSH rewrite matched, but a global rewrite Compass does not read could
+  override it unseen.
+- A branch that spells out a GitHub number in a checkout whose origin is unknown makes those
+  GitHub lanes "can't tell", and so does every lane that branch names beside them, including an
+  exact Linear key: the session may be working on either, and joining only the one Compass could
+  place would claim it is not working on the other. A branch naming no issue, such as `main`,
+  leaves the lanes alone, since it could not have named one in any repository.
+- A GitHub address's names gain the joined `owner/repo` beside the owner and the repository. A
+  marker without `/` can match the joined name only where it already matches one half: it cannot
+  equal a name with `/`, any `/`-free substring of `owner/repo` lies inside one half, and the only
+  token the join adds holds the `/`. So existing markers drop exactly what they did, which a test
+  checks across all three modes. A special exact-pair rule inside the marker was weighed:
+  `component` mode is already that rule, and the special case would put a branch into the folder
+  check that no folder name can reach. The `token` and `substring` over-match (`org/atlas` in
+  `my-org/atlas`) only hides more, and the guide points to `component` for an exact repository.
+- A `HEAD` that is a ref Compass will not read keeps its origin, and makes unsure only the lanes it
+  could have named: every Linear lane, and GitHub lanes of its own repository. A checkout with no
+  `origin` remote makes no GitHub lane unsure, because the same checkout with a readable branch
+  could never name one either. A checkout whose origin is unknown, or on a host other than
+  github.com, makes every GitHub lane unsure, because it could be any repository. A `HEAD` that is neither a ref nor a commit, or none at all, still leaves
+  the whole checkout unread: Git then passes over that folder to the checkout above, so its config
+  says nothing about where the session works.
+- A session folder that refuses its lookup used to leave every lane "not checked yet", which, for a
+  folder that refuses at every refresh, was never going to change. It now publishes "can't tell"
+  with no list, not even a partial one, and limits an ended session to lanes with a folder, since an
+  ended session joins by folder only. "Not checked yet" now means only a cold snapshot, or a matched
+  session the board does not list yet.
 
 ## Ended sessions and shared checkouts
 
@@ -81,6 +152,15 @@ followed through the guarded reads, not the climb.
   project. Publishing them would put tracker-authored strings, and Linear's name-bearing paths,
   into the reply. Rebuilding from validated parts keeps the reply to values Compass has already
   checked, and lets the page apply the same host rule on its own.
+- **Reading the global Git config or `~/.ssh/config`.** Either would settle a global `insteadOf`
+  rewrite or an SSH host alias, and either widens the read from the session's checkout to files
+  in the user's home that carry other repositories' settings and hosts. The guide records both
+  as limits instead.
+- **Scoping Linear keys to repositories.** A Linear tracker declares only its workspace, and
+  nothing maps repositories to a workspace, so a key counts in any checkout. A scope needs a new
+  opt-in setting, left to a separate change.
+- **Parsing reftable.** Reading a reftable checkout's branch means a binary table parser and new
+  reads under the Git directory, for one storage format. Its checkout keeps its origin instead.
 - **Running `git` for the branch.** `git rev-parse` would add a subprocess per session folder
   inside the plan reply's deadline and run Git in a folder the plan settings never named. Two
   guarded file reads give the same answer for the only forms that count (`refs/heads/<name>`,

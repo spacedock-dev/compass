@@ -30,7 +30,9 @@ LINEAR_SLUG_ID = re.compile(r"[0-9a-f]{12}")
 
 def github_repository(repo: str, kind: Literal["milestone", "issues"], number: int) -> Address:
     owner, name = repo.split("/")
-    return Address(GITHUB, (owner, name, kind, str(number)), (owner, name))
+    # The joined name lets a marker written `owner/repo` match; a marker with no `/` can match
+    # it only where it already matches the owner or the repository (test_plan_links).
+    return Address(GITHUB, (owner, name, kind, str(number)), (owner, name, repo))
 
 
 def github_project(owner: str, form: Literal["orgs", "users"], number: int) -> Address:
@@ -50,8 +52,9 @@ def issue_address(issue: IssueRef) -> Address:
 def published(address: Address | None, marked: Callable[[str], bool] | None) -> str | None:
     """The address as an `https` URL, or None when any part fails the host rule.
 
-    A privacy marker matching the owner, repository or workspace drops the link (owner ruling,
-    2026-12-01), and so does credential redaction that would change any part of it.
+    A privacy marker matching the owner, repository, `owner/repository` or workspace drops the
+    link (owner ruling, 2026-12-01), and so does credential redaction that would change any part
+    of it.
     """
     if address is None or address.host not in HOSTS:
         return None

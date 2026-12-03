@@ -1144,7 +1144,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
     planFoundNoSession: kept([
       PLAN_WORDS.foundNoSession,
       'New label',
-      "Compass checked each session's folder and branch and found none in the lane folder or on a branch naming its issue",
+      "Compass checked each session's folder, and the branch of each session that has not ended, and found none in the lane folder or on a branch naming its issue",
       "Compass can't tell which sessions work on this",
       'Plan lane',
     ]),
@@ -1249,7 +1249,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
     planSessionsNotChecked: kept([
       PLAN_WORDS.sessionsNotChecked,
       'New label',
-      'The board has not listed sessions yet, a session folder could not be looked at, or the board does not list a matched session yet',
+      'The board has not listed sessions yet, or the board does not list a matched session yet',
       'Compass found no session for this',
       'Plan lane',
     ]),
