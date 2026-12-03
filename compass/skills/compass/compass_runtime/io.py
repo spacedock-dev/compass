@@ -1559,7 +1559,8 @@ def _ref_storage(config: bytes | None) -> bytes | None:
     Git reads `extensions.refStorage` from that one file, includes not followed, and takes it
     only with `core.repositoryformatversion` 1. None is a value Git refuses, a location after
     `://` (the refs are elsewhere), a version Git refuses with it, or a config whose extensions
-    Git refuses the whole repository for (`_format_refused`). A config this read cannot
+    Git refuses the whole repository for (`_format_refused`) or that sets a
+    `compatObjectFormat`, which some builds of Git refuse. A config this read cannot
     parse, or none, keeps the HEAD file's answer: Git writes `.invalid` there for reftable.
     """
     items = None if config is None else git_config.config_items(config)
@@ -1567,6 +1568,15 @@ def _ref_storage(config: bytes | None) -> bytes | None:
         return b"files"
     version = _format_version(items)
     if _format_refused(items, version):
+        return None
+    if any(
+        item.section == b"extensions"
+        and item.subsection is None
+        and item.key == b"compatobjectformat"
+        for item in items
+    ):
+        # Whether Git takes a second object format depends on how it was built, in a files
+        # checkout as in a reftable one, so the branch is unread whichever Git this is.
         return None
     storage = [
         item.value
@@ -2007,45 +2017,74 @@ def _reftable_stack(gitdir: int, hash_len: int, policy: PlanPathPolicy) -> refta
 
     A linked worktree keeps its HEAD in its own Git directory's stack, the main worktree in the
     common one, so either way it is `<gitdir>/reftable`. Each file goes through the same guards
-    as the HEAD read, with a cap per table and on the stack; a link, a refused folder, a missing
-    table or a name that could leave the folder is None. The stack is kept for the rest of this
-    read (one Plan reply), by the folder, its `tables.list` and every table's identity, size and
-    times: Git writes a new table rather than change one.
+    as the HEAD read, with a cap per table and on the stack; a link, a refused folder or a name
+    that could leave the folder is None. The stack is kept for the rest of this read (one Plan
+    reply), by the folder, its `tables.list` and every table's identity, size and times: Git
+    writes a new table rather than change one.
+
+    Git compacts a stack by writing a new table and list, then deleting the tables it replaced,
+    so a table the list names can be gone by the time it is opened. Git then reloads the list and
+    tries again, and so does this, once: a second miss leaves the stack unread, as it does a
+    table that stays missing.
     """
     try:
         folder = _plan_subdirectory(gitdir, "reftable", policy)
         if folder is None:
             return None
         try:
-            listing = _read_plan_leaf_at(folder, "tables.list", _REFTABLE_LIST_BYTES)
-            names = None if listing is None else reftable.table_names(listing)
-            if names is None:
-                return None
-            key = (_identity(os.fstat(folder)), listing, hash_len, _table_identities(folder, names))
-            kept = policy.reftable_stacks
-            if key in kept:
-                # The most recently used goes last, and is let go last.
-                kept[key] = kept.pop(key)
-                return kept[key][0]
-            tables: list[bytes] = []
-            for name in names:
-                data = _read_plan_leaf_at(folder, name, _REFTABLE_TABLE_BYTES)
-                if data is None or sum(map(len, tables)) + len(data) > _REFTABLE_TOTAL_BYTES:
-                    return None
-                tables.append(data)
-            size = sum(map(len, tables))
-            while kept and (
-                len(kept) >= _REFTABLE_STACKS_KEPT
-                or sum(held for _, held in kept.values()) + size > _REFTABLE_KEPT_BYTES
-            ):
-                del kept[next(iter(kept))]
-            stack = reftable.Stack.read(tables, hash_len)
-            kept[key] = (stack, size)
-            return stack
+            for _ in range(_REFTABLE_OPENS):
+                stack, gone = _open_reftable_stack(folder, hash_len, policy)
+                if not gone:
+                    return stack
+            return None
         finally:
             os.close(folder)
     except (PlanReadError, NotOwnedError, OSError):
         return None
+
+
+# A stack is listed and opened twice at most: once, and once more if compaction removed a table
+# between listing it and opening it (Git's reload).
+_REFTABLE_OPENS = 2
+
+
+def _open_reftable_stack(
+    folder: int, hash_len: int, policy: PlanPathPolicy
+) -> tuple[reftable.Stack | None, bool]:
+    """One listing and opening of a held reftable folder: the stack or None, and whether a listed
+    table was absent, the one outcome that listing again can change.
+    """
+    listing = _read_plan_leaf_at(folder, "tables.list", _REFTABLE_LIST_BYTES)
+    names = None if listing is None else reftable.table_names(listing)
+    if names is None:
+        return None, False
+    try:
+        identities = _table_identities(folder, names)
+    except FileNotFoundError:
+        return None, True
+    key = (_identity(os.fstat(folder)), listing, hash_len, identities)
+    kept = policy.reftable_stacks
+    if key in kept:
+        # The most recently used goes last, and is let go last.
+        kept[key] = kept.pop(key)
+        return kept[key][0], False
+    tables: list[bytes] = []
+    for name in names:
+        data = _read_plan_leaf_at(folder, name, _REFTABLE_TABLE_BYTES)
+        if data is None:
+            return None, True
+        if sum(map(len, tables)) + len(data) > _REFTABLE_TOTAL_BYTES:
+            return None, False
+        tables.append(data)
+    size = sum(map(len, tables))
+    while kept and (
+        len(kept) >= _REFTABLE_STACKS_KEPT
+        or sum(held for _, held in kept.values()) + size > _REFTABLE_KEPT_BYTES
+    ):
+        del kept[next(iter(kept))]
+    stack = reftable.Stack.read(tables, hash_len)
+    kept[key] = (stack, size)
+    return stack, False
 
 
 def _table_identities(folder: int, names: tuple[str, ...]) -> tuple[tuple[int, ...], ...]:

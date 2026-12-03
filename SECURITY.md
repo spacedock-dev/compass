@@ -1548,13 +1548,14 @@ name of the repository's length nor a symbolic ref, or cannot be read (a symboli
 oversized file, a folder or other non-regular file in its place, a file where a folder should be,
 or a folder on the way that the privacy rules refuse, including one with more than 4,096 entries
 when marker files are set).
-So does a repository whose `config` Git would refuse for its format, in either ref storage: a
-format version above 1, any `extensions` value Git refuses (even with a valid one on a later line),
+So does a repository whose `config` sets `extensions.compatObjectFormat`, in either ref storage,
+because some builds of Git refuse it. So does a repository whose `config` Git would refuse for
+its format, in either ref storage: a format version above 1, any `extensions` value Git refuses (even with a valid one on a later line),
 with version 1 an extension Git does not know, or with version 0 one only version 1 allows. So
 does a reftable stack Compass cannot place: a table over a cap, missing, linked or damaged
 (any table in the stack, as Git reads them all), a table of another hash than the repository's
-`extensions.objectFormat`, a stack beside an `extensions.compatObjectFormat` (which some builds of
-Git refuse), a deleted `HEAD`, tables out of update-index order, a stack that would take more
+`extensions.objectFormat`, a table still missing after one more read of the list (Git compacts a
+stack by deleting the tables it replaced, and Compass reloads the list once, as Git does), a deleted `HEAD`, tables out of update-index order, a stack that would take more
 parsing than a fixed bound (16 MB of names built, each record counted as at least 128 bytes), or a
 ref storage value Git would refuse or that keeps the refs elsewhere. In each of these cases the
 origin is still read, and it limits which lanes that checkout makes Compass unsure about. A `HEAD` that is neither a ref nor a commit,
