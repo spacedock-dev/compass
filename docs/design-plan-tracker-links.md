@@ -297,7 +297,10 @@ a key names its lane in any checkout.
   every one of them. Treating different lists as disagreement was rejected: it dropped the link,
   and a lane with a lane folder then fell back to the folder alone and could say Compass found no
   session while one worked on the issue in a listed repository. Copies that name different issues
-  still name none (they link nowhere and match no branch).
+  still name none: they link nowhere and match no branch, and a lane with a lane folder says
+  Compass can't tell for the sessions the folder does not hold, never none found, because a session
+  on that issue's branch outside the folder is invisible to a folder-only lane. A session inside
+  the folder is still listed.
 - **Strict validation.** A non-list, an empty list, an entry that is not `owner/repo` (the GitHub
   source's repository grammar), a duplicate in any case, or more than 32 refuses the settings
   file with "invalid tracker branch_repos", as `ask_labels` does. The refusal does not quote the

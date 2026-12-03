@@ -3111,6 +3111,31 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes((("s1", named),))[ORC_LANE])
         self.assertIsNone(self.orc_link())
 
+    def test_a_folder_lane_whose_sources_name_different_issues_cant_tell_who_works_on_it(
+        self,
+    ) -> None:
+        self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-4")
+        named = self.worktree("ORC-3-catalogue")
+        folder = {ORC_LANE: str(self.other)}
+        # A session on the issue's branch outside the folder, and one that checked nothing.
+        for sessions in ((("s1", named),), (("s1", self.repo),), ()):
+            with self.subTest(sessions=len(sessions)):
+                lanes = self.lanes(sessions, lane_folders=folder)
+                self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        self.assertIsNone(self.orc_link())
+
+    def test_a_folder_lane_whose_sources_name_different_issues_still_lists_a_session_in_it(
+        self,
+    ) -> None:
+        self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-4")
+        lanes = self.lanes((("s1", self.other),), lane_folders={ORC_LANE: str(self.other)})
+        self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+
+    def test_a_folder_lane_whose_sources_agree_on_the_issue_still_says_none_found(self) -> None:
+        self.also_read(None)
+        lanes = self.lanes((("s1", self.repo),), lane_folders={ORC_LANE: str(self.other)})
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
     def test_a_lane_with_a_folder_never_says_none_found_while_a_listed_branch_works_on_it(
         self,
     ) -> None:

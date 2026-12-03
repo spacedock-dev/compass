@@ -277,7 +277,13 @@ def _lane_sessions(
     # lane only when some checkout could have named it.
     evidence = {slug: slug in with_folder for slug in joinable}
     # A refused folder might hold a session Compass cannot see.
-    unsure = {lane.slug for lane in lanes if lane.slug in joinable and lane.folder_reason}
+    # Sources that disagree on a lane's issue leave no branch to look for, and a session on that
+    # issue's branch outside the folder is not the folder's to settle.
+    unsure = {
+        lane.slug
+        for lane in lanes
+        if lane.slug in joinable and (lane.folder_reason or lane.issue_conflict)
+    }
     blocked: set[str] = set()
     for harness, sid, cwd, ended in published if joinable else ():
         key = _session_key(harness, sid)
@@ -466,7 +472,9 @@ def _merge_tracker_rows(
                 *(date for date in dates if date.label not in local_labels),
             )
         states = explicit.get(slug) or ordinary[slug]
-        lane = replace(lane, issue=_merged_issue([copy.issue for copy in remote[slug]]))
+        copies = [copy.issue for copy in remote[slug]]
+        merged = _merged_issue(copies)
+        lane = replace(lane, issue=merged, issue_conflict=merged is None and any(copies))
         folder = lane_folders.get(slug)
         if folder is not None and lane.folder is None and lane.folder_reason is None:
             identity, reason = lane_folder(folder)
