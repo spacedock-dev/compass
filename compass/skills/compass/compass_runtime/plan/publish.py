@@ -319,6 +319,12 @@ def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list
 type _Marked = Callable[[str], bool] | None
 
 
+def _published_lanes(lanes: tuple[model.Lane, ...]) -> list[model.Lane]:
+    # The one filter for every row that names a lane, so an ask can never point at a lane the
+    # page did not receive.
+    return [lane for lane in lanes if grammar.is_safe_lane_id(lane.slug)]
+
+
 def _lanes(
     lanes: tuple[model.Lane, ...],
     joins: dict[str, _Join],
@@ -339,8 +345,7 @@ def _lanes(
             if lane.issue is not None
             else None,
         }
-        for lane in lanes
-        if grammar.is_safe_lane_id(lane.slug)
+        for lane in _published_lanes(lanes)
     ]
 
 
@@ -684,7 +689,7 @@ def _publish_tracker_asks(
         if qualifying:
             asks[slug] = max(qualifying, key=lambda candidate: _ask_revision(*candidate))
     published = []
-    for lane in lanes:
+    for lane in _published_lanes(lanes):
         if (ask := asks.get(lane.slug)) is None:
             continue
         issue_lane, source_label = ask

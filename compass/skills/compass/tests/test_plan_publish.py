@@ -2325,6 +2325,27 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(len(refused), 10)
 
 
+class TrackerAskLaneTest(unittest.TestCase):
+    def test_a_tracker_ask_is_never_published_for_a_lane_the_page_did_not_receive(self) -> None:
+        source = model.Source("github milestone", "GitHub milestone", "https://example.invalid")
+
+        def lane(slug: str) -> model.Lane:
+            return model.Lane(slug, f"Title {slug}", None, ("goal",), source)
+
+        safe, unsafe = lane("lane-ok"), lane("Not A Slug!")
+        issues = {
+            slug.slug: model.TrackerAskIssue(slug, True, frozenset({"needs-me"}))
+            for slug in (safe, unsafe)
+        }
+        rule: tuple[str, ...] = ("needs-me",)
+        candidates = {slug: [(issue, rule, "GitHub milestone")] for slug, issue in issues.items()}
+        copies = {slug: [issue] for slug, issue in issues.items()}
+        rows = publish._lanes((safe, unsafe), {})
+        asks = publish._publish_tracker_asks(candidates, copies, (safe, unsafe), "github.com")
+        self.assertEqual(["lane-ok"], [row["id"] for row in rows])
+        self.assertEqual(["lane-ok"], [ask["lane"] for ask in asks or []])
+
+
 class LinkProjectionTest(unittest.TestCase):
     def test_prose_that_only_resembles_a_link_is_kept(self) -> None:
         for text in (
