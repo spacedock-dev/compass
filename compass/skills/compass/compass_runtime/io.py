@@ -1560,23 +1560,19 @@ def _ref_storage(config: bytes | None) -> bytes | None:
     only with `core.repositoryformatversion` 1. None is a value Git refuses, a location after
     `://` (the refs are elsewhere), a version Git refuses with it, or a config whose extensions
     Git refuses the whole repository for (`_format_refused`) or that sets a
-    `compatObjectFormat`, which some builds of Git refuse. A config this read cannot
-    parse, or none, keeps the HEAD file's answer: Git writes `.invalid` there for reftable.
+    `compatObjectFormat`, which some builds of Git refuse, or a config Git's grammar rejects
+    (Git dies on it). No config at all is `files`: Git reads that as version -1.
     """
-    items = None if config is None else git_config.config_items(config)
-    if items is None:
+    if config is None:
         return b"files"
-    version = _format_version(items)
-    if _format_refused(items, version):
+    items = git_config.config_items(config)
+    # Git dies on a config its grammar rejects ("bad config line"), so it names no branch.
+    if items is None:
         return None
-    if any(
-        item.section == b"extensions"
-        and item.subsection is None
-        and item.key == b"compatobjectformat"
-        for item in items
-    ):
-        # Whether Git takes a second object format depends on how it was built, in a files
-        # checkout as in a reftable one, so the branch is unread whichever Git this is.
+    version = _format_version(items)
+    # Whether Git takes a second object format depends on how it was built, in a files checkout
+    # as in a reftable one, so the branch is unread whichever Git this is.
+    if _format_refused(items, version) or _sets_compat_format(items):
         return None
     storage = [
         item.value
@@ -1590,6 +1586,15 @@ def _ref_storage(config: bytes | None) -> bytes | None:
     if any(value not in {b"files", b"reftable"} for value in storage) or version != b"1":
         return None
     return storage[-1]
+
+
+def _sets_compat_format(items: tuple[git_config.ConfigItem, ...]) -> bool:
+    return any(
+        item.section == b"extensions"
+        and item.subsection is None
+        and item.key == b"compatobjectformat"
+        for item in items
+    )
 
 
 def _format_version(items: tuple[git_config.ConfigItem, ...]) -> bytes | None:
@@ -2024,8 +2029,8 @@ def _reftable_stack(gitdir: int, hash_len: int, policy: PlanPathPolicy) -> refta
 
     Git compacts a stack by writing a new table and list, then deleting the tables it replaced,
     so a table the list names can be gone by the time it is opened. Git then reloads the list and
-    tries again, and so does this, once: a second miss leaves the stack unread, as it does a
-    table that stays missing.
+    tries again. This reads the list again once, whether or not it changed: a second miss leaves
+    the stack unread, as does a table that stays missing.
     """
     try:
         folder = _plan_subdirectory(gitdir, "reftable", policy)
@@ -2051,17 +2056,30 @@ _REFTABLE_OPENS = 2
 def _open_reftable_stack(
     folder: int, hash_len: int, policy: PlanPathPolicy
 ) -> tuple[reftable.Stack | None, bool]:
-    """One listing and opening of a held reftable folder: the stack or None, and whether a listed
-    table was absent, the one outcome that listing again can change.
+    """One listing and opening of a held reftable folder: the stack or None, and whether Git was
+    writing the stack under it, the one outcome that listing again can change.
+
+    That is a listed table absent, a file replaced between its check and its open, or one
+    rewritten while it was read. A link, a cap, a damaged stack or a refused folder is not.
     """
+    try:
+        return _read_reftable_stack(folder, hash_len, policy)
+    except FileNotFoundError:
+        return None, True
+    except PlanReadError as exc:
+        if exc.reason is PlanRefusal.CHANGED:
+            return None, True
+        raise
+
+
+def _read_reftable_stack(
+    folder: int, hash_len: int, policy: PlanPathPolicy
+) -> tuple[reftable.Stack | None, bool]:
     listing = _read_plan_leaf_at(folder, "tables.list", _REFTABLE_LIST_BYTES)
     names = None if listing is None else reftable.table_names(listing)
     if names is None:
         return None, False
-    try:
-        identities = _table_identities(folder, names)
-    except FileNotFoundError:
-        return None, True
+    identities = _table_identities(folder, names)
     key = (_identity(os.fstat(folder)), listing, hash_len, identities)
     kept = policy.reftable_stacks
     if key in kept:
