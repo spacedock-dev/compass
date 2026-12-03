@@ -1540,10 +1540,11 @@ read walks, so a `remotes` or `branches` entry that is a link, a file, a folder 
 refuse or one that cannot be read leaves the origin unknown. Git refuses to load a config with an
 invalid remote, for every remote and not only `origin`, so the origin is unknown when any remote
 has a `fetch` or `push` refspec Git would reject (checked against Git's refspec and refname rules,
-and stricter than Git: a quoted refspec or one with a trailing comment counts as unclear), a
+and stricter than Git: a quoted refspec or one with a trailing comment counts as unclear, including
+the quoted form Git writes for a branch or remote name with `#`, `;` or `"`), a
 boolean key such as `mirror`, `prune` or `promisor` with a value Git does not read as a boolean,
 or a key written without `=`. Compass is stricter than Git about booleans too: Git also takes any
-integer, and Compass counts every integer but 0 and 1 as unclear. A URL that is not valid UTF-8, or
+integer, and Compass counts every integer spelled other than a plain `0` or `1` as unclear. A URL that is not valid UTF-8, or
 has a space or a control or other non-printing character, leaves the origin unknown rather than
 naming a repository Git never fetches from. Compass does not check the rest of what Git refuses,
 so the origin is still named when the only fault is a bad remote in the user's global or system

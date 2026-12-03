@@ -163,11 +163,15 @@ or a backslash in the value), for a negative `push`, which Git 2.56 accepts, and
 `fetch` of 40 or 64 hex digits: Git refuses the length its repository's commit ids have and
 accepts the other, and this read does not look up which hash a repository uses. Booleans are
 stricter the same way: Git takes any integer (`2`, `-1`, `0x10`), and the check counts every
-integer but 0 and 1 as not clear. The control set is every config Git writes itself:
+integer spelled other than a plain `0` or `1` (so `01`, `+1` and `1k` too) as not clear. The
+control set is the configs Git writes for ordinary names:
 `git clone` with `--single-branch`, `--no-tags`, `--branch` and `--depth`, and `git remote add`
 with `-t`, `--mirror=fetch`, `--mirror=push`, `--tags` and `--no-tags`, `set-branches` with and
 without `--add`, `rename`, `set-url --push`, a second remote with a dotted or non-ASCII name and
-the boolean keys. None turns unknown. Mirroring the refname rules exactly was chosen over a
+the boolean keys. None turns unknown. Git does quote a refspec it writes for a branch or remote
+whose name holds `#`, `;` or `"`, such as `git clone --single-branch -b 'fix#12'`, and that
+checkout's origin is unknown. This limit is accepted: it fails safe, such names are rare, and
+unquoting would add a second grammar to a check whose job is to agree with Git. Mirroring the refname rules exactly was chosen over a
 pattern allow-list because a list narrow enough to be safe would turn unusual remote names
 unknown (a name with `@`, a dot or a non-ASCII letter is valid).
 

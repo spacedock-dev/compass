@@ -321,10 +321,12 @@ Branch matching has limits, and these are known:
   changes nothing.
 - A checkout whose config has a remote Git would refuse to load makes the checkout one whose
   repository Compass does not know. That is any remote, not only `origin`, with an invalid `fetch`
-  or `push` refspec, a boolean such as `mirror` that is not one, or a key with no value, and an
+  or `push` refspec, a boolean such as `mirror` that is not one, or a key written without `=`, and an
   `origin` URL that is not valid text. Git would fetch from nowhere in the first case, so naming a
   repository would be a guess. A refspec written in quotes or with a comment also counts, though
-  Git reads it, and so does a boolean written as a number other than 0 or 1. Compass does not
+  Git reads it. Git itself writes a quoted refspec for a branch or remote whose name has `#`, `;`
+  or `"`, such as a `--single-branch` clone of `fix#12`. A boolean written as a number other than
+  a plain `0` or `1` also counts. Compass does not
   check your global Git config or settings outside `[remote]`, so a bad value there, such as
   `core.bare = maybe`, still leaves the repository named even though Git refuses it.
 - A checkout with an older `remotes/origin` or `branches/origin` file in its Git folder counts as
