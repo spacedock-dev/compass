@@ -74,37 +74,68 @@ def issue_keys(branch: str) -> tuple[set[str], set[int]]:
     return keys, numbers
 
 
-def could_name(checkout: PlanCheckout, issue: IssueRef) -> bool:
-    """Whether a branch of this checkout, read or not, could name the issue.
+def _unplaced(checkout: PlanCheckout) -> bool:
+    """Whether Compass cannot place the checkout's repository, so any might be it.
 
-    Any branch could name a Linear issue. A GitHub one only in a checkout of its own repository,
-    or of one Compass cannot place: an origin it could not read or that is not on github.com,
-    such as an SSH host alias. A checkout with no origin remote names no GitHub issue.
+    An origin it could not read, or that is not on github.com, such as an SSH host alias. A
+    checkout with no origin remote is placed: it is in no repository.
     """
-    if issue.provider == "linear":
-        return True
     if checkout.origin is None:
         return not checkout.origin_absent
-    return checkout.origin == ("github.com", issue.scope) or checkout.origin[0] != "github.com"
+    return checkout.origin[0] != "github.com"
 
 
-def has_evidence(checkout: PlanCheckout, issue: IssueRef) -> bool:
-    """Whether this checkout could have named the issue: a branch, and for GitHub its repository."""
-    return checkout.branch is not None and (
-        issue.provider == "linear" or checkout.origin == ("github.com", issue.scope)
+def _in(checkout: PlanCheckout, repositories: tuple[str, ...]) -> bool:
+    return (
+        checkout.origin is not None
+        and checkout.origin[0] == "github.com"
+        and checkout.origin[1].casefold() in repositories
     )
 
 
+def could_name(checkout: PlanCheckout, issue: IssueRef) -> bool:
+    """Whether a branch of this checkout, read or not, could name the issue.
+
+    A GitHub issue only in a checkout of its own repository, and a Linear one that its source
+    limits to listed repositories only in one of those, or in one Compass cannot place
+    (`_unplaced`). A Linear issue with no such limit could be named anywhere. A checkout with no
+    origin remote names no GitHub issue, and no limited Linear one.
+    """
+    if issue.provider == "linear":
+        return (
+            issue.branch_repos is None or _in(checkout, issue.branch_repos) or _unplaced(checkout)
+        )
+    return _unplaced(checkout) or checkout.origin == ("github.com", issue.scope)
+
+
+def has_evidence(checkout: PlanCheckout, issue: IssueRef) -> bool:
+    """Whether this checkout could have named the issue: a branch, and its repository when the
+    issue is GitHub's or its Linear source lists repositories."""
+    if checkout.branch is None:
+        return False
+    if issue.provider == "linear":
+        return issue.branch_repos is None or _in(checkout, issue.branch_repos)
+    return checkout.origin == ("github.com", issue.scope)
+
+
+def _spells(issue: IssueRef, keys: set[str], numbers: set[int]) -> bool:
+    if issue.provider == "linear":
+        return issue.key.casefold() in keys
+    return int(issue.key) in numbers
+
+
 def unsure_lanes(checkout: PlanCheckout, issues: Mapping[str, IssueRef]) -> set[str]:
-    """The GitHub lanes whose number a read branch spells out in a checkout Compass cannot place."""
+    """The lanes whose key or number a read branch spells out in a checkout Compass cannot place.
+
+    A Linear lane only when its source lists repositories: without that, any checkout is evidence.
+    """
     if checkout.branch is None:
         return set()
-    _, numbers = issue_keys(checkout.branch)
+    keys, numbers = issue_keys(checkout.branch)
     return {
         slug
         for slug, issue in issues.items()
-        if issue.provider == "github"
-        and int(issue.key) in numbers
+        if _spells(issue, keys, numbers)
         and could_name(checkout, issue)
         and not has_evidence(checkout, issue)
     }
@@ -114,7 +145,8 @@ def named_lanes(checkout: PlanCheckout, issues: Mapping[str, IssueRef]) -> set[s
     """The lanes whose issue the checkout's branch names.
 
     A GitHub number counts only in a checkout whose origin is that issue's repository on
-    github.com (owner ruling, 2026-12-01). The caller links a session only to exactly one.
+    github.com (owner ruling, 2026-12-01), and so does a Linear key whose source lists
+    repositories. The caller links a session only to exactly one.
     """
     if checkout.branch is None:
         return set()
@@ -122,10 +154,5 @@ def named_lanes(checkout: PlanCheckout, issues: Mapping[str, IssueRef]) -> set[s
     return {
         slug
         for slug, issue in issues.items()
-        if has_evidence(checkout, issue)
-        and (
-            issue.key.casefold() in keys
-            if issue.provider == "linear"
-            else int(issue.key) in numbers
-        )
+        if has_evidence(checkout, issue) and _spells(issue, keys, numbers)
     }

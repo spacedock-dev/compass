@@ -865,6 +865,14 @@ class LinearTrackerTest(unittest.TestCase):
                 self.assertEqual(1, len(data.lanes))
                 self.assertEqual(expected, data.lanes[0].issue)
 
+    def test_an_issue_carries_the_repositories_its_source_lists_for_branch_keys(self) -> None:
+        (plain,) = self.measurement().lanes
+        self.assertIsNone(plain.issue and plain.issue.branch_repos)
+        (listed,) = self.measurement(branch_repos=["Paper-Kite/Atlas"]).lanes
+        self.assertEqual(
+            model.IssueRef("linear", "orchard-labs", "ORC-3", ("paper-kite/atlas",)), listed.issue
+        )
+
     def test_a_project_address_needs_a_slug_id_its_own_url_ends_with(self) -> None:
         url = "https://linear.app/orchard-labs/project/orchard-inventory-25fb972bc19d"
         for slug_id, project_url, linked in (

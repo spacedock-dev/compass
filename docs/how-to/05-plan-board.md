@@ -112,6 +112,36 @@ To read one milestone within the project, set `"kind": "milestone"` and add `"mi
 with its name. Issues become lanes, with status and dates from Linear.
 [How Linear reads work](../../SECURITY.md#plan-reads-from-linear).
 
+<a name="limit-linear-branch-keys"></a>
+
+### Limit branch keys to your repositories
+
+A session joins a Linear lane when its branch names the issue's key, such as `eng-12-fix`. Compass
+does not know which repositories belong to your workspace, so by default the key counts in any
+repository. To limit it, add `"branch_repos"` to the source, listing each repository as
+`owner/repo`:
+
+```json
+{
+  "version": 1,
+  "trackers": [{
+    "provider": "linear", "kind": "project", "workspace": "example", "project": "Example project",
+    "branch_repos": ["example-org/web", "example-org/api"]
+  }]
+}
+```
+
+With the list, a key in a branch names its lane only in a checkout whose `origin` is one of those
+repositories on github.com. Case does not matter. A checkout with no `origin`, or one on another
+repository, names nothing for that source. A checkout whose repository Compass cannot place, such
+as one on an SSH host alias, might be one of yours, so the lane says Compass can't tell instead of
+saying it found no session. [The limits below](#branch-matching-limits) list when that happens.
+
+Compass refuses the settings file, and the diagnosis says "invalid tracker branch_repos", when the
+value is not a list of one to 32 `owner/repo` names, or repeats a name in any case. Only Linear
+sources take it. Leave it out and matching stays as before. Compass reads the list from your
+settings file and never publishes it.
+
 ## Show tracker asks
 
 Add `"ask_labels": ["needs-me"]` to a GitHub or Linear source. An issue appears in
@@ -259,15 +289,22 @@ When a lane has no session, it says why:
 
 A Done or Dropped lane shows none of these, since nobody is expected to be working on it.
 
+<a name="branch-matching-limits"></a>
+
 Branch matching has limits, and these are known:
 
 - A number that starts a part of the branch counts even when it means something else. In a
   checkout of the lane's repository, `2024-cleanup` names issue #2024 and `deps/3-bump` names #3,
   if that issue is one of your lanes. A word such as `py-312` or `node-18` reads as a Linear key,
   and names a lane only if your project has that exact issue.
-- A Linear key counts in any repository, because Compass does not know which repositories belong
-  to your workspace. A session on `eng-12-fix` in another organisation's repository joins your
-  ENG-12 lane.
+- Without `branch_repos`, a Linear key counts in any repository, because Compass does not know
+  which repositories belong to your workspace. A session on `eng-12-fix` in another organisation's
+  repository joins your ENG-12 lane. [List your repositories](#limit-linear-branch-keys) to stop
+  that.
+- With `branch_repos`, a checkout Compass cannot place makes the lane say Compass can't tell when
+  its branch names that lane's key, or when its branch could not be read. A listed source's lane
+  also cannot say Compass found no session until a session in one of the listed repositories has
+  been checked.
 - Compass reads only the checkout's own Git config and its worktree config. When an `insteadOf`
   rewrite there could change where `origin` points, or Compass cannot parse a rewrite, an include
   or the `origin` setting, Compass does not know the checkout's repository. So does an `origin` on

@@ -1513,8 +1513,8 @@ device and inode to the declared lane folders. It links a session when exactly o
 appears in the admitted ancestry, and links it to no lane when two do. A session below no lane
 folder, whose board row has not recorded its end, may join a tracker lane by its checkout's
 branch: for those folders only, after the ancestry check admits them, Compass reads the
-checkout's `HEAD` and, for a GitHub issue, the `origin` URL and any `insteadOf` rewrite in the
-repository's `config` and the worktree's own config. Both
+checkout's `HEAD` and, for a GitHub issue or a Linear issue whose source lists `branch_repos`, the
+`origin` URL and any `insteadOf` rewrite in the repository's `config` and the worktree's own config. Both
 reads use the guarded plan file primitives: held directories, the privacy rules on every folder
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
 byte cap (256 bytes for `HEAD`, 256 KB for a config). Compass finds the checkout by climbing from
@@ -1549,7 +1549,11 @@ none or two links nowhere. A session whose end the board recorded joins by folde
 only, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
 Linear key counts as a separate word in the branch, in any case: `orc-3-fix` names ORC-3 and
-`orc-3x` names nothing. A GitHub number counts when it opens a path segment
+`orc-3x` names nothing. A Linear source may list `branch_repos`, `owner/repo` names (one to 32,
+compared without regard to case). The key then names its lane only in a checkout whose origin is
+one of those repositories on github.com, and a checkout whose origin Compass cannot place makes the
+lane unsure instead. The list comes from the settings file, stays in the process like the branch
+and the remote, and appears in no reply, diagnosis or log. A GitHub number counts when it opens a path segment
 (`1180-x`, `name/1180-x`), follows `issue`, `issues` or `gh`, or is written `#1180`, and only
 in a checkout whose origin is that issue's repository on github.com. Dates and versions such as
 `2026-12-01`, `1.2` and `2.x` name no issue, and nor does a number, `#` number or Linear key

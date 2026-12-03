@@ -142,6 +142,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
                 ("github", "parent-issue"),
                 ("github", "project"),
                 ("linear", "project"),
+                ("linear", "project"),
             ],
         )
         self.assertIn("gh project field-list <n> --owner <owner> --format json", tracker_setup)
