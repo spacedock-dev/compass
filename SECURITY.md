@@ -1219,7 +1219,8 @@ when both inputs were available, including brief references to missing goals. Di
 can show up to 32 characters of ordinary unknown tracker and inventory status words. For
 other unknown values it shows `Status not recognised`.
 A refused tracker entry is named by its position. An unknown settings key in it is named only when
-it is plain lower-case letters, digits and underscores (at most three, then a count), never a value.
+it is plain lower-case letters and underscores, up to 24 characters (at most three keys, then a
+count), never a value. Digits are refused because a lower-case hex key would otherwise pass.
 
 An optional tracker lane column names the lane a row belongs to. Tracker column names with
 leading or trailing spaces refuse the settings file. Compass strips the declared decorations from

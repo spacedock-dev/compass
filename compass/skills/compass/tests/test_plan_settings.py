@@ -229,7 +229,8 @@ class PlanSettingsTest(unittest.TestCase):
 
     def test_diagnosis_does_not_echo_a_key_shaped_like_a_credential(self) -> None:
         token_like = "ghp_" + "Z9" * 18
-        for name in (token_like, "Mixed", "has space", "k" * 33, "\u202eevil"):
+        hex_key = "deadbeef" + "0123456789abcdef" * 1 + "cafe0123"
+        for name in (token_like, hex_key, "Mixed", "has space", "k" * 25, "\u202eevil"):
             with self.subTest(name=name):
                 detail = self._unknown_key_detail(name)
                 self.assertEqual("Tracker 1: Compass does not know a key in this entry", detail)
@@ -243,8 +244,8 @@ class PlanSettingsTest(unittest.TestCase):
 
     def test_diagnosis_names_up_to_three_plain_unknown_keys_and_counts_the_rest(self) -> None:
         self.assertEqual(
-            'Tracker 1: Compass does not know the keys "a_1", "b", "c"',
-            self._unknown_key_detail("a_1", "b", "c"),
+            'Tracker 1: Compass does not know the keys "a_b", "b", "c"',
+            self._unknown_key_detail("a_b", "b", "c"),
         )
         self.assertEqual(
             'Tracker 1: Compass does not know the keys "a", "b", "c" and 2 more',
