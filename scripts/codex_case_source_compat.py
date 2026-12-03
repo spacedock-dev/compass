@@ -28,4 +28,16 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "4323f865fe92fb0dca8d6b8afe59e5108c3c118315947c4b763af35516655448": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # The Plan page's checkout reader in io.py now reads Git config continuations (#1238). Only
+    # the plan session join calls it, the Codex derivation reads none of it, and the frozen
+    # cases revalidate.
+    "8f2a761ca887839957d3631d89eb82cf6a27f9ca4302d85ac72b4699dda2bd3b": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "c123d7fa0a7ca8a39cd884f37200cd24a05e479e8146a1db42d7baf60d4b5a0f": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "8a85da22e4dc0c56084d62a3107f81d2550e5549dada123a66731aab946bb2ed": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
