@@ -1785,7 +1785,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         )
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a directory whatever its mode")
-    def test_unexaminable_session_folder_leaves_the_join_unmeasured(self) -> None:
+    def test_a_reader_keeps_the_known_session_when_a_folder_cannot_be_examined(self) -> None:
         (self.briefs / "hull.md").write_text("## Goal\nBuild the hull\n")
         locked = self.root / "locked"
         (locked / "inner").mkdir(parents=True)
@@ -1816,10 +1816,9 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(lanes(locked / "inner", self.root / "gone"), public)
         locked.chmod(0)
         self.addCleanup(locked.chmod, 0o700)
-        # The locked folder might sit below the lane folder, so neither a full nor an empty
-        # list would be true. It may refuse at every refresh, so the lane says Compass can't
-        # tell rather than that it has not checked yet.
-        self.assertIsNone(lanes(locked / "inner"))
+        # The locked folder might sit below the lane folder. The reader sees the known session
+        # and is told the list may be incomplete.
+        self.assertEqual(lanes(locked / "inner"), public)
         self.assertEqual("cannot-match", reasons[-1])
         self.assertIsNone(runtime_io.plan_session_ancestry(str(locked / "inner"), policy))
         # A private folder is excluded rather than unexamined, even when it cannot be listed.
@@ -1835,7 +1834,8 @@ class PlanPublicationTest(PlanRepoTestCase):
         (listed_only / "inner").mkdir(parents=True)
         listed_only.chmod(0o111)
         self.addCleanup(listed_only.chmod, 0o700)
-        self.assertIsNone(lanes(listed_only / "inner"))
+        self.assertEqual(lanes(listed_only / "inner"), public)
+        self.assertEqual("cannot-match", reasons[-1])
         self.assertIsNone(runtime_io.plan_session_ancestry(str(listed_only / "inner"), policy))
         listed_only.chmod(0o700)
         (listed_only / ".restricted").touch()

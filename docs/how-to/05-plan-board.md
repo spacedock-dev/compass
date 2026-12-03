@@ -281,18 +281,19 @@ session working in a checkout whose branch names exactly one lane's issue appear
 Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), the branch's
 own ref, to follow it when it is a symbolic ref, its `origin` setting and any `insteadOf` rewrite
 in its own Git config for this, and only for folders your privacy settings allow. It never shows
-or sends the branch or the remote. `--no-git` stops these reads, and tracker lanes without a lane
-folder then say Compass can't tell.
+or sends the branch or the remote. `--no-git` stops these reads. An open tracker lane says
+Compass can't tell if it has no usable lane folder or if a running session outside the lane
+folders could be on its branch. Compass still lists sessions it matched by folder.
 
 A lane folder comes first. A session inside exactly one lane folder goes to that lane whatever its
 branch says. A session inside two lane folders goes to neither, and its branch is not used.
 
-When a lane has no session, it says why:
+An open lane says what Compass could find out about its sessions:
 
 | The lane says | Because |
 |---|---|
-| Compass found no session for this | Compass checked every session's folder, and the branch of every session that has not ended, and found none in the lane's folder or on a branch that names its issue. A session on a branch that names no issue, such as `main`, is not counted. |
-| Compass can't tell which sessions work on this | The lane has no usable folder and no session's branch could have named it, for example because no session is in that issue's repository, a session's checkout could not be read, or `--no-git` is on. It also says this when a session sits in two lane folders, or on a branch naming two lanes' issues, and one of them is this lane, when a session folder that could be in this lane could not be looked at, and when the lane's tracker sources name different issues for it, or one names an issue and another none. |
+| Compass found no session for this | The lane has a usable folder or Compass read a branch that could have named its issue. No session matched and Compass found no unresolved session that could belong to this lane. A branch such as `main` can supply evidence without naming any issue. |
+| Compass can't tell which sessions work on this | When there are no matches, the lane either lacks usable folder and branch evidence or Compass could not rule out a match. For example, a session's checkout could not be read or the lane's tracker sources disagree about which issue it serves. The note also appears beside known matches if a session folder could not be looked up, if a folder or branch points to more than one lane, or if Git reads are off and a running session outside the lane folders could name the issue. |
 | Sessions not checked yet | The board has not listed its sessions yet, or the board does not list a session the lane was matched to yet. |
 
 A Done or Dropped lane shows none of these, since nobody is expected to be working on it.
@@ -372,9 +373,9 @@ Branch matching has limits, and these are known:
   writes and ignores there, also leaves the branch unread, instead of counting as detached.
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every tracker lane
   without a session say Compass can't tell while that session runs.
-- A session folder Compass cannot look at makes every lane the session could be in say Compass
-  can't tell, at every refresh until Compass can look at it. A session that has ended can only be
-  in a lane folder, so it leaves tracker lanes without a folder alone.
+- A session folder Compass cannot look up makes every lane the session could be in say Compass
+  can't tell, at every refresh until Compass can look it up. An ended session can affect only
+  lanes with a folder.
 - Compass treats a session as ended only when the board recorded its end. Under `--no-events`,
   and for harnesses that report no end, every session counts as running and joins by its
   checkout's current branch.

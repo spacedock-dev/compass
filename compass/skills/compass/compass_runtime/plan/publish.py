@@ -220,14 +220,15 @@ def _checkout_lanes(
 
 
 def _settled(
-    matched: dict[str, list[str]], evidence: dict[str, bool], unsure: set[str], blocked: set[str]
+    matched: dict[str, list[str]],
+    evidence: dict[str, bool],
+    unsure: set[str],
+    incomplete: set[str],
 ) -> dict[str, _Join]:
     joins: dict[str, _Join] = {}
     for slug, keys in matched.items():
-        if slug in blocked:
-            # A session folder Compass could not look up might sit in this lane, so neither a
-            # full nor an empty list would be true.
-            joins[slug] = (None, session_join.CANNOT_MATCH)
+        if slug in incomplete:
+            joins[slug] = (keys or None, session_join.CANNOT_MATCH)
         elif keys:
             joins[slug] = (keys, None)
         elif evidence[slug] and slug not in unsure:
@@ -245,7 +246,7 @@ def _lane_sessions(
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
     checkout: _Checkout | None = None,
 ) -> dict[str, _Join]:
-    """Each lane's session keys and, when none is listed, why (`session_join.REASONS`).
+    """Each lane's session keys and any reason the list is empty or incomplete.
 
     Folder first: a session below exactly one lane folder joins that lane, and below two joins
     none, with no branch fallback. Otherwise a session that has not ended may join the one
@@ -253,18 +254,16 @@ def _lane_sessions(
     branch says nothing about what an ended session worked on. An empty list is published only
     when the lane could have been matched and every session was placed (AGENTS.md "Measured
     Invariants"), so a lane whose folder was refused, or that a session named alongside another
-    lane, cannot say none was found. `not-checked` is only a snapshot with no sessions yet: a
-    session folder that refuses its lookup may refuse every time.
+    lane, cannot say none was found. A session that may sit in several lanes leaves their
+    known matches in place with `cannot-match`. `not-checked` is only a cold snapshot.
     """
     folders: dict[tuple[int, int], list[str]] = defaultdict(list)
     for lane in lanes:
         if lane.folder is not None:
             folders[lane.folder.device, lane.folder.inode].append(lane.slug)
-    issues = {
-        lane.slug: lane.issue for lane in lanes if lane.issue is not None and checkout is not None
-    }
+    issues = {lane.slug: lane.issue for lane in lanes if lane.issue is not None}
     with_folder = {slug for slugs in folders.values() for slug in slugs}
-    joinable = with_folder | issues.keys()
+    joinable = with_folder | (issues.keys() if checkout is not None else set())
     joins: dict[str, _Join] = {
         lane.slug: (None, session_join.CANNOT_MATCH) for lane in lanes if lane.slug not in joinable
     }
@@ -284,25 +283,29 @@ def _lane_sessions(
         for lane in lanes
         if lane.slug in joinable and (lane.folder_reason or lane.issue_conflict)
     }
-    blocked: set[str] = set()
+    incomplete: set[str] = set()
     for harness, sid, cwd, ended in published if joinable else ():
         key = _session_key(harness, sid)
         identities = ancestry(cwd) if key is not None else frozenset()
         if identities is None:
             # An unexamined folder could sit below any lane folder, and a running session's
             # checkout could name any tracker lane. An ended one joins by folder alone.
-            blocked.update(with_folder if ended else joinable)
+            incomplete.update(with_folder if ended else joinable)
             continue
         # A private or gone folder joins no lane, and its checkout is never read.
         named = {slug for identity in identities for slug in folders.get(identity, ())}
-        if identities and not named and issues and checkout is not None and not ended:
-            named = _checkout_lanes(checkout(cwd), issues, evidence, unsure)
+        if identities and not named and issues and not ended:
+            if checkout is None:
+                # The session may name any tracker lane, including one with a folder.
+                incomplete.update(issues)
+            else:
+                named = _checkout_lanes(checkout(cwd), issues, evidence, unsure)
         if len(named) > 1:
             # The session may be working on any of them.
-            unsure.update(named)
+            incomplete.update(named)
         elif named and key is not None:
             matched[named.pop()].append(key)
-    return joins | _settled(matched, evidence, unsure, blocked)
+    return joins | _settled(matched, evidence, unsure, incomplete)
 
 
 def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list[dict[str, Any]]:
@@ -762,7 +765,7 @@ def payload(config: RuntimeConfig, state: RuntimeState) -> dict[str, Any]:
     published = _published_folders(config, state)
     ancestry = cache(lambda cwd: io.plan_session_ancestry(cwd, policy))
     # Read once per folder per reply, and only for a folder whose ancestry was admitted.
-    # `--no-git` stops the read, so tracker lanes without a folder cannot be matched.
+    # `--no-git` leaves unmatched live sessions with no branch evidence.
     checkout = (
         cache(lambda cwd: io.plan_session_checkout(cwd, policy))
         if config.git_probe_enabled

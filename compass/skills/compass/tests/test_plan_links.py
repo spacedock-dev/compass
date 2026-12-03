@@ -4001,10 +4001,10 @@ class LaneJoinPublicationTest(unittest.TestCase):
         none = self.lanes((("s2", self.repo),))
         self.assertEqual(([], session_join.NONE_FOUND), none[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), none[ORC_LANE])
-        # A lane another session joined keeps that session.
+        # A lane another session joined keeps that session and says the list may be incomplete.
         github = self.worktree("1180-links")
         joined = self.lanes((("s1", both), ("s3", github)))
-        self.assertEqual(([key("s3")], None), joined[GH_LANE])
+        self.assertEqual(([key("s3")], "cannot-match"), joined[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), joined[ORC_LANE])
 
     def test_a_github_number_from_another_repository_is_not_evidence(self) -> None:
@@ -4062,6 +4062,16 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[LOCAL_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_a_reader_keeps_a_known_session_when_another_is_in_two_lane_folders(self) -> None:
+        nested = self.repo / "nested"
+        nested.mkdir()
+        lanes = self.lanes(
+            (("ambiguous", nested), ("known", self.repo)),
+            lane_folders={ORC_LANE: str(self.repo), LOCAL_LANE: str(nested)},
+        )
+        self.assertEqual(([key("known")], "cannot-match"), lanes[ORC_LANE])
+        self.assertEqual((None, "cannot-match"), lanes[LOCAL_LANE])
 
     def test_a_refused_lane_folder_never_says_none_was_found(self) -> None:
         alias = self.root / "atlas-alias"
@@ -4219,7 +4229,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a directory whatever its mode")
-    def test_a_person_whose_session_folder_cannot_be_looked_up_sees_compass_cannot_tell(
+    def test_a_reader_keeps_matched_sessions_beside_a_folder_compass_cannot_look_up(
         self,
     ) -> None:
         locked = self.root / "locked"
@@ -4232,9 +4242,9 @@ class LaneJoinPublicationTest(unittest.TestCase):
         # A running session there could sit in any lane, so no lane's list is complete, and the
         # folder that keeps refusing is not one Compass will check later.
         live = self.lanes(folders, lane_folders=lane_folders)
-        for lane in (GH_LANE, ORC_LANE, LOCAL_LANE):
-            with self.subTest(lane=lane):
-                self.assertEqual((None, session_join.CANNOT_MATCH), live[lane])
+        self.assertEqual(([key("s2")], "cannot-match"), live[GH_LANE])
+        self.assertEqual((None, "cannot-match"), live[ORC_LANE])
+        self.assertEqual((None, "cannot-match"), live[LOCAL_LANE])
         # An ended session joins only by folder, so the tracker lanes stay measured.
         ended = self.lanes(folders, ended=frozenset({"s1"}), lane_folders=lane_folders)
         self.assertEqual(([key("s2")], None), ended[GH_LANE])
@@ -4270,6 +4280,24 @@ class LaneJoinPublicationTest(unittest.TestCase):
             (("s1", github),), git_probe_enabled=False, lane_folders={ORC_LANE: str(github)}
         )
         self.assertEqual(([key("s1")], None), folder[ORC_LANE])
+
+    def test_a_reader_can_tell_when_git_is_off_and_a_lane_folder_misses_a_live_session(
+        self,
+    ) -> None:
+        github = self.worktree("1180-links")
+        lane_folders = {GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)}
+        outside = (("outside", github),)
+        for folders, ended, expected in (
+            (outside, frozenset(), (None, "cannot-match")),
+            ((*outside, ("inside", self.repo)), frozenset(), ([key("inside")], "cannot-match")),
+            (outside, frozenset({"outside"}), ([], "none-found")),
+        ):
+            with self.subTest(folders=folders, ended=ended):
+                lanes = self.lanes(
+                    folders, ended=ended, lane_folders=lane_folders, git_probe_enabled=False
+                )
+                self.assertEqual(expected, lanes[GH_LANE])
+                self.assertEqual(([], "none-found"), lanes[LOCAL_LANE])
 
     def test_each_absence_says_which_one_applies(self) -> None:
         cold = self.lanes(None)

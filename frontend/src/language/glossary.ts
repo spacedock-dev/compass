@@ -1137,14 +1137,14 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
     planCannotTellSessions: kept([
       PLAN_WORDS.cannotTellSessions,
       'New label',
-      'A lane with no usable lane folder and no readable branch that could name its issue, or a session that could be working on it or another lane',
+      'Compass lacks evidence to check the lane, or a session it could not place may belong to it. The lane may still list known matches.',
       'Compass found no session for this',
       'Plan lane',
     ]),
     planFoundNoSession: kept([
       PLAN_WORDS.foundNoSession,
       'New label',
-      "Compass checked each session's folder, and the branch of each session that has not ended, and found none in the lane folder or on a branch naming its issue",
+      'Compass had enough folder or branch evidence to check for matches and found none.',
       "Compass can't tell which sessions work on this",
       'Plan lane',
     ]),

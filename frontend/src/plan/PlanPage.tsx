@@ -474,11 +474,13 @@ function GoalCard({ goal }: { readonly goal: PlanGoal }) {
                           {additionalDates?.map((date) => (
                             <RepoDate key={date.kind} date={date} />
                           ))}
-                          {!sessions?.length && sessionsReason && !laneClosed(state) && (
-                            <p className="m-0 text-label text-muted-foreground">
-                              {laneAbsences[sessionsReason]}
-                            </p>
-                          )}
+                          {sessionsReason &&
+                            (sessionsReason === 'cannot-match' || !sessions?.length) &&
+                            !laneClosed(state) && (
+                              <p className="m-0 text-label text-muted-foreground">
+                                {laneAbsences[sessionsReason]}
+                              </p>
+                            )}
                         </div>
                         <SessionReferences sessions={sessions} />
                       </li>

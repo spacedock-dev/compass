@@ -321,6 +321,27 @@ export const LaneNoSessionFound = laneAbsenceStory('none-found', LANE_ABSENCES[0
 export const LaneCannotTellSessions = laneAbsenceStory('cannot-match', LANE_ABSENCES[1]);
 export const LaneSessionsNotChecked = laneAbsenceStory('not-checked', LANE_ABSENCES[2]);
 
+export const LaneKeepsKnownSessionWhenAnotherFolderCannotBeLookedUp: Story = {
+  args: {
+    plan: {
+      ...linkedTrackerPlan,
+      // The Plan reply has a branch match and a live session whose folder lookup failed.
+      lanes: linkedTrackerPlan.lanes.map((lane) =>
+        lane.id === 'github-issue' ? { ...lane, sessionsReason: 'cannot-match' } : lane,
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
+    const running = within(goal.getByRole('list', { name: 'In progress' }));
+    await expect(running.getByText('Put up the welcome sign')).toBeVisible();
+    await expect(running.getByText('Review the shelf layout')).toBeVisible();
+    await expect(running.getByText(LANE_ABSENCES[1])).toBeVisible();
+    await expect(running.queryByText(LANE_ABSENCES[0])).toBeNull();
+  },
+};
+
 /* A Done lane says nothing about sessions; an open lane beside it still says which absence. */
 export const LaneAbsenceHiddenWhenDone: Story = {
   args: { plan: closedBesideOpenPlan() },

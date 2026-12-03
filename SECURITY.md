@@ -1426,7 +1426,7 @@ A configured reply has `state: ready` and the following fields.
 | Field | Published contents |
 |---|---|
 | `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). |
-| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys or null), `sessionsReason` (why no session is listed: `none-found`, `cannot-match` or `not-checked`, or null when sessions are listed; see the session join below) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
+| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys or null), `sessionsReason` (explains an absent or partial list. See the [session join](#plan-session-join)) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
 | `asks` | `id`, `text`, `at` (the log time or null), `timeLabel` (`from the log` when timestamped, otherwise null), `source` and `lane` (its `id` and `title`, or null). |
 | `trackerAsksEnabled` | Whether any tracker source declares `ask_labels`. |
 | `trackerAsks` | Null when no source declares `ask_labels`, any such source lacks a complete ask read, signed-in accounts differ or come from different providers, or issue observations conflict about whether a rule matches. Otherwise one row per matching open issue, with `title`, `linkHost` (the tracker web hostname), `source` (the source label), `lane` (published lane ID), `goals` (published goal IDs) and `link` (the issue's address under the [host rule](#tracker-links), the same one its lane row publishes, or null when none was validated, in which case the page links `linkHost`). An empty list means a complete read found no matches. |
@@ -1612,29 +1612,34 @@ followed by `.`, such as `py-3.12` or `#2.x`, unless a word of letters other tha
 follows the `.`: `1180.fix-typo` and `orc-3.wip` still name their issues. The branch and the
 remote are never published, logged, stored or sent: only the matched session keys leave the read. The JSON excludes the working
 folders. `sessions` is a list of keys when any session matched. Otherwise it is `[]` with
-`sessionsReason` `none-found` when the lane could have been matched and every session was
-placed: the lane has an admitted folder, or some session's checkout had a branch that could
-have named its issue (for GitHub, a checkout of that issue's repository). It is null with
-`cannot-match` when the lane has neither; when its declared lane folder was refused; when a
-session sat in two lane folders, or on a branch naming two lanes' issues, one of them this lane's;
+`sessionsReason` `none-found` when Compass could have matched the lane and no unresolved session
+could belong to it. The evidence comes from an admitted lane folder or a checkout with a branch
+that could have named its issue (for GitHub, a checkout of that issue's repository). With no
+matched sessions, the list is null with `cannot-match` when the lane has neither source of
+evidence; when its declared lane folder was refused; when a session sat in two lane folders, or
+on a branch naming two lanes' issues, one of them this lane's;
 when a session checkout that might name it could not be read; when a session checkout's branch
 could not be read and its origin allows the lane (every Linear lane, and a GitHub lane of that
 origin's repository, or every GitHub lane when the origin is unknown or not on github.com);
 when a session checkout's origin is unknown or not on github.com and its branch names the
 lane's GitHub number, or names this lane beside such a number; when a session folder that could
 be in the lane could not be looked up; when the lane's tracker sources name different issues for
-it, or one names an issue and another none (sessions in its folder are still listed); or for every
-tracker lane without a folder under `--no-git`. It is null with `not-checked` only for a
-cold snapshot. A private or deleted session folder joins no lane and its checkout is never read, and
-the same holds for one whose ancestry Compass could look up but not clear: a folder that fails the ownership rule,
-or one whose marker scan is over the cap. Folders above the user's own, such as `/` or `/tmp`,
+it, or one names an issue and another none; or under `--no-git` when a tracker lane has no
+usable folder or a running session outside the lane folders might be on its branch.
+An ambiguous session, a session folder that cannot be looked up, or a running session whose
+branch might name the lane under `--no-git` leaves any matched session keys in the list with
+`cannot-match`. Other lists of matched keys carry a null reason. The list is null with
+`not-checked` only for a cold snapshot. A private or deleted session folder joins no lane and
+its checkout is never read. The same holds for a folder whose ancestry Compass could look up
+but could not clear under the ownership rule or the marker scan cap. Folders above the user's own,
+such as `/` or `/tmp`,
 are checked under the privacy rules without the ownership rule; lane folders keep it, so they
 never match one. If any session folder's path cannot be looked up, and no private folder on
-that path explains it, every lane that session could be in publishes null `sessions` with
-`cannot-match`: every lane that could be matched for a session whose end the board has not
-recorded, and every lane with a folder for one whose end it has. The folder may refuse at every
-refresh, so the lane does not say it has not been checked yet. That covers a folder the system refuses to open or list, and any error other than a
-missing folder, a file in place of a folder or a link.
+that path explains it, every lane that session could be in publishes `cannot-match`, with any known
+matches. A running session can affect any lane it could match. An ended session can affect only
+lanes with a folder. A folder lookup that refuses at every refresh still gives `cannot-match`.
+That covers a folder the system refuses to open or list, and any error other than a missing
+folder, a file in place of a folder or a link.
 
 Plan text and its source diagnostics stay out of the board's session rows, event stream and
 [local history](#local-history-the-session-history-store). Fetching the plan does not collect
