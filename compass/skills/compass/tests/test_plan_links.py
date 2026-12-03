@@ -403,6 +403,18 @@ class SessionCheckoutTest(unittest.TestCase):
         plain.mkdir()
         self.assertEqual(runtime_io.PlanCheckout(None, None), self.checkout(plain))
 
+    def test_a_detached_head_in_a_files_checkout_reads_no_config_and_is_no_evidence(self) -> None:
+        head = git_quiet(self.repo, "rev-parse", "HEAD")
+        git(self.repo, "checkout", "-q", "--detach", head)
+        self.assertFalse((self.repo / ".git" / "reftable").exists())
+        with mock.patch.object(
+            runtime_io, "_checkout_configs", side_effect=AssertionError("config read")
+        ):
+            self.assertEqual(runtime_io.PlanCheckout(None), self.checkout(self.repo))
+        # A folder that is no reftable entry stays no entry when it is named like one.
+        (self.repo / ".git" / "reftable-notes").write_text("x")
+        self.assertEqual(runtime_io.PlanCheckout(None), self.checkout(self.repo))
+
     def test_a_linked_or_oversized_head_is_unreadable(self) -> None:
         head = self.repo / ".git" / "HEAD"
         original = head.read_bytes()
@@ -2347,6 +2359,41 @@ class ReftableCheckoutTest(unittest.TestCase):
             runtime_io.plan_session_checkout(str(self.repo), self.policy),
         )
 
+    def test_a_commit_id_in_the_head_file_of_a_reftable_checkout_leaves_its_branch_unread(
+        self,
+    ) -> None:
+        git(self.repo, "switch", "-q", "-c", "1180-links")
+        commit = git_quiet(self.repo, "rev-parse", "HEAD")
+        # Git never writes this, and ignores the file: the stack says the checkout is on a branch.
+        (self.gitdir / "HEAD").write_text(commit + "\n")
+        self.assertEqual("1180-links", git_quiet(self.repo, "branch", "--show-current"))
+        self.assertEqual((None, False, None), self.read(self.repo))
+        # The same with a SHA-256 length name, and with no newline.
+        for text in (commit + commit[:24] + "\n", commit):
+            with self.subTest(text=text):
+                (self.gitdir / "HEAD").write_text(text)
+                self.assertEqual((None, False, None), self.read(self.repo))
+
+    def test_a_commit_id_in_a_linked_reftable_worktrees_head_file_leaves_its_branch_unread(
+        self,
+    ) -> None:
+        worktree = self.root / "wt"
+        git(self.repo, "worktree", "add", "-q", "-b", "jared/1180-links", str(worktree))
+        commit = git_quiet(worktree, "rev-parse", "HEAD")
+        (next((self.gitdir / "worktrees").iterdir()) / "HEAD").write_text(commit + "\n")
+        self.assertEqual("jared/1180-links", git_quiet(worktree, "branch", "--show-current"))
+        self.assertEqual((None, False, None), self.read(worktree))
+        self.assertEqual(("main", True, self.ATLAS), self.read(self.repo))
+
+    def test_a_reftable_entry_that_is_a_link_still_leaves_a_detached_head_unread(self) -> None:
+        commit = git_quiet(self.repo, "rev-parse", "HEAD")
+        (self.gitdir / "HEAD").write_text(commit + "\n")
+        folder = self.gitdir / "reftable"
+        moved = self.gitdir / "reftable-moved"
+        folder.rename(moved)
+        folder.symlink_to(moved)
+        self.assertEqual((None, False, None), self.read(self.repo))
+
     def test_a_reftable_branch_is_read_across_several_tables_and_after_compaction(self) -> None:
         git(self.repo, "switch", "-q", "-c", "1180-links")
         for name in ("a", "b", "c"):
@@ -3420,6 +3467,23 @@ class LaneJoinPublicationTest(unittest.TestCase):
         loose.write_bytes(b"ref: refs/heads/a" + b"a" * 400 + b"\n")
         git(folder, "symbolic-ref", "HEAD", "refs/heads/old")
         self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes((("s1", folder),))[ORC_LANE])
+
+    def test_a_reftable_checkout_with_a_commit_in_its_head_file_never_says_none_found(
+        self,
+    ) -> None:
+        require_reftable(self)
+        table = self.root / "table"
+        git(self.root, "init", "-q", "--ref-format=reftable", "-b", "ORC-3-catalogue", str(table))
+        git(table, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(table, "remote", "add", "origin", "git@github.com:paper-kite/atlas.git")
+        (table / ".git" / "HEAD").write_text(git_quiet(table, "rev-parse", "HEAD") + "\n")
+        self.assertEqual("ORC-3-catalogue", git_quiet(table, "branch", "--show-current"))
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes((("s1", table),))[ORC_LANE])
+        # Beside a session whose branch is read, the lane still cannot say nobody works on it.
+        self.assertEqual(
+            (None, session_join.CANNOT_MATCH),
+            self.lanes((("s1", table), ("s2", self.repo)))[ORC_LANE],
+        )
 
     def test_a_listed_repository_joins_a_key_and_another_repository_names_nothing(self) -> None:
         self.listed("paper-kite/atlas", "synthetic-owner/synthetic-listed")

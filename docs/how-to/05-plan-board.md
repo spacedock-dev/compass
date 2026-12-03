@@ -354,7 +354,9 @@ Branch matching has limits, and these are known:
 - A branch that is itself a symbolic ref (`git symbolic-ref refs/heads/old refs/heads/b5`) is
   followed the way Git follows it, for up to four branches. Compass cannot read the branch when
   the chain loops, runs longer than Git allows, ends outside `refs/heads` or at a name Git would
-  refuse, or when a loose ref file on the way is damaged, oversized, a link or a folder.
+  refuse, or when a loose ref file on the way is damaged, oversized, a link or a folder. A
+  repository with a `reftable` folder whose `HEAD` file holds a commit id, which Git itself never
+  writes and ignores there, also leaves the branch unread, instead of counting as detached.
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every tracker lane
   without a session say Compass can't tell while that session runs.
 - A session folder Compass cannot look at makes every lane the session could be in say Compass

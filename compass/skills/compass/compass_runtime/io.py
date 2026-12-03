@@ -1845,8 +1845,10 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
         branch, read = _head_branch(head)
         if read and branch is None:
             # A detached HEAD file is no evidence, so no config is read for it (SECURITY.md). A
-            # reftable repository Git wrote keeps `.invalid` there, never a commit.
-            return PlanCheckout(None)
+            # reftable repository Git wrote keeps `.invalid` there, never a commit, and Git
+            # ignores a HEAD file that holds one: the stack decides. Whether there is a stack is
+            # one look for its folder; with one, the branch is one this read cannot place.
+            return PlanCheckout(None, branch_read=not _present_at(gitdir, "reftable"))
         configs = _checkout_configs(gitdir, policy)
         storage = _ref_storage(None if configs is None else configs[0])
         branch, read = _stored_branch(gitdir, configs, storage, (branch, read), policy)

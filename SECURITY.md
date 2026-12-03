@@ -1518,6 +1518,9 @@ folder, whose board row has not recorded its end, may join a tracker lane by its
 branch: for those folders only, after the ancestry check admits them, Compass reads the
 checkout's `HEAD` and, unless that file is detached, the repository's `config` and the worktree's
 own config, for where Git keeps the refs, the `origin` URL and any `insteadOf` rewrite. For a
+detached `HEAD` file it reads nothing more of the repository, config included, except that it looks
+for an entry named `reftable` in the checkout's Git directory without opening it, since Git ignores
+the `HEAD` file of a reftable repository; finding one leaves the branch unread. For a
 repository whose config sets `extensions.refStorage` to `reftable`, it reads the branch from the
 `reftable/tables.list` in the checkout's own Git directory and the tables it names instead of
 `HEAD`. When the branch `HEAD` names is itself a symbolic ref, as Git does it follows the chain

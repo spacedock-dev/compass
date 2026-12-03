@@ -415,10 +415,10 @@ Alternatives weighed for the read itself:
   bound the whole-file read instead, and a stack over them leaves its branch unread, which the
   guide records as a limit.
 
-### A branch that is a symbolic ref
+### A branch that is a symbolic ref, and a detached reftable HEAD file
 
-A checkout could be named on a branch Git does not report. This was found by reading the reader
-against Git rather than from a report of a wrong lane.
+Two ways a checkout could be named on a branch Git does not report, both found by reading the
+reader against Git rather than from a report of a wrong lane.
 
 **A branch that is itself a symbolic ref.** With `HEAD` naming `refs/heads/old` and `old` made by
 `git symbolic-ref refs/heads/old refs/heads/b5`, Git reports `b5`. The reader named `old`. It now
@@ -445,6 +445,16 @@ branch has no loose file, which is nearly all of them.
   directory's, so the follow reads that one.
 - A symbolic ref to a name outside `refs/heads`, or one Git would refuse, names no branch, as when
   `HEAD` itself names one.
+
+**A commit id in a reftable `HEAD` file.** Git ignores the `HEAD` file of a reftable repository, and
+never writes anything but `ref: refs/heads/.invalid` there, so a commit id comes from a hand edit or
+another tool. The reader returned for a detached `HEAD` file before it knew the storage, which is
+what keeps SECURITY.md's promise that a detached checkout reads no config. It now also looks, once,
+for an entry named `reftable` in the Git directory, a presence check that opens nothing and follows
+no link, so a link counts as present. Found, the branch is unread and the origin is not read, so
+the lane says Compass can't tell, not that nothing works there. Rejected: reading the config
+for a detached `HEAD`, which would spend a read on every detached checkout to protect a repository
+shape Git cannot produce.
 
 ## Ended sessions and shared checkouts
 
