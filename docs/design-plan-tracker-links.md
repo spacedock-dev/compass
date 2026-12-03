@@ -303,8 +303,8 @@ a key names its lane in any checkout.
   inside the folder is still listed.
 - **Strict validation.** A non-list, an empty list, an entry that is not `owner/repo` (the GitHub
   source's repository grammar), a duplicate in any case, or more than 32 refuses the settings
-  file with "invalid tracker branch_repos", as `ask_labels` does. The refusal does not quote the
-  value.
+  file with "Tracker N: invalid branch_repos (...)", naming the entry as `ask_labels` does. The refusal
+  does not quote the value.
 - **Privacy markers.** None needed. The list is read from the settings file, compared with an
   origin Compass already keeps private, and published nowhere, so there is no text for a marker
   to redact. A session folder under a privacy marker is never read, so its origin is never

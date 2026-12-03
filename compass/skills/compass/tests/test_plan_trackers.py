@@ -1282,7 +1282,7 @@ class TrackerEntryPointTest(TrackerTestCase):
                 report = diagnostics._plan_report(self.application().state)
                 lines = "\n".join(diagnostics._plan_lines(report))
                 self.assertIn("Plan settings", lines)
-                self.assertIn("invalid tracker ask_labels", lines)
+                self.assertIn("Tracker 1: invalid ask_labels (a list of 1 to 32", lines)
                 self.assertNotIn(canary, lines)
                 self.runner.assert_not_called()
 
@@ -1312,7 +1312,7 @@ class TrackerEntryPointTest(TrackerTestCase):
                     self.runner.assert_not_called()
                     self.assertEqual([], report["trackers"])
                     lines = "\n".join(diagnostics._plan_lines(report))
-                    self.assertIn("invalid tracker ask_labels", lines)
+                    self.assertIn("Tracker 2: invalid ask_labels (a list of 1 to 32", lines)
                     self.assertNotIn(canary, lines)
                     self.assertEqual(200, status)
                     self.assertEqual({"state": "refused", "reason": reason}, json.loads(body))
