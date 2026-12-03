@@ -143,18 +143,27 @@ config has:
   pattern star allowed once): a star on both sides or neither, no `..`, no component starting with
   `.` or ending `.lock`, no control or space byte and none of `~^:?[\`, no `@{`, no empty
   component, and no trailing `.` or `/`. An empty `fetch` is valid and an empty `push` is not.
-- a `mirror`, `prune`, `pruneTags`, `skipDefaultUpdate` or `skipFetchAll` value that is not a
-  boolean, which Git dies on while loading the remote.
+- a `mirror`, `prune`, `pruneTags`, `promisor`, `skipDefaultUpdate` or `skipFetchAll` value Git
+  does not read as a boolean. Git dies on the first five while loading the remote, so `git remote
+  get-url origin` fails too; it dies on `promisor` only once `git fetch` starts. Measured on Git
+  2.56.1 by setting every `remote.<name>.*` key in `git help config` to `maybe` on a second
+  remote: these six are the keys whose bad value there stops the fetch.
 - a key written with no `=`. Git reports a missing value for `fetch`, `push`, `pushurl`, `proxy`,
   `vcs`, `uploadpack` and others, and Git 2.56 crashes on a bare `tagOpt` or `followRemoteHEAD`.
   The booleans accept a bare key, but a bare key on a remote is not a form anything writes, so
   every one counts.
 
-Measured against the real `git remote get-url origin` on about 18,000 generated `fetch` and `push`
-values (random strings of refname fragments, plus every pairing of prefix, source and destination
-shapes), the check said "clear" for none that Git refused. It is stricter than Git on purpose, and says "not
-clear" for what it does not unquote (a quote, `#`, `;` or a backslash in the value) and for a
-negative `push`, which Git 2.56 accepts. The control set is every config Git writes itself:
+`test_a_refspec_the_reader_calls_clear_is_one_git_accepts` builds 1,709 distinct values from
+every three-part string of twelve refname fragments, plus five hand-picked ones, and checks each
+as a `fetch` and as a `push`. Of the 3,418, the check calls 371 clear, and the real `git remote
+get-url origin` accepts every one. A one-off run of about 18,000 random values while the check was
+written, and a reviewer's run of 5,400 more, found none that Git refused either. The check is
+stricter than Git on purpose, and says "not clear" for what it does not unquote (a quote, `#`, `;`
+or a backslash in the value), for a negative `push`, which Git 2.56 accepts, and for a negative
+`fetch` of 40 or 64 hex digits: Git refuses the one as long as its repository's commit ids and
+accepts the other, and this read does not look up which hash a repository uses. Booleans are
+stricter the same way: Git takes any integer (`2`, `-1`, `0x10`), and the check counts every
+integer but 0 and 1 as not clear. The control set is every config Git writes itself:
 `git clone` with `--single-branch`, `--no-tags`, `--branch` and `--depth`, and `git remote add`
 with `-t`, `--mirror=fetch`, `--mirror=push`, `--tags` and `--no-tags`, `set-branches` with and
 without `--add`, `rename`, `set-url --push`, a second remote with a dotted or non-ASCII name and
@@ -168,14 +177,24 @@ remotes, and was already the more conservative reader.
 **A URL that is not text.** The URL was decoded as ASCII with replacement, so a URL ending in a
 byte from 0x80 to 0xFF named a repository with a replacement character in it. That name matched
 no lane, so it was harmless, but it was not what Git fetches from. The decode is now UTF-8 strict
-where the URL is read. A URL that does not decode, or that holds a non-ASCII space or
-non-printing character (such as U+00A0 or U+0085, which a later `strip` would have trimmed), leaves
-the origin unknown. A valid non-ASCII name such as `repo-café` is now named as written. An
+where the URL is read. A URL that does not decode, or that holds a space or a control or other
+non-printing character, leaves the origin unknown. That covers U+00A0 and U+0085 and the ASCII
+control bytes 0x01 to 0x1F and 0x7F: a later `strip` would have trimmed one at either end, though
+Git keeps it and fetches from the address with it. A valid non-ASCII name such as `repo-café` is now named as written. An
 alternative of cleaning the name in `git_status.parse_remote` was rejected: by then the evidence
 of undecodable bytes is gone.
 
-Accepted limits: a refspec or boolean written with quotes or a trailing comment, and a negative
-`push`, leave the origin unknown though Git reads them.
+Accepted limits:
+
+- A refspec or boolean written with quotes or a trailing comment, a negative `push`, a negative
+  `fetch` of the other hash's length and a boolean written as an integer other than 0 or 1 leave
+  the origin unknown, though Git reads them.
+- Two kinds of config Git refuses still name the origin, because the read does not check them. A
+  bad remote in the person's global or system Git config is one: the read never opens those
+  files, as for a global `insteadOf`. A value outside `[remote]` that Git refuses is the other,
+  such as `core.bare = maybe`, a `branch.main.remote` or `branch.main.merge` with no value, or
+  `fetch.prune = maybe`. Git dies on any bad value it loads, so closing this would mean checking
+  every key Git knows.
 
 ## Branch matching edge cases, 2026-12-03
 

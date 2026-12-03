@@ -324,7 +324,9 @@ Branch matching has limits, and these are known:
   or `push` refspec, a boolean such as `mirror` that is not one, or a key with no value, and an
   `origin` URL that is not valid text. Git would fetch from nowhere in the first case, so naming a
   repository would be a guess. A refspec written in quotes or with a comment also counts, though
-  Git reads it.
+  Git reads it, and so does a boolean written as a number other than 0 or 1. Compass does not
+  check your global Git config or settings outside `[remote]`, so a bad value there, such as
+  `core.bare = maybe`, still leaves the repository named even though Git refuses it.
 - A checkout with an older `remotes/origin` or `branches/origin` file in its Git folder counts as
   one whose repository Compass does not know, even if its config names an origin too. Compass
   looks for the file and does not read it.

@@ -1214,11 +1214,71 @@ class SessionCheckoutTest(unittest.TestCase):
             ("a pushurl key with no value", url + b"\tpushurl\n"),
             ("a bad boolean", url + b"\tmirror = maybe\n"),
             ("a bad prune boolean on another remote", url + other + b"\tprune = maybe\n"),
+            # Git ends the value at a comment character, which leaves these refspecs refused.
+            ("a push that is only a comment", url + b"\tpush = ;x\n"),
+            ("a fetch cut short by a comment", url + b"\tfetch = refs/heads/x.#y:refs/x\n"),
+            ("a negative commit id", url + b"\tfetch = ^" + b"0" * 40 + b"\n"),
         ):
             with self.subTest(label=label):
                 found = self.origin_of(data)
                 self.assertNotEqual(0, self.git_origin_url().returncode)
                 self.assertEqual((None, False), found)
+
+    def test_a_bad_promisor_boolean_on_any_remote_leaves_the_origin_unknown(self) -> None:
+        # Git reads the address without complaint but dies as soon as `git fetch` loads it.
+        url = b'[remote "origin"]\n\turl = https://github.com/paper-kite/atlas\n'
+        other = b'[remote "fork"]\n\turl = https://github.com/someone/atlas\n'
+        bare = self.root / "upstream.git"
+        git(self.root, "clone", "-q", "--bare", str(self.repo), str(bare))
+        rewrite = self.root / "rewrite.gitconfig"
+        # Only Git reads this file: it sends the fetch to a local copy instead of the network.
+        rewrite.write_text(
+            f'[url "{bare}"]\n\tinsteadOf = https://github.com/paper-kite/atlas\n',
+            encoding="utf-8",
+        )
+        for label, data in (
+            ("on origin", url + b"\tpromisor = maybe\n"),
+            ("on another remote", url + other + b"\tpromisor = maybe\n"),
+        ):
+            with self.subTest(label=label):
+                found = self.origin_of(data)
+                fetched = subprocess.run(
+                    [GIT or "git", "fetch", "--dry-run", "origin"],
+                    cwd=self.repo,
+                    check=False,
+                    capture_output=True,
+                    text=True,
+                    env={
+                        **os.environ,
+                        "GIT_CONFIG_GLOBAL": str(rewrite),
+                        "GIT_CONFIG_SYSTEM": os.devnull,
+                    },
+                )
+                self.assertNotEqual(0, fetched.returncode, fetched.stderr)
+                self.assertIn("promisor", fetched.stderr)
+                self.assertEqual((None, False), found)
+
+    def test_a_negative_commit_id_of_the_other_hash_length_leaves_the_origin_unknown(
+        self,
+    ) -> None:
+        # Git refuses a negative refspec of its own repository's hash length, and this read
+        # does not look up which hash a repository uses, so it refuses both lengths.
+        repo = self.root / "sha256"
+        git(self.root, "init", "-q", "--object-format=sha256", "-b", "main", str(repo))
+        git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(repo, "remote", "add", "origin", "https://github.com/paper-kite/atlas")
+        git(repo, "config", "--add", "remote.origin.fetch", "^" + "a" * 64)
+        refused = subprocess.run(
+            [GIT or "git", "remote", "get-url", "origin"],
+            cwd=repo,
+            check=False,
+            capture_output=True,
+            env={**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull},
+        )
+        self.assertNotEqual(0, refused.returncode)
+        found = self.checkout(repo)
+        assert found is not None
+        self.assertEqual((None, False), (found.origin, found.origin_absent))
 
     def test_a_refspec_git_accepts_but_this_read_does_not_unquote_leaves_the_origin_unknown(
         self,
@@ -1374,6 +1434,21 @@ class SessionCheckoutTest(unittest.TestCase):
                 data = b'[remote "origin"]\n\turl = ' + url + b"\n"
                 self.assertEqual((None, False), self.origin_of(data))
                 self.assertEqual(url, self.git_origin_url_bytes())
+
+    def test_an_origin_url_with_an_ascii_control_byte_leaves_the_origin_unknown(self) -> None:
+        for label, url in (
+            ("a unit separator at the end", b"https://github.com/good/repo\x1f"),
+            ("a unit separator at the start", b"\x1fhttps://github.com/good/repo"),
+            ("a record separator after a scp-style address", b"git@github.com:good/repo.git\x1e"),
+            ("a start-of-heading byte in the middle", b"https://github.com/good/repo\x01x"),
+            ("a delete byte at the end", b"https://github.com/good/repo\x7f"),
+        ):
+            with self.subTest(label=label):
+                data = b'[remote "origin"]\n\turl = ' + url + b"\n"
+                found = self.origin_of(data)
+                # Git keeps the byte, so it fetches from another address than the trimmed one.
+                self.assertEqual(url, self.git_origin_url_bytes())
+                self.assertEqual((None, False), found)
 
     def git_origin_url_bytes(self) -> bytes:
         return subprocess.run(

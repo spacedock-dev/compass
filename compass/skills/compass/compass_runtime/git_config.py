@@ -206,12 +206,15 @@ def config_reaches_outside(data: bytes) -> bool:
 _REFNAME_REFUSED = frozenset(b" ~^:?[\\\x7f") | frozenset(range(0x20))
 # Characters that would end a value or start a comment, which this read does not unquote.
 _UNQUOTED_ONLY = frozenset(b'"#;\\')
-# Git's `git_parse_maybe_bool` words, the integers 0 and 1 and the empty value; anything else
-# Compass does not recognise as a boolean makes Git die while it loads the remote.
+# Git's `git_parse_maybe_bool` words, the integers 0 and 1 and the empty value. Anything else is
+# counted as refused: Git dies on it, except that it also takes any other integer, which this
+# read leaves unknown on purpose because no Git command writes one.
 _BOOLEAN_WORDS = frozenset({b"", b"true", b"false", b"yes", b"no", b"on", b"off", b"0", b"1"})
 _OID_LENGTHS = (40, 64)
+# The `remote.<name>.*` keys Git reads as booleans when a fetch loads its remotes, measured
+# against git 2.56.1 with each key of `git help config` set to `maybe`.
 _REMOTE_BOOLEANS = frozenset(
-    {b"mirror", b"prune", b"prunetags", b"skipdefaultupdate", b"skipfetchall"}
+    {b"mirror", b"prune", b"prunetags", b"promisor", b"skipdefaultupdate", b"skipfetchall"}
 )
 
 

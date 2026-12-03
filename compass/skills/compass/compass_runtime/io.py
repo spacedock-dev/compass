@@ -1592,13 +1592,14 @@ def _url_origin(url: bytes) -> _Origin:
     """The host and repository of a plain URL, or unknown when its bytes are not clean text.
 
     Text that is not valid UTF-8, or that holds a space or control character of its own, names
-    no repository: a replacement character in the name would be one Git never fetched from.
+    no repository: a replacement character in the name would be one Git never fetched from, and
+    `parse_remote` would trim a control byte at either end that Git keeps.
     """
     try:
         text = url.decode("utf-8")
     except UnicodeDecodeError:
         return _UNKNOWN_ORIGIN
-    if any(ord(char) > 0x7F and not char.isprintable() for char in text):
+    if not text.isprintable():
         return _UNKNOWN_ORIGIN
     # Only the host and repository leave here: the URL can carry a credential.
     host, repository = git_status.parse_remote(text)
