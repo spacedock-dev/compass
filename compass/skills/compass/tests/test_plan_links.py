@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -585,7 +586,13 @@ class SessionCheckoutTest(unittest.TestCase):
         config.write_text("[core]\n\tbare = false\n" + "#" * (300 * 1024))
         found = self.checkout(self.repo)
         assert found is not None
-        self.assertEqual(("main", None), (found.branch, found.origin))
+        # Unread, the config cannot say the object name length the loose `main` must have.
+        self.assertEqual((None, False, None), (found.branch, found.branch_read, found.origin))
+        git(self.repo, "pack-refs", "--all")
+        found = self.checkout(self.repo)
+        assert found is not None
+        # A packed branch has no loose value to check, and is named.
+        self.assertEqual(("main", True, None), (found.branch, found.branch_read, found.origin))
 
     def test_a_person_whose_checkout_config_rewrites_origin_names_no_repository(self) -> None:
         upstream = "https://github.com/paper-kite/atlas"
@@ -1835,6 +1842,58 @@ class ReftableFormatTest(unittest.TestCase):
         self.assertEqual(offset, data.index(hidden))
         self.assertIsNone(rt_head([older, data]))
 
+    def test_a_branch_past_every_ref_of_an_indexed_table_is_read_from_an_older_table(
+        self,
+    ) -> None:
+        # Git's indexed lookup runs off the top of the newer table's index and reports that
+        # table does not hold the branch, so the older table's record decides.
+        zzz, b5 = b"refs/heads/zzz", b"refs/heads/b5"
+        older = rt_table([[rt_symref(zzz, b5)]], low=1, high=1)
+        table = rt_table(
+            [[rt_object(b"refs/heads/a1")], [rt_object(b"refs/heads/a2")]], low=2, high=2
+        )
+        first, second = rt_block_starts(table)
+        a1, a2 = rt_index_record(b"refs/heads/a1", first), rt_index_record(b"refs/heads/a2", second)
+        self.assertEqual(
+            reftable.Ref(True, b5), reftable.ref([older, rt_indexed(table, [a1, a2])], 20, zzz)
+        )
+        self.assertEqual(
+            reftable.Ref(False, None), reftable.ref([rt_indexed(table, [a1, a2])], 20, zzz)
+        )
+        # An index that sends that lookup to a block the ref blocks never reach cannot tell.
+        sends = rt_index_record(b"refs/heads/zzzz", second)
+        self.assertIsNone(reftable.ref([older, rt_indexed(table, [a1, sends])], 20, zzz))
+
+    def test_an_index_that_runs_off_below_its_top_level_cannot_tell(self) -> None:
+        zzz, b5 = b"refs/heads/zzz", b"refs/heads/b5"
+        older = rt_table([[rt_symref(zzz, b5)]], low=1, high=1)
+        table = rt_table(
+            [[rt_object(b"refs/heads/a1")], [rt_object(b"refs/heads/a2")]], low=2, high=2
+        )
+        first, second = rt_block_starts(table)
+        refs = table[:-68]
+
+        def index_block(*records: bytes) -> bytes:
+            body = rt_block(list(records), 4)
+            return b"i" + (4 + len(body)).to_bytes(3, "big") + body
+
+        def sealed(blocks: bytes, root: int) -> bytes:
+            footer = table[:24] + root.to_bytes(8, "big") + bytes(32)
+            return refs + blocks + footer + zlib.crc32(footer).to_bytes(4, "big")
+
+        lower = index_block(
+            rt_index_record(b"refs/heads/a1", first), rt_index_record(b"refs/heads/a2", second)
+        )
+        # The root's key says its lower block reaches `zzz`; that block's keys do not.
+        root = index_block(rt_index_record(b"refs/heads/zzzz", len(refs)))
+        two_levels = sealed(lower + root, len(refs) + len(lower))
+        self.assertIsNone(reftable.ref([older, two_levels], 20, zzz))
+        # Two top-level blocks: Git moves on into the second, whose key sends it to a block
+        # the ref blocks never reach.
+        top = index_block(rt_index_record(b"refs/heads/a1", first))
+        following = index_block(rt_index_record(b"refs/heads/zzzz", second))
+        self.assertIsNone(reftable.ref([older, sealed(top + following, len(refs))], 20, zzz))
+
     def test_obj_blocks_without_an_abbreviation_length_cannot_tell(self) -> None:
         # Git refuses a table whose footer places obj blocks with an abbreviation length of 0.
         table = rt_table([[BRANCH_HEAD]])
@@ -3048,7 +3107,8 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
             ("notes", lambda: replace(b"not a ref at all\n")),
             ("short id", lambda: replace(b"abc123\n")),
             ("empty", lambda: replace(b"")),
-            ("oversized", lambda: replace(b"ref: refs/heads/" + b"a" * 400 + b"\n")),
+            # Git reads this as `b5`; only the byte cap leaves it unread.
+            ("oversized", lambda: replace(b"ref: refs/heads/b5" + b"\n" * 300)),
             ("linked", link),
             ("hard link", hard),
             ("folder", folder),
@@ -3069,13 +3129,137 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
             b"ref:\n",
             b"ref: HEAD\n",
             b"ref: refs/heads/a..b\n",
-            b"ref: refs/heads/b5\0\n",
             b"xxxxxrefs/heads/b5\n",
-            b"ref:refs/heads/b5\n",
+            b"ref:\vrefs/heads/b5\n",
+            b"ref: refs/heads/b5\f\n",
         ):
             with self.subTest(content=content):
                 self.loose().write_bytes(content)
+                self.assertIsNone(self.git_says())
                 self.expect(None)
+
+    def test_a_symbolic_branch_file_git_reads_despite_its_spacing_names_the_branch_git_reports(
+        self,
+    ) -> None:
+        git(self.repo, "switch", "-q", "-c", "old")
+        for content in (
+            b"ref:refs/heads/b5\n",
+            b"ref:\trefs/heads/b5\n",
+            b"ref:   refs/heads/b5  \n",
+            b"ref: refs/heads/b5\r\n",
+            b"ref: refs/heads/b5\0junk\n",
+        ):
+            with self.subTest(content=content):
+                self.loose().write_bytes(content)
+                self.assertEqual("b5", self.git_says())
+                self.expect("b5")
+
+    def test_a_loose_branch_value_git_refuses_never_names_the_branch(self) -> None:
+        git(self.repo, "switch", "-q", "-c", "old")
+        sha1 = self.loose().read_bytes().strip()
+        self.assertEqual(40, len(sha1))
+        for content, git_reads in (
+            (sha1 + b"\n", True),
+            (sha1 + b" trailing words\n", True),
+            (sha1 + b"\0junk\n", True),
+            # A SHA-256 length name in a SHA-1 repository.
+            (sha1 + b"0" * 24 + b"\n", False),
+            (sha1 + b"\f\n", False),
+        ):
+            with self.subTest(content=content):
+                self.loose().write_bytes(content)
+                self.assertEqual("old" if git_reads else None, self.git_says())
+                self.expect("old" if git_reads else None)
+
+    def test_a_sha1_length_branch_value_in_a_sha256_repository_never_names_the_branch(
+        self,
+    ) -> None:
+        repo = self.root / "atlas-256"
+        git(self.root, "init", "-q", "--object-format=sha256", "-b", "main", str(repo))
+        git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(repo, "remote", "add", "origin", "https://github.com/paper-kite/atlas.git")
+        git(repo, "switch", "-q", "-c", "old")
+        loose = repo / ".git" / "refs" / "heads" / "old"
+        sha256 = loose.read_bytes().strip()
+        self.assertEqual(64, len(sha256))
+        for content, git_reads in ((sha256 + b"\n", True), (sha256[:40] + b"\n", False)):
+            with self.subTest(content=content):
+                loose.write_bytes(content)
+                self.assertEqual("old" if git_reads else None, self.git_says(repo))
+                self.expect("old" if git_reads else None, repo)
+
+    def test_a_link_or_private_folder_on_the_way_to_a_branch_file_leaves_the_branch_unread(
+        self,
+    ) -> None:
+        git(self.repo, "branch", "topic/b5")
+        git(self.repo, "branch", "side/b6")
+        self.symref("old", "refs/heads/topic/b5")
+        self.symref("lead/old", "refs/heads/side/b6")
+        heads = self.gitdir / "refs" / "heads"
+        outside = self.root / "outside"
+        outside.mkdir()
+
+        def linked(folder: Path) -> Callable[[], None]:
+            def make() -> None:
+                copy = outside / folder.name
+                shutil.copytree(folder, copy, symlinks=True)
+                shutil.rmtree(folder)
+                folder.symlink_to(copy, target_is_directory=True)
+
+            return make
+
+        def marker(folder: Path) -> Callable[[], None]:
+            def make() -> None:
+                (folder / ".private-marker").write_bytes(b"")
+
+            return make
+
+        def private() -> runtime_io.PlanPathPolicy:
+            identity = os.stat(heads / "topic")
+            return runtime_io.PlanPathPolicy(
+                private_ids=frozenset({(identity.st_dev, identity.st_ino)})
+            )
+
+        policies: dict[str, Callable[[], runtime_io.PlanPathPolicy]] = {
+            "plain": runtime_io.PlanPathPolicy,
+            "private": private,
+            "marked": lambda: runtime_io.PlanPathPolicy(marked_name=lambda name: name == "topic"),
+            "marker": lambda: runtime_io.PlanPathPolicy(marker_files=(".private-marker",)),
+        }
+        cases: tuple[tuple[str, str, Callable[[], object], str], ...] = (
+            ("old", "linked refs", linked(self.gitdir / "refs"), "plain"),
+            ("old", "linked refs/heads", linked(heads), "plain"),
+            ("old", "linked folder of the second read", linked(heads / "topic"), "plain"),
+            ("lead/old", "linked folder of the first read", linked(heads / "lead"), "plain"),
+            ("old", "private folder", lambda: None, "private"),
+            ("old", "marked folder", lambda: None, "marked"),
+            ("old", "marker in the folder of the second read", marker(heads / "topic"), "marker"),
+            (
+                "lead/old",
+                "marker in the folder of the first read",
+                marker(heads / "lead"),
+                "marker",
+            ),
+        )
+        pristine = self.root / "pristine-refs"
+        shutil.copytree(self.gitdir / "refs", pristine, symlinks=True)
+        for start, label, make, policy in cases:
+            with self.subTest(label=label):
+                self.policy = runtime_io.PlanPathPolicy()
+                self.head_on(start)
+                end = "topic/b5" if start == "old" else "side/b6"
+                # Unguarded, each case would name the end of the chain, as it does here.
+                self.expect(end)
+                self.policy = policies[policy]()
+                make()
+                self.expect(None)
+                if (self.gitdir / "refs").is_symlink():
+                    (self.gitdir / "refs").unlink()
+                else:
+                    shutil.rmtree(self.gitdir / "refs")
+                shutil.rmtree(outside)
+                outside.mkdir()
+                shutil.copytree(pristine, self.gitdir / "refs", symlinks=True)
 
     def test_a_branch_whose_folder_is_a_file_is_unread(self) -> None:
         git(self.repo, "switch", "-q", "-c", "topic/x")
@@ -3111,8 +3295,73 @@ class ReftableSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
         git(self.repo, "branch", "b5")
         self.symref("old", "refs/heads/b5")
         self.head_on("old")
-        with mock.patch.object(reftable, "ref", return_value=None):
+        with mock.patch.object(reftable.Stack, "ref", return_value=None):
             self.expect(None)
+
+    def test_a_branch_named_after_every_ref_of_an_older_indexed_table_is_named(self) -> None:
+        # A thousand local branches and no tag or remote ref: Git gives the packed table a ref
+        # index, and every name in it sorts before the branch HEAD names.
+        quiet = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        commit = subprocess.run(
+            [GIT or "git", "rev-parse", "HEAD"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            check=True,
+            env=quiet,
+        ).stdout.strip()
+        lines = "".join(f"create refs/heads/a{index:04d} {commit}\n" for index in range(1000))
+        subprocess.run(
+            [GIT or "git", "update-ref", "--stdin"],
+            cwd=self.repo,
+            input=lines,
+            text=True,
+            check=True,
+            env=quiet,
+        )
+        git(self.repo, "pack-refs")
+        git(self.repo, "switch", "-q", "-c", "zzz")
+        tables = (self.gitdir / "reftable" / "tables.list").read_text().split()
+        packed = (self.gitdir / "reftable" / tables[0]).read_bytes()
+        self.assertTrue(reftable._Table(packed).index_root)
+        self.assertEqual("zzz", self.git_says())
+        self.expect("zzz")
+
+    def test_the_checkouts_and_hops_of_one_repository_read_its_tables_once_per_reply(
+        self,
+    ) -> None:
+        quiet = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+        commit = subprocess.run(
+            [GIT or "git", "rev-parse", "HEAD"],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            check=True,
+            env=quiet,
+        ).stdout.strip()
+        lines = "".join(f"create refs/heads/a{index:03d} {commit}\n" for index in range(400))
+        subprocess.run(
+            [GIT or "git", "update-ref", "--stdin"],
+            cwd=self.repo,
+            input=lines,
+            text=True,
+            check=True,
+            env=quiet,
+        )
+        git(self.repo, "pack-refs")
+        git(self.repo, "branch", "b5")
+        self.symref("old", "refs/heads/b5")
+        self.head_on("old")
+        worktree = self.root / "wt"
+        git(self.repo, "worktree", "add", "-q", "-b", "zz-wt", str(worktree))
+        self.policy = runtime_io.PlanPathPolicy()
+        with rt_counted_work(reftable._WORK_BUDGET) as spent:
+            self.expect("b5")
+            self.expect("zz-wt", worktree)
+        # Three lookups run past the 400 packed branches: `old`, `b5` and `zz-wt`. Read once,
+        # with a block or two read again for each lookup, that is well under 800 records.
+        self.assertLess(spent[1], 800)
+        self.assertGreater(spent[1], 400)
 
     def test_a_symbolic_branch_among_many_branches_and_tables_is_followed(self) -> None:
         git(self.repo, "branch", "b5")

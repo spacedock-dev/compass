@@ -1523,13 +1523,16 @@ for an entry named `reftable` in the checkout's Git directory without opening it
 the `HEAD` file of a reftable repository; finding one leaves the branch unread. For a
 repository whose config sets `extensions.refStorage` to `reftable`, it reads the branch from the
 `reftable/tables.list` in the checkout's own Git directory and the tables it names instead of
-`HEAD`. When the branch `HEAD` names is itself a symbolic ref, as Git does it follows the chain
-(at most four branches, the limit Git's five levels leave after `HEAD`) to the branch at its end:
-through the loose ref files under the Git directory's `refs/heads` in a `files` repository (no
-symbolic ref lives in `packed-refs`), and through the same tables, those of the common Git
-directory for a linked worktree, in a reftable one. These are the same guarded reads, with the
-same 256-byte cap on a loose ref file and the same table caps, and nothing else is opened. It reads both for every such checkout, whichever tracker the lanes come from and whether
-or not a source lists `branch_repos`. Both
+`HEAD`. For a checkout on a branch it also reads that branch's own ref, to learn whether it is a
+symbolic ref, and follows the chain as Git does (at most four branches, the limit Git's five
+levels leave after `HEAD`) to the branch at its end: in a `files` repository, the branch's loose
+ref file, if any, under `refs/heads` in the common Git directory (a linked worktree's main
+repository; no symbolic ref lives in `packed-refs`), and in a reftable one, the common Git
+directory's tables as well as the worktree's own. These are the same guarded reads, with the
+same 256-byte cap on a loose ref file and the same table caps, and nothing else is opened. Tables
+read for one board refresh are kept in memory for the rest of that refresh only, so the checkouts
+of one repository share them. It reads `HEAD` and the config for every such checkout, whichever
+tracker the lanes come from and whether or not a source lists `branch_repos`. Both
 reads use the guarded plan file primitives: held directories, the privacy rules on every folder
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
 byte cap (256 bytes for `HEAD`, 256 KB for a config, 16 KB for `tables.list`, 4 MB for one table
@@ -1541,7 +1544,10 @@ stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is n
 `HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread.
 So does a branch that is a symbolic ref to a ref outside `refs/heads` or to a name Git would
 refuse, a chain that loops or runs past the limit, and a loose ref file that is neither an object
-name nor a symbolic ref, or cannot be read (a link, an oversized file, a folder in its place).
+name of the repository's length nor a symbolic ref, or cannot be read (a symbolic or hard link, an
+oversized file, a folder or other non-regular file in its place, a file where a folder should be,
+or a folder on the way that the privacy rules refuse, including one with more than 4,096 entries
+when marker files are set).
 So does a repository whose `config` Git would refuse for its format, in either ref storage: a
 format version above 1, any `extensions` value Git refuses (even with a valid one on a later line),
 with version 1 an extension Git does not know, or with version 0 one only version 1 allows. So

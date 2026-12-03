@@ -278,9 +278,11 @@ session working in a checkout whose branch names exactly one lane's issue appear
   branch now. Several live sessions in one checkout share its current branch, so each of them
   appears under the lane that branch names.
 
-Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables, and the branch's own ref when it is a symbolic ref), its `origin`
-setting and any `insteadOf` rewrite in its own Git config for this, and only for folders your privacy settings allow. It never shows or sends the branch or the remote. `--no-git` stops
-these reads, and tracker lanes without a lane folder then say Compass can't tell.
+Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), the branch's
+own ref, to follow it when it is a symbolic ref, its `origin` setting and any `insteadOf` rewrite
+in its own Git config for this, and only for folders your privacy settings allow. It never shows
+or sends the branch or the remote. `--no-git` stops these reads, and tracker lanes without a lane
+folder then say Compass can't tell.
 
 A lane folder comes first. A session inside exactly one lane folder goes to that lane whatever its
 branch says. A session inside two lane folders goes to neither, and its branch is not used.
@@ -354,7 +356,13 @@ Branch matching has limits, and these are known:
 - A branch that is itself a symbolic ref (`git symbolic-ref refs/heads/old refs/heads/b5`) is
   followed the way Git follows it, for up to four branches. Compass cannot read the branch when
   the chain loops, runs longer than Git allows, ends outside `refs/heads` or at a name Git would
-  refuse, or when a loose ref file on the way is damaged, oversized, a link or a folder. A
+  refuse, or when a loose ref file on the way is damaged, oversized, a link or a folder, or holds
+  a commit id of another length than the repository's. It also cannot read a branch whose loose
+  ref sits in a folder your privacy settings refuse: a folder under `.git/refs/heads` matching a
+  privacy marker or holding a marker file, as in a branch named `restricted/fix` with the marker
+  `restricted`, or, when you list marker files, a branch folder (including `refs/heads` itself)
+  holding more than 4,096 entries, which Compass will not scan for them. `git pack-refs` or
+  `git gc` packs loose branches and lifts that last limit. A
   repository with a `reftable` folder whose `HEAD` file holds a commit id, which Git itself never
   writes and ignores there, also leaves the branch unread, instead of counting as detached.
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every tracker lane

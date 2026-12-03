@@ -440,9 +440,28 @@ branch has no loose file, which is nearly all of them.
   the same lookup for another name (`reftable.ref`). A branch no table holds, or whose newest
   record is a deletion, is a plain branch, as it is when `HEAD` names a branch not yet born. A
   lookup the reader cannot place leaves the branch unread. A name that sorts past every ref in a
-  table that has a ref index is one Git's indexed lookup would run off, so it too is unread rather
-  than absent. A linked worktree's `HEAD` is in its own stack, and the branches are in the common
-  directory's, so the follow reads that one.
+  table that has a ref index runs off the top of that index, and Git's indexed lookup reports the
+  table as not holding it and reads on in the others, so the reader does too. Measured with 1,000
+  packed branches, no tag and no remote ref, and `HEAD` on a branch in a newer table: Git names the
+  branch, and an earlier version of this reader, which called that case unread, did not. An index
+  that sends the lookup to a block the ref blocks never reach still leaves the branch unread. A
+  linked worktree's `HEAD` is in its own stack, and the branches are in the common directory's, so
+  the follow reads that one.
+- Following a branch costs a lookup per hop, and every checkout on a branch makes at least one, so
+  a reftable stack is read once per board refresh and kept for the rest of it (`reftable.Stack`,
+  held by the refresh's privacy policy). A table's ref blocks are scanned in order once, and a
+  later lookup starts where the earlier ones stopped, reading again only the block that holds its
+  name. Measured on 30,000 packed branches with eight linked worktrees: one refresh fell from about
+  460 ms to about 60 ms, and a two-hop chain in the main checkout from about 96 ms to about 49 ms.
+  One lookup past most of a large table still scans it; seeking through the ref index as Git does
+  would cut that and is left for later. The stack is kept by its folder, its `tables.list` and each
+  table's identity, size and times, and the refresh holds at most two of the largest stacks' bytes.
+- In a `files` repository the loose ref is parsed as Git parses it: trailing space, tab, CR and LF
+  are trimmed, `ref:` may be followed by any of them before the target, the target ends at a NUL,
+  and a value must be an object name of exactly the repository's length (from
+  `extensions.objectFormat`) followed by the end, a NUL or one of those spaces. A value of the
+  other length, or one followed by a form feed or vertical tab, is one Git refuses, and leaves the
+  branch unread; so does any value when the config cannot be read for that length.
 - A symbolic ref to a name outside `refs/heads`, or one Git would refuse, names no branch, as when
   `HEAD` itself names one.
 

@@ -15,6 +15,7 @@ is bounded by them, and anything this read cannot place answers None rather than
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import re
 import zlib
@@ -96,42 +97,74 @@ def head(tables: Sequence[bytes], hash_len: int) -> Head | None:
     there, no record at all, a stack over the cap, tables out of update-index order or of another
     hash, or any table this read cannot place, is None.
     """
-    records = _newest(tables, hash_len, _HEAD)
-    return None if records is None else records.value
+    stack = Stack.read(tables, hash_len)
+    return None if stack is None else stack.head()
 
 
 def ref(tables: Sequence[bytes], hash_len: int, name: bytes) -> Ref | None:
-    """What the ref `name` holds across a stack, or None when this cannot tell.
+    """What the ref `name` holds across a stack, or None when this cannot tell (`Stack.ref`)."""
+    stack = Stack.read(tables, hash_len)
+    return None if stack is None else stack.ref(name)
 
-    The lookup is `head`'s, for another name: every table is read as Git's own lookup reads it,
-    and the newest record wins. A ref no table holds, or whose newest record is a deletion,
-    does not exist, which is an answer; a stack or table this read cannot place is None. A name
-    that sorts past every ref of a table that has a ref index is one Git's indexed lookup would
-    run off, so it is None as well, never a ref that is absent.
+
+class Stack:
+    """A stack of tables, oldest first, read for as many lookups as its reader makes.
+
+    Each lookup reads every table as Git's own lookup reads it, and the newest record wins. A
+    table's ref blocks are read in order, once: a later lookup starts where the earlier ones
+    stopped, and for a block they already read, reads that one block again for its record. So a
+    chain of symbolic branches, or several checkouts of one repository, scan the blocks once.
+    Reading on through the blocks spends one work budget for the stack; what a lookup reads
+    again, and the ref index it checks, spend one budget of its own.
     """
-    found = _newest(tables, hash_len, name)
-    if found is None:
-        return None
-    if found.value is None:
-        return Ref(False, None)
-    return Ref(True, found.value.target)
 
+    def __init__(self, tables: list[_Table]) -> None:
+        self._scans = [_Scan(table) for table in tables]
+        self._budget = _Budget()
 
-def _newest(tables: Sequence[bytes], hash_len: int, want: bytes) -> _Record | None:
-    """The newest table's record for `want`, a deletion as a record of None, or None if unread."""
-    if not tables or len(tables) > MAX_TABLES:
-        return None
-    try:
-        parsed = [_Table(data) for data in tables]
-        _check_stack(parsed, hash_len)
-        budget = _Budget()
-        records = [table.find(want, budget) for table in parsed]
-    except _MalformedError:
-        return None
-    for found in reversed(records):
-        if found is not None:
-            return found
-    return _NO_RECORD
+    @classmethod
+    def read(cls, tables: Sequence[bytes], hash_len: int) -> Stack | None:
+        """The stack of `tables`, or None for one this read cannot place (see `head`)."""
+        if not tables or len(tables) > MAX_TABLES:
+            return None
+        try:
+            parsed = [_Table(data) for data in tables]
+            _check_stack(parsed, hash_len)
+        except _MalformedError:
+            return None
+        return cls(parsed)
+
+    def head(self) -> Head | None:
+        """What `HEAD` holds, or None for a deletion, no record, or a table this cannot place."""
+        found = self._newest(_HEAD)
+        return None if found is None else found.value
+
+    def ref(self, name: bytes) -> Ref | None:
+        """What the ref `name` holds, or None when this cannot tell.
+
+        A ref no table holds, or whose newest record is a deletion, does not exist, which is an
+        answer; a table this read cannot place is None. A name that sorts past every ref of a
+        table with a ref index runs off that index, and Git reports that table as not holding
+        it, as this read does.
+        """
+        found = self._newest(name)
+        if found is None:
+            return None
+        if found.value is None:
+            return Ref(False, None)
+        return Ref(True, found.value.target)
+
+    def _newest(self, want: bytes) -> _Record | None:
+        """The newest table's record for `want` (a deletion is a record of None), None if unread."""
+        lookup = _Budget()
+        try:
+            records = [scan.find(want, self._budget, lookup) for scan in self._scans]
+        except _MalformedError:
+            return None
+        for found in reversed(records):
+            if found is not None:
+                return found
+        return _NO_RECORD
 
 
 class _Record(NamedTuple):
@@ -249,6 +282,73 @@ class _Block(NamedTuple):
     reached: bool
 
 
+class _Scan:
+    """How far one table's ref blocks have been read: where each block starts, its last name."""
+
+    def __init__(self, table: _Table) -> None:
+        self.table = table
+        self.starts: list[int] = []
+        self.lasts: list[bytes] = []
+        # Where the next block to read starts; None once the ref blocks end.
+        self.next: int | None = 0 if table.ref_end > table.header_len else None
+        # A block that could not be read stops every later read past it.
+        self.stuck = False
+
+    def find(self, want: bytes, shared: _Budget, lookup: _Budget) -> _Record | None:
+        """The table's record for `want`, or None when the table holds none.
+
+        Refs are sorted (`HEAD` before every `refs/` name), so the scan reads the ref blocks in
+        order up to the first block that reaches a name at or past `want`, and then the block
+        after it: Git's lookup peeks at that block's first name, and reads on into it for the
+        record after `want`. A table with a ref index must send Git's lookup to the same
+        block, or run off the index when no block reaches `want`. Each block read is checked
+        whole.
+        """
+        table = self.table
+        if self.next is None and not self.starts:
+            # An empty or log-only table: Git reads no refs from it.
+            return None
+        index = bisect.bisect_left(self.lasts, want)
+        if index < len(self.lasts):
+            prior = self.lasts[index - 1] if index else b""
+            found = table.ref_block(self.starts[index], prior, want, lookup).found
+        else:
+            while True:
+                if self.next is None:
+                    if table.index_root and table.index_seek(want, lookup) is not None:
+                        # Every name sorts before `want`, so Git's indexed lookup runs off the
+                        # top of the index and reports the table does not hold it. An index
+                        # that sends it to a block disagrees with the blocks.
+                        raise _MalformedError
+                    return None
+                block = self._read_on(want, shared)
+                if block.reached:
+                    found = block.found
+                    break
+            index = len(self.lasts) - 1
+        if index + 1 == len(self.lasts) and self.next is not None:
+            self._read_on(want, shared)
+        if table.index_root and table.index_seek(want, lookup) != self.starts[index]:
+            raise _MalformedError
+        return found
+
+    def _read_on(self, want: bytes, budget: _Budget) -> _Block:
+        """Read the next ref block, whose names must all sort after the last block's."""
+        pos = self.next
+        if self.stuck or pos is None:
+            raise _MalformedError
+        try:
+            block = self.table.ref_block(pos, self.lasts[-1] if self.lasts else b"", want, budget)
+            following = self.table.next_block(pos, block.end, _REF)
+        except _MalformedError:
+            self.stuck = True
+            raise
+        self.starts.append(pos)
+        self.lasts.append(block.last)
+        self.next = following
+        return block
+
+
 class _Table:
     """One table's header, footer and section bounds, checked before any record is read."""
 
@@ -279,37 +379,7 @@ class _Table:
                 raise _MalformedError
             self.ref_end = self.header_len
 
-    def find(self, want: bytes, budget: _Budget) -> _Record | None:
-        """The table's record for `want`, or None when the table holds none.
-
-        Refs are sorted (`HEAD` before every `refs/` name), so the scan reads the ref blocks in
-        order up to the first block that reaches a name at or past `want`, and then the block
-        after it: Git's lookup peeks at that block's first name, and reads on into it for the
-        record after `want`. A table with a ref index must send Git's lookup to the same
-        block. Each block read is checked whole.
-        """
-        if self.ref_end <= self.header_len:
-            # An empty or log-only table: Git reads no refs from it.
-            return None
-        pos: int | None = 0
-        prior = b""
-        while pos is not None:
-            block = self._ref_block(pos, prior, want, budget)
-            prior = block.last
-            following = self._next_block(pos, block.end, _REF)
-            if block.reached:
-                if following is not None:
-                    self._ref_block(following, prior, want, budget)
-                if self.index_root and self._index_seek(want, budget) != pos:
-                    raise _MalformedError
-                return block.found
-            pos = following
-        if self.index_root:
-            # Every name sorts before `want`: Git's indexed lookup would run off the index.
-            raise _MalformedError
-        return None
-
-    def _next_block(self, pos: int, block_end: int, kind: int) -> int | None:
+    def next_block(self, pos: int, block_end: int, kind: int) -> int | None:
         """Where Git reads the block after the one at `pos`, or None where its `kind` ends.
 
         Git steps a whole block size from a padded block's start, or to the block's end when
@@ -331,24 +401,35 @@ class _Table:
             return None
         return following
 
-    def _index_seek(self, want: bytes, budget: _Budget) -> int:
+    def index_seek(self, want: bytes, budget: _Budget) -> int | None:
         """The ref block Git's indexed lookup for `want` lands in, reading each index block whole.
 
         Git scans the top level from the root the footer names, moving on while the next index
         block's first key is at or before `want`; then, level by level, takes the first record
-        whose key (the last name in the block it points to) is at or past `HEAD`, until that
-        record points to a ref block. Each level sits before the one above it, so a pointer that
-        does not go back is a table this read cannot place.
+        whose key (the last name in the block it points to) is at or past `want`, until that
+        record points to a ref block. A name past every key of the last top-level block runs off
+        the index, which Git reports as a table that does not hold it: None. Each level sits
+        before the one above it, so a pointer that does not go back is a table this read cannot
+        place.
         """
         pos = self.index_root
         end, records = self._index_block(pos, budget)
-        while (following := self._next_block(pos, end, _INDEX)) is not None:
+        last_top = False
+        while True:
+            following = self.next_block(pos, end, _INDEX)
+            if following is None:
+                last_top = True
+                break
             following_end, following_records = self._index_block(following, budget)
             if following_records[0][0] > want:
                 break
             pos, end, records = following, following_end, following_records
+        top = True
         while True:
             target = next((offset for key, offset in records if key >= want), None)
+            if target is None and top and last_top:
+                return None
+            top = False
             if target is None or target >= pos:
                 raise _MalformedError
             kind = self.data[self.header_len if target == 0 else target]
@@ -391,7 +472,7 @@ class _Table:
             raise _MalformedError
         return block_end, records
 
-    def _ref_block(self, pos: int, prior: bytes, want: bytes, budget: _Budget) -> _Block:
+    def ref_block(self, pos: int, prior: bytes, want: bytes, budget: _Budget) -> _Block:
         """Read the ref block at `pos`, whose names must all sort after `prior`."""
         block_end, cursor, records_end, restarts = self._restart_points(pos, _REF, self.ref_end)
         found: _Record | None = None
