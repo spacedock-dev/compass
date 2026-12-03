@@ -1,0 +1,314 @@
+"""The stamp helper edits only a temporary copy of the compatibility file, never the real one."""
+
+from __future__ import annotations
+
+import ast
+import contextlib
+import io
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import codex_case_source_compat
+import codex_case_sources
+import codex_parser_stamp as stamp
+
+REAL_COMPAT = Path(codex_case_source_compat.__file__)
+A12, A13, A15 = ("a" * 64, "b" * 64, "c" * 64)
+F12, F13, F15 = ("1" * 64, "2" * 64, "3" * 64)
+R12, R13, R15 = ("d" * 64, "e" * 64, "f" * 64)
+SEED = f'''"""Prior stamps."""
+
+# note
+COMPATIBLE_PARSER_STAMPS: dict[str, str] = {{
+    # earlier change
+    "{A12}": (
+        "{F12}"
+    ),
+}}
+'''
+
+
+def fixture_with(versions: dict[str, str]) -> str:
+    return json.dumps({"parser_stamps": versions})
+
+
+class StampHelperTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = Path(directory.name)
+        self.compat = self.dir / "compat.py"
+        self.compat.write_text(SEED)
+        self.fixture = self.dir / "fixture.json"
+        self.fixture.write_text(fixture_with({"3.12": F12, "3.13": F13, "3.14": F13, "3.15": F15}))
+        self.real_before = REAL_COMPAT.read_bytes()
+
+    def tearDown(self) -> None:
+        self.assertEqual(self.real_before, REAL_COMPAT.read_bytes())
+
+    def run_main(self, probes: dict[str, stamp.Probe], *args: str) -> tuple[int, str]:
+        out, err = io.StringIO(), io.StringIO()
+        argv = [
+            *(a for path in probes for a in ("--python", path)),
+            "--compat",
+            str(self.compat),
+            "--fixture",
+            str(self.fixture),
+            *args,
+        ]
+        with (
+            mock.patch.object(stamp, "probe", side_effect=lambda path: probes[path]),
+            mock.patch.object(stamp, "interpreters", side_effect=lambda _explicit: list(probes)),
+            contextlib.redirect_stdout(out),
+            contextlib.redirect_stderr(err),
+        ):
+            code = stamp.main(argv)
+        return code, out.getvalue() + err.getvalue()
+
+    @staticmethod
+    def answers(**stamps: str) -> dict[str, stamp.Probe]:
+        versions = {"p312": "3.12", "p313": "3.13", "p314": "3.14", "p315": "3.15"}
+        return {
+            path: stamp.Probe(path, versions[path], stamps[path])
+            for path in versions
+            if path in stamps
+        }
+
+    def test_families_group_the_versions_whose_asts_render_alike(self) -> None:
+        self.assertEqual(
+            ["3.12", "3.13-3.14", "3.13-3.14", "3.15"],
+            [stamp.family_of(v) for v in ("3.12", "3.13", "3.14", "3.15")],
+        )
+
+    def test_this_interpreters_raw_stamp_ignores_the_table(self) -> None:
+        raw = stamp.raw_stamp()
+        self.assertRegex(raw, r"^[0-9a-f]{64}$")
+        with mock.patch.dict(codex_case_source_compat.COMPATIBLE_PARSER_STAMPS, {raw: "9" * 64}):
+            self.assertEqual("9" * 64, codex_case_sources.parser_digest())
+            self.assertEqual(raw, stamp.raw_stamp())
+            self.assertEqual("9" * 64, codex_case_sources.parser_digest())
+
+    def test_here_prints_the_stamp_and_its_family(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, stamp.main(["--here"]))
+        version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        self.assertIn(f"family {stamp.family_of(version)}", out.getvalue())
+        self.assertIn(stamp.raw_stamp(), out.getvalue())
+
+    def test_the_fingerprint_list_names_the_files_parser_digest_reads(self) -> None:
+        files = stamp.fingerprinted_files()
+        for expected in (
+            "compass/skills/compass/compass_runtime/reading.py",
+            "compass/skills/compass/compass_runtime/collectors/codex.py",
+            "scripts/codex_case_sources.py",
+            "scripts/mark_abstention.py",
+        ):
+            self.assertIn(expected, files)
+        self.assertNotIn("scripts/codex_case_source_compat.py", files)
+
+    def test_files_prints_every_fingerprinted_file_for_the_callers_search(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(0, stamp.main(["--files"]))
+        self.assertEqual(stamp.fingerprinted_files(), out.getvalue().split())
+
+    def test_the_guidance_names_the_files_the_ruling_and_the_procedure(self) -> None:
+        text = stamp.guidance()
+        self.assertIn("compass_runtime/reading.py", text)
+        self.assertIn("no Codex derivation path", text)
+        self.assertIn("docs/abstention/README.md", text)
+        self.assertIn(stamp.HEADING, text)
+        self.assertIn("re-freeze", text)
+
+    def test_the_guidance_sends_the_reader_to_the_callers_check_before_adding_entries(self) -> None:
+        text = stamp.guidance()
+        self.assertIn("step 1", text)
+        self.assertLess(text.index("step 1"), text.index("--add"))
+
+    def test_an_interpreter_passed_by_path_adds_to_discovery_instead_of_replacing_it(self) -> None:
+        with (
+            mock.patch.object(stamp, "discover", return_value=["/x/python3.12", "/x/python3.13"]),
+            mock.patch.object(sys, "executable", "/x/python3.12"),
+        ):
+            found = stamp.interpreters(["/y/python3.15"])
+        self.assertEqual(["/y/python3.15", "/x/python3.12", "/x/python3.13"], found)
+
+    def test_main_probes_the_discovered_interpreters_beside_one_passed_by_path(self) -> None:
+        probes = self.answers(p312=F12, p313=F13, p314=F13, p315=F15)
+        out = io.StringIO()
+        with (
+            mock.patch.object(stamp, "probe", side_effect=lambda path: probes[path]),
+            mock.patch.object(stamp, "discover", return_value=["p312", "p313", "p314"]),
+            mock.patch.object(sys, "executable", "p312"),
+            contextlib.redirect_stdout(out),
+        ):
+            code = stamp.main(
+                ["--python", "p315", "--compat", str(self.compat), "--fixture", str(self.fixture)]
+            )
+        self.assertEqual(0, code, out.getvalue())
+        self.assertNotIn("missing-interpreter", out.getvalue())
+
+    def test_the_fingerprint_list_refuses_a_file_parser_digest_reads_another_way(self) -> None:
+        def reads_one_file_by_open() -> str:
+            ast.parse(Path(stamp.__file__).read_bytes())
+            with (stamp.SCRIPTS / "mark_abstention.py").open("rb") as handle:
+                ast.parse(handle.read())
+            return "0" * 64
+
+        with (
+            mock.patch.object(codex_case_sources, "parser_digest", reads_one_file_by_open),
+            self.assertRaises(stamp.StampError),
+        ):
+            stamp.fingerprinted_files()
+
+    def test_the_guidance_says_all_four_interpreters_not_a_range(self) -> None:
+        self.assertIn("3.12, 3.13, 3.14 and 3.15", stamp.guidance())
+
+    def test_a_family_with_only_one_of_its_versions_probed_is_refused(self) -> None:
+        answers = self.answers(p312=R12, p313=R13, p315=R15)
+        code, out = self.run_main(answers, "--add", "why")
+        self.assertEqual(2, code, out)
+        self.assertIn("3.14", out)
+        self.assertIn("pass --python PATH", out)
+        self.assertEqual(SEED, self.compat.read_text())
+
+    def test_add_refuses_text_it_cannot_parse_back_instead_of_writing_it(self) -> None:
+        no_trailing_comma = (
+            f'COMPATIBLE_PARSER_STAMPS: dict[str, str] = {{\n    "{A12}": "{F12}"\n}}\n'
+        )
+        with self.assertRaises(stamp.StampError):
+            stamp.add_entries(no_trailing_comma, [(R12, F12)], "why")
+
+    def test_a_table_that_is_not_a_literal_dict_is_a_refusal_not_a_traceback(self) -> None:
+        with self.assertRaises(stamp.StampError):
+            stamp.read_table("COMPATIBLE_PARSER_STAMPS: dict[str, str] = dict(a=b)\n")
+
+    def test_add_skips_an_entry_the_table_already_maps(self) -> None:
+        self.assertEqual(SEED, stamp.add_entries(SEED, [(A12, F12)], "again"))
+
+    def test_a_reason_with_characters_that_split_lines_is_refused(self) -> None:
+        for reason in ("bad\x85line", "bad\u2028line", "tab\there"):
+            with self.subTest(reason=reason), self.assertRaises(stamp.StampError):
+                stamp.add_entries(SEED, [(R12, F12)], reason)
+
+    def test_probe_refuses_a_stamp_that_is_not_sixty_four_lowercase_hex(self) -> None:
+        for bad in ("xyz", "A" * 64, "a" * 63, '"; import os #'):
+            done = mock.Mock(returncode=0, stdout=json.dumps({"version": "3.12", "stamp": bad}))
+            with (
+                self.subTest(stamp=bad),
+                mock.patch.object(subprocess, "run", return_value=done),
+                self.assertRaises(stamp.StampError),
+            ):
+                stamp.probe("python")
+
+    def test_a_report_with_nothing_changed_needs_no_entries(self) -> None:
+        code, out = self.run_main(self.answers(p312=F12, p313=F13, p314=F13, p315=F15))
+        self.assertEqual(0, code, out)
+        self.assertIn("no entries needed", out)
+        self.assertEqual(SEED, self.compat.read_text())
+
+    def test_a_report_without_add_names_the_entries_and_writes_nothing(self) -> None:
+        code, out = self.run_main(self.answers(p312=R12, p313=R13, p314=R13, p315=R15))
+        self.assertEqual(1, code, out)
+        self.assertEqual(3, out.count("needs-entry"))
+        self.assertEqual(SEED, self.compat.read_text())
+
+    def test_add_writes_one_entry_per_family_mapped_to_the_fixtures_frozen_stamp(self) -> None:
+        code, out = self.run_main(
+            self.answers(p312=R12, p313=R13, p314=R13, p315=R15), "--add", "io.py reads more"
+        )
+        self.assertEqual(0, code, out)
+        text = self.compat.read_text()
+        table = stamp.read_table(text)
+        self.assertEqual({A12: F12, R12: F12, R13: F13, R15: F15}, table)
+        self.assertIn("    # io.py reads more\n", text)
+        compile(text, "compat.py", "exec")
+
+    def test_add_does_not_duplicate_what_the_table_already_maps(self) -> None:
+        answers = self.answers(p312=R12, p313=R13, p314=R13, p315=R15)
+        self.run_main(answers, "--add", "first")
+        once = self.compat.read_text()
+        code, out = self.run_main(answers, "--add", "second")
+        self.assertEqual(0, code, out)
+        self.assertEqual(once, self.compat.read_text())
+        self.assertEqual(1, once.count(R12))
+        self.assertNotIn("second", self.compat.read_text())
+
+    def test_a_stamp_already_in_the_table_counts_as_compatible(self) -> None:
+        code, out = self.run_main(self.answers(p312=A12, p313=F13, p314=F13, p315=F15))
+        self.assertEqual(0, code, out)
+        self.assertIn("compatible", out)
+
+    def test_add_refuses_a_stamp_that_is_another_familys_frozen_value(self) -> None:
+        code, out = self.run_main(
+            self.answers(p312=F13, p313=F13, p314=F13, p315=F15), "--add", "why"
+        )
+        self.assertEqual(2, code, out)
+        self.assertIn("already a frozen stamp of another family", out)
+        self.assertEqual(SEED, self.compat.read_text())
+
+    def test_a_family_whose_stamp_is_still_frozen_gets_no_entry(self) -> None:
+        self.run_main(self.answers(p312=F12, p313=R13, p314=R13, p315=F15), "--add", "why")
+        self.assertEqual({A12: F12, R13: F13}, stamp.read_table(self.compat.read_text()))
+
+    def test_add_never_writes_a_family_the_fixture_does_not_record(self) -> None:
+        self.fixture.write_text(fixture_with({"3.12": F12, "3.13": F13, "3.14": F13}))
+        code, out = self.run_main(
+            self.answers(p312=R12, p313=R13, p314=R13, p315=R15), "--add", "why"
+        )
+        self.assertEqual(0, code, out)
+        self.assertNotIn(R15, self.compat.read_text())
+        self.assertIn("unrecorded", out)
+
+    def test_a_missing_interpreter_is_reported_and_nothing_is_written(self) -> None:
+        answers = self.answers(p312=R12, p313=R13, p314=R13)
+        code, out = self.run_main(answers, "--add", "why")
+        self.assertEqual(2, code, out)
+        self.assertIn("missing-interpreter", out)
+        self.assertIn("3.15", out)
+        self.assertEqual(SEED, self.compat.read_text())
+        code, out = self.run_main(answers)
+        self.assertEqual(2, code, out)
+        self.assertIn("pass --python PATH", out)
+
+    def test_two_interpreters_of_one_family_must_agree(self) -> None:
+        code, out = self.run_main(self.answers(p312=R12, p313=R13, p314=A13, p315=R15))
+        self.assertEqual(2, code, out)
+        self.assertIn("disagree", out)
+
+    def test_add_needs_a_one_line_reason(self) -> None:
+        answers = self.answers(p312=R12, p313=R13, p314=R13, p315=R15)
+        for reason in ("", "  ", "two\nlines"):
+            with self.subTest(reason=reason):
+                code, out = self.run_main(answers, "--add", reason)
+                self.assertEqual(2, code, out)
+                self.assertEqual(SEED, self.compat.read_text())
+
+    def test_a_long_reason_wraps_inside_the_line_limit(self) -> None:
+        stamp_text = stamp.add_entries(SEED, [(R12, F12)], "word " * 60)
+        self.assertLessEqual(max(len(line) for line in stamp_text.splitlines()), 100)
+
+    def test_the_real_table_parses_and_every_value_is_a_stamp(self) -> None:
+        table = stamp.read_table(REAL_COMPAT.read_text())
+        self.assertEqual(dict(codex_case_source_compat.COMPATIBLE_PARSER_STAMPS), table)
+
+    def test_probe_runs_the_interpreter_in_isolated_mode(self) -> None:
+        found = stamp.probe(sys.executable)
+        self.assertEqual(f"{sys.version_info.major}.{sys.version_info.minor}", found.version)
+        self.assertEqual(stamp.raw_stamp(), found.stamp)
+
+    def test_probe_reports_an_interpreter_that_cannot_run(self) -> None:
+        with self.assertRaises(stamp.StampError):
+            stamp.probe(str(self.dir / "no-such-python"))
+
+
+if __name__ == "__main__":
+    unittest.main()
