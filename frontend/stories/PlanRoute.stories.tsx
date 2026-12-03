@@ -198,9 +198,11 @@ export const TrackerAsksPresent: Story = {
     const canvas = within(canvasElement);
     const waiting = within(await canvas.findByRole('region', { name: 'Waiting on you' }));
     const asks = within(waiting.getByRole('list', { name: 'Tracker asks' }));
-    const link = asks.getByRole('link', { name: 'Approve the sign lettering' });
+    const link = asks.getByRole('link', {
+      name: 'Approve the sign lettering, opens the issue on GitHub',
+    });
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute('href', 'https://github.com');
+    await expect(link).toHaveAttribute('href', 'https://github.com/paper-kite/atlas/issues/21');
     await expect(asks.getByText('GitHub milestone · github.com')).toBeVisible();
     await expect(waiting.queryByText('Tracker asks are not measured.')).toBeNull();
     await expect(waiting.queryByText('No tracker asks.')).toBeNull();
@@ -335,15 +337,35 @@ export const LaneAbsenceHiddenWhenDone: Story = {
   },
 };
 
+export const TrackerAskWithoutAddress: Story = {
+  args: {
+    plan: {
+      ...githubAsksPlan('present'),
+      trackerAsks:
+        githubAsksPlan('present').trackerAsks?.map((ask) => ({ ...ask, link: null })) ?? null,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const waiting = within(await canvas.findByRole('region', { name: 'Waiting on you' }));
+    const asks = within(waiting.getByRole('list', { name: 'Tracker asks' }));
+    const link = asks.getByRole('link', { name: 'Approve the sign lettering' });
+    await expect(link).toHaveAttribute('href', 'https://github.com');
+    await expect(asks.getByText('GitHub milestone · github.com')).toBeVisible();
+  },
+};
+
 export const LinearTrackerAsksPresent: Story = {
   args: { plan: linearAsksPlan },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const waiting = within(await canvas.findByRole('region', { name: 'Waiting on you' }));
     const asks = within(waiting.getByRole('list', { name: 'Tracker asks' }));
-    const link = asks.getByRole('link', { name: 'Map the old apple trees' });
+    const link = asks.getByRole('link', {
+      name: 'Map the old apple trees, opens the issue in Linear',
+    });
     await expect(link).toBeVisible();
-    await expect(link).toHaveAttribute('href', 'https://linear.app');
+    await expect(link).toHaveAttribute('href', 'https://linear.app/orchard-labs/issue/ORC-3');
     await expect(asks.getByText('Linear project milestone · linear.app')).toBeVisible();
     await expect(waiting.queryByText('Tracker asks are not measured.')).toBeNull();
     await expect(waiting.queryByText('No tracker asks.')).toBeNull();
@@ -696,7 +718,7 @@ export const MixedGitHubAndLinearPlan: Story = {
     const linear = within(canvas.getByRole('article', { name: 'Finish the north plot' }));
     await expect(linear.getByText(/^Target /)).toHaveAttribute('datetime', '2026-11-04');
     const waiting = within(canvas.getByRole('region', { name: 'Waiting on you' }));
-    await expect(waiting.getByRole('link', { name: 'Approve the sign lettering' })).toBeVisible();
+    await expect(waiting.getByRole('link', { name: /^Approve the sign lettering/ })).toBeVisible();
     await expect(waiting.getByText('GitHub milestone · github.com')).toBeVisible();
 
     planReads.clock.advance(20_000);
@@ -707,7 +729,7 @@ export const MixedGitHubAndLinearPlan: Story = {
     await expect(sources.getAllByText('The last read is out of date.')).toHaveLength(2);
     await expect(sources.getByText('Read')).toBeVisible();
     await expect(github.getByText('0 of 1 lane is done')).toBeVisible();
-    await expect(waiting.getByRole('link', { name: 'Approve the sign lettering' })).toBeVisible();
+    await expect(waiting.getByRole('link', { name: /^Approve the sign lettering/ })).toBeVisible();
   },
 };
 

@@ -42,6 +42,8 @@ interface PublishedTrackerAsk {
   readonly source: string;
   readonly lane: string;
   readonly goals: readonly string[];
+  /* The issue's own address under the host rule, or null: the row then links the host. */
+  readonly link: string | null;
 }
 
 interface PlanRowChanges<Row> {
@@ -293,6 +295,7 @@ function cleanLinks(body: Fields): Fields {
     ...body,
     lanes: mapList(body['lanes'], withLaneFields),
     sources: mapList(body['sources'], withLink),
+    trackerAsks: mapList(body['trackerAsks'], withLink),
     trackerRead: isRecord(read)
       ? {
           ...read,

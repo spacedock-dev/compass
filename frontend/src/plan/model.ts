@@ -15,9 +15,14 @@ import { observedFor } from '../observed/select';
 import { harnessLabels } from '../sessions/rows';
 import type { SessionRoute } from '../router/grammar';
 
+export type PlanTrackerAsk = NonNullable<ReadyPlan['trackerAsks']>[number] & {
+  /* The issue, or null when no address was validated: the page then links the tracker's host. */
+  readonly issue: PlanLink | null;
+};
+
 export interface PlanModel {
   readonly asks: readonly PlanAsk[];
-  readonly trackerAsks: ReadyPlan['trackerAsks'] | undefined;
+  readonly trackerAsks: readonly PlanTrackerAsk[] | null | undefined;
   readonly waitingSessions: readonly PlanWaitingSession[];
   readonly goals: readonly PlanGoal[];
   readonly design: readonly PlanNote[];
@@ -433,7 +438,12 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
       tracker: sourceKinds.has('tracker'),
       diagrams: sourceKinds.has('diagrams'),
     },
-    trackerAsks: plan.trackerAsksEnabled ? plan.trackerAsks : undefined,
+    trackerAsks: plan.trackerAsksEnabled
+      ? (plan.trackerAsks?.map((ask) => ({
+          ...ask,
+          issue: planLink(ask.link, ask.title, issueOpens(ask.link)),
+        })) ?? null)
+      : undefined,
     waitingSessions,
     goals: plan.goals.map((goal) => ({
       id: goal.id,

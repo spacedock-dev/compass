@@ -292,17 +292,26 @@ function WaitingOnYou({
                 aria-label={PLAN_WORDS.trackerAsks}
                 className="m-0 grid list-none gap-3 p-0"
               >
-                {trackerAsks.map(({ lane, title, source, linkHost }) => (
+                {trackerAsks.map(({ lane, title, source, linkHost, issue }) => (
                   <li key={lane} className="grid min-w-0 gap-1">
-                    <a
-                      href={`https://${linkHost}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={cn(titleLink, 'w-fit max-w-[var(--measure)] font-semibold')}
-                      data-authored
-                    >
-                      {title}
-                    </a>
+                    {issue ? (
+                      <TrackerLink
+                        link={issue}
+                        className="w-fit max-w-[var(--measure)] font-semibold"
+                      >
+                        {title}
+                      </TrackerLink>
+                    ) : (
+                      <a
+                        href={`https://${linkHost}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={cn(titleLink, 'w-fit max-w-[var(--measure)] font-semibold')}
+                        data-authored
+                      >
+                        {title}
+                      </a>
+                    )}
                     <p className="m-0 text-label leading-relaxed text-muted-foreground">
                       {source} · {linkHost}
                     </p>

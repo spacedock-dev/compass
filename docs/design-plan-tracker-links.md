@@ -1,6 +1,6 @@
 # Plan tracker links and the branch join
 
-The Plan page links each tracker source and tracker lane to the page Compass read, and joins a
+The Plan page links each tracker source, tracker lane and tracker ask to the page Compass read, and joins a
 session to a tracker lane by its checkout's branch when no lane folder is declared.
 [Tracker links](../SECURITY.md#tracker-links) and the
 [session join](../SECURITY.md#plan-session-join) in SECURITY.md own the contract;
@@ -22,6 +22,12 @@ the owner rulings and the alternatives that were weighed and rejected.
 - Folder first: exactly one lane folder wins; two link no lane and the branch is not consulted.
   Otherwise a branch naming exactly one lane links it. A lane with no session says which absence
   applies: Compass checked and found none, Compass can't tell, or not checked yet.
+
+## Owner ruling, 2026-12-03
+
+- A tracker ask opens its issue, at the address its lane row publishes, built from the merged
+  lane so the two cannot name different issues. An ask without a validated address, including one
+  under a privacy marker, keeps its link to the tracker's home page rather than becoming plain text.
 
 ## Why an empty list needs evidence
 
