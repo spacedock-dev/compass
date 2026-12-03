@@ -52,4 +52,16 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "4b5fe85ab4de0619de3ff68cfdf717521b2d6da6638c5c06701d49bef1e34680": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # The Plan page's checkout reader in io.py now leaves the origin unknown for a remote Git
+    # refuses to load and a URL that is not text (#1244). Only the plan session join calls it,
+    # the Codex derivation reads none of it, and the frozen cases revalidate.
+    "42cbbe6f2896304885e0cf9834fbcc3dee4bf6c99644813e1bfa7b99df4227f8": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "04a42f5708107672d37df1b430773e0b48f2db3ba3bf7ae2ec9af1daab45b625": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "582395259d03e43555b8e4aa54d7250e1ac5d14bcbdf468d6f871fb0cf8f974b": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
