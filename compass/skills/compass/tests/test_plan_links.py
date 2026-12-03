@@ -2914,7 +2914,7 @@ class ListedRepositoryJoinTest(unittest.TestCase):
 class LaneJoinPublicationTest(unittest.TestCase):
     """The lane session join and tracker links, through the HTTP reply."""
 
-    orc_issue = ORC_ISSUE
+    orc_issue: model.IssueRef | None = ORC_ISSUE
     # A second Linear source (a milestone of the same project) that reads the same issue.
     second_orc: model.IssueRef | None = None
 
@@ -3130,6 +3130,16 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-4")
         lanes = self.lanes((("s1", self.other),), lane_folders={ORC_LANE: str(self.other)})
         self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+
+    def test_a_folder_lane_where_one_source_names_an_issue_and_another_none_cant_tell(
+        self,
+    ) -> None:
+        self.orc_issue = None
+        self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-3")
+        named = self.worktree("ORC-3-catalogue")
+        lanes = self.lanes((("s1", named),), lane_folders={ORC_LANE: str(self.other)})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        self.assertIsNone(self.orc_link())
 
     def test_a_folder_lane_whose_sources_agree_on_the_issue_still_says_none_found(self) -> None:
         self.also_read(None)
