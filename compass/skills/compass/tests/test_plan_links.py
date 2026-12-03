@@ -1275,6 +1275,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
     """The lane session join and tracker links, through the HTTP reply."""
 
     orc_issue = ORC_ISSUE
+    # A second Linear source (a milestone of the same project) that reads the same issue.
+    second_orc: model.IssueRef | None = None
 
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
@@ -1314,6 +1316,19 @@ class LaneJoinPublicationTest(unittest.TestCase):
                     "workspace": "orchard-labs",
                     "project": "Orchard",
                 },
+                *(
+                    [
+                        {
+                            "provider": "linear",
+                            "kind": "milestone",
+                            "workspace": "orchard-labs",
+                            "project": "Orchard",
+                            "milestone": "acb05865-94ba-4b5f-b961-6a54c71dc5c2",
+                        }
+                    ]
+                    if self.second_orc is not None
+                    else []
+                ),
             ],
             **extra,
         }
@@ -1328,7 +1343,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
         ) -> tracker_refresh.Observation:
             source = model.Source(kind, label, "https://example.invalid")
             goal = model.Goal(
-                f"goal-{kind.split(maxsplit=1)[0]}",
+                # Each source is its own goal, so two reads of one lane both reach the merge.
+                f"goal-{kind.replace(' ', '-')}",
                 "Chart the bay",
                 None,
                 model.Origin(source),
@@ -1353,6 +1369,18 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 "linear project",
                 links.linear_project("orchard-labs", "25fb972bc19d"),
                 ((ORC_LANE, self.orc_issue),),
+            ),
+            *(
+                ()
+                if self.second_orc is None
+                else (
+                    read(
+                        "Linear milestone",
+                        "linear milestone",
+                        links.linear_project("orchard-labs", "25fb972bc19d"),
+                        ((ORC_LANE, self.second_orc),),
+                    ),
+                )
             ),
         )
 
@@ -1399,6 +1427,60 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
     def listed(self, *repositories: str) -> None:
         self.orc_issue = model.IssueRef("linear", "orchard-labs", "ORC-3", repositories)
+
+    def also_read(self, repositories: tuple[str, ...] | None) -> None:
+        self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-3", repositories)
+
+    def orc_link(self) -> str | None:
+        (row,) = (row for row in self.payload(None)["lanes"] if row["id"] == ORC_LANE)
+        link: str | None = row["link"]
+        return link
+
+    def test_two_sources_listing_different_repositories_join_the_issue_from_either(
+        self,
+    ) -> None:
+        self.listed("paper-kite/atlas")
+        self.also_read(("other-harbor/signal",))
+        inside = self.worktree("ORC-3-catalogue")
+        outside = self.worktree("orc-3-signal", self.other)
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", inside),))[ORC_LANE])
+        self.assertEqual(([key("s2")], None), self.lanes((("s2", outside),))[ORC_LANE])
+        self.assertIsNotNone(self.orc_link())
+
+    def test_a_source_with_no_list_lets_the_issue_join_from_any_repository(self) -> None:
+        self.listed("paper-kite/atlas")
+        self.also_read(None)
+        outside = self.worktree("orc-3-signal", self.other)
+        self.assertEqual(([key("s2")], None), self.lanes((("s2", outside),))[ORC_LANE])
+        self.assertIsNotNone(self.orc_link())
+
+    def test_two_sources_listing_the_same_repositories_in_another_order_keep_the_issue(
+        self,
+    ) -> None:
+        self.listed("paper-kite/atlas", "other-harbor/signal")
+        self.also_read(("other-harbor/signal", "paper-kite/atlas"))
+        inside = self.worktree("ORC-3-catalogue")
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", inside),))[ORC_LANE])
+        # The list stays in the process when two sources carry it.
+        self.assertNotIn(b"other-harbor/signal", self.body)
+        self.assertIsNotNone(self.orc_link())
+
+    def test_two_sources_naming_different_issues_for_one_lane_link_nowhere(self) -> None:
+        self.second_orc = model.IssueRef("linear", "orchard-labs", "ORC-4")
+        named = self.worktree("ORC-3-catalogue")
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes((("s1", named),))[ORC_LANE])
+        self.assertIsNone(self.orc_link())
+
+    def test_a_lane_with_a_folder_never_says_none_found_while_a_listed_branch_works_on_it(
+        self,
+    ) -> None:
+        inside = self.worktree("ORC-3-catalogue")
+        for second in (("other-harbor/signal",), None):
+            with self.subTest(second=second):
+                self.listed("paper-kite/atlas")
+                self.also_read(second)
+                lanes = self.lanes((("s1", inside),), lane_folders={ORC_LANE: str(self.other)})
+                self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
 
     def test_a_listed_repository_joins_a_key_and_another_repository_names_nothing(self) -> None:
         self.listed("paper-kite/atlas", "synthetic-owner/synthetic-listed")

@@ -139,7 +139,11 @@ saying it found no session. [The limits below](#branch-matching-limits) list whe
 
 Compass refuses the settings file, and the diagnosis says "invalid tracker branch_repos", when the
 value is not a list of one to 32 `owner/repo` names, or repeats a name in any case. Only Linear
-sources take it. Leave it out and matching stays as before. Compass reads the list from your
+sources take it. Leave it out and matching stays as before.
+
+When two Linear sources read the same issue, such as a project and one of its milestones, Compass
+combines their lists. The key names its lane in a repository either source lists. If one of them
+has no `branch_repos`, the key counts in any repository. Compass reads the list from your
 settings file and never publishes it.
 
 ## Show tracker asks

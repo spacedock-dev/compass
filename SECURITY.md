@@ -1513,8 +1513,9 @@ device and inode to the declared lane folders. It links a session when exactly o
 appears in the admitted ancestry, and links it to no lane when two do. A session below no lane
 folder, whose board row has not recorded its end, may join a tracker lane by its checkout's
 branch: for those folders only, after the ancestry check admits them, Compass reads the
-checkout's `HEAD` and, for a GitHub issue or a Linear issue whose source lists `branch_repos`, the
-`origin` URL and any `insteadOf` rewrite in the repository's `config` and the worktree's own config. Both
+checkout's `HEAD` and, unless `HEAD` is detached, the repository's `config` and the worktree's own
+config, for the `origin` URL and any `insteadOf` rewrite. It reads both for every such checkout,
+whichever tracker the lanes come from and whether or not a source lists `branch_repos`. Both
 reads use the guarded plan file primitives: held directories, the privacy rules on every folder
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
 byte cap (256 bytes for `HEAD`, 256 KB for a config). Compass finds the checkout by climbing from

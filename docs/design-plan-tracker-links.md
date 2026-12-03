@@ -216,8 +216,14 @@ a key names its lane in any checkout.
   and nothing in the Linear read maps repositories to a workspace. The reader knows, so the reader
   says.
 - **Where it lives.** The list is attached to each issue as the read builds it, so two sources of
-  one workspace may differ. Copies of one issue that disagree already name no issue (they link
-  nowhere and match no branch), and that now includes disagreeing lists.
+  one workspace may list different repositories for the same issue. Those copies still name one
+  issue, so the lane keeps its link and its branch match, and the repositories are merged: if any
+  source lists none, the key names its lane in any repository, and otherwise in any repository
+  some source lists. Each source says where that issue's branches may live, so the union keeps
+  every one of them. Treating different lists as disagreement was rejected: it dropped the link,
+  and a lane with a lane folder then fell back to the folder alone and could say Compass found no
+  session while one worked on the issue in a listed repository. Copies that name different issues
+  still name none (they link nowhere and match no branch).
 - **Strict validation.** A non-list, an empty list, an entry that is not `owner/repo` (the GitHub
   source's repository grammar), a duplicate in any case, or more than 32 refuses the settings
   file with "invalid tracker branch_repos", as `ask_labels` does. The refusal does not quote the
