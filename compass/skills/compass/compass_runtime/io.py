@@ -1037,7 +1037,7 @@ def _marker_scan(directory: int, markers: tuple[str, ...]) -> bool:
 def _present_at(directory: int, name: str) -> bool:
     try:
         os.stat(name, dir_fd=directory, follow_symlinks=False)
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         return False
     return True
 
@@ -1619,7 +1619,8 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
 def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
     """The branch a session folder's checkout is on, and for GitHub where its origin points.
 
-    Reads only `HEAD` and the repository's `config` files, through the same guards as a plan
+    Reads only `HEAD` and the repository's `config` files, and looks for an `origin` entry in its
+    `remotes` and `branches` folders without opening it, through the same guards as a plan
     source: held directories, the privacy policy on every folder walked (including the Git
     directory a linked worktree points to), no links and a byte cap. The caller runs it only
     for a folder whose ancestry was admitted. None means the checkout could not be read.
@@ -1662,6 +1663,21 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
 
 
+def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
+    """Whether a `remotes` or `branches` folder holds an `origin` entry, which Git still reads.
+
+    The entry is only looked for, never read. The folder is held like every other one walked, so
+    a link or anything but a plain folder raises rather than being followed.
+    """
+    directory = _plan_subdirectory(common, folder, policy)
+    if directory is None:
+        return False
+    try:
+        return _present_at(directory, "origin")
+    finally:
+        os.close(directory)
+
+
 def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
     # An unreadable config leaves the branch readable: a Linear key needs no repository.
     try:
@@ -1671,14 +1687,13 @@ def _checkout_origin(gitdir: int, policy: PlanPathPolicy) -> _Origin:
                 _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES),
                 _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES),
             ]
-            # Git still reads an origin from these older files, which are only looked for, never
-            # read: a remote kept in one is as unknown here as one the config could not place.
-            legacy = any(_present_at(common, f"{folder}/origin") for folder in _LEGACY_REMOTES)
+            legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
         finally:
             os.close(common)
     except (PlanReadError, NotOwnedError, OSError):
         return _UNKNOWN_ORIGIN
     if configs[0] is None or legacy:
+        # A remote kept in a legacy file is as unknown here as one the config could not place.
         return _UNKNOWN_ORIGIN
     return _config_origin(configs[0], configs[1])
 

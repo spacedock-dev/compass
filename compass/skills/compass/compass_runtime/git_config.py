@@ -48,8 +48,9 @@ def _subsection_end(data: bytes, index: int) -> int | None:
         return None
     index += 1
     while index < len(data) and data[index] != ord('"'):
-        # Git reads a NUL here as part of a name and then cuts the name short at it.
-        if data[index] == 0:
+        # Git reads a NUL here, escaped or not, as part of a name and then cuts the name short at
+        # it: `[remote "origin.url\<NUL>"]` makes its keys `remote.origin.url`.
+        if data[index] == 0 or data[index : index + 2] == b"\\\x00":
             return None
         index += 2 if data[index] == ord("\\") else 1
         if index > len(data) or b"\n" in data[index - 2 : index]:
