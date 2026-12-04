@@ -4638,6 +4638,49 @@ class LaneJoinPublicationTest(unittest.TestCase):
             git(folder, "config", setting, value)
         return folder
 
+    def nested_bare_checkout(self) -> Path:
+        git(self.other, "switch", "-qc", "ORC-3-signal")
+        git(self.repo, "branch", "1180-links")
+        bare = self.other / "nested.git"
+        git(self.root, "clone", "-q", "--bare", "--branch", "1180-links", str(self.repo), str(bare))
+        git(bare, "remote", "set-url", "origin", "git@github.com:paper-kite/atlas.git")
+        return bare
+
+    def test_a_reader_sees_the_nested_bare_checkout_join_its_own_lane(self) -> None:
+        bare = self.nested_bare_checkout()
+        folder = bare / "work"
+        folder.mkdir()
+        self.assertEqual("1180-links", git_quiet(folder, "branch", "--show-current"))
+        self.assertEqual(
+            "git@github.com:paper-kite/atlas.git", git_quiet(folder, "remote", "get-url", "origin")
+        )
+        self.assertEqual("ORC-3-signal", git_quiet(self.other, "branch", "--show-current"))
+
+        lanes = self.lanes((("nested", folder), ("evidence", self.repo)))
+        self.assertEqual(([key("nested")], None), lanes[GH_LANE])
+        self.assertEqual(([], "none-found"), lanes[ORC_LANE])
+
+    def test_a_reader_sees_uncertainty_when_the_nested_bare_layout_cannot_be_read(self) -> None:
+        bare = self.nested_bare_checkout()
+        objects = bare / "objects"
+        if getattr(os, "geteuid", lambda: 0)() != 0:
+            objects.chmod(0o600)
+            try:
+                with self.subTest(objects="directory that denies lookup"):
+                    self.assert_unreadable_bare_lane(bare)
+            finally:
+                objects.chmod(0o700)
+        objects.rename(self.root / "objects")
+        objects.touch()
+        with self.subTest(objects="regular file"):
+            self.assert_unreadable_bare_lane(bare)
+
+    def assert_unreadable_bare_lane(self, bare: Path) -> None:
+        self.assertEqual("ORC-3-signal", git_quiet(bare, "branch", "--show-current"))
+        lanes = self.lanes((("nested", bare), ("evidence", self.repo)))
+        self.assertEqual((None, "cannot-match"), lanes[GH_LANE])
+        self.assertEqual((None, "cannot-match"), lanes[ORC_LANE])
+
     def test_a_person_whose_checkout_rewrites_origin_and_names_the_issue_sees_compass_cannot_tell(
         self,
     ) -> None:
@@ -5148,6 +5191,32 @@ class LaneJoinPublicationTest(unittest.TestCase):
                     },
                 )
                 self.assertEqual(([], "none-found"), lanes[GH_LANE])
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "Needs non-root POSIX"
+    )
+    def test_a_reader_cannot_infer_a_private_session_below_a_parent_that_denies_lookup(
+        self,
+    ) -> None:
+        parent = self.repo / "denied"
+        private = parent / "sealed"
+        private.mkdir(parents=True)
+        self.assertEqual("main", git_quiet(private, "branch", "--show-current"))
+        self.addCleanup(parent.chmod, 0o700)
+        parent.chmod(0o600)
+        with self.assertRaises(PermissionError):
+            os.path.realpath(private, strict=True)
+
+        for git_enabled in (True, False):
+            with self.subTest(git_enabled=git_enabled):
+                options: dict[str, Any] = {
+                    "git_probe_enabled": git_enabled,
+                    "lane_folders": {GH_LANE: str(self.repo)},
+                    "private": {"roots": [], "markers": [{"value": "sealed", "mode": "component"}]},
+                }
+                baseline = self.lanes((), **options)
+                self.assertEqual(([], "none-found"), baseline[GH_LANE])
+                self.assertEqual(baseline, self.lanes((("private", private),), **options))
 
     def test_a_reader_can_tell_when_git_is_off_and_a_lane_folder_misses_a_live_session(
         self,

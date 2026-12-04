@@ -1552,11 +1552,14 @@ reads use the guarded plan file primitives: held directories, the privacy rules 
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
 byte cap (256 bytes for `HEAD`, 256 KB for a config, 8 MB for `packed-refs`, 16 KB for
 `tables.list`, 4 MB for one table and 8 MB for a stack of at most 64 tables). A table name must
-be a plain name inside the `reftable` folder. Compass finds the checkout by climbing from
-the session folder, and stops at any parent the privacy walk to that folder did not admit, so a
-folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
-stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence. A
-`HEAD` naming a branch Git would refuse, or a ref outside `refs/heads`, leaves the branch unread.
+be a plain name inside the `reftable` folder. Compass climbs from the session folder to the
+nearest folder with a `.git` entry or a bare layout (`HEAD`, `objects` and `refs` at its root).
+A bare layout needs searchable, admitted `objects` and `refs` directories. Compass treats the
+checkout as unknown if either check fails or if both layouts are present. Each parent in the
+climb must be one the privacy walk admitted, so a folder moved after the walk cannot lead into
+a private one. It runs no program, and `--no-git` stops both reads. The branch must be
+`refs/heads/<name>`. A detached `HEAD` is no evidence. A `HEAD` naming a branch Git would refuse,
+or a ref outside `refs/heads`, leaves the branch unread.
 So does a branch that is a symbolic ref to a ref outside `refs/heads` or to a name Git would
 refuse, a chain that loops or runs past the limit, and a loose ref file that is neither an object
 name of the repository's length nor a symbolic ref, or cannot be read. Reasons include a symbolic
@@ -1654,8 +1657,10 @@ matches and carries `cannot-match`. This includes a running session without a re
 and the cases above where the session's folder, checkout, branch or origin leaves multiple
 possibilities. Other lists of matched keys carry a null reason. The list is null with
 `not-checked` only for a cold snapshot. A private or deleted session folder joins no lane and
-its checkout is never read. The same holds for a folder whose ancestry Compass could look up
-but could not clear under the ownership rule or the marker scan cap. Folders above the user's own,
+its checkout is never read. A privacy marker that matches a component of the recorded path
+excludes the session before filesystem lookup, even when a parent denies access. The same
+exclusion applies when Compass can look up a folder's ancestry but cannot clear it under the
+ownership rule or the marker scan cap. Folders above the user's own,
 such as `/` or `/tmp`,
 are checked under the privacy rules without the ownership rule; lane folders keep it, so they
 never match one. If any session folder's path cannot be looked up, and no private folder on

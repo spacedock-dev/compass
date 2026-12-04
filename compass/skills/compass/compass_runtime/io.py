@@ -1141,6 +1141,9 @@ def plan_session_ancestry(path: str, policy: PlanPathPolicy) -> frozenset[tuple[
     """
     if os.name == "nt" or not os.path.isabs(path):
         return None
+    # The recorded name can be private even if an earlier component denies lookup.
+    if policy.marked_name and any(policy.marked_name(part) for part in path.split("/") if part):
+        return frozenset()
     try:
         return _session_identities(path, policy.check)
     except (PlanReadError, NotOwnedError):
@@ -1814,7 +1817,7 @@ def _url_origin(url: bytes) -> _Origin:
 
 
 def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None:
-    """The nearest folder at or above a held folder with a .git entry, or None at the top.
+    """The nearest .git or bare repository boundary above or at the held folder.
 
     Each parent must be one the privacy walk to the folder admitted: a folder moved after that
     walk could otherwise climb into a private one.
@@ -1822,7 +1825,7 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
     current = os.dup(start)
     try:
         for _ in range(_CHECKOUT_DEPTH):
-            if _present_at(current, ".git"):
+            if _git_directory_at(current):
                 found, current = current, -1
                 return found
             flags = os.O_RDONLY | (getattr(os, "O_DIRECTORY", 0) or 0) | os.O_NOFOLLOW
@@ -1876,8 +1879,13 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
             return PlanCheckout(None)
         held.callback(os.close, root)
         if _bare_layout(root):
-            # Git would read this folder as a bare repository instead of its .git entry.
-            return None
+            # With both layouts, Git can fall back to the root if it refuses the .git entry.
+            if _present_at(root, ".git"):
+                return None
+            for name in ("objects", "refs"):
+                with hold_plan_directory(name, policy, parent_fd=root) as directory:
+                    # A layout marker can be a file or a directory Git cannot search.
+                    os.stat(".", dir_fd=directory)
         gitdir = _plan_git_dir(root, policy)
         held.callback(os.close, gitdir)
         head = _read_plan_leaf_at(gitdir, "HEAD", _GIT_HEAD_BYTES)
