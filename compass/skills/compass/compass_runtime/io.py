@@ -1475,6 +1475,21 @@ _LOOSE_OBJECTS = {
     length: re.compile(rb"[0-9a-fA-F]{%d}(?:[\0 \t\n\r].*)?" % (2 * length), re.DOTALL)
     for length in (20, 32)
 }
+# Git's `packed-refs`, which it reads for a branch with no loose file and stops on when the file
+# is unreadable or holds a line it does not expect (refs/packed-backend.c): an optional
+# `# pack-refs with:` line, then `<object name> <ref>` lines, each optionally followed by one
+# `^<object name>` peel line. Git checks less than this for one lookup; a file it might still
+# read leaves the branch unread, never named wrongly.
+_PACKED_REFS = {
+    length: re.compile(
+        rb"(?:# pack-refs with:[^\n]*\n)?"
+        rb"(?:[0-9a-fA-F]{%d} [^\x00-\x20\x7f]+\n(?:\^[0-9a-fA-F]{%d}\n)?)*"
+        % (2 * length, 2 * length)
+    )
+    for length in (20, 32)
+}
+# A `packed-refs` of about 100,000 refs; a larger one leaves the branch unread.
+_PACKED_REFS_BYTES = 8 * 1024 * 1024
 # Git takes a folder as a checkout when its HEAD is a commit or any `ref: refs/` line, and
 # otherwise passes over it to the checkout above (setup.c `validate_headref`).
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
@@ -1966,18 +1981,22 @@ def _loose_symref_end(
     """The branch Git reports when `branch` is itself a loose symbolic ref, followed as Git does.
 
     A branch with no loose file is a plain one (packed refs hold no symbolic ref, and a branch
-    not yet born is named as it is). A file that is no object name of the repository's length
-    (`hash_len`, None when this read cannot tell it) or symbolic ref, one that cannot be read,
-    or a chain past `_BRANCH_READS` names no branch. Git trims trailing whitespace, takes
-    `ref:` and any whitespace before the target, and stops the target at a NUL. Reads go through
-    the same held directories as the HEAD read, in the common directory a linked worktree shares.
+    not yet born is named as it is), once `packed-refs` is absent or one Git reads (Git stops
+    on one it cannot read, even for a branch it does not hold). A file that is no object name of
+    the repository's length (`hash_len`, None when this read cannot tell it) or symbolic ref, one
+    that cannot be read, or a chain past `_BRANCH_READS` names no branch. Git trims trailing
+    whitespace, takes `ref:` and any whitespace before the target, and stops the target at a NUL.
+    Reads go through the same held directories as the HEAD read, in the common directory a linked
+    worktree shares.
     """
     value = None if hash_len is None else _LOOSE_OBJECTS.get(hash_len)
     try:
         name = branch
         for _ in range(_BRANCH_READS):
             data = _loose_ref(common, name, policy)
-            if data is None or (value is not None and value.fullmatch(data)):
+            if data is None:
+                return (name, True) if _packed_refs_readable(common, hash_len) else (None, False)
+            if value is not None and value.fullmatch(data):
                 return name, True
             trimmed = data.rstrip(_GIT_SPACE)
             if not trimmed.startswith(b"ref:"):
@@ -1990,6 +2009,21 @@ def _loose_symref_end(
     except (PlanReadError, NotOwnedError, OSError):
         return None, False
     return None, False
+
+
+def _packed_refs_readable(common: int, hash_len: int | None) -> bool:
+    """Whether the common directory's `packed-refs` is absent or one Git reads (`_PACKED_REFS`).
+
+    With the repository's object name length unknown, a file of either length passes. A link,
+    a special file, a folder or a file over `_PACKED_REFS_BYTES` raises, as a loose ref does.
+    """
+    data = _read_plan_leaf_at(common, "packed-refs", _PACKED_REFS_BYTES)
+    if data is None:
+        return True
+    lengths = tuple(_PACKED_REFS) if hash_len is None else (hash_len,)
+    return any(
+        length in _PACKED_REFS and _PACKED_REFS[length].fullmatch(data) for length in lengths
+    )
 
 
 def _loose_ref(common: int, branch: str, policy: PlanPathPolicy) -> bytes | None:

@@ -1535,16 +1535,19 @@ symbolic ref, and follows the chain as Git does (at most four branches, the limi
 levels leave after `HEAD`) to the branch at its end: in a `files` repository, the branch's loose
 ref file, if any, under `refs/heads` in the common Git directory (a linked worktree's main
 repository; no symbolic ref lives in `packed-refs`), and in a reftable one, the common Git
-directory's tables as well as the worktree's own. These are the same guarded reads, with the
-same 256-byte cap on a loose ref file and the same table caps, and nothing else is opened. Tables
+directory's tables as well as the worktree's own. For a branch with no loose ref file, it also
+reads the common directory's `packed-refs`, only to check that Git could read it: Git stops on
+one it cannot, even for a branch it does not hold. These are the same guarded reads, with the
+same 256-byte cap on a loose ref file, an 8 MB cap on `packed-refs` and the same table caps, and
+nothing else is opened. Tables
 read for one board refresh are kept in memory for the rest of that refresh only, so the checkouts
 of one repository share them. It reads `HEAD` and the config for every such checkout, whichever
 tracker the lanes come from and whether or not a source lists `branch_repos`. Both
 reads use the guarded plan file primitives: held directories, the privacy rules on every folder
 walked, including the Git directory a linked worktree points to, no symbolic or hard links, and a
-byte cap (256 bytes for `HEAD`, 256 KB for a config, 16 KB for `tables.list`, 4 MB for one table
-and 8 MB for a stack of at most 64 tables). A table name must be a plain name inside the
-`reftable` folder. Compass finds the checkout by climbing from
+byte cap (256 bytes for `HEAD`, 256 KB for a config, 8 MB for `packed-refs`, 16 KB for
+`tables.list`, 4 MB for one table and 8 MB for a stack of at most 64 tables). A table name must
+be a plain name inside the `reftable` folder. Compass finds the checkout by climbing from
 the session folder, and stops at any parent the privacy walk to that folder did not admit, so a
 folder moved after the walk cannot lead into a private one. It runs no program, and `--no-git`
 stops both reads. The branch must be `refs/heads/<name>`; a detached `HEAD` is no evidence. A
@@ -1555,7 +1558,10 @@ name of the repository's length nor a symbolic ref, or cannot be read. Reasons i
 or hard link, an oversized file, a special file, a file where a folder should be, or a folder that
 the privacy rules refuse, including one with more than 4,096 entries when marker files are set.
 A directory at the exact ref path goes through the same guarded directory walk. If admitted, it
-counts as an absent loose ref, as it does in Git.
+counts as an absent loose ref, as it does in Git. An absent loose ref names the branch only when
+`packed-refs` is absent, or is a regular file under its cap holding only the lines Git writes
+there. A `packed-refs` that is a folder, a link, over its cap or holds any other line leaves the
+branch unread: Git stops on a file it cannot read or parse, and Compass reads no file past its cap.
 So does a repository whose `config` sets `extensions.compatObjectFormat`, in either ref storage,
 because some builds of Git refuse it, and one whose `config` Git's grammar rejects. So does a
 repository whose `config` Git would refuse for its format, in either ref storage: a format version

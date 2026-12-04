@@ -351,8 +351,9 @@ Branch matching has limits, and these are known:
   table reaches 4 MB at somewhere around 90,000 to 120,000 refs, depending on how long the names
   are, and sooner when the reflog is long, because the same tables hold it. A linked worktree
   keeps its own small stack, so this limit is about the main checkout. Compass also cannot read
-  the branch when it encounters damage in any table in the stack, since Git reads them all, or when a table
-  written with a `reftable.blockSize` as large as the table holds more than about 100,000 refs.
+  the branch when it encounters damage in any table in the stack, since Git reads them all, or
+  when a table written with a `reftable.blockSize` as large as the table holds more than about
+  100,000 refs.
   When Git compacts the tables during a refresh and a table is gone, Compass reads the list once
   more (Git keeps trying for a few seconds), and says it can't tell if the table is still missing.
   Compass also cannot read the branch of any checkout, in either ref storage, whose config sets
@@ -368,8 +369,11 @@ Branch matching has limits, and these are known:
   refuse, or when a loose ref file on the way is damaged, oversized or holds an object name of
   another length than the repository's. A missing config or one over the 256 KB read cap leaves
   Compass without the hash length it needs to read a loose object name. A packed branch can still
-  be named. Compass refuses old-style symbolic refs stored as symlinks and hard-linked loose refs
-  because either kind of link can lead to files outside the admitted checkout. It also cannot read
+  be named. A branch with no loose ref file is read only when `packed-refs` is absent or one Git
+  can read, so Compass cannot read it when `packed-refs` is a folder, a link, over 8 MB (about
+  100,000 refs), or holds a line Git does not write there. Compass refuses old-style symbolic refs
+  stored as symlinks and hard-linked loose refs because either kind of link can lead to files
+  outside the admitted checkout. It also cannot read
   a branch whose loose ref sits in a folder your privacy settings refuse, such as a folder under
   `.git/refs/heads` matching a privacy marker or holding a marker file, as in a branch named
   `restricted/fix` with the marker

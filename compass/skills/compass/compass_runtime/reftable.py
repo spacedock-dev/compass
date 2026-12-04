@@ -374,6 +374,10 @@ class _Table:
             if any(fields[:3]) or fields[3] not in {0, self.header_len}:
                 raise _MalformedError
             self.ref_end = self.header_len
+        elif self.ref_end > self.header_len and data[self.header_len] != _REF:
+            # Git takes a table's refs as present only when its first block is a ref block, a
+            # check an indexed seek past the first block would otherwise never make.
+            raise _MalformedError
 
     def next_block(self, pos: int, block_end: int, kind: int) -> int | None:
         """Where Git reads the block after the one at `pos`, or None where its `kind` ends.

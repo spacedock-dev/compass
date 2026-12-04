@@ -408,8 +408,8 @@ Alternatives weighed for the read itself:
   first checked the index walk against a scan, then replaced the scan for indexed tables with
   checks on the blocks the seek lands near.
 - **Reading only the newest table that holds `HEAD`, and only as far as its block.** The first
-  version did this too. Git reads every table and the block after `HEAD`'s, so damage there made
-  Git fail, or name the older table's branch, while Compass named the newest one's.
+  version did this too. Git reads every table, and can read the block after `HEAD`'s, so damage
+  there made Git fail, or name the older table's branch, while Compass named the newest one's.
 - **Reading only the first block.** It would avoid reading a whole table, but it needs a
   partial-read primitive beside the guarded whole-file read that every plan file uses. The caps
   bound the whole-file read instead, and a stack over them leaves its branch unread, which the
@@ -432,8 +432,15 @@ branch has no loose file, which is nearly all of them.
   pointing at itself names no branch.
 - In a `files` repository a branch is a plain ref unless it has a loose file under `refs/heads`
   that reads `ref: <name>`; `packed-refs` never holds a symbolic ref. No file means a plain branch,
-  packed or not yet born, and Git reports its own name. A file that is an object name is plain
-  too. A file that cannot be read through the guarded plan primitives leaves the branch unread.
+  packed or not yet born, and Git reports its own name, once it has read `packed-refs`. Git stops
+  on a `packed-refs` it cannot read or that holds a line it does not expect, even for a branch the
+  file does not hold, so the reader names the branch only when the file is absent or parses as
+  Git writes it, and otherwise leaves it unread. Git checks less than that for one lookup; the
+  stricter check can leave unread a branch Git names, never the reverse. Measured with 30,000
+  packed branches (a 1.9 MB `packed-refs`) and the checkout's branch among them, the check took
+  that checkout's read from 0.38 ms to 11.79 ms, the median of 11 runs. A file that is an object
+  name is plain too. A file that cannot be read through the guarded plan primitives leaves the
+  branch unread.
   That includes symbolic and hard links, oversized files and a file where a folder should be.
 - In a reftable repository the branch's record is looked up in the stack the way `HEAD`'s is, by
   the same lookup for another name (`reftable.ref`). A branch no table holds, or whose newest
@@ -456,11 +463,17 @@ branch has no loose file, which is nearly all of them.
 - Indexed tables now seek from the footer's root, across the top level and through any lower levels.
   Each selected entry gives the last key of the block it points to. The reader checks those keys,
   checks the blocks adjacent to the selected ref block, and verifies the last indexed leaf ends the
-  ref section before accepting an index run-off as absence. These reads fit under the existing
-  lookup work bound. Measured on macOS with Git 2.56.1, 30,000 packed branches at the default block
-  size, and checkout branches sorting after them. Across 11 warm-file runs with a fresh Plan policy
-  each time, median checkout read time fell from 47.73 ms to 1.97 ms for the main checkout, and from
-  56.81 ms to 14.38 ms for the main checkout and eight linked worktrees together.
+  ref section before accepting an index run-off as absence. Git reads the block after the selected
+  one only when the record it wants ends its block; the reader always reads it, which can leave
+  unread a branch Git names. Git takes a table's refs as present only when its first block is a
+  ref block, which a seek past that block never reads, so the reader checks that type when it
+  opens the table. Index pointers must point back, at a block before their own and outside the
+  header, so a damaged index cannot send the seek round in a loop. These reads fit under the
+  existing lookup work bound. Measured on macOS with Git 2.56.1, 30,000 packed branches at the
+  default block size, and checkout branches sorting after them. Across 11 warm-file runs with a
+  fresh Plan policy each time, median checkout read time fell from 47.73 ms to 1.97 ms for the main
+  checkout, and from 56.81 ms to 14.38 ms for the main checkout and eight linked worktrees
+  together.
 - In a `files` repository the loose ref is parsed as Git parses it: trailing space, tab, CR and LF
   are trimmed, `ref:` may be followed by any of them before the target, the target ends at a NUL,
   and a value must be a hexadecimal object name of exactly the repository's length (from
