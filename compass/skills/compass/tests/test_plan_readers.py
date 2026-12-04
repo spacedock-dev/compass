@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -105,6 +106,77 @@ class PlanRepoTestCase(unittest.TestCase):
 
 @unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
 class PlanReadersTest(PlanRepoTestCase):
+    def test_the_reader_gets_goals_when_git_only_writes_to_pipes(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        git_with_pipes = (
+            "import os, stat, sys\n"
+            "if not all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (1, 2)):\n"
+            "    sys.exit(1)\n"
+            "os.execv(sys.argv[1], sys.argv[1:])\n"
+        )
+        with (
+            mock.patch.object(git_status, "_executable", return_value=sys.executable),
+            mock.patch.object(git_status, "_SAFE_READ", ("-c", git_with_pipes, GIT)),
+        ):
+            plan = readers.read_plan(config).model
+        self.assertEqual(
+            [goal.title for goal in plan.goals], ["Restore the model ship", "Light the display"]
+        )
+
+    def test_the_reader_gets_no_goals_when_git_cleanup_finishes_past_the_deadline(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        start = time.monotonic()
+        clock = mock.Mock(monotonic=mock.Mock(return_value=start))
+        capture = git_status.PlanTreeReader._capture
+
+        def finish(
+            tree: git_status.PlanTreeReader, args: tuple[str, ...], *rest: Any
+        ) -> bytes | None:
+            result = capture(tree, args, *rest)
+            if args[:2] == ("cat-file", "blob"):
+                clock.monotonic.return_value = start + 11
+            return result
+
+        with (
+            mock.patch.object(git_status, "time", clock),
+            mock.patch.object(
+                git_status.PlanTreeReader, "_capture", autospec=True, side_effect=finish
+            ),
+        ):
+            plan = readers.read_plan(config, git_deadline=start + 10).model
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "git timed out")
+
+    def test_the_reader_gets_no_goals_when_git_cleanup_needs_more_than_the_grace(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        deadline = time.monotonic() + 3
+        run, wait = supervise.run, supervise.Group._wait_group
+        reading_blob = False
+
+        def capture(command: tuple[str, ...], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+            nonlocal reading_blob
+            reading_blob = command[-3:-1] == ("cat-file", "blob")
+            return run(command, **kwargs)
+
+        def reap(group: supervise.Group, reap_deadline: float) -> None:
+            if reading_blob:
+                # The group can only be confirmed stopped one second after the request deadline.
+                if reap_deadline < deadline + 1:
+                    raise supervise.UnstoppedError
+            else:
+                wait(group, reap_deadline)
+
+        with (
+            mock.patch.object(supervise, "run", side_effect=capture),
+            mock.patch.object(supervise.Group, "_wait_group", autospec=True, side_effect=reap),
+        ):
+            plan = readers.read_plan(config, git_deadline=deadline).model
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "unreadable")
+
     def test_the_reader_sees_an_unreadable_source_when_the_final_git_capture_is_too_large(
         self,
     ) -> None:
@@ -115,14 +187,32 @@ class PlanReadersTest(PlanRepoTestCase):
             "args = sys.argv[1:]\n"
             "result = subprocess.run(args, check=False)\n"
             "if result.returncode == 0 and 'cat-file' in args:\n"
-            "    sys.stderr.buffer.write(b'x' * (96 * 1024))\n"
+            "    sys.stderr.buffer.write(b'x' * 1024)\n"
             "sys.exit(result.returncode)\n"
         )
         with (
             mock.patch.object(git_status, "_executable", return_value=sys.executable),
             mock.patch.object(git_status, "_SAFE_READ", ("-c", git_with_large_stderr, GIT)),
-            mock.patch.object(supervise.Group, "_over_limit", return_value=False),
+            mock.patch.object(git_status, "_PLAN_STDERR_LIMIT", 512),
+            mock.patch.object(supervise.Group, "_poll_output"),
         ):
+            plan = readers.read_plan(config).model
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "unreadable")
+
+    def test_the_reader_gets_no_goals_if_a_git_output_pipe_is_still_open(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        run = supervise.run
+
+        def keep_writer(
+            command: tuple[str, ...], **kwargs: Any
+        ) -> subprocess.CompletedProcess[Any]:
+            if command[-3:-1] == ("cat-file", "blob"):
+                self.addCleanup(os.close, os.dup(kwargs["stderr"].fileno()))
+            return run(command, **kwargs)
+
+        with mock.patch.object(supervise, "run", side_effect=keep_writer):
             plan = readers.read_plan(config).model
         self.assertEqual(plan.goals, ())
         self.assertEqual(plan.sources[0].reason, "unreadable")

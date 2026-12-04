@@ -2431,7 +2431,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # sessions and state rather than beside the collectors.
         # Focus runs from a request thread without reaching into state.
         "compass_runtime.focus": {"compass_runtime.rooted_path"},
-        # The committed-file readers share the supervisor's output limits and group cleanup.
+        # Plan uses the supervisor for process-group cleanup around its bounded pipes.
         "compass_runtime.git_status": {
             "compass_runtime.rooted_path",
             "compass_runtime.supervise",

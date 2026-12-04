@@ -12,8 +12,8 @@ A Job Object on Windows has no such exit.
 `run` keeps `subprocess.run`'s keyword subset, so a test that injects a runner
 with that signature stays valid, plus `on_spawn`: it is handed the `Group` the
 moment the child exists, which is the seam a reading job uses to say it is
-waiting on the provider and a Cancel reaches the CLI through (`Group.cancel`). Output goes to a file
-or nowhere, never to a pipe: every model call writes its reply to a file. `output_limit`
+waiting on the provider and a Cancel reaches the CLI through (`Group.cancel`). Model output goes to
+a file or nowhere. `output_limit`
 bounds that file (DRC-4667): the wait looks at its size every `_LIMIT_POLL_SEC`,
 and once more after the group or Job Object has no live writer (DRC-4729).
 Past the limit the call kills the group as a Cancel does and raises
@@ -64,6 +64,8 @@ _CANCEL_POLL_SEC = 0.1
 # writer on an APFS SSD put 286 to 600 MiB on disk before the first look; the
 # slice is what bounds the overshoot, since the kill itself took 88 ms.
 _LIMIT_POLL_SEC = 0.01
+# A drained pipe frees the writer immediately. Wake promptly when the pipe was empty.
+_PIPE_POLL_SEC = 0.001
 
 _RUNNING, _EXITED, _REAPED, _UNKNOWN = "running", "exited", "reaped", "unknown"
 
@@ -249,8 +251,10 @@ class Group:
         # The output file and its bound, and whether the bound was passed.
         self._limit: tuple[str, int] | None = None
         self._limits: tuple[tuple[str, int], ...] = ()
+        self._output_poll: Callable[[], None] | None = None
         self._oversized = False
         self._reap_by: float | None = None
+        self._cleanup_deadline: float | None = None
 
     @property
     def pid(self) -> int:
@@ -291,6 +295,7 @@ class Group:
         """
         deadline = time.monotonic() + timeout
         while True:
+            self._poll_output()
             # The size before the poll, because the poll reaps: after it the
             # group can no longer be signalled (Codex P1). A helper still
             # writing after the leader's exit is not reached here at all.
@@ -303,7 +308,7 @@ class Group:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return False
-            time.sleep(min(_LIMIT_POLL_SEC if self._limit or self._limits else 0.02, remaining))
+            time.sleep(min(self._poll_step(), 0.02, remaining))
 
     def kill(self) -> bool:
         """Kill the group. Safe from any thread and more than once; False if it failed."""
@@ -331,7 +336,17 @@ class Group:
         return self._cancelled.is_set()
 
     def _poll_step(self) -> float:
+        if self._output_poll is not None:
+            return _PIPE_POLL_SEC
         return _LIMIT_POLL_SEC if self._limit is not None or self._limits else _CANCEL_POLL_SEC
+
+    def _poll_output(self) -> None:
+        if self._output_poll is not None:
+            self._output_poll()
+
+    def _reap_deadline(self) -> float:
+        deadline = time.monotonic() + REAP_TIMEOUT_SEC
+        return deadline if self._cleanup_deadline is None else min(deadline, self._cleanup_deadline)
 
     def _over_limit(self) -> bool:
         """Whether the output file passed its bound, cancelling the call the first time.
@@ -371,7 +386,7 @@ class Group:
         with self._lock:
             if self._reaped:
                 return
-            deadline = time.monotonic() + REAP_TIMEOUT_SEC
+            deadline = self._reap_deadline()
             if _state(self._process.pid, 0.0) != _REAPED:
                 self._kill()
                 # Keep the leader's identity until every group writer is gone.
@@ -420,9 +435,7 @@ class Group:
         """End the job and wait for all its writers before the final size check."""
         if not self._job:
             return
-        deadline = (
-            self._reap_by if self._reap_by is not None else time.monotonic() + REAP_TIMEOUT_SEC
-        )
+        deadline = self._reap_by if self._reap_by is not None else self._reap_deadline()
         with self._lock:
             if not _windows.terminate(self._job):
                 raise UnstoppedError(self.pid)
@@ -558,6 +571,8 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
     before_spawn: Callable[[], None] | None = None,
     output_limit: tuple[str, int] | None = None,
     output_limits: tuple[tuple[str, int], ...] = (),
+    output_poll: Callable[[], None] | None = None,
+    cleanup_deadline: float | None = None,
 ) -> subprocess.CompletedProcess[Any]:
     """`subprocess.run`, with the CLI's whole group killed on a timeout or an error.
 
@@ -567,6 +582,9 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
     would not exit, and `OversizedError` when the file `output_limit` names
     passed its size in bytes. Additional files in `output_limits` are watched
     independently, including stderr; they never replace `output_limit`.
+    A caller supplying its own pipe handles can drain them in `output_poll`.
+    That callback must be nonblocking. An exception kills and reaps the group.
+    `cleanup_deadline` can shorten the group's normal reap allowance.
     `prepare_spawn` can do blocking I/O. Shutdown can proceed during preparation,
     and the locked shutdown check still decides whether a child may spawn.
     An absolute monotonic deadline refuses a late spawn and caps the wait after spawn.
@@ -575,7 +593,7 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
     not acquire other locks or read external state. Raising prevents launch.
     """
     if subprocess.PIPE in (stdout, stderr):
-        raise ValueError("supervise.run writes output to a file or nowhere, never a pipe")
+        raise ValueError("supervise.run requires caller-owned handles for pipe output")
     if prepare_spawn is not None:
         _prepare_spawn(prepare_spawn)
     with _LOCK:
@@ -601,6 +619,8 @@ def run(  # noqa: PLR0913 (subprocess.run's keywords, one each)
         timeout = remaining if timeout is None else min(timeout, remaining)
     group._limit = output_limit  # noqa: SLF001 (set before any wait reads it)
     group._limits = output_limits  # noqa: SLF001 (set before any wait reads it)
+    group._output_poll = output_poll  # noqa: SLF001
+    group._cleanup_deadline = cleanup_deadline  # noqa: SLF001
     try:
         if sys.platform == "win32":
             try:
@@ -666,6 +686,7 @@ def _wait_posix(group: Group, limit: float) -> bool:
         remaining = deadline - time.monotonic()
         step = min(group._poll_step(), max(remaining, 0.0))  # noqa: SLF001
         state = _state(pid, step)
+        group._poll_output()  # noqa: SLF001
         if state == _UNKNOWN:
             return not group._await_exit(max(deadline - time.monotonic(), 0.0))  # noqa: SLF001
         # The size first, so an exit inside the slice cannot hide it (Codex
@@ -699,7 +720,7 @@ def _run_windows(
     except UnstoppedError:
         raise
     except BaseException:
-        group._reap_by = time.monotonic() + REAP_TIMEOUT_SEC  # noqa: SLF001
+        group._reap_by = group._reap_deadline()  # noqa: SLF001
         group.kill()
         try:
             process.wait(timeout=max(0.0, group._reap_by - time.monotonic()))  # noqa: SLF001
@@ -729,10 +750,11 @@ def _wait_windows(group: Group, timeout: float | None) -> None:
             pass
         else:
             return
+        group._poll_output()  # noqa: SLF001
         group._over_limit()  # noqa: SLF001 (cancels the call past its bound)
         if group.cancelled():
             if reap_by is None:
-                reap_by = time.monotonic() + REAP_TIMEOUT_SEC
+                reap_by = group._reap_deadline()  # noqa: SLF001
                 group._reap_by = reap_by  # noqa: SLF001
                 group.kill()
             elif time.monotonic() >= reap_by:

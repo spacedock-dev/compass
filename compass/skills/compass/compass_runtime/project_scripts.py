@@ -39,6 +39,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import threading
 import time
 from collections import OrderedDict
@@ -257,7 +258,7 @@ def load(
     session_dir: str,
     at: float,
     *,
-    runner: Callable[..., Any] | None = None,
+    runner: Callable[..., Any] = subprocess.run,
     now: Callable[[], float] = time.monotonic,
 ) -> Declarations | None:
     """The trusted declarations for the work tree `session_dir` is in, or None."""
@@ -296,7 +297,7 @@ def _still_committed(held: Declarations) -> bool:
     return True
 
 
-def _load(session_dir: str, at: float, runner: Callable[..., Any] | None) -> Declarations | None:
+def _load(session_dir: str, at: float, runner: Callable[..., Any]) -> Declarations | None:
     committed = git_status.read_committed(
         session_dir,
         at,

@@ -763,6 +763,7 @@ class TheLaunchAndSendTableNamesRealTestsTest(unittest.TestCase):
         "terminal_monitor": "The terminal Live monitor holder",
         "ci_read": "A press for a reading that reads a pull request's CI checks",
         "git_status": "The git probe",
+        "project_scripts": "The git probe",
         "reading_source_collect": "The native long-source Git identity probes",
         "focus": "The focus command",
         "notifications": "A native notification",

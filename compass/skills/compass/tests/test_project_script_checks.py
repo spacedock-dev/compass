@@ -13,7 +13,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 import time
 import unittest
 from pathlib import Path
@@ -140,26 +139,6 @@ class ADeclaredScriptReadsAsACheck(ProjectScriptTestCase):
         self.commit({"package.json": package(lint="eslint .")})
         self.ran("pnpm lint", is_error=True)
         self.assertEqual("failed", self.only_check()["result"])
-
-    def test_the_reader_gets_a_command_when_git_exceeds_the_declaring_blob_budget(self) -> None:
-        self.commit({"package.json": package(typecheck="tsc --noEmit")})
-        self.ran("pnpm typecheck")
-        git_with_large_blob = (
-            "import subprocess, sys\n"
-            "args = sys.argv[1:]\n"
-            "result = subprocess.run(args, check=False)\n"
-            "if result.returncode == 0 and 'cat-file' in args:\n"
-            "    sys.stdout.buffer.write(b' ' * (300 * 1024))\n"
-            "sys.exit(result.returncode)\n"
-        )
-        with (
-            mock.patch.object(git_status, "_executable", return_value=sys.executable),
-            mock.patch.object(git_status, "_SAFE_READ", ("-c", git_with_large_blob, GIT)),
-        ):
-            subjects = [
-                fact["subject"] for fact in self.read()[0] if fact["title"] == "pnpm typecheck"
-            ]
-        self.assertEqual(subjects, ["command"])
 
     def test_no_git_stops_the_read_so_the_script_is_a_command_again(self) -> None:
         self.config = dataclasses.replace(self.config, git_probe_enabled=False)
