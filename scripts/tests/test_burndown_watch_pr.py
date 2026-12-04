@@ -48,9 +48,13 @@ elif args[:2] == ["pr", "view"]:
     print(json.dumps({"headRefOid": head, "statusCheckRollup": scenario["rollup"]}))
 elif args[:2] == ["pr", "diff"]:
     print("\\n".join(scenario["touched"]))
-elif args[0] == "api" and args[1].endswith("/logs"):
-    text = scenario["logs"].get(args[1].split("/")[-2], "")
+elif args[0] == "api" and args[-1].endswith("/logs"):
+    text = scenario["logs"].get(args[-1].split("/")[-2], "")
     if text == "!fail":
+        sys.exit(1)
+    # gh 2.105 refuses a response holding terminal escapes unless told to print them.
+    if "\\x1b" in text and "--allow-escape-sequences" not in args:
+        print("the response contains terminal escape sequences", file=sys.stderr)
         sys.exit(1)
     print(text)
 elif args[:2] == ["pr", "merge"]:
@@ -262,6 +266,20 @@ class WatcherTest(TempDirTest):
         self.assertIsNone(self.watcher.step())
         self.assertEqual(self.merges(), [])
         self.assertIn("ci_held", self.events())
+
+    def test_a_coloured_log_is_read_and_a_clean_head_arms(self) -> None:
+        self.scene([check("Tests", "SUCCESS", 4)], logs={"4": f"\x1b[32m{PASSING_LOG}\x1b[0m"})
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(len(self.merges()), 1)
+        self.assertIn("armed", self.events())
+
+    def test_a_coloured_retry_pass_is_read_without_its_escape_codes(self) -> None:
+        self.scene(
+            [check("Tests", "SUCCESS", 5)],
+            logs={"5": f"\x1b[33mFLAKY-RETRY-PASSED: {FLAKE}\x1b[0m\n"},
+        )
+        logs = watch_pr.job_logs("o/r", [check("Tests", "SUCCESS", 5)])
+        self.assertEqual(watch_pr.parse_log(logs["Tests"]), ([FLAKE], []))
 
     def test_auto_merge_armed_by_hand_is_turned_off_on_a_red_head(self) -> None:
         self.scene([check("Tests", "FAILURE", 2)], autoMergeRequest={"enabledAt": "now"})

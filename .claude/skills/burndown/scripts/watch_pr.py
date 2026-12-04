@@ -42,6 +42,7 @@ LIST_LIMIT = 20
 RETRY_RE = re.compile(r"FLAKY-RETRY-PASSED:\s*(\S+)")
 FAIL_RE = re.compile(r"\b(?:FAIL|ERROR): \S+ \(([\w.]+)\)")
 JOB_RE = re.compile(r"/actions/runs/\d+/job/(\d+)")
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def gh(*args: str, timeout: float = 120) -> str:
@@ -204,9 +205,15 @@ def job_logs(repo: str, rollup: list[dict[str, Any]]) -> dict[str, str]:
         _, conclusion = check_state(item)
         if match and conclusion != "SKIPPED":
             try:
-                logs[name] = gh(
-                    "api", f"repos/{repo}/actions/jobs/{match.group(1)}/logs", timeout=300
+                # Job logs carry ANSI colour. gh 2.105 refuses to print them without this flag,
+                # and a colour code would otherwise end up inside a parsed test id.
+                raw = gh(
+                    "api",
+                    "--allow-escape-sequences",
+                    f"repos/{repo}/actions/jobs/{match.group(1)}/logs",
+                    timeout=300,
                 )
+                logs[name] = ANSI_RE.sub("", raw)
             except BurndownError as error:
                 logs[name] = f"{UNREADABLE}: {error})"
     return logs
