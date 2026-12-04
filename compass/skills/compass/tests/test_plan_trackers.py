@@ -1287,6 +1287,8 @@ class TrackerEntryPointTest(TrackerTestCase):
                 self.runner.assert_not_called()
 
     def test_a_reader_can_find_the_invalid_completion_condition_in_diagnosis(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
         canary = "synthetic-private-text"
         linear = {
             "provider": "linear",
@@ -1294,9 +1296,17 @@ class TrackerEntryPointTest(TrackerTestCase):
             "workspace": "orchard-labs",
             "project": "Orchard inventory",
         }
-        for source in ({**DECLARATION, "number": 8}, linear):
+        for source in (
+            {**DECLARATION, "number": 8},
+            github.PARENT,
+            github.PROJECT,
+            linear,
+            {**linear, "kind": "milestone", "milestone": "Spring survey"},
+        ):
             for invalid in (None, 1, [canary], "", "   ", canary + "\t", "x" * 129):
-                with self.subTest(provider=source["provider"], invalid=invalid):
+                with self.subTest(
+                    provider=source["provider"], kind=source["kind"], invalid=invalid
+                ):
                     (self.root / settings.FILENAME).write_text(
                         json.dumps(
                             {

@@ -521,6 +521,22 @@ class _FreshTrackerRead:
     fresh_for_ms: int
 
 
+def _completion_conditions(
+    reads: dict[int, _FreshTrackerRead],
+) -> tuple[dict[str, tuple[int, str]], list[tuple[int, int]]]:
+    preferred: dict[str, tuple[int, str]] = {}
+    conflicts = []
+    # The projection visits declarations in settings order, even when their reads finish
+    # out of order. A refresh changes membership, but must not reorder the reader's text.
+    for index, read in reads.items():
+        (goal,) = read.data.goals
+        if goal.done is not None:
+            first, sentence = preferred.setdefault(goal.id, (index + 1, goal.done))
+            if goal.done != sentence:
+                conflicts.append((first, index + 1))
+    return preferred, conflicts
+
+
 def _freshest_goals(reads: dict[int, _FreshTrackerRead]) -> dict[str, model.TrackerData]:
     by_goal: dict[str, _FreshTrackerRead] = {}
     for read in reads.values():
@@ -529,7 +545,15 @@ def _freshest_goals(reads: dict[int, _FreshTrackerRead]) -> dict[str, model.Trac
         if previous is None or read.observed_at > previous.observed_at:
             by_goal[goal.id] = read
     # An alias can report an empty goal. Its older membership must not enter the merge.
-    return {goal_id: read.data for goal_id, read in by_goal.items()}
+    preferred, _ = _completion_conditions(reads)
+    return {
+        goal_id: replace(
+            read.data, goals=(replace(read.data.goals[0], done=preferred[goal_id][1]),)
+        )
+        if goal_id in preferred
+        else read.data
+        for goal_id, read in by_goal.items()
+    }
 
 
 def _tracker_projection(
@@ -586,6 +610,23 @@ def _tracker_projection(
             }
         )
     return sources, data, min(ask_lifetimes, default=None)
+
+
+def tracker_diagnosis(
+    config: RuntimeConfig, tracker: TrackerRefresh, digest: str
+) -> list[tuple[int, int]]:
+    if not config.plan_trackers_enabled:
+        return []
+    loaded = settings.load(
+        config.state_home, enabled=config.plan_enabled, git_enabled=config.git_probe_enabled
+    ).settings
+    if loaded is None or loaded.digest != digest:
+        return []
+    observations = tracker.cached(digest, loaded.trackers)
+    if observations is None:
+        return []
+    _, reads, _ = _tracker_projection(observations, loaded, tracker)
+    return _completion_conditions(reads)[1]
 
 
 def _row_changes(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> dict[str, Any]:

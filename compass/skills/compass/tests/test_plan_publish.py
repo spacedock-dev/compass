@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import io
 import json
@@ -16,11 +17,14 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    cli,
     diagnostics,
     events,
     git_status,
     history,
     http_api,
+    lifecycle,
+    loopback_transport,
     records,
     sessions,
     state,
@@ -40,7 +44,7 @@ from compass_runtime.plan import (
 )
 
 from . import test_plan_linear as linear
-from .support import make_config
+from .support import make_config, serve_until_closed
 from .test_history import stub_application
 from .test_plan_readers import LANE_TRACKER, STAND_IN, VARIANT, PlanRepoTestCase
 from .test_project_script_checks import GIT, git
@@ -72,6 +76,7 @@ def request(
     peer: str = "127.0.0.1",
     host: str = "127.0.0.1:8000",
     headers: str = "",
+    path: str = "/api/plan",
 ) -> tuple[int, bytes, bytes]:
     handler: Any = http_api._RequestHandler.__new__(http_api._RequestHandler)
     handler.server = SimpleNamespace(
@@ -81,7 +86,7 @@ def request(
     )
     handler.client_address = (peer, 12345)
     handler.rfile = io.BytesIO(
-        f"GET /api/plan HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n".encode()
+        f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n".encode()
     )
     handler.wfile = io.BytesIO()
     handler.connection = SimpleNamespace()
@@ -294,6 +299,214 @@ class PlanPublicationTest(PlanRepoTestCase):
                     },
                     {goal["title"]: goal["doneWhen"] for goal in payload["goals"]},
                 )
+
+    def test_a_reader_sees_the_completion_condition_across_tracker_aliases(self) -> None:
+        first = "The catalogue is published."
+        other = "Every branch has verified its stock."
+        for conditions in (
+            (None, None),
+            (first, None),
+            (None, first),
+            (first, first),
+            (first, other),
+        ):
+            declarations = [linear.DECLARATION, {**linear.DECLARATION, "project": linear.PROJECT}]
+            reads = []
+            for index, (selector, condition) in enumerate(
+                zip(declarations, conditions, strict=True)
+            ):
+                declaration = (
+                    selector if condition is None else {**selector, "done_when": condition}
+                )
+                data = self.read_linear_plan(declaration, None if index == 0 else [])
+                reads.append((declaration, data))
+            for times in ((100, 110), (110, 100)):
+                with self.subTest(conditions=conditions, times=times):
+                    payload = self.linear_ask_payload(
+                        (reads[0][0], reads[0][1], times[0]),
+                        (reads[1][0], reads[1][1], times[1]),
+                    )
+                    newest = times.index(max(times))
+                    (goal,) = payload["goals"]
+                    self.assertEqual(reads[newest][1].goals[0].lanes, tuple(goal["lanes"]))
+                    self.assertEqual(conditions[0] or conditions[1], goal["doneWhen"])
+                    (update,) = payload["trackerRead"]["updates"]
+                    self.assertEqual(
+                        []
+                        if goal["doneWhen"] == conditions[newest]
+                        else [{**goal, "doneWhen": conditions[newest]}],
+                        update["goals"]["upsert"],
+                    )
+
+    def test_a_reader_sees_the_completion_condition_when_the_tracker_link_is_private(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        condition = "Readers can collect their orders."
+        payload, _ = self.tracker_ask_payload(
+            (
+                {**github.MILESTONE, "done_when": condition},
+                (github.MILESTONE_INFO, github.milestone_page(github.issue(1))),
+            ),
+            private={"roots": [], "markers": [{"value": "paper-kite", "mode": "component"}]},
+        )
+        (goal,) = payload["goals"]
+        (source,) = payload["sources"]
+        self.assertEqual(github.MILESTONE_INFO["title"], goal["title"])
+        self.assertEqual(condition, goal["doneWhen"])
+        self.assertIsNone(source["link"])
+
+    def test_a_reader_can_find_conflicting_tracker_sentences_in_diagnosis(self) -> None:
+        first = {**linear.DECLARATION, "done_when": "The catalogue is published."}
+        second = {
+            **linear.DECLARATION,
+            "project": linear.PROJECT,
+            "done_when": "Stock is verified.",
+        }
+        unrelated = {
+            **linear.DECLARATION,
+            "kind": "milestone",
+            "milestone": linear.MILESTONE,
+            "done_when": "Charts are printed.",
+        }
+        self.tracker_plan(trackers=[first, unrelated, second])
+        server_app = self.application()
+        client_app = self.application()
+        loaded = settings.load(str(self.home)).settings
+        assert loaded is not None
+        refresh = server_app.state.plan_trackers
+        httpd = http_api.CompassHTTPServer(("127.0.0.1", 0), server_app, b"")
+        thread = serve_until_closed(httpd)
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(httpd.shutdown)
+        port = httpd.server_port
+        lifecycle.write_state(server_app.config, port, started=server_app.state.server_started)
+        args = cli.build_parser().parse_args(["--diagnose", "--port", str(port)])
+        expected = "Tracker 3: done_when conflicts with Tracker 1. The later sentence is ignored."
+        with (
+            mock.patch.object(refresh, "_clock", return_value=120) as clock,
+            mock.patch.object(refresh, "_start_waiting") as schedule,
+            mock.patch.object(cli, "build_application", return_value=client_app),
+        ):
+            refresh.observe(loaded.digest, loaded.trackers, enabled=True)
+            for source, declaration, at in zip(
+                loaded.trackers, (first, unrelated, second), (100, 110, 110), strict=True
+            ):
+                read = tracker_refresh.Observation(
+                    self.read_linear_plan(declaration), observed_at=at
+                )
+                refresh._store(source.key, read, at)
+            schedule.reset_mock()
+            for scenario in ("conflict", "different settings", "different instance", "expired"):
+                with self.subTest(scenario=scenario):
+                    if scenario == "different settings":
+                        self.tracker_plan(trackers=[second, unrelated, first])
+                    elif scenario == "different instance":
+                        self.tracker_plan(trackers=[first, unrelated, second])
+                        server_app.state.server_started += 1
+                    elif scenario == "expired":
+                        server_app.state.server_started -= 1
+                        clock.return_value = 131
+                    output = io.StringIO()
+                    with contextlib.redirect_stdout(output):
+                        self.assertEqual(
+                            0, cli.run_one_shot(args, client_app.config, client_app.state)
+                        )
+                    warnings = [
+                        line.strip()
+                        for line in output.getvalue().splitlines()
+                        if "done_when conflicts" in line
+                    ]
+                    self.assertEqual([expected] if scenario == "conflict" else [], warnings)
+                    for declaration in (first, unrelated, second):
+                        self.assertNotIn(declaration["done_when"], output.getvalue())
+            schedule.assert_not_called()
+
+    def test_a_reader_can_only_fetch_tracker_conflicts_locally_for_current_settings(self) -> None:
+        first = {**linear.DECLARATION, "done_when": "The catalogue is published."}
+        agrees = {**first, "project": linear.PROJECT}
+        conflicting: dict[str, Any] = {
+            **first,
+            "project": linear.PROJECT_ROW["slugId"],
+            "done_when": "Stock is verified.",
+        }
+        self.tracker_plan(trackers=[first, agrees, conflicting])
+        loaded = settings.load(str(self.home)).settings
+        assert loaded is not None
+        app = self.application()
+        refresh = app.state.plan_trackers
+        path = "/api/plan-diagnosis"
+        with (
+            mock.patch.object(refresh, "_clock", return_value=120),
+            mock.patch.object(refresh, "_start_waiting"),
+        ):
+            refresh.observe(loaded.digest, loaded.trackers, enabled=True)
+            for source, declaration in zip(
+                loaded.trackers, (first, agrees, conflicting), strict=True
+            ):
+                refresh._store(
+                    source.key,
+                    tracker_refresh.Observation(
+                        self.read_linear_plan(declaration), observed_at=110
+                    ),
+                    110,
+                )
+            headers = f"X-Compass-Plan-Digest: {loaded.digest}\r\n"
+            valid = request(app, path=path, headers=headers)
+            self.assertEqual((200, [[1, 3]]), (valid[0], json.loads(valid[2])["conflicts"]))
+            denied = request(app, path=path, headers=headers + "X-Forwarded-For: 127.0.0.1\r\n")
+            self.assertEqual(403, denied[0])
+            self.assertEqual([], json.loads(request(app, path=path)[2])["conflicts"])
+            app.config = replace(app.config, plan_trackers_enabled=False)
+            self.assertEqual(
+                [], json.loads(request(app, path=path, headers=headers)[2])["conflicts"]
+            )
+
+    def test_a_reader_sees_only_valid_conflict_positions_in_diagnosis(self) -> None:
+        self.tracker_plan(
+            trackers=[
+                {**linear.DECLARATION, "done_when": "The catalogue is published."},
+                {
+                    **linear.DECLARATION,
+                    "project": linear.PROJECT,
+                    "done_when": "Stock is verified.",
+                },
+            ]
+        )
+        app = self.application()
+        identity = {"pid": os.getpid(), "started": app.state.server_started}
+
+        def reply(conflicts: Any) -> bytes:
+            return json.dumps({**identity, "conflicts": conflicts}).encode()
+
+        valid = reply([[1, 2]])
+        responses = (
+            (200, valid, True),
+            (503, valid, False),
+            (200, valid.ljust(4097), False),
+            (200, b'{"conflicts":', False),
+            (200, reply({"1": 2}), False),
+            (200, reply([[1, 2], [1, 2]]), False),
+            (200, reply([[1]]), False),
+            (200, reply([[True, 2]]), False),
+            (200, reply([[1, "synthetic ignored text"]]), False),
+            (200, reply([[1, 3]]), False),
+            (200, reply([[2, 1]]), False),
+        )
+        with (
+            mock.patch.object(lifecycle, "read_state", return_value=identity) as recorded,
+            mock.patch.object(loopback_transport, "exchange") as exchange,
+        ):
+            for status, body, warns in responses:
+                with self.subTest(status=status, response=body[:128]):
+                    exchange.return_value = status, body
+                    lines = diagnostics._plan_lines(diagnostics._plan_report(app.state, 8000))
+                    diagnosis = "\n".join(lines)
+                    self.assertEqual(warns, "done_when conflicts" in diagnosis)
+                    self.assertNotIn("synthetic ignored text", diagnosis)
+            recorded.return_value = None
+            exchange.return_value = 200, valid
+            lines = diagnostics._plan_lines(diagnostics._plan_report(app.state, 8000))
+            self.assertNotIn("done_when conflicts", "\n".join(lines))
 
     def test_a_linear_only_plan_shows_both_sources_and_joins_their_shared_lane(self) -> None:
         project = linear.DECLARATION

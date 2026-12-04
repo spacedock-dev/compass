@@ -2368,6 +2368,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "/api/annotations": self._annotations,
             "/api/settings": self._settings_get,
             "/api/plan": self._plan_get,
+            "/api/plan-diagnosis": self._plan_diagnosis,
             "/api/stream": self._stream,
             "/api/health": self._health,
         }.get(url.path)
@@ -2387,6 +2388,26 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return
         payload = plan_publish.payload(application.config, application.state)
         self._send(json.dumps(payload).encode(), "application/json")
+
+    def _plan_diagnosis(self) -> None:
+        if not self._loopback_read_ok():
+            self.send_error(403)
+            return
+        application = self.server.application
+        digest = self.headers.get("X-Compass-Plan-Digest", "")
+        conflicts = plan_publish.tracker_diagnosis(
+            application.config, application.state.plan_trackers, digest
+        )
+        self._send(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "started": application.state.server_started,
+                    "conflicts": conflicts,
+                }
+            ).encode(),
+            "application/json",
+        )
 
     def _interaction_get(self, url: ParseResult) -> None:
         prototype = self.server.interaction_prototype

@@ -124,6 +124,18 @@ class TrackerRefresh:
             for observation in observations
         )
 
+    def cached(
+        self, digest: str, sources: tuple[Declaration, ...]
+    ) -> tuple[Observation, ...] | None:
+        """Copy current evidence for diagnosis without starting or queuing a read."""
+        with self._lock:
+            if digest != self._digest:
+                return None
+            return tuple(
+                entry.observation if (entry := self._cache.get(source.key)) else Observation()
+                for source in sources
+            )
+
     def _observe_source(self, source: Declaration, enabled: bool, now: float) -> Observation:
         if not enabled or source.provider not in self._adapters:
             return Observation(reason=tracker_cli.Reason.DISABLED)

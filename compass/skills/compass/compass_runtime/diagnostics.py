@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import http.client
+import json
 import os
 import stat as stat_module
 import sys
@@ -9,7 +11,14 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
-from compass_runtime import project_context, project_scripts, reader_checks, records, tripwires
+from compass_runtime import (
+    loopback_transport,
+    project_context,
+    project_scripts,
+    reader_checks,
+    records,
+    tripwires,
+)
 from compass_runtime.plan import markdown as plan_markdown
 from compass_runtime.plan import readers as plan_readers
 from compass_runtime.plan import settings as plan_settings
@@ -93,7 +102,49 @@ def candidate_report(path: str) -> dict[str, Any]:
     return entry
 
 
-def _plan_report(state: RuntimeState) -> dict[str, Any]:
+def _tracker_conflicts(
+    config: RuntimeConfig, plan: plan_settings.Settings, port: int
+) -> list[tuple[int, int]]:
+    from compass_runtime import lifecycle  # noqa: PLC0415 - lifecycle imports the HTTP server
+
+    instance = lifecycle.read_state(config, port)
+    if instance is None or not {"pid", "started"} <= instance.keys():
+        return []
+    cap = 4096
+    try:
+        status, raw = loopback_transport.exchange(
+            "GET",
+            port,
+            "/api/plan-diagnosis",
+            headers={"X-Compass-Plan-Digest": plan.digest},
+            timeout=0.5,
+            cap=cap,
+        )
+        if status != 200 or len(raw) > cap:
+            return []
+        reply = json.loads(raw)
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        return []
+    if not isinstance(reply, dict) or any(
+        reply.get(key) != instance[key] for key in ("pid", "started")
+    ):
+        return []
+    conflicts = reply.get("conflicts")
+    count = len(plan.trackers)
+    if not isinstance(conflicts, list) or len(conflicts) >= count:
+        return []
+    return [
+        (pair[0], pair[1])
+        for pair in conflicts
+        if isinstance(pair, list)
+        and len(pair) == 2
+        and type(pair[0]) is int
+        and type(pair[1]) is int
+        and 1 <= pair[0] < pair[1] <= count
+    ]
+
+
+def _plan_report(state: RuntimeState, port: int | None = None) -> dict[str, Any]:
     config = state.config
     loaded = plan_settings.load(
         config.state_home, enabled=config.plan_enabled, git_enabled=config.git_probe_enabled
@@ -102,6 +153,11 @@ def _plan_report(state: RuntimeState) -> dict[str, Any]:
     report["trackers"] = []
     if loaded.settings is None:
         return report
+    sentences = {source.done_when for source in loaded.settings.trackers} - {None}
+    if port is not None and config.plan_trackers_enabled and len(sentences) > 1:
+        conflicts = _tracker_conflicts(config, loaded.settings, port)
+        if conflicts:
+            report["tracker_done_when_conflicts"] = conflicts
     environment = tracker_cli.environment(os.environ)
     for source in loaded.settings.trackers:
         resolves = tracker_cli.resolve(source, environment) is not None
@@ -160,7 +216,7 @@ def _plan_status_word(text: str) -> str:
     return plan_markdown.STATUS_UNKNOWN
 
 
-def diagnose(application: Application) -> dict[str, Any]:
+def diagnose(application: Application, *, port: int | None = None) -> dict[str, Any]:
     """Everything needed to explain a harness that is not showing up.
 
     Collectors swallow their errors so one broken store cannot take down the
@@ -218,7 +274,7 @@ def diagnose(application: Application) -> dict[str, Any]:
         # The reader's own list of check commands: where it is, whether it could be read, and each
         # entry that was ignored with its program and why. Never an argument or a path.
         "reader_checks": reader_checks.report(config, project_context.listed_entry_refusal),
-        "plan": _plan_report(state),
+        "plan": _plan_report(state, port),
         "stores": {
             key: {
                 "primary": primary,
@@ -306,6 +362,11 @@ def _plan_lines(report: dict[str, Any] | None) -> list[str]:
             f"  Tracker {index}. {tracker['provider']} {tracker['kind']} "
             f"({tracker['executable']}): {detail}, not measured"
         )
+    lines.extend(
+        f"  Tracker {later}: done_when conflicts with Tracker {first}. "
+        "The later sentence is ignored."
+        for first, later in report.get("tracker_done_when_conflicts", ())
+    )
     if report.get("log_rejected") is not None:
         lines.append(f"  rejected event log lines: {report['log_rejected']}")
     if report.get("goal_lane_mismatches") is not None:
