@@ -513,6 +513,8 @@ def _session_info(
     state: RuntimeState,
     path: str,
     sid: str,
+    *,
+    lineage_only: bool = False,
 ) -> dict[str, Any]:
     """Extract parent conversation ID, subagent label, and model from a store."""
     info: dict[str, Any] = {
@@ -539,8 +541,19 @@ def _session_info(
             # The model rides this connection rather than opening a second one,
             # and it fails on its own: a store on a schema without
             # `gen_metadata` still reports its parent.
-            model_read = _model_tail(con)
+            model_read = (False, None) if lineage_only else _model_tail(con)
         except runtime_io.sqlite_module.Error as exc:
+            if lineage_only:
+                # A readable schema without the metadata table carries no parent edge.
+                # A failed query on a table that exists supplies no lineage.
+                with contextlib.suppress(runtime_io.sqlite_module.Error):
+                    if (
+                        con.execute(
+                            "SELECT 1 FROM sqlite_master WHERE name = 'trajectory_metadata_blob'"
+                        ).fetchone()
+                        is None
+                    ):
+                        return None, (False, None), None, False
             empty = store_coverage.tracking() and store_coverage.database_has_no_schema(con)
             return None, None, exc, empty
         else:
@@ -575,6 +588,8 @@ def _session_info(
     model_readable, tail = model_read
     info["model"] = _model_from_tail(tail)
     info["model_unread"] = not model_readable or (tail is not None and info["model"] is None)
+    if lineage_only:
+        info["lineage_readable"] = True
     if not row or not row[0]:
         return info
     data = row[0]
@@ -585,6 +600,14 @@ def _session_info(
         with contextlib.suppress(UnicodeDecodeError):
             return bytes(value).decode("utf-8") or None
         return None
+
+    if lineage_only:
+        try:
+            for field, wire, value in protobuf_fields(data):
+                if field in (5, 6) and (wire != 2 or text(value) is None):
+                    info["lineage_readable"] = False
+        except (TypeError, ValueError):
+            info["lineage_readable"] = False
 
     p5 = text(protobuf_first(data, 5, 2))
     p6 = text(protobuf_first(data, 6, 2))
@@ -689,9 +712,7 @@ def collect(
         activity_sources = (session_mtime, *(mtime for _, _, mtime in agents))
         last_activity = sessions.newest_plausible(config, now, activity_sources)
         active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
-        if not store_coverage.keep_row(
-            "antigravity", sid, now, last_activity, active=active, show_all=show_all
-        ):
+        if not (active or show_all):
             continue
         gaps: set[str] = set()
         if sid in unread_models:
@@ -775,6 +796,24 @@ def collect(
             }
         )
         out.append(session)
+
+    def read_link(sid: str) -> tuple[str, float] | None:
+        if sid not in db_paths:
+            return None
+        info = _session_info(config, state, db_paths[sid], sid, lineage_only=True)
+        if not info.get("lineage_readable"):
+            return None
+        return info["parent_id"] or "", db_mtimes[sid]
+
+    if not show_all and store_coverage.tracking():
+        aged_stores = (
+            (sid, mtime)
+            for sid, mtime in db_mtimes.items()
+            if not sessions.is_fresh(config, now, mtime, window_hours * 3600)
+        )
+        store_coverage.note_aged_stores(
+            "antigravity", now, aged_stores, read_link, {row["sid"] for row in out}
+        )
     return out
 
 

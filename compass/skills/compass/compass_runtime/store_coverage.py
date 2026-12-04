@@ -15,7 +15,8 @@ from . import io as runtime_io
 
 if TYPE_CHECKING:
     import sqlite3 as sqlite3_types
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator
+    from collections.abc import Set as AbstractSet
 
     from .config import RuntimeConfig
     from .state import RuntimeState
@@ -110,6 +111,41 @@ def keep_row(
         return True
     note_age_omission(harness, sid, now, activity)
     return False
+
+
+def note_aged_stores(
+    harness: str,
+    now: float,
+    candidates: Iterable[tuple[str, float]],
+    read_link: Callable[[str], tuple[str, float] | None],
+    visible: AbstractSet[str],
+) -> None:
+    """Follow old stores to the row they belong to, without adding them to the board."""
+    owners: dict[str, tuple[str | None, float]] = {}
+    for candidate, stamp in candidates:
+        if not needs_age_evidence(now, stamp):
+            continue
+        trail: dict[str, float] = {}
+        sid = candidate
+        while sid not in owners:
+            if sid in trail or (link := read_link(sid)) is None:
+                owners[sid] = (None, 0.0)
+                break
+            parent, activity = link
+            if not parent or parent == sid:
+                owners[sid] = (sid, activity)
+                break
+            trail[sid] = activity
+            sid = parent
+        owner, activity = owners[sid]
+        # Memoize suffixes so a deep worker chain is read once per collection.
+        for child in reversed(trail):
+            activity = max(activity, trail[child])
+            owners[child] = (owner, activity)
+        if owner is None:
+            note_age_omission(harness, None, now, stamp)
+        elif owner not in visible:
+            note_age_omission(harness, owner, now, max(stamp, activity))
 
 
 def _store_stat(

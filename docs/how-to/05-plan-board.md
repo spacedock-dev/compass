@@ -280,6 +280,9 @@ work on this** if the latest list is missing a session from the other view's las
 Compass had trouble reading a harness's sessions. The same note appears if the default view left
 out a session that went quiet before its time window and has no recorded end. This can happen more
 often with `--no-events` or with a harness that does not report session ends.
+An old Antigravity or Cursor worker is covered when its parent session is visible or has a
+confirmed end. Plan keeps the note when Compass cannot confirm which session the worker belongs to
+or when that session last wrote.
 
 For a lane from GitHub or Linear you can skip `lane_folders`: name the issue in the branch. A
 session working in a checkout whose branch names exactly one lane's issue appears under that lane.
