@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -593,7 +594,12 @@ class SessionCheckoutTest(unittest.TestCase):
         git(self.repo, "pack-refs", "--all")
         found = self.checkout(self.repo)
         assert found is not None
-        # A packed branch has no loose value to check, and is named.
+        # Nor the length the records in `packed-refs` must have.
+        self.assertEqual((None, False, None), (found.branch, found.branch_read, found.origin))
+        (self.repo / ".git" / "packed-refs").unlink()
+        found = self.checkout(self.repo)
+        assert found is not None
+        # With neither file `main` is not yet born, and named whatever the length.
         self.assertEqual(("main", True, None), (found.branch, found.branch_read, found.origin))
 
     def test_a_person_whose_checkout_config_rewrites_origin_names_no_repository(self) -> None:
@@ -3901,11 +3907,23 @@ class LaneJoinPublicationTest(unittest.TestCase):
         written = packed.read_bytes()
         # Git writes a peel line under an annotated tag; the file must still read as Git's.
         self.assertIn(b"\n^", written)
+        header, _, records = written.partition(b"\n")
+        self.assertTrue(header.startswith(b"# pack-refs with: "), header)
+        oid = records.split(b" ", 1)[0]
+        own = b" refs/heads/" + branch.encode() + b"\n"
+        upper = re.sub(rb"(?m)^(\^?)([0-9a-f]+)", lambda m: m[1] + m[2].upper(), records)
+        self.assertNotEqual(records, upper)
         sessions = (("s1", self.repo),)
 
         def folder() -> None:
             packed.unlink()
             packed.mkdir()
+
+        def write(data: bytes) -> Callable[[], None]:
+            def place() -> None:
+                packed.write_bytes(data)
+
+            return place
 
         for shape in ("missing", "folder"):
             with self.subTest(shape=shape):
@@ -3913,9 +3931,17 @@ class LaneJoinPublicationTest(unittest.TestCase):
                     leaf.mkdir(parents=True)
                 for label, damage in (
                     ("a folder", folder),
-                    ("an unexpected line", lambda: packed.write_bytes(b"not a packed ref\n")),
-                    ("a stray line after Git's", lambda: packed.write_bytes(written + b"x\n")),
-                    ("no last line end", lambda: packed.write_bytes(written.rstrip(b"\n"))),
+                    ("an unexpected line", write(b"not a packed ref\n")),
+                    ("a stray line after Git's", write(written + b"x\n")),
+                    ("no last line end", write(written.rstrip(b"\n"))),
+                    # Git takes only `# pack-refs with: `, its space included, as the header.
+                    ("a header with no space", write(written.replace(b"with: ", b"with:", 1))),
+                    ("a header with a tab", write(written.replace(b"with: ", b"with:\t", 1))),
+                    ("a comment for a header", write(b"# comment\n" + records)),
+                    ("a peel line with no ref", write(b"^" + oid + b"\n" + records)),
+                    # Git checks an object name on the record it looks up.
+                    ("an object name not in hex", write(b"z" + oid[1:] + own + records)),
+                    ("an empty ref name", write(oid + b" \n" + records)),
                 ):
                     with self.subTest(packed=label):
                         damage()
@@ -3929,7 +3955,9 @@ class LaneJoinPublicationTest(unittest.TestCase):
                                 packed.rmdir()
                             packed.write_bytes(written)
                 for label, restore in (
-                    ("as Git wrote it", lambda: packed.write_bytes(written)),
+                    ("as Git wrote it", write(written)),
+                    ("with no header", write(records)),
+                    ("in uppercase hex", write(header + b"\n" + upper)),
                     ("absent", packed.unlink),
                 ):
                     with self.subTest(packed=label):
@@ -3937,6 +3965,119 @@ class LaneJoinPublicationTest(unittest.TestCase):
                         self.assertEqual(branch, git_quiet(self.repo, "branch", "--show-current"))
                         self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
                 packed.write_bytes(written)
+
+    def packed_branch(self, *init: str) -> tuple[Path, str, bytes]:
+        """A repository whose HEAD names a branch with no loose file, beside Git's `packed-refs`."""
+        repo = self.root / "packed"
+        git(self.root, "init", "-q", *init, "-b", "main", str(repo))
+        git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(repo, "tag", "-a", "-m", "Synthetic tag", "v1")
+        git(repo, "pack-refs", "--all")
+        branch = "ORC-3-catalogue"
+        git(repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        return repo, branch, (repo / ".git" / "packed-refs").read_bytes()
+
+    def test_a_linked_or_oversized_packed_refs_leaves_the_branch_unread_though_git_reads_it(
+        self,
+    ) -> None:
+        repo, branch, written = self.packed_branch()
+        packed = repo / ".git" / "packed-refs"
+        outside = self.root / "outside-packed-refs"
+        outside.write_bytes(written)
+        sessions = (("s1", repo),)
+        # The documented cap, written out so a change to the runtime's own constant shows.
+        cap = 8 * 1024 * 1024
+        header = b"# pack-refs with: "
+        records = written.partition(b"\n")[2]
+
+        def sized(size: int) -> bytes:
+            # A header Git reads whatever its length, padded so the whole file is `size` bytes.
+            data = header + b"x" * (size - len(header) - 1 - len(records)) + b"\n" + records
+            self.assertEqual(size, len(data))
+            return data
+
+        def symlink() -> None:
+            packed.unlink()
+            packed.symlink_to(outside)
+
+        def hard_link() -> None:
+            packed.unlink()
+            packed.hardlink_to(outside)
+
+        for label, place, joins in (
+            ("a symbolic link", symlink, False),
+            ("a hard link", hard_link, False),
+            ("one byte over the cap", lambda: packed.write_bytes(sized(cap + 1)), False),
+            ("at the cap", lambda: packed.write_bytes(sized(cap)), True),
+        ):
+            with self.subTest(packed=label):
+                place()
+                try:
+                    self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                    expected = ([key("s1")], None) if joins else (None, session_join.CANNOT_MATCH)
+                    self.assertEqual(expected, self.lanes(sessions)[ORC_LANE])
+                finally:
+                    packed.unlink()
+                    packed.write_bytes(written)
+
+    def test_a_sha256_branch_with_no_loose_file_joins_only_on_packed_refs_git_reads(
+        self,
+    ) -> None:
+        repo, branch, written = self.packed_branch("--object-format=sha256")
+        packed = repo / ".git" / "packed-refs"
+        self.assertEqual(64, len(written.partition(b"\n")[2].split(b" ", 1)[0]))
+        sessions = (("s1", repo),)
+        self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        # A SHA-1 length record, which Git stops on in a SHA-256 repository.
+        packed.write_bytes(b"1" * 40 + b" refs/heads/main\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git_quiet(repo, "branch", "--show-current")
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_branch_with_no_loose_file_is_unread_when_packed_refs_exists_and_config_is_not(
+        self,
+    ) -> None:
+        # Unread, the config cannot say which object name length `packed-refs` must carry.
+        repo, branch, written = self.packed_branch("--object-format=sha256")
+        dotgit = repo / ".git"
+        packed, config = dotgit / "packed-refs", dotgit / "config"
+        config.write_bytes(config.read_bytes() + b"#" + b" " * (256 * 1024) + b"\n")
+        sessions = (("s1", repo),)
+        for shape in ("missing", "folder"):
+            with self.subTest(shape=shape):
+                if shape == "folder":
+                    (dotgit / "refs" / "heads" / branch).mkdir(parents=True)
+                for label, data, git_reads in (
+                    ("as Git wrote it", written, True),
+                    ("with a SHA-1 length record", b"1" * 40 + b" refs/heads/main\n", False),
+                ):
+                    with self.subTest(packed=label):
+                        packed.write_bytes(data)
+                        if git_reads:
+                            self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                        else:
+                            with self.assertRaises(subprocess.CalledProcessError):
+                                git_quiet(repo, "branch", "--show-current")
+                        lanes = self.lanes(sessions)
+                        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+                with self.subTest(packed="absent"):
+                    # With no `packed-refs` the branch is unborn, whatever the length.
+                    packed.unlink()
+                    self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                    self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_repository_with_no_config_reads_its_branch_as_sha1_as_git_does(self) -> None:
+        repo, branch, written = self.packed_branch()
+        dotgit = repo / ".git"
+        (dotgit / "config").unlink()
+        sessions = (("s1", repo),)
+        self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        loose = dotgit / "refs" / "heads" / branch
+        loose.write_bytes(written.partition(b"\n")[2].split(b" ", 1)[0] + b"\n")
+        self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
 
     def test_a_linked_session_whose_common_pointer_is_refused_leaves_its_lane_uncertain(
         self,

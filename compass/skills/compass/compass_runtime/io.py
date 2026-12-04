@@ -1476,13 +1476,14 @@ _LOOSE_OBJECTS = {
     for length in (20, 32)
 }
 # Git's `packed-refs`, which it reads for a branch with no loose file and stops on when the file
-# is unreadable or holds a line it does not expect (refs/packed-backend.c): an optional
-# `# pack-refs with:` line, then `<object name> <ref>` lines, each optionally followed by one
-# `^<object name>` peel line. Git checks less than this for one lookup; a file it might still
-# read leaves the branch unread, never named wrongly.
+# is unreadable or holds a line it does not expect (refs/packed-backend.c): an optional header
+# line starting `# pack-refs with: `, the space included (Git 2.56.1 stops on one without it),
+# then `<object name> <ref>` lines of the repository's object name length, each optionally
+# followed by one `^<object name>` peel line. Git checks less than this for one lookup; a file
+# it might still read leaves the branch unread, never named wrongly.
 _PACKED_REFS = {
     length: re.compile(
-        rb"(?:# pack-refs with:[^\n]*\n)?"
+        rb"(?:# pack-refs with: [^\n]*\n)?"
         rb"(?:[0-9a-fA-F]{%d} [^\x00-\x20\x7f]+\n(?:\^[0-9a-fA-F]{%d}\n)?)*"
         % (2 * length, 2 * length)
     )
@@ -1941,7 +1942,13 @@ def _stored_branch(
     branch, read = from_head_file
     if branch is None:
         return branch, read
-    hash_len = _object_hash_len(None if configs is None else configs[0])
+    if configs is None:
+        hash_len = None
+    elif configs[0] is None:
+        # Git takes a repository with no config as SHA-1.
+        hash_len = _OBJECT_HASH_LENS[b"sha1"]
+    else:
+        hash_len = _object_hash_len(configs[0])
     return _loose_symref_end(common, branch, hash_len, policy)
 
 
@@ -2014,16 +2021,15 @@ def _loose_symref_end(
 def _packed_refs_readable(common: int, hash_len: int | None) -> bool:
     """Whether the common directory's `packed-refs` is absent or one Git reads (`_PACKED_REFS`).
 
-    With the repository's object name length unknown, a file of either length passes. A link,
-    a special file, a folder or a file over `_PACKED_REFS_BYTES` raises, as a loose ref does.
+    With the repository's object name length unknown (`hash_len` None), a file that exists is
+    not: Git stops on a record of the other length, and either length parses here. A link, a
+    special file, a folder or a file over `_PACKED_REFS_BYTES` raises, as a loose ref does.
     """
     data = _read_plan_leaf_at(common, "packed-refs", _PACKED_REFS_BYTES)
     if data is None:
         return True
-    lengths = tuple(_PACKED_REFS) if hash_len is None else (hash_len,)
-    return any(
-        length in _PACKED_REFS and _PACKED_REFS[length].fullmatch(data) for length in lengths
-    )
+    pattern = None if hash_len is None else _PACKED_REFS.get(hash_len)
+    return pattern is not None and pattern.fullmatch(data) is not None
 
 
 def _loose_ref(common: int, branch: str, policy: PlanPathPolicy) -> bytes | None:

@@ -367,13 +367,15 @@ Branch matching has limits, and these are known:
   followed the way Git follows it, for up to four branches. Compass cannot read the branch when
   the chain loops, runs longer than Git allows, ends outside `refs/heads` or at a name Git would
   refuse, or when a loose ref file on the way is damaged, oversized or holds an object name of
-  another length than the repository's. A missing config or one over the 256 KB read cap leaves
-  Compass without the hash length it needs to read a loose object name. A packed branch can still
-  be named. A branch with no loose ref file is read only when `packed-refs` is absent or one Git
-  can read, so Compass cannot read it when `packed-refs` is a folder, a link, over 8 MB (about
-  100,000 refs), or holds a line Git does not write there. Compass refuses old-style symbolic refs
-  stored as symlinks and hard-linked loose refs because either kind of link can lead to files
-  outside the admitted checkout. It also cannot read
+  another length than the repository's. With no config at all, Compass takes the repository as
+  SHA-1, as Git does. A config over the 256 KB read cap leaves Compass without the object name
+  length, so it cannot read a branch whose loose ref file holds an object name, or a branch with
+  no loose ref file while `packed-refs` exists. A branch with neither file is still named. A
+  branch with no loose ref file is read only when `packed-refs` is absent or one Git can read, so
+  Compass cannot read it when `packed-refs` is a folder, a link, over 8 MB (about 100,000 refs),
+  or holds a line Git does not write there, such as a record of another object name length.
+  Compass refuses old-style symbolic refs stored as symlinks and hard-linked loose refs because
+  either kind of link can lead to files outside the admitted checkout. It also cannot read
   a branch whose loose ref sits in a folder your privacy settings refuse, such as a folder under
   `.git/refs/heads` matching a privacy marker or holding a marker file, as in a branch named
   `restricted/fix` with the marker

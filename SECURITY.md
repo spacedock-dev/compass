@@ -1560,8 +1560,11 @@ the privacy rules refuse, including one with more than 4,096 entries when marker
 A directory at the exact ref path goes through the same guarded directory walk. If admitted, it
 counts as an absent loose ref, as it does in Git. An absent loose ref names the branch only when
 `packed-refs` is absent, or is a regular file under its cap holding only the lines Git writes
-there. A `packed-refs` that is a folder, a link, over its cap or holds any other line leaves the
-branch unread: Git stops on a file it cannot read or parse, and Compass reads no file past its cap.
+there, with object names of the repository's length. A `packed-refs` that is a folder, a link,
+over its cap or holds any other line leaves the branch unread: Git stops on a file it cannot read
+or parse, and Compass reads no file past its cap. So does any `packed-refs` when the config is
+over its cap, because Compass then cannot tell that length. A repository with no config is SHA-1,
+as Git takes it.
 So does a repository whose `config` sets `extensions.compatObjectFormat`, in either ref storage,
 because some builds of Git refuse it, and one whose `config` Git's grammar rejects. So does a
 repository whose `config` Git would refuse for its format, in either ref storage: a format version

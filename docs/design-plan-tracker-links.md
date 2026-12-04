@@ -436,10 +436,13 @@ branch has no loose file, which is nearly all of them.
   on a `packed-refs` it cannot read or that holds a line it does not expect, even for a branch the
   file does not hold, so the reader names the branch only when the file is absent or parses as
   Git writes it, and otherwise leaves it unread. Git checks less than that for one lookup; the
-  stricter check can leave unread a branch Git names, never the reverse. Measured with 30,000
-  packed branches (a 1.9 MB `packed-refs`) and the checkout's branch among them, the check took
-  that checkout's read from 0.38 ms to 11.79 ms, the median of 11 runs. A file that is an object
-  name is plain too. A file that cannot be read through the guarded plan primitives leaves the
+  stricter check can leave unread a branch Git names, never the reverse. Git 2.56.1 takes a
+  header only as `# pack-refs with: `, the space included, and stops on a record of the other
+  object name length, so a `packed-refs` that exists leaves the branch unread when the config is
+  over its cap and that length is unknown. With no config Git assumes SHA-1, and so does the
+  reader. Measured with 30,000 packed branches (a 1.9 MB `packed-refs`) and the checkout's
+  branch among them, the check took that checkout's read from 0.38 ms to 11.79 ms, the median of
+  11 runs. A file that is an object name is plain too. A file that cannot be read through the guarded plan primitives leaves the
   branch unread.
   That includes symbolic and hard links, oversized files and a file where a folder should be.
 - In a reftable repository the branch's record is looked up in the stack the way `HEAD`'s is, by
