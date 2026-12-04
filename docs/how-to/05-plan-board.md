@@ -275,9 +275,14 @@ folder.
 Sessions started in that folder then appear under the lane.
 
 Plan uses the latest published session list, including All sessions when that view refreshed
-most recently. If the latest list is missing a session from the other view's last refresh, or
-Compass reports a problem reading a harness's sessions, Plan keeps the matches it can confirm
-and says **Compass can't tell which sessions work on this**.
+most recently. Plan keeps the matches it can confirm and says **Compass can't tell which sessions
+work on this** if the latest list is missing a session from the other view's last refresh or
+Compass had trouble reading a harness's sessions. The same note appears if the default view left
+out a session that went quiet before its time window and has no recorded end. This can happen more
+often with `--no-events` or with a harness that does not report session ends.
+An old Antigravity or Cursor worker is covered when its parent session is visible or has a
+confirmed end. Plan keeps the note when Compass cannot confirm which session the worker belongs to
+or when that session last wrote.
 
 For a lane from GitHub or Linear you can skip `lane_folders`: name the issue in the branch. A
 session working in a checkout whose branch names exactly one lane's issue appears under that lane.

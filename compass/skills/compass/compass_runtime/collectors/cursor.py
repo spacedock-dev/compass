@@ -17,6 +17,7 @@ from compass_runtime import state as runtime_state
 
 if TYPE_CHECKING:
     import sqlite3 as sqlite3_types
+    from collections.abc import Iterator
 
     from compass_runtime.config import RuntimeConfig
     from compass_runtime.sessions import Session
@@ -600,6 +601,19 @@ def _cached(
     )
 
 
+_META_QUERY = "SELECT value FROM meta LIMIT ?"
+
+
+def _parent_link(config: RuntimeConfig, state: RuntimeState, db: str) -> str | None:
+    try:
+        with contextlib.closing(runtime_io.open_sqlite_read_only(db, state)) as con:
+            rows = con.execute(_META_QUERY, (config.cursor_meta_rows,)).fetchall()
+        _, _, _, parent, _, parsed = _meta_fields(rows, "")
+    except (runtime_io.sqlite_module.Error, RecursionError):
+        return None
+    return parent if parsed or not rows else None
+
+
 def _meta(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -648,9 +662,7 @@ def _meta(
     failed = False
     try:
         try:
-            rows = con.execute(
-                "SELECT value FROM meta LIMIT ?", (config.cursor_meta_rows,)
-            ).fetchall()
+            rows = con.execute(_META_QUERY, (config.cursor_meta_rows,)).fetchall()
         except runtime_io.sqlite_module.Error as exc:
             runtime_io.record_store_error(state, db, exc)
             rows, failed = [], True
@@ -759,6 +771,46 @@ class _Chat(NamedTuple):
     unread: str
 
 
+def _chat_stores(config: RuntimeConfig) -> Iterator[tuple[str, str, float]]:
+    for db in store_coverage.glob_stores(config, "cursor.chats", *_STORE_GLOB):
+        sid = os.path.basename(os.path.dirname(db))
+        mtime = store_coverage.mtime(db)
+        if mtime is None:
+            continue
+        # A checkpoint can remove the WAL while the chat still has a valid
+        # database mtime. Keep that evidence even when the sidecar stat fails.
+        try:
+            mtime = max(mtime, os.path.getmtime(db + "-wal"))
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError:
+            store_coverage.mark_unread()
+        yield sid, db, mtime
+
+
+def _note_aged_chats(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    now: float,
+    stores: dict[str, tuple[str, float] | None],
+    aged_stores: dict[str, float],
+    rows: list[Session],
+) -> None:
+    def read_link(sid: str) -> tuple[str, float] | None:
+        store = stores.get(sid)
+        if store is None:
+            return None
+        db, mtime = store
+        if not sessions.newest_plausible(config, now, (mtime,)):
+            return None
+        parent = _parent_link(config, state, db)
+        return (parent, mtime) if parent is not None else None
+
+    store_coverage.note_aged_stores(
+        "cursor", now, aged_stores.items(), read_link, {row["sid"] for row in rows}
+    )
+
+
 def collect(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -778,20 +830,14 @@ def collect(
     # not in that payload at all — no spelling of it is — and comes from the
     # sibling meta.json instead.
     chats: list[_Chat] = []
-    for db in store_coverage.glob_stores(config, "cursor.chats", "*", "*", "store.db"):
-        sid = os.path.basename(os.path.dirname(db))
-        mtime = store_coverage.mtime(db)
-        if mtime is None:
-            continue
-        # A checkpoint can remove the WAL while the chat still has a valid
-        # database mtime. Keep that evidence even when the sidecar stat fails.
-        try:
-            mtime = max(mtime, os.path.getmtime(db + "-wal"))
-        except (FileNotFoundError, NotADirectoryError):
-            pass
-        except OSError:
-            store_coverage.mark_unread()
+    stores: dict[str, tuple[str, float] | None] = {}
+    aged_stores: dict[str, float] = {}
+    for sid, db, mtime in _chat_stores(config):
+        if not show_all and store_coverage.tracking():
+            stores[sid] = None if sid in stores else (db, mtime)
         if not (sessions.is_fresh(config, now, mtime, window_hours * 3600) or show_all):
+            if store_coverage.needs_age_evidence(now, mtime):
+                aged_stores[sid] = mtime
             continue
         title, cwd, model, parent_id, type_name, pending_since, unread = _meta(
             config, state, db, mtime
@@ -949,4 +995,7 @@ def collect(
             }
         )
         out.append(s)
+
+    if aged_stores:
+        _note_aged_chats(config, state, now, stores, aged_stores, out)
     return out

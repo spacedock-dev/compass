@@ -18,14 +18,16 @@ import time
 import unittest
 import zlib
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest import mock
 
-from compass_runtime import cli, git_config, reftable, state
+from compass_runtime import cli, ends, events, git_config, reftable, state
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
+from compass_runtime import snapshot as runtime_snapshot
 from compass_runtime.collectors import opencode, pi
 from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
 
@@ -5032,12 +5034,16 @@ class LaneJoinPublicationTest(unittest.TestCase):
         app, now = self.store_plan_application("claude.projects", projects)
         return app, projects, now
 
-    def store_plan_application(self, store: str, path: Path) -> tuple[Application, float]:
+    def store_plan_application(
+        self, store: str, path: Path, *, extra_stores: dict[str, tuple[str, ...]] | None = None
+    ) -> tuple[Application, float]:
         now = time.time()
         config = make_config(state_home=str(self.home), state_dir=self.home)
         config = replace(
             config,
-            store_roots=MappingProxyType({**config.store_roots, store: (str(path),)}),
+            store_roots=MappingProxyType(
+                {**config.store_roots, store: (str(path),), **(extra_stores or {})}
+            ),
         )
         runtime = state.build_runtime_state(config, started=now - 10)
         app = cli.build_application(config, runtime, clock=lambda: now, record_history=False)
@@ -5268,7 +5274,10 @@ class LaneJoinPublicationTest(unittest.TestCase):
     def test_a_reader_cannot_tell_when_a_claude_worker_tree_is_unreadable(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})
         _, projects, now = self.claude_plan_application()
-        transcript = self.seed_lane_transcript(projects, now - 5 * 24 * 3600)
+        last_write = now - 5 * 24 * 3600
+        transcript = self.seed_lane_transcript(projects, last_write)
+        # If a worker is unreadable, the old parent must not supply its own reason for uncertainty.
+        parent_end = EndsSource(last_write + 1, [])
         workers = transcript.with_suffix("") / "subagents"
         workflows = workers / "workflows"
         run = workflows / "run"
@@ -5301,6 +5310,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         ):
             with self.subTest(operation=name, blocked=blocked.name, error=error.__name__):
                 app, _ = self.store_plan_application("claude.projects", projects)
+                app.overlays = parent_end
                 with mock.patch.object(
                     target, name, side_effect=fail_on(operation, blocked, error)
                 ):
@@ -5308,6 +5318,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
         with self.subTest(operation="admission"):
             app, _ = self.store_plan_application("claude.projects", projects)
+            app.overlays = parent_end
             workers.chmod(0)
             self.addCleanup(workers.chmod, 0o700)
             self.assertEqual((None, "cannot-match"), self.collect_lane(app))
@@ -5328,6 +5339,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         now = time.time()
         old = now - 5 * 24 * 3600
         os.utime(parent, (old, old))
+        parent_end = EndsSource(old + 1, [])
         worker = workers / "worker.jsonl"
         worker.touch()
 
@@ -5336,11 +5348,13 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
         with self.subTest(operation="worker stat"):
             app, _ = self.store_plan_application("gemini.tmp", self.root)
+            app.overlays = parent_end
             with self.fail_store_mtime(worker):
                 self.assertEqual((None, "cannot-match"), self.collect_lane(app))
 
         with self.subTest(operation="worker listing"):
             app, _ = self.store_plan_application("gemini.tmp", self.root)
+            app.overlays = parent_end
             workers.chmod(0)
             self.addCleanup(workers.chmod, 0o700)
             self.assertEqual((None, "cannot-match"), self.collect_lane(app))
@@ -5506,6 +5520,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
             for error in (errno.EIO, errno.ENOENT, errno.ENOTDIR):
                 with self.subTest(error=error):
                     app, _ = self.store_plan_application("cursor.chats", self.root)
+                    # Give the old chat an end so lane coverage depends on the WAL stat.
+                    app.overlays = EndsSource(old + 1, [])
 
                     def unreadable(path: str, error: int = error) -> float:
                         if path == f"{db}-wal":
@@ -5527,6 +5543,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 ):
                     old = app.clock() - 400_000
                     os.utime(worker, (old, old))
+                    # End both the old parent and worker to isolate WAL read failures.
+                    app.overlays = EndsSource(old + 1, [])
                     stat_value = getattr(os.path, operation)
 
                     def unreadable(
@@ -5765,14 +5783,415 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 app, _ = self.store_plan_application(store, root)
                 self.assertEqual((None, "cannot-match"), self.collect_lane(app))
 
-    def seed_lane_transcript(self, projects: Path, now: float) -> Path:
-        transcript = seed_claude_transcript(projects, self.repo.name, when=now)
+    def seed_lane_transcript(
+        self, projects: Path, now: float, *, folder: Path | None = None
+    ) -> Path:
+        folder = self.repo if folder is None else folder
+        transcript = seed_claude_transcript(projects, folder.name, when=now)
         records = [json.loads(line) for line in transcript.read_text().splitlines()]
         transcript.write_text(
-            "".join(json.dumps(dict(row, cwd=str(self.repo))) + "\n" for row in records)
+            "".join(json.dumps(dict(row, cwd=str(folder))) + "\n" for row in records)
         )
         os.utime(transcript, (now, now))
         return transcript
+
+    def test_a_reader_cannot_tell_when_a_quiet_session_has_no_observable_end(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        last_write = now - 25 * 3600
+        self.seed_lane_transcript(projects, last_write)
+        for end_on_disk in (False, True):
+            with self.subTest(events_disabled=True, end_on_disk=end_on_disk):
+                if end_on_disk:
+                    ends.record(app.config, harness="claude", sid="a1b2c3d4", at=last_write + 1)
+                app.snapshot.clear()
+                _, board = app.collect_json(show_all=False)
+                self.assertEqual([], json.loads(board)["sessions"])
+                self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_finds_no_session_when_the_only_quiet_session_has_ended(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        last_write = now - 25 * 3600
+        self.seed_lane_transcript(projects, last_write)
+        for end_on_disk in (False, True):
+            with self.subTest(end_on_disk=end_on_disk):
+                end = last_write + 1
+                if end_on_disk:
+                    ends.record(app.config, harness="claude", sid="a1b2c3d4", at=end)
+                app.overlays = EndsSource(0 if end_on_disk else end, [])
+                app.snapshot.clear()
+                _, board = app.collect_json(show_all=False)
+                self.assertEqual([], json.loads(board)["sessions"])
+                self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_cannot_tell_when_a_quiet_session_wrote_after_its_restored_end(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        last_write = now - 25 * 3600
+        self.seed_lane_transcript(projects, last_write)
+        ends.record(app.config, harness="claude", sid="a1b2c3d4", at=last_write - 60)
+        app.overlays = EndsSource(0, [])
+
+        app.collect_json(show_all=False)
+
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_cannot_tell_when_a_quiet_session_resumed_after_its_end(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        last_write = now - 25 * 3600
+        self.seed_lane_transcript(projects, last_write)
+        app.overlays = EndsSource(
+            last_write + 1,
+            [events.Overlay("claude", "a1b2c3d4", 1, events.OVERLAY_WORKING, now - 1)],
+        )
+        app.collect_json(show_all=False)
+
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_distinguishes_an_old_codex_rollout_from_a_future_dated_one(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        sessions_dir = self.root / "codex"
+        folder = sessions_dir / "2026" / "12" / "04"
+        folder.mkdir(parents=True)
+        rollout = folder / "rollout-work.jsonl"
+        rollout.write_text(
+            json.dumps(
+                {
+                    "type": "session_meta",
+                    "payload": {
+                        "id": "a1b2c3d4-0000-0000-0000-000000000000",
+                        "cwd": str(self.repo),
+                    },
+                }
+            )
+            + "\n"
+        )
+        app, now = self.store_plan_application("codex.sessions", sessions_dir)
+        for age_hours, expected in ((25, (None, "cannot-match")), (-25, ([], "none-found"))):
+            with self.subTest(age_hours=age_hours):
+                mtime = now - age_hours * 3600
+                os.utime(rollout, (mtime, mtime))
+                app.snapshot.clear()
+                _, board = app.collect_json(show_all=False)
+                self.assertEqual([], json.loads(board)["sessions"])
+                self.assertEqual(expected, self.published_sessions(app, GH_LANE))
+
+    def seed_age_store(
+        self, harness: str, root: Path, sid: str, folder: Path, *, parent: str = ""
+    ) -> Path:
+        if harness == "antigravity":
+            db = root / "conversations" / f"{sid}.db"
+            db.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.closing(sqlite3.connect(db)) as con, con:
+                con.execute("CREATE TABLE trajectory_metadata_blob (id, data)")
+                con.execute("CREATE TABLE steps (idx, step_type, metadata)")
+                if parent:
+                    con.execute(
+                        "INSERT INTO trajectory_metadata_blob VALUES ('main', ?)",
+                        (bytes((0x2A, len(parent))) + parent.encode("ascii"),),
+                    )
+            return db
+        db = root / "workspace" / sid / "store.db"
+        db.parent.mkdir(parents=True, exist_ok=True)
+        (db.parent / "meta.json").write_text(json.dumps({"cwd": str(folder)}))
+        metadata: dict[str, Any] = {"name": sid, "agentId": sid}
+        if parent:
+            metadata["subagentInfo"] = {"rootParentAgentId": parent}
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("CREATE TABLE meta (value)")
+            con.execute("INSERT INTO meta VALUES (?)", (json.dumps(metadata),))
+        return db
+
+    def seed_age_parent(
+        self, harness: str, root: Path, condition: str, *, now: float, old: float
+    ) -> None:
+        lead = self.seed_age_store(
+            harness,
+            root,
+            f"lead-{condition}",
+            self.other,
+            parent=f"worker-{condition}" if condition == "cycle" else "",
+        )
+        if harness == "antigravity":
+            if condition == "legacy-ended":
+                with contextlib.closing(sqlite3.connect(lead)) as con, con:
+                    con.execute("DROP TABLE trajectory_metadata_blob")
+            cache = root / "cache" / "last_conversations.json"
+            cache.parent.mkdir()
+            cache.write_text(json.dumps({str(self.other): lead.stem}))
+        stamp = {
+            "fresh": now - 1,
+            "future": now + 25 * 3600,
+            "worker-wrote-after-end": old - 60,
+        }.get(condition, old)
+        os.utime(lead, (stamp, stamp))
+
+    def test_a_reader_gets_a_settled_lane_when_an_old_worker_belongs_to_a_known_session(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        for harness, store in (("antigravity", "antigravity.root"), ("cursor", "cursor.chats")):
+            for parent_state in (
+                "fresh",
+                "ended",
+                "unended",
+                "future",
+                "missing",
+                "cycle",
+                "unreadable",
+                "worker-wrote-after-end",
+                "nested",
+                "legacy-ended",
+            ):
+                with self.subTest(harness=harness, parent=parent_state):
+                    root = self.root / f"{harness}-{parent_state}"
+                    app, now = self.store_plan_application(store, root)
+                    app.overlays = EndsSource(0, [])
+                    old = now - 25 * 3600
+                    lead_sid = f"lead-{parent_state}"
+                    worker_sid = f"worker-{parent_state}"
+                    worker = self.seed_age_store(
+                        harness,
+                        root,
+                        worker_sid,
+                        self.other,
+                        parent="middle" if parent_state == "nested" else lead_sid,
+                    )
+                    if parent_state == "nested":
+                        middle = self.seed_age_store(
+                            harness, root, "middle", self.other, parent=lead_sid
+                        )
+                        os.utime(middle, (old, old))
+                    if parent_state == "unreadable":
+                        with contextlib.closing(sqlite3.connect(worker)) as con, con:
+                            if harness == "antigravity":
+                                con.execute("UPDATE trajectory_metadata_blob SET data = X'FF'")
+                            else:
+                                con.execute("UPDATE meta SET value = 'not JSON'")
+                    os.utime(worker, (old, old))
+                    if parent_state != "missing":
+                        self.seed_age_parent(harness, root, parent_state, now=now, old=old)
+                    lead_end = {
+                        "ended": old + 1,
+                        "nested": old + 1,
+                        "unreadable": old + 1,
+                        "cycle": old + 1,
+                        "legacy-ended": old + 1,
+                        "worker-wrote-after-end": old - 59,
+                    }.get(parent_state)
+                    if lead_end is not None:
+                        ends.record(app.config, harness=harness, sid=lead_sid, at=lead_end)
+                    if parent_state in ("future", "missing", "cycle", "unreadable"):
+                        ends.record(app.config, harness=harness, sid=worker_sid, at=old + 1)
+                    expected: tuple[list[str] | None, str] = (
+                        ([], "none-found")
+                        if parent_state in ("fresh", "ended", "nested", "legacy-ended")
+                        else (None, "cannot-match")
+                    )
+                    self.assertEqual(expected, self.collect_lane(app))
+                    if parent_state in ("fresh", "ended"):
+                        _, board = app.collect_json(show_all=True)
+                        self.assertEqual(
+                            [lead_sid], [row["sid"] for row in json.loads(board)["sessions"]]
+                        )
+                        self.assertEqual(expected, self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_cannot_tell_which_cursor_parent_owns_an_old_worker(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        root = self.root / "cursor"
+        app, now = self.store_plan_application("cursor.chats", root)
+        lead = self.seed_age_store("cursor", root, "lead", self.other)
+        os.utime(lead, (now - 1, now - 1))
+        shutil.copytree(lead.parent, root / "another-workspace" / "lead")
+        worker = self.seed_age_store("cursor", root, "worker", self.other, parent="lead")
+        old = now - 25 * 3600
+        os.utime(worker, (old, old))
+
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+
+    def test_a_reader_cannot_tell_when_a_newer_default_view_leaves_out_a_quiet_session(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        all_revision, _ = app.collect_json(show_all=True)
+        self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+
+        self.seed_lane_transcript(projects, now - 25 * 3600)
+        default_revision, _ = app.collect_json(show_all=False)
+
+        self.assertGreater(default_revision, all_revision)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_cannot_tell_when_an_ended_claude_prefix_also_names_a_quiet_session(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        old = now - 25 * 3600
+        self.seed_lane_transcript(projects, old, folder=self.other)
+        transcript = self.seed_lane_transcript(projects, old)
+        collision = transcript.with_name("a1b2c3d4-aaaa-bbbb-cccc-111111111111.jsonl")
+        transcript.rename(collision)
+        app.overlays = EndsSource(0, [])
+        ends.record(app.config, harness="claude", sid="a1b2c3d4", at=old + 1)
+
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+
+    def test_a_reader_cannot_tell_when_claude_has_only_a_quiet_task_list(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        projects = self.root / "projects"
+        projects.mkdir()
+        tasks = self.root / "tasks"
+        task = tasks / "a1b2c3d4" / "1.json"
+        task.parent.mkdir(parents=True)
+        task.write_text(json.dumps({"id": "1", "subject": "Work", "status": "in_progress"}))
+        app, now = self.store_plan_application(
+            "claude.projects", projects, extra_stores={"claude.tasks": (str(tasks),)}
+        )
+        old = now - 25 * 3600
+        os.utime(task, (old, old))
+
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+
+    def droid_age_lane(self, offset_hours: int) -> tuple[list[str] | None, str | None]:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        projects = self.root / "droid"
+        transcript = projects / "project" / "work.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text(
+            json.dumps({"type": "session_start", "id": "work", "cwd": str(self.repo)}) + "\n"
+        )
+        app, now = self.store_plan_application("droid.projects", projects)
+        stamp = now + offset_hours * 3600
+        os.utime(transcript, (stamp, stamp))
+        return self.collect_lane(app)
+
+    def test_a_reader_finds_no_session_when_droids_store_is_future_dated(self) -> None:
+        self.assertEqual(([], "none-found"), self.droid_age_lane(25))
+
+    def test_a_reader_cannot_tell_when_droids_session_went_quiet(self) -> None:
+        self.assertEqual((None, "cannot-match"), self.droid_age_lane(-25))
+
+    def test_a_reader_cannot_tell_when_a_harness_left_out_a_quiet_session(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        for harness, store, relative, header in (
+            ("antigravity", "antigravity.root", "", None),
+            (
+                "copilot",
+                "copilot.root",
+                "session-state/work/events.jsonl",
+                {"type": "session.start", "data": {"context": {"cwd": str(self.repo)}}},
+            ),
+            ("cursor", "cursor.chats", "", None),
+            (
+                "gemini",
+                "gemini.tmp",
+                "project/chats/session-work.jsonl",
+                {"sessionId": "work", "kind": "main", "directories": [str(self.repo)]},
+            ),
+            ("goose", "goose.db", "sessions.db", None),
+            ("opencode", "opencode.data", "opencode.db", None),
+            (
+                "pi",
+                "pi.sessions",
+                "work.jsonl",
+                {"type": "session", "id": "work", "cwd": str(self.repo)},
+            ),
+        ):
+            with self.subTest(harness=harness):
+                root = self.root / harness
+                leaf = root / relative
+                app, now = self.store_plan_application(store, leaf if harness == "goose" else root)
+                old = now - 25 * 3600
+                if not relative:
+                    leaf = self.seed_age_store(harness, root, "work", self.repo)
+                else:
+                    leaf.parent.mkdir(parents=True)
+                    if header is not None:
+                        leaf.write_text(json.dumps(header) + "\n")
+                    elif harness == "goose":
+                        with contextlib.closing(sqlite3.connect(leaf)) as con, con:
+                            con.execute(
+                                "CREATE TABLE sessions (id, description, working_dir, updated_at)"
+                            )
+                            con.execute(
+                                "INSERT INTO sessions VALUES ('work', 'Work', ?, ?)",
+                                (str(self.repo), datetime.fromtimestamp(old, UTC).isoformat()),
+                            )
+                    else:
+                        with contextlib.closing(sqlite3.connect(leaf)) as con, con:
+                            con.execute(
+                                "CREATE TABLE session (id, parent_id, directory, title, time_updated)"
+                            )
+                            con.execute(
+                                "INSERT INTO session VALUES ('work', NULL, ?, 'Work', ?)",
+                                (str(self.repo), int(old * 1000)),
+                            )
+                os.utime(leaf, (old, old))
+
+                self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+
+    def test_a_reader_finds_no_session_when_every_session_is_fresh_and_elsewhere(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        self.seed_lane_transcript(projects, now, folder=self.other)
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual(1, len(json.loads(board)["sessions"]))
+
+        self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_finds_no_session_when_only_old_title_metadata_was_skipped(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        last_write = now - 25 * 3600
+        transcript = self.seed_lane_transcript(projects, last_write)
+        transcript.write_text('{"type":"ai-title","aiTitle":"An old title"}\n')
+        os.utime(transcript, (last_write, last_write))
+
+        app.collect_json(show_all=False)
+
+        self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_keeps_a_fresh_link_when_an_old_session_header_cannot_be_read(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        for harness in ("claude", "droid"):
+            with self.subTest(harness=harness):
+                projects = self.root / harness
+                projects.mkdir()
+                app, now = self.store_plan_application(f"{harness}.projects", projects)
+                fresh = self.seed_lane_transcript(projects, now)
+                sid = "a1b2c3d4"
+                if harness == "droid":
+                    sid = fresh.stem
+                    fresh.write_text(
+                        json.dumps({"type": "session_start", "id": sid, "cwd": str(self.repo)})
+                        + "\n"
+                    )
+                    os.utime(fresh, (now, now))
+                old = fresh.with_name("00112233-0000-0000-0000-000000000000.jsonl")
+                old.write_text("[" * 12_000 + "\n")
+                last_write = now - 25 * 3600
+                os.utime(old, (last_write, last_write))
+
+                app.collect_json(show_all=False)
+
+                self.assertEqual(
+                    ([f'session:["{harness}","{sid}"]'], "cannot-match"),
+                    self.published_sessions(app, GH_LANE),
+                )
+
+    def test_a_reader_gets_the_quiet_session_link_after_opening_all_sessions(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        self.seed_lane_transcript(projects, now - 25 * 3600)
+        app.collect_json(show_all=False)
+        _, board = app.collect_json(show_all=True)
+        self.assertEqual(1, len(json.loads(board)["sessions"]))
+
+        self.assertEqual(([key("a1b2c3d4")], None), self.published_sessions(app, GH_LANE))
 
     def test_a_reader_sees_the_working_session_from_the_newer_all_sessions_board(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})
@@ -5949,7 +6368,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             all_key,
             b"{}",
             folders=(("claude", "before", str(self.repo), False),),
-            collector_failed=True,
+            coverage=runtime_snapshot.PlanCoverage(collector_failed=True),
         )
         lock = snapshot._lock
 

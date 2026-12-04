@@ -8,6 +8,7 @@ import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from . import annotations as annotation_store
@@ -1575,7 +1576,7 @@ class Application:
             overlays = source.overlays_for(harness, sid)
             finished_at = source.finished_at(harness, sid)
             ended_at = source.ended_at(harness, sid) or self._restored_end(
-                session, stored_ends.get((harness, sid), 0.0)
+                _work_activity(session), stored_ends.get((harness, sid), 0.0)
             )
             git = source.git_for(harness, sid)
             # Written straight onto the row rather than reduced through the
@@ -1646,7 +1647,7 @@ class Application:
                 del self.state.dispute_episodes[key]
         return self._history_fields(out_sessions, now=now)
 
-    def _restored_end(self, session: Session, stored: float) -> float:
+    def _restored_end(self, activity: float, stored: float) -> float:
         """A session end an earlier run of this board observed, or 0.0.
 
         DRC-4547: the coordinator's memory of an end dies with its process, so a
@@ -1676,10 +1677,38 @@ class Application:
         """
         if not stored:
             return 0.0
-        activity = _work_activity(session)
         if activity > stored + self.config.overlay_wait_activity_grace_sec:
             return 0.0
         return stored
+
+    def _omitted_end_probe(self) -> Callable[[str, str, float, float], bool]:
+        source = self.overlays
+        if source is None:
+            return lambda *_: False
+
+        @cache
+        def stored_ends() -> dict[tuple[str, str], float]:
+            return runtime_ends.restored(runtime_ends.load(self.config))
+
+        def end_observed(harness: str, sid: str, now: float, activity: float) -> bool:
+            ended_at = source.ended_at(harness, sid) or self._restored_end(
+                activity, stored_ends().get((harness, sid), 0.0)
+            )
+            if not ended_at:
+                return False
+            # The omission has no row with its own activity stamp to settle a live wait.
+            # Keep that wait capable of superseding a previous end.
+            return bool(
+                runtime_events.reduce_overlays(
+                    source.overlays_for(harness, sid),
+                    now=now,
+                    ended_at=ended_at,
+                    session_activity=activity,
+                    activity_grace_sec=self.config.overlay_wait_activity_grace_sec,
+                ).get("ended_at")
+            )
+
+        return end_observed
 
     def _note_dispute(
         self,
@@ -1816,7 +1845,12 @@ class Application:
             stamp = row_progress.annotation_stamp(self.config) if self.state.row_progress else None
             with (
                 sessions.capture_folders(enabled=self.config.plan_enabled) as captured,
-                store_coverage.capture(enabled=self.config.plan_enabled) as coverage,
+                store_coverage.capture(
+                    enabled=self.config.plan_enabled,
+                    end_observed=self._omitted_end_probe()
+                    if self.config.plan_enabled and not show_all
+                    else None,
+                ) as coverage,
             ):
                 collection = self.collect(show_all=show_all)
             validate = row_progress.publish(collection, self.config, self.state, self.clock, stamp)
@@ -1835,10 +1869,13 @@ class Application:
                 monotonic_now=built_monotonic,
                 generation=generation,
                 validate=snapshot_check,
-                collector_failed=self.config.plan_enabled
-                and (
-                    coverage.incomplete
-                    or any(harness.get("error") for harness in collection.get("harnesses", ()))
+                coverage=runtime_snapshot.PlanCoverage(
+                    collector_failed=self.config.plan_enabled
+                    and (
+                        coverage.incomplete
+                        or any(harness.get("error") for harness in collection.get("harnesses", ()))
+                    ),
+                    aged_out_unended=coverage.aged_out_unended,
                 ),
                 folders=tuple(
                     (

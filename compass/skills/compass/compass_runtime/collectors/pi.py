@@ -537,7 +537,9 @@ def collect(
         last_event_ts = info["last_event_ts"] if info else 0
         last_activity = sessions.newest_plausible(config, now, (last_event_ts, mtime))
         active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
-        if not (active or show_all):
+        if not store_coverage.keep_row(
+            "pi", sid, now, last_activity, active=active, show_all=show_all
+        ):
             continue
         fresh = sessions.is_fresh(config, now, last_activity, config.working_threshold_sec)
         session_state, state_detail = "idle", "awaiting your message"

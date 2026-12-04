@@ -162,4 +162,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "e1ba9a35c413555a171062a003810ca609b8b03368049a72c67354878e082ba7": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # Plan reports sessions the default window leaves out; the frozen Codex case derivation calls
+    # transcript_turn_end and never codex.collect
+    "b79948fb30d6767ddebc52e93731fab9f079da805059930854205d1d685878dc": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "8a6249f29165c05e8f2a76094a3af303cf30a0a86223dadd523106ea194cb99e": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "586ad8dad736f86453871d5a8a506e8f4809a7a267e536218260b6fe29c5feaa": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }

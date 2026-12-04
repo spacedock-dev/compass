@@ -85,7 +85,9 @@ def collect(
         activity_sources = (mtime, *(m for _, m in agents))
         last_activity = sessions.newest_plausible(config, now, activity_sources)
         active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
-        if not (active or show_all):
+        if not store_coverage.keep_row(
+            "gemini", sid, now, last_activity, active=active, show_all=show_all
+        ):
             continue
         info = transcripts.analyze_gemini_transcript(config, fp) if active else None
         last_event_sources = (info["last_event_ts"] if info else 0, *activity_sources)

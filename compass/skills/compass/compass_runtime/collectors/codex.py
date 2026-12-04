@@ -631,7 +631,9 @@ def collect(
         activity_sources = (mtime, *data["activity"])
         last_activity = sessions.newest_plausible(config, now, activity_sources)
         active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
-        if not (active or show_all):
+        if not store_coverage.keep_row(
+            "codex", sid, now, last_activity, active=active, show_all=show_all
+        ):
             continue
         info = transcripts.codex_analysis(config, state, fp) if active else None
         # The prompt and the instruction line come from a backward walk rather
