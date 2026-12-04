@@ -214,6 +214,12 @@ With the standalone program it is `spacedock-compass --diagnose`.
 | Setting on a `trackers` entry | What it does |
 |---|---|
 | `done_when` | Shows your sentence under **Done when** on the goal. You can add it to any GitHub or Linear source. Use a nonblank string on one line, up to 128 characters, with no control characters. Omit it if you have no completion condition to list. |
+| `ask_labels` | Selects labeled issues for **Waiting on you**. See [Show tracker asks](#show-tracker-asks). |
+| `branch_repos` | Limits where a Linear issue key counts as a branch match. See [Limit branch keys to your repositories](#limit-branch-keys-to-your-repositories). |
+
+If two current reads name the same goal, Plan uses the first listed entry with a sentence.
+With the dashboard running on the selected port, `--diagnose` names any later entry whose
+sentence conflicts.
 
 ### Files to read
 

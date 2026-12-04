@@ -384,6 +384,11 @@ reader's local settings and works across both providers with the existing tracke
 The adapters attach it to the goal, and it passes through the same text filter as a file
 goal's completion condition. If a future adapter reads a **Done when** section from a
 tracker description, it uses that text only when the declaration omits `done_when`.
+When aliases publish the same goal, publication takes the first declared sentence among the
+fresh reads for that goal and takes membership from the newest read. The browser's expiry
+updates apply the same rule to the reads still fresh at each deadline. Diagnosis can ask the
+serving process to check its cache. It gets the positions of conflicting entries and prints
+neither sentence.
 
 An issue becomes a tracker ask only when it is open, assigned to the signed-in account and has a
 label the reader chose. That explicit label lets a person keep ordinary assignments, mentions and
