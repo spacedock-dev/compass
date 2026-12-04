@@ -1,13 +1,16 @@
 #!/bin/bash
 # Usage: restack.sh <worktree> <new-base-ref> <branch>:<old-parent-tip> [...]
-# Replaces repeated agent restacks with a bottom-up rebase, rebuild and check.
+# Rebases layers bottom-up, then regenerates and checks each one.
 # Generated conflicts take a temporary side. Source conflicts stop for a human or agent.
-# Set RESTACK_GENERATED_PATHS to a newline-separated list of repo-relative build outputs.
+# RESTACK_GENERATED_PATHS: newline-separated repo-relative generated files (build output, stamps).
+# RESTACK_REGEN: newline-separated commands that regenerate them, run in the worktree per layer.
+# RESTACK_CHECK: newline-separated commands that must pass after the regenerated commit.
 # Optional RESTACK_PAGE_NOTES and RESTACK_PAGE_TEST name the page measurements and bound test.
-# Set RESTACK_COMMIT_GIT to select the git executable for the signed-off rebuild commit.
+# RESTACK_COMMIT_GIT selects the git executable for the signed-off regeneration commit.
+# The commit goes through the normal hooks; never bypass them.
 set -euo pipefail
-if [[ $# -lt 3 || -z ${RESTACK_GENERATED_PATHS:-} ]]; then
-  echo 'Usage: RESTACK_GENERATED_PATHS=... restack.sh <worktree> <new-base-ref> <branch>:<old-parent-tip> [...]' >&2
+if [[ $# -lt 3 || -z ${RESTACK_GENERATED_PATHS:-} || -z ${RESTACK_REGEN:-} ]]; then
+  echo 'Usage: RESTACK_GENERATED_PATHS=... RESTACK_REGEN=... restack.sh <worktree> <new-base-ref> <branch>:<old-parent-tip> [...]' >&2
   exit 2
 fi
 cd -- "$1"
@@ -113,16 +116,25 @@ for pair in "$@"; do
     exit 1
   fi
 
-  if ! pnpm -s build > "$build_log" 2>&1; then
-    cat "$build_log" >&2
-    printf 'STOP %s: pnpm build failed\n' "$branch" >&2
-    exit 1
-  fi
+  while IFS= read -r step; do
+    [[ -n $step ]] || continue
+    if ! bash -c "$step" > "$build_log" 2>&1; then
+      cat "$build_log" >&2
+      printf 'STOP %s: regeneration failed: %s\n' "$branch" "$step" >&2
+      exit 1
+    fi
+  done <<< "$RESTACK_REGEN"
   git add -- "${generated[@]}"
   if ! git diff --cached --quiet; then
-    SKIP_CLAUDE_PRECOMMIT=1 "${RESTACK_COMMIT_GIT:-git}" commit -s -m 'build(frontend): rebuild the page after restacking'
+    "${RESTACK_COMMIT_GIT:-git}" commit -s -m "${RESTACK_MESSAGE:-build: regenerate generated files after restacking}"
   fi
-  pnpm -s build:check
+  while IFS= read -r step; do
+    [[ -n $step ]] || continue
+    if ! bash -c "$step"; then
+      printf 'STOP %s: check failed: %s\n' "$branch" "$step" >&2
+      exit 1
+    fi
+  done <<< "${RESTACK_CHECK:-}"
   if [[ -n $page_test ]] && ! node --test "$page_test"; then
     cat "$build_log" >&2
     printf 'STOP %s: re-measure PAGE_MAX_BYTES in %s and its measurement note %s\n' \

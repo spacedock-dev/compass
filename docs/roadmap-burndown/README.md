@@ -583,14 +583,15 @@ Required, and the reason this workflow exists rather than just the skills it cal
 merge is detected, before the entity is reported closed to the captain.
 
 The six edits live in the `burndown` skill's
-[Linear reconciliation adapter](../../.claude/skills/burndown/references/linear.md#reconcile),
+[Linear reconciliation adapter](../../.claude/skills/burndown/adapters/linear.md#reconcile),
 and not here. This section used to carry
 its own copy, against this document's own lede, and the copy drifted: it kept a dated historical
 section on milestones that `sync-project` removes, it required an "As of" block of derived numbers
 on the project overview that `sync-project` forbids, and its third item was a different instruction
 from the skill's third rather than a reworded one. Follow that adapter's six reconciliation items
-under the [shared landing lifecycle](../../.claude/skills/burndown/references/reconciliation.md).
-The evidence for why the step is not optional lives with the adapter.
+under the [shared landing lifecycle](../../.claude/skills/burndown/cards/reconcile.md).
+The evidence for why the step is not optional is in the skill's
+[history](../../.claude/skills/burndown/HISTORY.md#reconcile).
 
 What this workflow adds on top is set out at the `merge` stage above and is not the skill's: the
 receipt comment on the Linear issue, and the `reconciled` stamp written before `merge guard`

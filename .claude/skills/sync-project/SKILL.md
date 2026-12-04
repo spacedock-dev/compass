@@ -129,8 +129,8 @@ Nothing. [Or the gate, linked.]
 ```
 
 `Read before building` is written by the `burndown` skill's
-[Linear reconciliation, item 3](../burndown/references/linear.md#reconcile), and read at its
-[issue-understanding step](../burndown/references/planning.md#3-understand-each-issue-in-the-group).
+[Linear reconciliation, item 3](../burndown/adapters/linear.md#reconcile), and read at its
+[issue-understanding step](../burndown/cards/understand.md#deep-dive).
 Preserve it through a rewrite, keyed by ID, and drop a bullet whose ID has reached `Done`. It is the
 one exception to the no-build-history rule, and it earns it by changing what the next builder does
 rather than by recording what the last one did.

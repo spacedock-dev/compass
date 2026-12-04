@@ -1,0 +1,546 @@
+#!/usr/bin/env python3
+"""Start delegated jobs under admission control, and reroute a content-filtered one.
+
+`admit` answers whether a job may start now. `launch` admits and reserves the job's slot in one
+locked step, builds the CLI command (prompt on stdin or in a file, never on the command line),
+strips credentials, starts it under capped.sh with a cap of twice the stage's seed time, and
+registers it in state.json for the supervisor. `reroute` relaunches a job's unchanged prompt on
+Claude.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import bdlib
+from bdlib import BurndownError
+
+KINDS = ("build", "fix", "lens", "arbiter", "plan", "other")
+CLIS = ("codex", "agy", "claude", "cmd")
+REFUSED = 75
+
+
+@dataclass
+class Decision:
+    ok: bool
+    weight: float
+    reasons: list[str] = field(default_factory=list)
+
+
+def job_weight(kind: str, cli: str, load1: float, profile: dict[str, Any]) -> float:
+    weights = profile["weights"]
+    if kind == "lens" and cli == "agy":
+        limit = profile["admission"]["agy_half_slot_below_load"]
+        return float(weights["lens_agy"]) if load1 < limit else 1.0
+    return float(weights.get(kind, 0))
+
+
+def heavy_in_use(state: dict[str, Any]) -> float:
+    return sum(
+        float(job.get("weight", 0))
+        for job in state.get("jobs", {}).values()
+        if job.get("state") in bdlib.LIVE_JOB_STATES
+    )
+
+
+NO_SAMPLE = "no supervisor sample in the last 5 minutes; start or restart the supervisor"
+
+
+def last_swap(run_dir: Path, now: float, max_age: float = 300) -> float | str:
+    """Swap use at the supervisor's last sample, or the reason there is no usable one."""
+    samples = bdlib.read_jsonl(run_dir / bdlib.SAMPLES)
+    if not samples or now - float(samples[-1].get("t", 0)) > max_age:
+        return NO_SAMPLE
+    value = samples[-1].get("swap_used_mb")
+    return float(value) if value is not None else "swap unreadable at the last sample"
+
+
+def admit(
+    state: dict[str, Any],
+    reading: bdlib.SystemReading,
+    profile: dict[str, Any],
+    kind: str,
+    cli: str,
+    worktree: str | None,
+    previous_swap_mb: float | str,
+) -> Decision:
+    """Admit only on readings that were taken and are within the rules; unreadable refuses."""
+    rules = profile["admission"]
+    weight = job_weight(kind, cli, reading.load1, profile)
+    decision = Decision(ok=True, weight=weight)
+    if reading.free_pct is None:
+        decision.reasons.append("free memory unreadable")
+    elif reading.free_pct < rules["min_free_pct"]:
+        decision.reasons.append(f"free memory {reading.free_pct:.0f}% < {rules['min_free_pct']}%")
+    if reading.swap_used_mb is None:
+        decision.reasons.append("swap unreadable")
+    elif isinstance(previous_swap_mb, str):
+        decision.reasons.append(previous_swap_mb)
+    elif reading.swap_used_mb - previous_swap_mb > rules["swap_growth_mb"]:
+        decision.reasons.append(
+            f"swap grew {reading.swap_used_mb - previous_swap_mb:.0f} MB since the last sample"
+        )
+    load_limit = rules["max_load_per_core"] * reading.cores
+    if reading.load1 > load_limit:
+        decision.reasons.append(f"load {reading.load1:.1f} > {load_limit:.1f}")
+    in_use = heavy_in_use(state)
+    if weight > 0 and in_use + weight > rules["heavy_slots"]:
+        decision.reasons.append(
+            f"heavy slots {in_use:g} in use + {weight:g} > {rules['heavy_slots']}"
+        )
+    if worktree:
+        target = str(Path(worktree).resolve())
+        for job_id, job in state.get("jobs", {}).items():
+            if job.get("state") in bdlib.LIVE_JOB_STATES and job.get("worktree") == target:
+                decision.reasons.append(f"{job_id} is already working in {target}")
+    decision.ok = not decision.reasons
+    return decision
+
+
+def delegate_env(run_dir: Path, job_id: str, profile: dict[str, Any]) -> dict[str, str]:
+    """The job's environment: no tokens, no agent socket, and pushes routed to a dead host."""
+    env = {k: v for k, v in os.environ.items() if k not in profile["strip_env"]}
+    env["GH_CONFIG_DIR"] = tempfile.mkdtemp(prefix="burndown-gh-")
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    hosts = profile["push_hosts"]
+    env["GIT_CONFIG_COUNT"] = str(len(hosts))
+    for index, host in enumerate(hosts):
+        env[f"GIT_CONFIG_KEY_{index}"] = "url.https://push-disabled.invalid/.pushInsteadOf"
+        env[f"GIT_CONFIG_VALUE_{index}"] = host
+    env["BURNDOWN_RUN_DIR"] = str(run_dir)
+    env["BURNDOWN_JOB"] = job_id
+    env["CAPPED_EXIT_FILE"] = str(run_dir / "exit" / f"{job_id}.json")
+    # The run directory is a writable root in every sandbox; the git common directory is not.
+    env["BURNDOWN_SUITE_LOCK"] = str(run_dir / "suite.lock")
+    return env
+
+
+@dataclass
+class Plan:
+    argv: list[str]
+    cwd: str
+    stdin: str | None
+    stdout: str
+    stderr: str
+
+
+def shell_env(run_dir: Path) -> list[str]:
+    """Codex settings that put the run's variables into the commands Codex runs.
+
+    Measured: a config with `shell_environment_policy.inherit = "core"` drops every custom variable,
+    so the run marker and the suite lock path never reached a delegate's shell.
+    """
+    values = {"BURNDOWN_RUN_DIR": str(run_dir), "BURNDOWN_SUITE_LOCK": str(run_dir / "suite.lock")}
+    return [
+        arg
+        for name, value in values.items()
+        for arg in ("-c", f"shell_environment_policy.set.{name}={json.dumps(value)}")
+    ]
+
+
+def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
+    cli: str,
+    *,
+    kind: str,
+    model: str,
+    effort: str,
+    worktree: str,
+    prompt: str,
+    output: str,
+    log: str,
+    run_dir: Path,
+    profile: dict[str, Any],
+    resume_session: str | None = None,
+    extra: list[str] | None = None,
+    probes: list[str] | None = None,
+) -> Plan:
+    if cli == "codex":
+        common = ["-m", model, "-c", f"model_reasoning_effort={effort}"]
+        if resume_session:
+            argv = ["codex", "exec", "resume", resume_session, *common]
+            # `exec resume` takes no --add-dir, so the run directory is granted through config.
+            roots = f'sandbox_workspace_write.writable_roots=["{run_dir}"]'
+            argv += [*profile["codex_resume_args"], "-c", roots, *shell_env(run_dir)]
+            argv += ["-o", output, "-"]
+        else:
+            argv = ["codex", "exec", *common, *profile["codex_args"], "--add-dir", str(run_dir)]
+            argv += [*shell_env(run_dir), "-C", worktree, "-o", output, "-"]
+        return Plan(argv, worktree, prompt, log, log)
+    if cli == "agy":
+        argv = ["agy", "--model", model, *profile["agy_args"]]
+        # AGY writes only where it is given a directory: the prompt's, the report's and the probes'.
+        dirs = [str(Path(prompt).parent), str(Path(output).parent), *(probes or [])]
+        for directory in dict.fromkeys(dirs):
+            argv += ["--add-dir", directory]
+        if kind == "lens":
+            argv.append("--dangerously-skip-permissions")
+        argv += ["-p", f"Read {prompt} and do what it says."]
+        return Plan(argv, worktree, None, output, log)
+    if cli == "claude":
+        argv = ["claude", "-p", "--model", model, "--effort", effort, *profile["claude_args"]]
+        argv += ["--add-dir", str(run_dir), "--output-format", "text"]
+        return Plan(argv, worktree, prompt, output, log)
+    if not extra:
+        raise BurndownError("--cli cmd needs a command after --")
+    return Plan(list(extra), worktree, prompt, output, log)
+
+
+def hooks_digest(worktree: str) -> str | None:
+    """Hash the repository config and hooks, so the supervisor can see a delegate change them."""
+    try:
+        common = Path(bdlib.git(worktree, "rev-parse", "--git-common-dir").strip())
+    except (BurndownError, OSError, subprocess.SubprocessError):
+        return None
+    if not common.is_absolute():
+        common = Path(worktree) / common
+    digest = hashlib.sha256()
+    for path in [common / "config", *sorted((common / "hooks").glob("*"))]:
+        if path.is_file() and not path.name.endswith(".sample"):
+            digest.update(path.name.encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def remote_head(worktree: str) -> str | None:
+    with contextlib.suppress(BurndownError, OSError, subprocess.SubprocessError):
+        branch = bdlib.git(worktree, "symbolic-ref", "--quiet", "--short", "HEAD").strip()
+        if branch:
+            out = bdlib.git(worktree, "ls-remote", "origin", f"refs/heads/{branch}", timeout=30)
+            return out.split()[0] if out.strip() else ""
+    return None
+
+
+def check_fresh_base(worktree: str, base_ref: str) -> None:
+    """A lens reads a head that already contains the base; a stale head wastes the round."""
+    done = subprocess.run(
+        [
+            shutil.which("git") or "git",
+            "-C",
+            worktree,
+            "merge-base",
+            "--is-ancestor",
+            base_ref,
+            "HEAD",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise BurndownError(
+            f"the head in {worktree} does not contain {base_ref}; rebase before review, "
+            "or pass --stale-ok with the reason"
+        )
+
+
+def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
+    if args.kind not in KINDS or args.cli not in CLIS:
+        raise BurndownError(f"kind must be one of {KINDS} and cli one of {CLIS}")
+    worktree = str(Path(args.worktree).resolve())
+    prompt = str(Path(args.prompt).resolve()) if args.prompt else None
+    if args.cli != "cmd" and (prompt is None or not Path(prompt).is_file()):
+        raise BurndownError("a delegate needs --prompt naming an existing prompt file")
+    if args.kind == "lens" and not args.stale_ok:
+        check_fresh_base(worktree, args.base_ref)
+    resume_session = None
+    if args.resume_from:
+        state = bdlib.read_state(run_dir)
+        previous = state["jobs"].get(args.resume_from, {})
+        resume_session = previous.get("session_id")
+        if not resume_session or not codex_resume_available():
+            bdlib.append_event(
+                run_dir, "resume_unavailable", job=args.label, source=args.resume_from
+            )
+            resume_session = None
+    decision = reserve(run_dir, args, profile, worktree)
+    try:
+        return _start(run_dir, args, profile, worktree, prompt, resume_session, decision)
+    except BaseException as error:
+        with bdlib.update_state(run_dir) as state:
+            job = state["jobs"].get(args.label, {})
+            if job.get("state") == "starting":
+                job.update({"state": "failed", "error": str(error)[:300]})
+                bdlib.append_event_unlocked(
+                    run_dir, "launch_failed", job=args.label, error=str(error)[:300]
+                )
+        raise
+
+
+def reserve(
+    run_dir: Path, args: argparse.Namespace, profile: dict[str, Any], worktree: str
+) -> Decision:
+    """Admit and hold the slot in one locked step: a `starting` record counts against the cap."""
+    deadline = time.time() + args.wait
+    while True:
+        reading = bdlib.system_reading()
+        with bdlib.update_state(run_dir) as state:
+            if args.label in state["jobs"]:
+                raise BurndownError(f"job {args.label} exists; give a relaunch a new label")
+            decision = admit(
+                state,
+                reading,
+                profile,
+                args.kind,
+                args.cli,
+                worktree,
+                last_swap(run_dir, time.time()),
+            )
+            if decision.ok:
+                state["jobs"][args.label] = {
+                    "id": args.label,
+                    "kind": args.kind,
+                    "cli": args.cli,
+                    "group": args.group,
+                    "worktree": worktree,
+                    "weight": decision.weight,
+                    "state": "starting",
+                    "started_at": round(time.time(), 3),
+                }
+                return decision
+        if time.time() >= deadline:
+            bdlib.append_event(run_dir, "refused", job=args.label, reasons=decision.reasons)
+            raise BurndownError("not admitted: " + "; ".join(decision.reasons))
+        time.sleep(min(30.0, max(1.0, deadline - time.time())))
+
+
+def _start(
+    run_dir: Path,
+    args: argparse.Namespace,
+    profile: dict[str, Any],
+    worktree: str,
+    prompt: str | None,
+    resume_session: str | None,
+    decision: Decision,
+) -> dict[str, Any]:
+    typical = args.typical or profile["seed_minutes"].get(
+        args.kind, profile["seed_minutes"]["other"]
+    )
+    cap_s = int(typical * 60 * 2)
+    log = str(run_dir / "logs" / f"{args.label}.log")
+    output = (
+        str(Path(args.output).resolve())
+        if args.output
+        else str(run_dir / "out" / f"{args.label}.md")
+    )
+    plan = build_command(
+        args.cli,
+        kind=args.kind,
+        model=args.model or "",
+        effort=args.effort or "",
+        worktree=worktree,
+        prompt=prompt or os.devnull,
+        output=output,
+        log=log,
+        run_dir=run_dir,
+        profile=profile,
+        resume_session=resume_session,
+        extra=args.extra,
+        probes=[str(Path(args.probe).resolve())] if args.probe else None,
+    )
+    capped = str(Path(__file__).resolve().parent / "capped.sh")
+    argv = [capped, str(cap_s), *plan.argv]
+    env = delegate_env(run_dir, args.label, profile)
+    before = remote_head(worktree) if args.cli != "cmd" else None
+    digest = hooks_digest(worktree) if args.cli != "cmd" else None
+    with contextlib.ExitStack() as stack:
+        stdin = (
+            stack.enter_context(Path(plan.stdin).open("rb")) if plan.stdin else subprocess.DEVNULL
+        )
+        stdout = stack.enter_context(Path(plan.stdout).open("ab"))
+        stderr = (
+            stdout
+            if plan.stderr == plan.stdout
+            else stack.enter_context(Path(plan.stderr).open("ab"))
+        )
+        child = subprocess.Popen(
+            argv,
+            cwd=plan.cwd,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            env=env,
+            start_new_session=True,
+        )
+    start = None
+    for _ in range(50):
+        start = bdlib.proc_start(child.pid)
+        if start:
+            break
+        time.sleep(0.05)
+    job = {
+        "id": args.label,
+        "kind": args.kind,
+        "cli": args.cli,
+        "group": args.group,
+        "model": args.model,
+        "effort": args.effort,
+        "pid": child.pid,
+        "start": start,
+        "pgid": child.pid,
+        "worktree": worktree,
+        "prompt": prompt,
+        "log": log,
+        "output": output,
+        "exit_file": env["CAPPED_EXIT_FILE"],
+        "typical_min": typical,
+        "cap_s": cap_s,
+        "weight": decision.weight,
+        "started_at": round(time.time(), 3),
+        "state": "running",
+        "watch": [p for p in [args.probe] if p],
+        "refs": [str(Path(r).resolve()) for r in args.ref],
+        "remote_before": before,
+        "hooks_digest": digest,
+        "argv": [*argv[:3], "..."] if args.cli != "cmd" else argv,
+    }
+    if resume_session:
+        job["resumed_session"] = resume_session
+    with bdlib.update_state(run_dir) as state:
+        state["jobs"][args.label] = {**state["jobs"].get(args.label, {}), **job}
+        bdlib.append_event_unlocked(
+            run_dir,
+            "dispatch",
+            job=args.label,
+            kind=args.kind,
+            cli=args.cli,
+            pid=child.pid,
+            weight=decision.weight,
+            cap_s=cap_s,
+            group=args.group,
+        )
+    bdlib.ledger(run_dir, "created", "pid", str(child.pid), start=start, job=args.label)
+    return job
+
+
+def codex_resume_available() -> bool:
+    executable = shutil.which("codex")
+    if not executable:
+        return False
+    done = subprocess.run(
+        [executable, "exec", "resume", "--help"], capture_output=True, check=False, timeout=30
+    )
+    return done.returncode == 0
+
+
+def reroute(
+    run_dir: Path, job_id: str, profile: dict[str, Any], model: str, effort: str
+) -> dict[str, Any]:
+    """Relaunch a job's unchanged prompt on Claude, as a new job, after a content-filter stop."""
+    state = bdlib.read_state(run_dir)
+    source = state["jobs"].get(job_id)
+    if source is None:
+        raise BurndownError(f"no job {job_id}")
+    if source.get("rerouted_to"):
+        raise BurndownError(f"{job_id} was already rerouted to {source['rerouted_to']}")
+    label = f"{job_id}-claude"
+    args = argparse.Namespace(
+        kind=source["kind"],
+        cli="claude",
+        group=source.get("group"),
+        label=label,
+        model=model,
+        effort=effort,
+        worktree=source["worktree"],
+        prompt=source["prompt"],
+        output=None,
+        typical=source.get("typical_min"),
+        probe=(source.get("watch") or [None])[0],
+        ref=source.get("refs", []),
+        resume_from=None,
+        stale_ok=True,
+        base_ref="origin/main",
+        wait=0,
+        extra=None,
+    )
+    job = launch(run_dir, args, profile)
+    with bdlib.update_state(run_dir) as fresh:
+        fresh["jobs"][job_id]["rerouted_to"] = label
+        bdlib.append_event_unlocked(run_dir, "reroute", job=job_id, to=label, cli="claude")
+    return job
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("admit", help="say whether a job of this kind may start now")
+    p.add_argument("run_dir")
+    p.add_argument("--kind", choices=KINDS, required=True)
+    p.add_argument("--cli", choices=CLIS, default="codex")
+    p.add_argument("--worktree")
+    p = sub.add_parser("launch", help="admit and start a job")
+    p.add_argument("run_dir")
+    p.add_argument("--kind", choices=KINDS, required=True)
+    p.add_argument("--cli", choices=CLIS, required=True)
+    p.add_argument("--label", required=True, help="unique job id, such as build-g3 or lens-g3-a")
+    p.add_argument("--group")
+    p.add_argument("--model")
+    p.add_argument("--effort")
+    p.add_argument("--worktree", required=True)
+    p.add_argument("--prompt")
+    p.add_argument("--output")
+    p.add_argument("--typical", type=float, help="typical minutes; the cap is twice this")
+    p.add_argument("--probe", help="a lens probe directory the supervisor watches")
+    p.add_argument("--ref", action="append", default=[], help="another path this job reads")
+    p.add_argument("--resume-from", help="a finished Codex job whose session a fix round resumes")
+    p.add_argument("--base-ref", default="origin/main")
+    p.add_argument("--stale-ok", action="store_true")
+    p.add_argument("--wait", type=float, default=0, help="seconds to wait for admission")
+    p = sub.add_parser("reroute", help="relaunch a content-filtered job on Claude")
+    p.add_argument("run_dir")
+    p.add_argument("job")
+    p.add_argument("--model", default="opus")
+    p.add_argument("--effort", default="high")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # A `cmd` job's own argv follows `--`; argparse cannot hold it after a positional.
+    extra: list[str] = []
+    if "--" in raw:
+        split = raw.index("--")
+        raw, extra = raw[:split], raw[split + 1 :]
+    args = build_parser().parse_args(raw)
+    args.extra = extra
+    try:
+        run_dir = bdlib.run_path(args.run_dir)
+        profile = bdlib.load_profile()
+        if args.command == "admit":
+            now = time.time()
+            decision = admit(
+                bdlib.read_state(run_dir),
+                bdlib.system_reading(),
+                profile,
+                args.kind,
+                args.cli,
+                args.worktree,
+                last_swap(run_dir, now),
+            )
+            word = "ADMIT" if decision.ok else "REFUSE"
+            print(f"{word} weight={decision.weight:g} " + "; ".join(decision.reasons))
+            return 0 if decision.ok else REFUSED
+        if args.command == "launch":
+            job = launch(run_dir, args, profile)
+            print(f"{job['id']} pid={job['pid']} cap={job['cap_s']}s log={job['log']}")
+        elif args.command == "reroute":
+            job = reroute(run_dir, args.job, profile, args.model, args.effort)
+            print(f"{job['id']} pid={job['pid']} log={job['log']}")
+    except BurndownError as error:
+        print(f"dispatch: {error}", file=sys.stderr)
+        return REFUSED if str(error).startswith("not admitted") else 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

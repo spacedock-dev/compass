@@ -149,6 +149,19 @@ max-args = 8
 "compass/skills/compass/launch.py" = ["S603", "S102", "PLC0415"]
 "compass-gemini/hooks/launch.py" = ["S603", "S102", "PLC0415"]
 "compass-droid/hooks/launch.py" = ["S603", "S102", "PLC0415"]
+# The burndown skill's scripts are standalone tools in a directory that is not a package
+# (INP001). They exist to run git, gh, ps, lsof and the delegate CLIs with arguments built
+# from the run's own state (S603, S607). Each `main` branches once per subcommand, and the
+# supervisor's job check keeps one arm per signal it reports (C901, PLR0911, PLR0912, PLR0915).
+".claude/skills/burndown/scripts/*.py" = [
+  "INP001",
+  "S603",
+  "S607",
+  "C901",
+  "PLR0911",
+  "PLR0912",
+  "PLR0915",
+]
 # Tests: assert usage, subprocess invocations of node, and long fixture lines.
 "**/tests/*.py" = ["S101", "S603", "S108", "S311", "E501", "SLF001", "INP001", "S104"]
 
@@ -165,7 +178,7 @@ warn_unreachable = true
 # Deleting it or writing a true justification is an open decision tracked in
 # docs/plans/native-notifications.md.
 platform = "darwin"
-mypy_path = ["compass/skills/compass", "scripts"]
+mypy_path = ["compass/skills/compass", "scripts", ".claude/skills/burndown/scripts"]
 explicit_package_bases = true
 files = [
   "compass/skills/compass/compass_runtime",
@@ -181,6 +194,7 @@ files = [
   "compass/skills/compass/statusline_hook.py",
   "compass/skills/compass/tests",
   "scripts",
+  ".claude/skills/burndown/scripts",
 ]
 
 # PyYAML ships no type stubs and we add no runtime/type dependencies, so the

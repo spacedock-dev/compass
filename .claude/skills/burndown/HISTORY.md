@@ -1,0 +1,286 @@
+# Burndown history
+
+Why the rules in this skill exist. Each entry links to the rule it justifies. This file is never
+loaded during a run: read it when changing a rule, and add the incident here when a run earns a new
+one. Times are UTC.
+
+## Rebuild, 2026-12-04
+
+The skill had grown to 122 KB across nine references; a full run loaded about 90 KB of it on top of
+AGENTS.md and memory, and about 17% of it was incident narrative or repetition. Seven of its rules
+conflicted with newer rules that lived only in memory. A burndown of a private GitHub project board
+(2026-12-01 to 2026-12-04, 80 hours from first invocation to last merge, about 30 hours of active
+coordination, 28 PRs) exposed the costs below. The skill was rebuilt as a state machine, stage
+cards, adapters, a profile, templates and scripts. The entries under each card heading follow.
+
+## [Stages](SKILL.md#stages) and [run state](SKILL.md#start-or-resume)
+
+- Seven automatic compactions in runs 2 and 3, each about a minute, lost no work because the
+  coordinator kept a hand-written HANDOFF log, a ledger and a job table. Each resume still re-read
+  about 27 KB. The run directory now holds every ledger and state file, and HANDOFF.md is generated.
+- After compaction 5 the coordinator had to `find` the agent rules file again. Templates are now
+  copied into the run directory at init.
+
+## [Invariants: frozen scope](SKILL.md#invariants) and [discoveries](cards/reconcile.md#discoveries)
+
+- 2026-11-08: a run shipped all eleven planned issues of a Linear milestone and reported it burned
+  down while five follow-ups it had filed into that milestone were still open. The owner corrected
+  the claim. Hence the [burned-down definition](SKILL.md#burned-down).
+- That board's run 2 started with 4 open issues and grew to 22. Over runs 2 and 3 the burndown filed 28
+  issues and closed 31. Adversarial lenses on unbounded surfaces (Git parsing, ten harness stores)
+  found two to four pre-existing cases per round, and the old rule put every discovery into scope
+  (+86%). Six of run 3's 13 built issues were found by run 3's own reviews.
+- 2026-12-04 09:13: the owner asked why the project kept growing instead of finishing, and chose
+  "Freeze and finish". Four issues moved off, one review round per PR, introduced findings only.
+  Everything then landed in two hours. The scope alarm exists to raise that question with numbers
+  before the owner has to.
+- Slice 1 of the redesign: 46 pre-existing findings pulled attention into fix rounds.
+
+## [One lens round per PR](cards/review.md#lenses)
+
+- Run 3: 16 lens rounds and 32 reports; 6 rounds were second passes after a fix round judged to add
+  "a new mechanism". Second-pass lenses took 1.54 hours of wall clock. A 2026-11-16 second pass did
+  find a blocker that a fix had moved rather than closed, which is why the coordinator now reruns
+  every lens probe on the base and the fix head after a fix round (positive controls).
+- Measured across one five-PR run (AGENTS.md "Calibrating Effort"): adversarial review cost 4h27m
+  and 6.9M tokens across 35 agents, 3.5 agents per blocking finding.
+
+## [Arbitrate](cards/review.md#arbitrate)
+
+- Run 3: the Codex lens returned NO-GO in 10 of the 13 rounds it finished; the AGY lens in 3 of 16.
+  One NO-GO rested on pre-existing findings only (g1r2), one on a stale base (g7r2), one included a
+  finding the coordinator refuted (g4 F1). Lens precision per model is now recorded and shown.
+- The separate standard arbiter refuted one of 22 and zero of 17 findings on two redesign layers,
+  costing 12 to 15 minutes per layer; it was removed then. Now an arbiter job runs only to reproduce
+  blocking findings, and always for full adversarial.
+- W2, run 3: the G6 review worktrees were force-removed before the arbiter ran. Lens B's probe
+  hard-coded the removed worktree path, so finding 1 went to the builder unreproduced, and the fix
+  round fixed a different case. `wt.py remove` now refuses a lens worktree while its group is in
+  REVIEW or FIX.
+
+## [Fix rounds](cards/review.md#fix-rounds)
+
+- K8, run 3: the G4 fix round added an out-of-scope `/api/plan-diagnosis` route; a second fix round
+  (18 minutes) removed it. The fix-round template now forbids anything a finding does not require.
+- Run 3's fix rounds took 8.21 hours of wall clock against 5.60 hours of builds. Fix rounds started
+  cold and re-read the branch; they now resume the builder's Codex session.
+- 2026-11-06: an inline fix took about 5 minutes against 20 to 45 for a fresh builder round, most of
+  it the full suite. Hence small fixes inline.
+- Fix rounds produced about one new defect per four fixes on the redesign.
+
+## [Lenses: fresh base](cards/review.md#lenses)
+
+- K5, run 3: the g4r2 lenses launched on a branch two commits behind `main`, because the up-to-date
+  check and the launch ran in one command with no gate. Both were killed; an AGY process survived
+  TERM and needed a process-group kill. `dispatch.py` now refuses a lens on a head without
+  `origin/main` unless `--stale-ok` is passed.
+- K6: the G7 second-pass lens said NO-GO on an artifact of a stale base.
+- W5, run 2: a lens ran mutation tests inside a builder's worktree until it was stood down. Lenses
+  get their own detached worktrees.
+
+## [Freeze while reviewing](cards/review.md#lenses) and [can-stack](cards/land.md#before-opening)
+
+- K7, run 3: G10 was stacked on G8 while G8 was still in fix rounds that changed the same files. The
+  rebase conflicted in four files, a builder rebase took 46 minutes, and six WAL subtests then failed
+  on the combined tree, costing two more rounds. `surface_lock.py can-stack` refuses a parent in
+  REVIEW or FIX.
+- The coordinator once rewrote a branch while a builder's suite ran on it; the verdict described a
+  tree that no longer existed.
+
+## [Serial surfaces](cards/plan.md#arrange) and [the fingerprint](../../../docs/abstention/README.md#changing-a-runtime-file-in-the-codex-parser-fingerprint)
+
+- Run 3: every branch touching a file in the Codex parser fingerprint had to land alone, with a
+  rebase, a dropped stamps commit, a re-stamp and case-source tests on 3.12 to 3.15. After #1281
+  merged, #1284, #1285 and #1286 landed strictly in series: 2.5 hours for three PRs. About ten
+  re-stamps ran. The plan now maps serial surfaces before grouping, and stamps are regenerated once
+  per landing order.
+- 2026-11-06: four layers each paid a submit, a CI run and a review, and two pairs merged together
+  anyway. Hence one PR per conflict surface.
+- 2026-11-12 (#903 to #905): queueing the bottom PR alone and restacking each layer after it landed
+  cost a CI cycle per layer that one stack merge avoids.
+
+## [Tag each issue: reachable layer and real payloads](cards/plan.md#tag-each-issue)
+
+- 2026-11-06: the layer that made earlier code reachable without a prompt had its full adversarial
+  review find four defects in that code which the earlier layer's two-lens review had missed.
+- 2026-11-06: the run's two most expensive defects (a full session UUID looked up against the
+  board's 8-character key, and a citation lost outside the context window) passed about 9,000 tests
+  and 19 review agents, because every fixture was written by the same hand as the code. Both surfaced
+  only in the final walk, costing a fix PR, a CI cycle and about 40 minutes. The same check took
+  minutes once `scripts/session_smoke.py` existed. Hence real-payload fixtures and the
+  [real-session check](cards/build.md#the-coordinators-part).
+
+## [Admission control](cards/delegate.md#dispatch) and [one full suite at a time](SKILL.md#invariants)
+
+- 2026-12-03 OOM freeze: three Opus agents often ran at once, each running full suites with four
+  workers, plus fuzz tests calling real Git, and a fix round's mutant that removed a size bound tried
+  to hold about 700 GB before the OS killed it. The machine froze. The suite lock, memory checks
+  before dispatch and the mutation rule followed.
+- Run 3: load reached 122.53 right after ten worktrees were removed at once (about 35
+  SetStoreUpdateService and 32 Spotlight workers), and 139.85 when another session's `go test -race`
+  ran beside the owner's dashboard. Only the coordinator's own `sysctl` checks saw it. The supervisor
+  now samples load, swap, compressed memory and the top foreign processes every tick, and `wt.py
+  remove` pauses between removals.
+- On the redesign machine at a five-minute load of about 20 on ten cores, a fourth builder waited
+  for a slot; three heavy jobs is the cap. Weighted with an AGY lens as half, run 3 peaked at 3.
+- The old delivery card told builders to run the full suite with "no lock", contradicting the rule
+  above.
+
+## [The supervisor](cards/delegate.md#supervisor-events)
+
+- Run 3 tracked jobs with a shell monitor under a tool that expires every 30 minutes; it was armed
+  24 times in 12 hours. M1: a re-arm pre-seeded "seen" with every job already dead, so a fix round
+  that exited between arms was never reported. M2: reports were keyed by label, so a relaunch reusing
+  its label would have gone unreported. M3: a rewrite marked a live rebase as reported. Jobs are now
+  keyed by pid and start time, and the watcher resumes from a byte cursor.
+- M4: nothing read the typical or maximum times; 21 of 56 run-3 jobs overran their typical time
+  unnoticed (a build took 90 minutes against 40). The supervisor reports overrun and hang.
+- M5: an AGY lens writes its report to stdout, so a truncated file looked complete.
+- 2026-11-15: a probe left by the old exec-and-alarm wrapper ran for 3h13m, drove load to 23, and was
+  followed by closed-browser and Vite-readiness failures. `capped.sh` kills the process group and
+  writes an exit record.
+- A Storybook dev server changed process groups, survived a cap and held its port for 74 minutes;
+  hence the sweep and the port check in [cleanup](cards/cleanup.md#tear-down-this-run).
+
+## [Content-filter reroute](cards/delegate.md#supervisor-events)
+
+- K1 to K4, run 3: the Codex content filter stopped four jobs (two lenses, a fix round, a second-pass
+  lens). The Claude reruns took 18, 69, 9.5 and 26 minutes; one hand-back was truncated, and for the
+  69-minute fix round the coordinator committed the fixes. The supervisor now detects the filter
+  string and `dispatch.py reroute` relaunches the same prompt on Claude.
+
+## [Delegate sandbox](profile/compass.md#delegate-sandbox)
+
+- The old skill gave Codex `--sandbox danger-full-access` because `workspace-write` refused loopback
+  binds. Delegates read pasted issue text, which can carry injected instructions, and full access
+  keeps host credentials reachable. The recce-dev copy moved to sandboxed runs with stripped tokens.
+- 2026-12-04 smoke on Codex CLI 0.173: plain `workspace-write` refused both `git commit` (the git
+  common directory is outside the worktree, and Codex keeps `.git` paths read-only even with
+  `--add-dir`) and the loopback bind (`EPERM`). `--approve-for-me` with network on let the bind run
+  inside the sandbox and the commit run after automatic review. Codex also ran the user's commit
+  guard hook, which failed until `node_modules` was installed; hence `wt.py new` installs it.
+
+## [Check the hand-back](cards/build.md#check-the-hand-back) and [watch the PR](cards/land.md#watch-and-land)
+
+- #1286, 2026-12-04: the G9 builder saw declared checks go missing in `test_summary_source` and
+  recorded it as a local-load flake; the coordinator accepted that. Auto-merge was armed in the same
+  command that created the PR. The first Quality Gate attempt failed on macOS 3.12 in ten tests; a
+  `--failed` re-run passed with four tests passing only on retry, which counted as green; the merge
+  queue runs no macOS leg; the PR merged. Every later macOS 3.12 run of that code needed retries
+  (#1287). `check_handback.py` now blocks a load explanation in a touched module, and `watch_pr.py`
+  arms only on a complete green head with no retry-pass in touched modules and a macOS pass when
+  `ci_scope.py` says the change is macOS-sensitive.
+- 2026-12-02: with focused modules only, CI found tests nobody had run three times in one run (a fake
+  route object, tests sized at the edge of the prompt's room, 23 incomplete fixtures). Hence the full
+  dashboard suite once before hand-back.
+
+## [Worktree](cards/build.md#worktree) and [cleanup](cards/cleanup.md#tear-down-this-run)
+
+- W1, run 3: a review worktree was force-removed while its AGY lens was still alive.
+- W3: four merged builder worktrees were force-removed in one loop after checking only that the
+  analysis copies existed; nothing was lost, by luck.
+- W6: ten worktrees removed at once preceded the load spike to 122.
+- 2026-11-17: 78 clean worktrees from three earlier runs sat under `.claude/worktrees/` holding 21
+  merged branches, and a 20-day-old orphaned `python3` held a full core (load 12 to 4.4 once stopped).
+  Every one had been reported at some stop and none removed. Hence the ledger and the census.
+- One force-removal pass swept seven worktrees' untracked installs and probes with them; hence
+  `--salvage`.
+- Builders wrote `HANDOFF-analysis.md` at the worktree root, which made every worktree look dirty or
+  needed a copy before removal. Hand-backs now go to the run directory.
+
+## [Stacks](cards/land.md#stacks) and [fix a lower layer](cards/land.md#fix-a-lower-layer)
+
+- Two or three layers per slice: restack work grew with the square of the layer count.
+- Six agent restacks in slice 1 prompted `restack.sh`; its first live run kept the fix without a new
+  bundle commit. Three restacks on 2026-12-02 left trees byte-identical to verified heads.
+- One delegated rebase truncated three files; one failed rebase went through a pipeline that masked
+  its exit and opened a PR on the old base.
+- A queued layer refused the next link. The sixth queued entry failed `merge_conflict` outside the
+  queue's build window and ejected everything above it; five of twelve merged.
+- #251 and #252 closed when their feature-branch base was deleted.
+- `gh stack sync` printed `Sync aborted` and exited 0 having pushed nothing.
+- A nonexistent GraphQL field hid a queue ejection for hours. A single transient `DIRTY` once stopped
+  a waiter; two in a row on one head rule that out.
+- A `gh pr create` stderr hint once replaced the URL passed to `gh stack link`.
+- A standalone terminal fix once rebuilt the page.
+- An independent PR touching shared story files sat dirty for an hour after a stack landed.
+- `restack.sh` used to commit with the commit hook skipped; it now commits through the hook.
+
+## [Keep the wall clock down](cards/delegate.md#keep-the-wall-clock-down)
+
+- 2026-11-16, a two-layer stack: overlapping review, fix rounds and CI cut the remaining estimate
+  from about 2.5 hours to about 1.25.
+- A chain script once died before its trigger and left the next layer unstarted; the supervisor's
+  events now trigger the next stage.
+- Starting a docs layer when only about 17 lines depended on an open slice saved about 90 minutes.
+- 2026-11-16: the coordinator found that Claude Code exports `CLAUDE_CODE_SESSION_ID` and Codex
+  `CODEX_THREAD_ID` to their shell commands, replacing a lookup procedure.
+- Overlapping polling loops exhausted the 5,000-per-hour API limit and blocked a closeout for an
+  hour; one watcher per PR.
+- Named agents could not acknowledge a shutdown request and piled up; one-shot agents are stopped
+  once they deliver.
+- One dependency blocked seven of eleven next-slice issues; starting early saved about two hours for
+  about 45 minutes of conflict resolution.
+
+## [Models](cards/delegate.md#models)
+
+- 2026-11-15: an owner-named model slug did not exist in the catalog; a run launched with it sat idle
+  for twenty minutes. Read the live catalogs.
+- 2026-11-14: one milestone with Claude subagents at every stage spent about 1.5M Claude tokens; the
+  delegated run that followed kept the session's spend to coordination.
+
+## [Build: probes and stories](cards/build.md#what-the-builder-does)
+
+- A probe under `frontend/` raced the package test's directory copy and ejected #1035 with `ENOENT`.
+- A withdrawn reading shown as current led a round with 17 confirmed findings; one story per answer
+  state followed. A literal matcher and its old-word test escaped one layer after a sentence rename.
+- Three stories failed on transitional geometry in two days; read positions after layout settles.
+  Chromium closed around story 842 of 846 until three browser shards fixed it.
+- A malformed status cell broke the flaky-ledger parser.
+- A newly landed Settings test pinned a sentence in `MANUAL.md` and caught a docs rewrite in CI.
+- Four builders stopped on later-layer dependencies before the `Deferred to <issue>` convention.
+
+## [Reconcile](cards/reconcile.md#after-each-landing)
+
+- One Sonnet pass reconciled 17 issues of a slice in dependency order with no rework.
+- Slice 1 needed 106 dispatches and 45 worktrees; a round-trip tally showed which round trips
+  recurred. The tally is now computed from events.
+- Roadmap work repeatedly desynced when closing an issue felt like finishing: a milestone still
+  claiming nothing shipped, an item held behind a resolved decision. The receipt makes an
+  interrupted reconcile visible ([Linear](adapters/linear.md#reconcile)).
+
+## [Design reference](cards/understand.md#design-reference)
+
+- A refusal found while understanding an issue wastes a deep dive; found while building, a layer.
+  Authorization is usually a slash command a dispatched agent cannot run.
+- An implementer who skips the named files ships a surface that looks finished and matches nothing.
+
+## [Checkpoints](cards/reconcile.md#closeout)
+
+- Run 3's time went to the shape of the work (fix rounds, serial landings), not coordinator idle
+  time: under 11 minutes had nothing running and nothing in flight. Nobody stepped back to look at
+  the shape until the owner asked. Fresh-subagent checkpoints read the state, not the transcript.
+
+## [Rebuild review](SKILL.md#start-or-resume), 2026-12-04
+
+Two review lenses read the rebuilt skill before its PR and both said NO-GO. Every finding was in
+code the rebuild introduced, and one fix round took them all:
+
+- Dispatch admitted a job and registered it in two steps, with a network call between, so jobs
+  started together could all pass the cap. Admission now reserves a `starting` slot under the run
+  lock. Duplicate labels raced the same way.
+- The supervisor could pause a reused pid's process group and never resume it, treated an unreadable
+  memory reading as healthy, and rerouted any job whose log quoted the content-filter text. Each now
+  refuses or waits, and a test fails when its guard is removed. Seven of the first tests stayed green
+  with their guard deleted; mutants against every guard now turn a test red.
+- `watch_pr.py` read only the logs of jobs named like tests, so a retry-pass in the runtime-floor job
+  went unread, and a failed download read as clean.
+- The suite lock lived in the git common directory. Measured with `codex sandbox` in workspace-write
+  mode, that open fails with `EPERM` and a lock in a writable root works. A real `codex exec` run
+  also showed that a Codex config with `shell_environment_policy.inherit = "core"` drops custom
+  variables, so the delegate's lock path is passed with `--lock`, not only in the environment. A
+  lens cannot run `git worktree add` in the sandbox either, so the coordinator makes its base
+  checkout.
+- Run state had no command that wrote a group's branch, PR, head or next action, nor owner waits and
+  corrections, so a resumed coordinator saw empty columns and wall-clock time counted overnight
+  waits against the estimate.
