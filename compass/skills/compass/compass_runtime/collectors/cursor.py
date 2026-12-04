@@ -783,13 +783,14 @@ def collect(
         mtime = store_coverage.mtime(db)
         if mtime is None:
             continue
-        # One stat rather than two: `getmtime` already answers "is there a WAL".
-        # Suppressed separately from the db's own stat, because sharing the
-        # handler meant a WAL that vanished between the `exists` and the
-        # `getmtime` dropped the whole chat row instead of leaving the db's mtime
-        # standing - and a WAL is exactly the file most likely to go while read.
-        with contextlib.suppress(OSError):
+        # A checkpoint can remove the WAL while the chat still has a valid
+        # database mtime. Keep that evidence even when the sidecar stat fails.
+        try:
             mtime = max(mtime, os.path.getmtime(db + "-wal"))
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError:
+            store_coverage.mark_unread()
         if not (sessions.is_fresh(config, now, mtime, window_hours * 3600) or show_all):
             continue
         title, cwd, model, parent_id, type_name, pending_since, unread = _meta(

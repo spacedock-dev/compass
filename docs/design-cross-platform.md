@@ -181,10 +181,11 @@ These have no other home. Each one looks obviously correct until you read the re
 - Generalizing SQLite `immutable=1`. It makes an unreadable store readable, and on a database that
   is in fact changing, which every live agent store is, it can return incorrect results or
   `SQLITE_CORRUPT`. The Antigravity metadata reader makes one narrow exception for the cleanly
-  closed WAL-mode stores AGY leaves behind: it tries `mode=ro` first and falls back only while the
-  WAL is absent or empty, then rejects the fallback result if WAL data appears. A zero-byte WAL is
-  not activity. Everywhere else, diagnose why `mode=ro` failed and report it; do not silently
-  downgrade.
+  closed WAL-mode stores AGY leaves behind. It tries `mode=ro` first. When that read confirms an
+  empty schema, Plan counts the store as read even with committed WAL frames. For an immutable
+  retry, both size checks must confirm that the WAL is absent or empty. An unreadable WAL size or
+  activity timestamp leaves Plan's session coverage incomplete. A zero-byte Antigravity WAL
+  contributes no activity. Everywhere else, diagnose and report a failed `mode=ro` read.
 - `mmap` for reverse transcript scans. Truncation by the writing harness while a region is mapped is
   an uncatchable `SIGBUS` on POSIX, so this was a latent macOS and Linux bug rather than Windows
   hardening. Replaced everywhere by bounded chunked reverse reads. Chunk size is irrelevant anywhere

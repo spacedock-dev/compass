@@ -206,11 +206,15 @@ def _session_metadata(
     return found
 
 
-def _wal_has_data(path: str) -> bool:
-    """Whether an Antigravity WAL has content beyond an empty sidecar."""
-    with contextlib.suppress(OSError):
-        return os.path.getsize(path + "-wal") > 0
-    return False
+def _wal_size(path: str) -> int | None:
+    """Return zero for an absent or empty WAL and None if size is unreadable."""
+    try:
+        return os.path.getsize(path + "-wal")
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    except OSError:
+        store_coverage.mark_unread()
+        return None
 
 
 def _store_mtime(config: RuntimeConfig, path: str, now: float) -> float:
@@ -219,9 +223,13 @@ def _store_mtime(config: RuntimeConfig, path: str, now: float) -> float:
     mtime = store_coverage.mtime(path)
     if mtime is not None:
         mtimes.append(mtime)
-    if _wal_has_data(path):
-        with contextlib.suppress(OSError):
+    if _wal_size(path):
+        try:
             mtimes.append(os.path.getmtime(path + "-wal"))
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError:
+            store_coverage.mark_unread()
     return sessions.newest_plausible(config, now, mtimes)
 
 
@@ -514,6 +522,7 @@ def _session_info(
         "model_unread": True,
     }
     if not runtime_io.sqlite_available():
+        store_coverage.mark_unread()
         return info
     query = "SELECT data FROM trajectory_metadata_blob WHERE id='main'"
 
@@ -532,24 +541,25 @@ def _session_info(
             # `gen_metadata` still reports its parent.
             model_read = _model_tail(con)
         except runtime_io.sqlite_module.Error as exc:
-            empty = (
-                immutable
-                and store_coverage.tracking()
-                and store_coverage.database_has_no_schema(con)
-            )
+            empty = store_coverage.tracking() and store_coverage.database_has_no_schema(con)
             return None, None, exc, empty
         else:
             return row, model_read, None, False
         finally:
             con.close()
 
-    row, model_read, read_error, _ = read_store()
+    row, model_read, read_error, empty = read_store()
     if read_error is not None:
-        if _wal_has_data(path):
-            store_coverage.record_database_error(state, path, read_error)
+        # The normal connection already sees committed WAL frames. Only the
+        # immutable retry needs to establish that the WAL is absent or empty.
+        if empty or _wal_size(path) != 0:
+            if empty:
+                runtime_io.record_store_error(state, path, read_error)
+            else:
+                store_coverage.record_database_error(state, path, read_error)
             return info
         row, model_read, fallback_error, empty = read_store(immutable=True)
-        if _wal_has_data(path):
+        if _wal_size(path) != 0:
             store_coverage.record_database_error(state, path, read_error)
             return info
         if fallback_error is not None:
