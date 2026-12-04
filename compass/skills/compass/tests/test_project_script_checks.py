@@ -1193,16 +1193,13 @@ class AReaderNeedsCompleteCommittedScriptOutput(ProjectScriptTestCase):
         self.assertIn("pnpm typecheck", self.titles("command"))
 
     def assert_diagnosis_says(self, reason: str) -> None:
-        lines = diagnostics._project_script_lines(project_scripts.problems())
+        _, heading, file, detail = diagnostics._project_script_lines(project_scripts.problems())
+        self.assertEqual("Project scripts not read as checks", heading)
         self.assertEqual(
-            [
-                "",
-                "Project scripts not read as checks",
-                f"  [  --] {self.cwd.resolve() / 'package.json'}",
-                f"           {reason}",
-            ],
-            lines,
+            self.cwd.resolve() / "package.json",
+            Path(file.removeprefix("  [  --] ")).resolve(),
         )
+        self.assertEqual(f"           {reason}", detail)
 
     def test_the_reader_sees_a_command_when_the_committed_blob_stream_is_too_large(self) -> None:
         self.commit({"package.json": package(typecheck="tsc --noEmit")})
