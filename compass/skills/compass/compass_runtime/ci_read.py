@@ -644,13 +644,14 @@ def environment(environ: Mapping[str, str]) -> dict[str, str]:
 
     Dropping every `GH_` name also drops a reader's own `GH_TELEMETRY=0`, and gh 2.105 records
     an invocation unless told not to, so telemetry is set off after the scrub. `DEBUG` (in any
-    case, as Windows reads it) would add gh's diagnostics to the stderr Compass reads.
+    case, as Windows reads it) would add gh's diagnostics to the stderr Compass reads. The
+    override prefixes are compared in upper case for the same reason.
     """
     scrubbed = git_status.probe_environment(environ)
     kept = {
         key: value
         for key, value in scrubbed.items()
-        if not key.startswith(_REMOVED_ENV) and key.upper() != "DEBUG"
+        if not key.upper().startswith(_REMOVED_ENV) and key.upper() != "DEBUG"
     }
     kept.update(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", GH_TELEMETRY="0", NO_COLOR="1")
     return kept
