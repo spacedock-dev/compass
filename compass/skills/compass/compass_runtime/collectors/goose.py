@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, turns
+from compass_runtime import records, sessions, store_coverage, turns
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -16,7 +16,9 @@ if TYPE_CHECKING:
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether a readable Goose sessions database is present."""
-    return runtime_io.sqlite_available() and bool(runtime_io.existing_stores(config, "goose.db"))
+    return runtime_io.sqlite_available() and bool(
+        store_coverage.existing_databases(config, "goose.db")
+    )
 
 
 def _user_prompt(content: Any) -> bool:
@@ -45,7 +47,7 @@ def collect(
     # Goose keeps its store in a different place per platform, so scan every
     # candidate that exists rather than betting on one.
     out: list[dict[str, Any]] = []
-    for db in runtime_io.existing_stores(config, "goose.db"):
+    for db in store_coverage.existing_databases(config, "goose.db"):
         out.extend(_collect_db(config, state, db, now, window_hours, show_all))
     return out
 
@@ -62,7 +64,7 @@ def _collect_db(
     # the updated_at column, NOT file mtime (the DB is shared by all
     # sessions). Legacy per-session .jsonl files are not supported.
     try:
-        con = runtime_io.open_sqlite_read_only(goose_db, state)
+        con = store_coverage.open_database(goose_db, state)
     except runtime_io.sqlite_module.Error:
         return []
     # Declared above the `try` and not beside the loop that fills it, so the
@@ -217,19 +219,12 @@ def _collect_db(
                 )
                 out.append(s)
             except Exception as exc:  # noqa: BLE001 — one bad row, not the harness
-                # The one channel there is: `state.store_errors` reaches
-                # `--diagnose` and nothing else, so this is disclosure
-                # rather than a rendering, and dropping it would buy row
-                # retention with silence.
-                runtime_io.record_store_error(state, goose_db, exc)
+                store_coverage.record_database_error(state, goose_db, exc)
                 continue
     except Exception as exc:  # noqa: BLE001 — one bad store, not the harness
         # `return out` rather than `return []`. Anything reaching here was
-        # raised outside a row body, so the rows already built are not in
-        # doubt. Not separately observable now that the per-row guard above
-        # catches what the loop can raise; kept because the discard was a trap
-        # for the next author who adds an unguarded read to that loop.
-        runtime_io.record_store_error(state, goose_db, exc)
+        # raised outside a row body, so the rows already built can still publish.
+        store_coverage.record_database_error(state, goose_db, exc, check_empty=con)
         return out
     else:
         return out

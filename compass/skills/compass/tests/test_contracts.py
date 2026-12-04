@@ -1088,6 +1088,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # collectors and whichever one is added next. `records` is a leaf, so
         # this stays inward.
         "compass_runtime.aggregate": {
+            "compass_runtime.store_coverage",
             "compass_runtime.codex_holds",
             # Board polls revalidate the progress words from the focused view.
             "compass_runtime.row_progress",
@@ -1418,6 +1419,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # lives, so the two collectors that had no reason to import `records`
         # now do. It is a leaf, so both edges stay inward.
         "compass_runtime.collectors.claude": {
+            "compass_runtime.store_coverage",
             "compass_runtime.project_context",
             "compass_runtime.transcripts",
             "compass_runtime.claude_data",
@@ -1435,6 +1437,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # timestamps need SQL-shaped parsing, and the session-store database
         # sits at the store root rather than under a globbed subdirectory.
         "compass_runtime.collectors.copilot": {
+            "compass_runtime.store_coverage",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -1450,6 +1453,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # of a chat blob and bounds it through `records.safe_text` before it is
         # published, exactly as the Antigravity collector does with its own.
         "compass_runtime.collectors.cursor": {
+            "compass_runtime.store_coverage",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.quota",
@@ -1461,8 +1465,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # and the prompt are bounded here, and the bound has to run after the
         # filter rather than before it.
         "compass_runtime.collectors.droid": {
+            "compass_runtime.store_coverage",
             "compass_runtime.config",
-            "compass_runtime.io",
             "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.state",
@@ -1477,6 +1481,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # rather than parsing anything of its own.
         # `claude_data` for `session_goal`, as for Codex: an Antigravity `/goal` advances the same state.
         "compass_runtime.collectors.antigravity": {
+            "compass_runtime.store_coverage",
             "compass_runtime.claude_data",
             "compass_runtime.config",
             "compass_runtime.io",
@@ -1489,6 +1494,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.turns",
         },
         "compass_runtime.collectors.gemini": {
+            "compass_runtime.store_coverage",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -1498,6 +1504,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.turns",
         },
         "compass_runtime.collectors.goose": {
+            "compass_runtime.store_coverage",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -1506,6 +1513,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.turns",
         },
         "compass_runtime.collectors.opencode": {
+            "compass_runtime.store_coverage",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -1514,6 +1522,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.turns",
         },
         "compass_runtime.collectors.pi": {
+            "compass_runtime.store_coverage",
             "compass_runtime.config",
             "compass_runtime.io",
             "compass_runtime.records",
@@ -2103,6 +2112,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `claude_data` for `session_goal`: a Codex `/goal` advances the same goal state the
         # Claude reader keeps, read by a Codex record reader beside it.
         "compass_runtime.collectors.codex": {
+            "compass_runtime.store_coverage",
             "compass_runtime.claude_data",
             "compass_runtime.spacedock",
             "compass_runtime.config",
@@ -2590,6 +2600,12 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # revision and takes a lock. It imports no runtime module, which is what
         # lets both aggregate and the HTTP layer depend on it without a cycle.
         "compass_runtime.snapshot": set(),
+        # The board owns the capture. Primary collectors report into it through guarded I/O.
+        "compass_runtime.store_coverage": {
+            "compass_runtime.config",
+            "compass_runtime.io",
+            "compass_runtime.state",
+        },
         # Connected SSE clients and their one-slot mailboxes. Imports no runtime
         # module, which is what lets state own a registry without a cycle.
         "compass_runtime.stream": set(),

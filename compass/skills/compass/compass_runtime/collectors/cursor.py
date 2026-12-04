@@ -12,7 +12,7 @@ from urllib.parse import unquote, urlparse
 
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
-from compass_runtime import records, sessions
+from compass_runtime import records, sessions, store_coverage
 from compass_runtime import state as runtime_state
 
 if TYPE_CHECKING:
@@ -27,7 +27,7 @@ _STORE_GLOB = ("*", "*", "store.db")
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether a readable Cursor chat store is present."""
-    return runtime_io.sqlite_available() and runtime_io.any_glob_stores(
+    return runtime_io.sqlite_available() and store_coverage.any_glob_stores(
         config, "cursor.chats", *_STORE_GLOB
     )
 
@@ -780,11 +780,10 @@ def collect(
     # not in that payload at all — no spelling of it is — and comes from the
     # sibling meta.json instead.
     chats: list[_Chat] = []
-    for db in runtime_io.glob_stores(config, "cursor.chats", "*", "*", "store.db"):
+    for db in store_coverage.glob_stores(config, "cursor.chats", "*", "*", "store.db"):
         sid = os.path.basename(os.path.dirname(db))
-        try:
-            mtime = os.path.getmtime(db)
-        except OSError:
+        mtime = store_coverage.mtime(db)
+        if mtime is None:
             continue
         # One stat rather than two: `getmtime` already answers "is there a WAL".
         # Suppressed separately from the db's own stat, because sharing the

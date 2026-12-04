@@ -22,7 +22,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, transcripts, turns
+from compass_runtime import records, sessions, store_coverage, transcripts, turns
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -64,23 +64,22 @@ def collect(
         agents_by_parent.setdefault(parent, []).append((label, mtime))
 
     found: dict[str, tuple[float, str]] = {}  # session id (or filename fallback) -> (mtime, path)
-    for fp in runtime_io.glob_stores(
+    for fp in store_coverage.glob_stores(
         config,
         "gemini.tmp",
         "*",
         "chats",
         "session-*.jsonl",
     ):
-        try:
-            mtime = os.path.getmtime(fp)
-        except OSError:
+        session_mtime = store_coverage.mtime(fp)
+        if session_mtime is None:
             continue
         meta = transcripts.gemini_meta(config, state, fp)
         if meta.get("kind") == "subagent":
             continue
         sid = meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")]
-        if sid not in found or mtime > found[sid][0]:
-            found[sid] = (mtime, fp)
+        if sid not in found or session_mtime > found[sid][0]:
+            found[sid] = (session_mtime, fp)
 
     out: list[dict[str, Any]] = []
     for sid, (mtime, fp) in found.items():
@@ -145,4 +144,4 @@ def collect(
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether a Gemini CLI chat store is present."""
-    return runtime_io.any_glob_stores(config, "gemini.tmp", "*", "chats", "session-*.jsonl")
+    return store_coverage.any_glob_stores(config, "gemini.tmp", "*", "chats", "session-*.jsonl")

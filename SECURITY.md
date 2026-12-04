@@ -1520,8 +1520,9 @@ The session join uses working folders, when recorded, and whether each board row
 session's end. Compass keeps this evidence in memory and uses the newest published board
 snapshot, including the All sessions view when it published last. It reads only session keys
 from the older snapshot to detect omissions. If the newest snapshot omits a session from the
-older one or records a collector failure, Compass publishes `cannot-match` alongside any
-confirmed matches from the newest folders.
+older one, records a collector failure or finds a session store it cannot read, Compass publishes
+`cannot-match` alongside any confirmed matches from the newest folders. A missing or empty store
+leaves coverage complete. The store read failure flag stays in the snapshot's private metadata.
 
 Compass checks each session folder's ancestry under the declared privacy rules before comparing the
 device and inode to the declared lane folders. It links a session when exactly one lane folder

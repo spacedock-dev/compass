@@ -302,7 +302,7 @@ An open lane says what Compass could find out about its sessions:
 | The lane says | Because |
 |---|---|
 | Compass found no session for this | The lane has a usable folder or Compass read a branch that could have named its issue. No session matched and Compass found no unresolved session that could belong to this lane. A branch such as `main` can supply evidence without naming any issue. |
-| Compass can't tell which sessions work on this | Compass could not place a session that might belong to this lane. A running session with no recorded working folder could be on any lane Compass can match. Any known matches still appear. With no matches, the same note can mean the lane lacks usable folder or branch evidence, or its tracker sources disagree about which issue it serves. |
+| Compass can't tell which sessions work on this | Compass could not read a session store or could not place a session that might belong to this lane. A running session with no recorded working folder could be on any lane Compass can match. Any known matches still appear. With no matches, the same note can mean the lane lacks usable folder or branch evidence, or its tracker sources disagree about which issue it serves. |
 | Sessions not checked yet | The board has yet to publish its sessions or to catch up with a confirmed match. |
 
 An open ask linked to a lane also shows **Compass can't tell which sessions work on this** when
@@ -400,6 +400,9 @@ Branch matching has limits, and these are known:
 - A session folder Compass cannot look up makes every lane the session could be in say Compass
   can't tell at every refresh, unless the [private folder rules](#private-folders) exclude it.
   An ended session can affect only lanes with a folder.
+- When a harness fails to collect or Compass finds a session store it cannot read, a lane can
+  say Compass can't tell even when no session appeared on the board. Missing and empty stores
+  leave this check complete.
 - Compass treats a session as ended only when the board recorded its end. Under `--no-events`,
   and for harnesses that report no end, every session counts as running and joins by its
   checkout's current branch.

@@ -7,7 +7,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, transcripts, turns
+from compass_runtime import records, sessions, store_coverage, transcripts, turns
 from compass_runtime import spacedock as runtime_spacedock
 
 if TYPE_CHECKING:
@@ -420,9 +420,22 @@ def scan_pi_session(
 
 def _session_paths(config: RuntimeConfig) -> set[str]:
     """Pi writes flat and one-level-nested stores; both are supported."""
-    paths = set(runtime_io.glob_stores(config, "pi.sessions", "*.jsonl"))
-    paths.update(runtime_io.glob_stores(config, "pi.sessions", "*", "*.jsonl"))
+    paths = set(store_coverage.glob_stores(config, "pi.sessions", "*.jsonl"))
+    paths.update(store_coverage.glob_stores(config, "pi.sessions", "*", "*.jsonl"))
     return paths
+
+
+def _session_meta(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, Any]:
+    meta = transcripts.pi_meta(config, state, path)
+    if not meta and store_coverage.tracking():
+        # The shared header reader returns the same result for an I/O failure and
+        # a file that has no header yet. Only the former leaves coverage unknown.
+        try:
+            with os.fdopen(runtime_io.open_harness(path), "rb") as source:
+                source.read(1)
+        except OSError:
+            store_coverage.mark_unread()
+    return meta
 
 
 def discover(config: RuntimeConfig, state: RuntimeState) -> bool:
@@ -433,7 +446,7 @@ def discover(config: RuntimeConfig, state: RuntimeState) -> bool:
     """
     for path in _session_paths(config):
         try:
-            if transcripts.pi_meta(config, state, path).get("session_id"):
+            if _session_meta(config, state, path).get("session_id"):
                 return True
         except (OSError, ValueError):
             continue
@@ -502,15 +515,15 @@ def collect(
     """Collect Pi's independent JSONL sessions from flat and nested stores."""
     found: dict[str, tuple[float, str, dict[str, Any]]] = {}
     for path in _session_paths(config):
+        mtime = store_coverage.mtime(path)
+        if mtime is None:
+            continue
         try:
-            mtime = os.path.getmtime(path)
-            meta = transcripts.pi_meta(config, state, path)
+            meta = _session_meta(config, state, path)
         except (OSError, ValueError):
             continue
         sid = meta.get("session_id")
-        if not isinstance(sid, str) or not sid:
-            continue
-        if sid not in found or mtime > found[sid][0]:
+        if isinstance(sid, str) and sid and (sid not in found or mtime > found[sid][0]):
             found[sid] = (mtime, path, meta)
 
     out: list[Session] = []

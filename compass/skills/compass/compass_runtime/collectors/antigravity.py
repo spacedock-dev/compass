@@ -18,7 +18,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import claude_data, records, sessions, transcripts, turns
+from compass_runtime import claude_data, records, sessions, store_coverage, transcripts, turns
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
@@ -216,8 +216,9 @@ def _wal_has_data(path: str) -> bool:
 def _store_mtime(config: RuntimeConfig, path: str, now: float) -> float:
     """Newest plausible durable activity marker for a conversation store."""
     mtimes: list[float] = []
-    with contextlib.suppress(OSError):
-        mtimes.append(os.path.getmtime(path))
+    mtime = store_coverage.mtime(path)
+    if mtime is not None:
+        mtimes.append(mtime)
     if _wal_has_data(path):
         with contextlib.suppress(OSError):
             mtimes.append(os.path.getmtime(path + "-wal"))
@@ -538,7 +539,7 @@ def _session_info(
     readable, row, model_read, read_error = read_store(runtime_io.sqlite_ro_uri(path))
     if not readable and _wal_has_data(path):
         if read_error:
-            runtime_io.record_store_error(state, path, read_error)
+            store_coverage.record_database_error(state, path, read_error)
         return info
     if not readable:
         readable, row, model_read, fallback_error = read_store(
@@ -546,11 +547,11 @@ def _session_info(
         )
         if _wal_has_data(path):
             if read_error:
-                runtime_io.record_store_error(state, path, read_error)
+                store_coverage.record_database_error(state, path, read_error)
             return info
         if not readable:
             if fallback_error:
-                runtime_io.record_store_error(state, path, fallback_error)
+                store_coverage.record_database_error(state, path, fallback_error)
             return info
     # A store with no generations yet reads fine and reports no model; that is a
     # session that never got a reply, not a store error. Set it before the
@@ -600,10 +601,10 @@ def collect(
     window_hours: float,
     show_all: bool,
 ) -> list[Session]:
-    if not runtime_io.admit_harness_root(_root(config)):
+    if not store_coverage.admit_root(_root(config)):
         return []
     metadata = _session_metadata(config, now, window_hours, show_all)
-    dbs = runtime_io.glob_under(_conversations_dir(config), "*.db")
+    dbs = store_coverage.glob_under(_conversations_dir(config), "*.db")
 
     agents_by_parent: dict[str, list[tuple[str, str, float]]] = {}
     subagent_sids: set[str] = set()
@@ -762,7 +763,7 @@ def collect(
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether Antigravity has written at least one conversation store."""
-    return runtime_io.any_glob_under(_conversations_dir(config), "*.db")
+    return store_coverage.any_glob_under(_conversations_dir(config), "*.db")
 
 
 def usage(

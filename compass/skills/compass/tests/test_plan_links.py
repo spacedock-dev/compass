@@ -9,6 +9,7 @@ import os
 import random
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ from unittest import mock
 
 from compass_runtime import cli, git_config, reftable, state
 from compass_runtime import io as runtime_io
+from compass_runtime import sessions as runtime_sessions
 from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
 
 from .support import make_config
@@ -5023,17 +5025,234 @@ class LaneJoinPublicationTest(unittest.TestCase):
     def claude_plan_application(self) -> tuple[Application, Path, float]:
         projects = self.root / "projects"
         projects.mkdir()
+        app, now = self.store_plan_application("claude.projects", projects)
+        return app, projects, now
+
+    def store_plan_application(self, store: str, path: Path) -> tuple[Application, float]:
         now = time.time()
         config = make_config(state_home=str(self.home), state_dir=self.home)
         config = replace(
             config,
-            store_roots=MappingProxyType(
-                {**config.store_roots, "claude.projects": (str(projects),)}
-            ),
+            store_roots=MappingProxyType({**config.store_roots, store: (str(path),)}),
         )
         runtime = state.build_runtime_state(config, started=now - 10)
         app = cli.build_application(config, runtime, clock=lambda: now, record_history=False)
-        return app, projects, now
+        return app, now
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"
+    )
+    def test_a_reader_cannot_tell_when_the_goose_database_cannot_be_opened(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.root / "sessions.db"
+        with contextlib.closing(sqlite3.connect(db)) as con:
+            con.execute("CREATE TABLE sessions (id, description, working_dir, updated_at)")
+        app, _ = self.store_plan_application("goose.db", db)
+        db.chmod(0)
+        self.addCleanup(db.chmod, 0o600)
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_cannot_tell_when_the_opencode_database_is_corrupt(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        (self.root / "opencode.db").write_text("This is not SQLite.")
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"
+    )
+    def test_a_reader_cannot_tell_when_a_claude_project_cannot_be_listed(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        project = self.seed_lane_transcript(projects, now).parent
+        project.chmod(0)
+        self.addCleanup(project.chmod, 0o700)
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_cannot_tell_when_a_listed_claude_project_disappears(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        project = self.seed_lane_transcript(projects, now).parent
+        scandir = os.scandir
+
+        def missing_after_listing(path: str) -> Any:
+            if path == str(project):
+                raise FileNotFoundError(path)
+            return scandir(path)
+
+        with mock.patch.object(os, "scandir", side_effect=missing_after_listing):
+            app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"
+    )
+    def test_a_reader_cannot_tell_when_a_claude_project_link_cannot_be_followed(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        project = self.seed_lane_transcript(projects, now).parent
+        parent = self.root / "unsearchable"
+        parent.mkdir()
+        target = parent / project.name
+        project.rename(target)
+        project.symlink_to(target, target_is_directory=True)
+        parent.chmod(0)
+        self.addCleanup(parent.chmod, 0o700)
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"
+    )
+    def test_a_reader_cannot_tell_when_a_harness_session_directory_is_unreadable(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        stores = (
+            ("antigravity.root", "conversations", "work.db"),
+            ("claude.projects", "", "project/work.jsonl"),
+            ("codex.sessions", "2026/12/04", "rollout-work.jsonl"),
+            ("copilot.root", "session-state/work", "events.jsonl"),
+            ("cursor.chats", "workspace/chat", "store.db"),
+            ("droid.projects", "project", "work.jsonl"),
+            ("gemini.tmp", "project/chats", "session-work.jsonl"),
+            ("goose.db", "", "sessions.db"),
+            ("opencode.data", "", "opencode.db"),
+            ("pi.sessions", "project", "work.jsonl"),
+        )
+        for store, directory, file in stores:
+            with self.subTest(store=store):
+                root = self.root / store
+                blocked = root / directory
+                leaf = blocked / file
+                leaf.parent.mkdir(parents=True)
+                leaf.touch()
+                app, _ = self.store_plan_application(store, leaf if store == "goose.db" else root)
+                blocked.chmod(0)
+                self.addCleanup(blocked.chmod, 0o700)
+                app.collect_json(show_all=False)
+                self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"
+    )
+    def test_a_reader_cannot_tell_when_a_claude_transcript_cannot_be_read(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        transcript = self.seed_lane_transcript(projects, now)
+        transcript.chmod(0)
+        self.addCleanup(transcript.chmod, 0o600)
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    @unittest.skipIf(
+        os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"
+    )
+    def test_a_reader_cannot_tell_when_a_pi_session_header_cannot_be_read(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        transcript = self.root / "work.jsonl"
+        transcript.write_text(
+            json.dumps({"type": "session", "id": "work", "cwd": str(self.repo)}) + "\n"
+        )
+        transcript.chmod(0)
+        self.addCleanup(transcript.chmod, 0o600)
+        app, _ = self.store_plan_application("pi.sessions", self.root)
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_keeps_known_matches_and_uncertainty_when_an_antigravity_store_is_corrupt(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        (self.root / "conversations").mkdir()
+        (self.root / "conversations" / "work.db").write_text("This is not SQLite.")
+        (self.root / "cache").mkdir()
+        (self.root / "cache" / "last_conversations.json").write_text(
+            json.dumps({str(self.repo): "work"})
+        )
+        app, _ = self.store_plan_application("antigravity.root", self.root)
+        app.collect_json(show_all=False)
+        self.assertEqual(
+            (['session:["antigravity","work"]'], "cannot-match"),
+            self.published_sessions(app, GH_LANE),
+        )
+
+    def test_a_reader_cannot_tell_when_a_listed_rollout_cannot_be_statted(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        folder = self.root / "2026" / "12" / "04"
+        folder.mkdir(parents=True)
+        rollout = folder / "rollout-work.jsonl"
+        rollout.touch()
+        app, _ = self.store_plan_application("codex.sessions", self.root)
+        getmtime = os.path.getmtime
+
+        def missing_after_listing(path: str) -> float:
+            if path == str(rollout):
+                raise FileNotFoundError(path)
+            return getmtime(path)
+
+        with mock.patch.object(os.path, "getmtime", side_effect=missing_after_listing):
+            app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_gets_none_found_after_a_corrupt_database_is_replaced_with_an_empty_one(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        for store, file in (("goose.db", "sessions.db"), ("opencode.data", "opencode.db")):
+            with self.subTest(store=store):
+                db = self.root / file
+                db.write_text("This is not SQLite.")
+                app, _ = self.store_plan_application(
+                    store, db if store == "goose.db" else self.root
+                )
+                app.collect_json(show_all=False)
+                self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+                db.write_bytes(b"")
+                app.collect_json(show_all=True)
+                self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_cannot_tell_when_a_database_session_row_is_dropped(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        stores = (
+            (
+                "goose.db",
+                "sessions.db",
+                "CREATE TABLE sessions (id, description, working_dir, updated_at)",
+                "INSERT INTO sessions VALUES ('work', 'Title', ?, datetime('now'))",
+            ),
+            (
+                "opencode.data",
+                "opencode.db",
+                "CREATE TABLE session (id, parent_id, directory, title, time_updated)",
+                "INSERT INTO session VALUES ('work', NULL, ?, 'Title', strftime('%s','now') * 1000)",
+            ),
+        )
+        base_session = runtime_sessions.base_session
+
+        def unreadable_row(harness: str, sid: str, project: str) -> runtime_sessions.Session:
+            if sid == "work":
+                raise ValueError("session row could not be read")
+            return base_session(harness, sid, project)
+
+        for store, filename, schema, insert in stores:
+            with self.subTest(store=store):
+                db = self.root / filename
+                with contextlib.closing(sqlite3.connect(db)) as con:
+                    con.execute(schema)
+                    con.execute(insert, (str(self.repo),))
+                    con.commit()
+                app, _ = self.store_plan_application(
+                    store, db if store == "goose.db" else self.root
+                )
+                with mock.patch.object(
+                    runtime_sessions, "base_session", side_effect=unreadable_row
+                ):
+                    app.collect_json(show_all=False)
+                self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+                db.unlink()
 
     def seed_lane_transcript(self, projects: Path, now: float) -> Path:
         transcript = seed_claude_transcript(projects, self.repo.name, when=now)

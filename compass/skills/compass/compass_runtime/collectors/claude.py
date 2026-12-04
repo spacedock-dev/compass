@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from itertools import chain
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import claude_data, notifications, project_context, records
+from compass_runtime import claude_data, notifications, project_context, records, store_coverage
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
 from compass_runtime import sessions as runtime_sessions
@@ -521,7 +521,7 @@ def transcript_turn_end(
 
 def discover(config: RuntimeConfig, state: RuntimeState) -> bool:
     """Whether a Claude projects store is present."""
-    found = runtime_io.any_store_dir(config, "claude.projects")
+    found = store_coverage.any_store_dir(config, "claude.projects")
     if not found:
         with state.cache_lock:
             state.claude_subagent_index.clear()
@@ -629,9 +629,8 @@ def session_groups(
         sid = os.path.basename(path).removesuffix(".jsonl")
         if "-agent-" in sid or sid.startswith("agent-"):
             continue
-        try:
-            mtime = os.path.getmtime(path)
-        except OSError:
+        mtime = store_coverage.mtime(path)
+        if mtime is None:
             continue
         # Worker mtimes can wake an archived transcript without reading its head.
         workers = agent_transcripts(path, config=config, state=state)
@@ -658,6 +657,8 @@ def session_groups(
             )
             if conversation is False:
                 metadata.add(copy.path)
+            elif conversation is None:
+                store_coverage.mark_unread()
             identities[copy.path] = (name, parent) if conversation else None
         return identities[copy.path]
 
@@ -869,7 +870,7 @@ def collect(
     show_all: bool,
 ) -> list[Session]:
     window_sec = window_hours * 3600
-    paths = runtime_io.glob_stores(config, "claude.projects", "*", "*.jsonl")
+    paths = store_coverage.glob_stores(config, "claude.projects", "*", "*.jsonl")
     with state.cache_lock:
         for removed in state.claude_subagent_index.keys() - paths:
             state.claude_subagent_index.pop(removed, None)
