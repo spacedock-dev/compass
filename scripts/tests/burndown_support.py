@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,12 @@ def fake_reading(
         load1=load1,
         cores=cores,
     )
+
+
+def write_sample(run_dir: Path, swap_used_mb: float | None = 100.0, age_s: float = 0.0) -> None:
+    """A supervisor sample, which admission needs before it will start anything heavy."""
+    sample = {"t": time.time() - age_s, "free_pct": 80, "swap_used_mb": swap_used_mb}
+    bdlib.append_jsonl(run_dir / bdlib.SAMPLES, sample)
 
 
 def write_fake_system(path: Path, **values: Any) -> Path:

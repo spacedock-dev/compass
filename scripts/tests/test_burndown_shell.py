@@ -8,9 +8,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import unittest
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+# `python3 -m unittest scripts.tests.<module>` from the repository root needs the support module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 if TYPE_CHECKING:
     from tests.burndown_support import SCRIPTS, TempDirTest

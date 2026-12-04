@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Run one full test suite at a time across every agent: suite_lock.py [options] -- <command...>.
 
-Waits on an OS file lock in the repository's git common directory, which every worktree shares
-and which the operating system releases at once if the holder dies. Then waits while free memory
-is under the floor, replaces `{j}` in the command with the worker count (4 when no other heavy
-job runs, 2 otherwise), runs the command and exits with its status.
+Waits on an OS file lock, which the operating system releases at once if the holder dies. The
+lock is `--lock`, else `$BURNDOWN_SUITE_LOCK`, else `suite.lock` in `$BURNDOWN_RUN_DIR`, else the
+repository's git common directory. A run keeps it in the run directory because every delegate's
+sandbox can write there and none can write the git common directory. Then it waits while free
+memory is under the floor or cannot be read, replaces `{j}` in the command with the worker count
+(4 when no other heavy job runs, 2 otherwise), runs the command and exits with its status.
 """
 
 from __future__ import annotations
@@ -24,6 +26,10 @@ SHARED_JOBS = 2
 
 
 def default_lock() -> Path:
+    if os.environ.get("BURNDOWN_SUITE_LOCK"):
+        return Path(os.environ["BURNDOWN_SUITE_LOCK"])
+    if os.environ.get("BURNDOWN_RUN_DIR"):
+        return Path(os.environ["BURNDOWN_RUN_DIR"]) / "suite.lock"
     common = bdlib.git(Path.cwd(), "rev-parse", "--git-common-dir").strip()
     path = Path(common)
     if not path.is_absolute():
@@ -71,17 +77,18 @@ def main(argv: list[str] | None = None) -> int:
     lock = Path(args.lock) if args.lock else default_lock()
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle:
-        print(f"suite_lock: waiting for {lock}", flush=True)
         waited = time.time()
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"suite_lock: waiting for {lock}", flush=True)
+            fcntl.flock(handle, fcntl.LOCK_EX)
         while True:
             reading = bdlib.system_reading()
-            if reading.free_pct is None or reading.free_pct >= args.min_free:
+            if reading.free_pct is not None and reading.free_pct >= args.min_free:
                 break
-            print(
-                f"suite_lock: free memory {reading.free_pct:.0f}% < {args.min_free:.0f}%, waiting",
-                flush=True,
-            )
+            seen = "unreadable" if reading.free_pct is None else f"{reading.free_pct:.0f}%"
+            print(f"suite_lock: free memory {seen}, need {args.min_free:.0f}%; waiting", flush=True)
             time.sleep(args.poll)
         jobs = worker_count(other_heavy_jobs(), reading)
         command = [part.replace("{j}", str(jobs)) for part in command]

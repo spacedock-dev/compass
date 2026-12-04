@@ -12,6 +12,8 @@ import os
 import stat
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -19,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
+# `python3 -m unittest scripts.tests.<module>` from the repository root needs the support module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bdlib
 import dispatch
@@ -33,6 +37,7 @@ if TYPE_CHECKING:
         make_repo,
         make_run,
         write_fake_system,
+        write_sample,
     )
 else:
     from burndown_support import (
@@ -44,6 +49,7 @@ else:
         make_repo,
         make_run,
         write_fake_system,
+        write_sample,
     )
 
 PROFILE = bdlib.load_profile()
@@ -58,7 +64,7 @@ class AdmitTest(unittest.TestCase):
         self, jobs: dict[str, Any], kind: str = "build", cli: str = "codex", **reading: Any
     ) -> dispatch.Decision:
         return dispatch.admit(
-            {"jobs": jobs}, fake_reading(**reading), PROFILE, kind, cli, "/wt/new", None
+            {"jobs": jobs}, fake_reading(**reading), PROFILE, kind, cli, "/wt/new", 100.0
         )
 
     def test_a_healthy_machine_with_free_slots_admits_a_builder(self) -> None:
@@ -80,6 +86,29 @@ class AdmitTest(unittest.TestCase):
         )
         self.assertFalse(decision.ok)
         self.assertIn("swap grew", decision.reasons[0])
+
+    def test_unreadable_swap_or_no_recent_sample_refuses(self) -> None:
+        self.assertFalse(self.admit({}, swap_used_mb=None).ok)
+        missing = dispatch.admit(
+            {"jobs": {}}, fake_reading(), PROFILE, "build", "codex", None, dispatch.NO_SAMPLE
+        )
+        self.assertEqual(missing.reasons, [dispatch.NO_SAMPLE])
+
+    def test_an_unreadable_load_refuses(self) -> None:
+        decision = self.admit({}, load1=bdlib.UNREADABLE_LOAD)
+        self.assertFalse(decision.ok)
+        self.assertIn("load", decision.reasons[0])
+
+    def test_last_swap_needs_a_fresh_sample_with_a_reading(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            self.assertEqual(dispatch.last_swap(run_dir, time.time()), dispatch.NO_SAMPLE)
+            write_sample(run_dir, age_s=600)
+            self.assertEqual(dispatch.last_swap(run_dir, time.time()), dispatch.NO_SAMPLE)
+            write_sample(run_dir, swap_used_mb=None)
+            self.assertIsInstance(dispatch.last_swap(run_dir, time.time()), str)
+            write_sample(run_dir, swap_used_mb=250)
+            self.assertEqual(dispatch.last_swap(run_dir, time.time()), 250.0)
 
     def test_load_above_one_and_a_half_per_core_refuses(self) -> None:
         self.assertFalse(self.admit({}, load1=16, cores=10).ok)
@@ -219,6 +248,8 @@ class LaunchTest(TempDirTest):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         fake = write_fake_system(self.root / "system.json")
+        write_sample(self.run_dir)
+        self.addCleanup(self.stop_all)
         patcher = mock.patch.dict(
             os.environ,
             {
@@ -229,6 +260,13 @@ class LaunchTest(TempDirTest):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def stop_all(self) -> None:
+        table = bdlib.process_table()
+        for job in bdlib.read_state(self.run_dir)["jobs"].values():
+            if job.get("pid") and bdlib.same_process(int(job["pid"]), job.get("start"), table):
+                tree = bdlib.job_tree(table, int(job["pid"]), job.get("start"))
+                bdlib.stop_tree(tree, grace=2)
 
     def args(self, label: str, *extra: str, **values: Any) -> argparse.Namespace:
         base = {
@@ -285,6 +323,54 @@ class LaunchTest(TempDirTest):
         self.assertEqual(bdlib.read_state(self.run_dir)["jobs"], {})
         events = [e["type"] for e in bdlib.read_jsonl(self.run_dir / "events.jsonl")]
         self.assertIn("refused", events)
+
+    def launch_together(self, labels: list[str], heavy: bool = True) -> list[str]:
+        """Launch every label at once from its own thread; return the labels admitted.
+
+        Building the environment is slowed so that, if admission and registration were two
+        steps, every thread would pass admission before any of them registered."""
+        real_env = dispatch.delegate_env
+
+        def slow_env(*args: Any) -> dict[str, str]:
+            time.sleep(0.3)
+            return real_env(*args)
+
+        admitted: list[str] = []
+        barrier = threading.Barrier(len(labels))
+
+        def one(label: str, worktree: Path) -> None:
+            barrier.wait()
+            with contextlib.suppress(bdlib.BurndownError):
+                args = self.args(label, "sleep", "30", worktree=str(worktree))
+                args.kind = "build" if heavy else "other"
+                dispatch.launch(self.run_dir, args, PROFILE)
+                admitted.append(label)
+
+        threads = []
+        for index, label in enumerate(labels):
+            worktree = self.root / f"wt-{index}"
+            worktree.mkdir(exist_ok=True)
+            threads.append(threading.Thread(target=one, args=(label, worktree)))
+        with mock.patch.object(dispatch, "delegate_env", slow_env):
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+        return admitted
+
+    def test_concurrent_launches_never_pass_the_slot_cap(self) -> None:
+        admitted = self.launch_together([f"b{n}" for n in range(6)])
+        self.assertEqual(len(admitted), PROFILE["admission"]["heavy_slots"], admitted)
+        jobs = bdlib.read_state(self.run_dir)["jobs"]
+        self.assertEqual(sorted(jobs), sorted(admitted))
+        refused = [
+            e for e in bdlib.read_jsonl(self.run_dir / "events.jsonl") if e["type"] == "refused"
+        ]
+        self.assertEqual(len(refused), 6 - len(admitted))
+
+    def test_two_launches_with_one_label_start_one_job(self) -> None:
+        admitted = self.launch_together(["same", "same"], heavy=False)
+        self.assertEqual(admitted, ["same"])
 
     def test_a_relaunch_needs_a_new_label(self) -> None:
         job = dispatch.launch(self.run_dir, self.args("same", "true"), PROFILE)

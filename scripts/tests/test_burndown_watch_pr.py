@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
+# `python3 -m unittest scripts.tests.<module>` from the repository root needs the support module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bdlib
 import watch_pr
@@ -42,11 +44,15 @@ snap = scenario["snapshot"]
 if args[:2] == ["api", "graphql"]:
     print(json.dumps({"data": {"repository": {"pullRequest": snap}}}))
 elif args[:2] == ["pr", "view"]:
-    print(json.dumps({"headRefOid": snap["headRefOid"], "statusCheckRollup": scenario["rollup"]}))
+    head = scenario.get("rollup_head", snap["headRefOid"])
+    print(json.dumps({"headRefOid": head, "statusCheckRollup": scenario["rollup"]}))
 elif args[:2] == ["pr", "diff"]:
     print("\\n".join(scenario["touched"]))
 elif args[0] == "api" and args[1].endswith("/logs"):
-    print(scenario["logs"].get(args[1].split("/")[-2], ""))
+    text = scenario["logs"].get(args[1].split("/")[-2], "")
+    if text == "!fail":
+        sys.exit(1)
+    print(text)
 elif args[:2] == ["pr", "merge"]:
     pass
 else:
@@ -117,11 +123,26 @@ class AssessTest(TempDirTest):
         linux = [check("Tests (ubuntu-latest)", "SUCCESS")]
         self.assertFalse(watch_pr.assess(linux, {}, [], "", macos_required=True).armable)
         both = [*linux, check("Tests (macos-latest)", "SUCCESS", 2)]
-        self.assertTrue(watch_pr.assess(both, {}, [], "", macos_required=True).armable)
+        logs = {"Tests (ubuntu-latest)": PASSING_LOG, "Tests (macos-latest)": PASSING_LOG}
+        self.assertTrue(watch_pr.assess(both, logs, [], "", macos_required=True).armable)
         skipped = [*linux, check("Tests (macos-latest)", "SKIPPED", 2)]
-        self.assertTrue(watch_pr.assess(skipped, {}, [], "", macos_required=True).armable)
+        self.assertFalse(watch_pr.assess(skipped, {}, [], "", macos_required=True).armable)
         cancelled = [*linux, check("Tests (macos-latest)", "CANCELLED", 2)]
         self.assertFalse(watch_pr.assess(cancelled, {}, [], "", macos_required=True).armable)
+
+    def test_every_job_that_ran_must_have_its_log_read(self) -> None:
+        floor = "Runtime floor (Python 3.12, scripts 1)"
+        rollup = [check(floor, "SUCCESS", 5), check("Lint", "SKIPPED", 6)]
+        unread = watch_pr.assess(rollup, {}, [], "", macos_required=False)
+        self.assertEqual(unread.unread_logs, [floor])
+        self.assertFalse(unread.armable)
+        failed = {floor: f"{watch_pr.UNREADABLE}: HTTP 502)"}
+        self.assertFalse(watch_pr.assess(rollup, failed, [], "", macos_required=False).armable)
+        touched = ["compass/skills/compass/tests/test_fixture_flake.py"]
+        read = watch_pr.assess(rollup, {floor: RETRY_LOG}, touched, "", macos_required=False)
+        self.assertTrue(read.red)
+        clean = watch_pr.assess(rollup, {floor: PASSING_LOG}, [], "", macos_required=False)
+        self.assertTrue(clean.armable, clean.blockers)
 
     def test_platform_required_asks_the_repository_ci_scope(self) -> None:
         self.assertTrue(watch_pr.platform_required(REPO_ROOT, ["compass/skills/compass/launch.py"]))
@@ -161,7 +182,15 @@ class WatcherTest(TempDirTest):
         )
         self.watcher = watch_pr.Watcher(args, bdlib.load_profile())
 
-    def scene(self, rollup: list[dict[str, Any]], *, head: str = "a" * 40, **snap: Any) -> None:
+    def scene(
+        self,
+        rollup: list[dict[str, Any]],
+        *,
+        head: str = "a" * 40,
+        logs: dict[str, str] | None = None,
+        rollup_head: str | None = None,
+        **snap: Any,
+    ) -> None:
         snapshot = {
             "state": "OPEN",
             "mergeStateStatus": "CLEAN",
@@ -170,8 +199,14 @@ class WatcherTest(TempDirTest):
             "mergeQueueEntry": None,
             **snap,
         }
-        logs = {"1": PASSING_LOG, "2": FAILED_LOG}
-        scenario = {"snapshot": snapshot, "rollup": rollup, "touched": ["docs/x.md"], "logs": logs}
+        scenario: dict[str, Any] = {
+            "snapshot": snapshot,
+            "rollup": rollup,
+            "touched": ["docs/x.md"],
+            "logs": {"1": PASSING_LOG, "2": FAILED_LOG, **(logs or {})},
+        }
+        if rollup_head:
+            scenario["rollup_head"] = rollup_head
         self.scenario.write_text(json.dumps(scenario), encoding="utf-8")
 
     def merges(self) -> list[list[str]]:
@@ -219,3 +254,37 @@ class WatcherTest(TempDirTest):
     def test_merged_ends_the_watch(self) -> None:
         self.scene([], state="MERGED")
         self.assertEqual(self.watcher.step(), "MERGED")
+
+    def test_a_log_that_fails_to_download_holds_the_pr(self) -> None:
+        self.scene([check("Tests", "SUCCESS", 3)], logs={"3": "!fail"})
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(self.merges(), [])
+        self.assertIn("ci_held", self.events())
+
+    def test_auto_merge_armed_by_hand_is_turned_off_on_a_red_head(self) -> None:
+        self.scene([check("Tests", "FAILURE", 2)], autoMergeRequest={"enabledAt": "now"})
+        self.assertEqual(self.watcher.step(), "RED")
+        self.assertIn("--disable-auto", self.merges()[0])
+        self.assertIn("auto_merge_disarmed", self.events())
+
+    def test_auto_merge_armed_by_hand_is_turned_off_on_a_held_head(self) -> None:
+        self.scene(
+            [check("Tests", "SUCCESS", 3)],
+            autoMergeRequest={"enabledAt": "now"},
+            logs={"3": RETRY_LOG},
+        )
+        self.assertIsNone(self.watcher.step())
+        merges = self.merges()
+        self.assertEqual(len(merges), 1)
+        self.assertIn("--disable-auto", merges[0])
+
+    def test_checks_for_an_older_head_never_arm(self) -> None:
+        self.scene([check("Tests", "SUCCESS")], rollup_head="b" * 40)
+        self.assertIsNone(self.watcher.step())
+        self.assertEqual(self.merges(), [])
+
+    def test_the_pr_and_head_are_kept_on_the_group(self) -> None:
+        self.scene([check("Tests", None)], head="c" * 40)
+        self.watcher.step()
+        group = bdlib.read_state(self.run_dir)["groups"]["g1"]
+        self.assertEqual((group["pr"], group["head"]), (7, "c" * 40))

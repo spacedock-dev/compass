@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Start delegated jobs under admission control, and reroute a content-filtered one.
 
-`admit` answers whether a job may start now. `launch` admits, builds the CLI command (prompt on
-stdin or in a file, never on the command line), strips credentials, starts it under capped.sh
-with a cap of twice the stage's seed time, and registers it in state.json for the supervisor.
-`reroute` relaunches a job's unchanged prompt on Claude.
+`admit` answers whether a job may start now. `launch` admits and reserves the job's slot in one
+locked step, builds the CLI command (prompt on stdin or in a file, never on the command line),
+strips credentials, starts it under capped.sh with a cap of twice the stage's seed time, and
+registers it in state.json for the supervisor. `reroute` relaunches a job's unchanged prompt on
+Claude.
 """
 
 from __future__ import annotations
@@ -53,12 +54,16 @@ def heavy_in_use(state: dict[str, Any]) -> float:
     )
 
 
-def last_swap(run_dir: Path, now: float, max_age: float = 300) -> float | None:
+NO_SAMPLE = "no supervisor sample in the last 5 minutes; start or restart the supervisor"
+
+
+def last_swap(run_dir: Path, now: float, max_age: float = 300) -> float | str:
+    """Swap use at the supervisor's last sample, or the reason there is no usable one."""
     samples = bdlib.read_jsonl(run_dir / bdlib.SAMPLES)
-    if samples and now - float(samples[-1].get("t", 0)) <= max_age:
-        value = samples[-1].get("swap_used_mb")
-        return float(value) if value is not None else None
-    return None
+    if not samples or now - float(samples[-1].get("t", 0)) > max_age:
+        return NO_SAMPLE
+    value = samples[-1].get("swap_used_mb")
+    return float(value) if value is not None else "swap unreadable at the last sample"
 
 
 def admit(
@@ -68,8 +73,9 @@ def admit(
     kind: str,
     cli: str,
     worktree: str | None,
-    previous_swap_mb: float | None,
+    previous_swap_mb: float | str,
 ) -> Decision:
+    """Admit only on readings that were taken and are within the rules; unreadable refuses."""
     rules = profile["admission"]
     weight = job_weight(kind, cli, reading.load1, profile)
     decision = Decision(ok=True, weight=weight)
@@ -77,11 +83,11 @@ def admit(
         decision.reasons.append("free memory unreadable")
     elif reading.free_pct < rules["min_free_pct"]:
         decision.reasons.append(f"free memory {reading.free_pct:.0f}% < {rules['min_free_pct']}%")
-    if (
-        previous_swap_mb is not None
-        and reading.swap_used_mb is not None
-        and reading.swap_used_mb - previous_swap_mb > rules["swap_growth_mb"]
-    ):
+    if reading.swap_used_mb is None:
+        decision.reasons.append("swap unreadable")
+    elif isinstance(previous_swap_mb, str):
+        decision.reasons.append(previous_swap_mb)
+    elif reading.swap_used_mb - previous_swap_mb > rules["swap_growth_mb"]:
         decision.reasons.append(
             f"swap grew {reading.swap_used_mb - previous_swap_mb:.0f} MB since the last sample"
         )
@@ -115,6 +121,8 @@ def delegate_env(run_dir: Path, job_id: str, profile: dict[str, Any]) -> dict[st
     env["BURNDOWN_RUN_DIR"] = str(run_dir)
     env["BURNDOWN_JOB"] = job_id
     env["CAPPED_EXIT_FILE"] = str(run_dir / "exit" / f"{job_id}.json")
+    # The run directory is a writable root in every sandbox; the git common directory is not.
+    env["BURNDOWN_SUITE_LOCK"] = str(run_dir / "suite.lock")
     return env
 
 
@@ -141,6 +149,7 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
     profile: dict[str, Any],
     resume_session: str | None = None,
     extra: list[str] | None = None,
+    probes: list[str] | None = None,
 ) -> Plan:
     if cli == "codex":
         common = ["-m", model, "-c", f"model_reasoning_effort={effort}"]
@@ -154,14 +163,11 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
             argv += ["-C", worktree, "-o", output, "-"]
         return Plan(argv, worktree, prompt, log, log)
     if cli == "agy":
-        argv = [
-            "agy",
-            "--model",
-            model,
-            *profile["agy_args"],
-            "--add-dir",
-            str(Path(prompt).parent),
-        ]
+        argv = ["agy", "--model", model, *profile["agy_args"]]
+        # AGY writes only where it is given a directory: the prompt's, the report's and the probes'.
+        dirs = [str(Path(prompt).parent), str(Path(output).parent), *(probes or [])]
+        for directory in dict.fromkeys(dirs):
+            argv += ["--add-dir", directory]
         if kind == "lens":
             argv.append("--dangerously-skip-permissions")
         argv += ["-p", f"Read {prompt} and do what it says."]
@@ -241,11 +247,28 @@ def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> 
                 run_dir, "resume_unavailable", job=args.label, source=args.resume_from
             )
             resume_session = None
+    decision = reserve(run_dir, args, profile, worktree)
+    try:
+        return _start(run_dir, args, profile, worktree, prompt, resume_session, decision)
+    except BaseException as error:
+        with bdlib.update_state(run_dir) as state:
+            job = state["jobs"].get(args.label, {})
+            if job.get("state") == "starting":
+                job.update({"state": "failed", "error": str(error)[:300]})
+                bdlib.append_event_unlocked(
+                    run_dir, "launch_failed", job=args.label, error=str(error)[:300]
+                )
+        raise
+
+
+def reserve(
+    run_dir: Path, args: argparse.Namespace, profile: dict[str, Any], worktree: str
+) -> Decision:
+    """Admit and hold the slot in one locked step: a `starting` record counts against the cap."""
     deadline = time.time() + args.wait
     while True:
         reading = bdlib.system_reading()
-        with bdlib.locked(run_dir):
-            state = bdlib.read_state(run_dir)
+        with bdlib.update_state(run_dir) as state:
             if args.label in state["jobs"]:
                 raise BurndownError(f"job {args.label} exists; give a relaunch a new label")
             decision = admit(
@@ -258,11 +281,32 @@ def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> 
                 last_swap(run_dir, time.time()),
             )
             if decision.ok:
-                break
+                state["jobs"][args.label] = {
+                    "id": args.label,
+                    "kind": args.kind,
+                    "cli": args.cli,
+                    "group": args.group,
+                    "worktree": worktree,
+                    "weight": decision.weight,
+                    "state": "starting",
+                    "started_at": round(time.time(), 3),
+                }
+                return decision
         if time.time() >= deadline:
             bdlib.append_event(run_dir, "refused", job=args.label, reasons=decision.reasons)
             raise BurndownError("not admitted: " + "; ".join(decision.reasons))
         time.sleep(min(30.0, max(1.0, deadline - time.time())))
+
+
+def _start(
+    run_dir: Path,
+    args: argparse.Namespace,
+    profile: dict[str, Any],
+    worktree: str,
+    prompt: str | None,
+    resume_session: str | None,
+    decision: Decision,
+) -> dict[str, Any]:
     typical = args.typical or profile["seed_minutes"].get(
         args.kind, profile["seed_minutes"]["other"]
     )
@@ -286,6 +330,7 @@ def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> 
         profile=profile,
         resume_session=resume_session,
         extra=args.extra,
+        probes=[str(Path(args.probe).resolve())] if args.probe else None,
     )
     capped = str(Path(__file__).resolve().parent / "capped.sh")
     argv = [capped, str(cap_s), *plan.argv]
@@ -346,7 +391,7 @@ def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> 
     if resume_session:
         job["resumed_session"] = resume_session
     with bdlib.update_state(run_dir) as state:
-        state["jobs"][args.label] = job
+        state["jobs"][args.label] = {**state["jobs"].get(args.label, {}), **job}
         bdlib.append_event_unlocked(
             run_dir,
             "dispatch",

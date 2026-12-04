@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
+# `python3 -m unittest scripts.tests.<module>` from the repository root needs the support module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bdlib
 import surface_lock
@@ -67,6 +69,20 @@ class QueueOrderTest(TempDirTest):
         self.assertFalse(ok)
         self.assertEqual(waits, ["web: g1 lands first"])
         self.assertFalse(surface_lock.can_queue(state, "g3", SERIAL)[0])
+
+    def test_a_stack_is_one_landing_unit(self) -> None:
+        state = state_with(
+            g1={"order": 1, "stage": "SUBMIT", "surfaces": ["web"], "stack": "s1"},
+            g2={"order": 2, "stage": "SUBMIT", "surfaces": ["web"], "stack": "s1"},
+            g3={"order": 3, "stage": "SUBMIT", "surfaces": ["web"]},
+        )
+        self.assertEqual(surface_lock.can_queue(state, "g2", SERIAL), (True, []))
+        self.assertEqual(
+            surface_lock.can_queue(state, "g3", SERIAL)[1], ["web: stack:s1 lands first"]
+        )
+        lines = surface_lock.next_after_landing(state, bdlib.load_profile(), SERIAL)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("stack:s1 is next", lines[0])
 
     def test_a_landed_holder_releases_the_surface(self) -> None:
         state = state_with(

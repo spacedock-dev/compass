@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Own a burndown run's state: init, set, get, event, ledger, scope, lens-result, report, watch.
+"""Own a burndown run's state: init, group, approve, set, get, wait, correction, event, ledger,
+scope, verdict, report, watch.
 
 One run directory holds every file: state.json (written only through this module or the other
 burndown scripts), events.jsonl, ledger.jsonl, samples.jsonl, HANDOFF.md and status.html. The two
@@ -10,6 +11,7 @@ each group's stage.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import html
 import json
 import shutil
@@ -22,6 +24,18 @@ import bdlib
 from bdlib import BurndownError
 
 SCHEMA_VERSION = 1
+WATCH_NAME = "coord"
+GROUP_COLUMNS: tuple[str, ...] = ("Group", "Issues", "Tier", "Stack", "Stage", "Branch")
+GROUP_COLUMNS += ("Worktree", "Base", "Head", "PR", "Fix", "Next", "Blocked on")
+GROUP_FIELDS: tuple[str, ...] = ("issues", "tier", "order", "surfaces", "stack", "estimate")
+GROUP_FIELDS += ("branch", "base", "worktree", "pr", "head", "next", "blocked_on")
+VERDICTS = {
+    "GO": "GO",
+    "GO-SF": "GO-SF",
+    "GO WITH SHOULD-FIX": "GO-SF",
+    "GO WITH FIXES": "GO-SF",
+    "NO-GO": "NO-GO",
+}
 
 
 def new_state(target: str, tracker: str, repo: str, estimate_hours: float) -> dict[str, Any]:
@@ -33,6 +47,8 @@ def new_state(target: str, tracker: str, repo: str, estimate_hours: float) -> di
         "stage": "PLAN",
         "estimate_hours": estimate_hours,
         "owner_wait_s": 0,
+        "owner_wait_open": None,
+        "owner_corrections": [],
         "scope": {"planned": [], "filed_in": [], "filed_out": [], "closed": [], "history": []},
         "groups": {},
         "jobs": {},
@@ -117,17 +133,87 @@ def record_scope(run_dir: Path, counts: dict[str, int | None]) -> dict[str, Any]
         return point
 
 
+def normal_verdict(raw: str) -> str:
+    key = " ".join(raw.upper().replace("_", "-").split())
+    if key not in VERDICTS:
+        raise BurndownError("verdict must be GO, GO with should-fix (GO-SF) or NO-GO")
+    return VERDICTS[key]
+
+
 def record_lens(run_dir: Path, job_id: str, verdict: str, counts: dict[str, int]) -> None:
-    verdict = verdict.upper().replace("_", "-")
-    if verdict not in ("GO", "GO-SF", "NO-GO"):
-        raise BurndownError("verdict must be GO, GO-SF or NO-GO")
+    """Record a lens or arbiter verdict; lenses feed precision, an arbiter's feeds the stop rule."""
+    verdict = normal_verdict(verdict)
     with bdlib.update_state(run_dir) as state:
         job = state["jobs"].get(job_id)
         if job is None:
             raise BurndownError(f"no job {job_id}")
+        if job.get("kind") not in ("lens", "arbiter"):
+            raise BurndownError(f"{job_id} is a {job.get('kind')} job, not a lens or arbiter")
         job["verdict"] = verdict
         job["findings"] = counts
-        bdlib.append_event_unlocked(run_dir, "lens_result", job=job_id, verdict=verdict, **counts)
+        etype = "arbiter_result" if job.get("kind") == "arbiter" else "lens_result"
+        bdlib.append_event_unlocked(run_dir, etype, job=job_id, verdict=verdict, **counts)
+
+
+def write_group(run_dir: Path, group: str, fields: dict[str, object]) -> dict[str, Any]:
+    """Create or update a group's plan and resume fields; the stage moves only through `set`."""
+    unknown = sorted(set(fields) - set(GROUP_FIELDS))
+    if unknown:
+        raise BurndownError(f"unknown group fields {unknown}; known: {', '.join(GROUP_FIELDS)}")
+    with bdlib.update_state(run_dir) as state:
+        record = state["groups"].setdefault(group, {"stage": "PLAN", "fix_rounds": 0})
+        record.update({k: v for k, v in fields.items() if v is not None})
+        bdlib.append_event_unlocked(run_dir, "group", group=group, **fields)
+        return dict(record)
+
+
+def approve(run_dir: Path) -> list[str]:
+    """The owner's yes: the run and every group still at PLAN move to APPROVED."""
+    with bdlib.update_state(run_dir) as state:
+        if not state["groups"]:
+            raise BurndownError("write the groups with `run_state.py group` before approving")
+        moved = []
+        for name, record in sorted(state["groups"].items()):
+            if record.get("stage", "PLAN") == "PLAN":
+                _move_group(run_dir, state, name, "APPROVED")
+                moved.append(name)
+        was = state.get("stage")
+        bdlib.append_event_unlocked(run_dir, "run_stage", stage="APPROVED", was=was)
+        state["stage"] = "APPROVED"
+        return moved
+
+
+def owner_wait(run_dir: Path, action: str, reason: str, now: float | None = None) -> float:
+    """Open or close a wait on the owner; closed waits come out of the work time."""
+    now = time.time() if now is None else now
+    with bdlib.update_state(run_dir) as state:
+        current = state.get("owner_wait_open")
+        if action == "start":
+            if current:
+                raise BurndownError(f"a wait is already open: {current.get('reason')}")
+            state["owner_wait_open"] = {"since": round(now, 3), "reason": reason}
+            bdlib.append_event_unlocked(run_dir, "owner_wait", action="start", reason=reason)
+            return 0.0
+        if not current:
+            raise BurndownError("no wait is open")
+        waited = max(0.0, now - float(current["since"]))
+        state["owner_wait_s"] = float(state.get("owner_wait_s", 0)) + waited
+        state["owner_wait_open"] = None
+        bdlib.append_event_unlocked(
+            run_dir, "owner_wait", action="stop", reason=current.get("reason"), waited_s=waited
+        )
+        return waited
+
+
+def owner_correction(run_dir: Path, text: str) -> str:
+    """Record an owner correction; the supervisor then announces an event checkpoint."""
+    with bdlib.update_state(run_dir) as state:
+        corrections = state.setdefault("owner_corrections", [])
+        key = f"c{len(corrections) + 1}"
+        corrections.append(key)
+        state.setdefault("correction_notes", {})[key] = text
+        bdlib.append_event_unlocked(run_dir, "owner_correction", key=key, text=text[:300])
+        return key
 
 
 def lens_precision(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -158,7 +244,22 @@ def keyed_lines(value: object) -> list[str]:
 
 
 def elapsed_work_s(state: dict[str, Any], now: float) -> float:
-    return max(0.0, now - float(state.get("created", now)) - float(state.get("owner_wait_s", 0)))
+    return bdlib.work_seconds(state, now)
+
+
+def unread_handbacks(state: dict[str, Any]) -> list[str]:
+    return [
+        job_id
+        for job_id, job in sorted(state.get("jobs", {}).items())
+        if job.get("state") == "exited" and not job.get("handback_checked")
+    ]
+
+
+def due_unrendered(state: dict[str, Any]) -> list[str]:
+    """Checkpoints announced and not yet rendered: they stay due across a compaction."""
+    checkpoints = state.get("checkpoints", {})
+    rendered = {str(r.get("key") or r.get("kind")) for r in checkpoints.get("rendered", [])}
+    return [k for k in checkpoints.get("announced", []) if k not in rendered]
 
 
 def _scope_counts(state: dict[str, Any]) -> dict[str, int]:
@@ -199,10 +300,15 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
             f"{state.get('estimate_hours')} h"
         ),
         (
-            "- Resume: read SKILL.md, then the card for each group's stage below. "
-            "Watch events with `run_state.py watch`."
+            "- Resume: read SKILL.md, then the card for each group's stage below. Re-arm the "
+            f"watcher with `python3 $S/run_state.py watch {run_dir} --name {WATCH_NAME}`."
         ),
+        f"- Status page for the owner: `{run_dir / 'status.html'}`",
     ]
+    wait = state.get("owner_wait_open")
+    if wait:
+        since = _clock(wait.get("since"))
+        lines.append(f"- Waiting on the owner since {since}: {wait.get('reason')}")
     supervisor = state.get("supervisor", {})
     if supervisor.get("pid"):
         alive = bdlib.same_process(int(supervisor["pid"]), supervisor.get("start"))
@@ -211,29 +317,35 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
         )
     counts = _scope_counts(state)
     lines += ["", "## Scope", "", ", ".join(f"{k} {v}" for k, v in counts.items()) or "unset"]
-    for label, key in (("Rulings and owner decisions", "rulings"), ("Blocked", "blocked")):
+    for label, key in (
+        ("Rulings and owner decisions", "rulings"),
+        ("Blocked", "blocked"),
+        ("Owner corrections", "correction_notes"),
+    ):
         lines += ["", f"## {label}", ""]
         lines += [f"- {item}" for item in keyed_lines(state.get(key))] or ["- none"]
     lines += [
         "",
         "## Groups",
         "",
-        "| Group | Issues | Tier | Surfaces | Stage | Branch | Worktree | Head | PR | Fix | Lens |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| " + " | ".join(GROUP_COLUMNS) + " |",
+        "|---" * 13 + "|",
     ]
     for name, group in sorted(state.get("groups", {}).items()):
         cells = [
             name,
             " ".join(str(i) for i in group.get("issues", [])),
             group.get("tier"),
-            " ".join(group.get("surfaces", [])),
+            group.get("stack"),
             group.get("stage"),
             group.get("branch"),
             group.get("worktree"),
+            group.get("base"),
             str(group.get("head") or "")[:10],
             group.get("pr"),
             group.get("fix_rounds", 0),
-            group.get("lens_rounds", 0),
+            group.get("next"),
+            group.get("blocked_on"),
         ]
         lines.append("| " + " | ".join(_cell(c) for c in cells) + " |")
     ids = state.get("tracker_ids", {})
@@ -249,6 +361,10 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
         )
     if not jobs:
         lines.append("- none")
+    lines += ["", "## Hand-backs not yet checked", ""]
+    lines += [f"- {job_id}" for job_id in unread_handbacks(state)] or ["- none"]
+    lines += ["", "## Checkpoints due", ""]
+    lines += [f"- {key}" for key in due_unrendered(state)] or ["- none"]
     lines += ["", "## Next actions", ""]
     lines += [f"- {item}" for item in state.get("next") or []] or ["- none recorded"]
     lines += ["", "## Last events", ""]
@@ -257,6 +373,11 @@ def render_handoff(state: dict[str, Any], run_dir: Path, events: list[dict[str, 
         stamp = time.strftime("%m-%d %H:%M", time.localtime(float(event.get("t", 0))))
         lines.append(f"- {event.get('seq')} {stamp} {event.get('type')} {json.dumps(detail)}")
     return "\n".join(lines) + "\n"
+
+
+def _clock(value: object) -> str:
+    seconds = float(value) if isinstance(value, (int, float, str)) else 0.0
+    return time.strftime("%m-%d %H:%M", time.localtime(seconds))
 
 
 def _scope_svg(history: list[dict[str, Any]]) -> str:
@@ -314,9 +435,33 @@ def render_status(
         f"<td>{r['reproduced']} of {r['blocking']} blocking</td></tr>"
         for r in lens_precision(state)
     )
-    blocked = (
-        "".join(f"<li>{esc(b)}</li>" for b in keyed_lines(state.get("blocked"))) or "<li>none</li>"
+    blocked_items = keyed_lines(state.get("blocked")) + [
+        f"{name}: {group['blocked_on']}"
+        for name, group in sorted(state.get("groups", {}).items())
+        if group.get("blocked_on")
+    ]
+    blocked = "".join(f"<li>{esc(b)}</li>" for b in blocked_items) or "<li>none</li>"
+    group_rows = "".join(
+        "<tr>"
+        + "".join(
+            f"<td>{esc(str(v or ''))}</td>"
+            for v in (
+                name,
+                " ".join(str(i) for i in group.get("issues", [])),
+                group.get("tier"),
+                group.get("stage"),
+                f"#{group['pr']}" if group.get("pr") else "",
+                str(group.get("head") or "")[:10],
+                group.get("next"),
+            )
+        )
+        + "</tr>"
+        for name, group in sorted(state.get("groups", {}).items(), key=_group_order)
     )
+    wait = state.get("owner_wait_open")
+    owner = [f"Open wait since {_clock(wait.get('since'))}: {wait.get('reason')}"] if wait else []
+    owner += [f"Checkpoint due: {key}" for key in due_unrendered(state)]
+    owner_items = "".join(f"<li>{esc(o)}</li>" for o in owner) or "<li>nothing</li>"
     recent = "".join(
         f"<li>{esc(str(e.get('seq')))} {esc(str(e.get('type')))} "
         f"{esc(json.dumps({k: v for k, v in e.items() if k not in ('seq', 't', 'type')}))}</li>"
@@ -335,6 +480,9 @@ td,th{{padding:2px 8px;text-align:left}}</style>
 {esc(str(state.get("estimate_hours")))} h estimated. Updated {time.strftime("%H:%M:%S")}.</p>
 <h2>Scope</h2><p>{esc(", ".join(f"{k} {v}" for k, v in counts.items()))}</p>
 {_scope_svg(state.get("scope", {}).get("history", []))}
+<h2>Groups</h2><table><tr><th>Group</th><th>Issues</th><th>Tier</th><th>Stage</th><th>PR</th>
+<th>Head</th><th>Next</th></tr>{group_rows or "<tr><td>no groups yet</td></tr>"}</table>
+<h2>Waiting on the owner</h2><ul>{owner_items}</ul>
 <h2>Running</h2><table><tr><th>Job</th><th>Kind</th><th>Model</th><th>Elapsed</th><th>RSS</th>
 <th>State</th></tr>{"".join(rows) or "<tr><td>none</td></tr>"}</table>
 <h2>Blocked</h2><ul>{blocked}</ul>
@@ -345,6 +493,10 @@ td,th{{padding:2px 8px;text-align:left}}</style>
 <h2>Recent events</h2><ul>{recent}</ul>
 </body></html>
 """
+
+
+def _group_order(item: tuple[str, dict[str, Any]]) -> tuple[int, str]:
+    return int(item[1].get("order") or 0), item[0]
 
 
 def report(run_dir: Path) -> tuple[Path, Path]:
@@ -364,11 +516,18 @@ def report(run_dir: Path) -> tuple[Path, Path]:
 def watch(run_dir: Path, name: str, max_seconds: float, poll: float) -> int:
     """Print events after this watcher's cursor, one line each, saving the cursor as it goes.
 
-    The cursor is a byte offset into the append-only events file, so a re-armed watcher resumes
-    exactly where the last one stopped: nothing is skipped and nothing is printed twice.
+    The cursor is a byte offset into the append-only events file, saved atomically after each
+    line, so a re-armed watcher resumes where the last one stopped. Nothing is skipped; a watcher
+    killed between printing a line and saving its cursor prints that one line again, with the same
+    sequence number.
     """
     cursor_path = run_dir / f"watch-{name}.cursor"
-    offset = int(cursor_path.read_text().strip() or 0) if cursor_path.is_file() else 0
+    offset = 0
+    if cursor_path.is_file():
+        text = cursor_path.read_text().strip()
+        if not text.isdigit():
+            raise BurndownError(f"{cursor_path} is unreadable; fix or delete it deliberately")
+        offset = int(text)
     events_path = run_dir / bdlib.EVENTS
     deadline = time.time() + max_seconds
     while True:
@@ -377,20 +536,24 @@ def watch(run_dir: Path, name: str, max_seconds: float, poll: float) -> int:
                 handle.seek(offset)
                 chunk = handle.read()
             complete = chunk[: chunk.rfind(b"\n") + 1]
-            for raw in complete.decode("utf-8", "replace").splitlines():
-                try:
+            for raw in complete.splitlines(keepends=True):
+                with contextlib.suppress(ValueError):
                     event = json.loads(raw)
-                except ValueError:
-                    continue
-                detail = {k: v for k, v in event.items() if k not in ("seq", "t", "type")}
-                sys.stdout.write(f"[{event.get('seq')}] {event.get('type')} {json.dumps(detail)}\n")
-                sys.stdout.flush()
-            if complete:
-                offset += len(complete)
-                cursor_path.write_text(str(offset))
+                    detail = {k: v for k, v in event.items() if k not in ("seq", "t", "type")}
+                    line = f"[{event.get('seq')}] {event.get('type')} {json.dumps(detail)}\n"
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                offset += len(raw)
+                _save_cursor(cursor_path, offset)
         if time.time() >= deadline:
             return 0
         time.sleep(poll)
+
+
+def _save_cursor(path: Path, offset: int) -> None:
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(str(offset))
+    tmp.replace(path)
 
 
 def init(run_dir: Path, args: argparse.Namespace) -> None:
@@ -450,7 +613,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run_dir")
     for name in ("planned", "filed-in", "filed-out", "closed", "open"):
         p.add_argument(f"--{name}", type=int)
-    p = sub.add_parser("lens-result", help="record a lens verdict for precision tracking")
+    p = sub.add_parser("group", help="write a group's plan and resume fields")
+    p.add_argument("run_dir")
+    p.add_argument("group")
+    p.add_argument("fields", nargs="+", help=f"key=value; keys: {', '.join(GROUP_FIELDS)}")
+    p = sub.add_parser("approve", help="the owner's yes: run and PLAN groups to APPROVED")
+    p.add_argument("run_dir")
+    p = sub.add_parser("wait", help="open or close a wait on the owner")
+    p.add_argument("run_dir")
+    p.add_argument("action", choices=("start", "stop"))
+    p.add_argument("reason", nargs="?", default="")
+    p = sub.add_parser("correction", help="record an owner correction (an event checkpoint)")
+    p.add_argument("run_dir")
+    p.add_argument("text")
+    p = sub.add_parser("lens-result", help="record a lens or arbiter verdict")
     p.add_argument("run_dir")
     p.add_argument("job")
     p.add_argument("--verdict", required=True)
@@ -460,7 +636,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("run_dir")
     p = sub.add_parser("watch", help="stream new events from a saved cursor")
     p.add_argument("run_dir")
-    p.add_argument("--name", default="coordinator")
+    p.add_argument("--name", default=WATCH_NAME)
     p.add_argument("--max-seconds", type=float, default=1700)
     p.add_argument("--poll", type=float, default=2.0)
     return parser
@@ -480,6 +656,16 @@ def main(argv: list[str] | None = None) -> int:
             warning = set_value(run_dir, args.path, args.value, append=args.append)
             if warning:
                 print(f"run_state: {args.path}: {warning}", file=sys.stderr)
+        elif args.command == "group":
+            print(json.dumps(write_group(run_dir, args.group, _pairs(args.fields)), sort_keys=True))
+        elif args.command == "approve":
+            print("approved: " + (", ".join(approve(run_dir)) or "no PLAN groups"))
+        elif args.command == "wait":
+            waited = owner_wait(run_dir, args.action, args.reason)
+            if args.action == "stop":
+                print(f"owner wait closed after {waited / 60:.0f} min")
+        elif args.command == "correction":
+            print(owner_correction(run_dir, args.text))
         elif args.command == "event":
             print(json.dumps(bdlib.append_event(run_dir, args.type, **_pairs(args.fields))))
         elif args.command == "ledger":

@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
+# `python3 -m unittest scripts.tests.<module>` from the repository root needs the support module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bdlib
 import checkpoint
@@ -254,9 +256,13 @@ class CheckpointTest(TempDirTest):
         state = bdlib.read_state(self.run_dir)
         state["created"] = time.time() - 7 * 3600
         state["groups"] = {
-            "g1": {"fix_rounds": 2, "lens_rounds": 2, "ci_red": {"abc": 2}},
+            "g1": {"fix_rounds": 2, "lens_rounds": 2, "ci_red": {"abc": 2}, "tier": "full"},
+            "g2": {"tier": "two-lens"},
         }
-        state["jobs"] = {"arb-g1": {"kind": "arbiter", "verdict": "NO-GO"}}
+        state["jobs"] = {
+            "arb-g1": {"kind": "arbiter", "group": "g1", "verdict": "NO-GO"},
+            "arb-g2": {"kind": "arbiter", "group": "g2", "verdict": "NO-GO"},
+        }
         fired = {name for name, fires, _ in checkpoint.stop_checklist(state, time.time()) if fires}
         self.assertEqual(
             fired,
@@ -268,6 +274,10 @@ class CheckpointTest(TempDirTest):
                 "full-adversarial arbiter said NO-GO",
             },
         )
+        arbiter = [
+            row for row in checkpoint.stop_checklist(state, time.time()) if "arbiter" in row[0]
+        ]
+        self.assertEqual(arbiter[0][2], "arb-g1")
         state["groups"]["g1"]["regression_named"] = True
         fired = {name for name, fires, _ in checkpoint.stop_checklist(state, time.time()) if fires}
         self.assertNotIn("second fix round with no named user-visible regression", fired)
@@ -296,3 +306,112 @@ class CheckpointTest(TempDirTest):
         self.assertIn("Groups that can start: g1", text)
         self.assertIn("Frozen for review (no rebase, restack or stack on top): g2", text)
         self.assertIn("Stop checklist:", text)
+
+
+class ResumeFieldsTest(TempDirTest):
+    """What a resumed coordinator needs is written by commands, not by hand."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_dir = make_run(self.root, estimate_hours=0)
+        self.path = str(self.run_dir)
+
+    def test_groups_carry_their_plan_and_resume_fields(self) -> None:
+        code, _, _ = run("group", self.path, "g1", "issues=[12,13]", "tier=two-lens", "order=1")
+        self.assertEqual(code, 0)
+        run("group", self.path, "g1", "branch=p1/g1", "worktree=/wt/g1", "base=origin/main")
+        run("group", self.path, "g1", "pr=1301", "head=abc1234", "next=watch CI")
+        run("group", self.path, "g1", "blocked_on=owner ruling on copy")
+        group = bdlib.read_state(self.run_dir)["groups"]["g1"]
+        self.assertEqual(group["issues"], [12, 13])
+        self.assertEqual((group["pr"], group["head"], group["stage"]), (1301, "abc1234", "PLAN"))
+        code, _, err = run("group", self.path, "g1", "stage=BUILD")
+        self.assertEqual(code, 2)
+        self.assertIn("unknown group fields", err)
+        run("report", self.path)
+        handoff = (self.run_dir / "HANDOFF.md").read_text(encoding="utf-8")
+        for text in ("p1/g1", "/wt/g1", "origin/main", "abc1234", "watch CI", "owner ruling"):
+            self.assertIn(text, handoff)
+        status = (self.run_dir / "status.html").read_text(encoding="utf-8")
+        self.assertIn("1301", status)
+        self.assertIn("watch CI", status)
+
+    def test_a_group_walks_the_whole_stage_sequence(self) -> None:
+        run("group", self.path, "g1", "tier=two-lens")
+        code, out, _ = run("approve", self.path)
+        self.assertEqual((code, out.strip()), (0, "approved: g1"))
+        self.assertEqual(bdlib.read_state(self.run_dir)["stage"], "APPROVED")
+        sequence = ["UNDERSTAND", "BUILD", "REVIEW", "FIX", "SUBMIT", "QUEUED"]
+        sequence += ["LANDED", "RECONCILED", "VERIFY", "CLOSEOUT"]
+        for stage in sequence:
+            code, _, err = run("set", self.path, "groups.g1.stage", stage)
+            self.assertEqual(code, 0, f"{stage}: {err}")
+        code, _, err = run("set", self.path, "groups.g1.stage", "BUILD")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot move from CLOSEOUT", err)
+
+    def test_owner_waits_come_out_of_the_work_time(self) -> None:
+        state = bdlib.read_state(self.run_dir)
+        created = float(state["created"])
+        run_state.owner_wait(self.run_dir, "start", "plan approval", now=created + 600)
+        state = bdlib.read_state(self.run_dir)
+        self.assertAlmostEqual(bdlib.work_seconds(state, created + 4200), 600, delta=1)
+        run_state.owner_wait(self.run_dir, "stop", "", now=created + 4200)
+        state = bdlib.read_state(self.run_dir)
+        self.assertAlmostEqual(bdlib.work_seconds(state, created + 4800), 1200, delta=1)
+        state["stage"] = "APPROVED"
+        state["estimate_hours"] = 1
+        state["checkpoints"]["announced"] = ["plan-critic"]
+        self.assertNotIn("midpoint", checkpoint.due(state, created + 4800))
+        self.assertIn("midpoint", checkpoint.due(state, created + 3600 + 1900))
+        code, _, err = run("wait", self.path, "stop")
+        self.assertEqual(code, 2)
+        self.assertIn("no wait is open", err)
+
+    def test_an_owner_correction_makes_a_checkpoint_due_until_it_is_rendered(self) -> None:
+        code, out, _ = run("correction", self.path, "keep the stack together")
+        self.assertEqual((code, out.strip()), (0, "c1"))
+        state = bdlib.read_state(self.run_dir)
+        self.assertIn("event:owner-correction:c1", checkpoint.due(state, time.time()))
+        with bdlib.update_state(self.run_dir) as fresh:
+            fresh["checkpoints"]["announced"] = ["event:owner-correction:c1"]
+        state = bdlib.read_state(self.run_dir)
+        self.assertEqual(run_state.due_unrendered(state), ["event:owner-correction:c1"])
+        run("report", self.path)
+        self.assertIn("event:owner-correction:c1", (self.run_dir / "HANDOFF.md").read_text())
+        checkpoint.render(
+            self.run_dir, "event", "owner correction", key="event:owner-correction:c1"
+        )
+        self.assertEqual(run_state.due_unrendered(bdlib.read_state(self.run_dir)), [])
+
+    def test_the_handoff_names_the_watcher_the_skill_uses(self) -> None:
+        run("report", self.path)
+        handoff = (self.run_dir / "HANDOFF.md").read_text(encoding="utf-8")
+        self.assertIn(f"--name {run_state.WATCH_NAME}", handoff)
+        skill = (bdlib.SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(f"--name {run_state.WATCH_NAME}", skill)
+
+    def test_lens_and_arbiter_verdicts_take_the_written_label(self) -> None:
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"]["lens-g1-a"] = {"kind": "lens", "cli": "codex", "model": "m"}
+            state["jobs"]["arb-g1"] = {"kind": "arbiter", "group": "g1"}
+            state["jobs"]["build-g1"] = {"kind": "build"}
+        code, _, err = run("lens-result", self.path, "lens-g1-a", "--verdict", "GO with should-fix")
+        self.assertEqual(code, 0, err)
+        run("lens-result", self.path, "arb-g1", "--verdict", "NO-GO")
+        jobs = bdlib.read_state(self.run_dir)["jobs"]
+        self.assertEqual(
+            (jobs["lens-g1-a"]["verdict"], jobs["arb-g1"]["verdict"]), ("GO-SF", "NO-GO")
+        )
+        code, _, err = run("lens-result", self.path, "build-g1", "--verdict", "GO")
+        self.assertEqual(code, 2)
+
+
+class EventSequenceTest(TempDirTest):
+    def test_numbering_continues_after_an_event_longer_than_the_read_window(self) -> None:
+        run_dir = make_run(self.root)
+        before = bdlib.append_event(run_dir, "small")["seq"]
+        bdlib.append_event(run_dir, "large", text="x" * 70_000)
+        self.assertEqual(bdlib.append_event(run_dir, "after")["seq"], before + 2)
+        seqs = [e["seq"] for e in bdlib.read_jsonl(run_dir / "events.jsonl")]
+        self.assertEqual(seqs, list(range(1, len(seqs) + 1)))

@@ -2,10 +2,11 @@
 """Compute each group's conflict surfaces and decide which group may enter the queue.
 
 A serial surface (the built page, the shipped SKILL.md, config.py, the Codex parser fingerprint,
-the flaky ledger) admits one pull request at a time, in plan order. `claim` records a group's
-surfaces from its diff, `can-queue` says whether it is first in line for every surface it holds,
-`can-stack` refuses a parent still in review, and `next` names who rebases and regenerates after
-a landing.
+the flaky ledger) admits one landing unit at a time, in plan order. A unit is one independent PR,
+or one native stack (groups that share `stack` in state), which lands in one queue run with each
+layer carrying its own generated files. `claim` records a group's surfaces from its diff,
+`can-queue` says whether its unit is first in line for every surface it holds, `can-stack` refuses
+a parent still in review, and `next` names the unit that rebases and regenerates after a landing.
 """
 
 from __future__ import annotations
@@ -57,12 +58,20 @@ def changed_paths(repo: Path, base: str, head: str) -> list[str]:
     ]
 
 
+def unit_of(state: dict[str, Any], group: str) -> str:
+    """The landing unit: the group's stack when it has one, else the group itself."""
+    record = state.get("groups", {}).get(group, {})
+    return f"stack:{record['stack']}" if record.get("stack") else group
+
+
 def holders(state: dict[str, Any], surface: str) -> list[tuple[int, str]]:
-    return sorted(
-        (int(group.get("order", 0)), name)
-        for name, group in state.get("groups", {}).items()
-        if surface in group.get("surfaces", []) and group.get("stage") not in bdlib.DONE
-    )
+    """Landing units holding a surface, earliest plan order first (a stack at its lowest layer)."""
+    first: dict[str, int] = {}
+    for name, group in state.get("groups", {}).items():
+        if surface in group.get("surfaces", []) and group.get("stage") not in bdlib.DONE:
+            unit = unit_of(state, name)
+            first[unit] = min(first.get(unit, 1 << 30), int(group.get("order", 0)))
+    return sorted((order, unit) for unit, order in first.items())
 
 
 def can_queue(state: dict[str, Any], group: str, serial: list[str]) -> tuple[bool, list[str]]:
@@ -70,11 +79,12 @@ def can_queue(state: dict[str, Any], group: str, serial: list[str]) -> tuple[boo
     if record is None:
         raise BurndownError(f"no group {group}")
     waits = []
+    unit = unit_of(state, group)
     for surface in record.get("surfaces", []):
         if surface not in serial:
             continue
         line = holders(state, surface)
-        if line and line[0][1] != group:
+        if line and line[0][1] != unit:
             waits.append(f"{surface}: {line[0][1]} lands first")
     return not waits, waits
 
@@ -143,7 +153,8 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     for surface in found:
                         if surface in serial:
-                            line = [n for _, n in holders(state, surface) if n != args.group]
+                            mine = unit_of(state, args.group)
+                            line = [n for _, n in holders(state, surface) if n != mine]
                             if line:
                                 print(f"shares {surface} with {', '.join(line)}: one PR at a time")
             return 0

@@ -48,12 +48,15 @@ STAGES = (
 # A group may move only along these edges; STOPPED is reachable from anywhere.
 TRANSITIONS: dict[str, tuple[str, ...]] = {
     "PLAN": ("APPROVED",),
-    "APPROVED": ("UNDERSTAND", "BUILD"),
+    # A Verification group has no build: it waits at APPROVED and is walked last.
+    "APPROVED": ("UNDERSTAND", "BUILD", "VERIFY"),
     "UNDERSTAND": ("BUILD",),
     "BUILD": ("REVIEW", "SUBMIT"),
     "REVIEW": ("FIX", "SUBMIT"),
     "FIX": ("FIX", "SUBMIT"),
-    "SUBMIT": ("QUEUED", "FIX"),
+    # SUBMIT is a PR open with CI running; QUEUED is in the merge queue. A stack merges straight
+    # from SUBMIT when `gh stack merge` enqueues and lands it in one command.
+    "SUBMIT": ("QUEUED", "LANDED", "FIX"),
     "QUEUED": ("LANDED", "FIX", "SUBMIT"),
     "LANDED": ("RECONCILED",),
     "RECONCILED": ("VERIFY", "CLOSEOUT"),
@@ -63,7 +66,9 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
 }
 IN_FLIGHT = ("UNDERSTAND", "BUILD", "REVIEW", "FIX", "SUBMIT", "QUEUED")
 DONE = ("LANDED", "RECONCILED", "VERIFY", "CLOSEOUT", "STOPPED")
-LIVE_JOB_STATES = ("running", "paused")
+# "starting" holds a slot from admission until the process is registered, so two dispatches
+# started together cannot both pass the cap.
+LIVE_JOB_STATES = ("starting", "running", "paused")
 
 
 class BurndownError(Exception):
@@ -115,18 +120,26 @@ def update_state(run_dir: Path) -> Iterator[dict[str, Any]]:
 
 
 def _last_seq(path: Path) -> int:
+    """The last event's sequence number, reading back until a whole event line is found."""
     if not path.is_file() or path.stat().st_size == 0:
         return 0
     with path.open("rb") as handle:
         size = handle.seek(0, os.SEEK_END)
-        handle.seek(max(0, size - 65536))
-        tail = handle.read().decode("utf-8", "replace").splitlines()
-    for line in reversed(tail):
-        with contextlib.suppress(ValueError):
-            record = json.loads(line)
-            if isinstance(record, dict) and isinstance(record.get("seq"), int):
-                return int(record["seq"])
-    return 0
+        window = 65536
+        while True:
+            start = max(0, size - window)
+            handle.seek(start)
+            lines = handle.read().decode("utf-8", "replace").splitlines()
+            # The first line of a partial window may be cut; trust it only from offset 0.
+            usable = lines if start == 0 else lines[1:]
+            for line in reversed(usable):
+                with contextlib.suppress(ValueError):
+                    record = json.loads(line)
+                    if isinstance(record, dict) and isinstance(record.get("seq"), int):
+                        return int(record["seq"])
+            if start == 0:
+                return 0
+            window *= 4
 
 
 def append_event_unlocked(run_dir: Path, etype: str, **fields: object) -> dict[str, Any]:
@@ -222,6 +235,19 @@ def load_profile(path: Path | None = None) -> dict[str, Any]:
     return data
 
 
+def work_seconds(state: dict[str, Any], now: float) -> float:
+    """Run time with owner waits taken out, including a wait that is still open."""
+    waited = float(state.get("owner_wait_s", 0))
+    open_wait = state.get("owner_wait_open")
+    if isinstance(open_wait, dict) and open_wait.get("since"):
+        waited += max(0.0, now - float(open_wait["since"]))
+    return max(0.0, now - float(state.get("created", now)) - waited)
+
+
+# An unreadable load average reads as infinite, so every load check refuses rather than admits.
+UNREADABLE_LOAD = float("inf")
+
+
 @dataclass
 class SystemReading:
     free_pct: float | None
@@ -256,11 +282,14 @@ def system_reading() -> SystemReading:
             free_pct=data.get("free_pct"),
             swap_used_mb=data.get("swap_used_mb"),
             compressed_mb=data.get("compressed_mb"),
-            load1=float(data.get("load1", 0.0)),
+            load1=UNREADABLE_LOAD if data.get("load1") is None else float(data["load1"]),
             cores=int(data.get("cores", os.cpu_count() or 1)),
         )
     cores = os.cpu_count() or 1
-    load1 = os.getloadavg()[0]
+    try:
+        load1 = os.getloadavg()[0]
+    except OSError:
+        load1 = UNREADABLE_LOAD
     meminfo = Path("/proc/meminfo")
     if meminfo.is_file():
         fields = {}
@@ -301,6 +330,22 @@ class Proc:
     cpu_s: float
     start: str
     command: str
+
+    @property
+    def name(self) -> str:
+        """The executable's base name, without arguments; safe to write to run files."""
+        first = self.command.split(" ", 1)[0] if self.command else ""
+        return Path(first).name[:40]
+
+
+def start_epoch(start: str | None) -> float | None:
+    """Seconds since the epoch for a `ps lstart` value, or None when it does not parse."""
+    if not start:
+        return None
+    try:
+        return time.mktime(time.strptime(" ".join(start.split()), "%a %b %d %H:%M:%S %Y"))
+    except ValueError:
+        return None
 
 
 def parse_cputime(text: str) -> float:
@@ -361,8 +406,15 @@ def same_process(pid: int, start: str | None, table: dict[int, Proc] | None = No
     return proc_start(pid) == start
 
 
-def job_tree(table: dict[int, Proc], root: int) -> list[Proc]:
-    """The root, its descendants, and anything sharing a process group with them."""
+def job_tree(table: dict[int, Proc], root: int, start: str | None = None) -> list[Proc]:
+    """A job's processes: the root, its descendants, and the rest of the process groups they lead.
+
+    Nothing when `start` is given and the root is no longer that process (its pid was reused).
+    A group is followed only when one of the job's own processes leads it, and a member counts only
+    when it started no earlier than the root, so another session's group is never taken in.
+    """
+    if root not in table or (start is not None and table[root].start != start):
+        return []
     children: dict[int, list[int]] = {}
     for proc in table.values():
         children.setdefault(proc.ppid, []).append(proc.pid)
@@ -374,16 +426,21 @@ def job_tree(table: dict[int, Proc], root: int) -> list[Proc]:
             continue
         seen.add(pid)
         stack.extend(children.get(pid, []))
-    groups = {table[pid].pgid for pid in seen}
-    groups.discard(0)
-    groups.discard(1)
-    seen.update(proc.pid for proc in table.values() if proc.pgid in groups)
+    led = {table[pid].pgid for pid in seen if table[pid].pgid == pid}
+    since = start_epoch(table[root].start)
+    for proc in table.values():
+        if proc.pid in seen or proc.pgid not in led:
+            continue
+        began = start_epoch(proc.start)
+        if since is not None and began is not None and began >= since:
+            seen.add(proc.pid)
     return [table[pid] for pid in sorted(seen)]
 
 
 def signal_tree(procs: list[Proc], sig: int) -> None:
-    groups = {proc.pgid for proc in procs if proc.pgid > 1}
-    for group in groups:
+    """Signal each process, and each process group one of them leads (catching late children)."""
+    members = {proc.pid for proc in procs}
+    for group in sorted({proc.pgid for proc in procs if proc.pgid in members and proc.pgid > 1}):
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(group, sig)
     for proc in procs:
@@ -392,7 +449,9 @@ def signal_tree(procs: list[Proc], sig: int) -> None:
 
 
 def stop_tree(procs: list[Proc], grace: float = 5.0) -> None:
+    """TERM, then CONT (a stopped process would hold the TERM), then KILL after the grace period."""
     signal_tree(procs, signal.SIGTERM)
+    signal_tree(procs, signal.SIGCONT)
     deadline = time.time() + grace
     while time.time() < deadline:
         table = process_table()
@@ -400,6 +459,30 @@ def stop_tree(procs: list[Proc], grace: float = 5.0) -> None:
             return
         time.sleep(0.2)
     signal_tree(procs, signal.SIGKILL)
+
+
+RUN_MARKER = "BURNDOWN_RUN_DIR"
+
+
+def run_marked_pids(run_dir: Path) -> set[int]:
+    """Processes whose environment names this run: every delegate and what it started."""
+    needle = f"{RUN_MARKER}={run_dir}"
+    found: set[int] = set()
+    proc_root = Path("/proc")
+    if proc_root.is_dir() and (proc_root / "self" / "environ").is_file():
+        for entry in proc_root.iterdir():
+            if not entry.name.isdigit():
+                continue
+            with contextlib.suppress(OSError):
+                if needle.encode() in (entry / "environ").read_bytes().split(b"\0"):
+                    found.add(int(entry.name))
+        return found
+    # macOS: `ps -E` appends each process's environment; only this user's processes show it.
+    for line in _run_text(["ps", "-axwwE", "-o", "pid=,command="], timeout=30).splitlines():
+        head, _, rest = line.strip().partition(" ")
+        if head.isdigit() and f" {needle} " in f" {rest} ":
+            found.add(int(head))
+    return found
 
 
 def git(repo: Path | str, *args: str, check: bool = True, timeout: float = 120) -> str:

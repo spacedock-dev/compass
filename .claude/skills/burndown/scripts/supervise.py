@@ -4,15 +4,18 @@
 Start it once per run (`start`); the coordinator follows events with `run_state.py watch`. Each
 tick samples memory, swap, compressed memory, load and the largest processes outside the run,
 then checks each job, keyed by pid plus process start time: exit (with its exit record and
-hand-back), silence with near-zero CPU (a hang), runtime past typical and past the cap, known
-failure strings in the log, and an RSS ceiling. Every event is written once; the supervisor keeps
-its flags in state.json, so a restart resumes without repeating or missing one.
+hand-back), silence with near-zero CPU (a hang), runtime past typical and past the cap, the CLI's
+own error lines, and an RSS ceiling. A tick's events and state are written together at its end, so
+an error mid-tick repeats nothing. Every signal goes to a job verified by pid and start time, and a
+job paused for memory is resumed, or reported, before the supervisor exits. Only one supervisor
+runs per run directory.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -31,6 +34,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 IDLE_CPU = 0.05
+# A dispatch that died between reserving its slot and starting its process leaves this record.
+STARTING_LIMIT_S = 600
+# The tail of a finished job's log that holds the CLI's own last words, where a refusal shows.
+EXIT_TAIL_BYTES = 4096
+# Lines a CLI writes about itself; a quoted file or a test's output never takes this shape.
+ERROR_LINE = re.compile(r"^(?:\S+\s+)?(?:ERROR|error|Error)\b[:\s]")
+PAUSE_SPACING_S = 120
+LOCK_NAME = "supervisor.lock"
 
 
 def newest_mtime(paths: list[str], limit: int = 2000) -> float:
@@ -62,6 +73,20 @@ def scan_failures(text: str, patterns: dict[str, list[str]]) -> list[str]:
     )
 
 
+def error_lines(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if ERROR_LINE.match(line.strip()))
+
+
+def tail_of(path: str, size: int = EXIT_TAIL_BYTES) -> str:
+    file = Path(path)
+    if not file.is_file():
+        return ""
+    with file.open("rb") as handle:
+        end = handle.seek(0, os.SEEK_END)
+        handle.seek(max(0, end - size))
+        return handle.read().decode("utf-8", "replace")
+
+
 def read_from(path: str, offset: int, cap: int = 1 << 20) -> tuple[str, int]:
     file = Path(path)
     if not file.is_file():
@@ -83,9 +108,9 @@ class Supervisor:
         reader: Callable[[], bdlib.SystemReading] = bdlib.system_reading,
         table: Callable[[], dict[int, Proc]] = bdlib.process_table,
         clock: Callable[[], float] = time.time,
-        auto_reroute: bool = False,
+        auto_reroute: bool = True,
         pause: bool = True,
-        reroute: Callable[[str], None] | None = None,
+        reroute: Callable[[str], str | None] | None = None,
     ) -> None:
         self.run_dir = run_dir
         self.profile = profile
@@ -97,40 +122,103 @@ class Supervisor:
         self.reroute = reroute or self._reroute
         self.hang_s = float(profile["hang_minutes"]) * 60
 
-    def _reroute(self, job_id: str) -> None:
+    def _reroute(self, job_id: str) -> str | None:
+        """Run the reroute; return why it failed, or None when it started."""
         script = Path(__file__).resolve().parent / "dispatch.py"
-        subprocess.run(
-            [sys.executable, str(script), "reroute", str(self.run_dir), job_id],
-            check=False,
-            capture_output=True,
-            timeout=120,
-        )
+        try:
+            done = subprocess.run(
+                [sys.executable, str(script), "reroute", str(self.run_dir), job_id],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            return str(error)
+        return None if done.returncode == 0 else (done.stderr.strip() or "exit status")[-300:]
 
     def tick(self) -> list[dict[str, Any]]:
         now = self.clock()
         reading = self.reader()
         table = self.table()
-        emitted: list[dict[str, Any]] = []
+        pending: list[tuple[str, dict[str, object]]] = []
         reroutes: list[str] = []
+        emitted: list[dict[str, Any]] = []
         with bdlib.update_state(self.run_dir) as state:
 
             def emit(etype: str, **fields: object) -> None:
-                emitted.append(bdlib.append_event_unlocked(self.run_dir, etype, **fields))
+                pending.append((etype, fields))
 
-            self._system(state, reading, table, now, emit)
+            top = self._system(state, reading, table, emit)
             for job_id, job in sorted(state.get("jobs", {}).items()):
-                if job.get("state") in bdlib.LIVE_JOB_STATES and self._job(
+                if job.get("state") == "starting":
+                    self._starting(job_id, job, now, emit)
+                elif job.get("state") in bdlib.LIVE_JOB_STATES and self._job(
                     job_id, job, table, now, emit
                 ):
                     reroutes.append(job_id)
-            for kind in checkpoint.due(state, now):
-                state.setdefault("checkpoints", {}).setdefault("announced", []).append(kind)
-                emit("checkpoint_due", kind=kind)
+            # After the jobs: a job that exited this tick is never paused or resumed.
+            if self.pause:
+                self._pause_or_resume(state, table, reading, now, emit)
+            self._sample(reading, top, now)
+            for key in checkpoint.due(state, now):
+                state.setdefault("checkpoints", {}).setdefault("announced", []).append(key)
+                emit("checkpoint_due", kind=key)
             for alarm in checkpoint.scope_alarm(state):
                 emit("scope_alarm", **alarm)
             state["supervisor"]["last_tick"] = round(now, 3)
+            # Written last and inside the lock, with the state: a tick that raised wrote neither.
+            emitted = [bdlib.append_event_unlocked(self.run_dir, t, **f) for t, f in pending]
         for job_id in reroutes:
-            self.reroute(job_id)
+            failure = self.reroute(job_id)
+            if failure:
+                emitted.append(
+                    bdlib.append_event(self.run_dir, "reroute_failed", job=job_id, error=failure)
+                )
+        return emitted
+
+    def _starting(
+        self, job_id: str, job: dict[str, Any], now: float, emit: Callable[..., None]
+    ) -> None:
+        if now - float(job.get("started_at", now)) > STARTING_LIMIT_S:
+            job["state"] = "failed"
+            emit("launch_lost", job=job_id)
+
+    def _sample(self, reading: bdlib.SystemReading, top: list[dict[str, Any]], now: float) -> None:
+        bdlib.append_jsonl(
+            self.run_dir / bdlib.SAMPLES,
+            {
+                "t": round(now, 3),
+                "free_pct": reading.free_pct,
+                "swap_used_mb": reading.swap_used_mb,
+                "compressed_mb": reading.compressed_mb,
+                "load1": reading.load1,
+                "cores": reading.cores,
+                "top_foreign": top,
+            },
+        )
+
+    def release_paused(self, reason: str) -> list[dict[str, Any]]:
+        """Resume every paused job that is still the same process; report the rest."""
+        emitted: list[dict[str, Any]] = []
+        table = self.table()
+        with bdlib.update_state(self.run_dir) as state:
+            for job_id, job in sorted(state.get("jobs", {}).items()):
+                if job.get("state") != "paused":
+                    continue
+                tree = bdlib.job_tree(table, int(job["pid"]), job.get("start"))
+                if tree:
+                    bdlib.signal_tree(tree, signal.SIGCONT)
+                    job["state"] = "running"
+                    record = bdlib.append_event_unlocked(
+                        self.run_dir, "resumed", job=job_id, reason=reason
+                    )
+                else:
+                    job["state"] = "exited"
+                    record = bdlib.append_event_unlocked(
+                        self.run_dir, "paused_job_gone", job=job_id, reason=reason
+                    )
+                emitted.append(record)
         return emitted
 
     def _system(
@@ -138,37 +226,27 @@ class Supervisor:
         state: dict[str, Any],
         reading: bdlib.SystemReading,
         table: dict[int, Proc],
-        now: float,
         emit: Callable[..., None],
-    ) -> set[int]:
+    ) -> list[dict[str, Any]]:
         rules = self.profile["admission"]
         flags = state["supervisor"].setdefault("flags", {})
         run_pids: set[int] = {os.getpid()}
         for job in state.get("jobs", {}).values():
-            if job.get("state") in bdlib.LIVE_JOB_STATES:
-                run_pids.update(p.pid for p in bdlib.job_tree(table, int(job["pid"])))
+            if job.get("state") in ("running", "paused"):
+                tree = bdlib.job_tree(table, int(job["pid"]), job.get("start"))
+                run_pids.update(p.pid for p in tree)
         foreign = sorted(
             (p for p in table.values() if p.pid not in run_pids),
             key=lambda p: p.rss_kb,
             reverse=True,
         )[:5]
         previous = bdlib.read_jsonl(self.run_dir / bdlib.SAMPLES)[-1:]
-        top = [
-            {"pid": p.pid, "rss_mb": p.rss_kb // 1024, "command": p.command[:80]} for p in foreign
-        ]
-        sample = {
-            "t": round(now, 3),
-            "free_pct": reading.free_pct,
-            "swap_used_mb": reading.swap_used_mb,
-            "compressed_mb": reading.compressed_mb,
-            "load1": reading.load1,
-            "cores": reading.cores,
-            "top_foreign": top,
-        }
-        bdlib.append_jsonl(self.run_dir / bdlib.SAMPLES, sample)
+        # Pid, executable name and size only: another program's arguments can carry a token.
+        top = [{"pid": p.pid, "name": p.name, "rss_mb": p.rss_kb // 1024} for p in foreign]
         free = reading.free_pct
         checks = {
-            "memory_low": free is not None and free < rules["min_free_pct"],
+            "memory_unreadable": free is None,
+            "memory_low": free is None or free < rules["min_free_pct"],
             "memory_critical": free is not None and free < rules["pause_free_pct"],
             "load_high": reading.load1 > rules["max_load_per_core"] * reading.cores,
             "swap_growing": bool(
@@ -191,35 +269,46 @@ class Supervisor:
                     swap_used_mb=reading.swap_used_mb,
                     top_foreign=top[:3] if on else [],
                 )
-        if self.pause:
-            self._pause_or_resume(state, table, checks, free, emit)
-        return run_pids
+        return top
 
     def _pause_or_resume(
         self,
         state: dict[str, Any],
         table: dict[int, Proc],
-        checks: dict[str, bool],
-        free: float | None,
+        reading: bdlib.SystemReading,
+        now: float,
         emit: Callable[..., None],
     ) -> None:
+        """Pause the newest heavy job under critical memory; resume only on a readable recovery."""
+        rules = self.profile["admission"]
+        free = reading.free_pct
         jobs = state.get("jobs", {})
-        if checks["memory_critical"]:
+        flags = state["supervisor"].setdefault("flags", {})
+        if free is not None and free < rules["pause_free_pct"]:
+            if now - float(flags.get("last_pause", 0)) < PAUSE_SPACING_S:
+                return
             running = [
                 (float(job.get("started_at", 0)), job_id)
                 for job_id, job in jobs.items()
                 if job.get("state") == "running" and float(job.get("weight", 0)) > 0
             ]
-            if running:
-                _, newest = max(running)
-                job = jobs[newest]
-                bdlib.signal_tree(bdlib.job_tree(table, int(job["pid"])), signal.SIGSTOP)
+            for _, job_id in sorted(running, reverse=True):
+                job = jobs[job_id]
+                tree = bdlib.job_tree(table, int(job["pid"]), job.get("start"))
+                if not tree:
+                    continue
+                bdlib.signal_tree(tree, signal.SIGSTOP)
                 job["state"] = "paused"
-                emit("paused", job=newest, free_pct=free)
-        elif not checks["memory_low"]:
-            for job_id, job in jobs.items():
-                if job.get("state") == "paused":
-                    bdlib.signal_tree(bdlib.job_tree(table, int(job["pid"])), signal.SIGCONT)
+                flags["last_pause"] = now
+                emit("paused", job=job_id, free_pct=free)
+                return
+        elif free is not None and free >= rules["min_free_pct"]:
+            for job_id, job in sorted(jobs.items()):
+                if job.get("state") != "paused":
+                    continue
+                tree = bdlib.job_tree(table, int(job["pid"]), job.get("start"))
+                if tree:
+                    bdlib.signal_tree(tree, signal.SIGCONT)
                     job["state"] = "running"
                     emit("resumed", job=job_id, free_pct=free)
 
@@ -234,28 +323,19 @@ class Supervisor:
         """Check one live job; return True when it should be rerouted."""
         flags = job.setdefault("flags", {})
         pid = int(job["pid"])
-        patterns = self.profile["failure_strings"]
         text, offset = read_from(job["log"], int(job.get("log_offset", 0)))
         job["log_offset"] = offset
-        # AGY writes its report to stdout, so its output is the CLI's own stream. A Codex or Claude
-        # hand-back quotes test output, which would raise false failure strings.
-        if job.get("cli") in ("agy", "cmd") and job.get("output") != job.get("log"):
-            out_text, out_offset = read_from(job["output"], int(job.get("out_offset", 0)))
-            job["out_offset"] = out_offset
-            text += out_text
         if job.get("cli") == "codex" and not job.get("session_id"):
             match = re.search(r"session id:\s*([0-9a-f-]{36})", text)
             if match:
                 job["session_id"] = match.group(1)
-        found = sorted(set(job.get("failures", [])) | set(scan_failures(text, patterns)))
-        for kind in found:
-            if kind not in job.get("failures", []):
-                emit("failure_string", job=job_id, kind=kind)
-        job["failures"] = found
+        # Only the CLI's own error lines count while it runs: a log also quotes files and test
+        # output, and this repository's profile holds every needle.
+        self._note_failures(job_id, job, error_lines(text), emit)
         alive = bdlib.same_process(pid, job.get("start"), table)
         if not alive:
             return self._finish(job_id, job, pid in table, now, emit)
-        tree = bdlib.job_tree(table, pid)
+        tree = bdlib.job_tree(table, pid, job.get("start"))
         cpu_s = sum(p.cpu_s for p in tree)
         rss_kb = sum(p.rss_kb for p in tree)
         last_tick = job.get("last_tick")
@@ -293,11 +373,21 @@ class Supervisor:
             flags["overrun_cap"] = True
             emit("overrun", job=job_id, level="cap", elapsed_min=round(elapsed / 60, 1))
         ceiling = float(self.profile["rss_ceiling_mb"]) * 1024
-        if rss_kb > ceiling and not flags.get("rss_kill"):
+        if rss_kb > ceiling and not flags.get("rss_kill") and tree:
             flags["rss_kill"] = True
             bdlib.signal_tree(tree, signal.SIGTERM)
             emit("rss_kill", job=job_id, rss_mb=rss_kb // 1024)
         return False
+
+    def _note_failures(
+        self, job_id: str, job: dict[str, Any], text: str, emit: Callable[..., None]
+    ) -> list[str]:
+        found = scan_failures(text, self.profile["failure_strings"])
+        for kind in found:
+            if kind not in job.get("failures", []):
+                emit("failure_string", job=job_id, kind=kind)
+        job["failures"] = sorted(set(job.get("failures", [])) | set(found))
+        return found
 
     def _finish(
         self,
@@ -315,6 +405,11 @@ class Supervisor:
         reason = str(record.get("reason")) if record else "pid_reused" if pid_present else "unknown"
         output = Path(job["output"])
         handback = "present" if output.is_file() and output.stat().st_size > 0 else "missing"
+        # A refusal is the CLI's last words: the end of its log, and of its stdout for AGY.
+        last_words = tail_of(job["log"])
+        if job.get("cli") == "agy" and job.get("output") != job.get("log"):
+            last_words += "\n" + tail_of(job["output"])
+        exit_failures = self._note_failures(job_id, job, last_words, emit)
         job.update(
             {
                 "state": "exited",
@@ -343,15 +438,27 @@ class Supervisor:
                 emit("remote_changed", job=job_id, before=before, after=after)
             if job.get("hooks_digest") and hooks_digest(job["worktree"]) != job["hooks_digest"]:
                 emit("git_config_changed", job=job_id)
-        return (
+        failed = record.get("status") not in (0, None) or reason != "exit" or handback == "missing"
+        return bool(
             self.auto_reroute
-            and job.get("cli") == "codex"
-            and "content_filter" in job.get("failures", [])
+            and failed
+            and job.get("cli") in ("codex", "agy")
+            and "content_filter" in exit_failures
             and not job.get("rerouted_to")
         )
 
 
 def run_loop(supervisor: Supervisor, interval: float) -> int:
+    with (supervisor.run_dir / LOCK_NAME).open("a") as holder:
+        try:
+            fcntl.flock(holder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("supervise: another supervisor holds this run", file=sys.stderr)
+            return 3
+        return _loop(supervisor, interval)
+
+
+def _loop(supervisor: Supervisor, interval: float) -> int:
     stop = {"flag": False}
 
     def handle(_signum: int, _frame: object) -> None:
@@ -369,42 +476,54 @@ def run_loop(supervisor: Supervisor, interval: float) -> int:
                 capture_output=True,
                 timeout=60,
             )
-        except (BurndownError, OSError, ValueError) as error:
-            bdlib.append_event(supervisor.run_dir, "supervisor_error", error=str(error)[:300])
+        except Exception as error:  # noqa: BLE001 - any failure is reported and the loop goes on
+            with contextlib.suppress(Exception):
+                bdlib.append_event(
+                    supervisor.run_dir,
+                    "supervisor_error",
+                    error=f"{type(error).__name__}: {str(error)[:300]}",
+                )
         slept = 0.0
         while slept < interval and not stop["flag"]:
             time.sleep(min(1.0, interval - slept))
             slept += 1.0
+    # A job paused for memory would stay stopped with nobody watching it.
+    supervisor.release_paused("supervisor stopping")
     bdlib.append_event(supervisor.run_dir, "supervisor_stopped", pid=os.getpid())
     return 0
 
 
 def start(run_dir: Path, args: argparse.Namespace) -> int:
-    state = bdlib.read_state(run_dir)
-    current = state.get("supervisor", {})
-    if current.get("pid") and bdlib.same_process(int(current["pid"]), current.get("start")):
-        print(f"supervisor already running: pid {current['pid']}")
-        return 0
-    argv = [sys.executable, str(Path(__file__).resolve()), "run", str(run_dir)]
-    argv += ["--interval", str(args.interval)]
-    if args.auto_reroute:
-        argv.append("--auto-reroute")
-    if args.no_pause:
-        argv.append("--no-pause")
-    with (run_dir / "supervisor.log").open("ab") as log:
-        child = subprocess.Popen(
-            argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
-        )
-    started = None
-    for _ in range(50):
-        started = bdlib.proc_start(child.pid)
-        if started:
-            break
-        time.sleep(0.05)
-    with bdlib.update_state(run_dir) as fresh:
-        fresh["supervisor"].update({"pid": child.pid, "start": started, "interval": args.interval})
-        bdlib.append_event_unlocked(run_dir, "supervisor_started", pid=child.pid)
-    bdlib.ledger(run_dir, "created", "pid", str(child.pid), start=started, job="supervisor")
+    # Check, spawn and record under one lock, so two starts make one supervisor.
+    with (run_dir / "supervisor-start.lock").open("a") as gate:
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        state = bdlib.read_state(run_dir)
+        current = state.get("supervisor", {})
+        if current.get("pid") and bdlib.same_process(int(current["pid"]), current.get("start")):
+            print(f"supervisor already running: pid {current['pid']}")
+            return 0
+        argv = [sys.executable, str(Path(__file__).resolve()), "run", str(run_dir)]
+        argv += ["--interval", str(args.interval)]
+        if not args.auto_reroute:
+            argv.append("--no-auto-reroute")
+        if args.no_pause:
+            argv.append("--no-pause")
+        with (run_dir / "supervisor.log").open("ab") as log:
+            child = subprocess.Popen(
+                argv, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
+            )
+        started = None
+        for _ in range(50):
+            started = bdlib.proc_start(child.pid)
+            if started:
+                break
+            time.sleep(0.05)
+        with bdlib.update_state(run_dir) as fresh:
+            fresh["supervisor"].update(
+                {"pid": child.pid, "start": started, "interval": args.interval}
+            )
+            bdlib.append_event_unlocked(run_dir, "supervisor_started", pid=child.pid)
+        bdlib.ledger(run_dir, "created", "pid", str(child.pid), start=started, job="supervisor")
     print(f"supervisor pid {child.pid}")
     return 0
 
@@ -430,7 +549,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=("start", "run", "once", "stop"))
     parser.add_argument("run_dir")
     parser.add_argument("--interval", type=float, default=30.0)
-    parser.add_argument("--auto-reroute", action="store_true", help="reroute content-filter stops")
+    parser.add_argument(
+        "--auto-reroute",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="reroute a job a content filter stopped to Claude (on by default)",
+    )
     parser.add_argument("--no-pause", action="store_true", help="report low memory, never SIGSTOP")
     args = parser.parse_args(argv)
     try:

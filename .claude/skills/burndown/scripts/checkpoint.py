@@ -55,7 +55,7 @@ def due(state: dict[str, Any], now: float) -> list[str]:
     counts = _counts(state)
     planned = counts.get("planned", 0) + counts.get("filed_in", 0)
     estimate_s = float(state.get("estimate_hours") or 0) * 3600
-    work_s = max(0.0, now - float(state.get("created", now)) - float(state.get("owner_wait_s", 0)))
+    work_s = bdlib.work_seconds(state, now)
     if (planned and counts.get("closed", 0) * 2 >= planned) or (
         estimate_s and work_s * 2 >= estimate_s
     ):
@@ -114,14 +114,16 @@ def stop_checklist(state: dict[str, Any], now: float) -> list[tuple[str, bool, s
     lens = [n for n, g in state.get("groups", {}).items() if int(g.get("lens_rounds", 0)) > 1]
     rows.append(("more than one lens round on a PR", bool(lens), ", ".join(lens) or "none"))
     estimate = float(state.get("estimate_hours") or 0)
-    work_h = max(0.0, now - float(state.get("created", now)) - float(state.get("owner_wait_s", 0)))
-    work_h /= 3600
+    work_h = bdlib.work_seconds(state, now) / 3600
     over = bool(estimate) and work_h > estimate * 1.5
     rows.append(("work past the estimate by half", over, f"{work_h:.1f} h of {estimate:g} h"))
+    groups = state.get("groups", {})
     nogo = [
         j
         for j, job in state.get("jobs", {}).items()
-        if job.get("kind") == "arbiter" and job.get("verdict") == "NO-GO"
+        if job.get("kind") == "arbiter"
+        and job.get("verdict") == "NO-GO"
+        and groups.get(job.get("group") or "", {}).get("tier") == "full"
     ]
     rows.append(("full-adversarial arbiter said NO-GO", bool(nogo), ", ".join(nogo) or "none"))
     history = state.get("scope", {}).get("history", [])
@@ -168,8 +170,15 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
     lines.append(
         f"Frozen for review (no rebase, restack or stack on top): {', '.join(in_review) or 'none'}"
     )
-    pending = due(state, now)
+    checkpoints = state.get("checkpoints", {})
+    rendered = {str(r.get("key") or r.get("kind")) for r in checkpoints.get("rendered", [])}
+    # Announced but not rendered stays due: a compaction can lose the event, never the duty.
+    pending = [k for k in checkpoints.get("announced", []) if k not in rendered]
+    pending += [k for k in due(state, now) if k not in pending]
     lines.append(f"Checkpoints due: {', '.join(pending) or 'none'}")
+    wait = state.get("owner_wait_open")
+    if wait:
+        lines.append(f"Waiting on the owner: {wait.get('reason')}")
     tally: dict[str, int] = {}
     for event in bdlib.read_jsonl(run_dir / bdlib.EVENTS):
         etype = str(event.get("type"))
@@ -191,7 +200,8 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
     return "\n".join(lines)
 
 
-def render(run_dir: Path, kind: str, reason: str) -> Path:
+def render(run_dir: Path, kind: str, reason: str, key: str | None = None) -> Path:
+    """Write the checkpoint prompt; `key` is the announced key it answers (default the kind)."""
     if kind not in CHECKPOINT_KINDS:
         raise BurndownError(f"kind must be one of {CHECKPOINT_KINDS}")
     template = run_dir / "templates" / "checkpoint.md"
@@ -209,7 +219,15 @@ def render(run_dir: Path, kind: str, reason: str) -> Path:
             .replace("{{REASON}}", reason or kind),
             encoding="utf-8",
         )
-        done.append({"kind": kind, "path": str(path), "t": round(time.time(), 3), "reason": reason})
+        done.append(
+            {
+                "kind": kind,
+                "key": key or kind,
+                "path": str(path),
+                "t": round(time.time(), 3),
+                "reason": reason,
+            }
+        )
         bdlib.append_event_unlocked(run_dir, "checkpoint_rendered", kind=kind, path=str(path))
     return path
 
@@ -242,6 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("run_dir")
     p.add_argument("kind", choices=CHECKPOINT_KINDS)
     p.add_argument("--reason", default="")
+    p.add_argument("--key", help="the announced key this answers, such as event:ci-red-twice:g2:…")
     p = sub.add_parser("propose")
     p.add_argument("run_dir")
     p.add_argument("--file", required=True, help="skill file relative to the skill directory")
@@ -255,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "status":
             print(status_text(bdlib.read_state(run_dir), run_dir, time.time()))
         elif args.command == "render":
-            print(render(run_dir, args.kind, args.reason))
+            print(render(run_dir, args.kind, args.reason, args.key))
         elif args.command == "propose":
             record = propose(run_dir, args.file, args.summary, args.delta)
             print(json.dumps(record, sort_keys=True))

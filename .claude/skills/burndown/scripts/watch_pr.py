@@ -2,10 +2,12 @@
 """Watch one pull request through CI and the merge queue, and arm the merge only when it is safe.
 
 It never arms at creation: it arms (`gh pr merge --squash --match-head-commit`) only once every
-check on the current head has completed green, no test passed only on retry in a module the
-branch touches, every other retried test has a ledger row, and, when the branch can behave
-differently on macOS, a macOS job passed on this head (the merge queue runs no macOS leg). It
-turns off auto-merge armed earlier by hand. A red head counts toward the stop rule.
+check on the current head has completed green, every completed job's log was read, no test passed
+only on retry in a module the branch touches, every other retried test has a ledger row, and, when
+the branch can behave differently on macOS, a macOS job ran and passed on this head (the merge queue
+runs no macOS leg; a skipped one is not a pass). Whenever the head is not safe to arm (running,
+red or held), it turns off auto-merge armed by hand. A red head counts toward the stop rule. Each
+step records the PR and its head on the group.
 """
 
 from __future__ import annotations
@@ -35,6 +37,8 @@ FAILED = {
     "STALE",
 }
 PASSED = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+UNREADABLE = "(log unavailable"
+LIST_LIMIT = 20
 RETRY_RE = re.compile(r"FLAKY-RETRY-PASSED:\s*(\S+)")
 FAIL_RE = re.compile(r"\b(?:FAIL|ERROR): \S+ \(([\w.]+)\)")
 JOB_RE = re.compile(r"/actions/runs/\d+/job/(\d+)")
@@ -75,6 +79,7 @@ class Assessment:
     failed_tests: list[str] = field(default_factory=list)
     retry_touched: list[str] = field(default_factory=list)
     retry_unrecorded: list[str] = field(default_factory=list)
+    unread_logs: list[str] = field(default_factory=list)
     blockers: list[str] = field(default_factory=list)
 
 
@@ -104,7 +109,16 @@ def assess(
         if conclusion in FAILED:
             result.failed_jobs.append(name)
     names = module_names(touched)
+    # Every job that ran must have its log read: a retry-pass hides in any suite job's log.
+    for item, (_, conclusion) in zip(rollup, states, strict=True):
+        name = str(item.get("name") or item.get("context") or "check")
+        ran = conclusion != "SKIPPED" and JOB_RE.search(str(item.get("detailsUrl") or ""))
+        text = logs.get(name)
+        if ran and (text is None or text.startswith(UNREADABLE)):
+            result.unread_logs.append(name)
     for text in logs.values():
+        if text.startswith(UNREADABLE):
+            continue
         retried, failed = parse_log(text)
         result.failed_tests += failed
         for test_id in retried:
@@ -127,13 +141,17 @@ def assess(
         result.blockers.append(
             "record these flakes in the ledger first: " + ", ".join(result.retry_unrecorded)
         )
+    if result.unread_logs:
+        result.blockers.append(
+            "logs not read, so a retry-pass cannot be ruled out: " + ", ".join(result.unread_logs)
+        )
     if macos_required:
         mac = [
             conclusion
             for item, (_, conclusion) in zip(rollup, states, strict=True)
             if "macos" in str(item.get("name") or "").lower()
         ]
-        if not mac or any(c not in PASSED for c in mac):
+        if not mac or any(c not in ("SUCCESS", "NEUTRAL") for c in mac):
             result.blockers.append(
                 "the branch needs a green macOS job on this head; the queue runs none"
             )
@@ -177,19 +195,20 @@ def rollup_for(repo: str, pr: int) -> tuple[str, list[dict[str, Any]]]:
     return str(data.get("headRefOid")), list(data.get("statusCheckRollup") or [])
 
 
-def job_logs(repo: str, rollup: list[dict[str, Any]], pattern: str) -> dict[str, str]:
+def job_logs(repo: str, rollup: list[dict[str, Any]]) -> dict[str, str]:
+    """The log of every job that ran; a download that fails is marked, never read as clean."""
     logs = {}
     for item in rollup:
         name = str(item.get("name") or "")
         match = JOB_RE.search(str(item.get("detailsUrl") or ""))
         _, conclusion = check_state(item)
-        if match and (conclusion in FAILED or re.search(pattern, name)):
+        if match and conclusion != "SKIPPED":
             try:
                 logs[name] = gh(
                     "api", f"repos/{repo}/actions/jobs/{match.group(1)}/logs", timeout=300
                 )
             except BurndownError as error:
-                logs[name] = f"(log unavailable: {error})"
+                logs[name] = f"{UNREADABLE}: {error})"
     return logs
 
 
@@ -233,9 +252,25 @@ class Watcher:
             reds[head] = int(reds.get(head, 0)) + 1
             return int(reds[head])
 
+    def record(self, head: str) -> None:
+        """Keep the PR and its head on the group, so a resumed coordinator has them."""
+        if not (self.run_dir and self.args.group):
+            return
+        with bdlib.update_state(self.run_dir) as state:
+            group = state["groups"].setdefault(self.args.group, {"stage": "PLAN"})
+            group["pr"] = self.args.pr
+            group["head"] = head
+
+    def disarm(self, snap: dict[str, Any], head: str, reason: str) -> None:
+        if self.args.arm and snap.get("autoMergeRequest"):
+            gh("pr", "merge", str(self.args.pr), "-R", self.args.repo, "--disable-auto")
+            snap["autoMergeRequest"] = None
+            self.emit("auto_merge_disarmed", head=head, reason=reason)
+
     def step(self) -> str | None:
         snap = snapshot(self.args.repo, self.args.pr)
         state, merge, head = snap["state"], snap["mergeStateStatus"], snap["headRefOid"]
+        self.record(head)
         entry = (snap.get("mergeQueueEntry") or {}).get("state")
         if state in ("MERGED", "CLOSED"):
             self.emit(state.lower(), head=head)
@@ -266,7 +301,7 @@ class Watcher:
             ledger_text = ledger.read_text(encoding="utf-8") if ledger.is_file() else ""
             states = [check_state(item) for item in rollup]
             logs = (
-                job_logs(self.args.repo, rollup, self.profile["log_jobs"])
+                job_logs(self.args.repo, rollup)
                 if rollup and all(done for done, _ in states)
                 else {}
             )
@@ -281,12 +316,15 @@ class Watcher:
             if result.complete:
                 fields = {
                     "head": head,
-                    "failed_jobs": result.failed_jobs,
-                    "failed_tests": result.failed_tests[:20],
-                    "retry_touched": result.retry_touched,
-                    "retry_unrecorded": result.retry_unrecorded,
-                    "blockers": result.blockers,
+                    "failed_jobs": result.failed_jobs[:LIST_LIMIT],
+                    "failed_tests": result.failed_tests[:LIST_LIMIT],
+                    "retry_touched": result.retry_touched[:LIST_LIMIT],
+                    "retry_unrecorded": result.retry_unrecorded[:LIST_LIMIT],
+                    "unread_logs": result.unread_logs[:LIST_LIMIT],
+                    "blockers": [b[:300] for b in result.blockers[:LIST_LIMIT]],
                 }
+                if not result.armable:
+                    self.disarm(snap, head, "red" if result.red else "held")
                 if result.red:
                     fields["red_count_on_head"] = self.count_red(head)
                     self.emit("ci_red", **fields)
@@ -294,9 +332,10 @@ class Watcher:
                         self.emit("stop_rule", rule="CI red twice on one head", head=head)
                     return "RED"
                 self.emit("ci_green" if result.armable else "ci_held", **fields)
-        if snap.get("autoMergeRequest") and not result.complete and self.args.arm:
-            gh("pr", "merge", str(self.args.pr), "-R", self.args.repo, "--disable-auto")
-            self.emit("auto_merge_disarmed", head=head, reason="armed before checks completed")
+        if not result.armable:
+            self.disarm(
+                snap, head, "red" if result.red else "held" if result.complete else "running"
+            )
         if (
             self.args.arm
             and result.armable
