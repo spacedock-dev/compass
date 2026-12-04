@@ -33,10 +33,19 @@ def collect(
         if mtime is None:
             continue
         active = sessions.is_fresh(config, now, mtime, window_hours * 3600)
-        if not (active or show_all):
+        if not (active or show_all or store_coverage.needs_age_evidence(now, mtime)):
             continue
-        meta = transcripts.droid_meta(config, state, fp)
-        sid = str(meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")])
+        try:
+            meta = transcripts.droid_meta(config, state, fp)
+            sid = str(meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")])
+        except RecursionError:
+            if active or show_all:
+                raise
+            store_coverage.mark_unread()
+            continue
+        if not (active or show_all):
+            store_coverage.note_age_omission("droid", sid, now, mtime)
+            continue
         info = transcripts.analyze_droid_transcript(config, fp) if active else None
         last_event_sources = (info["last_event_ts"] if info else 0, mtime)
         session_state, state_detail = "idle", "awaiting your message"

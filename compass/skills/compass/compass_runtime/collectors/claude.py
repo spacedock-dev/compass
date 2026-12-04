@@ -8,6 +8,7 @@ import os
 import stat
 from collections import Counter
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import chain
 from typing import TYPE_CHECKING, Any
 
@@ -673,6 +674,15 @@ def session_groups(
             return max(known, key=lambda entry: (bool(entry[1][1]), entry[0].rank()))[0]
         return None
 
+    def is_root(copy: TranscriptCopy) -> bool:
+        try:
+            role = identity(copy)
+        except RecursionError:
+            # This header is only read to settle coverage, outside the visible row scan.
+            store_coverage.mark_unread()
+            return False
+        return role is not None and not role[1]
+
     def find_parent(copy: TranscriptCopy, prefix: str) -> TranscriptCopy | None:
         choices = candidates.get(prefix, [])
         # A newer mirror may live beside an unrelated lead with the same
@@ -691,6 +701,19 @@ def session_groups(
     teammate_ids: set[str] = set()
     for prefix, copies in candidates.items():
         if not (show_all or prefix in reachable):
+            if not store_coverage.tracking():
+                continue
+            # Mirrors share an end key, but a prefix collision need not.
+            end_key = prefix if all(copy.sid == copies[0].sid for copy in copies) else None
+            for copy in copies:
+                activity = max(copy.activity, task_mtimes.get(copy.sid, 0))
+                store_coverage.note_age_omission(
+                    "claude",
+                    end_key,
+                    now,
+                    activity,
+                    is_session=partial(is_root, copy),
+                )
             continue
         for copy in copies:
             role = identity(copy)
@@ -1002,6 +1025,7 @@ def collect(
         )
         active = runtime_sessions.is_fresh(config, now, last_activity, window_hours * 3600)
         if not (active or show_all):
+            store_coverage.note_age_omission("claude", prefix, now, last_activity)
             continue
 
         cwd = claude_data.session_cwd(config, state, source.path) if source else ""

@@ -36,6 +36,17 @@ class PlanSessions(NamedTuple):
     complete: bool
 
 
+class PlanCoverage(NamedTuple):
+    collector_failed: bool = False
+    aged_out_unended: bool = False
+
+    def complete(self, *, show_all: bool) -> bool:
+        return not (self.collector_failed or (self.aged_out_unended and not show_all))
+
+
+_COMPLETE_COVERAGE = PlanCoverage()
+
+
 class Entry(NamedTuple):
     revision: Revision
     body: bytes
@@ -43,7 +54,7 @@ class Entry(NamedTuple):
     published_monotonic: float | None
     validate: Callable[[], bool] | None
     folders: SessionFolders
-    collector_failed: bool
+    coverage: PlanCoverage
 
 
 def format_revision(revision: Revision) -> str:
@@ -82,7 +93,7 @@ class Snapshot:
         generation: int | None = None,
         validate: Callable[[], bool] | None = None,
         folders: SessionFolders = (),
-        collector_failed: bool = False,
+        coverage: PlanCoverage = _COMPLETE_COVERAGE,
     ) -> tuple[Revision, bool]:
         """Mint a revision for `body`, and keep it unless a `clear` came after `generation`.
 
@@ -103,7 +114,7 @@ class Snapshot:
             kept = generation is None or generation == self._generation
             if kept:
                 self._entries[key] = Entry(
-                    revision, body, now, monotonic_now, validate, folders, collector_failed
+                    revision, body, now, monotonic_now, validate, folders, coverage
                 )
             return revision, kept
 
@@ -126,7 +137,9 @@ class Snapshot:
             all_sessions = self._entries.get((window_hours, True))
         if default is None or all_sessions is None:
             only = default or all_sessions
-            return None if only is None else PlanSessions(only.folders, not only.collector_failed)
+            if only is None:
+                return None
+            return PlanSessions(only.folders, only.coverage.complete(show_all=default is None))
         newer, older = default, all_sessions
         if all_sessions.revision > default.revision:
             newer, older = all_sessions, default
@@ -134,7 +147,7 @@ class Snapshot:
         # Even All sessions can miss a row when a store read fails. Older keys show that
         # something is missing, but their folders cannot settle where that session is now.
         keys = {(harness, sid) for harness, sid, _, _ in newer.folders}
-        complete = not newer.collector_failed and all(
+        complete = newer.coverage.complete(show_all=newer is all_sessions) and all(
             (harness, sid) in keys for harness, sid, _, _ in older.folders
         )
         return PlanSessions(newer.folders, complete)

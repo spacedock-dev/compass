@@ -792,6 +792,7 @@ def collect(
         except OSError:
             store_coverage.mark_unread()
         if not (sessions.is_fresh(config, now, mtime, window_hours * 3600) or show_all):
+            store_coverage.note_age_omission("cursor", sid, now, mtime)
             continue
         title, cwd, model, parent_id, type_name, pending_since, unread = _meta(
             config, state, db, mtime

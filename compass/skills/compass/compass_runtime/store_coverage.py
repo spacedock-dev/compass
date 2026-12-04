@@ -15,7 +15,7 @@ from . import io as runtime_io
 
 if TYPE_CHECKING:
     import sqlite3 as sqlite3_types
-    from collections.abc import Generator, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
     from .config import RuntimeConfig
     from .state import RuntimeState
@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 class SessionStoreCoverage:
     incomplete: bool = False
     discovered: dict[str, int] = field(default_factory=dict)
+    aged_out_unended: bool = False
+    end_observed: Callable[[str, str, float, float], bool] | None = None
 
 
 _session_store_coverage: ContextVar[SessionStoreCoverage | None] = ContextVar(
@@ -33,8 +35,10 @@ _session_store_coverage: ContextVar[SessionStoreCoverage | None] = ContextVar(
 
 
 @contextmanager
-def capture(*, enabled: bool) -> Iterator[SessionStoreCoverage]:
-    coverage = SessionStoreCoverage()
+def capture(
+    *, enabled: bool, end_observed: Callable[[str, str, float, float], bool] | None = None
+) -> Iterator[SessionStoreCoverage]:
+    coverage = SessionStoreCoverage(end_observed=end_observed)
     token = _session_store_coverage.set(coverage if enabled else None)
     try:
         yield coverage
@@ -62,6 +66,50 @@ def remember_discovered(path: str, *, file_type: int = stat.S_IFREG) -> None:
     coverage = _session_store_coverage.get()
     if coverage is not None:
         coverage.discovered[path] = file_type
+
+
+def needs_age_evidence(now: float, activity: float) -> bool:
+    return _age_coverage(now, activity) is not None
+
+
+def _age_coverage(now: float, activity: float) -> SessionStoreCoverage | None:
+    coverage = _session_store_coverage.get()
+    if (
+        coverage is not None
+        and coverage.end_observed is not None
+        and not coverage.aged_out_unended
+        and 0 < activity < now
+    ):
+        return coverage
+    return None
+
+
+def note_age_omission(
+    harness: str,
+    sid: str | None,
+    now: float,
+    activity: float,
+    *,
+    is_session: Callable[[], bool] | None = None,
+) -> None:
+    # Only call from row-window exclusions. A missing or future timestamp fails
+    # the same freshness check as an old one, but supplies no evidence of age.
+    coverage = _age_coverage(now, activity)
+    if coverage is None or coverage.end_observed is None:
+        return
+    if sid is not None and coverage.end_observed(harness, sid, now, activity):
+        return
+    if is_session is None or is_session():
+        coverage.aged_out_unended = True
+
+
+def keep_row(
+    harness: str, sid: str, now: float, activity: float, *, active: bool, show_all: bool
+) -> bool:
+    if active or show_all:
+        return True
+    note_age_omission(harness, sid, now, activity)
+    return False
 
 
 def _store_stat(

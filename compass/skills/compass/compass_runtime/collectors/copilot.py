@@ -468,7 +468,9 @@ def collect(
     out: list[Session] = []
     for sid, (mtime, fp) in files.items():
         active = sessions.is_fresh(config, now, mtime, window_hours * 3600)
-        if not (active or show_all):
+        if not store_coverage.keep_row(
+            "copilot", sid, now, mtime, active=active, show_all=show_all
+        ):
             continue
         info = transcripts.analyze_copilot_events(config, fp) if active else None
         last_event_sources = (info["last_event_ts"] if info else 0, mtime)

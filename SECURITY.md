@@ -1534,8 +1534,12 @@ older one, records a collector failure or finds a session store it cannot read, 
 `cannot-match` alongside any confirmed matches from the newest folders. This includes a store that
 disappears after discovery, a worker store or session transcript that cannot be scanned, and an
 existing Goose, OpenCode or Cursor database when Python lacks SQLite support. A store absent at
-discovery or a readable empty store leaves coverage complete. The store read failure flag stays in
-the snapshot's private metadata.
+discovery or a readable empty store leaves coverage complete.
+
+The default view also leaves coverage incomplete when its time window excludes a session without
+an observed end. With `--no-events` or when a harness records no end, an old session can still be
+running as far as Compass can tell. The store read failure and age omission flags stay in the
+snapshot's private metadata.
 
 Compass checks each session folder's ancestry under the declared privacy rules before comparing the
 device and inode to the declared lane folders. It links a session when exactly one lane folder

@@ -689,7 +689,9 @@ def collect(
         activity_sources = (session_mtime, *(mtime for _, _, mtime in agents))
         last_activity = sessions.newest_plausible(config, now, activity_sources)
         active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
-        if not (active or show_all):
+        if not store_coverage.keep_row(
+            "antigravity", sid, now, last_activity, active=active, show_all=show_all
+        ):
             continue
         gaps: set[str] = set()
         if sid in unread_models:
