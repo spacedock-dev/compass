@@ -537,7 +537,7 @@ class CodexQualificationSourceTest(unittest.TestCase):
             sources.freeze_case(self.config, spec)
 
     def recorded_frozen_case(self, label: str, root: Path, transcript: Path) -> dict[str, Any]:
-        # These synthetic cases were frozen on branch tree fbf3193c1, which carries the
+        # These synthetic cases were frozen on branch tree 6370f3cc0, which carries the
         # final parser sources. The squash commit is unknown at capture time.
         captured = json.loads(codex_parser_stamp.FIXTURE.read_bytes())
         version = f"{sys.version_info.major}.{sys.version_info.minor}"
