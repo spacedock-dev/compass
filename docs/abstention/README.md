@@ -1558,7 +1558,7 @@ AST of eighteen runtime files under `compass_runtime/`, plus `scripts/codex_case
 and `scripts/mark_abstention.py`. Comments and layout do not change it; any other edit does. A
 frozen Codex packet carries the stamp it was frozen under, and a packet whose stamp differs from
 the checkout's is refused as `frozen-on-another-parser`. That is why
-`test_revalidation_accepts_the_compatible_packet_frozen_on_main` in
+`test_revalidation_accepts_the_packet_frozen_on_the_recorded_parser` in
 `scripts/tests/test_codex_case_sources.py` fails after such an edit. Its message lists the files.
 
 `COMPATIBLE_PARSER_STAMPS` in `scripts/codex_case_source_compat.py` maps a new raw stamp to the

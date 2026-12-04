@@ -536,11 +536,10 @@ class CodexQualificationSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(marker.FreezeError, "^codex-person-history-unconfirmed$"):
             sources.freeze_case(self.config, spec)
 
-    def main_frozen_case(self, label: str, root: Path, transcript: Path) -> dict[str, Any]:
-        # These synthetic cases were frozen on 652092274. Rebind only the
-        # absolute fixture paths, which differ on each test machine.
-        fixture = Path(__file__).with_name("fixtures") / "codex-qualification-main-652092274.json"
-        captured = json.loads(fixture.read_bytes())
+    def recorded_frozen_case(self, label: str, root: Path, transcript: Path) -> dict[str, Any]:
+        # These synthetic cases were frozen on branch tree fbf3193c1, which carries the
+        # final parser sources. The squash commit is unknown at capture time.
+        captured = json.loads(codex_parser_stamp.FIXTURE.read_bytes())
         version = f"{sys.version_info.major}.{sys.version_info.minor}"
         if version not in captured["parser_stamps"]:
             self.skipTest("No historical parser stamp was recorded for this Python AST family")
@@ -552,26 +551,24 @@ class CodexQualificationSourceTest(unittest.TestCase):
         case["sources"]["parent"]["path"] = str(transcript)
         return case
 
-    def test_revalidation_refuses_a_packet_frozen_with_a_history_only_direction(self) -> None:
+    def test_revalidation_refuses_when_a_frozen_direction_only_survives_in_history(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
         rows = list(map(json.loads, path.read_text().splitlines()))
         rows.insert(3, event("thread_settings_applied", 2, pad="x" * 14_000))
         path.write_bytes("".join(json.dumps(row) + "\n" for row in rows).encode())
-        self.config = replace(self.config, tail_bytes=4000)
-        case = self.main_frozen_case("history_only", root, path)
+        case = self.recorded_frozen_case("history_only", root, path)
+        self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
+        narrowed = replace(self.config, tail_bytes=4000)
+        self.assertEqual(
+            ["codex-source-unconfirmed"], sources.content_refusal(narrowed, case, str(path))
+        )
 
-        # Isolate the source admission check from the compatibility lookup.
-        with mock.patch.object(sources, "parser_digest", return_value=case["parser"]):
-            self.assertEqual(
-                ["codex-source-unconfirmed"], sources.content_refusal(self.config, case, str(path))
-            )
-
-    def test_revalidation_accepts_the_compatible_packet_frozen_on_main(self) -> None:
+    def test_revalidation_accepts_the_packet_frozen_on_the_recorded_parser(self) -> None:
         root = self.home / "codex/sessions"
         path = rollout(root / "2026/11/07")
         path.write_bytes(path.read_text().encode())
-        case = self.main_frozen_case("normal", root, path)
+        case = self.recorded_frozen_case("normal", root, path)
         # A failure here means a fingerprinted file changed: say what to do, not just the reason.
         self.assertEqual(
             [],
