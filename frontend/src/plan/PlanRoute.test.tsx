@@ -13,6 +13,7 @@ import {
   linearPlan,
   linkedTrackerPlan,
   mixedTrackerPlan,
+  openAskLanePlan,
   planBoard,
   planWaiting,
   readyPlan,
@@ -1304,6 +1305,31 @@ describe('tracker links and lane absences', () => {
     const asks = within(screen.getByRole('list', { name: 'Open asks' }));
     expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
     expect(asks.getByRole('link', { name: /^Open session Review the shelf layout/ })).toBeVisible();
+    expect(asks.getByText("Compass can't tell which sessions work on this")).toBeVisible();
+  });
+
+  it.each([
+    ['none-found', [], 'Compass found no session for this'],
+    ['not-checked', null, 'Sessions not checked yet'],
+  ] as const)('a reader sees the %s note on the lane alone', async (reason, sessions, words) => {
+    const page = mountPlan(openAskLanePlan(reason, sessions));
+    await page.settle();
+    const goal = within(screen.getByRole('article', { name: 'Make library pickup easier' }));
+    const asks = within(screen.getByRole('list', { name: 'Open asks' }));
+    expect(goal.getByText(words)).toBeVisible();
+    expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
+    expect(asks.queryByText(words)).toBeNull();
+  });
+
+  it.each([
+    ['no session list', null],
+    ['an unlisted session', ['session:["codex","missing"]']],
+  ] as const)('a reader sees the open ask uncertainty note with %s', async (_case, sessions) => {
+    const page = mountPlan(openAskLanePlan('cannot-match', sessions));
+    await page.settle();
+    const asks = within(screen.getByRole('list', { name: 'Open asks' }));
+    expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
+    expect(asks.queryByRole('link', { name: /^Open session/ })).toBeNull();
     expect(asks.getByText("Compass can't tell which sessions work on this")).toBeVisible();
   });
 });

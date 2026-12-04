@@ -1139,7 +1139,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'New label',
       'Compass lacks evidence to check the lane, or a session it could not place may belong to it. The lane may still list known matches.',
       'Compass found no session for this',
-      'Plan lane',
+      'Plan lane and Open asks on Plan',
     ]),
     planFoundNoSession: kept([
       PLAN_WORDS.foundNoSession,

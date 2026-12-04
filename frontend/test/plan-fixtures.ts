@@ -1,3 +1,5 @@
+import type { LaneSessionsReason } from '../src/api/plan';
+
 export const planLimits =
   'Compass cannot detect health information or confidential text typed into these sources.';
 
@@ -595,4 +597,16 @@ export function unlistedSessionPlan() {
       sessionsReason: null,
     })),
   } as const;
+}
+
+export function openAskLanePlan(
+  sessionsReason: LaneSessionsReason,
+  sessions: readonly string[] | null,
+) {
+  return {
+    ...readyPlan,
+    lanes: readyPlan.lanes.map((lane) =>
+      lane.id === 'shelf' ? { ...lane, sessions, sessionsReason } : lane,
+    ),
+  };
 }

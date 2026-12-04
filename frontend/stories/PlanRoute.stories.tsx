@@ -21,6 +21,7 @@ import {
   linearPlan,
   linkedTrackerPlan,
   mixedTrackerPlan,
+  openAskLanePlan,
   planBoard,
   planWaiting,
   readyPlan,
@@ -360,6 +361,17 @@ export const OpenAskKeepsTheUncertaintyNoteBesideKnownSessions: Story = {
     await expect(
       asks.getByRole('link', { name: /^Open session Review the shelf layout/ }),
     ).toBeVisible();
+    await expect(asks.getByText(LANE_ABSENCES[1])).toBeVisible();
+  },
+};
+
+export const OpenAskShowsUncertaintyWithoutSessionLinks: Story = {
+  args: { plan: openAskLanePlan('cannot-match', null) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const asks = within(await canvas.findByRole('list', { name: 'Open asks' }));
+    await expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
+    await expect(asks.queryByRole('link', { name: /^Open session/ })).toBeNull();
     await expect(asks.getByText(LANE_ABSENCES[1])).toBeVisible();
   },
 };
