@@ -625,7 +625,7 @@ longer resolves, so a renamed pin cannot leave this table citing nothing.
 | A native notification | On macOS, `/usr/bin/osascript` with text Compass composes. Other platforms have no native notifier. Nothing leaves the machine. | `--quiet-hours` holds it back inside a window you name. No switch turns it off outright. | None: the program is meant to launch. `test_notifications.NoNativeNotificationTest` only keeps this repository's own test run from launching one. |
 | The optional read-only terminal | Run against the tmux server of the one collected session you name: `tmux display-message` to resolve its pane and a read-only `tmux -CC attach-session -r`. Compass starts no tmux server of its own on this path. Output flows to the page and no keystroke flows back. [Operator-cockpit prototype](#operator-cockpit-prototype) owns the contract. | Off unless both `--interaction-origin-session` and `--interaction-origin-registration-file` are given | Off by default: `test_interaction_prototype.InteractionPrototypeDisabledTest.test_normal_dashboard_has_no_prototype_routes`. A lone flag is refused: `test_interaction_prototype.CollectedSessionCliBoundaryTest.test_interaction_flags_are_an_exact_pair`. None runs an attach with a process patched to raise, so "nothing starts without both flags" rests on those two. |
 | The development frontend probe | A loopback HTTP request carrying a challenge to the development server, which only `pnpm dev` starts. The run is forced to refuse model calls and vendor usage, and a non-loopback host or `--daemon` is refused. | Not passing `--frontend-dev-manifest` | `test_frontend_dev.FrontendDevelopmentTest.test_cli_dev_requires_a_foreground_loopback_server_and_freezes_safe_services` |
-| The process-group check around a supervised child | `/bin/ps -axo pgid=,stat=` with `LC_ALL=C`, started on macOS and Linux each time a supervised child (a model CLI, `gh` or `glab`) ends, to confirm every member of its process group has stopped before its output is used. It tells a live member from a zombie. It reads every process's group id and state and nothing else. Nothing leaves the machine. | Whatever stops the call it supervises | `test_supervise.GroupQuiescenceTest.test_the_native_probe_distinguishes_a_running_group_from_its_zombie` runs it. None counts its launches, which happen on the supervised path only. |
+| The process-group check around a supervised child | `/bin/ps -axo pgid=,stat=` with `LC_ALL=C`, started on macOS and Linux each time a supervised child (a model CLI, `gh`, `glab` or a Plan Git read) ends, to confirm every member of its process group has stopped before its output is used. It tells a live member from a zombie. It reads every process's group id and state and nothing else. Nothing leaves the machine. | Whatever stops the call it supervises | `test_supervise.GroupQuiescenceTest.test_the_native_probe_distinguishes_a_running_group_from_its_zombie` runs it. None counts its launches, which happen on the supervised path only. |
 | The daemon | With `--daemon` the server forks and detaches on POSIX. On Windows, which has no fork, it respawns itself with an argv built from the parsed switches. | Do not pass `--daemon` | `test_lifecycle.EveryOptOutReachesTheWindowsChildTest` (the Windows respawn carries every opt-out) |
 
 ### The launch grant for tool output
@@ -1104,7 +1104,7 @@ pattern, and the environment sets `GIT_NO_REPLACE_OBJECTS=1`, so a replace ref c
 for the bytes the work tree now holds. None reads the index, runs a filter or an fsmonitor, or writes. Measured 2026-10-27:
 `--before=<digits>` is not a timestamp (git matched a commit newer than the bound), which is why the
 date is written out. One five second deadline covers all four, and a failure means no declarations,
-never a guess.
+never a guess. Git stdout and stderr are buffered without a byte cap on this path.
 
 What bounds the content: only the toplevel of the work tree the session began in; a link or special
 file in the commit's tree is refused by its mode, and one in the work tree by `lstat` before any open,
@@ -1332,8 +1332,15 @@ user configuration file either. It also sets `GIT_NO_REPLACE_OBJECTS=1`, `GIT_LI
 `GIT_NO_LAZY_FETCH=1`. An empty `GIT_ALLOW_PROTOCOL` also prevents transport on older Git versions.
 `GIT_CEILING_DIRECTORIES` stops discovery at the declared repository's parent. Tip resolution and
 each file read have their own timeout. For `GET /api/plan`, all Git commands also share one
-monotonic deadline of ten seconds. `--no-git` stops these commands while leaving the brief
-and log readers available. `--no-plan` disables the entire plan read.
+monotonic deadline of ten seconds. Each command has a 64 KiB stderr budget. Stdout has a 32 KiB
+budget for short metadata, 8 MiB for marker directory listings, 256 KiB for a blob and 32 MiB
+for blame. Compass reads both streams through pipes with fixed kernel buffers and stops the
+process group if either stream exceeds its budget. It creates no output files. Cleanup gets up
+to 250 milliseconds beyond the shared deadline. Output that arrives after the deadline is
+discarded. An oversized capture makes that Git read unreadable. A failed date lookup leaves the
+item undated. `--no-git` stops these commands while leaving the brief and log readers available.
+`--no-plan` disables the entire plan read. Native Windows refuses Plan settings before any of
+these commands run. See [platform-specific behavior](COMPATIBILITY.md#platform-specific-behavior).
 
 ### Plan reads from GitHub
 

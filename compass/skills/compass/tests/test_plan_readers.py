@@ -7,14 +7,16 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from compass_runtime import git_status, io
+from compass_runtime import git_status, io, supervise
 from compass_runtime.plan import readers, settings, sources
+from compass_runtime.plan.model import ItemDate
 
 from .test_project_script_checks import BEFORE_THE_SESSION, GIT, git
 
@@ -105,6 +107,184 @@ class PlanRepoTestCase(unittest.TestCase):
 
 @unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
 class PlanReadersTest(PlanRepoTestCase):
+    def test_the_reader_gets_goals_when_git_only_writes_to_pipes(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        git_with_pipes = (
+            "import os, stat, sys\n"
+            "if not all(stat.S_ISFIFO(os.fstat(fd).st_mode) for fd in (1, 2)):\n"
+            "    sys.exit(1)\n"
+            "os.execv(sys.argv[1], sys.argv[1:])\n"
+        )
+        with (
+            mock.patch.object(git_status, "_executable", return_value=sys.executable),
+            mock.patch.object(git_status, "_SAFE_READ", ("-c", git_with_pipes, GIT)),
+        ):
+            plan = readers.read_plan(config).model
+        self.assertEqual(
+            [goal.title for goal in plan.goals], ["Restore the model ship", "Light the display"]
+        )
+
+    def test_the_reader_gets_no_goals_when_git_cleanup_finishes_past_the_deadline(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        start = time.monotonic()
+        clock = mock.Mock(monotonic=mock.Mock(return_value=start))
+        capture = git_status.PlanTreeReader._capture
+
+        def finish(
+            tree: git_status.PlanTreeReader, args: tuple[str, ...], *rest: Any
+        ) -> bytes | None:
+            result = capture(tree, args, *rest)
+            if args[:2] == ("cat-file", "blob"):
+                clock.monotonic.return_value = start + 11
+            return result
+
+        with (
+            mock.patch.object(git_status, "time", clock),
+            mock.patch.object(
+                git_status.PlanTreeReader, "_capture", autospec=True, side_effect=finish
+            ),
+        ):
+            plan = readers.read_plan(config, git_deadline=start + 10).model
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "git timed out")
+
+    def test_the_reader_gets_no_goals_when_git_cleanup_needs_more_than_the_grace(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        deadline = time.monotonic() + 3
+        run, wait = supervise.run, supervise.Group._wait_group
+        reading_blob = False
+
+        def capture(command: tuple[str, ...], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+            nonlocal reading_blob
+            reading_blob = command[-3:-1] == ("cat-file", "blob")
+            return run(command, **kwargs)
+
+        def reap(group: supervise.Group, reap_deadline: float) -> None:
+            if reading_blob:
+                # The group can only be confirmed stopped one second after the request deadline.
+                if reap_deadline < deadline + 1:
+                    raise supervise.UnstoppedError
+            else:
+                wait(group, reap_deadline)
+
+        with (
+            mock.patch.object(supervise, "run", side_effect=capture),
+            mock.patch.object(supervise.Group, "_wait_group", autospec=True, side_effect=reap),
+        ):
+            plan = readers.read_plan(config, git_deadline=deadline).model
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "unreadable")
+
+    def test_the_reader_sees_an_unreadable_source_when_the_final_git_capture_is_too_large(
+        self,
+    ) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        git_with_large_stderr = (
+            "import subprocess, sys\n"
+            "args = sys.argv[1:]\n"
+            "result = subprocess.run(args, check=False)\n"
+            "if result.returncode == 0 and 'cat-file' in args:\n"
+            "    sys.stderr.buffer.write(b'x' * 1024)\n"
+            "sys.exit(result.returncode)\n"
+        )
+        with (
+            mock.patch.object(git_status, "_executable", return_value=sys.executable),
+            mock.patch.object(git_status, "_SAFE_READ", ("-c", git_with_large_stderr, GIT)),
+            mock.patch.object(git_status, "_PLAN_STDERR_LIMIT", 512),
+            mock.patch.object(supervise.Group, "_poll_output"),
+        ):
+            plan = readers.read_plan(config).model
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "unreadable")
+
+    def test_the_reader_gets_no_goals_if_a_git_output_pipe_is_still_open(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        run = supervise.run
+
+        def keep_writer(
+            command: tuple[str, ...], **kwargs: Any
+        ) -> subprocess.CompletedProcess[Any]:
+            if command[-3:-1] == ("cat-file", "blob"):
+                self.addCleanup(os.close, os.dup(kwargs[stream].fileno()))
+            return run(command, **kwargs)
+
+        for stream in ("stderr", "stdout"):
+            with (
+                self.subTest(stream=stream),
+                mock.patch.object(supervise, "run", side_effect=keep_writer),
+            ):
+                plan = readers.read_plan(config).model
+                self.assertEqual(plan.goals, ())
+                self.assertEqual(plan.sources[0].reason, "unreadable")
+
+    def test_the_reader_gets_goals_from_a_blob_larger_than_the_metadata_budget(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"] + "padding " * 5_120 + "\n"})
+
+        plan = readers.read_plan(self.only_goals()).model
+
+        self.assertIsNone(plan.sources[0].reason)
+        self.assertEqual(
+            [goal.title for goal in plan.goals], ["Restore the model ship", "Light the display"]
+        )
+
+    def test_the_reader_gets_dates_from_blame_larger_than_the_metadata_budget(self) -> None:
+        # Short blame emits at least a 40-byte object ID for each of the 900 blank lines.
+        self.write_sources({"goals": STAND_IN["goals"] + "\n" * 900})
+
+        plan = readers.read_plan(self.only_goals()).model
+
+        self.assertIsNone(plan.sources[0].reason)
+        self.assertEqual(
+            [(goal.title, goal.origin.date) for goal in plan.goals],
+            [
+                ("Restore the model ship", ItemDate("Changed", "2026-09-01")),
+                ("Light the display", ItemDate("Changed", "2026-09-01")),
+            ],
+        )
+
+    def test_the_reader_keeps_goals_undated_when_blame_exceeds_its_budget(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        with mock.patch.object(git_status, "_PLAN_BLAME_STDOUT_LIMIT", 32):
+            plan = readers.read_plan(config).model
+
+        self.assertIsNone(plan.sources[0].reason)
+        self.assertEqual(
+            [(goal.title, goal.origin.date) for goal in plan.goals],
+            [("Restore the model ship", None), ("Light the display", None)],
+        )
+
+    def test_the_reader_gets_no_goals_when_a_marker_listing_exceeds_its_budget(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        with mock.patch.object(git_status, "_PLAN_MARKER_STDOUT_LIMIT", 32):
+            plan = readers.read_plan(config).model
+
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "unreadable")
+
+    def test_the_reader_gets_no_goals_when_an_injected_runner_exceeds_the_budget(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        plan_reader = git_status.plan_reader
+
+        def factory(cwd: str, *, timeout_sec: float) -> git_status.PlanTreeReader:
+            return plan_reader(cwd, timeout_sec=timeout_sec, runner=subprocess.run)
+
+        with (
+            mock.patch.object(git_status, "plan_reader", side_effect=factory),
+            mock.patch.object(git_status, "_PLAN_MARKER_STDOUT_LIMIT", 32),
+        ):
+            plan = readers.read_plan(config).model
+
+        self.assertEqual(plan.goals, ())
+        self.assertEqual(plan.sources[0].reason, "unreadable")
+
     def assert_private_without_tree_read(self, config: settings.Settings) -> None:
         with mock.patch.object(git_status.PlanTreeReader, "_run", autospec=True) as run:
             self.assertEqual(readers.read_plan(config).model.sources[0].reason, "private")
@@ -248,9 +428,11 @@ class PlanReadersTest(PlanRepoTestCase):
         calls: list[tuple[str, ...]] = []
         run = git_status.PlanTreeReader._run
 
-        def record(tree: git_status.PlanTreeReader, args: tuple[str, ...], at: float) -> bytes:
+        def record(
+            tree: git_status.PlanTreeReader, args: tuple[str, ...], at: float, **kwargs: Any
+        ) -> bytes:
             calls.append(args)
-            return run(tree, args, at)
+            return run(tree, args, at, **kwargs)
 
         for marker in (".restricted", "plan/.restricted"):
             with self.subTest(marker=marker):
@@ -280,28 +462,32 @@ class PlanReadersTest(PlanRepoTestCase):
                     any(call[0] == "cat-file" or "plan/goals.md" in call for call in calls)
                 )
 
-    def test_repo_cwd_identity_is_held_through_git_dispatch(self) -> None:
+    def test_the_reader_refuses_a_checkout_replaced_before_git_launch(self) -> None:
         self.write_sources({"goals": "## Goals\n- G1: Admitted repo\n"})
+        run = supervise.run
         for declared, reason in ((True, io.PlanRefusal.PRIVATE), (False, io.PlanRefusal.CHANGED)):
             with self.subTest(private=declared):
                 substitute = self.root / "other"
                 substitute.mkdir()
                 roots = [str(substitute)] if declared else []
                 config = self.only_goals(private={"roots": roots})
-                original = git_status.plan_reader
-                runner = mock.Mock(wraps=subprocess.run)
 
-                def factory(*args: Any, **kwargs: Any) -> git_status.PlanTreeReader:
+                def replace_checkout(
+                    command: tuple[str, ...], **kwargs: Any
+                ) -> subprocess.CompletedProcess[Any]:
                     self.repo.rename(self.root / "original")
                     substitute.rename(self.repo)  # noqa: B023 - called inside this iteration
-                    return original(*args, **kwargs, runner=runner)  # noqa: B023 - as above
+                    return run(command, **kwargs)
 
-                with mock.patch.object(git_status, "plan_reader", side_effect=factory):
+                with (
+                    mock.patch.object(supervise, "run", side_effect=replace_checkout),
+                    mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as launch,
+                ):
                     result = readers.read_plan(config).model
                 self.repo.rename(substitute)
                 (self.root / "original").rename(self.repo)
                 substitute.rmdir()
-                self.assertEqual(runner.call_count, 0)
+                launch.assert_not_called()
                 self.assertEqual(result.sources[0].reason, reason)
                 self.assertEqual(result.goals, ())
 
@@ -319,34 +505,41 @@ class PlanReadersTest(PlanRepoTestCase):
         ancestor.rmdir()
         ancestor.symlink_to(private, target_is_directory=True)
 
-    def test_repo_ancestor_linked_to_a_private_root_before_git_refuses(self) -> None:
+    def test_the_reader_refuses_an_ancestor_linked_into_a_private_root_before_git_launch(
+        self,
+    ) -> None:
         outer = self.move_repo_below("outer")
         private = self.root / "hide"
         private.mkdir()
         self.write_sources({"goals": "## Goals\n- G1: CANARY_LINKED_ANCESTOR\n"})
         config = self.only_goals(private={"roots": [str(private)]})
-        original = git_status.plan_reader
-        runner = mock.Mock(wraps=subprocess.run)
+        run = supervise.run
 
-        def factory(*args: Any, **kwargs: Any) -> git_status.PlanTreeReader:
+        def link_ancestor(
+            command: tuple[str, ...], **kwargs: Any
+        ) -> subprocess.CompletedProcess[Any]:
             self.link_ancestor_into(outer, private)
-            return original(*args, **kwargs, runner=runner)
+            return run(command, **kwargs)
 
-        with mock.patch.object(git_status, "plan_reader", side_effect=factory):
+        with (
+            mock.patch.object(supervise, "run", side_effect=link_ancestor),
+            mock.patch.object(subprocess, "Popen", wraps=subprocess.Popen) as launch,
+        ):
             result = readers.read_plan(config).model
         # The repository folder kept its identity; only its ancestry changed.
         self.assertTrue((outer / "repo" / ".git").is_dir())
-        self.assertEqual(runner.call_count, 0)
+        launch.assert_not_called()
         self.assertEqual(result.sources[0].reason, io.PlanRefusal.SYMLINK)
         self.assertEqual(result.goals, ())
         self.assertNotIn("CANARY_LINKED_ANCESTOR", json.dumps(asdict(result)))
 
-    def test_repo_ancestry_changed_during_git_run_discards_output(self) -> None:
+    def test_the_reader_discards_git_output_when_the_checkout_ancestry_changes(self) -> None:
         private = self.root / "hide"
         private.mkdir()
         outer = self.move_repo_below("outer")
         canary = "CANARY_ANCESTRY_DURING_RUN"
         self.write_sources({"goals": f"## Goals\n- G1: {canary}\n"})
+        run = supervise.run
 
         def link(_: Path) -> None:
             self.link_ancestor_into(outer, private)
@@ -360,57 +553,74 @@ class PlanReadersTest(PlanRepoTestCase):
         ):
             with self.subTest(change=change.__name__):
                 config = self.only_goals(private={"roots": [str(private)]})
-                original = git_status.plan_reader
-                calls: list[tuple[str, ...]] = []
 
-                def runner(
-                    argv: tuple[str, ...], *, check: bool, **kwargs: Any
-                ) -> subprocess.CompletedProcess[bytes]:
-                    if argv[-3:-1] == ("cat-file", "blob"):
-                        calls.append(argv)  # noqa: B023 - called inside this iteration
+                def change_after_capture(
+                    command: tuple[str, ...], **kwargs: Any
+                ) -> subprocess.CompletedProcess[Any]:
+                    completed = run(command, **kwargs)
+                    if command[-3:-1] == ("cat-file", "blob"):
                         change(outer)  # noqa: B023 - as above
-                    return subprocess.run(argv, check=check, **kwargs)
+                    return completed
 
-                def factory(cwd: str, *, timeout_sec: float) -> git_status.PlanTreeReader:
-                    return original(cwd, timeout_sec=timeout_sec, runner=runner)  # noqa: B023
-
-                with mock.patch.object(git_status, "plan_reader", side_effect=factory):
+                with mock.patch.object(supervise, "run", side_effect=change_after_capture):
                     result = readers.read_plan(config).model
                 (outer / ".restricted").unlink(missing_ok=True)
-                self.assertEqual(len(calls), 1)
                 self.assertNotIn(canary, json.dumps(asdict(result)))
                 self.assertEqual(result.sources[0].reason, reason)
                 self.assertEqual(result.goals, ())
 
-    def test_swap_during_git_run_discards_output(self) -> None:
-        self.write_sources({"goals": "## Goals\n- G1: Admitted repo\n"})
+    def test_the_reader_discards_git_output_when_the_checkout_is_replaced(self) -> None:
+        canary = "Goal from the replaced checkout"
+        self.write_sources({"goals": f"## Goals\n- G1: {canary}\n"})
         config = self.only_goals()
         substitute = self.root / "other"
         substitute.mkdir()
-        canary = "Swapped bytes"
-        original = git_status.plan_reader
-        calls: list[tuple[str, ...]] = []
+        run = supervise.run
 
-        def runner(
-            argv: tuple[str, ...], *, check: bool, **kwargs: Any
-        ) -> subprocess.CompletedProcess[bytes]:
-            if argv[-3:-1] == ("cat-file", "blob"):
-                calls.append(argv)
+        def replace_after_capture(
+            command: tuple[str, ...], **kwargs: Any
+        ) -> subprocess.CompletedProcess[Any]:
+            completed = run(command, **kwargs)
+            if command[-3:-1] == ("cat-file", "blob"):
                 self.repo.rename(self.root / "original")
                 substitute.rename(self.repo)
-                return subprocess.CompletedProcess(
-                    argv, 0, f"## Goals\n- G1: {canary}\n".encode(), b""
-                )
-            return subprocess.run(argv, check=check, **kwargs)
+            return completed
 
-        def factory(cwd: str, *, timeout_sec: float) -> git_status.PlanTreeReader:
-            return original(cwd, timeout_sec=timeout_sec, runner=runner)
-
-        with mock.patch.object(git_status, "plan_reader", side_effect=factory):
+        with mock.patch.object(supervise, "run", side_effect=replace_after_capture):
             result = readers.read_plan(config).model
-        self.assertEqual(len(calls), 1)
         self.assertNotIn(canary, json.dumps(asdict(result)))
         self.assertEqual(result.sources[0].reason, io.PlanRefusal.CHANGED)
+        self.assertEqual(result.goals, ())
+
+    def test_the_reader_launches_no_more_git_after_the_repo_becomes_private(self) -> None:
+        self.write_sources({"goals": STAND_IN["goals"]})
+        config = self.only_goals()
+        marker = self.repo / ".restricted"
+        verify, popen = sources.Sources.verify_repository, subprocess.Popen
+        launches: list[tuple[str, ...]] = []
+
+        def record_git(command: tuple[str, ...], **kwargs: Any) -> subprocess.Popen[bytes]:
+            if kwargs.get("cwd") == str(self.repo):
+                launches.append(command[-2:])
+            return popen(command, **kwargs)
+
+        def mark_after_prefix(
+            source: sources.Sources, repo: sources.Repository, args: tuple[str, ...] = ()
+        ) -> None:
+            verify(source, repo, args)
+            # The successful post-capture check belongs to the already launched Git command.
+            if args == ("rev-parse", "--show-prefix") and launches:
+                marker.touch()
+
+        with (
+            mock.patch.object(subprocess, "Popen", side_effect=record_git),
+            mock.patch.object(sources.Sources, "verify_repository", mark_after_prefix),
+        ):
+            result = readers.read_plan(config).model
+
+        self.assertTrue(marker.exists())
+        self.assertEqual(launches, [("rev-parse", "--show-prefix")])
+        self.assertEqual(result.sources[0].reason, io.PlanRefusal.PRIVATE)
         self.assertEqual(result.goals, ())
 
     def assert_refused_without_git(self, config: settings.Settings, reason: str) -> None:

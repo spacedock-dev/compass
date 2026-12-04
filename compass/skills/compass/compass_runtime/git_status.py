@@ -58,13 +58,15 @@ import threading
 import time
 import unicodedata
 from array import array
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Final
+from io import BytesIO
+from typing import TYPE_CHECKING, Any, BinaryIO, Final
 
-from . import rooted_path
+from . import rooted_path, supervise
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
 # Bound 1 of [DEC-3](SECURITY.md#repository-git-reads-the-end-of-session-probe), as amended. A
 # tuple rather than a list so a caller cannot
@@ -699,7 +701,96 @@ _MAX_UTC_TIMESTAMP = 253402300799
 # 64 full SHA-256 IDs fit in Windows' command line even with the fixed flags.
 _PLAN_LOG_BATCH = 64
 _PLAN_MARKER_ENTRIES = 4096
+# A rooted path, a named tree entry or 64 SHA-256 IDs with timestamps fits well below this.
+_PLAN_STDOUT_LIMIT: Final = 32 * 1024
+_PLAN_STDERR_LIMIT: Final = 64 * 1024
+_PLAN_DRAIN_CHUNK: Final = 64 * 1024
+# Kill/reap can finish after the shared work deadline without authorizing late output.
+_PLAN_CLEANUP_GRACE: Final = 0.25
+# Include the directory prefix, entry name and SHA-256 metadata for all admitted entries.
+_PLAN_MARKER_STDOUT_LIMIT: Final = 8 * 1024 * 1024
+# Short blame repeats an object ID and line number for each line, plus the old path on renames.
+_PLAN_BLAME_STDOUT_LIMIT: Final = 32 * 1024 * 1024
 _PLAN_TREE_METADATA = re.compile(rb"\d{6} (?:blob|tree|commit) [0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+@contextmanager
+def _plan_git_pipe() -> Iterator[tuple[int, BinaryIO]]:
+    read_fd, write_fd = os.pipe()
+    try:
+        with os.fdopen(write_fd, "wb", buffering=0) as writer:
+            os.set_blocking(read_fd, False)
+            yield read_fd, writer
+    finally:
+        os.close(read_fd)
+
+
+@dataclass
+class _PlanGitStream:
+    fd: int
+    remaining: int
+    output: BytesIO | None = None
+
+    def drain(self, deadline: float) -> bool:
+        """Read available bytes within the allowance, returning whether the writer closed."""
+        while time.monotonic() < deadline:
+            try:
+                chunk = os.read(self.fd, min(_PLAN_DRAIN_CHUNK, self.remaining + 1))
+            except BlockingIOError:
+                return False
+            if not chunk:
+                return True
+            self.remaining -= len(chunk)
+            if self.remaining < 0:
+                raise supervise.OversizedError
+            if self.output is not None:
+                self.output.write(chunk)
+        raise subprocess.TimeoutExpired("git", 0)
+
+
+def _capture_plan_read(
+    command: tuple[str, ...],
+    *,
+    cwd: str,
+    env: dict[str, str],
+    deadline: float,
+    stdout_limit: int,
+    verify: Callable[[], None],
+) -> bytes | None:
+    # Pipes apply backpressure even when Compass cannot poll. A temporary file can
+    # grow at the writer's full speed until the next poll and while the kill lands.
+    with (
+        _plan_git_pipe() as (out_fd, out_writer),
+        _plan_git_pipe() as (err_fd, err_writer),
+        BytesIO() as output,
+    ):
+        out = _PlanGitStream(out_fd, stdout_limit, output)
+        err = _PlanGitStream(err_fd, _PLAN_STDERR_LIMIT)
+
+        def drain_output() -> None:
+            err.drain(deadline)
+            out.drain(deadline)
+
+        result = supervise.run(
+            command,
+            cwd=cwd,
+            input=b"",
+            stdout=out_writer,
+            stderr=err_writer,
+            env=env,
+            deadline=deadline,
+            # Filesystem checks can block, so they run outside the spawn lock. Waiting for
+            # the lock can widen the race. _capture rechecks admission before using the bytes.
+            prepare_spawn=verify,
+            output_poll=drain_output,
+            cleanup_deadline=deadline + _PLAN_CLEANUP_GRACE,
+        )
+        out_writer.close()
+        err_writer.close()
+        # The leader can exit between polls. Only a complete, bounded capture can be used.
+        if not err.drain(deadline) or not out.drain(deadline):
+            raise supervise.UnstoppedError
+        return output.getvalue() if result.returncode == 0 else None
 
 
 @dataclass(frozen=True)
@@ -710,7 +801,7 @@ class PlanTreeReader:
     timeout_sec: float
     _environ: Mapping[str, str]
     _resolved: str | None
-    _runner: Callable[..., Any]
+    _runner: Callable[..., Any] | None
     request_deadline: float | None = None
     directory: int | None = None
     # Raises PlanGitError when the working folder no longer passes its admission checks.
@@ -719,7 +810,9 @@ class PlanTreeReader:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
-    def _run(self, args: tuple[str, ...], deadline: float) -> bytes:
+    def _run(
+        self, args: tuple[str, ...], deadline: float, *, stdout_limit: int = _PLAN_STDOUT_LIMIT
+    ) -> bytes:
         if self.request_deadline is not None:
             deadline = min(deadline, self.request_deadline)
         if time.monotonic() >= deadline:
@@ -727,22 +820,47 @@ class PlanTreeReader:
         if self._resolved is None:
             raise PlanGitError("git unavailable")
         try:
-            result = _run_read(
-                args,
-                self.cwd,
-                self._environ,
-                self._resolved,
-                deadline=deadline,
-                runner=self._runner,
-                directory=self.directory,
-                verify_cwd=self.verify_cwd,
-            )
+            if self._runner is None:
+                result = self._capture(args, deadline, stdout_limit, self._resolved)
+            else:
+                result = _run_read(
+                    args,
+                    self.cwd,
+                    self._environ,
+                    self._resolved,
+                    deadline=deadline,
+                    runner=self._runner,
+                    directory=self.directory,
+                    verify_cwd=self.verify_cwd,
+                )
         except subprocess.TimeoutExpired:
             raise PlanGitError("git timed out") from None
         except (OSError, ValueError, subprocess.SubprocessError):
             raise PlanGitError("unreadable") from None
-        if result is None:
+        if time.monotonic() >= deadline:
+            raise PlanGitError("git timed out")
+        if result is None or len(result) > stdout_limit:
             raise PlanGitError("unreadable")
+        return result
+
+    def _capture(
+        self, args: tuple[str, ...], deadline: float, stdout_limit: int, resolved: str
+    ) -> bytes | None:
+        def verify() -> None:
+            if self.verify_cwd is not None:
+                self.verify_cwd(args)
+            elif self.directory is not None:
+                _require_plan_cwd(self.cwd, self.directory)
+
+        result = _capture_plan_read(
+            (resolved, *_SAFE_READ, *args),
+            cwd=self.cwd,
+            env=dict(self._environ),
+            deadline=deadline,
+            stdout_limit=stdout_limit,
+            verify=verify,
+        )
+        verify()
         return result
 
     def tip(self, ref: str) -> str:
@@ -801,7 +919,7 @@ class PlanTreeReader:
             raise PlanGitError("unreadable")
         if len(size) > 19 or int(size) > max_bytes:
             raise PlanGitError("over the byte cap")
-        data = self._run(("cat-file", "blob", oid), deadline)
+        data = self._run(("cat-file", "blob", oid), deadline, stdout_limit=max_bytes)
         if len(data) != int(size):
             raise PlanGitError("unreadable")
         return data
@@ -827,7 +945,11 @@ class PlanTreeReader:
 
     def _tree_names(self, tip: str, parent: str, deadline: float) -> frozenset[str]:
         args = ("ls-tree", "-z", tip)
-        listing = self._run((*args, "--", parent) if parent else args, deadline)
+        listing = self._run(
+            (*args, "--", parent) if parent else args,
+            deadline,
+            stdout_limit=_PLAN_MARKER_STDOUT_LIMIT,
+        )
         entries = listing.split(b"\0", _PLAN_MARKER_ENTRIES + 1)
         if entries[-1] or len(entries) > _PLAN_MARKER_ENTRIES + 1:
             raise PlanGitError("unreadable")
@@ -877,6 +999,7 @@ class PlanTreeReader:
                 path,
             ),
             deadline,
+            stdout_limit=_PLAN_BLAME_STDOUT_LIMIT,
         )
         lines = output.removesuffix(b"\n").split(b"\n")
         if len(lines) != line_count:
@@ -941,7 +1064,7 @@ class PlanTreeReader:
 
 
 def plan_reader(
-    cwd: str, *, timeout_sec: float, runner: Callable[..., Any] = subprocess.run
+    cwd: str, *, timeout_sec: float, runner: Callable[..., Any] | None = None
 ) -> PlanTreeReader:
     environ = probe_environment(
         {

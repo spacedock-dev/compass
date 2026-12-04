@@ -97,4 +97,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "b6ddc62ac1069c1270c7ca0c23116fe4315526d2dd160ceb35aa984a24d7818a": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # Plan git reads bounded through a runner no Codex derivation path calls (#1123)
+    "dd1b4e4b3668d09b17345638ff40f71e0d2824f7d684533625f7b42e07ff0eae": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "1faccafdc17f05e2996d1465d06d756164e8b6024e2ca3dc5ea47e19d4873df1": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "59b63970fcd609b5ebb0ac3d40364248c205e62d03d9db2bbc274d4b6971b889": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
