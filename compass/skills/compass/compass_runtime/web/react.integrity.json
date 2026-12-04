@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2585503,
+    "bytes": 2585779,
     "file": "react.html",
-    "sha256": "654ef2820bd0b0d9de1136baf69544f99085ffa7ca05a206be71ca1c0ab24c94"
+    "sha256": "b8e46a9193257df56cdf525042cc46157abaa4b566e804024dfaab04e31e1dcd"
   },
   "format": 1,
   "frontend": "react",
@@ -247,7 +247,7 @@
       },
       {
         "file": "frontend/src/api/plan.ts",
-        "sha256": "5f79917f21eb6987e2b2273c03b18e1ace40dfdcbe7a7a78fd77aa50cd34d0b9"
+        "sha256": "369a12bd6c885a88246ea5c014bfbe8c2bb49a93130148ceec9d04d363feed4a"
       },
       {
         "file": "frontend/src/api/promptCapacity.ts",
@@ -1023,7 +1023,7 @@
       },
       {
         "file": "frontend/src/plan/PlanPage.tsx",
-        "sha256": "bae62aef2b1cfd6a00fa15729d4b97c7172af439dd40fc3be23651ed58798ccf"
+        "sha256": "ba12316a74f4a20bf1eb90a1aa8548dbf34c496254ccc46b0351f13cb81480ab"
       },
       {
         "file": "frontend/src/plan/PlanSetup.tsx",
@@ -1035,7 +1035,7 @@
       },
       {
         "file": "frontend/src/plan/model.ts",
-        "sha256": "7dd8376a0628fab6eb40f2b94bf4f0986dbdd5dbb952db80cbaca4de9dfbc89c"
+        "sha256": "3a69fa6a8baea54900cab53bb1fe184d14f7ec2eb1ffb2e7ba97920959eb0cd8"
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",

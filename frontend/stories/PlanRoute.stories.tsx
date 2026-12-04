@@ -327,7 +327,9 @@ export const LaneKeepsKnownSessionWhenAnotherFolderCannotBeLookedUp: Story = {
       ...linkedTrackerPlan,
       // The Plan reply has a branch match and a live session whose folder lookup failed.
       lanes: linkedTrackerPlan.lanes.map((lane) =>
-        lane.id === 'github-issue' ? { ...lane, sessionsReason: 'cannot-match' } : lane,
+        lane.id === 'linear-issue'
+          ? { ...lane, sessions: null, sessionsReason: 'cannot-match' }
+          : { ...lane, sessionsReason: 'cannot-match' },
       ),
     },
   },
@@ -342,7 +344,26 @@ export const LaneKeepsKnownSessionWhenAnotherFolderCannotBeLookedUp: Story = {
   },
 };
 
-/* A Done lane says nothing about sessions; an open lane beside it still says which absence. */
+export const OpenAskKeepsTheUncertaintyNoteBesideKnownSessions: Story = {
+  args: {
+    plan: {
+      ...readyPlan,
+      lanes: readyPlan.lanes.map((lane) =>
+        lane.id === 'shelf' ? { ...lane, sessionsReason: 'cannot-match' } : lane,
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const asks = within(await canvas.findByRole('list', { name: 'Open asks' }));
+    await expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
+    await expect(
+      asks.getByRole('link', { name: /^Open session Review the shelf layout/ }),
+    ).toBeVisible();
+    await expect(asks.getByText(LANE_ABSENCES[1])).toBeVisible();
+  },
+};
+
 export const LaneAbsenceHiddenWhenDone: Story = {
   args: { plan: closedBesideOpenPlan() },
   play: async ({ canvasElement }) => {
@@ -350,6 +371,7 @@ export const LaneAbsenceHiddenWhenDone: Story = {
     const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
     const done = within(goal.getByRole('list', { name: 'Done' }));
     await expect(done.getByText('Hang the old map')).toBeVisible();
+    await expect(done.getByText('Review the shelf layout')).toBeVisible();
     for (const absence of LANE_ABSENCES) {
       await expect(done.queryByText(absence)).toBeNull();
     }

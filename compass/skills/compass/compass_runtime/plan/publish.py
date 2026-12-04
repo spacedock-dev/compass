@@ -197,15 +197,15 @@ def _checkout_lanes(
     found: io.PlanCheckout | None,
     issues: dict[str, model.IssueRef],
     evidence: dict[str, bool],
-    unsure: set[str],
+    incomplete: set[str],
 ) -> set[str]:
     if found is None:
         # An unreadable checkout might name any tracker lane.
-        unsure.update(issues)
+        incomplete.update(issues)
         return set()
     if not found.branch_read:
         # An unread branch might name any lane its repository allows, and no other.
-        unsure.update(
+        incomplete.update(
             slug for slug, issue in issues.items() if session_join.could_name(found, issue)
         )
         return set()
@@ -214,7 +214,7 @@ def _checkout_lanes(
     if maybe:
         # Its branch names a GitHub lane in a repository Compass cannot place, so the session
         # may be working on that lane or on any lane the branch also names.
-        unsure.update(maybe | named)
+        incomplete.update(maybe | named)
         return set()
     return named
 
@@ -299,7 +299,7 @@ def _lane_sessions(
                 # The session may name any tracker lane, including one with a folder.
                 incomplete.update(issues)
             else:
-                named = _checkout_lanes(checkout(cwd), issues, evidence, unsure)
+                named = _checkout_lanes(checkout(cwd), issues, evidence, incomplete)
         if len(named) > 1:
             # The session may be working on any of them.
             incomplete.update(named)

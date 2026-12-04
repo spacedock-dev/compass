@@ -562,7 +562,7 @@ export function laneAbsencePlan(
   } as const;
 }
 
-/* A Done lane with no session beside an open one, each published with its absence. */
+/* A Done lane with a partial list beside an open one with no match. */
 export function closedBesideOpenPlan() {
   const plan = laneAbsencePlan('none-found');
   return {
@@ -575,8 +575,8 @@ export function closedBesideOpenPlan() {
         doneWhen: null,
         state: 'done' as const,
         date: null,
-        sessions: [],
-        sessionsReason: 'none-found' as const,
+        sessions: ['session:["codex","shelf:review"]'],
+        sessionsReason: 'cannot-match' as const,
       },
       ...plan.lanes,
     ],

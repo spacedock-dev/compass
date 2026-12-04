@@ -4009,6 +4009,19 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual(([key("s3")], "cannot-match"), joined[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), joined[ORC_LANE])
 
+    def test_a_reader_keeps_matches_when_a_branch_names_their_lane_from_an_unknown_origin(
+        self,
+    ) -> None:
+        origin = "git@github-work:paper-kite/atlas.git"
+        lane_folders = {GH_LANE: str(self.repo), ORC_LANE: str(self.other)}
+        known = (("gh-match", self.repo), ("orc-match", self.other))
+        for branch, orc_reason in (("1180-and-orc-3", "cannot-match"), ("1180-links", None)):
+            with self.subTest(branch=branch):
+                alias = self.clone(branch, origin, branch)
+                lanes = self.lanes((*known, ("unplaced", alias)), lane_folders=lane_folders)
+                self.assertEqual(([key("gh-match")], "cannot-match"), lanes[GH_LANE])
+                self.assertEqual(([key("orc-match")], orc_reason), lanes[ORC_LANE])
+
     def test_a_github_number_from_another_repository_is_not_evidence(self) -> None:
         elsewhere = self.worktree("1180-links", self.other)
         lanes = self.lanes((("s1", elsewhere),))
@@ -4342,6 +4355,28 @@ class LaneJoinPublicationTest(unittest.TestCase):
         )
         self.assertEqual(([key("s1")], None), folder[ORC_LANE])
 
+    def test_a_reader_can_distinguish_a_cold_folder_lane_from_a_folderless_lane_with_git_off(
+        self,
+    ) -> None:
+        lanes = self.lanes(None, git_probe_enabled=False, lane_folders={GH_LANE: str(self.repo)})
+        self.assertEqual((None, "not-checked"), lanes[GH_LANE])
+        self.assertEqual((None, "cannot-match"), lanes[ORC_LANE])
+
+    def test_a_reader_cannot_infer_a_private_or_deleted_session_folder_with_git_off(self) -> None:
+        private = self.worktree("sealed/1180-links")
+        for folder in (private, self.root / "deleted"):
+            with self.subTest(folder=folder):
+                lanes = self.lanes(
+                    (("outside", folder),),
+                    git_probe_enabled=False,
+                    lane_folders={GH_LANE: str(self.repo)},
+                    private={
+                        "roots": [],
+                        "markers": [{"value": private.name, "mode": "component"}],
+                    },
+                )
+                self.assertEqual(([], "none-found"), lanes[GH_LANE])
+
     def test_a_reader_can_tell_when_git_is_off_and_a_lane_folder_misses_a_live_session(
         self,
     ) -> None:
@@ -4397,6 +4432,21 @@ class LaneJoinPublicationTest(unittest.TestCase):
         lanes = self.lanes((("s1", linked), ("s2", self.repo)))
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_reader_keeps_matches_in_lanes_an_unread_checkout_or_branch_could_name(self) -> None:
+        self.listed("other-harbor/signal")
+        origin = "git@github.com:paper-kite/atlas.git"
+        no_head = self.clone("no-head", origin, "1180-links")
+        (no_head / ".git" / "HEAD").unlink()
+        no_branch = self.clone("no-branch", origin, "1180-links")
+        (no_branch / ".git" / "refs" / "heads" / "1180-links").write_text("unreadable\n")
+        lane_folders = {GH_LANE: str(self.repo), ORC_LANE: str(self.other)}
+        known = (("gh-match", self.repo), ("orc-match", self.other))
+        for folder, orc_reason in ((no_head, "cannot-match"), (no_branch, None)):
+            with self.subTest(folder=folder.name):
+                lanes = self.lanes((*known, ("unread", folder)), lane_folders=lane_folders)
+                self.assertEqual(([key("gh-match")], "cannot-match"), lanes[GH_LANE])
+                self.assertEqual(([key("orc-match")], orc_reason), lanes[ORC_LANE])
 
     def test_a_private_session_folder_is_never_read_for_its_branch(self) -> None:
         sealed = self.worktree("sealed/1180-links")

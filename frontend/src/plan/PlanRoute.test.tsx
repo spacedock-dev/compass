@@ -1232,4 +1232,78 @@ describe('tracker links and lane absences', () => {
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     expect(screen.getByText('Sessions not checked yet')).toBeVisible();
   });
+
+  it('keeps the uncertainty note when none of a partial list has reached the board', async () => {
+    const plan = unlistedSessionPlan();
+    const page = mountPlan({
+      ...plan,
+      lanes: plan.lanes.map((lane) => ({ ...lane, sessionsReason: 'cannot-match' })),
+    });
+    await page.settle();
+    const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
+    expect(goal.getByText("Compass can't tell which sessions work on this")).toBeVisible();
+    expect(goal.queryByText('Sessions not checked yet')).toBeNull();
+  });
+
+  it('shows a reader the known session and the uncertainty note on an open lane', async () => {
+    const plan = githubPlan('ok');
+    const page = mountPlan({
+      ...plan,
+      lanes: plan.lanes.map((lane) => ({
+        ...lane,
+        state: 'running',
+        sessionsReason: 'cannot-match',
+      })),
+    });
+    await page.settle();
+    const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
+    expect(goal.getByRole('link', { name: /^Open session Review the shelf layout/ })).toBeVisible();
+    expect(goal.getByText("Compass can't tell which sessions work on this")).toBeVisible();
+  });
+
+  it.each([
+    ['none-found', 'Compass found no session for this'],
+    ['not-checked', 'Sessions not checked yet'],
+  ])('shows the reader a known session without a contradictory %s note', async (reason, words) => {
+    const plan = githubPlan('ok');
+    const page = mountPlan({
+      ...plan,
+      lanes: plan.lanes.map((lane) => ({ ...lane, state: 'running', sessionsReason: reason })),
+    });
+    await page.settle();
+    const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
+    expect(goal.getByRole('link', { name: /^Open session Review the shelf layout/ })).toBeVisible();
+    expect(goal.queryByText(words)).toBeNull();
+  });
+
+  it.each(['done', 'dropped'])(
+    'shows a reader the known session without a note on a %s lane',
+    async (state) => {
+      const plan = githubPlan('ok');
+      const page = mountPlan({
+        ...plan,
+        lanes: plan.lanes.map((lane) => ({ ...lane, state, sessionsReason: 'cannot-match' })),
+      });
+      await page.settle();
+      const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
+      expect(
+        goal.getByRole('link', { name: /^Open session Review the shelf layout/ }),
+      ).toBeVisible();
+      expect(goal.queryByText("Compass can't tell which sessions work on this")).toBeNull();
+    },
+  );
+
+  it('shows a reader the known session and the uncertainty note on an open ask', async () => {
+    const page = mountPlan({
+      ...readyPlan,
+      lanes: readyPlan.lanes.map((lane) =>
+        lane.id === 'shelf' ? { ...lane, sessionsReason: 'cannot-match' } : lane,
+      ),
+    });
+    await page.settle();
+    const asks = within(screen.getByRole('list', { name: 'Open asks' }));
+    expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
+    expect(asks.getByRole('link', { name: /^Open session Review the shelf layout/ })).toBeVisible();
+    expect(asks.getByText("Compass can't tell which sessions work on this")).toBeVisible();
+  });
 });

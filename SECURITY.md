@@ -1509,8 +1509,8 @@ paths, refs, commit IDs, line numbers and raw status words that the grammar did 
 
 <a name="plan-session-join"></a>
 
-The session join uses working folders, and whether each board row recorded its session's end,
-held in memory with the current board snapshot. Compass
+The session join uses working folders, when recorded, and whether each board row recorded its
+session's end. This evidence is held in memory with the current board snapshot. Compass
 checks each session folder's ancestry under the declared privacy rules before comparing the
 device and inode to the declared lane folders. It links a session when exactly one lane folder
 appears in the admitted ancestry, and links it to no lane when two do. A session below no lane
@@ -1619,17 +1619,18 @@ matched sessions, the list is null with `cannot-match` when the lane has neither
 evidence; when its declared lane folder was refused; when a session sat in two lane folders, or
 on a branch naming two lanes' issues, one of them this lane's;
 when a session checkout that might name it could not be read; when a session checkout's branch
-could not be read and its origin allows the lane (every Linear lane, and a GitHub lane of that
-origin's repository, or every GitHub lane when the origin is unknown or not on github.com);
+could not be read and its origin allows the lane (Linear lanes whose repository rules allow
+that checkout, and GitHub lanes of that origin's repository or every GitHub lane when the
+origin is unknown or not on github.com);
 when a session checkout's origin is unknown or not on github.com and its branch names the
 lane's GitHub number, or names this lane beside such a number; when a session folder that could
 be in the lane could not be looked up; when the lane's tracker sources name different issues for
 it, or one names an issue and another none; or under `--no-git` when a tracker lane has no
 usable folder or a running session outside the lane folders might be on its branch.
-An ambiguous session, a session folder that cannot be looked up, or a running session without
-a recorded folder leaves affected lanes with `cannot-match` and any known matches. The same
-holds under `--no-git` when a running session might be on the lane's branch. Other lists of
-matched keys carry a null reason. The list is null with
+When Compass cannot place a session that could belong to the lane, the lane keeps any known
+matches and carries `cannot-match`. This includes a running session without a recorded folder
+and the cases above where the session's folder, checkout, branch or origin leaves multiple
+possibilities. Other lists of matched keys carry a null reason. The list is null with
 `not-checked` only for a cold snapshot. A private or deleted session folder joins no lane and
 its checkout is never read. The same holds for a folder whose ancestry Compass could look up
 but could not clear under the ownership rule or the marker scan cap. Folders above the user's own,

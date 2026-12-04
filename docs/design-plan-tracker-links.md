@@ -38,15 +38,16 @@ An empty `sessions` list would read as "nobody is on this". It is published only
 could have been matched: it has an admitted folder, or some readable checkout had a branch that
 could have named its issue. A GitHub lane counts only checkouts of its own repository as evidence,
 since a branch in another repository can never name it. A checkout that could not be read might
-name any tracker lane, so it turns "none found" into "can't tell" for every tracker lane.
-With Git reads off, the same uncertainty applies to every admitted live session outside the lane
-folders. This is the "structurally-present default" rule in
+name any tracker lane, so every affected lane keeps its matches and says "can't tell". With Git
+reads off, the same uncertainty applies to every admitted live session outside the lane folders.
+This is the "structurally-present default" rule in
 AGENTS.md applied to a new field.
 
 The same rule covers every session Compass could not place. A lane whose declared folder was
 refused might hold a session Compass cannot see. A session inside two lane folders, or on a branch
-naming two lanes' issues, might be working on either. Each of those lanes says "can't tell" and
-keeps any matches it already has. A `HEAD` naming a branch Git would refuse, or a reftable stack Compass
+naming two lanes' issues, might be working on either. Each affected lane says "can't tell" and
+keeps any matches it already has. An unread branch or unplaced origin qualifies the list only on
+lanes the checkout could still name. A `HEAD` naming a branch Git would refuse, or a reftable stack Compass
 cannot place, is a checkout whose branch is unread rather than a checkout on no branch (see
 [the 2026-12-03 edge cases](#branch-matching-edge-cases-2026-12-03) and
 [reading reftable](#reading-reftable-2026-12-03)).
