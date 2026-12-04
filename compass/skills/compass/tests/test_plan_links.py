@@ -7,6 +7,7 @@ import functools
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -593,7 +594,12 @@ class SessionCheckoutTest(unittest.TestCase):
         git(self.repo, "pack-refs", "--all")
         found = self.checkout(self.repo)
         assert found is not None
-        # A packed branch has no loose value to check, and is named.
+        # Nor the length the records in `packed-refs` must have.
+        self.assertEqual((None, False, None), (found.branch, found.branch_read, found.origin))
+        (self.repo / ".git" / "packed-refs").unlink()
+        found = self.checkout(self.repo)
+        assert found is not None
+        # With neither file `main` is not yet born, and named whatever the length.
         self.assertEqual(("main", True, None), (found.branch, found.branch_read, found.origin))
 
     def test_a_person_whose_checkout_config_rewrites_origin_names_no_repository(self) -> None:
@@ -3257,9 +3263,10 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
             loose.unlink()
             os.link(outside, loose)
 
-        def folder() -> None:
+        def fifo() -> None:
+            # Git would block reading it; Compass never opens it to read.
             loose.unlink()
-            loose.mkdir()
+            os.mkfifo(loose)
 
         steps: tuple[tuple[str, Callable[[], object]], ...] = (
             ("notes", lambda: replace(b"not a ref at all\n")),
@@ -3269,12 +3276,10 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
             ("oversized", lambda: replace(b"ref: refs/heads/b5" + b"\n" * 300)),
             ("linked", link),
             ("hard link", hard),
-            ("folder", folder),
+            ("fifo", fifo),
         )
         for label, make in steps:
             with self.subTest(label=label):
-                if loose.is_dir():
-                    loose.rmdir()
                 loose.unlink(missing_ok=True)
                 loose.write_bytes(outside.read_bytes())
                 make()
@@ -3865,6 +3870,490 @@ class LaneJoinPublicationTest(unittest.TestCase):
         git(folder, "symbolic-ref", "HEAD", "refs/heads/old")
         self.assertEqual("ORC-3-catalogue", git_quiet(folder, "branch", "--show-current"))
         self.assertEqual(([key("s1")], None), self.lanes((("s1", folder),))[ORC_LANE])
+
+    def test_a_session_with_an_uppercase_loose_object_name_joins_its_lane(self) -> None:
+        branch = "ORC-3-catalogue"
+        git(self.repo, "switch", "-q", "-c", branch)
+        loose = self.repo / ".git" / "refs" / "heads" / branch
+        original = loose.read_bytes()
+        self.assertNotEqual(original, original.upper())
+        loose.write_bytes(original.upper())
+        self.assertEqual(branch, git_quiet(self.repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes((("s1", self.repo),))[ORC_LANE])
+
+    def test_a_session_on_an_unborn_branch_joins_its_lane_when_the_ref_is_a_folder(self) -> None:
+        branch = "ORC-3-catalogue"
+        git(self.repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        ref_folder = self.repo / ".git" / "refs" / "heads" / branch
+        sessions = (("s1", self.repo),)
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        ref_folder.mkdir()
+        self.assertEqual(branch, git_quiet(self.repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        (ref_folder / ".private-marker").touch()
+        private = {"roots": [], "markers": [], "marker_files": [".private-marker"]}
+        lanes = self.lanes(sessions, private=private)
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_branch_with_no_loose_file_joins_only_when_git_can_read_its_packed_refs(
+        self,
+    ) -> None:
+        branch = "ORC-3-catalogue"
+        git(self.repo, "tag", "-a", "-m", "Synthetic tag", "v1")
+        git(self.repo, "pack-refs", "--all")
+        git(self.repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        dotgit = self.repo / ".git"
+        leaf, packed = dotgit / "refs" / "heads" / branch, dotgit / "packed-refs"
+        written = packed.read_bytes()
+        # Git writes a peel line under an annotated tag; the file must still read as Git's.
+        self.assertIn(b"\n^", written)
+        header, _, records = written.partition(b"\n")
+        self.assertTrue(header.startswith(b"# pack-refs with: "), header)
+        oid = records.split(b" ", 1)[0]
+        own = b" refs/heads/" + branch.encode() + b"\n"
+        upper = re.sub(rb"(?m)^(\^?)([0-9a-f]+)", lambda m: m[1] + m[2].upper(), records)
+        self.assertNotEqual(records, upper)
+        sessions = (("s1", self.repo),)
+
+        def folder() -> None:
+            packed.unlink()
+            packed.mkdir()
+
+        def write(data: bytes) -> Callable[[], None]:
+            def place() -> None:
+                packed.write_bytes(data)
+
+            return place
+
+        for shape in ("missing", "folder"):
+            with self.subTest(shape=shape):
+                if shape == "folder":
+                    leaf.mkdir(parents=True)
+                for label, damage in (
+                    ("a folder", folder),
+                    ("an unexpected line", write(b"not a packed ref\n")),
+                    ("a stray line after Git's", write(written + b"x\n")),
+                    ("no last line end", write(written.rstrip(b"\n"))),
+                    # Git takes only `# pack-refs with: `, its space included, as the header.
+                    ("a header with no space", write(written.replace(b"with: ", b"with:", 1))),
+                    ("a header with a tab", write(written.replace(b"with: ", b"with:\t", 1))),
+                    ("a comment for a header", write(b"# comment\n" + records)),
+                    ("a peel line with no ref", write(b"^" + oid + b"\n" + records)),
+                    # Git checks an object name on the record it looks up.
+                    ("an object name not in hex", write(b"z" + oid[1:] + own + records)),
+                    ("an empty ref name", write(oid + b" \n" + records)),
+                ):
+                    with self.subTest(packed=label):
+                        damage()
+                        try:
+                            with self.assertRaises(subprocess.CalledProcessError):
+                                git_quiet(self.repo, "branch", "--show-current")
+                            lanes = self.lanes(sessions)
+                            self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+                        finally:
+                            if packed.is_dir():
+                                packed.rmdir()
+                            packed.write_bytes(written)
+                for label, restore in (
+                    ("as Git wrote it", write(written)),
+                    ("with no header", write(records)),
+                    ("in uppercase hex", write(header + b"\n" + upper)),
+                    ("absent", packed.unlink),
+                ):
+                    with self.subTest(packed=label):
+                        restore()
+                        self.assertEqual(branch, git_quiet(self.repo, "branch", "--show-current"))
+                        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+                packed.write_bytes(written)
+
+    def packed_branch(self, *init: str) -> tuple[Path, str, bytes]:
+        """A repository whose HEAD names a branch with no loose file, beside Git's `packed-refs`."""
+        repo = self.root / "packed"
+        git(self.root, "init", "-q", *init, "-b", "main", str(repo))
+        git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        git(repo, "tag", "-a", "-m", "Synthetic tag", "v1")
+        git(repo, "pack-refs", "--all")
+        branch = "ORC-3-catalogue"
+        git(repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        return repo, branch, (repo / ".git" / "packed-refs").read_bytes()
+
+    def test_a_linked_or_oversized_packed_refs_leaves_the_branch_unread_though_git_reads_it(
+        self,
+    ) -> None:
+        repo, branch, written = self.packed_branch()
+        packed = repo / ".git" / "packed-refs"
+        outside = self.root / "outside-packed-refs"
+        outside.write_bytes(written)
+        sessions = (("s1", repo),)
+        # The documented cap, written out so a change to the runtime's own constant shows.
+        cap = 8 * 1024 * 1024
+        header = b"# pack-refs with: "
+        records = written.partition(b"\n")[2]
+
+        def sized(size: int) -> bytes:
+            # A header Git reads whatever its length, padded so the whole file is `size` bytes.
+            data = header + b"x" * (size - len(header) - 1 - len(records)) + b"\n" + records
+            self.assertEqual(size, len(data))
+            return data
+
+        def symlink() -> None:
+            packed.unlink()
+            packed.symlink_to(outside)
+
+        def hard_link() -> None:
+            packed.unlink()
+            packed.hardlink_to(outside)
+
+        for label, place, joins in (
+            ("a symbolic link", symlink, False),
+            ("a hard link", hard_link, False),
+            ("one byte over the cap", lambda: packed.write_bytes(sized(cap + 1)), False),
+            ("at the cap", lambda: packed.write_bytes(sized(cap)), True),
+        ):
+            with self.subTest(packed=label):
+                place()
+                try:
+                    self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                    expected = ([key("s1")], None) if joins else (None, session_join.CANNOT_MATCH)
+                    self.assertEqual(expected, self.lanes(sessions)[ORC_LANE])
+                finally:
+                    packed.unlink()
+                    packed.write_bytes(written)
+
+    def test_a_sha256_branch_with_no_loose_file_joins_only_on_packed_refs_git_reads(
+        self,
+    ) -> None:
+        repo, branch, written = self.packed_branch("--object-format=sha256")
+        packed = repo / ".git" / "packed-refs"
+        self.assertEqual(64, len(written.partition(b"\n")[2].split(b" ", 1)[0]))
+        sessions = (("s1", repo),)
+        self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        # A SHA-1 length record, which Git stops on in a SHA-256 repository.
+        packed.write_bytes(b"1" * 40 + b" refs/heads/main\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git_quiet(repo, "branch", "--show-current")
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_branch_with_no_loose_file_is_unread_when_packed_refs_exists_and_config_is_not(
+        self,
+    ) -> None:
+        # Unread, the config cannot say which object name length `packed-refs` must carry.
+        repo, branch, written = self.packed_branch("--object-format=sha256")
+        dotgit = repo / ".git"
+        packed, config = dotgit / "packed-refs", dotgit / "config"
+        config.write_bytes(config.read_bytes() + b"#" + b" " * (256 * 1024) + b"\n")
+        sessions = (("s1", repo),)
+        for shape in ("missing", "folder"):
+            with self.subTest(shape=shape):
+                if shape == "folder":
+                    (dotgit / "refs" / "heads" / branch).mkdir(parents=True)
+                for label, data, git_reads in (
+                    ("as Git wrote it", written, True),
+                    ("with a SHA-1 length record", b"1" * 40 + b" refs/heads/main\n", False),
+                ):
+                    with self.subTest(packed=label):
+                        packed.write_bytes(data)
+                        if git_reads:
+                            self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                        else:
+                            with self.assertRaises(subprocess.CalledProcessError):
+                                git_quiet(repo, "branch", "--show-current")
+                        lanes = self.lanes(sessions)
+                        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+                with self.subTest(packed="absent"):
+                    # With no `packed-refs` the branch is unborn, whatever the length.
+                    packed.unlink()
+                    self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                    self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_repository_with_no_config_reads_its_branch_as_sha1_as_git_does(self) -> None:
+        repo, branch, written = self.packed_branch()
+        dotgit = repo / ".git"
+        (dotgit / "config").unlink()
+        sessions = (("s1", repo),)
+        self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        loose = dotgit / "refs" / "heads" / branch
+        loose.write_bytes(written.partition(b"\n")[2].split(b" ", 1)[0] + b"\n")
+        self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_linked_session_whose_common_pointer_is_refused_leaves_its_lane_uncertain(
+        self,
+    ) -> None:
+        folder = self.worktree("ORC-3-catalogue")
+        pointer = self.repo / ".git" / "worktrees" / folder.name / "commondir"
+        sessions = (("s1", folder), ("s2", self.other))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        outside = self.root / "outside-commondir"
+        outside.write_bytes(pointer.read_bytes())
+        pointer.unlink()
+        pointer.symlink_to(outside)
+        self.assertEqual("ORC-3-catalogue", git_quiet(folder, "branch", "--show-current"))
+        # The other session's branch was read, so only s1 keeps the lane from none found.
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_session_whose_branch_chain_loops_leaves_its_possible_lanes_uncertain(self) -> None:
+        branch = "ORC-3-catalogue"
+        git(self.repo, "symbolic-ref", f"refs/heads/{branch}", "refs/heads/old")
+        git(self.repo, "symbolic-ref", "refs/heads/old", f"refs/heads/{branch}")
+        git(self.repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        with self.assertRaises(subprocess.CalledProcessError) as refused:
+            git_quiet(self.repo, "branch", "--show-current")
+        self.assertEqual("", refused.exception.stdout)
+        lanes = self.lanes((("s1", self.repo), ("s2", self.other)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_a_linked_reftable_session_joins_after_one_read_of_its_common_pointer(self) -> None:
+        require_reftable(self)
+        repo = self.root / "table"
+        git(self.root, "init", "-q", "--ref-format=reftable", "-b", "main", str(repo))
+        git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+        worktree = self.worktree("ORC-3-catalogue", repo)
+        self.assertEqual("ORC-3-catalogue", git_quiet(worktree, "branch", "--show-current"))
+        with mock.patch.object(
+            runtime_io, "_read_plan_leaf_at", wraps=runtime_io._read_plan_leaf_at
+        ) as reads:
+            self.assertEqual(([key("s1")], None), self.lanes((("s1", worktree),))[ORC_LANE])
+        self.assertEqual(1, sum(call.args[1] == "commondir" for call in reads.call_args_list))
+
+    def test_a_session_late_in_a_packed_reftable_joins_its_lane_with_bounded_work(self) -> None:
+        require_reftable(self)
+        branch = "zzz-ORC-3-catalogue"
+        for block_size in (4096, 256):
+            with self.subTest(block_size=block_size):
+                repo = self.root / f"table-{block_size}"
+                git(self.root, "init", "-q", "--ref-format=reftable", "-b", branch, str(repo))
+                git(repo, "config", "reftable.blockSize", str(block_size))
+                git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+                commit = git_quiet(repo, "rev-parse", "HEAD")
+                subprocess.run(
+                    [GIT or "git", "update-ref", "--stdin"],
+                    cwd=repo,
+                    input="".join(f"create refs/heads/a{n:04d} {commit}\n" for n in range(1500)),
+                    text=True,
+                    check=True,
+                    env={
+                        **os.environ,
+                        "GIT_CONFIG_GLOBAL": os.devnull,
+                        "GIT_CONFIG_SYSTEM": os.devnull,
+                    },
+                )
+                git(repo, "pack-refs", "--all")
+                (path,) = rt_stack_paths(repo)
+                table = reftable._Table(path.read_bytes())
+                self.assertGreater(table.index_root, 0)
+                _, records = table._index_block(table.index_root, reftable._Budget())
+                child = records[0][1] or table.header_len
+                self.assertEqual(ord("i" if block_size == 256 else "r"), table.data[child])
+                self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                with rt_counted_work(reftable._WORK_BUDGET, records=800):
+                    lanes = self.lanes((("s1", repo),))
+                self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+
+    def test_a_session_whose_ref_index_cannot_place_its_branch_leaves_its_lane_uncertain(
+        self,
+    ) -> None:
+        require_reftable(self)
+        repo = self.root / "table"
+        git(self.root, "init", "-q", "--ref-format=reftable", "-b", "main", str(repo))
+        folder = repo / ".git" / "reftable"
+        path = folder / "0x000000000001-0x000000000001-c0ffee00.ref"
+        (folder / "tables.list").write_text(path.name + "\n")
+        alias, branch = b"refs/heads/old", b"refs/heads/m-ORC-3-catalogue"
+        earlier, final = b"refs/heads/earlier", b"refs/heads/zzz"
+        refs = rt_table(
+            [
+                [rt_symref(b"HEAD", alias)],
+                [rt_object(earlier)],
+                [rt_symref(alias, branch)],
+                [rt_object(final)],
+            ]
+        )
+        first, second, third, fourth = rt_block_starts(refs)
+        first_entry = rt_index_record(b"HEAD", first)
+        earlier_entry = rt_index_record(earlier, second)
+        alias_entry = rt_index_record(alias, third)
+        last_entry = rt_index_record(final, fourth)
+        valid_index = [first_entry, earlier_entry, alias_entry, last_entry]
+        path.write_bytes(rt_indexed(refs, valid_index))
+        sessions = (("s1", repo),)
+        self.assertEqual("m-ORC-3-catalogue", git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        for label, records in (
+            ("the chosen pointer skips the branch block", [first_entry, earlier_entry, last_entry]),
+            ("the index ends before the ref blocks", [first_entry, earlier_entry]),
+            (
+                "the preceding block ends at a different key",
+                [first_entry, rt_index_record(earlier + b"x", second), alias_entry, last_entry],
+            ),
+            (
+                "the chosen block ends at a different key",
+                [first_entry, earlier_entry, rt_index_record(alias + b"x", third), last_entry],
+            ),
+        ):
+            with self.subTest(label=label):
+                path.write_bytes(rt_indexed(refs, records))
+                self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+        # A second block at the top level must start after the first block's last key.
+        second_top = rt_indexed(refs, [last_entry])[len(refs) - 68 : -68]
+        path.write_bytes(rt_indexed(refs, valid_index, second_top))
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+        # A lookup can fall between two top-level blocks when the branch is unborn.
+        second_top = rt_indexed(refs, [alias_entry, last_entry])[len(refs) - 68 : -68]
+        path.write_bytes(rt_indexed(refs, [first_entry, earlier_entry], second_top))
+        self.assertEqual("m-ORC-3-catalogue", git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        # A valid leaf route does not rescue a parent that gives its child the wrong last key.
+        lower_pos = len(refs) - 68
+        top = rt_indexed(refs, [rt_index_record(final + b"x", lower_pos)])[lower_pos:-68]
+        two_levels = bytearray(rt_indexed(refs, valid_index, top))
+        two_levels[-44:-36] = (len(two_levels) - 68 - len(top)).to_bytes(8, "big")
+        path.write_bytes(rt_reseal(bytes(two_levels)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+        # With no preceding index entry, the seek must start at the first physical ref block.
+        hidden_first = rt_table(
+            [[rt_object(b"AUTO_MERGE")], [rt_symref(b"HEAD", branch), rt_object(branch)]]
+        )
+        _, head_block = rt_block_starts(hidden_first)
+        path.write_bytes(rt_indexed(hidden_first, [rt_index_record(branch, head_block)]))
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+        path.write_bytes(rt_indexed(refs, valid_index))
+        # This tiny table trips the same work cap without risking an expensive mutant.
+        with mock.patch.object(reftable, "_WORK_BUDGET", 1):
+            self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_session_whose_ref_index_points_outside_its_blocks_leaves_its_lane_uncertain(
+        self,
+    ) -> None:
+        require_reftable(self)
+        repo = self.root / "table"
+        git(self.root, "init", "-q", "--ref-format=reftable", "-b", "main", str(repo))
+        folder = repo / ".git" / "reftable"
+        path = folder / "0x000000000001-0x000000000001-c0ffee00.ref"
+        (folder / "tables.list").write_text(path.name + "\n")
+        sessions = (("s1", repo),)
+        branch_head = rt_symref(b"HEAD", b"refs/heads/ORC-3-catalogue")
+        # A lower index block whose entry points forward, at the root above it: followed, the
+        # two would send the seek round until the work cap stopped it.
+        refs = rt_table([[branch_head]])
+        lower_pos = len(refs) - 68
+        root = rt_indexed(refs, [rt_index_record(b"HEAD", lower_pos)])[lower_pos:-68]
+        root_pos = lower_pos + len(root)
+
+        def two_levels(lower_points_at: int) -> bytes:
+            data = bytearray(rt_indexed(refs, [rt_index_record(b"HEAD", lower_points_at)], root))
+            self.assertEqual(root, data[root_pos:-68])
+            data[-44:-36] = root_pos.to_bytes(8, "big")
+            return rt_reseal(bytes(data))
+
+        # The control: the root points down at the lower block, and it at the ref block.
+        path.write_bytes(two_levels(0))
+        self.assertEqual("ORC-3-catalogue", git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        # Git itself would follow this loop without end, so Git is not asked.
+        path.write_bytes(two_levels(root_pos))
+        with rt_counted_work(reftable._WORK_BUDGET, records=16):
+            self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+        # An index block made of the header's update indexes, whose one entry leads to the first
+        # ref block: Git writes no block inside the header, so a pointer there is damage.
+        in_header = rt_table([[branch_head, rt_object(b"ZZz")]], low=0x6900000F00185A5A)
+        in_header = in_header[:16] + bytes.fromhex("7a00000004000100") + in_header[24:]
+        self.assertEqual(b"i", in_header[8:9])
+        path.write_bytes(rt_indexed(rt_reseal(in_header), [rt_index_record(b"ZZz", 8)]))
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_session_whose_older_table_breaks_after_head_s_block_leaves_its_lane_uncertain(
+        self,
+    ) -> None:
+        require_reftable(self)
+        keep_tables(self)
+        repo = self.root / "table"
+        git(self.root, "init", "-q", "--ref-format=reftable", "-b", "main", str(repo))
+        folder = repo / ".git" / "reftable"
+        for table in folder.glob("*.ref"):
+            table.unlink()
+        older = folder / "0x000000000001-0x000000000001-c0ffee01.ref"
+        newer = folder / "0x000000000002-0x000000000002-c0ffee02.ref"
+        (folder / "tables.list").write_text(f"{older.name}\n{newer.name}\n")
+        # The branch sorts past every ref of the older table, so its own lookup runs off that
+        # table's index and reads only the last two blocks.
+        newer.write_bytes(
+            rt_table([[rt_symref(b"HEAD", b"refs/heads/zzz-ORC-3-catalogue")]], low=2, high=2)
+        )
+        names = [b"HEAD", b"refs/heads/a", b"refs/heads/b", b"refs/heads/c"]
+        refs = rt_table(
+            [[rt_symref(b"HEAD", b"refs/heads/old")], *([rt_object(name)] for name in names[1:])]
+        )
+        starts = rt_block_starts(refs)
+        good = rt_indexed(
+            refs, [rt_index_record(*entry) for entry in zip(names, starts, strict=True)]
+        )
+        sessions = (("s1", repo),)
+        older.write_bytes(good)
+        self.assertEqual("zzz-ORC-3-catalogue", git_quiet(repo, "branch", "--show-current"))
+        self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+        # HEAD ends its block, so Git reads on into the next one, whose restart count is damaged.
+        older.write_bytes(good[: starts[2] - 2] + b"\xff\xff" + good[starts[2] :])
+        with self.assertRaises(subprocess.CalledProcessError):
+            git_quiet(repo, "branch", "--show-current")
+        self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
+
+    def test_a_session_whose_first_ref_block_is_not_one_leaves_its_lane_uncertain(self) -> None:
+        require_reftable(self)
+        branch = "zzz-ORC-3-catalogue"
+        # Thirty refs that sort before HEAD put it past the first two of the 256-byte blocks, so
+        # the index's way to it passes the first block by.
+        before_head = "".join(
+            f"create A{chr(65 + n // 26)}{chr(65 + n % 26)}_REF {{commit}}\n" for n in range(30)
+        )
+        for object_format in ("sha1", "sha256"):
+            with self.subTest(object_format=object_format):
+                repo = self.root / f"table-{object_format}"
+                git(
+                    self.root,
+                    "init",
+                    "-q",
+                    "--ref-format=reftable",
+                    f"--object-format={object_format}",
+                    "-b",
+                    branch,
+                    str(repo),
+                )
+                git(repo, "config", "reftable.blockSize", "256")
+                git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic start")
+                commit = git_quiet(repo, "rev-parse", "HEAD")
+                subprocess.run(
+                    [GIT or "git", "update-ref", "--stdin"],
+                    cwd=repo,
+                    input=before_head.format(commit=commit),
+                    text=True,
+                    check=True,
+                    env={
+                        **os.environ,
+                        "GIT_CONFIG_GLOBAL": os.devnull,
+                        "GIT_CONFIG_SYSTEM": os.devnull,
+                    },
+                )
+                git(repo, "pack-refs", "--all")
+                (path,) = rt_stack_paths(repo)
+                data = path.read_bytes()
+                table = reftable._Table(data)
+                _, previous, _ = table.index_seek(b"HEAD", reftable._Budget())
+                self.assertIsNotNone(previous, git_version())
+                self.assertGreater(0 if previous is None else previous[1], 0, git_version())
+                sessions = (("s1", repo),)
+                self.assertEqual(branch, git_quiet(repo, "branch", "--show-current"))
+                self.assertEqual(([key("s1")], None), self.lanes(sessions)[ORC_LANE])
+                # The first block's type, outside the footer's seal: Git then reads no refs
+                # from the table, and names no branch.
+                damaged = bytearray(data)
+                damaged[table.header_len] = ord("o")
+                path.write_bytes(bytes(damaged))
+                self.assertEqual("", git_quiet(repo, "branch", "--show-current"))
+                self.assertEqual((None, session_join.CANNOT_MATCH), self.lanes(sessions)[ORC_LANE])
 
     def test_a_branch_that_may_be_another_never_lets_a_lane_say_none_found(self) -> None:
         folder = self.worktree("scratch-1251")

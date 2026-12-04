@@ -118,4 +118,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "ed638c057b7707d5de12986d620514fdc0c87b4ddaf6207f0a030a8a88f240ec": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # Plan-only checkout branch reads (reftable seek, packed-refs checks) do not change Codex case
+    # derivation
+    "a8a8458d4631adbcd081b124963b17ebf8e9b1d9daf111d481d854a5953967f1": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "d1aa4bdc2979e1f1608ba61e41f945aefd7b3f2a1e3b8a683799f6dc9acc5adf": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "cc9e2aa8f38f7413ddaf96b1c7272dba3efc6a5607b64b345abd4ecddeb5c6ac": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }

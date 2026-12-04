@@ -1472,9 +1472,25 @@ _GIT_SPACE = b" \t\n\r"
 # A loose ref Git reads as a value, by the repository's object name length: an object name of
 # exactly that length, then the end, a NUL or whitespace (refs/files-backend.c).
 _LOOSE_OBJECTS = {
-    length: re.compile(rb"[0-9a-f]{%d}(?:[\0 \t\n\r].*)?" % (2 * length), re.DOTALL)
+    length: re.compile(rb"[0-9a-fA-F]{%d}(?:[\0 \t\n\r].*)?" % (2 * length), re.DOTALL)
     for length in (20, 32)
 }
+# Git's `packed-refs`, which it reads for a branch with no loose file and stops on when the file
+# is unreadable or holds a line it does not expect (refs/packed-backend.c): an optional header
+# line starting `# pack-refs with: `, the space included (Git 2.56.1 stops on one without it),
+# then `<object name> <ref>` lines of the repository's object name length, each optionally
+# followed by one `^<object name>` peel line. Git checks less than this for one lookup; a file
+# it might still read leaves the branch unread, never named wrongly.
+_PACKED_REFS = {
+    length: re.compile(
+        rb"(?:# pack-refs with: [^\n]*\n)?"
+        rb"(?:[0-9a-fA-F]{%d} [^\x00-\x20\x7f]+\n(?:\^[0-9a-fA-F]{%d}\n)?)*"
+        % (2 * length, 2 * length)
+    )
+    for length in (20, 32)
+}
+# A `packed-refs` of about 100,000 refs; a larger one leaves the branch unread.
+_PACKED_REFS_BYTES = 8 * 1024 * 1024
 # Git takes a folder as a checkout when its HEAD is a commit or any `ref: refs/` line, and
 # otherwise passes over it to the checkout above (setup.c `validate_headref`).
 _GIT_HEAD = re.compile(rb"ref:\s*refs/.*", re.DOTALL)
@@ -1875,17 +1891,31 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
             # ignores a HEAD file that holds one: the stack decides. Whether there is a stack is
             # one look for its folder; with one, the branch is one this read cannot place.
             return PlanCheckout(None, branch_read=not _present_at(gitdir, "reftable"))
-        configs = _checkout_configs(gitdir, policy)
+        return _checkout_on_ref(gitdir, (branch, read), policy)
+
+
+def _checkout_on_ref(
+    gitdir: int, from_head_file: tuple[str | None, bool], policy: PlanPathPolicy
+) -> PlanCheckout:
+    try:
+        common = _plan_common_dir(gitdir, policy)
+    except (PlanReadError, NotOwnedError, OSError):
+        return PlanCheckout(None, branch_read=False)
+    try:
+        configs = _checkout_configs(gitdir, common, policy)
         storage = _ref_storage(None if configs is None else configs[0])
-        branch, read = _stored_branch(gitdir, configs, storage, (branch, read), policy)
+        branch, read = _stored_branch(gitdir, common, configs, storage, from_head_file, policy)
         if read and branch is None:
             return PlanCheckout(None)
         origin, absent = _checkout_origin(configs)
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
+    finally:
+        os.close(common)
 
 
 def _stored_branch(
     gitdir: int,
+    common: int,
     configs: _Configs | None,
     storage: bytes | None,
     from_head_file: tuple[str | None, bool],
@@ -1898,10 +1928,13 @@ def _stored_branch(
     """
     if storage == b"reftable":
         hash_len = _object_hash_len(None if configs is None else configs[0])
-        own = None if hash_len is None else _reftable_stack(gitdir, hash_len, policy)
+        if hash_len is None:
+            return None, False
+        own = _reftable_stack(gitdir, hash_len, policy)
         branch, read = _reftable_branch(None if own is None else own.head())
-        if branch is not None and own is not None and hash_len is not None:
-            shared = _shared_reftable_stack(gitdir, own, hash_len, policy)
+        if branch is not None:
+            same_dir = os.path.samestat(os.fstat(gitdir), os.fstat(common))
+            shared = own if same_dir else _reftable_stack(common, hash_len, policy)
             return _reftable_symref_end(branch, shared)
         return branch, read
     if storage is None:
@@ -1909,24 +1942,14 @@ def _stored_branch(
     branch, read = from_head_file
     if branch is None:
         return branch, read
-    hash_len = _object_hash_len(None if configs is None else configs[0])
-    return _loose_symref_end(gitdir, branch, hash_len, policy)
-
-
-def _shared_reftable_stack(
-    gitdir: int, own: reftable.Stack, hash_len: int, policy: PlanPathPolicy
-) -> reftable.Stack | None:
-    """The stack that holds the branches: a linked worktree's are in the common directory's."""
-    try:
-        if _read_plan_leaf_at(gitdir, "commondir", _GIT_POINTER_BYTES) is None:
-            return own
-        common = _plan_common_dir(gitdir, policy)
-        try:
-            return _reftable_stack(common, hash_len, policy)
-        finally:
-            os.close(common)
-    except (PlanReadError, NotOwnedError, OSError):
-        return None
+    if configs is None:
+        hash_len = None
+    elif configs[0] is None:
+        # Git takes a repository with no config as SHA-1.
+        hash_len = _OBJECT_HASH_LENS[b"sha1"]
+    else:
+        hash_len = _object_hash_len(configs[0])
+    return _loose_symref_end(common, branch, hash_len, policy)
 
 
 def _symref_branch(target: bytes) -> tuple[str | None, bool]:
@@ -1960,39 +1983,53 @@ def _reftable_symref_end(branch: str, stack: reftable.Stack | None) -> tuple[str
 
 
 def _loose_symref_end(
-    gitdir: int, branch: str, hash_len: int | None, policy: PlanPathPolicy
+    common: int, branch: str, hash_len: int | None, policy: PlanPathPolicy
 ) -> tuple[str | None, bool]:
     """The branch Git reports when `branch` is itself a loose symbolic ref, followed as Git does.
 
     A branch with no loose file is a plain one (packed refs hold no symbolic ref, and a branch
-    not yet born is named as it is). A file that is no object name of the repository's length
-    (`hash_len`, None when this read cannot tell it) or symbolic ref, one that cannot be read,
-    or a chain past `_BRANCH_READS` names no branch. Git trims trailing whitespace, takes
-    `ref:` and any whitespace before the target, and stops the target at a NUL. Reads go through
-    the same held directories as the HEAD read, in the common directory a linked worktree shares.
+    not yet born is named as it is), once `packed-refs` is absent or one Git reads (Git stops
+    on one it cannot read, even for a branch it does not hold). A file that is no object name of
+    the repository's length (`hash_len`, None when this read cannot tell it) or symbolic ref, one
+    that cannot be read, or a chain past `_BRANCH_READS` names no branch. Git trims trailing
+    whitespace, takes `ref:` and any whitespace before the target, and stops the target at a NUL.
+    Reads go through the same held directories as the HEAD read, in the common directory a linked
+    worktree shares.
     """
     value = None if hash_len is None else _LOOSE_OBJECTS.get(hash_len)
     try:
-        common = _plan_common_dir(gitdir, policy)
-        try:
-            name = branch
-            for _ in range(_BRANCH_READS):
-                data = _loose_ref(common, name, policy)
-                if data is None or (value is not None and value.fullmatch(data)):
-                    return name, True
-                trimmed = data.rstrip(_GIT_SPACE)
-                if not trimmed.startswith(b"ref:"):
-                    return None, False
-                target = trimmed[len(b"ref:") :].lstrip(_GIT_SPACE).partition(b"\0")[0]
-                following, read = _symref_branch(target)
-                if following is None:
-                    return None, read
-                name = following
-            return None, False
-        finally:
-            os.close(common)
+        name = branch
+        for _ in range(_BRANCH_READS):
+            data = _loose_ref(common, name, policy)
+            if data is None:
+                return (name, True) if _packed_refs_readable(common, hash_len) else (None, False)
+            if value is not None and value.fullmatch(data):
+                return name, True
+            trimmed = data.rstrip(_GIT_SPACE)
+            if not trimmed.startswith(b"ref:"):
+                return None, False
+            target = trimmed[len(b"ref:") :].lstrip(_GIT_SPACE).partition(b"\0")[0]
+            following, read = _symref_branch(target)
+            if following is None:
+                return None, read
+            name = following
     except (PlanReadError, NotOwnedError, OSError):
         return None, False
+    return None, False
+
+
+def _packed_refs_readable(common: int, hash_len: int | None) -> bool:
+    """Whether the common directory's `packed-refs` is absent or one Git reads (`_PACKED_REFS`).
+
+    With the repository's object name length unknown (`hash_len` None), a file that exists is
+    not: Git stops on a record of the other length, and either length parses here. A link, a
+    special file, a folder or a file over `_PACKED_REFS_BYTES` raises, as a loose ref does.
+    """
+    data = _read_plan_leaf_at(common, "packed-refs", _PACKED_REFS_BYTES)
+    if data is None:
+        return True
+    pattern = None if hash_len is None else _PACKED_REFS.get(hash_len)
+    return pattern is not None and pattern.fullmatch(data) is not None
 
 
 def _loose_ref(common: int, branch: str, policy: PlanPathPolicy) -> bytes | None:
@@ -2007,7 +2044,18 @@ def _loose_ref(common: int, branch: str, policy: PlanPathPolicy) -> bytes | None
                 return None
             held.callback(os.close, child)
             directory = child
-        return _read_plan_leaf_at(directory, leaf, _GIT_HEAD_BYTES)
+        try:
+            return _read_plan_leaf_at(directory, leaf, _GIT_HEAD_BYTES)
+        except PlanReadError as exc:
+            if exc.reason != PlanRefusal.NOT_REGULAR:
+                raise
+            # Git falls back to packed refs (or names an unborn branch) for a directory leaf.
+            # Apply the same privacy walk as for a directory in the middle of the ref name.
+            child = _plan_subdirectory(directory, leaf, policy)
+            if child is None:
+                raise PlanReadError(PlanRefusal.CHANGED) from None
+            os.close(child)
+            return None
 
 
 # What a read holds for reuse: the stacks it used last, up to two of the largest stack read. A
@@ -2142,16 +2190,12 @@ def _legacy_remote(common: int, folder: str, policy: PlanPathPolicy) -> bool:
 type _Configs = tuple[bytes | None, bytes | None, bool]
 
 
-def _checkout_configs(gitdir: int, policy: PlanPathPolicy) -> _Configs | None:
+def _checkout_configs(gitdir: int, common: int, policy: PlanPathPolicy) -> _Configs | None:
     """A checkout's config files, or None when they could not be read."""
     try:
-        common = _plan_common_dir(gitdir, policy)
-        try:
-            config = _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES)
-            worktree = _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES)
-            legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
-        finally:
-            os.close(common)
+        config = _read_plan_leaf_at(common, "config", _GIT_CONFIG_BYTES)
+        worktree = _read_plan_leaf_at(gitdir, "config.worktree", _GIT_CONFIG_BYTES)
+        legacy = any(_legacy_remote(common, folder, policy) for folder in _LEGACY_REMOTES)
     except (PlanReadError, NotOwnedError, OSError):
         return None
     return config, worktree, legacy
