@@ -283,8 +283,9 @@ session working in a checkout whose branch names exactly one lane's issue appear
   branch now. Several live sessions in one checkout share its current branch, so each of them
   appears under the lane that branch names.
 - A bare repository has its own branch and remote, including when it sits inside another
-  checkout. If Compass cannot safely read the bare repository, the affected lanes say Compass
-  can't tell.
+  checkout. For a linked worktree, Compass checks the layout of its shared Git directory.
+  If Compass cannot verify the repository layout, the affected lanes say Compass can't tell.
+  This also applies to a session inside a linked worktree's Git metadata folder.
 
 Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), the branch's
 own ref, to follow it when it is a symbolic ref, its `origin` setting and any `insteadOf` rewrite

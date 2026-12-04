@@ -3417,7 +3417,11 @@ class FilesSymbolicBranchTest(SymbolicBranchMixin, unittest.TestCase):
                 self.expect(end)
                 self.policy = policies[policy]()
                 make()
-                self.expect(None)
+                if label == "linked refs":
+                    # Refusing the layout leaves the checkout unknown before config is read.
+                    self.assertIsNone(runtime_io.plan_session_checkout(str(self.repo), self.policy))
+                else:
+                    self.expect(None)
                 if (self.gitdir / "refs").is_symlink():
                     (self.gitdir / "refs").unlink()
                 else:
@@ -4667,19 +4671,167 @@ class LaneJoinPublicationTest(unittest.TestCase):
             objects.chmod(0o600)
             try:
                 with self.subTest(objects="directory that denies lookup"):
-                    self.assert_unreadable_bare_lane(bare)
+                    self.assert_outer_checkout_leaves_lanes_uncertain(bare)
             finally:
                 objects.chmod(0o700)
         objects.rename(self.root / "objects")
         objects.touch()
         with self.subTest(objects="regular file"):
-            self.assert_unreadable_bare_lane(bare)
+            self.assert_outer_checkout_leaves_lanes_uncertain(bare)
 
-    def assert_unreadable_bare_lane(self, bare: Path) -> None:
-        self.assertEqual("ORC-3-signal", git_quiet(bare, "branch", "--show-current"))
-        lanes = self.lanes((("nested", bare), ("evidence", self.repo)))
+    def assert_outer_checkout_leaves_lanes_uncertain(self, folder: Path) -> None:
+        self.assertEqual("ORC-3-signal", git_quiet(folder, "branch", "--show-current"))
+        self.assert_checkout_leaves_lanes_uncertain(folder)
+
+    def assert_checkout_leaves_lanes_uncertain(self, folder: Path, **settings: Any) -> None:
+        lanes = self.lanes((("unplaced", folder), ("evidence", self.repo)), **settings)
         self.assertEqual((None, "cannot-match"), lanes[GH_LANE])
         self.assertEqual((None, "cannot-match"), lanes[ORC_LANE])
+
+    def test_a_reader_sees_uncertainty_when_a_bare_checkout_names_an_invalid_common_directory(
+        self,
+    ) -> None:
+        bare = self.nested_bare_checkout()
+        common = self.root / "common"
+        common.mkdir()
+        shutil.copyfile(bare / "config", common / "config")
+        (bare / "commondir").write_text(f"{common}\n")
+
+        self.assert_outer_checkout_leaves_lanes_uncertain(bare)
+
+    def test_a_reader_sees_uncertainty_when_the_checkout_git_directory_has_no_object_store(
+        self,
+    ) -> None:
+        target = self.nested_bare_checkout()
+        commit = git_quiet(target, "rev-parse", "HEAD")
+        objects = target / "objects"
+        objects.rename(self.root / "saved-objects")
+        objects.touch()
+        folder = self.other / "inner"
+        folder.mkdir()
+        marker = folder / ".git"
+        marker.write_text("gitdir: ../nested.git\n")
+        with self.subTest(marker="gitfile"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                git_quiet(folder, "branch", "--show-current")
+            self.assert_checkout_leaves_lanes_uncertain(folder)
+        marker.unlink()
+        target.rename(marker)
+        with self.subTest(marker="directory"):
+            self.assert_outer_checkout_leaves_lanes_uncertain(folder)
+        with self.subTest(marker="directory with a detached HEAD"):
+            (marker / "HEAD").write_text(f"{commit}\n")
+            self.assert_outer_checkout_leaves_lanes_uncertain(folder)
+
+    def test_a_reader_sees_uncertainty_when_a_reftable_checkout_has_no_refs_directory(
+        self,
+    ) -> None:
+        folder = self.reftable("table", "git@github.com:paper-kite/atlas.git")
+        refs = folder / ".git" / "refs"
+        refs.rename(self.root / "saved-refs")
+        refs.touch()
+
+        self.assert_checkout_leaves_lanes_uncertain(folder)
+
+    def test_a_reader_sees_uncertainty_when_the_shared_objects_directory_is_linked(self) -> None:
+        bare = self.nested_bare_checkout()
+        folder = self.root / "inner"
+        folder.mkdir()
+        (folder / ".git").write_text(f"gitdir: {bare}\n")
+        objects = bare / "objects"
+        saved = self.root / "saved-objects"
+        objects.rename(saved)
+        objects.symlink_to(saved, target_is_directory=True)
+        self.assertEqual("1180-links", git_quiet(folder, "branch", "--show-current"))
+
+        self.assert_checkout_leaves_lanes_uncertain(folder)
+
+    def test_a_reader_sees_uncertainty_when_the_shared_objects_directory_is_private(self) -> None:
+        folder = self.worktree("1180-shared", self.nested_bare_checkout())
+        privacy = {"roots": [], "markers": [{"value": "objects", "mode": "component"}]}
+        self.assertEqual("1180-shared", git_quiet(folder, "branch", "--show-current"))
+
+        self.assert_checkout_leaves_lanes_uncertain(folder, private=privacy)
+
+    def test_a_reader_sees_uncertainty_when_bare_and_dotgit_layouts_overlap(self) -> None:
+        bare = self.nested_bare_checkout()
+        dotgit = bare / ".git"
+        # Either complete layout could otherwise place the session under a different lane.
+        shutil.copytree(self.other / ".git", dotgit)
+        with self.subTest(dotgit="already present"):
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+
+        moved = self.root / "saved-dotgit"
+        dotgit.rename(moved)
+        discover = runtime_io._checkout_root
+
+        def add_dotgit(*args: Any) -> Any:
+            boundary = discover(*args)
+            moved.rename(dotgit)
+            return boundary
+
+        with (
+            self.subTest(dotgit="added after discovery"),
+            mock.patch.object(runtime_io, "_checkout_root", side_effect=add_dotgit),
+        ):
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+
+        def remove_dotgit(*args: Any) -> Any:
+            boundary = discover(*args)
+            dotgit.rename(moved)
+            return boundary
+
+        with (
+            self.subTest(dotgit="removed after discovery"),
+            mock.patch.object(runtime_io, "_checkout_root", side_effect=remove_dotgit),
+        ):
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+
+    def test_a_reader_sees_uncertainty_when_a_bare_marker_disappears_after_discovery(self) -> None:
+        bare = self.nested_bare_checkout()
+        # The shared layout is valid, so checking only it would miss the lost discovery marker.
+        (bare / "commondir").write_text(f"{self.repo / '.git'}\n")
+        discover = runtime_io._checkout_root
+
+        def remove_objects(*args: Any) -> Any:
+            boundary = discover(*args)
+            (bare / "objects").rename(self.root / "saved-objects")
+            return boundary
+
+        self.assertEqual("1180-links", git_quiet(bare, "branch", "--show-current"))
+        with mock.patch.object(runtime_io, "_checkout_root", side_effect=remove_objects):
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+
+    def test_a_reader_sees_uncertainty_when_a_dotgit_marker_disappears_after_discovery(
+        self,
+    ) -> None:
+        bare = self.nested_bare_checkout()
+        (bare / "commondir").write_text(f"{self.repo / '.git'}\n")
+        (bare / "objects").rename(self.root / "saved-objects")
+        dotgit = bare / ".git"
+        dotgit.write_text(f"gitdir: {self.repo / '.git'}\n")
+        discover = runtime_io._checkout_root
+
+        def remove_dotgit(*args: Any) -> Any:
+            boundary = discover(*args)
+            dotgit.unlink()
+            return boundary
+
+        with mock.patch.object(runtime_io, "_checkout_root", side_effect=remove_dotgit):
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+
+    def test_a_reader_in_a_worktree_metadata_folder_does_not_join_the_bare_parents_lane(
+        self,
+    ) -> None:
+        bare = self.nested_bare_checkout()
+        git(bare, "branch", "-m", "ORC-3-signal")
+        folder = self.worktree("1180-links", bare)
+        gitdir = bare / "worktrees" / folder.name
+        self.assertEqual("1180-links", git_quiet(gitdir, "branch", "--show-current"))
+        self.assertEqual("ORC-3-signal", git_quiet(bare, "branch", "--show-current"))
+        self.assertEqual(([key("linked")], None), self.lanes((("linked", folder),))[GH_LANE])
+
+        self.assert_checkout_leaves_lanes_uncertain(gitdir)
 
     def test_a_person_whose_checkout_rewrites_origin_and_names_the_issue_sees_compass_cannot_tell(
         self,

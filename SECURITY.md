@@ -1544,7 +1544,7 @@ directory's tables as well as the worktree's own. For a branch with no loose ref
 reads the common directory's `packed-refs`, only to check that Git could read it: Git stops on
 one it cannot, even for a branch it does not hold. These are the same guarded reads, with the
 same 256-byte cap on a loose ref file, an 8 MB cap on `packed-refs` and the same table caps, and
-nothing else is opened. Tables
+no other ref files are opened. Tables
 read for one board refresh are kept in memory for the rest of that refresh only, so the checkouts
 of one repository share them. It reads `HEAD` and the config for every such checkout, whichever
 tracker the lanes come from and whether or not a source lists `branch_repos`. Both
@@ -1554,10 +1554,14 @@ byte cap (256 bytes for `HEAD`, 256 KB for a config, 8 MB for `packed-refs`, 16 
 `tables.list`, 4 MB for one table and 8 MB for a stack of at most 64 tables). A table name must
 be a plain name inside the `reftable` folder. Compass climbs from the session folder to the
 nearest folder with a `.git` entry or a bare layout (`HEAD`, `objects` and `refs` at its root).
-A bare layout needs searchable, admitted `objects` and `refs` directories. Compass treats the
-checkout as unknown if either check fails or if both layouts are present. Each parent in the
-climb must be one the privacy walk admitted, so a folder moved after the walk cannot lead into
-a private one. It runs no program, and `--no-git` stops both reads. The branch must be
+Compass resolves any `.git` file and `commondir` pointer, then checks that the common Git directory
+has searchable `objects` and `refs` directories that pass the privacy rules and are free of symbolic
+links. If a bare repository points to a separate common directory, both layouts must pass.
+Compass treats the checkout as unknown if a layout check fails, a discovery marker disappears
+during the read, or bare and `.git` layouts overlap. For a session
+inside a linked worktree's Git metadata directory, Compass leaves the branch unknown. Each
+parent in the climb must be one the privacy walk admitted, so a folder moved after the walk
+cannot lead into a private one. It runs no program, and `--no-git` stops these reads. The branch must be
 `refs/heads/<name>`. A detached `HEAD` is no evidence. A `HEAD` naming a branch Git would refuse,
 or a ref outside `refs/heads`, leaves the branch unread.
 So does a branch that is a symbolic ref to a ref outside `refs/heads` or to a name Git would
