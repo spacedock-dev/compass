@@ -3900,8 +3900,11 @@ The launch keeps these bounds, each pinned by `test_ci_read`, and by `test_ci_re
 - The binary is an absolute path resolved against a `PATH` with every relative element removed, as
   the git probe does it, and a missing `gh` is said beside the reading.
 - It runs in an empty directory Compass made for it and removes afterwards, with stdin closed.
-- `GH_*`, `GITLAB_*` and `GL_*` are removed from its environment, so no override redirects the host,
-  repository, account or configuration, and `GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER` are set.
+- `GH_*`, `GITLAB_*` and `GL_*` are removed from its environment in any letter case, so no override
+  redirects the host, repository, account or configuration, and `GH_PROMPT_DISABLED` and
+  `GH_NO_UPDATE_NOTIFIER` are set.
+  `GH_TELEMETRY=0` is set after that removal, so gh records nothing about the call even though your
+  own `GH_TELEMETRY` setting was removed with the rest, and `DEBUG` is removed in any letter case.
   The login it uses is the one stored for your account. A `GITHUB_TOKEN` in the environment is kept.
 - The owner, repository and number are checked against a closed pattern before anything starts, and
   a pushed branch against another, so nothing in a transcript can become an option.

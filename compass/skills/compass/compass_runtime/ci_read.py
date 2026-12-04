@@ -641,10 +641,19 @@ def environment(environ: Mapping[str, str]) -> dict[str, str]:
     redirect the CLI to another host, repository, account or configuration, so none of them
     reaches it. What the CLI then uses is the reader's own login: a `GITHUB_TOKEN` or
     `GITHUB_ENTERPRISE_TOKEN` in the environment where one is set, the stored login otherwise.
+
+    Dropping every `GH_` name also drops a reader's own `GH_TELEMETRY=0`, and gh 2.105 records
+    an invocation unless told not to, so telemetry is set off after the scrub. `DEBUG` (in any
+    case, as Windows reads it) would add gh's diagnostics to the stderr Compass reads. The
+    override prefixes are compared in upper case for the same reason.
     """
     scrubbed = git_status.probe_environment(environ)
-    kept = {key: value for key, value in scrubbed.items() if not key.startswith(_REMOVED_ENV)}
-    kept.update(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", NO_COLOR="1")
+    kept = {
+        key: value
+        for key, value in scrubbed.items()
+        if not key.upper().startswith(_REMOVED_ENV) and key.upper() != "DEBUG"
+    }
+    kept.update(GH_PROMPT_DISABLED="1", GH_NO_UPDATE_NOTIFIER="1", GH_TELEMETRY="0", NO_COLOR="1")
     return kept
 
 
@@ -657,7 +666,7 @@ def glab_environment(environ: Mapping[str, str]) -> dict[str, str]:
     stored login, which glab keys by host) reads normally.
     """
     kept = environment(environ)
-    for key in ("GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER"):
+    for key in ("GH_PROMPT_DISABLED", "GH_NO_UPDATE_NOTIFIER", "GH_TELEMETRY"):
         kept.pop(key, None)
     kept.update(NO_PROMPT="1", GLAB_SEND_TELEMETRY="false", GLAB_CHECK_UPDATE="false")
     return kept

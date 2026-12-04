@@ -277,6 +277,44 @@ class TheLaunchKeepsEverySafeguard(unittest.TestCase):
             self.assertIn("compass-ci-cwd-", call["cwd"])
             self.assertFalse(os.path.exists(call["cwd"]))
 
+    def test_gh_runs_with_telemetry_off_and_without_debug_output_whatever_the_reader_set(
+        self,
+    ) -> None:
+        # The scrub drops every GH_ name, which used to take a reader's own GH_TELEMETRY=0 with it.
+        for telemetry in ("0", "1", None):
+            environ = {**self.stub.environ, "DEBUG": "api", "debug": "1", "KEEP_ME": "yes"}
+            if telemetry is not None:
+                environ["GH_TELEMETRY"] = telemetry
+            # `calls` reads the log afresh each time, so each case starts from an empty log.
+            (self.stub.folder / "calls.jsonl").unlink(missing_ok=True)
+            self.assertEqual("", read(self.stub, environ=environ)["error"], telemetry)
+            self.assertEqual(4, len(self.stub.calls), telemetry)
+            for call in self.stub.calls:
+                env = call["env"]
+                self.assertEqual("0", env["GH_TELEMETRY"], telemetry)
+                self.assertFalse([key for key in env if key.upper() == "DEBUG"], telemetry)
+                self.assertEqual("yes", env["KEEP_ME"])
+
+    def test_an_override_spelled_in_lower_case_never_reaches_gh(self) -> None:
+        # A mapping is not always os.environ, which uppercases keys on Windows; the tracker
+        # launcher's scrub already compares names this way.
+        environ = {
+            **self.stub.environ,
+            "gh_host": "evil.example",
+            "gh_telemetry": "1",
+            "Gitlab_Token": "FakePass99",
+            "KEEP_ME": "yes",
+        }
+        self.assertEqual("", read(self.stub, environ=environ)["error"])
+        self.assertTrue(self.stub.calls)
+        for call in self.stub.calls:
+            env = call["env"]
+            self.assertFalse(
+                [key for key in env if key.upper() in ("GH_HOST", "GITLAB_TOKEN")], env.keys()
+            )
+            self.assertEqual(["GH_TELEMETRY"], [k for k in env if k.upper() == "GH_TELEMETRY"])
+            self.assertEqual("yes", env["KEEP_ME"])
+
     def test_a_relative_path_element_never_supplies_the_binary(self) -> None:
         planted = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, planted, True)

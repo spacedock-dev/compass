@@ -534,6 +534,7 @@ class TheLaunchKeepsEverySafeguard(unittest.TestCase):
             self.assertEqual("1", env["NO_PROMPT"])
             self.assertEqual("false", env["GLAB_SEND_TELEMETRY"])
             self.assertEqual("false", env["GLAB_CHECK_UPDATE"])
+            self.assertNotIn("GH_TELEMETRY", env)
             self.assertEqual("yes", env["KEEP_ME"])
             self.assertIn("compass-ci-cwd-", call["cwd"])
             self.assertFalse(os.path.exists(call["cwd"]))
