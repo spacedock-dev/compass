@@ -613,6 +613,7 @@ GET_ROUTES = {
     "/api/settings": "/api/settings",
     "/api/live-monitor": f"/api/live-monitor?harness=claude&sid={SHORT}",
     "/api/plan": "/api/plan",
+    "/api/plan-diagnosis": "/api/plan-diagnosis",
 }
 # Server-sent events, held open; it carries `/api/data`'s payload, which the sweep reads.
 UNSWEPT_GET = {"/api/stream"}
@@ -673,6 +674,9 @@ class EveryPageRouteDropsTheWordsTest(_Collected):
                     if route == "/api/sessions":
                         self.assertEqual(200, status, body)
                         self.assertIn(SHORT, [row["sid"] for row in json.loads(body)["sessions"]])
+                    if route == "/api/plan-diagnosis":
+                        self.assertEqual(200, status, body)
+                        self.assertEqual({"pid", "started", "conflicts"}, set(json.loads(body)))
                     if route in {"/api/session", "/api/summary"}:
                         self.assertEqual(200, status, body)
                         self.assertEqual(SHORT, json.loads(body)["session"]["sid"])

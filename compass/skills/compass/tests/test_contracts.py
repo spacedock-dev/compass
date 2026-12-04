@@ -1397,6 +1397,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.sessions",
         },
         "compass_runtime.diagnostics": {
+            "compass_runtime.lifecycle",
+            "compass_runtime.loopback_transport",
             "compass_runtime.plan",
             "compass_runtime.project_context",
             "compass_runtime.project_scripts",

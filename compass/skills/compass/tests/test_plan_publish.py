@@ -452,7 +452,10 @@ class PlanPublicationTest(PlanRepoTestCase):
                 )
             headers = f"X-Compass-Plan-Digest: {loaded.digest}\r\n"
             valid = request(app, path=path, headers=headers)
-            self.assertEqual((200, [[1, 3]]), (valid[0], json.loads(valid[2])["conflicts"]))
+            answer = json.loads(valid[2])
+            self.assertEqual(200, valid[0])
+            self.assertEqual({"pid", "started", "conflicts"}, set(answer))
+            self.assertEqual([[1, 3]], answer["conflicts"])
             denied = request(app, path=path, headers=headers + "X-Forwarded-For: 127.0.0.1\r\n")
             self.assertEqual(403, denied[0])
             self.assertEqual([], json.loads(request(app, path=path)[2])["conflicts"])
