@@ -72,11 +72,13 @@ def package(**scripts: str) -> str:
 
 @unittest.skipIf(GIT is None, "git is not on PATH")
 class ProjectScriptTestCase(ClaudeChecksTestCase):
+    git_init_args: tuple[str, ...] = ()
+
     def setUp(self) -> None:
         super().setUp()
         project_scripts.reset()
         self.addCleanup(project_scripts.reset)
-        git(self.cwd, "init", "-q")
+        git(self.cwd, "init", "-q", *self.git_init_args)
 
     def fresh_repo(self) -> None:
         """A fresh history without removing objects a pending Git reader may use."""
@@ -1190,29 +1192,41 @@ class AReaderNeedsCompleteCommittedScriptOutput(ProjectScriptTestCase):
         self.assertEqual([], self.titles("check"))
         self.assertIn("pnpm typecheck", self.titles("command"))
 
+    def assert_diagnosis_says(self, reason: str) -> None:
+        lines = diagnostics._project_script_lines(project_scripts.problems())
+        self.assertEqual(
+            [
+                "",
+                "Project scripts not read as checks",
+                f"  [  --] {self.cwd.resolve() / 'package.json'}",
+                f"           {reason}",
+            ],
+            lines,
+        )
+
     def test_the_reader_sees_a_command_when_the_committed_blob_stream_is_too_large(self) -> None:
         self.commit({"package.json": package(typecheck="tsc --noEmit")})
         with self.git_with_extra_output("cat-file", "stdout", 256 * 1024 + 1):
             self.assert_script_reads_as_a_command()
-        self.assertIn(
-            project_scripts.SIZE_REASON,
-            "\n".join(diagnostics._project_script_lines(project_scripts.problems())),
-        )
+        self.assert_diagnosis_says("over the byte cap")
 
     def test_the_reader_sees_a_command_when_git_stderr_is_too_large(self) -> None:
         self.commit({"package.json": package(typecheck="tsc --noEmit")})
         with self.git_with_extra_output("cat-file", "stderr", 64 * 1024 + 1):
             self.assert_script_reads_as_a_command()
+        self.assert_diagnosis_says("over the byte cap")
 
-    def test_the_reader_sees_no_declarations_when_git_metadata_is_too_large(self) -> None:
+    def test_the_reader_sees_a_command_when_git_metadata_is_too_large(self) -> None:
         self.commit({"package.json": package(typecheck="tsc --noEmit")})
+        self.ran("pnpm typecheck")
         for command, extra in (("rev-parse", 32 * 1024), ("rev-list", 65), ("ls-tree", 2048)):
             with (
                 self.subTest(command=command),
                 self.git_with_extra_output(command, "stdout", extra),
             ):
                 project_scripts.reset()
-                self.assertIsNone(project_scripts.load(str(self.cwd), 1_790_000_000.0))
+                self.assertEqual([], self.titles("check"))
+                self.assertIn("pnpm typecheck", self.titles("command"))
 
     def test_the_reader_sees_a_command_when_a_git_pipe_is_still_open(self) -> None:
         self.commit({"package.json": package(typecheck="tsc --noEmit")})
@@ -1233,6 +1247,35 @@ class AReaderNeedsCompleteCommittedScriptOutput(ProjectScriptTestCase):
                 project_scripts.reset()
                 self.assertEqual([], self.titles("check"))
                 self.assertIn("pnpm typecheck", self.titles("command"))
+                self.assert_diagnosis_says("Git output could not be read")
+
+    def test_the_reader_sees_a_command_when_git_uses_up_the_shared_deadline(self) -> None:
+        content = package(typecheck="tsc --noEmit").encode()
+        self.commit({"package.json": content.decode()})
+        oid = b"a" * 40
+        output = {
+            "rev-parse": os.fsencode(self.cwd.resolve()) + b"\n",
+            "rev-list": oid + b"\n",
+            "ls-tree": b"100644 blob %s %d\tpackage.json\0" % (oid, len(content)),
+            "cat-file": content,
+        }
+        elapsed = 0.0
+
+        def finish_git(command: tuple[str, ...], **kwargs: Any) -> Any:
+            nonlocal elapsed
+            # Each command fits alone, but the blob finishes after the shared deadline.
+            elapsed += 0.025
+            kwargs["stdout"].write(output[command[len(git_status._SAFE_READ) + 1]])
+            return subprocess.CompletedProcess(command, 0)
+
+        with (
+            mock.patch.object(project_scripts, "GIT_TIMEOUT_SEC", 0.09),
+            mock.patch.object(git_status, "time", wraps=time) as clock,
+            mock.patch.object(supervise, "run", side_effect=finish_git),
+        ):
+            clock.monotonic.side_effect = lambda: elapsed
+            self.assert_script_reads_as_a_command()
+        self.assert_diagnosis_says("Git output could not be read")
 
     def test_the_reader_still_sees_a_check_when_both_streams_fit_their_budgets(self) -> None:
         content = package(typecheck="tsc --noEmit").ljust(256 * 1024)
@@ -1240,6 +1283,16 @@ class AReaderNeedsCompleteCommittedScriptOutput(ProjectScriptTestCase):
         self.ran("pnpm typecheck")
         with self.git_with_extra_output("cat-file", "stderr", 64 * 1024):
             check = self.only_check()
+        self.assertEqual(("pnpm typecheck", "passed"), (check["title"], check["result"]))
+
+
+class AReaderWithASha256Checkout(ProjectScriptTestCase):
+    git_init_args = ("--object-format=sha256",)
+
+    def test_the_reader_still_sees_a_check_when_the_sha256_id_fits_exactly(self) -> None:
+        self.commit({"package.json": package(typecheck="tsc --noEmit")})
+        self.ran("pnpm typecheck")
+        check = self.only_check()
         self.assertEqual(("pnpm typecheck", "passed"), (check["title"], check["result"]))
 
 

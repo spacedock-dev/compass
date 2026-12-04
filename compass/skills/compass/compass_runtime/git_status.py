@@ -543,6 +543,7 @@ class CommittedEntry:
     mode: str
     size: int
     content: bytes | None = None
+    capture_oversized: bool = False
 
 
 @dataclass(frozen=True)
@@ -563,9 +564,9 @@ def _read(
     deadline: float,
     stdout_limit: int,
     runner: Callable[..., Any] | None,
-) -> bytes | None:
+) -> tuple[bytes | None, bool]:
     try:
-        return _run_read(
+        content = _run_read(
             args,
             cwd,
             environ,
@@ -574,8 +575,11 @@ def _read(
             stdout_limit=stdout_limit,
             runner=runner,
         )
+    except supervise.OversizedError:
+        return None, True
     except (OSError, ValueError, subprocess.SubprocessError):
-        return None
+        return None, False
+    return content, False
 
 
 def _require_plan_cwd(cwd: str, directory: int) -> None:
@@ -669,7 +673,7 @@ def read_committed(
         return None
     deadline = time.monotonic() + timeout_sec
 
-    def run(args: tuple[str, ...], where: str, stdout_limit: int) -> bytes | None:
+    def run(args: tuple[str, ...], where: str, stdout_limit: int) -> tuple[bytes | None, bool]:
         return _read(
             args,
             where,
@@ -680,12 +684,12 @@ def read_committed(
             runner=runner,
         )
 
-    top = run(("rev-parse", "--show-toplevel"), cwd, _GIT_METADATA_STDOUT_LIMIT)
+    top, _ = run(("rev-parse", "--show-toplevel"), cwd, _GIT_METADATA_STDOUT_LIMIT)
     toplevel = top.decode("utf-8", "replace").strip() if top else ""
     if not toplevel or not os.path.isdir(toplevel):
         return None
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(max(at, 0.0)))
-    found = run(
+    found, _ = run(
         ("rev-list", "-1", "--first-parent", f"--before={stamp}", "HEAD"),
         toplevel,
         _COMMITTED_ID_STDOUT_LIMIT,
@@ -693,7 +697,7 @@ def read_committed(
     commit = found.decode("ascii", "replace").strip() if found else ""
     if _OBJECT_ID.fullmatch(commit) is None:
         return None
-    listing = run(
+    listing, _ = run(
         ("ls-tree", "-l", "-z", commit, "--", *names), toplevel, _COMMITTED_TREE_STDOUT_LIMIT
     )
     if listing is None:
@@ -707,14 +711,15 @@ def read_committed(
         size = int(match[4]) if match[4] != b"-" else 0
         name = match[5].decode("utf-8", "replace")
         content = None
+        capture_oversized = False
         if (
             kind == b"blob"
             and mode in _REGULAR_MODES
             and size <= max_bytes
             and _OBJECT_ID.fullmatch(oid)
         ):
-            content = run(("cat-file", "blob", oid), toplevel, max_bytes)
-        entries.append(CommittedEntry(name, mode, size, content))
+            content, capture_oversized = run(("cat-file", "blob", oid), toplevel, max_bytes)
+        entries.append(CommittedEntry(name, mode, size, content, capture_oversized))
     return CommittedFiles(toplevel, commit, tuple(entries))
 
 

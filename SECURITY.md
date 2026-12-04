@@ -3558,8 +3558,12 @@ an instruction in that output is held to the same shape rules as any other. The 
 it for a failed result alone. The live drift estimate (DEC-26) reads
 the check results and written paths on this machine, never the output tail, and publishes a derived
 level on the focused session's project context only: never on a row, in history, in the reading
-route's context or in any off-machine payload. It starts no model and writes nothing, and its only processes are the read-only committed-file
-git read of a project's check scripts and, for a recorded CI poll, the two identity git commands, which `--no-git` stops. Whether the reader turned it on is kept in the browser and never sent.
+route's context or in any off-machine payload. It starts no model and writes nothing. It can launch
+Git to read a project's committed check scripts and, for a recorded CI poll, to run the two identity
+commands. On macOS and Linux, the committed-file read also launches `/bin/ps` for the
+[process-group check](#outbound-requests-and-program-launches). `--no-git` stops both Git reads and
+the associated process-group check. Whether the reader turned it on is kept in the browser and
+never sent.
 
 What it cannot remove: a reported success is what the tool said, not an inspection of the work, and
 a reading labels it that way. Two settings sources are not read and so cannot be named or refused:

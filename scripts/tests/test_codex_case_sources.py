@@ -558,11 +558,12 @@ class CodexQualificationSourceTest(unittest.TestCase):
         rows.insert(3, event("thread_settings_applied", 2, pad="x" * 14_000))
         path.write_bytes("".join(json.dumps(row) + "\n" for row in rows).encode())
         case = self.recorded_frozen_case("history_only", root, path)
-        self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
-        narrowed = replace(self.config, tail_bytes=4000)
-        self.assertEqual(
-            ["codex-source-unconfirmed"], sources.content_refusal(narrowed, case, str(path))
-        )
+        with mock.patch.object(sources, "parser_digest", return_value=case["parser"]):
+            self.assertEqual([], sources.content_refusal(self.config, case, str(path)))
+            narrowed = replace(self.config, tail_bytes=4000)
+            self.assertEqual(
+                ["codex-source-unconfirmed"], sources.content_refusal(narrowed, case, str(path))
+            )
 
     def test_revalidation_accepts_the_packet_frozen_on_the_recorded_parser(self) -> None:
         root = self.home / "codex/sessions"
