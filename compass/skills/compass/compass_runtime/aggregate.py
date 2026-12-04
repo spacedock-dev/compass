@@ -31,6 +31,7 @@ from . import (
     row_progress,
     sessions,
     settings,
+    store_coverage,
     summary_jobs,
     summary_store,
     tripwires,
@@ -1813,7 +1814,10 @@ class Application:
             # write it may have missed, so its body is not kept (DRC-4760).
             generation = self.snapshot.generation()
             stamp = row_progress.annotation_stamp(self.config) if self.state.row_progress else None
-            with sessions.capture_folders(enabled=self.config.plan_enabled) as captured:
+            with (
+                sessions.capture_folders(enabled=self.config.plan_enabled) as captured,
+                store_coverage.capture(enabled=self.config.plan_enabled) as coverage,
+            ):
                 collection = self.collect(show_all=show_all)
             validate = row_progress.publish(collection, self.config, self.state, self.clock, stamp)
             # A footer check can find a collision the collector missed. Use its decision
@@ -1832,7 +1836,10 @@ class Application:
                 generation=generation,
                 validate=snapshot_check,
                 collector_failed=self.config.plan_enabled
-                and any(harness.get("error") for harness in collection.get("harnesses", ())),
+                and (
+                    coverage.incomplete
+                    or any(harness.get("error") for harness in collection.get("harnesses", ()))
+                ),
                 folders=tuple(
                     (
                         row["harness"],

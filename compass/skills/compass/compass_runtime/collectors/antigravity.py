@@ -18,7 +18,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import claude_data, records, sessions, transcripts, turns
+from compass_runtime import claude_data, records, sessions, store_coverage, transcripts, turns
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
 from compass_runtime import quota as runtime_quota
@@ -206,21 +206,30 @@ def _session_metadata(
     return found
 
 
-def _wal_has_data(path: str) -> bool:
-    """Whether an Antigravity WAL has content beyond an empty sidecar."""
-    with contextlib.suppress(OSError):
-        return os.path.getsize(path + "-wal") > 0
-    return False
+def _wal_size(path: str) -> int | None:
+    """Return zero for an absent or empty WAL and None if size is unreadable."""
+    try:
+        return os.path.getsize(path + "-wal")
+    except (FileNotFoundError, NotADirectoryError):
+        return 0
+    except OSError:
+        store_coverage.mark_unread()
+        return None
 
 
 def _store_mtime(config: RuntimeConfig, path: str, now: float) -> float:
     """Newest plausible durable activity marker for a conversation store."""
     mtimes: list[float] = []
-    with contextlib.suppress(OSError):
-        mtimes.append(os.path.getmtime(path))
-    if _wal_has_data(path):
-        with contextlib.suppress(OSError):
+    mtime = store_coverage.mtime(path)
+    if mtime is not None:
+        mtimes.append(mtime)
+    if _wal_size(path):
+        try:
             mtimes.append(os.path.getmtime(path + "-wal"))
+        except (FileNotFoundError, NotADirectoryError):
+            pass
+        except OSError:
+            store_coverage.mark_unread()
     return sessions.newest_plausible(config, now, mtimes)
 
 
@@ -513,15 +522,18 @@ def _session_info(
         "model_unread": True,
     }
     if not runtime_io.sqlite_available():
+        store_coverage.mark_unread()
         return info
     query = "SELECT data FROM trajectory_metadata_blob WHERE id='main'"
 
-    def read_store(uri: str) -> tuple[bool, Any, Any, BaseException | None]:
+    def read_store(*, immutable: bool = False) -> tuple[Any, Any, BaseException | None, bool]:
         try:
             runtime_io.check_sqlite_file(path, harness=True)
-            con = runtime_io.sqlite_module.connect(uri, uri=True, timeout=0.2)
+            con = runtime_io.sqlite_module.connect(
+                runtime_io.sqlite_ro_uri(path, immutable=immutable), uri=True, timeout=0.2
+            )
         except runtime_io.sqlite_module.Error as exc:
-            return False, None, None, exc
+            return None, None, exc, False
         try:
             row = con.execute(query).fetchone()
             # The model rides this connection rather than opening a second one,
@@ -529,28 +541,32 @@ def _session_info(
             # `gen_metadata` still reports its parent.
             model_read = _model_tail(con)
         except runtime_io.sqlite_module.Error as exc:
-            return False, None, None, exc
+            empty = store_coverage.tracking() and store_coverage.database_has_no_schema(con)
+            return None, None, exc, empty
         else:
-            return True, row, model_read, None
+            return row, model_read, None, False
         finally:
             con.close()
 
-    readable, row, model_read, read_error = read_store(runtime_io.sqlite_ro_uri(path))
-    if not readable and _wal_has_data(path):
-        if read_error:
-            runtime_io.record_store_error(state, path, read_error)
-        return info
-    if not readable:
-        readable, row, model_read, fallback_error = read_store(
-            runtime_io.sqlite_ro_uri(path, immutable=True)
-        )
-        if _wal_has_data(path):
-            if read_error:
+    row, model_read, read_error, empty = read_store()
+    if read_error is not None:
+        # The normal connection already sees committed WAL frames. Only the
+        # immutable retry needs to establish that the WAL is absent or empty.
+        if empty or _wal_size(path) != 0:
+            if empty:
                 runtime_io.record_store_error(state, path, read_error)
+            else:
+                store_coverage.record_database_error(state, path, read_error)
             return info
-        if not readable:
-            if fallback_error:
+        row, model_read, fallback_error, empty = read_store(immutable=True)
+        if _wal_size(path) != 0:
+            store_coverage.record_database_error(state, path, read_error)
+            return info
+        if fallback_error is not None:
+            if empty:
                 runtime_io.record_store_error(state, path, fallback_error)
+            else:
+                store_coverage.record_database_error(state, path, fallback_error)
             return info
     # A store with no generations yet reads fine and reports no model; that is a
     # session that never got a reply, not a store error. Set it before the
@@ -600,10 +616,10 @@ def collect(
     window_hours: float,
     show_all: bool,
 ) -> list[Session]:
-    if not runtime_io.admit_harness_root(_root(config)):
+    if not store_coverage.admit_root(_root(config)):
         return []
     metadata = _session_metadata(config, now, window_hours, show_all)
-    dbs = runtime_io.glob_under(_conversations_dir(config), "*.db")
+    dbs = store_coverage.glob_under(_conversations_dir(config), "*.db")
 
     agents_by_parent: dict[str, list[tuple[str, str, float]]] = {}
     subagent_sids: set[str] = set()
@@ -762,7 +778,7 @@ def collect(
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether Antigravity has written at least one conversation store."""
-    return runtime_io.any_glob_under(_conversations_dir(config), "*.db")
+    return store_coverage.any_glob_under(_conversations_dir(config), "*.db")
 
 
 def usage(

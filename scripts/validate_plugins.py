@@ -470,6 +470,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/config.py",
     "skills/compass/compass_runtime/frontend_dev.py",
     "skills/compass/compass_runtime/state.py",
+    "skills/compass/compass_runtime/store_coverage.py",
     "skills/compass/compass_runtime/stream.py",
     "skills/compass/compass_runtime/asks.py",
     "skills/compass/compass_runtime/io.py",

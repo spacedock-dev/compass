@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, transcripts, turns
+from compass_runtime import records, sessions, store_coverage, transcripts, turns
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -22,7 +22,7 @@ _STORE_BASES = ("session-state", "history-session-state")
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether either the current or the history Copilot store is present."""
-    return any(runtime_io.any_store_dir(config, "copilot.root", base) for base in _STORE_BASES)
+    return any(store_coverage.any_store_dir(config, "copilot.root", base) for base in _STORE_BASES)
 
 
 # One AI Unit, in the nano-AIU the store records. GitHub bills Copilot in AIU
@@ -442,7 +442,7 @@ def collect(
         str, tuple[float, str]
     ] = {}  # session uuid -> newest events.jsonl (dir tie: current)
     for base in _STORE_BASES:
-        for fp in runtime_io.glob_stores(
+        for fp in store_coverage.glob_stores(
             config,
             "copilot.root",
             base,
@@ -450,9 +450,8 @@ def collect(
             "events.jsonl",
         ):
             sid = os.path.basename(os.path.dirname(fp))
-            try:
-                mtime = os.path.getmtime(fp)
-            except OSError:
+            mtime = store_coverage.mtime(fp)
+            if mtime is None:
                 continue
             if sid not in files or mtime > files[sid][0]:
                 files[sid] = (mtime, fp)

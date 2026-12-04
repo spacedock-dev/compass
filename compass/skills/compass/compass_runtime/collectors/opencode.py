@@ -6,7 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, turns
+from compass_runtime import records, sessions, store_coverage, turns
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -62,9 +62,7 @@ def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     False without sqlite3: reporting the harness as discovered when it can
     never be opened would show it as present but permanently empty.
     """
-    return runtime_io.sqlite_available() and runtime_io.any_glob_stores(
-        config, "opencode.data", *_DB_GLOB
-    )
+    return store_coverage.discover_sqlite_store(config, "opencode.data", *_DB_GLOB)
 
 
 def _session_rows(
@@ -87,7 +85,7 @@ def _session_rows(
         except sqlite3.Error as exc:
             last = exc
     if last is not None:
-        runtime_io.record_store_error(state, db, last)
+        store_coverage.record_database_error(state, db, last, check_empty=con)
     return None
 
 
@@ -134,9 +132,9 @@ def collect(
         return []
     sqlite3 = runtime_io.sqlite_module
     out: list[Session] = []
-    for db in runtime_io.glob_stores(config, "opencode.data", *_DB_GLOB):
+    for db in store_coverage.glob_stores(config, "opencode.data", *_DB_GLOB):
         try:
-            con = runtime_io.open_sqlite_read_only(db, state)
+            con = store_coverage.open_database(db, state)
         except sqlite3.Error:
             continue
         # ?all=1 promises every session ever; LIMIT -1 is SQLite's "no limit".
@@ -292,11 +290,7 @@ def collect(
                     )
                     out.append(s)
                 except Exception as exc:  # noqa: BLE001 — one bad row, not the harness
-                    # Recorded rather than swallowed, for the reason
-                    # `goose.py`'s matching handler gives: `--diagnose` is
-                    # the only reader `state.store_errors` has, and going
-                    # silent here would buy row retention with silence.
-                    runtime_io.record_store_error(state, db, exc)
+                    store_coverage.record_database_error(state, db, exc)
                     continue
         except Exception as exc:  # noqa: BLE001 — one bad store, not the harness
             # The `except` this `try` never had. Everything the loop raises is
@@ -304,7 +298,7 @@ def collect(
             # outside a row body and costs this store only: `out` is the
             # accumulator across candidate stores, and the rows in it — this
             # store's earlier rows included — publish.
-            runtime_io.record_store_error(state, db, exc)
+            store_coverage.record_database_error(state, db, exc)
         finally:
             con.close()
     return out

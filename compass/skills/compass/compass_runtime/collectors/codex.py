@@ -13,7 +13,15 @@ from typing import TYPE_CHECKING, Any
 
 # Absolute on the canonical top-level package: a sub-package cannot use
 # parent-relative imports without tripping the repository's own TID252 rule.
-from compass_runtime import claude_data, records, sessions, spacedock, transcripts, turns
+from compass_runtime import (
+    claude_data,
+    records,
+    sessions,
+    spacedock,
+    store_coverage,
+    transcripts,
+    turns,
+)
 from compass_runtime import io as runtime_io
 
 if TYPE_CHECKING:
@@ -24,7 +32,7 @@ if TYPE_CHECKING:
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether a Codex sessions store is present."""
-    return runtime_io.any_store_dir(config, "codex.sessions")
+    return store_coverage.any_store_dir(config, "codex.sessions")
 
 
 # Rollout tails examined for a quota snapshot, newest mtime first. Token
@@ -354,7 +362,7 @@ def _rollouts(
     found: dict[str, tuple[float, str]] = {}
     rollouts: list[tuple[str, float, str, dict[str, Any]]] = []
     meta_by_sid: dict[str, dict[str, Any]] = {}
-    for fp in runtime_io.glob_stores(
+    for fp in store_coverage.glob_stores(
         config,
         "codex.sessions",
         "*",
@@ -362,9 +370,8 @@ def _rollouts(
         "*",
         "rollout-*.jsonl",
     ):
-        try:
-            mtime = os.path.getmtime(fp)
-        except OSError:
+        mtime = store_coverage.mtime(fp)
+        if mtime is None:
             continue
         meta = transcripts.codex_meta(config, state, fp)
         session_sid = meta.get("session_id") or os.path.basename(fp)[: -len(".jsonl")][-36:]

@@ -5,8 +5,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
-from compass_runtime import io as runtime_io
-from compass_runtime import records, sessions, transcripts, turns
+from compass_runtime import records, sessions, store_coverage, transcripts, turns
 
 if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
@@ -18,7 +17,7 @@ _TRANSCRIPT_GLOB = ("*", "*.jsonl")
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether any Droid project holds a transcript."""
-    return runtime_io.any_glob_stores(config, "droid.projects", *_TRANSCRIPT_GLOB)
+    return store_coverage.any_glob_stores(config, "droid.projects", *_TRANSCRIPT_GLOB)
 
 
 def collect(
@@ -29,10 +28,9 @@ def collect(
     show_all: bool,
 ) -> list[Session]:
     out: list[Session] = []
-    for fp in runtime_io.glob_stores(config, "droid.projects", *_TRANSCRIPT_GLOB):
-        try:
-            mtime = os.path.getmtime(fp)
-        except OSError:
+    for fp in store_coverage.glob_stores(config, "droid.projects", *_TRANSCRIPT_GLOB):
+        mtime = store_coverage.mtime(fp)
+        if mtime is None:
             continue
         active = sessions.is_fresh(config, now, mtime, window_hours * 3600)
         if not (active or show_all):

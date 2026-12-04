@@ -151,4 +151,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "34dd717b66e32d08886a11010cf04e196e1ec677e38467d5ec52c48040e59109": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # The Plan page reports unreadable harness stores; the frozen Codex case derivation does not
+    # call discover or _rollouts in collectors/codex.py
+    "f59a99475aba02e07ce5a535328257a832fbc68ac9078d2bc28c65876e81a075": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "6df97f8200f2a92528e3c891b86b9afb20e2f586986c06b636418d279f4a20df": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "e1ba9a35c413555a171062a003810ca609b8b03368049a72c67354878e082ba7": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
