@@ -129,4 +129,26 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "cc9e2aa8f38f7413ddaf96b1c7272dba3efc6a5607b64b345abd4ecddeb5c6ac": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # Plan checkout discovery stops at bare repositories and excludes private paths first; no Codex
+    # derivation path calls it
+    "a44859d142e8b1479adf78102b3e9f001e773b89dd8aed02d524f6192aa03acf": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "a85213a63e479ea207761ecedc0a891111083c7f5e61203fa500d260b99fb21d": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "be4d2bae9d00f28962319befbb9c2c73eb3f0f32a40bb55739b2be6ffd1cc9d0": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
+    # Plan session checkout validates its discovery marker and effective Git layout; no Codex case
+    # derivation caller.
+    "8c785a7c6e6ab7495a07138ca714a5ded7e9157e45f8bfca0d013656c7ca0336": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "9d6b2f8f1cabfa51dfbbfdcd18d4fd34154e8797fbb6bd80f39920577a3bf993": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "34dd717b66e32d08886a11010cf04e196e1ec677e38467d5ec52c48040e59109": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }

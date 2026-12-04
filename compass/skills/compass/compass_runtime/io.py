@@ -1141,6 +1141,9 @@ def plan_session_ancestry(path: str, policy: PlanPathPolicy) -> frozenset[tuple[
     """
     if os.name == "nt" or not os.path.isabs(path):
         return None
+    # The recorded name can be private even if an earlier component denies lookup.
+    if policy.marked_name and any(policy.marked_name(part) for part in path.split("/") if part):
+        return frozenset()
     try:
         return _session_identities(path, policy.check)
     except (PlanReadError, NotOwnedError):
@@ -1321,10 +1324,12 @@ def _plan_subdirectory(parent: int, name: str, policy: PlanPathPolicy) -> int | 
     return _directory_fd(name, parent_fd=parent, follow_links=False, directory_check=policy.check)
 
 
-def _plan_git_dir(directory: int, policy: PlanPathPolicy) -> int:
+def _plan_git_dir(directory: int, policy: PlanPathPolicy, *, allow_bare: bool = True) -> int:
     try:
         info = os.stat(".git", dir_fd=directory, follow_symlinks=False)
     except FileNotFoundError:
+        if not allow_bare:
+            raise
         # A bare repository is its own Git directory.
         return os.dup(directory)
     if stat.S_ISLNK(info.st_mode):
@@ -1813,8 +1818,8 @@ def _url_origin(url: bytes) -> _Origin:
     return ((host, repository.lower()), False) if host and repository else _UNKNOWN_ORIGIN
 
 
-def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None:
-    """The nearest folder at or above a held folder with a .git entry, or None at the top.
+def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> tuple[int, bool] | None:
+    """Hold the nearest checkout boundary and record whether discovery found a bare layout.
 
     Each parent must be one the privacy walk to the folder admitted: a folder moved after that
     walk could otherwise climb into a private one.
@@ -1822,9 +1827,13 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
     current = os.dup(start)
     try:
         for _ in range(_CHECKOUT_DEPTH):
-            if _present_at(current, ".git"):
+            dotgit = _present_at(current, ".git")
+            if dotgit or _bare_layout(current):
                 found, current = current, -1
-                return found
+                return found, not dotgit
+            if _present_at(current, "commondir") and _present_at(current, "HEAD"):
+                # Inside a linked worktree's Git directory, climbing could pick the main HEAD.
+                raise PlanReadError(PlanRefusal.UNREADABLE)
             flags = os.O_RDONLY | (getattr(os, "O_DIRECTORY", 0) or 0) | os.O_NOFOLLOW
             parent = os.open("..", flags, dir_fd=current)
             identity = _identity(os.fstat(parent))
@@ -1845,13 +1854,12 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> int | None
 def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
     """The branch a session folder's checkout is on, and for GitHub where its origin points.
 
-    Reads only `HEAD` (a reftable repository's stack instead, see `_reftable_stack`), a branch's
-    own ref when it might be a symbolic ref (`_loose_symref_end`, `_reftable_symref_end`) and the
-    repository's `config` files, and looks for an `origin` entry in its `remotes` and `branches`
-    folders without opening it, through the same guards as a plan source: held directories, the
-    privacy policy on every folder walked (including the Git directory a linked worktree points
-    to), no links and a byte cap. The caller runs it only for a folder whose ancestry was
-    admitted. None means the checkout could not be read.
+    Checks the layout of the common Git directory before reading `HEAD` (a reftable repository's
+    stack instead, see `_reftable_stack`), the branch's own ref and the repository's `config`
+    files. Looks for an `origin` entry in its `remotes` and `branches` folders without opening
+    it. Uses the same guards as a plan source: held directories, the privacy policy on every
+    folder walked, no links and a byte cap. The caller runs it only for a folder whose ancestry
+    was admitted. None means the checkout could not be read.
     """
     if os.name == "nt" or not os.path.isabs(path):
         return None
@@ -1871,15 +1879,25 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
     with contextlib.ExitStack() as held:
         folder = _directory_fd(real, follow_links=False, directory_check=check, require_owner=False)
         held.callback(os.close, folder)
-        root = _checkout_root(folder, frozenset(walked))
-        if root is None:
+        boundary = _checkout_root(folder, frozenset(walked))
+        if boundary is None:
             return PlanCheckout(None)
+        root, bare = boundary
         held.callback(os.close, root)
-        if _bare_layout(root):
-            # Git would read this folder as a bare repository instead of its .git entry.
+        # With both layouts, Git can fall back to the root if it refuses the .git entry.
+        dual_layout = _present_at(root, ".git") if bare else _bare_layout(root)
+        if dual_layout:
             return None
-        gitdir = _plan_git_dir(root, policy)
-        held.callback(os.close, gitdir)
+        gitdir = root
+        if not bare:
+            gitdir = _plan_git_dir(root, policy, allow_bare=False)
+            held.callback(os.close, gitdir)
+        common = _plan_common_dir(gitdir, policy)
+        held.callback(os.close, common)
+        if bare and not os.path.samestat(os.fstat(root), os.fstat(common)):
+            # A valid commondir does not prove the markers that stopped discovery are still here.
+            _check_checkout_layout(root, policy)
+        _check_checkout_layout(common, policy)
         head = _read_plan_leaf_at(gitdir, "HEAD", _GIT_HEAD_BYTES)
         if head is None:
             # Git passes over a folder with no HEAD to the checkout above it.
@@ -1891,26 +1909,20 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
             # ignores a HEAD file that holds one: the stack decides. Whether there is a stack is
             # one look for its folder; with one, the branch is one this read cannot place.
             return PlanCheckout(None, branch_read=not _present_at(gitdir, "reftable"))
-        return _checkout_on_ref(gitdir, (branch, read), policy)
-
-
-def _checkout_on_ref(
-    gitdir: int, from_head_file: tuple[str | None, bool], policy: PlanPathPolicy
-) -> PlanCheckout:
-    try:
-        common = _plan_common_dir(gitdir, policy)
-    except (PlanReadError, NotOwnedError, OSError):
-        return PlanCheckout(None, branch_read=False)
-    try:
         configs = _checkout_configs(gitdir, common, policy)
         storage = _ref_storage(None if configs is None else configs[0])
-        branch, read = _stored_branch(gitdir, common, configs, storage, from_head_file, policy)
+        branch, read = _stored_branch(gitdir, common, configs, storage, (branch, read), policy)
         if read and branch is None:
             return PlanCheckout(None)
         origin, absent = _checkout_origin(configs)
         return PlanCheckout(branch, origin, branch_read=read, origin_absent=absent)
-    finally:
-        os.close(common)
+
+
+def _check_checkout_layout(directory: int, policy: PlanPathPolicy) -> None:
+    for name in ("objects", "refs"):
+        with hold_plan_directory(name, policy, parent_fd=directory) as entry:
+            # Opening a readable directory does not establish that Git can search it.
+            os.stat(".", dir_fd=entry)
 
 
 def _stored_branch(

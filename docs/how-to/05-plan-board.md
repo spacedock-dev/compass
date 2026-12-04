@@ -282,6 +282,10 @@ session working in a checkout whose branch names exactly one lane's issue appear
 - A session that has ended joins only by lane folder, because the checkout may be on another
   branch now. Several live sessions in one checkout share its current branch, so each of them
   appears under the lane that branch names.
+- A bare repository has its own branch and remote, including when it sits inside another
+  checkout. For a linked worktree, Compass checks the layout of its shared Git directory.
+  If Compass cannot verify the repository layout, the affected lanes say Compass can't tell.
+  This also applies to a session inside a linked worktree's Git metadata folder.
 
 Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), the branch's
 own ref, to follow it when it is a symbolic ref, its `origin` setting and any `insteadOf` rewrite
@@ -394,8 +398,8 @@ Branch matching has limits, and these are known:
 - A checkout Compass cannot read at all, for example one with no `HEAD`, makes every open tracker
   lane say Compass can't tell while that session runs. Any known matches still appear.
 - A session folder Compass cannot look up makes every lane the session could be in say Compass
-  can't tell, at every refresh until Compass can look it up. An ended session can affect only
-  lanes with a folder.
+  can't tell at every refresh, unless the [private folder rules](#private-folders) exclude it.
+  An ended session can affect only lanes with a folder.
 - Compass treats a session as ended only when the board recorded its end. Under `--no-events`,
   and for harnesses that report no end, every session counts as running and joins by its
   checkout's current branch.
@@ -419,6 +423,8 @@ matches `my-org/atlas`. It does not hide the owner's projects; a marker on the o
   says what must match: the whole name (`component`), one word of it (`token`) or any part
   (`substring`). A marker containing `/` never matches a folder, apart from `/` itself, which
   matches the root folder and so makes every folder private.
+- If a marker matches a name in a session's recorded path, that session has no effect on any
+  lane, even when a parent folder denies lookup.
 - To keep a folder private in every clone, put a marker file in it and list the file's name in
   `private.marker_files`.
 - Compass cannot detect health information or confidential text, so list only files you are happy
