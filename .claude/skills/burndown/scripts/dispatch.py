@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -135,6 +136,20 @@ class Plan:
     stderr: str
 
 
+def shell_env(run_dir: Path) -> list[str]:
+    """Codex settings that put the run's variables into the commands Codex runs.
+
+    Measured: a config with `shell_environment_policy.inherit = "core"` drops every custom variable,
+    so the run marker and the suite lock path never reached a delegate's shell.
+    """
+    values = {"BURNDOWN_RUN_DIR": str(run_dir), "BURNDOWN_SUITE_LOCK": str(run_dir / "suite.lock")}
+    return [
+        arg
+        for name, value in values.items()
+        for arg in ("-c", f"shell_environment_policy.set.{name}={json.dumps(value)}")
+    ]
+
+
 def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
     cli: str,
     *,
@@ -157,10 +172,11 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
             argv = ["codex", "exec", "resume", resume_session, *common]
             # `exec resume` takes no --add-dir, so the run directory is granted through config.
             roots = f'sandbox_workspace_write.writable_roots=["{run_dir}"]'
-            argv += [*profile["codex_resume_args"], "-c", roots, "-o", output, "-"]
+            argv += [*profile["codex_resume_args"], "-c", roots, *shell_env(run_dir)]
+            argv += ["-o", output, "-"]
         else:
             argv = ["codex", "exec", *common, *profile["codex_args"], "--add-dir", str(run_dir)]
-            argv += ["-C", worktree, "-o", output, "-"]
+            argv += [*shell_env(run_dir), "-C", worktree, "-o", output, "-"]
         return Plan(argv, worktree, prompt, log, log)
     if cli == "agy":
         argv = ["agy", "--model", model, *profile["agy_args"]]

@@ -93,7 +93,8 @@ def main(argv: list[str] | None = None) -> int:
         jobs = worker_count(other_heavy_jobs(), reading)
         command = [part.replace("{j}", str(jobs)) for part in command]
         print(
-            f"suite_lock: held after {time.time() - waited:.0f}s; running {' '.join(command)}",
+            f"suite_lock: held {lock} after {time.time() - waited:.0f}s; "
+            f"running {' '.join(command)}",
             flush=True,
         )
         return subprocess.call(command)

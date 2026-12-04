@@ -215,6 +215,17 @@ class SupervisorFakeTest(TempDirTest):
         self.supervisor(auto_reroute=True).tick()
         self.assertEqual(self.world.rerouted, [])
 
+    def test_a_needle_quoted_by_a_job_that_finished_well_is_not_a_failure(self) -> None:
+        job = self.add_job("lens-g1-a")
+        Path(job["log"]).write_text(
+            '    "content_filter": ["this content was flagged"],  (a profile it read)\n',
+            encoding="utf-8",
+        )
+        Path(job["output"]).write_text("hand-back\n", encoding="utf-8")
+        Path(job["exit_file"]).write_text('{"status": 0, "reason": "exit", "end": 1}\n')
+        del self.world.table[FAKE_PID]
+        self.assertNotIn("failure_string", self.types(self.supervisor().tick()))
+
     def test_a_failed_job_is_rerouted_only_on_its_own_last_words(self) -> None:
         job = self.add_job("lens-g1-a")
         quoted = "  > This content was flagged (a line the lens quoted from a file)\n"
@@ -374,6 +385,11 @@ class SupervisorRealJobTest(TempDirTest):
         current = state.get("supervisor", {})
         if current.get("pid") and bdlib.same_process(int(current["pid"]), current.get("start")):
             supervise.stop(self.run_dir)
+        # A supervisor a broken start let through would outlive the test; this run's are ours.
+        mine = f"supervise.py run {self.run_dir}"
+        for proc in bdlib.process_table().values():
+            if mine in proc.command:
+                bdlib.stop_tree([proc], grace=2)
 
     def launch(self, label: str, *argv: str, typical: float = 0.05) -> dict[str, Any]:
         worktree = self.root / f"wt-{label}"
@@ -477,7 +493,9 @@ class SupervisorRealJobTest(TempDirTest):
         with (self.run_dir / supervise.LOCK_NAME).open("a") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             sup = supervise.Supervisor(self.run_dir, profile(), pause=False)
-            self.assertEqual(supervise.run_loop(sup, 1), 3)
+            with mock.patch.object(supervise, "_loop", return_value=0) as loop:
+                self.assertEqual(supervise.run_loop(sup, 1), 3)
+            loop.assert_not_called()
         script = str(Path(supervise.__file__).resolve())
         starts = [
             subprocess.Popen(

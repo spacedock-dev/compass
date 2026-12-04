@@ -405,10 +405,14 @@ class Supervisor:
         reason = str(record.get("reason")) if record else "pid_reused" if pid_present else "unknown"
         output = Path(job["output"])
         handback = "present" if output.is_file() and output.stat().st_size > 0 else "missing"
-        # A refusal is the CLI's last words: the end of its log, and of its stdout for AGY.
+        failed = record.get("status") not in (0, None) or reason != "exit" or handback == "missing"
+        # A refusal is the CLI's last words: the end of its log, and of its stdout for AGY. A job
+        # that finished well may have quoted a needle, so only its own error lines count.
         last_words = tail_of(job["log"])
         if job.get("cli") == "agy" and job.get("output") != job.get("log"):
             last_words += "\n" + tail_of(job["output"])
+        if not failed:
+            last_words = error_lines(last_words)
         exit_failures = self._note_failures(job_id, job, last_words, emit)
         job.update(
             {
@@ -438,7 +442,6 @@ class Supervisor:
                 emit("remote_changed", job=job_id, before=before, after=after)
             if job.get("hooks_digest") and hooks_digest(job["worktree"]) != job["hooks_digest"]:
                 emit("git_config_changed", job=job_id)
-        failed = record.get("status") not in (0, None) or reason != "exit" or handback == "missing"
         return bool(
             self.auto_reroute
             and failed

@@ -120,15 +120,17 @@ class AssessTest(TempDirTest):
         self.assertEqual(len(result.failed_tests), 1)
 
     def test_macos_is_required_when_the_branch_can_differ_there(self) -> None:
+        # Every log is supplied, so only the macOS rule can hold these.
         linux = [check("Tests (ubuntu-latest)", "SUCCESS")]
-        self.assertFalse(watch_pr.assess(linux, {}, [], "", macos_required=True).armable)
-        both = [*linux, check("Tests (macos-latest)", "SUCCESS", 2)]
         logs = {"Tests (ubuntu-latest)": PASSING_LOG, "Tests (macos-latest)": PASSING_LOG}
+        self.assertTrue(watch_pr.assess(linux, logs, [], "", macos_required=False).armable)
+        self.assertFalse(watch_pr.assess(linux, logs, [], "", macos_required=True).armable)
+        both = [*linux, check("Tests (macos-latest)", "SUCCESS", 2)]
         self.assertTrue(watch_pr.assess(both, logs, [], "", macos_required=True).armable)
         skipped = [*linux, check("Tests (macos-latest)", "SKIPPED", 2)]
-        self.assertFalse(watch_pr.assess(skipped, {}, [], "", macos_required=True).armable)
+        self.assertFalse(watch_pr.assess(skipped, logs, [], "", macos_required=True).armable)
         cancelled = [*linux, check("Tests (macos-latest)", "CANCELLED", 2)]
-        self.assertFalse(watch_pr.assess(cancelled, {}, [], "", macos_required=True).armable)
+        self.assertTrue(watch_pr.assess(cancelled, logs, [], "", macos_required=True).red)
 
     def test_every_job_that_ran_must_have_its_log_read(self) -> None:
         floor = "Runtime floor (Python 3.12, scripts 1)"

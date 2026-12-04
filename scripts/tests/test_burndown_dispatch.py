@@ -170,6 +170,14 @@ class BuildCommandTest(unittest.TestCase):
         self.assertNotIn("-C", plan.argv)
         self.assertEqual(plan.argv[-1], "-")
 
+    def test_codex_shells_get_the_run_marker_and_lock_whatever_the_user_config(self) -> None:
+        for plan in (self.build("codex"), self.build("codex", resume="0199aaaa")):
+            self.assertIn('shell_environment_policy.set.BURNDOWN_RUN_DIR="/run"', plan.argv)
+            self.assertIn(
+                'shell_environment_policy.set.BURNDOWN_SUITE_LOCK="/run/suite.lock"', plan.argv
+            )
+            self.assertEqual(plan.argv[-1], "-")
+
     def test_agy_gets_a_path_to_its_prompt_never_the_prompt_text(self) -> None:
         lens = self.build("agy", kind="lens")
         self.assertIn("--sandbox", lens.argv)

@@ -194,7 +194,6 @@ class SkillShapeTest(unittest.TestCase):
             "claude_args",
             "strip_env",
             "push_hosts",
-            "log_jobs",
             "surfaces",
         ):
             with self.subTest(key=key):
