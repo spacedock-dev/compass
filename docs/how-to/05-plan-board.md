@@ -50,7 +50,8 @@ the goal when set.
   "version": 1,
   "trackers": [{
     "provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7,
-    "ask_labels": ["needs-me"]
+    "ask_labels": ["needs-me"],
+    "done_when": "Readers can collect reserved books during weekend hours."
   }]
 }
 ```
@@ -103,7 +104,8 @@ project name. Run `spacedock-compass --diagnose` and check Sources on the Plan p
 {
   "version": 1,
   "trackers": [{
-    "provider": "linear", "kind": "project", "workspace": "example", "project": "Example project"
+    "provider": "linear", "kind": "project", "workspace": "example", "project": "Example project",
+    "done_when": "The new catalogue is available to every branch."
   }]
 }
 ```
@@ -206,6 +208,12 @@ With the standalone program it is `spacedock-compass --diagnose`.
   list, local sections are optional. Include the settings section for each file kind you list
   under `repos`.
 - Use JSON with `"version": 1`. Compass refuses comments, duplicate keys and unknown keys.
+
+### Tracker settings
+
+| Setting on a `trackers` entry | What it does |
+|---|---|
+| `done_when` | Shows your sentence under **Done when** on the goal. You can add it to any GitHub or Linear source. Use a nonblank string on one line, up to 128 characters, with no control characters. Omit it if you have no completion condition to list. |
 
 ### Files to read
 
@@ -438,6 +446,7 @@ missing or unreadable draft sources and refused lane folders.
 |---|---|
 | `Tracker N: invalid ask_labels (a list of 1 to 32 different labels, each not blank and at most 128 characters)` | Use 1 to 32 distinct, nonblank labels of up to 128 characters each, or omit the setting. |
 | `Tracker N: invalid branch_repos (a list of 1 to 32 different owner/repo names)` | Use 1 to 32 distinct `owner/repo` names, or omit the setting. |
+| `Tracker N: invalid done_when (a nonblank string of at most 128 characters on one line without control characters)` | Write the goal's completion condition on one line, or omit the setting. |
 | `Tracker N: branch_repos is only for Linear sources` | Remove `branch_repos` from that GitHub source. The same wording covers `workspace`, `project` and `milestone` on a GitHub source, and `repo`, `owner` and `status_field` on a Linear one ("only for GitHub sources"). |
 | `Tracker N: Compass does not know the key "..."` | Fix the spelling of that key or remove it. Up to three keys are named, then "and N more". A key that is not plain lower-case letters and underscores, up to 24 characters, is not named: the line says `Compass does not know a key in this entry`. |
 | `Tracker N: not a valid source` | Check that entry against the source examples above. |

@@ -258,6 +258,43 @@ class PlanPublicationTest(PlanRepoTestCase):
         child.read_json.side_effect = responses
         return tracker_linear.read(tracker_source.declaration(declaration), child)
 
+    def test_a_reader_sees_each_linear_goals_own_completion_condition_in_the_plan(self) -> None:
+        project = {
+            **linear.DECLARATION,
+            "done_when": "The orchard inventory is published.",
+        }
+        milestone = {
+            **linear.DECLARATION,
+            "kind": "milestone",
+            "milestone": linear.MILESTONE,
+            "done_when": "Every tree is mapped." + "🌳" * 107,
+        }
+        without_condition = dict(milestone)
+        del without_condition["done_when"]
+        for second in (milestone, without_condition):
+            with self.subTest(configured="done_when" in second):
+                self.tracker_plan(trackers=[project, second])
+                app = self.application()
+                loaded = settings.load(str(self.home))
+                self.assertIsNotNone(loaded.settings, loaded.detail)
+                observations = tuple(
+                    tracker_refresh.Observation(
+                        self.read_linear_plan(source), observed_at=time.monotonic()
+                    )
+                    for source in (project, second)
+                )
+                with mock.patch.object(
+                    app.state.plan_trackers, "observe", return_value=observations
+                ):
+                    payload, _ = self.payload(app)
+                self.assertEqual(
+                    {
+                        "Orchard Inventory": project["done_when"],
+                        "Spring Survey": second.get("done_when"),
+                    },
+                    {goal["title"]: goal["doneWhen"] for goal in payload["goals"]},
+                )
+
     def test_a_linear_only_plan_shows_both_sources_and_joins_their_shared_lane(self) -> None:
         project = linear.DECLARATION
         milestone = {**project, "kind": "milestone", "milestone": linear.MILESTONE}
