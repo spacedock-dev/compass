@@ -481,6 +481,10 @@ The focused drift-view cache adds an inward edge from `http_api` to `state` for
 `bounded_put`. The HTTP assembly owns the derivation inputs; `RuntimeState` owns the per-application
 cache and lock. Reusing its insertion bound avoids a second eviction rule or a module-global cache.
 
+The Plan lane join takes its folder evidence and coverage from `snapshot`, which owns both
+published board variants. The type-only import from `plan.publish` keeps the evidence contract
+at its source. [The session join](../SECURITY.md#plan-session-join) describes which variant it uses.
+
 The vendor quota fetch adds edges from `quota` to `reach` and `https_transport`, and from
 `update_check` to `https_transport`. The release lookup already held the no-proxy, no-redirect opener
 and a whole-exchange deadline; the quota fetch carried a credential through `urlopen` with neither.

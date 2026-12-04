@@ -261,6 +261,10 @@ folder.
 
 Sessions started in that folder then appear under the lane.
 
+Plan uses the latest published session list, including All sessions when that view refreshed
+most recently. If a newer default list omits sessions from the last All sessions list, Plan
+keeps any matches it can confirm and says **Compass can't tell which sessions work on this**.
+
 For a lane from GitHub or Linear you can skip `lane_folders`: name the issue in the branch. A
 session working in a checkout whose branch names exactly one lane's issue appears under that lane.
 

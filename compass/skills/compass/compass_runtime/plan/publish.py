@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from compass_runtime.config import RuntimeConfig
+    from compass_runtime.snapshot import PlanSessions
     from compass_runtime.state import RuntimeState
 
     from .tracker_refresh import Observation, TrackerRefresh
@@ -163,16 +164,6 @@ def _diagram(diagram: model.Diagram) -> dict[str, Any]:
     }
 
 
-def _published_folders(
-    config: RuntimeConfig, state: RuntimeState
-) -> tuple[tuple[str, str, str, bool], ...] | None:
-    # The folder sidecar is bound to the same snapshot as the board rows.
-    published = state.snapshot.session_folders((config.window_hours, False))
-    if published is None:
-        published = state.snapshot.session_folders((config.window_hours, True))
-    return published
-
-
 type _Join = tuple[list[str] | None, str | None]
 type _Checkout = Callable[[str], io.PlanCheckout | None]
 
@@ -242,7 +233,7 @@ def _settled(
 
 def _lane_sessions(
     lanes: tuple[model.Lane, ...],
-    published: tuple[tuple[str, str, str, bool], ...] | None,
+    published: PlanSessions | None,
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
     checkout: _Checkout | None = None,
 ) -> dict[str, _Join]:
@@ -283,8 +274,8 @@ def _lane_sessions(
         for lane in lanes
         if lane.slug in joinable and (lane.folder_reason or lane.issue_conflict)
     }
-    incomplete: set[str] = set()
-    for harness, sid, cwd, ended in published if joinable else ():
+    incomplete = set() if published.complete else set(joinable)
+    for harness, sid, cwd, ended in published.folders if joinable else ():
         key = _session_key(harness, sid)
         identities = ancestry(cwd) if key is not None else frozenset()
         if identities is None:
@@ -762,7 +753,7 @@ def payload(config: RuntimeConfig, state: RuntimeState) -> dict[str, Any]:
         git_deadline=time.monotonic() + timeout,
     ).model
     policy = loaded.settings.sources.policy
-    published = _published_folders(config, state)
+    published = state.snapshot.plan_sessions(config.window_hours)
     ancestry = cache(lambda cwd: io.plan_session_ancestry(cwd, policy))
     # Read once per folder per reply, and only for a folder whose ancestry was admitted.
     # `--no-git` leaves unmatched live sessions with no branch evidence.
@@ -795,7 +786,7 @@ def _with_tracker_reads(
     settings: settings.Settings,
     observations: tuple[Observation, ...],
     trackers: TrackerRefresh,
-    published: tuple[tuple[str, str, str, bool], ...] | None,
+    published: PlanSessions | None,
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
     checkout: _Checkout | None,
 ) -> dict[str, Any]:

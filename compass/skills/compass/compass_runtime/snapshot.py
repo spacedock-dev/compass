@@ -31,6 +31,11 @@ Revision = tuple[float, int]
 SessionFolders = tuple[tuple[str, str, str, bool], ...]
 
 
+class PlanSessions(NamedTuple):
+    folders: SessionFolders
+    complete: bool
+
+
 class Entry(NamedTuple):
     revision: Revision
     body: bytes
@@ -110,6 +115,23 @@ class Snapshot:
         with self._lock:
             entry = self._entries.get(key)
         return None if entry is None else entry.folders
+
+    def plan_sessions(self, window_hours: float) -> PlanSessions | None:
+        with self._lock:
+            default = self._entries.get((window_hours, False))
+            all_sessions = self._entries.get((window_hours, True))
+        if default is None:
+            return None if all_sessions is None else PlanSessions(all_sessions.folders, True)
+        if all_sessions is None:
+            return PlanSessions(default.folders, True)
+        if all_sessions.revision > default.revision:
+            return PlanSessions(all_sessions.folders, True)
+
+        # The narrower view may have omitted rows still visible in All sessions. Their older
+        # folders cannot settle where they are now, so use only their identities here.
+        keys = {(harness, sid) for harness, sid, _, _ in default.folders}
+        complete = all((harness, sid) in keys for harness, sid, _, _ in all_sessions.folders)
+        return PlanSessions(default.folders, complete)
 
     def fresh(
         self, key: SnapshotKey, *, now: float, max_age: float, monotonic_now: float | None = None

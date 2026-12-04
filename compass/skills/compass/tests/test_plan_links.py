@@ -32,6 +32,8 @@ from .test_project_script_checks import GIT, git
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from compass_runtime.aggregate import Application
+
 CREDENTIAL = "ghp_" + "Q" * 36
 
 
@@ -3744,12 +3746,21 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 b"{}",
                 folders=tuple(("claude", sid, str(path), sid in ended) for sid, path in folders),
             )
+        return self.read_plan(app)
+
+    def read_plan(self, app: Application) -> dict[str, Any]:
         with mock.patch.object(app.state.plan_trackers, "observe", return_value=self.reads()):
             status, _, body = request(app)
         self.assertEqual(200, status)
         self.body = body
         payload: dict[str, Any] = json.loads(body)
         return payload
+
+    def published_sessions(
+        self, app: Application, lane: str
+    ) -> tuple[list[str] | None, str | None]:
+        (row,) = (row for row in self.read_plan(app)["lanes"] if row["id"] == lane)
+        return row["sessions"], row["sessionsReason"]
 
     def lanes(
         self,
@@ -4324,6 +4335,95 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual(200, status)
         (lane,) = (row for row in json.loads(body)["lanes"] if row["id"] == GH_LANE)
         self.assertEqual(([], "none-found"), (lane["sessions"], lane["sessionsReason"]))
+
+    def test_a_reader_sees_the_working_session_from_the_newer_all_sessions_board(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        projects = self.root / "projects"
+        projects.mkdir()
+        now = time.time()
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        config = replace(
+            config,
+            store_roots=MappingProxyType(
+                {**config.store_roots, "claude.projects": (str(projects),)}
+            ),
+        )
+        runtime = state.build_runtime_state(config, started=now - 10)
+        app = cli.build_application(config, runtime, clock=lambda: now, record_history=False)
+        default_revision, board = app.collect_json(show_all=False)
+        self.assertEqual([], json.loads(board)["sessions"])
+
+        transcript = seed_claude_transcript(projects, str(self.repo).replace("/", "-"), when=now)
+        records = [json.loads(line) for line in transcript.read_text().splitlines()]
+        transcript.write_text(
+            "".join(json.dumps(dict(row, cwd=str(self.repo))) + "\n" for row in records)
+        )
+        all_revision, board = app.collect_json(show_all=True)
+        self.assertGreater(all_revision, default_revision)
+        (row,) = json.loads(board)["sessions"]
+        self.assertEqual(("a1b2c3d4", "working"), (row["sid"], row["state"]))
+        self.assertEqual(([key("a1b2c3d4")], None), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_keeps_current_matches_when_the_newer_default_board_omits_a_session(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        stale = self.root / "old-folder"
+        app.snapshot.publish(
+            (app.config.window_hours, True),
+            b"{}",
+            folders=(("claude", "omitted", str(stale), False),),
+        )
+        app.snapshot.publish(
+            (app.config.window_hours, False),
+            b"{}",
+            folders=(("claude", "current", str(self.repo), False),),
+        )
+        with mock.patch.object(
+            runtime_io, "plan_session_ancestry", wraps=runtime_io.plan_session_ancestry
+        ) as ancestry:
+            lanes = {row["id"]: row for row in self.read_plan(app)["lanes"]}
+        github, local = lanes[GH_LANE], lanes[LOCAL_LANE]
+        self.assertEqual(
+            ([key("current")], "cannot-match"), (github["sessions"], github["sessionsReason"])
+        )
+        self.assertEqual((None, "cannot-match"), (local["sessions"], local["sessionsReason"]))
+        self.assertEqual([str(self.repo)], [call.args[0] for call in ancestry.call_args_list])
+
+    def test_a_reader_gets_current_folders_when_both_boards_show_the_same_session(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        for show_all, folder in ((True, self.other), (False, self.repo)):
+            app.snapshot.publish(
+                (app.config.window_hours, show_all),
+                b"{}",
+                folders=(("claude", "moved", str(folder), False),),
+            )
+        self.assertEqual(([key("moved")], None), self.published_sessions(app, GH_LANE))
+        self.assertEqual(([], "none-found"), self.published_sessions(app, LOCAL_LANE))
+
+    def test_a_reader_sees_only_the_public_session_from_the_newer_all_sessions_board(self) -> None:
+        sealed = self.worktree("sealed/1180-links")
+        self.settings(
+            lane_folders={GH_LANE: str(self.repo)},
+            private={"roots": [], "markers": [{"value": sealed.name, "mode": "component"}]},
+        )
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        app.snapshot.publish((app.config.window_hours, False), b"{}", folders=())
+        app.snapshot.publish(
+            (app.config.window_hours, True),
+            b"{}",
+            folders=(
+                ("claude", "public", str(self.repo), False),
+                ("claude", "private", str(sealed), False),
+            ),
+        )
+        with mock.patch.object(
+            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+        ) as checkout:
+            self.assertEqual(([key("public")], None), self.published_sessions(app, GH_LANE))
+        self.assertNotIn(str(sealed), [call.args[0] for call in checkout.call_args_list])
 
     def test_an_ended_session_joins_by_folder_and_never_by_branch(self) -> None:
         github = self.worktree("1180-links")
