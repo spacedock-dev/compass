@@ -1119,13 +1119,16 @@ class TheCapOutranksConsentTest(unittest.TestCase):
 class _StopAtTheInsert:
     """A connection that tries a shutdown at the moment the charge is inserted."""
 
-    def __init__(self, db: Any, seen: list[bool]) -> None:
-        self._db, self._seen = db, seen
+    def __init__(self, db: Any, seen: list[bool], stoppers: list[threading.Thread]) -> None:
+        self._db, self._seen, self._stoppers = db, seen, stoppers
 
     def execute(self, sql: str, *args: Any) -> Any:
         if sql.startswith("INSERT INTO spends"):
             stopper = threading.Thread(target=supervise.kill_all, daemon=True)
             stopper.start()
+            # The test joins it while `_SHUTDOWN` is still patched: a stopper that outlived the
+            # patch set the real flag and refused every later supervised run in that worker.
+            self._stoppers.append(stopper)
             stopper.join(0.3)
             self._seen.append(stopper.is_alive())
         return self._db.execute(sql, *args)
@@ -1180,15 +1183,20 @@ class TheReservationIsTheStopsLineTest(unittest.TestCase):
     def test_a_shutdown_cannot_land_between_the_insert_and_the_commit(self) -> None:
         """Review T1: the lock covers the insert and the commit, not only the look."""
         seen: list[bool] = []
+        stoppers: list[threading.Thread] = []
         real = reading_policy._connect
         with mock.patch.object(
             reading_policy,
             "_connect",
-            lambda config, wait: _StopAtTheInsert(real(config, wait), seen),
+            lambda config, wait: _StopAtTheInsert(real(config, wait), seen, stoppers),
         ):
             answer = reading_policy.reserve(self.config, now=100.0, job_id="j1")
+        for stopper in stoppers:
+            stopper.join(5)
+            self.assertFalse(stopper.is_alive(), "the shutdown never ran after the commit")
         self.assertEqual([True], seen, "the shutdown ran while the charge was uncommitted")
         self.assertEqual("", answer["reason"])
+        self.assertTrue(supervise.closed(), "the stop did not land on the patched flag")
 
     def test_a_shutdown_after_the_commit_leaves_the_charge_standing(self) -> None:
         self.assertEqual("", reading_policy.reserve(self.config, now=100.0, job_id="j1")["reason"])
