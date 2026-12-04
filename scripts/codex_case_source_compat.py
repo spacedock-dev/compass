@@ -107,4 +107,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "59b63970fcd609b5ebb0ac3d40364248c205e62d03d9db2bbc274d4b6971b889": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # CI read gh environment (telemetry off, DEBUG and overrides dropped in any case); no Codex
+    # derivation calls ci_read
+    "2cd621c7337ea20be192589e216d7f31213e90cfb2dc0120486e2570993f9a00": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "3c30f832ccb1fec0913a3d578470023a9b069cb4b83985cc587032813ecf389d": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "ed638c057b7707d5de12986d620514fdc0c87b4ddaf6207f0a030a8a88f240ec": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
