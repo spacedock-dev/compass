@@ -4415,6 +4415,42 @@ class LaneJoinPublicationTest(unittest.TestCase):
                     self.assertIn("PermissionError", reported["error"])
                     self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
 
+    def test_a_reader_gets_uncertainty_when_a_later_harness_fails(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        app = stub_application(config, [], [], lane=False)
+        (claude,) = app.harnesses
+        droid = replace(
+            claude,
+            key="droid",
+            label="Droid",
+            collect=mock.Mock(side_effect=PermissionError("store unreadable")),
+        )
+        with mock.patch.object(app, "harnesses", (claude, droid)):
+            app.collect_json(show_all=False)
+
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_sees_none_found_after_a_healthy_refresh(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        config = replace(
+            make_config(state_home=str(self.home), state_dir=self.home), collect_memo_sec=0
+        )
+        for failed_show_all in (False, True):
+            for healthy_show_all in (False, True):
+                with self.subTest(failed=failed_show_all, healthy=healthy_show_all):
+                    app = stub_application(config, [], [], lane=False)
+                    (harness,) = app.harnesses
+                    failed = replace(
+                        harness, collect=mock.Mock(side_effect=PermissionError("store unreadable"))
+                    )
+                    with mock.patch.object(app, "harnesses", (failed,)):
+                        app.collect_json(show_all=failed_show_all)
+                    self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+                    app.collect_json(show_all=healthy_show_all)
+                    self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+
     def test_a_reader_keeps_current_matches_when_the_newer_board_omits_a_session(
         self,
     ) -> None:
@@ -4488,6 +4524,34 @@ class LaneJoinPublicationTest(unittest.TestCase):
         with mock.patch.object(snapshot, "_lock", clear_after_unlock()):
             self.assertEqual(([key("live")], None), self.published_sessions(app, GH_LANE))
         self.assertEqual((None, "not-checked"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_keeps_the_captured_links_and_uncertainty_during_a_refresh(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        snapshot = app.snapshot
+        all_key = (app.config.window_hours, True)
+        snapshot.publish((app.config.window_hours, False), b"{}")
+        snapshot.publish(
+            all_key,
+            b"{}",
+            folders=(("claude", "before", str(self.repo), False),),
+            collector_failed=True,
+        )
+        lock = snapshot._lock
+
+        @contextlib.contextmanager
+        def refresh_after_unlock() -> Iterator[None]:
+            with lock:
+                yield
+            snapshot._lock = lock
+            snapshot.clear()
+            snapshot.publish(all_key, b"{}", folders=(("claude", "after", str(self.repo), False),))
+
+        with mock.patch.object(snapshot, "_lock", refresh_after_unlock()):
+            self.assertEqual(
+                ([key("before")], "cannot-match"), self.published_sessions(app, GH_LANE)
+            )
+        self.assertEqual(([key("after")], None), self.published_sessions(app, GH_LANE))
 
     def test_a_reader_loses_the_old_lane_link_when_all_sessions_shows_the_move(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
