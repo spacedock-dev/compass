@@ -1626,9 +1626,10 @@ lane's GitHub number, or names this lane beside such a number; when a session fo
 be in the lane could not be looked up; when the lane's tracker sources name different issues for
 it, or one names an issue and another none; or under `--no-git` when a tracker lane has no
 usable folder or a running session outside the lane folders might be on its branch.
-An ambiguous session, a session folder that cannot be looked up, or a running session whose
-branch might name the lane under `--no-git` leaves any matched session keys in the list with
-`cannot-match`. Other lists of matched keys carry a null reason. The list is null with
+An ambiguous session, a session folder that cannot be looked up, or a running session without
+a recorded folder leaves affected lanes with `cannot-match` and any known matches. The same
+holds under `--no-git` when a running session might be on the lane's branch. Other lists of
+matched keys carry a null reason. The list is null with
 `not-checked` only for a cold snapshot. A private or deleted session folder joins no lane and
 its checkout is never read. The same holds for a folder whose ancestry Compass could look up
 but could not clear under the ownership rule or the marker scan cap. Folders above the user's own,
@@ -1637,7 +1638,8 @@ are checked under the privacy rules without the ownership rule; lane folders kee
 never match one. If any session folder's path cannot be looked up, and no private folder on
 that path explains it, every lane that session could be in publishes `cannot-match`, with any known
 matches. A running session can affect any lane it could match. An ended session can affect only
-lanes with a folder. A folder lookup that refuses at every refresh still gives `cannot-match`.
+lanes with a folder, and only when it has a recorded folder itself. A folder lookup that
+refuses at every refresh still gives `cannot-match`.
 That covers a folder the system refuses to open or list, and any error other than a missing
 folder, a file in place of a folder or a link.
 

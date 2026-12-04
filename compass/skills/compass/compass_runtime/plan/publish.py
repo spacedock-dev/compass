@@ -288,8 +288,8 @@ def _lane_sessions(
         key = _session_key(harness, sid)
         identities = ancestry(cwd) if key is not None else frozenset()
         if identities is None:
-            # An unexamined folder could sit below any lane folder, and a running session's
-            # checkout could name any tracker lane. An ended one joins by folder alone.
+            # A session with an unknown folder could sit below any lane folder, and a running
+            # session's checkout could name any tracker lane. An ended one joins by folder alone.
             incomplete.update(with_folder if ended else joinable)
             continue
         # A private or gone folder joins no lane, and its checkout is never read.

@@ -14,17 +14,19 @@ import tempfile
 import time
 import unittest
 import zlib
+from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest import mock
 
-from compass_runtime import git_config, reftable
+from compass_runtime import cli, git_config, reftable, state
 from compass_runtime import io as runtime_io
 from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
 
 from .support import make_config
-from .test_history import stub_application
-from .test_plan_publish import request
+from .test_history import seed_claude_transcript, stub_application
+from .test_plan_publish import EndsSource, request
 from .test_project_script_checks import GIT, git
 
 if TYPE_CHECKING:
@@ -4250,6 +4252,65 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual(([key("s2")], None), ended[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), ended[ORC_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), ended[LOCAL_LANE])
+
+    def test_a_reader_keeps_known_matches_when_a_live_session_has_no_recorded_folder(self) -> None:
+        branch = self.worktree("1180-links")
+        self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
+        projects = self.root / "projects"
+        now = time.time()
+        seed_claude_transcript(projects, str(branch).replace("/", "-"), when=now)
+        known = seed_claude_transcript(projects, str(self.repo).replace("/", "-"), when=now)
+        known = known.rename(known.with_name(known.name.replace("a1b2c3d4", "b2c3d4e5")))
+        records = [json.loads(line) for line in known.read_text().splitlines()]
+        known.write_text(
+            "".join(json.dumps(dict(row, cwd=str(self.repo))) + "\n" for row in records)
+        )
+
+        for git_enabled in (True, False):
+            with self.subTest(git_enabled=git_enabled):
+                config = make_config(
+                    state_home=str(self.home), state_dir=self.home, git_probe_enabled=git_enabled
+                )
+                config = replace(
+                    config,
+                    store_roots=MappingProxyType(
+                        {**config.store_roots, "claude.projects": (str(projects),)}
+                    ),
+                )
+                runtime = state.build_runtime_state(config, started=now - 10)
+                app = cli.build_application(
+                    config, runtime, clock=lambda: now, record_history=False
+                )
+                _, board = app.collect_json(show_all=False)
+                self.assertEqual(
+                    {"a1b2c3d4": "working", "b2c3d4e5": "working"},
+                    {row["sid"]: row["state"] for row in json.loads(board)["sessions"]},
+                )
+                with mock.patch.object(runtime.plan_trackers, "observe", return_value=self.reads()):
+                    status, _, body = request(app)
+                self.assertEqual(200, status)
+                lanes = {
+                    row["id"]: (row["sessions"], row["sessionsReason"])
+                    for row in json.loads(body)["lanes"]
+                }
+                self.assertEqual(([key("b2c3d4e5")], "cannot-match"), lanes[GH_LANE])
+                self.assertEqual((None, "cannot-match"), lanes[LOCAL_LANE])
+                self.assertEqual((None, "cannot-match"), lanes[ORC_LANE])
+                self.assertNotIn(b"a1b2c3d4", body)
+
+    def test_a_reader_still_gets_a_settled_lane_when_a_session_without_a_folder_ended(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        app = stub_application(config, [{"sid": "ended", "last_activity": 4_900.0}], [])
+        app.overlays = EndsSource(4_950.0, [])
+        _, board = app.collect_json(show_all=False)
+        (ended,) = json.loads(board)["sessions"]
+        self.assertEqual(4_950.0, ended["ended_at"])
+        with mock.patch.object(app.state.plan_trackers, "observe", return_value=self.reads()):
+            status, _, body = request(app)
+        self.assertEqual(200, status)
+        (lane,) = (row for row in json.loads(body)["lanes"] if row["id"] == GH_LANE)
+        self.assertEqual(([], "none-found"), (lane["sessions"], lane["sessionsReason"]))
 
     def test_an_ended_session_joins_by_folder_and_never_by_branch(self) -> None:
         github = self.worktree("1180-links")

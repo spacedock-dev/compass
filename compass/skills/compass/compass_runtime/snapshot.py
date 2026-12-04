@@ -26,7 +26,8 @@ SnapshotKey = tuple[float, bool]
 # docstring for why a bare counter is not enough.
 Revision = tuple[float, int]
 # Harness, published session ID, private working directory, and whether the board row
-# recorded the session's end, in board order. Only the plan's lane join reads these.
+# recorded the session's end, in board order. An empty directory field means the live row
+# supplied no usable path. Only the plan's lane join reads these.
 SessionFolders = tuple[tuple[str, str, str, bool], ...]
 
 
