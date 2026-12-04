@@ -355,6 +355,21 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(condition, goal["doneWhen"])
         self.assertIsNone(source["link"])
 
+    def test_a_reader_sees_a_masked_credential_in_a_tracker_completion_condition(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        canary = "xoxb-225556655-example-token"
+        condition = f"Audit {canary} at https://audit.example.test/private/draft"
+        payload, body = self.tracker_ask_payload(
+            (
+                {**github.MILESTONE, "done_when": condition},
+                (github.MILESTONE_INFO, github.milestone_page(github.issue(1))),
+            ),
+        )
+        (goal,) = payload["goals"]
+        self.assertEqual("Audit xoxb-…REDACTED at audit.example.test", goal["doneWhen"])
+        self.assertNotIn(canary.encode(), body)
+
     def test_a_reader_gets_not_found_for_the_retired_plan_diagnosis_url(self) -> None:
         status, _, _ = request(self.application(), path="/api/plan-diagnosis")
         self.assertEqual(404, status)
