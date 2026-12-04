@@ -1831,6 +1831,8 @@ class Application:
                 monotonic_now=built_monotonic,
                 generation=generation,
                 validate=snapshot_check,
+                collector_failed=self.config.plan_enabled
+                and any(harness.get("error") for harness in collection.get("harnesses", ())),
                 folders=tuple(
                     (
                         row["harness"],

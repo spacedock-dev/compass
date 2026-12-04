@@ -1518,10 +1518,10 @@ paths, refs, commit IDs, line numbers and raw status words that the grammar did 
 
 The session join uses working folders, when recorded, and whether each board row recorded its
 session's end. Compass keeps this evidence in memory and uses the newest published board
-snapshot, including the All sessions view when it published last. If a newer default snapshot
-omits sessions from the cached All sessions snapshot, Compass checks the newer folders and
-publishes `cannot-match` alongside any known matches. Only session keys from the older snapshot
-are used to detect those omissions.
+snapshot, including the All sessions view when it published last. It reads only session keys
+from the older snapshot to detect omissions. If the newest snapshot omits a session from the
+older one or records a collector failure, Compass publishes `cannot-match` alongside any
+confirmed matches from the newest folders.
 
 Compass checks each session folder's ancestry under the declared privacy rules before comparing the
 device and inode to the declared lane folders. It links a session when exactly one lane folder
