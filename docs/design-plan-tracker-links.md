@@ -1,7 +1,7 @@
 # Plan tracker links and the branch join
 
-The Plan page links each tracker source, tracker lane and tracker ask to the page Compass read, and
-joins a session to a tracker lane by its checkout's branch when no lane folder is declared.
+The Plan page links each tracker source, tracker lane and tracker ask to the page Compass read.
+A session outside all admitted lane folders can join a tracker lane by its checkout's branch.
 [Tracker links](../SECURITY.md#tracker-links) and the
 [session join](../SECURITY.md#plan-session-join) in SECURITY.md own the contract;
 [the module map](design-runtime-architecture.md) says which files implement it. This record keeps
@@ -38,14 +38,16 @@ An empty `sessions` list would read as "nobody is on this". It is published only
 could have been matched: it has an admitted folder, or some readable checkout had a branch that
 could have named its issue. A GitHub lane counts only checkouts of its own repository as evidence,
 since a branch in another repository can never name it. A checkout that could not be read might
-name any tracker lane, so it turns "none found" into "can't tell" for every tracker lane rather
-than hiding behind the other sessions. This is the "structurally-present default" rule in
+name any tracker lane, so every affected lane keeps its matches and says "can't tell". With Git
+reads off, the same uncertainty applies to every admitted live session outside the lane folders.
+This is the "structurally-present default" rule in
 AGENTS.md applied to a new field.
 
 The same rule covers every session Compass could not place. A lane whose declared folder was
 refused might hold a session Compass cannot see. A session inside two lane folders, or on a branch
-naming two lanes' issues, might be working on either. Each of those lanes says "can't tell" unless
-another session joined it. A `HEAD` naming a branch Git would refuse, or a reftable stack Compass
+naming two lanes' issues, might be working on either. Each affected lane says "can't tell" and
+keeps any matches it already has. An unread branch or unplaced origin qualifies the list only on
+lanes the checkout could still name. A `HEAD` naming a branch Git would refuse, or a reftable stack Compass
 cannot place, is a checkout whose branch is unread rather than a checkout on no branch (see
 [the 2026-12-03 edge cases](#branch-matching-edge-cases-2026-12-03) and
 [reading reftable](#reading-reftable-2026-12-03)).
@@ -266,10 +268,11 @@ spells out say "can't tell" instead of joining nothing.
   the whole checkout unread: Git then passes over that folder to the checkout above, so its config
   says nothing about where the session works.
 - A session folder that refuses its lookup used to leave every lane "not checked yet", which, for a
-  folder that refuses at every refresh, was never going to change. It now publishes "can't tell"
-  with no list, not even a partial one, and limits an ended session to lanes with a folder, since an
-  ended session joins by folder only. "Not checked yet" now means only a cold snapshot, or a matched
-  session the board does not list yet.
+  folder that refuses at every refresh, was never going to change. The owner ruling on 2026-12-03
+  was "Partial list in both". When a session folder cannot be looked up or a session could belong
+  to two lanes, each affected lane lists the sessions it can match and says "can't tell". An
+  ended session can affect only lanes with a folder. "Not checked yet" means a cold snapshot or
+  a matched session the board does not list yet.
 
 ## Linear keys limited to listed repositories, 2026-12-03
 

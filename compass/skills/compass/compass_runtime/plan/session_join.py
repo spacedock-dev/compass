@@ -18,8 +18,7 @@ if TYPE_CHECKING:
 
     from .model import IssueRef
 
-# Why a lane's sessions are what they are when none is listed. SECURITY.md's published plan
-# fields own the meanings.
+# Reasons for an empty or incomplete list. SECURITY.md's published plan fields own the meanings.
 NONE_FOUND: Final = "none-found"
 CANNOT_MATCH: Final = "cannot-match"
 NOT_CHECKED: Final = "not-checked"

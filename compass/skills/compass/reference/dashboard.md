@@ -253,10 +253,11 @@ the board no longer holds names that session and says it is not in the current p
 
 Plan shows goals and lanes from configured files, GitHub and Linear. Linear reads use the
 `linear` CLI for projects and project milestones. Tracker sources and lanes link to the GitHub
-or Linear pages Compass can identify and publish. A session joins a lane through a declared lane folder, or
-through its checkout's branch when the session has not ended and that branch names exactly one
-lane's issue; a lane with no session says whether none was found, Compass can't tell, or sessions
-are not checked yet.
+or Linear pages Compass can identify and publish. A session joins a lane through a declared lane
+folder, or through its checkout's branch when the session has not ended and that branch names
+exactly one lane's issue. An open lane with no session says whether none was found, Compass
+can't tell, or sessions are not checked yet. When Compass can't tell, an open lane or its linked
+open ask still shows any known session matches.
 
 The route lives in the URL fragment: `#n=sessions`, `#n=projects`, `#n=attention` (Needs you),
 `#n=intent` (Goal history), `#n=plan` (Plan; with no settings file it opens setup, and it opens

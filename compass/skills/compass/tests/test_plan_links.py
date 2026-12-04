@@ -14,17 +14,19 @@ import tempfile
 import time
 import unittest
 import zlib
+from dataclasses import replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 from unittest import mock
 
-from compass_runtime import git_config, reftable
+from compass_runtime import cli, git_config, reftable, state
 from compass_runtime import io as runtime_io
 from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
 
 from .support import make_config
-from .test_history import stub_application
-from .test_plan_publish import request
+from .test_history import seed_claude_transcript, stub_application
+from .test_plan_publish import EndsSource, request
 from .test_project_script_checks import GIT, git
 
 if TYPE_CHECKING:
@@ -4001,11 +4003,24 @@ class LaneJoinPublicationTest(unittest.TestCase):
         none = self.lanes((("s2", self.repo),))
         self.assertEqual(([], session_join.NONE_FOUND), none[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), none[ORC_LANE])
-        # A lane another session joined keeps that session.
+        # A lane another session joined keeps that session and says the list may be incomplete.
         github = self.worktree("1180-links")
         joined = self.lanes((("s1", both), ("s3", github)))
-        self.assertEqual(([key("s3")], None), joined[GH_LANE])
+        self.assertEqual(([key("s3")], "cannot-match"), joined[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), joined[ORC_LANE])
+
+    def test_a_reader_keeps_matches_when_a_branch_names_their_lane_from_an_unknown_origin(
+        self,
+    ) -> None:
+        origin = "git@github-work:paper-kite/atlas.git"
+        lane_folders = {GH_LANE: str(self.repo), ORC_LANE: str(self.other)}
+        known = (("gh-match", self.repo), ("orc-match", self.other))
+        for branch, orc_reason in (("1180-and-orc-3", "cannot-match"), ("1180-links", None)):
+            with self.subTest(branch=branch):
+                alias = self.clone(branch, origin, branch)
+                lanes = self.lanes((*known, ("unplaced", alias)), lane_folders=lane_folders)
+                self.assertEqual(([key("gh-match")], "cannot-match"), lanes[GH_LANE])
+                self.assertEqual(([key("orc-match")], orc_reason), lanes[ORC_LANE])
 
     def test_a_github_number_from_another_repository_is_not_evidence(self) -> None:
         elsewhere = self.worktree("1180-links", self.other)
@@ -4062,6 +4077,16 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[LOCAL_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_a_reader_keeps_a_known_session_when_another_is_in_two_lane_folders(self) -> None:
+        nested = self.repo / "nested"
+        nested.mkdir()
+        lanes = self.lanes(
+            (("ambiguous", nested), ("known", self.repo)),
+            lane_folders={ORC_LANE: str(self.repo), LOCAL_LANE: str(nested)},
+        )
+        self.assertEqual(([key("known")], "cannot-match"), lanes[ORC_LANE])
+        self.assertEqual((None, "cannot-match"), lanes[LOCAL_LANE])
 
     def test_a_refused_lane_folder_never_says_none_was_found(self) -> None:
         alias = self.root / "atlas-alias"
@@ -4219,7 +4244,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a directory whatever its mode")
-    def test_a_person_whose_session_folder_cannot_be_looked_up_sees_compass_cannot_tell(
+    def test_a_reader_keeps_matched_sessions_beside_a_folder_compass_cannot_look_up(
         self,
     ) -> None:
         locked = self.root / "locked"
@@ -4232,14 +4257,73 @@ class LaneJoinPublicationTest(unittest.TestCase):
         # A running session there could sit in any lane, so no lane's list is complete, and the
         # folder that keeps refusing is not one Compass will check later.
         live = self.lanes(folders, lane_folders=lane_folders)
-        for lane in (GH_LANE, ORC_LANE, LOCAL_LANE):
-            with self.subTest(lane=lane):
-                self.assertEqual((None, session_join.CANNOT_MATCH), live[lane])
+        self.assertEqual(([key("s2")], "cannot-match"), live[GH_LANE])
+        self.assertEqual((None, "cannot-match"), live[ORC_LANE])
+        self.assertEqual((None, "cannot-match"), live[LOCAL_LANE])
         # An ended session joins only by folder, so the tracker lanes stay measured.
         ended = self.lanes(folders, ended=frozenset({"s1"}), lane_folders=lane_folders)
         self.assertEqual(([key("s2")], None), ended[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), ended[ORC_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), ended[LOCAL_LANE])
+
+    def test_a_reader_keeps_known_matches_when_a_live_session_has_no_recorded_folder(self) -> None:
+        branch = self.worktree("1180-links")
+        self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
+        projects = self.root / "projects"
+        now = time.time()
+        seed_claude_transcript(projects, str(branch).replace("/", "-"), when=now)
+        known = seed_claude_transcript(projects, str(self.repo).replace("/", "-"), when=now)
+        known = known.rename(known.with_name(known.name.replace("a1b2c3d4", "b2c3d4e5")))
+        records = [json.loads(line) for line in known.read_text().splitlines()]
+        known.write_text(
+            "".join(json.dumps(dict(row, cwd=str(self.repo))) + "\n" for row in records)
+        )
+
+        for git_enabled in (True, False):
+            with self.subTest(git_enabled=git_enabled):
+                config = make_config(
+                    state_home=str(self.home), state_dir=self.home, git_probe_enabled=git_enabled
+                )
+                config = replace(
+                    config,
+                    store_roots=MappingProxyType(
+                        {**config.store_roots, "claude.projects": (str(projects),)}
+                    ),
+                )
+                runtime = state.build_runtime_state(config, started=now - 10)
+                app = cli.build_application(
+                    config, runtime, clock=lambda: now, record_history=False
+                )
+                _, board = app.collect_json(show_all=False)
+                self.assertEqual(
+                    {"a1b2c3d4": "working", "b2c3d4e5": "working"},
+                    {row["sid"]: row["state"] for row in json.loads(board)["sessions"]},
+                )
+                with mock.patch.object(runtime.plan_trackers, "observe", return_value=self.reads()):
+                    status, _, body = request(app)
+                self.assertEqual(200, status)
+                lanes = {
+                    row["id"]: (row["sessions"], row["sessionsReason"])
+                    for row in json.loads(body)["lanes"]
+                }
+                self.assertEqual(([key("b2c3d4e5")], "cannot-match"), lanes[GH_LANE])
+                self.assertEqual((None, "cannot-match"), lanes[LOCAL_LANE])
+                self.assertEqual((None, "cannot-match"), lanes[ORC_LANE])
+                self.assertNotIn(b"a1b2c3d4", body)
+
+    def test_a_reader_still_gets_a_settled_lane_when_a_session_without_a_folder_ended(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        app = stub_application(config, [{"sid": "ended", "last_activity": 4_900.0}], [])
+        app.overlays = EndsSource(4_950.0, [])
+        _, board = app.collect_json(show_all=False)
+        (ended,) = json.loads(board)["sessions"]
+        self.assertEqual(4_950.0, ended["ended_at"])
+        with mock.patch.object(app.state.plan_trackers, "observe", return_value=self.reads()):
+            status, _, body = request(app)
+        self.assertEqual(200, status)
+        (lane,) = (row for row in json.loads(body)["lanes"] if row["id"] == GH_LANE)
+        self.assertEqual(([], "none-found"), (lane["sessions"], lane["sessionsReason"]))
 
     def test_an_ended_session_joins_by_folder_and_never_by_branch(self) -> None:
         github = self.worktree("1180-links")
@@ -4270,6 +4354,46 @@ class LaneJoinPublicationTest(unittest.TestCase):
             (("s1", github),), git_probe_enabled=False, lane_folders={ORC_LANE: str(github)}
         )
         self.assertEqual(([key("s1")], None), folder[ORC_LANE])
+
+    def test_a_reader_can_distinguish_a_cold_folder_lane_from_a_folderless_lane_with_git_off(
+        self,
+    ) -> None:
+        lanes = self.lanes(None, git_probe_enabled=False, lane_folders={GH_LANE: str(self.repo)})
+        self.assertEqual((None, "not-checked"), lanes[GH_LANE])
+        self.assertEqual((None, "cannot-match"), lanes[ORC_LANE])
+
+    def test_a_reader_cannot_infer_a_private_or_deleted_session_folder_with_git_off(self) -> None:
+        private = self.worktree("sealed/1180-links")
+        for folder in (private, self.root / "deleted"):
+            with self.subTest(folder=folder):
+                lanes = self.lanes(
+                    (("outside", folder),),
+                    git_probe_enabled=False,
+                    lane_folders={GH_LANE: str(self.repo)},
+                    private={
+                        "roots": [],
+                        "markers": [{"value": private.name, "mode": "component"}],
+                    },
+                )
+                self.assertEqual(([], "none-found"), lanes[GH_LANE])
+
+    def test_a_reader_can_tell_when_git_is_off_and_a_lane_folder_misses_a_live_session(
+        self,
+    ) -> None:
+        github = self.worktree("1180-links")
+        lane_folders = {GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)}
+        outside = (("outside", github),)
+        for folders, ended, expected in (
+            (outside, frozenset(), (None, "cannot-match")),
+            ((*outside, ("inside", self.repo)), frozenset(), ([key("inside")], "cannot-match")),
+            (outside, frozenset({"outside"}), ([], "none-found")),
+        ):
+            with self.subTest(folders=folders, ended=ended):
+                lanes = self.lanes(
+                    folders, ended=ended, lane_folders=lane_folders, git_probe_enabled=False
+                )
+                self.assertEqual(expected, lanes[GH_LANE])
+                self.assertEqual(([], "none-found"), lanes[LOCAL_LANE])
 
     def test_each_absence_says_which_one_applies(self) -> None:
         cold = self.lanes(None)
@@ -4308,6 +4432,21 @@ class LaneJoinPublicationTest(unittest.TestCase):
         lanes = self.lanes((("s1", linked), ("s2", self.repo)))
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_reader_keeps_matches_in_lanes_an_unread_checkout_or_branch_could_name(self) -> None:
+        self.listed("other-harbor/signal")
+        origin = "git@github.com:paper-kite/atlas.git"
+        no_head = self.clone("no-head", origin, "1180-links")
+        (no_head / ".git" / "HEAD").unlink()
+        no_branch = self.clone("no-branch", origin, "1180-links")
+        (no_branch / ".git" / "refs" / "heads" / "1180-links").write_text("unreadable\n")
+        lane_folders = {GH_LANE: str(self.repo), ORC_LANE: str(self.other)}
+        known = (("gh-match", self.repo), ("orc-match", self.other))
+        for folder, orc_reason in ((no_head, "cannot-match"), (no_branch, None)):
+            with self.subTest(folder=folder.name):
+                lanes = self.lanes((*known, ("unread", folder)), lane_folders=lane_folders)
+                self.assertEqual(([key("gh-match")], "cannot-match"), lanes[GH_LANE])
+                self.assertEqual(([key("orc-match")], orc_reason), lanes[ORC_LANE])
 
     def test_a_private_session_folder_is_never_read_for_its_branch(self) -> None:
         sealed = self.worktree("sealed/1180-links")

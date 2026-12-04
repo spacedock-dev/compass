@@ -51,8 +51,8 @@ const sessionStates = {
   unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
 } as const;
 
-/* A lane with no session says which absence applies, never a silence that reads as nobody.
-   A Done or Dropped lane says nothing: nobody is expected to be working on it. */
+/* Open lanes explain an empty list and can qualify a partial list with known matches.
+   Readers can still follow session links on a Done or Dropped lane. */
 const laneAbsences = {
   'none-found': PLAN_WORDS.foundNoSession,
   'cannot-match': PLAN_WORDS.cannotTellSessions,
@@ -231,7 +231,7 @@ function WaitingOnYou({
                 Open asks
               </h3>
               <ul role="list" aria-label="Open asks" className="m-0 grid list-none gap-3 p-0">
-                {asks.map(({ id, text, at, timeLabel, source, lane, sessions }) => {
+                {asks.map(({ id, text, at, timeLabel, source, lane, sessions, sessionsReason }) => {
                   const date = at && timeLabel ? new Date(at) : null;
                   const hasDate = date !== null && !Number.isNaN(date.getTime());
                   return (
@@ -271,6 +271,11 @@ function WaitingOnYou({
                         {lane && (
                           <p className="m-0 text-label leading-relaxed text-muted-foreground">
                             {PLAN_WORDS.lane}: <span data-authored>{lane.title}</span>
+                          </p>
+                        )}
+                        {sessionsReason === 'cannot-match' && (
+                          <p className="m-0 text-label text-muted-foreground">
+                            {laneAbsences[sessionsReason]}
                           </p>
                         )}
                       </div>
@@ -474,11 +479,13 @@ function GoalCard({ goal }: { readonly goal: PlanGoal }) {
                           {additionalDates?.map((date) => (
                             <RepoDate key={date.kind} date={date} />
                           ))}
-                          {!sessions?.length && sessionsReason && !laneClosed(state) && (
-                            <p className="m-0 text-label text-muted-foreground">
-                              {laneAbsences[sessionsReason]}
-                            </p>
-                          )}
+                          {sessionsReason &&
+                            (sessionsReason === 'cannot-match' || !sessions?.length) &&
+                            !laneClosed(state) && (
+                              <p className="m-0 text-label text-muted-foreground">
+                                {laneAbsences[sessionsReason]}
+                              </p>
+                            )}
                         </div>
                         <SessionReferences sessions={sessions} />
                       </li>

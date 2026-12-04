@@ -80,6 +80,7 @@ export interface PlanAsk {
   readonly source: string;
   readonly lane?: { readonly id: string; readonly title: string };
   readonly sessions: readonly PlanSessionReference[] | null;
+  readonly sessionsReason?: LaneSessionsReason | null;
 }
 
 interface PlanWaitingSession {
@@ -419,10 +420,9 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
       state: laneState(lane.state),
       additionalDates: repoDates(lane.additionalDates),
       sessions,
-      // Keys from a newer collection than the board's rows name no session yet: say so rather
-      // than leave a lane the server joined looking empty.
+      // The board can lag the lane's keys. Keep any uncertainty the server already reported.
       sessionsReason:
-        lane.sessions?.length && sessions?.length === 0
+        lane.sessionsReason !== 'cannot-match' && lane.sessions?.length && sessions?.length === 0
           ? 'not-checked'
           : (lane.sessionsReason ?? null),
       link: planLink(lane.link, lane.title, issueOpens(lane.link)),
@@ -457,11 +457,15 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
       ...(goal.proposal ? { proposal: goal.proposal } : {}),
       lanes: [...new Set(goal.lanes)].flatMap((id) => lanes.get(id) ?? []),
     })),
-    asks: plan.asks.map(({ lane, ...ask }) => ({
-      ...ask,
-      ...(lane ? { lane } : {}),
-      sessions: lane ? (lanes.get(lane.id)?.sessions ?? null) : null,
-    })),
+    asks: plan.asks.map(({ lane, ...ask }) => {
+      const details = lane ? lanes.get(lane.id) : undefined;
+      return {
+        ...ask,
+        ...(lane ? { lane } : {}),
+        sessions: details?.sessions ?? null,
+        sessionsReason: details?.sessionsReason ?? null,
+      };
+    }),
     design: plan.design.map((item, index) => ({
       id: String(index),
       title: item.title,

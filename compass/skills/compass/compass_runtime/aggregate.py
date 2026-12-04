@@ -1835,11 +1835,11 @@ class Application:
                     (
                         row["harness"],
                         row["sid"],
-                        captured[id(row)][1],
+                        captured[id(row)][1] if id(row) in captured else "",
                         row.get("ended_at") is not None,
                     )
-                    for row in collection.get("sessions", ())
-                    if id(row) in captured
+                    for row in (collection.get("sessions", ()) if self.config.plan_enabled else ())
+                    if id(row) in captured or row.get("ended_at") is None
                 ),
             )
             # Only a freshly minted revision that was kept is worth announcing. A

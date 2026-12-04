@@ -1,3 +1,5 @@
+import type { LaneSessionsReason } from '../src/api/plan';
+
 export const planLimits =
   'Compass cannot detect health information or confidential text typed into these sources.';
 
@@ -562,7 +564,7 @@ export function laneAbsencePlan(
   } as const;
 }
 
-/* A Done lane with no session beside an open one, each published with its absence. */
+/* A Done lane with a partial list beside an open one with no match. */
 export function closedBesideOpenPlan() {
   const plan = laneAbsencePlan('none-found');
   return {
@@ -575,8 +577,8 @@ export function closedBesideOpenPlan() {
         doneWhen: null,
         state: 'done' as const,
         date: null,
-        sessions: [],
-        sessionsReason: 'none-found' as const,
+        sessions: ['session:["codex","shelf:review"]'],
+        sessionsReason: 'cannot-match' as const,
       },
       ...plan.lanes,
     ],
@@ -595,4 +597,16 @@ export function unlistedSessionPlan() {
       sessionsReason: null,
     })),
   } as const;
+}
+
+export function openAskLanePlan(
+  sessionsReason: LaneSessionsReason,
+  sessions: readonly string[] | null,
+) {
+  return {
+    ...readyPlan,
+    lanes: readyPlan.lanes.map((lane) =>
+      lane.id === 'shelf' ? { ...lane, sessions, sessionsReason } : lane,
+    ),
+  };
 }

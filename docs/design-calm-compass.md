@@ -366,8 +366,8 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Customize | Always-visible prompt limits | Prompt size controls | Your AI allowance | Opens How much a progress check reads |
 | An open ask with no text | New label | A log ask whose words the Plan settings keep off the board | No open asks | Open asks on Plan |
 | Blocked | New label | A lane with work that cannot continue | A session waiting for a reply | Plan lane and tracker group |
-| Compass can't tell which sessions work on this | New label | A lane with no usable lane folder and no readable branch that could name its issue, or a session that could be working on it or another lane | Compass found no session for this | Plan lane |
-| Compass found no session for this | New label | Compass checked each session's folder, and the branch of each session that has not ended, and found none in the lane folder or on a branch naming its issue | Compass can't tell which sessions work on this | Plan lane |
+| Compass can't tell which sessions work on this | New label | Compass lacks evidence to check the lane, or a session it could not place may belong to it. The lane may still list known matches. | Compass found no session for this | Plan lane and Open asks on Plan |
+| Compass found no session for this | New label | Compass had enough folder or branch evidence to check for matches and found none. | Compass can't tell which sessions work on this | Plan lane |
 | Completed | New label | When the tracker recorded completion | Target, a planned date | Plan goal and lane dates |
 | Done | New label | A lane whose tracker row is done | Ended, a session state | Plan lane and tracker group; the only group the progress count counts as done |
 | Dropped | New label | A lane set aside and left out of the progress count | Done, a finished lane | Plan lane and tracker group |

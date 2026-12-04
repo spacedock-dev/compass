@@ -21,6 +21,7 @@ import {
   linearPlan,
   linkedTrackerPlan,
   mixedTrackerPlan,
+  openAskLanePlan,
   planBoard,
   planWaiting,
   readyPlan,
@@ -321,7 +322,60 @@ export const LaneNoSessionFound = laneAbsenceStory('none-found', LANE_ABSENCES[0
 export const LaneCannotTellSessions = laneAbsenceStory('cannot-match', LANE_ABSENCES[1]);
 export const LaneSessionsNotChecked = laneAbsenceStory('not-checked', LANE_ABSENCES[2]);
 
-/* A Done lane says nothing about sessions; an open lane beside it still says which absence. */
+export const LaneKeepsKnownSessionWhenAnotherFolderCannotBeLookedUp: Story = {
+  args: {
+    plan: {
+      ...linkedTrackerPlan,
+      // The Plan reply has a branch match and a live session whose folder lookup failed.
+      lanes: linkedTrackerPlan.lanes.map((lane) =>
+        lane.id === 'linear-issue'
+          ? { ...lane, sessions: null, sessionsReason: 'cannot-match' }
+          : { ...lane, sessionsReason: 'cannot-match' },
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
+    const running = within(goal.getByRole('list', { name: 'In progress' }));
+    await expect(running.getByText('Put up the welcome sign')).toBeVisible();
+    await expect(running.getByText('Review the shelf layout')).toBeVisible();
+    await expect(running.getByText(LANE_ABSENCES[1])).toBeVisible();
+    await expect(running.queryByText(LANE_ABSENCES[0])).toBeNull();
+  },
+};
+
+export const OpenAskKeepsTheUncertaintyNoteBesideKnownSessions: Story = {
+  args: {
+    plan: {
+      ...readyPlan,
+      lanes: readyPlan.lanes.map((lane) =>
+        lane.id === 'shelf' ? { ...lane, sessionsReason: 'cannot-match' } : lane,
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const asks = within(await canvas.findByRole('list', { name: 'Open asks' }));
+    await expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
+    await expect(
+      asks.getByRole('link', { name: /^Open session Review the shelf layout/ }),
+    ).toBeVisible();
+    await expect(asks.getByText(LANE_ABSENCES[1])).toBeVisible();
+  },
+};
+
+export const OpenAskShowsUncertaintyWithoutSessionLinks: Story = {
+  args: { plan: openAskLanePlan('cannot-match', null) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const asks = within(await canvas.findByRole('list', { name: 'Open asks' }));
+    await expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
+    await expect(asks.queryByRole('link', { name: /^Open session/ })).toBeNull();
+    await expect(asks.getByText(LANE_ABSENCES[1])).toBeVisible();
+  },
+};
+
 export const LaneAbsenceHiddenWhenDone: Story = {
   args: { plan: closedBesideOpenPlan() },
   play: async ({ canvasElement }) => {
@@ -329,6 +383,7 @@ export const LaneAbsenceHiddenWhenDone: Story = {
     const goal = within(await canvas.findByRole('article', { name: 'Open the new library' }));
     const done = within(goal.getByRole('list', { name: 'Done' }));
     await expect(done.getByText('Hang the old map')).toBeVisible();
+    await expect(done.getByText('Review the shelf layout')).toBeVisible();
     for (const absence of LANE_ABSENCES) {
       await expect(done.queryByText(absence)).toBeNull();
     }

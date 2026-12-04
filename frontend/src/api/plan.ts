@@ -27,7 +27,7 @@ interface PublishedPlanSource {
   readonly link?: string | null;
 }
 
-/* Why a lane lists no session. SECURITY.md's published plan fields own the meanings. */
+/* Why a lane's list is empty or incomplete. See the published plan fields in SECURITY.md. */
 export type LaneSessionsReason = 'none-found' | 'cannot-match' | 'not-checked';
 
 interface PublishedPlanItem {
