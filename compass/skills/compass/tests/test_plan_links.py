@@ -5352,7 +5352,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
     ) -> None:
         parent = self.repo / "denied"
         private = parent / "sealed"
-        private.mkdir(parents=True)
+        leaf = private / "leaf"
+        leaf.mkdir(parents=True)
         self.assertEqual("main", git_quiet(private, "branch", "--show-current"))
         self.addCleanup(parent.chmod, 0o700)
         parent.chmod(0o600)
@@ -5368,7 +5369,9 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 }
                 baseline = self.lanes((), **options)
                 self.assertEqual(([], "none-found"), baseline[GH_LANE])
-                self.assertEqual(baseline, self.lanes((("private", private),), **options))
+                for folder in (private, leaf):
+                    with self.subTest(folder=folder.name):
+                        self.assertEqual(baseline, self.lanes((("private", folder),), **options))
 
     def test_a_reader_can_tell_when_git_is_off_and_a_lane_folder_misses_a_live_session(
         self,
