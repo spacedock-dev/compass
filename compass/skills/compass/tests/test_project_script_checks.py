@@ -13,8 +13,10 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -27,6 +29,7 @@ from compass_runtime import (
     project_context,
     project_scripts,
     session_source,
+    supervise,
 )
 
 from . import support
@@ -1164,6 +1167,80 @@ class ASlowGitReadsNothing(ProjectScriptTestCase):
             raise subprocess.TimeoutExpired("git", 5)
 
         self.assertIsNone(project_scripts.load(str(self.cwd), 1_790_000_000.0, runner=slow))
+
+
+class AReaderNeedsCompleteCommittedScriptOutput(ProjectScriptTestCase):
+    def git_with_extra_output(self, command: str, stream: str, count: int) -> Any:
+        wrapper = (
+            "import subprocess, sys\n"
+            "command, stream, count, *args = sys.argv[1:]\n"
+            "result = subprocess.run(args, check=False)\n"
+            "if result.returncode == 0 and command in args[1:]:\n"
+            "    getattr(sys, stream).buffer.write(b' ' * int(count))\n"
+            "sys.exit(result.returncode)\n"
+        )
+        return mock.patch.multiple(
+            git_status,
+            _executable=mock.Mock(return_value=sys.executable),
+            _SAFE_READ=("-c", wrapper, command, stream, str(count), GIT, *git_status._SAFE_READ),
+        )
+
+    def assert_script_reads_as_a_command(self) -> None:
+        self.ran("pnpm typecheck")
+        self.assertEqual([], self.titles("check"))
+        self.assertIn("pnpm typecheck", self.titles("command"))
+
+    def test_the_reader_sees_a_command_when_the_committed_blob_stream_is_too_large(self) -> None:
+        self.commit({"package.json": package(typecheck="tsc --noEmit")})
+        with self.git_with_extra_output("cat-file", "stdout", 256 * 1024 + 1):
+            self.assert_script_reads_as_a_command()
+        self.assertIn(
+            project_scripts.SIZE_REASON,
+            "\n".join(diagnostics._project_script_lines(project_scripts.problems())),
+        )
+
+    def test_the_reader_sees_a_command_when_git_stderr_is_too_large(self) -> None:
+        self.commit({"package.json": package(typecheck="tsc --noEmit")})
+        with self.git_with_extra_output("cat-file", "stderr", 64 * 1024 + 1):
+            self.assert_script_reads_as_a_command()
+
+    def test_the_reader_sees_no_declarations_when_git_metadata_is_too_large(self) -> None:
+        self.commit({"package.json": package(typecheck="tsc --noEmit")})
+        for command, extra in (("rev-parse", 32 * 1024), ("rev-list", 65), ("ls-tree", 2048)):
+            with (
+                self.subTest(command=command),
+                self.git_with_extra_output(command, "stdout", extra),
+            ):
+                project_scripts.reset()
+                self.assertIsNone(project_scripts.load(str(self.cwd), 1_790_000_000.0))
+
+    def test_the_reader_sees_a_command_when_a_git_pipe_is_still_open(self) -> None:
+        self.commit({"package.json": package(typecheck="tsc --noEmit")})
+        run = supervise.run
+
+        def keep_writer(command: tuple[str, ...], **kwargs: Any) -> Any:
+            if command[-3:-1] == ("cat-file", "blob"):
+                stack.callback(os.close, os.dup(kwargs[stream].fileno()))
+            return run(command, **kwargs)
+
+        self.ran("pnpm typecheck")
+        for stream in ("stdout", "stderr"):
+            with (
+                self.subTest(stream=stream),
+                ExitStack() as stack,
+                mock.patch.object(supervise, "run", side_effect=keep_writer),
+            ):
+                project_scripts.reset()
+                self.assertEqual([], self.titles("check"))
+                self.assertIn("pnpm typecheck", self.titles("command"))
+
+    def test_the_reader_still_sees_a_check_when_both_streams_fit_their_budgets(self) -> None:
+        content = package(typecheck="tsc --noEmit").ljust(256 * 1024)
+        self.commit({"package.json": content})
+        self.ran("pnpm typecheck")
+        with self.git_with_extra_output("cat-file", "stderr", 64 * 1024):
+            check = self.only_check()
+        self.assertEqual(("pnpm typecheck", "passed"), (check["title"], check["result"]))
 
 
 class ACachedLoadIsCheckedAgainstTheWorkTree(ProjectScriptTestCase):

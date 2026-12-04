@@ -130,21 +130,17 @@ class PlanReadersTest(PlanRepoTestCase):
         config = self.only_goals()
         start = time.monotonic()
         clock = mock.Mock(monotonic=mock.Mock(return_value=start))
-        capture = git_status.PlanTreeReader._capture
+        run = git_status._run_read
 
-        def finish(
-            tree: git_status.PlanTreeReader, args: tuple[str, ...], *rest: Any
-        ) -> bytes | None:
-            result = capture(tree, args, *rest)
+        def finish(args: tuple[str, ...], *rest: Any, **kwargs: Any) -> bytes | None:
+            result = run(args, *rest, **kwargs)
             if args[:2] == ("cat-file", "blob"):
                 clock.monotonic.return_value = start + 11
             return result
 
         with (
             mock.patch.object(git_status, "time", clock),
-            mock.patch.object(
-                git_status.PlanTreeReader, "_capture", autospec=True, side_effect=finish
-            ),
+            mock.patch.object(git_status, "_run_read", autospec=True, side_effect=finish),
         ):
             plan = readers.read_plan(config, git_deadline=start + 10).model
         self.assertEqual(plan.goals, ())
@@ -194,7 +190,7 @@ class PlanReadersTest(PlanRepoTestCase):
         with (
             mock.patch.object(git_status, "_executable", return_value=sys.executable),
             mock.patch.object(git_status, "_SAFE_READ", ("-c", git_with_large_stderr, GIT)),
-            mock.patch.object(git_status, "_PLAN_STDERR_LIMIT", 512),
+            mock.patch.object(git_status, "_GIT_STDERR_LIMIT", 512),
             mock.patch.object(supervise.Group, "_poll_output"),
         ):
             plan = readers.read_plan(config).model

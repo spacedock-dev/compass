@@ -529,6 +529,10 @@ _PATH_NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _REGULAR_MODES: Final = frozenset({"100644", "100755"})
 # Same closed reason as io.PlanRefusal.CHANGED. The Git reader stays independent of io.
 _PLAN_CWD_CHANGED: Final = "file changed before it could be read"
+# One SHA-256 object ID and its newline. Seven tree records fit in 2 KiB
+# even with 64-byte names, SHA-256 IDs and decimal blob sizes.
+_COMMITTED_ID_STDOUT_LIMIT: Final = 65
+_COMMITTED_TREE_STDOUT_LIMIT: Final = 2 * 1024
 
 
 @dataclass(frozen=True)
@@ -557,10 +561,19 @@ def _read(
     resolved: str,
     *,
     deadline: float,
-    runner: Callable[..., Any],
+    stdout_limit: int,
+    runner: Callable[..., Any] | None,
 ) -> bytes | None:
     try:
-        return _run_read(args, cwd, environ, resolved, deadline=deadline, runner=runner)
+        return _run_read(
+            args,
+            cwd,
+            environ,
+            resolved,
+            deadline=deadline,
+            stdout_limit=stdout_limit,
+            runner=runner,
+        )
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
@@ -585,20 +598,23 @@ def _run_read(
     resolved: str,
     *,
     deadline: float,
-    runner: Callable[..., Any],
-    directory: int | None = None,
+    stdout_limit: int,
+    runner: Callable[..., Any] | None = None,
     verify_cwd: Callable[[tuple[str, ...]], None] | None = None,
 ) -> bytes | None:
     command = (resolved, *_SAFE_READ, *args)
     env = dict(environ)
 
-    # Git takes `cwd` as a path, so its ancestry is checked as well as its identity: an ancestor
-    # replaced by a link would otherwise lead the same folder somewhere private.
     def verify() -> None:
         if verify_cwd is not None:
             verify_cwd(args)
-        elif directory is not None:
-            _require_plan_cwd(cwd, directory)
+
+    if runner is None:
+        captured = _capture_git_read(
+            command, cwd=cwd, env=env, deadline=deadline, stdout_limit=stdout_limit, verify=verify
+        )
+        verify()
+        return captured
 
     verify()
     # Measured after the check, which walks the folder's ancestry and can take a while.
@@ -628,7 +644,7 @@ def read_committed(
     *,
     max_bytes: int,
     timeout_sec: float,
-    runner: Callable[..., Any] = subprocess.run,
+    runner: Callable[..., Any] | None = None,
 ) -> CommittedFiles | None:
     """The named files at the toplevel of `cwd`'s work tree, as the commit HEAD named at time `at`.
 
@@ -653,19 +669,33 @@ def read_committed(
         return None
     deadline = time.monotonic() + timeout_sec
 
-    def run(args: tuple[str, ...], where: str) -> bytes | None:
-        return _read(args, where, environ, resolved, deadline=deadline, runner=runner)
+    def run(args: tuple[str, ...], where: str, stdout_limit: int) -> bytes | None:
+        return _read(
+            args,
+            where,
+            environ,
+            resolved,
+            deadline=deadline,
+            stdout_limit=stdout_limit,
+            runner=runner,
+        )
 
-    top = run(("rev-parse", "--show-toplevel"), cwd)
+    top = run(("rev-parse", "--show-toplevel"), cwd, _GIT_METADATA_STDOUT_LIMIT)
     toplevel = top.decode("utf-8", "replace").strip() if top else ""
     if not toplevel or not os.path.isdir(toplevel):
         return None
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(max(at, 0.0)))
-    found = run(("rev-list", "-1", "--first-parent", f"--before={stamp}", "HEAD"), toplevel)
+    found = run(
+        ("rev-list", "-1", "--first-parent", f"--before={stamp}", "HEAD"),
+        toplevel,
+        _COMMITTED_ID_STDOUT_LIMIT,
+    )
     commit = found.decode("ascii", "replace").strip() if found else ""
     if _OBJECT_ID.fullmatch(commit) is None:
         return None
-    listing = run(("ls-tree", "-l", "-z", commit, "--", *names), toplevel)
+    listing = run(
+        ("ls-tree", "-l", "-z", commit, "--", *names), toplevel, _COMMITTED_TREE_STDOUT_LIMIT
+    )
     if listing is None:
         return None
     entries: list[CommittedEntry] = []
@@ -683,7 +713,7 @@ def read_committed(
             and size <= max_bytes
             and _OBJECT_ID.fullmatch(oid)
         ):
-            content = run(("cat-file", "blob", oid), toplevel)
+            content = run(("cat-file", "blob", oid), toplevel, max_bytes)
         entries.append(CommittedEntry(name, mode, size, content))
     return CommittedFiles(toplevel, commit, tuple(entries))
 
@@ -702,11 +732,11 @@ _MAX_UTC_TIMESTAMP = 253402300799
 _PLAN_LOG_BATCH = 64
 _PLAN_MARKER_ENTRIES = 4096
 # A rooted path, a named tree entry or 64 SHA-256 IDs with timestamps fits well below this.
-_PLAN_STDOUT_LIMIT: Final = 32 * 1024
-_PLAN_STDERR_LIMIT: Final = 64 * 1024
-_PLAN_DRAIN_CHUNK: Final = 64 * 1024
+_GIT_METADATA_STDOUT_LIMIT: Final = 32 * 1024
+_GIT_STDERR_LIMIT: Final = 64 * 1024
+_GIT_DRAIN_CHUNK: Final = 64 * 1024
 # Kill/reap can finish after the shared work deadline without authorizing late output.
-_PLAN_CLEANUP_GRACE: Final = 0.25
+_GIT_CLEANUP_GRACE: Final = 0.25
 # Include the directory prefix, entry name and SHA-256 metadata for all admitted entries.
 _PLAN_MARKER_STDOUT_LIMIT: Final = 8 * 1024 * 1024
 # Short blame repeats an object ID and line number for each line, plus the old path on renames.
@@ -715,7 +745,7 @@ _PLAN_TREE_METADATA = re.compile(rb"\d{6} (?:blob|tree|commit) [0-9a-f]{40}(?:[0
 
 
 @contextmanager
-def _plan_git_pipe() -> Iterator[tuple[int, BinaryIO]]:
+def _git_pipe() -> Iterator[tuple[int, BinaryIO]]:
     read_fd, write_fd = os.pipe()
     try:
         with os.fdopen(write_fd, "wb", buffering=0) as writer:
@@ -726,7 +756,7 @@ def _plan_git_pipe() -> Iterator[tuple[int, BinaryIO]]:
 
 
 @dataclass
-class _PlanGitStream:
+class _GitStream:
     fd: int
     remaining: int
     output: BytesIO | None = None
@@ -735,7 +765,7 @@ class _PlanGitStream:
         """Read available bytes within the allowance, returning whether the writer closed."""
         while time.monotonic() < deadline:
             try:
-                chunk = os.read(self.fd, min(_PLAN_DRAIN_CHUNK, self.remaining + 1))
+                chunk = os.read(self.fd, min(_GIT_DRAIN_CHUNK, self.remaining + 1))
             except BlockingIOError:
                 return False
             if not chunk:
@@ -748,7 +778,7 @@ class _PlanGitStream:
         raise subprocess.TimeoutExpired("git", 0)
 
 
-def _capture_plan_read(
+def _capture_git_read(
     command: tuple[str, ...],
     *,
     cwd: str,
@@ -760,12 +790,12 @@ def _capture_plan_read(
     # Pipes apply backpressure even when Compass cannot poll. A temporary file can
     # grow at the writer's full speed until the next poll and while the kill lands.
     with (
-        _plan_git_pipe() as (out_fd, out_writer),
-        _plan_git_pipe() as (err_fd, err_writer),
+        _git_pipe() as (out_fd, out_writer),
+        _git_pipe() as (err_fd, err_writer),
         BytesIO() as output,
     ):
-        out = _PlanGitStream(out_fd, stdout_limit, output)
-        err = _PlanGitStream(err_fd, _PLAN_STDERR_LIMIT)
+        out = _GitStream(out_fd, stdout_limit, output)
+        err = _GitStream(err_fd, _GIT_STDERR_LIMIT)
 
         def drain_output() -> None:
             err.drain(deadline)
@@ -780,10 +810,10 @@ def _capture_plan_read(
             env=env,
             deadline=deadline,
             # Filesystem checks can block, so they run outside the spawn lock. Waiting for
-            # the lock can widen the race. _capture rechecks admission before using the bytes.
+            # the lock can widen the race. The caller rechecks admission before using the bytes.
             prepare_spawn=verify,
             output_poll=drain_output,
-            cleanup_deadline=deadline + _PLAN_CLEANUP_GRACE,
+            cleanup_deadline=deadline + _GIT_CLEANUP_GRACE,
         )
         out_writer.close()
         err_writer.close()
@@ -810,8 +840,20 @@ class PlanTreeReader:
         default_factory=dict, init=False, repr=False, compare=False
     )
 
+    def _verify_read_cwd(self, args: tuple[str, ...]) -> None:
+        # Git takes cwd as a path. An ancestor replaced by a link can lead the read
+        # somewhere private, so use the ancestry check when the Plan caller supplies it.
+        if self.verify_cwd is not None:
+            self.verify_cwd(args)
+        elif self.directory is not None:
+            _require_plan_cwd(self.cwd, self.directory)
+
     def _run(
-        self, args: tuple[str, ...], deadline: float, *, stdout_limit: int = _PLAN_STDOUT_LIMIT
+        self,
+        args: tuple[str, ...],
+        deadline: float,
+        *,
+        stdout_limit: int = _GIT_METADATA_STDOUT_LIMIT,
     ) -> bytes:
         if self.request_deadline is not None:
             deadline = min(deadline, self.request_deadline)
@@ -820,19 +862,16 @@ class PlanTreeReader:
         if self._resolved is None:
             raise PlanGitError("git unavailable")
         try:
-            if self._runner is None:
-                result = self._capture(args, deadline, stdout_limit, self._resolved)
-            else:
-                result = _run_read(
-                    args,
-                    self.cwd,
-                    self._environ,
-                    self._resolved,
-                    deadline=deadline,
-                    runner=self._runner,
-                    directory=self.directory,
-                    verify_cwd=self.verify_cwd,
-                )
+            result = _run_read(
+                args,
+                self.cwd,
+                self._environ,
+                self._resolved,
+                deadline=deadline,
+                stdout_limit=stdout_limit,
+                runner=self._runner,
+                verify_cwd=self._verify_read_cwd,
+            )
         except subprocess.TimeoutExpired:
             raise PlanGitError("git timed out") from None
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -841,26 +880,6 @@ class PlanTreeReader:
             raise PlanGitError("git timed out")
         if result is None or len(result) > stdout_limit:
             raise PlanGitError("unreadable")
-        return result
-
-    def _capture(
-        self, args: tuple[str, ...], deadline: float, stdout_limit: int, resolved: str
-    ) -> bytes | None:
-        def verify() -> None:
-            if self.verify_cwd is not None:
-                self.verify_cwd(args)
-            elif self.directory is not None:
-                _require_plan_cwd(self.cwd, self.directory)
-
-        result = _capture_plan_read(
-            (resolved, *_SAFE_READ, *args),
-            cwd=self.cwd,
-            env=dict(self._environ),
-            deadline=deadline,
-            stdout_limit=stdout_limit,
-            verify=verify,
-        )
-        verify()
         return result
 
     def tip(self, ref: str) -> str:

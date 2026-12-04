@@ -1103,8 +1103,12 @@ Every argument is a constant, an object id the module checked as hex, or a name 
 pattern, and the environment sets `GIT_NO_REPLACE_OBJECTS=1`, so a replace ref cannot swap a blob
 for the bytes the work tree now holds. None reads the index, runs a filter or an fsmonitor, or writes. Measured 2026-10-27:
 `--before=<digits>` is not a timestamp (git matched a commit newer than the bound), which is why the
-date is written out. One five second deadline covers all four, and a failure means no declarations,
-never a guess. Git stdout and stderr are buffered without a byte cap on this path.
+date is written out. One five second deadline covers the entire read. Each command has a 64 KiB
+stderr allowance. The stdout allowances are 32 KiB for the checkout path, 65 bytes for a full
+object ID and newline, 2 KiB for the named tree entries, and 256 KiB for each blob. Compass drains
+both streams through pipes and supervises the process group. Oversized or incomplete output makes
+the command unreadable. A failed metadata read yields no declarations, and a failed blob read
+skips that file.
 
 What bounds the content: only the toplevel of the work tree the session began in; a link or special
 file in the commit's tree is refused by its mode, and one in the work tree by `lstat` before any open,
