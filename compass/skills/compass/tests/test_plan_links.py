@@ -33,6 +33,8 @@ from .test_project_script_checks import GIT, git
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from compass_runtime.aggregate import Application
+
 CREDENTIAL = "ghp_" + "Q" * 36
 
 
@@ -3749,12 +3751,21 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 b"{}",
                 folders=tuple(("claude", sid, str(path), sid in ended) for sid, path in folders),
             )
+        return self.read_plan(app)
+
+    def read_plan(self, app: Application) -> dict[str, Any]:
         with mock.patch.object(app.state.plan_trackers, "observe", return_value=self.reads()):
             status, _, body = request(app)
         self.assertEqual(200, status)
         self.body = body
         payload: dict[str, Any] = json.loads(body)
         return payload
+
+    def published_sessions(
+        self, app: Application, lane: str
+    ) -> tuple[list[str] | None, str | None]:
+        (row,) = (row for row in self.read_plan(app)["lanes"] if row["id"] == lane)
+        return row["sessions"], row["sessionsReason"]
 
     def lanes(
         self,
@@ -4813,6 +4824,278 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual(200, status)
         (lane,) = (row for row in json.loads(body)["lanes"] if row["id"] == GH_LANE)
         self.assertEqual(([], "none-found"), (lane["sessions"], lane["sessionsReason"]))
+
+    def claude_plan_application(self) -> tuple[Application, Path, float]:
+        projects = self.root / "projects"
+        projects.mkdir()
+        now = time.time()
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        config = replace(
+            config,
+            store_roots=MappingProxyType(
+                {**config.store_roots, "claude.projects": (str(projects),)}
+            ),
+        )
+        runtime = state.build_runtime_state(config, started=now - 10)
+        app = cli.build_application(config, runtime, clock=lambda: now, record_history=False)
+        return app, projects, now
+
+    def seed_lane_transcript(self, projects: Path, now: float) -> Path:
+        transcript = seed_claude_transcript(projects, self.repo.name, when=now)
+        records = [json.loads(line) for line in transcript.read_text().splitlines()]
+        transcript.write_text(
+            "".join(json.dumps(dict(row, cwd=str(self.repo))) + "\n" for row in records)
+        )
+        os.utime(transcript, (now, now))
+        return transcript
+
+    def test_a_reader_sees_the_working_session_from_the_newer_all_sessions_board(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        default_revision, board = app.collect_json(show_all=False)
+        self.assertEqual([], json.loads(board)["sessions"])
+
+        self.seed_lane_transcript(projects, now)
+        all_revision, board = app.collect_json(show_all=True)
+        self.assertGreater(all_revision, default_revision)
+        (row,) = json.loads(board)["sessions"]
+        self.assertEqual(("a1b2c3d4", "working"), (row["sid"], row["state"]))
+        self.assertEqual(([key("a1b2c3d4")], None), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_gets_uncertainty_when_all_sessions_cannot_read_a_project(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        transcript = self.seed_lane_transcript(projects, now)
+        _, board = app.collect_json(show_all=False)
+        (row,) = json.loads(board)["sessions"]
+        self.assertEqual(("a1b2c3d4", "working"), (row["sid"], row["state"]))
+        self.assertEqual(([key("a1b2c3d4")], None), self.published_sessions(app, GH_LANE))
+
+        scandir = os.scandir
+
+        def unreadable_project(path: str) -> Any:
+            if path == str(transcript.parent):
+                raise PermissionError("synthetic project read failure")
+            return scandir(path)
+
+        with mock.patch.object(os, "scandir", side_effect=unreadable_project):
+            _, board = app.collect_json(show_all=True)
+        collected = json.loads(board)
+        self.assertEqual([], collected["sessions"])
+        self.assertIsNone(next(h["error"] for h in collected["harnesses"] if h["key"] == "claude"))
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_gets_uncertainty_when_a_collector_reports_a_failure(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        for show_all in (False, True):
+            for older_snapshot in (False, True):
+                with self.subTest(show_all=show_all, older_snapshot=older_snapshot):
+                    app = stub_application(config, [], [], lane=False)
+                    if older_snapshot:
+                        app.collect_json(show_all=not show_all)
+                    (harness,) = app.harnesses
+                    failed = replace(
+                        harness, collect=mock.Mock(side_effect=PermissionError("store unreadable"))
+                    )
+                    with mock.patch.object(app, "harnesses", (failed,)):
+                        _, board = app.collect_json(show_all=show_all)
+                    (reported,) = json.loads(board)["harnesses"]
+                    self.assertIn("PermissionError", reported["error"])
+                    self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_gets_uncertainty_when_a_later_harness_fails(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        app = stub_application(config, [], [], lane=False)
+        (claude,) = app.harnesses
+        droid = replace(
+            claude,
+            key="droid",
+            label="Droid",
+            collect=mock.Mock(side_effect=PermissionError("store unreadable")),
+        )
+        with mock.patch.object(app, "harnesses", (claude, droid)):
+            app.collect_json(show_all=False)
+
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_sees_none_found_after_a_healthy_refresh(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        config = replace(
+            make_config(state_home=str(self.home), state_dir=self.home), collect_memo_sec=0
+        )
+        for failed_show_all in (False, True):
+            for healthy_show_all in (False, True):
+                with self.subTest(failed=failed_show_all, healthy=healthy_show_all):
+                    app = stub_application(config, [], [], lane=False)
+                    (harness,) = app.harnesses
+                    failed = replace(
+                        harness, collect=mock.Mock(side_effect=PermissionError("store unreadable"))
+                    )
+                    with mock.patch.object(app, "harnesses", (failed,)):
+                        app.collect_json(show_all=failed_show_all)
+                    self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+                    app.collect_json(show_all=healthy_show_all)
+                    self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_keeps_current_matches_when_the_newer_board_omits_a_session(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
+        stale = self.root / "old-folder"
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        for show_all in (False, True):
+            with self.subTest(show_all=show_all):
+                app = stub_application(config, [], [])
+                app.snapshot.publish(
+                    (config.window_hours, not show_all),
+                    b"{}",
+                    folders=(("claude", "omitted", str(stale), False),),
+                )
+                app.snapshot.publish(
+                    (config.window_hours, show_all),
+                    b"{}",
+                    folders=(("claude", "current", str(self.repo), False),),
+                )
+                with mock.patch.object(
+                    runtime_io, "plan_session_ancestry", wraps=runtime_io.plan_session_ancestry
+                ) as ancestry:
+                    lanes = {row["id"]: row for row in self.read_plan(app)["lanes"]}
+                github, local = lanes[GH_LANE], lanes[LOCAL_LANE]
+                self.assertEqual(
+                    ([key("current")], "cannot-match"),
+                    (github["sessions"], github["sessionsReason"]),
+                )
+                self.assertEqual(
+                    (None, "cannot-match"), (local["sessions"], local["sessionsReason"])
+                )
+                self.assertEqual(
+                    [str(self.repo)], [call.args[0] for call in ancestry.call_args_list]
+                )
+
+    def test_a_reader_gets_uncertainty_when_another_harness_has_the_same_session_id(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        app.snapshot.publish(
+            (app.config.window_hours, True),
+            b"{}",
+            folders=(("claude", "s1", str(self.repo), False),),
+        )
+        app.snapshot.publish(
+            (app.config.window_hours, False),
+            b"{}",
+            folders=(("codex", "s1", str(self.other), False),),
+        )
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_keeps_the_working_link_when_the_board_clears_during_plan(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        snapshot = app.snapshot
+        snapshot.publish((app.config.window_hours, False), b"{}")
+        snapshot.publish(
+            (app.config.window_hours, True),
+            b"{}",
+            folders=(("claude", "live", str(self.repo), False),),
+        )
+        lock = snapshot._lock
+
+        @contextlib.contextmanager
+        def clear_after_unlock() -> Iterator[None]:
+            with lock:
+                yield
+            # Restore the lock first so clear can acquire it without rescheduling itself.
+            snapshot._lock = lock
+            snapshot.clear()
+
+        with mock.patch.object(snapshot, "_lock", clear_after_unlock()):
+            self.assertEqual(([key("live")], None), self.published_sessions(app, GH_LANE))
+        self.assertEqual((None, "not-checked"), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_keeps_the_captured_links_and_uncertainty_during_a_refresh(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        snapshot = app.snapshot
+        all_key = (app.config.window_hours, True)
+        snapshot.publish((app.config.window_hours, False), b"{}")
+        snapshot.publish(
+            all_key,
+            b"{}",
+            folders=(("claude", "before", str(self.repo), False),),
+            collector_failed=True,
+        )
+        lock = snapshot._lock
+
+        @contextlib.contextmanager
+        def refresh_after_unlock() -> Iterator[None]:
+            with lock:
+                yield
+            snapshot._lock = lock
+            snapshot.clear()
+            snapshot.publish(all_key, b"{}", folders=(("claude", "after", str(self.repo), False),))
+
+        with mock.patch.object(snapshot, "_lock", refresh_after_unlock()):
+            self.assertEqual(
+                ([key("before")], "cannot-match"), self.published_sessions(app, GH_LANE)
+            )
+        self.assertEqual(([key("after")], None), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_loses_the_old_lane_link_when_all_sessions_shows_the_move(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        for show_all, folder in ((False, self.repo), (True, self.other)):
+            app.snapshot.publish(
+                (app.config.window_hours, show_all),
+                b"{}",
+                folders=(("claude", "moved", str(folder), False),),
+            )
+        self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(([key("moved")], None), self.published_sessions(app, LOCAL_LANE))
+
+    def test_a_reader_sees_the_working_link_when_only_all_sessions_has_loaded(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        self.seed_lane_transcript(projects, now)
+        _, board = app.collect_json(show_all=True)
+        (row,) = json.loads(board)["sessions"]
+        self.assertEqual(("a1b2c3d4", "working"), (row["sid"], row["state"]))
+        self.assertEqual(([key("a1b2c3d4")], None), self.published_sessions(app, GH_LANE))
+
+    def test_a_reader_gets_current_folders_when_both_boards_show_the_same_session(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo), LOCAL_LANE: str(self.other)})
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        for show_all, folder in ((True, self.other), (False, self.repo)):
+            app.snapshot.publish(
+                (app.config.window_hours, show_all),
+                b"{}",
+                folders=(("claude", "moved", str(folder), False),),
+            )
+        self.assertEqual(([key("moved")], None), self.published_sessions(app, GH_LANE))
+        self.assertEqual(([], "none-found"), self.published_sessions(app, LOCAL_LANE))
+
+    def test_a_reader_sees_only_the_public_session_from_the_newer_all_sessions_board(self) -> None:
+        sealed = self.worktree("sealed/1180-links")
+        self.settings(
+            lane_folders={GH_LANE: str(self.repo)},
+            private={"roots": [], "markers": [{"value": sealed.name, "mode": "component"}]},
+        )
+        app = stub_application(make_config(state_home=str(self.home), state_dir=self.home), [], [])
+        app.snapshot.publish((app.config.window_hours, False), b"{}", folders=())
+        app.snapshot.publish(
+            (app.config.window_hours, True),
+            b"{}",
+            folders=(
+                ("claude", "public", str(self.repo), False),
+                ("claude", "private", str(sealed), False),
+            ),
+        )
+        with mock.patch.object(
+            runtime_io, "plan_session_checkout", wraps=runtime_io.plan_session_checkout
+        ) as checkout:
+            self.assertEqual(([key("public")], None), self.published_sessions(app, GH_LANE))
+        self.assertNotIn(str(sealed), [call.args[0] for call in checkout.call_args_list])
 
     def test_an_ended_session_joins_by_folder_and_never_by_branch(self) -> None:
         github = self.worktree("1180-links")

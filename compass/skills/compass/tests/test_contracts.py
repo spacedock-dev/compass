@@ -2476,6 +2476,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.tracker_refresh",
             "compass_runtime.plan.tracker_source",  # Type-only ask declaration.
             "compass_runtime.records",
+            "compass_runtime.snapshot",  # Type-only published folders and coverage.
             "compass_runtime.state",
         },
         "compass_runtime.plan.readers": {

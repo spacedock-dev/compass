@@ -31,6 +31,11 @@ Revision = tuple[float, int]
 SessionFolders = tuple[tuple[str, str, str, bool], ...]
 
 
+class PlanSessions(NamedTuple):
+    folders: SessionFolders
+    complete: bool
+
+
 class Entry(NamedTuple):
     revision: Revision
     body: bytes
@@ -38,6 +43,7 @@ class Entry(NamedTuple):
     published_monotonic: float | None
     validate: Callable[[], bool] | None
     folders: SessionFolders
+    collector_failed: bool
 
 
 def format_revision(revision: Revision) -> str:
@@ -76,6 +82,7 @@ class Snapshot:
         generation: int | None = None,
         validate: Callable[[], bool] | None = None,
         folders: SessionFolders = (),
+        collector_failed: bool = False,
     ) -> tuple[Revision, bool]:
         """Mint a revision for `body`, and keep it unless a `clear` came after `generation`.
 
@@ -95,7 +102,9 @@ class Snapshot:
             revision = (self.server_started, self._counter)
             kept = generation is None or generation == self._generation
             if kept:
-                self._entries[key] = Entry(revision, body, now, monotonic_now, validate, folders)
+                self._entries[key] = Entry(
+                    revision, body, now, monotonic_now, validate, folders, collector_failed
+                )
             return revision, kept
 
     def current(self, key: SnapshotKey) -> tuple[Revision, bytes] | None:
@@ -110,6 +119,25 @@ class Snapshot:
         with self._lock:
             entry = self._entries.get(key)
         return None if entry is None else entry.folders
+
+    def plan_sessions(self, window_hours: float) -> PlanSessions | None:
+        with self._lock:
+            default = self._entries.get((window_hours, False))
+            all_sessions = self._entries.get((window_hours, True))
+        if default is None or all_sessions is None:
+            only = default or all_sessions
+            return None if only is None else PlanSessions(only.folders, not only.collector_failed)
+        newer, older = default, all_sessions
+        if all_sessions.revision > default.revision:
+            newer, older = all_sessions, default
+
+        # Even All sessions can miss a row when a store read fails. Older keys show that
+        # something is missing, but their folders cannot settle where that session is now.
+        keys = {(harness, sid) for harness, sid, _, _ in newer.folders}
+        complete = not newer.collector_failed and all(
+            (harness, sid) in keys for harness, sid, _, _ in older.folders
+        )
+        return PlanSessions(newer.folders, complete)
 
     def fresh(
         self, key: SnapshotKey, *, now: float, max_age: float, monotonic_now: float | None = None
