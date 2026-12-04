@@ -1438,15 +1438,7 @@ The sentence appears whether or not a validated tracker link is shown, including
 marker withholds the link. If several current reads publish the same goal, the earliest entry
 with a sentence supplies it and the newest read supplies membership.
 
-When tracker entries declare different sentences, `--diagnose` can check the running dashboard at
-the selected port. Its direct loopback request to `GET /api/plan-diagnosis` uses the same admission
-rules as `GET /api/plan`. The request carries the settings digest, and the reply contains the
-process identity and pairs of entry positions from fresh cached reads for those settings.
-Diagnosis checks the identity against the instance recorded in the same Compass home. It reports
-both entry numbers for a conflict and says the later sentence is ignored. Neither sentence travels
-in the diagnosis reply, and the check starts no tracker reads.
-
-A configured `GET /api/plan` reply has `state: ready` and the following fields.
+A configured reply has `state: ready` and the following fields.
 
 | Field | Published contents |
 |---|---|

@@ -217,9 +217,8 @@ With the standalone program it is `spacedock-compass --diagnose`.
 | `ask_labels` | Selects labeled issues for **Waiting on you**. See [Show tracker asks](#show-tracker-asks). |
 | `branch_repos` | Limits where a Linear issue key counts as a branch match. See [Limit branch keys to your repositories](#limit-branch-keys-to-your-repositories). |
 
-If two current reads name the same goal, Plan uses the first listed entry with a sentence.
-With the dashboard running on the selected port, `--diagnose` names any later entry whose
-sentence conflicts.
+If two entries with current reads for the same goal give different sentences, Plan shows the
+sentence from the entry listed first.
 
 ### Files to read
 

@@ -1134,9 +1134,7 @@ def run_one_shot(
     if args.diagnose:
         # No recording lane: diagnostics read the stores and report, and
         # `SKILL.md` sends the reader here first whenever a harness is missing.
-        report = diagnostics.diagnose(
-            build_application(config, state, record_history=False), port=args.port
-        )
+        report = diagnostics.diagnose(build_application(config, state, record_history=False))
         runtime_io.diag(
             json.dumps(report, indent=2) if args.json else diagnostics.render_diagnosis(report),
             print,

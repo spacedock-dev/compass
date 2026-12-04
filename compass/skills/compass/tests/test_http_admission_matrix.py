@@ -27,7 +27,6 @@ GET = {
     "/assets/xterm.css",
     "/api/data",
     "/api/plan",
-    "/api/plan-diagnosis",
     "/api/session",
     "/api/live-monitor",
     "/api/summary",
