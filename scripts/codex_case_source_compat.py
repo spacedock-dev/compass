@@ -129,4 +129,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "cc9e2aa8f38f7413ddaf96b1c7272dba3efc6a5607b64b345abd4ecddeb5c6ac": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # Plan checkout discovery stops at bare repositories and excludes private paths first; no Codex
+    # derivation path calls it
+    "a44859d142e8b1479adf78102b3e9f001e773b89dd8aed02d524f6192aa03acf": (
+        "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d"
+    ),
+    "a85213a63e479ea207761ecedc0a891111083c7f5e61203fa500d260b99fb21d": (
+        "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af"
+    ),
+    "be4d2bae9d00f28962319befbb9c2c73eb3f0f32a40bb55739b2be6ffd1cc9d0": (
+        "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    ),
 }
