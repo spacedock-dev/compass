@@ -1405,10 +1405,10 @@ class PlanTreeGitTest(unittest.TestCase):
         self._assert_plan_reader_stops_oversized_output(2)
 
     def test_the_reader_cannot_drain_queued_git_output_past_the_deadline(self) -> None:
-        with git_status._plan_git_pipe() as (read_fd, writer):
+        with git_status._git_pipe() as (read_fd, writer):
             writer.write(b"queued")
             writer.close()
-            stream = git_status._PlanGitStream(read_fd, remaining=32)
+            stream = git_status._GitStream(read_fd, remaining=32)
 
             with self.assertRaises(subprocess.TimeoutExpired):
                 stream.drain(time.monotonic() - 1)
@@ -1645,6 +1645,7 @@ class PlanTreeGitTest(unittest.TestCase):
                     {},
                     "/bin/git",
                     deadline=103.0,
+                    stdout_limit=32,
                     runner=runner,
                     verify_cwd=slow_check,
                 )
@@ -1656,6 +1657,7 @@ class PlanTreeGitTest(unittest.TestCase):
                 {},
                 "/bin/git",
                 deadline=110.0,
+                stdout_limit=32,
                 runner=runner,
                 verify_cwd=slow_check,
             )

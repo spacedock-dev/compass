@@ -33,7 +33,7 @@ from typing import Any
 SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 COMPAT = SCRIPTS / "codex_case_source_compat.py"
-FIXTURE = SCRIPTS / "tests" / "fixtures" / "codex-qualification-main-652092274.json"
+FIXTURE = SCRIPTS / "tests" / "fixtures" / "codex-qualification-tree-6370f3cc0.json"
 TABLE = "COMPATIBLE_PARSER_STAMPS"
 PROBE_SECONDS = 60
 

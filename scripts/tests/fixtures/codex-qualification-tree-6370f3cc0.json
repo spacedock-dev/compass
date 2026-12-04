@@ -1,5 +1,5 @@
 {
-  "captured_on": "652092274dcb886889f048be7fb64a7fba5868d8",
+  "captured_on": "6370f3cc095c06fe952a15db19029ef3c022fb41",
   "cases": {
     "history_only": {
       "captured_at": 1794000020.0,
@@ -69,6 +69,7 @@
           },
           "fact_id": "fact:806f0d74a5a34f2c",
           "intent_promoted": true,
+          "reader_words": "Please repair the example and verify it.",
           "scope": "session",
           "source_kind": "steer",
           "source_session": {
@@ -272,9 +273,9 @@
     }
   },
   "parser_stamps": {
-    "3.12": "82e5e1c852682a7f0957918210147f6e6b2c2fa7c648f23bd76f3c76af11a43d",
-    "3.13": "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af",
-    "3.14": "e50039d9c205e31d04b8cd7ac3b5929f7fff852a263d0f3ad5af53421e04f5af",
-    "3.15": "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
+    "3.12": "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8",
+    "3.13": "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5",
+    "3.14": "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5",
+    "3.15": "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
   }
 }

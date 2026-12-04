@@ -39,7 +39,6 @@ import json
 import os
 import re
 import stat
-import subprocess
 import threading
 import time
 from collections import OrderedDict
@@ -95,6 +94,7 @@ _CACHE_ENTRIES: Final = 32
 _PROBLEMS_MAX: Final = 64
 
 SIZE_REASON: Final = "over the byte cap"
+GIT_READ_REASON: Final = "Git output could not be read"
 LINES_REASON: Final = "has too many lines"
 LINK_REASON: Final = "a symlink, not a regular file"
 SPECIAL_REASON: Final = "not a regular file"
@@ -258,7 +258,7 @@ def load(
     session_dir: str,
     at: float,
     *,
-    runner: Callable[..., Any] = subprocess.run,
+    runner: Callable[..., Any] | None = None,
     now: Callable[[], float] = time.monotonic,
 ) -> Declarations | None:
     """The trusted declarations for the work tree `session_dir` is in, or None."""
@@ -297,7 +297,7 @@ def _still_committed(held: Declarations) -> bool:
     return True
 
 
-def _load(session_dir: str, at: float, runner: Callable[..., Any]) -> Declarations | None:
+def _load(session_dir: str, at: float, runner: Callable[..., Any] | None) -> Declarations | None:
     committed = git_status.read_committed(
         session_dir,
         at,
@@ -480,7 +480,9 @@ def _committed_refusal(entry: git_status.CommittedEntry) -> str | None:
         return LINK_REASON
     if entry.mode not in ("100644", "100755"):
         return SPECIAL_REASON
-    return SIZE_REASON if entry.content is None or entry.size > MAX_FILE_BYTES else None
+    if entry.capture_oversized or entry.size > MAX_FILE_BYTES:
+        return SIZE_REASON
+    return GIT_READ_REASON if entry.content is None else None
 
 
 def _first_make(toplevel: str) -> str | None:

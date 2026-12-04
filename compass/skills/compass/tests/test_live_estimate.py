@@ -259,16 +259,34 @@ class TheLiveEstimateTest(_Replay):
         self.session.save(self.path)
         before = sorted(p.name for p in self.root.rglob("*"))
         real_popen = subprocess.Popen
+        real_run = supervise.run
+
+        def committed_file_read(words: tuple[str, ...]) -> bool:
+            return (
+                len(words) > 6
+                and Path(words[0]).stem.lower() == "git"
+                and words[1:6]
+                == (
+                    "-c",
+                    "core.fsmonitor=",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "--no-optional-locks",
+                )
+                and words[6] in {"rev-parse", "rev-list", "ls-tree", "cat-file"}
+            )
 
         def only_a_committed_file_read(argv: Any, *args: Any, **kwargs: Any) -> Any:
-            # The one process the live estimate may start: git reading a project's declaring
-            # files as a commit held them, so a declared script counts as a check here as it does
-            # in the published facts. `subprocess.run` starts its child through `Popen`.
-            words = [str(word) for word in argv] if isinstance(argv, (list, tuple)) else []
-            reads = {"rev-parse", "rev-list", "ls-tree", "cat-file"}
-            if not words or Path(words[0]).name != "git" or not reads & set(words):
+            words = tuple(map(str, argv)) if isinstance(argv, (list, tuple)) else ()
+            # The supervisor checks group quiescence before a declaration can be used.
+            if words != ("/bin/ps", "-axo", "pgid=,stat=") and not committed_file_read(words):
                 raise AssertionError("a process")
             return real_popen(argv, *args, **kwargs)
+
+        def only_supervised_git(argv: tuple[str, ...], **kwargs: Any) -> Any:
+            if not committed_file_read(argv):
+                raise AssertionError("a process")
+            return real_run(argv, **kwargs)
 
         with (
             mock.patch.object(subprocess, "Popen", side_effect=only_a_committed_file_read),
@@ -289,7 +307,7 @@ class TheLiveEstimateTest(_Replay):
             # above passes on a machine with no `claude` on PATH, where its lookup returns
             # before anything is started.
             mock.patch.object(observer, "claude_exec", side_effect=AssertionError("a model")),
-            mock.patch.object(supervise, "run", side_effect=AssertionError("a process")),
+            mock.patch.object(supervise, "run", side_effect=only_supervised_git),
         ):
             answer = live_estimate.for_session(
                 self.config, saved_row(), str(self.path), [], floor=None, now=1.0
