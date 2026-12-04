@@ -16,9 +16,7 @@ if TYPE_CHECKING:
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether a readable Goose sessions database is present."""
-    return runtime_io.sqlite_available() and bool(
-        store_coverage.existing_databases(config, "goose.db")
-    )
+    return store_coverage.discover_sqlite_store(config, "goose.db")
 
 
 def _user_prompt(content: Any) -> bool:

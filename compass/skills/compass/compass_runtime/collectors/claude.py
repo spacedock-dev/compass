@@ -208,10 +208,13 @@ def subagent_tree_stamp(sess_dir: str) -> tuple[SubagentTreeStamp | None, list[s
             if entry.name.startswith("."):
                 continue
             try:
-                if entry.is_symlink() or entry.is_dir(follow_symlinks=False):
+                is_link = entry.is_symlink()
+                if is_link or entry.is_dir(follow_symlinks=False):
                     stamp[entry.path] = directory_stamp(entry.path)
                     if stamp[entry.path] is not None:
                         runs.append(entry.path)
+                    elif not is_link:
+                        complete = False
             except OSError:
                 complete = False
     return (stamp if complete else None), sorted(runs)
@@ -245,7 +248,7 @@ def agent_transcripts(
     cache = state if config is not None else None
     # Claude can leave a session directory with no worker tree. Check again each
     # refresh so the first worker can bring an archived parent back into view.
-    if not os.path.isdir(subagents):
+    if not store_coverage.is_store_dir(subagents):
         if cache is not None:
             with cache.cache_lock:
                 cache.claude_subagent_index.pop(transcript, None)
@@ -261,7 +264,7 @@ def agent_transcripts(
             current = None
         if current == hit[0]:
             return stamped(hit[1])
-    if not runtime_io.admit_harness_root(subagents, tighten_permissions=False):
+    if not store_coverage.admit_root(subagents, tighten_permissions=False):
         return []
     # Stamped before the listing, never after it. A transcript written while the
     # tree is being walked moves a directory mtime, and a stamp taken afterwards
@@ -278,7 +281,9 @@ def agent_transcripts(
             paths.extend(worker_paths(directory))
         except OSError:
             complete = False
-    if cache is not None and stamp is not None and complete:
+    if not complete:
+        store_coverage.mark_unread()
+    elif cache is not None and stamp is not None:
         with cache.cache_lock:
             if cache.claude_subagent_index.get(transcript) is hit:
                 cache.claude_subagent_index[transcript] = stamp, paths
@@ -294,10 +299,9 @@ def stamped(paths: list[str]) -> list[tuple[str, float]]:
     """
     found: list[tuple[str, float]] = []
     for fp in paths:
-        try:
-            found.append((fp, os.path.getmtime(fp)))
-        except OSError:
-            continue  # transcript rotated/deleted between glob and stat
+        mtime = store_coverage.mtime(fp)
+        if mtime is not None:
+            found.append((fp, mtime))
     return found
 
 

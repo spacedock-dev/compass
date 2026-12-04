@@ -27,9 +27,7 @@ _STORE_GLOB = ("*", "*", "store.db")
 
 def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     """Whether a readable Cursor chat store is present."""
-    return runtime_io.sqlite_available() and store_coverage.any_glob_stores(
-        config, "cursor.chats", *_STORE_GLOB
-    )
+    return store_coverage.discover_sqlite_store(config, "cursor.chats", *_STORE_GLOB)
 
 
 def usage(

@@ -400,9 +400,11 @@ Branch matching has limits, and these are known:
 - A session folder Compass cannot look up makes every lane the session could be in say Compass
   can't tell at every refresh, unless the [private folder rules](#private-folders) exclude it.
   An ended session can affect only lanes with a folder.
-- When a harness fails to collect or Compass finds a session store it cannot read, a lane can
-  say Compass can't tell even when no session appeared on the board. Missing and empty stores
-  leave this check complete.
+- A lane can say Compass can't tell even when the board shows no sessions. This can happen if a
+  harness fails to collect, a store disappears after Compass finds it, or Compass cannot read a
+  session or its workers. The same applies if an existing Goose, OpenCode or Cursor database needs
+  SQLite support that Python lacks. Stores that are absent when Compass looks for them and
+  readable empty stores leave this check complete.
 - Compass treats a session as ended only when the board recorded its end. Under `--no-events`,
   and for harnesses that report no end, every session counts as running and joins by its
   checkout's current branch.

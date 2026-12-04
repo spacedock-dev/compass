@@ -517,12 +517,14 @@ def _session_info(
         return info
     query = "SELECT data FROM trajectory_metadata_blob WHERE id='main'"
 
-    def read_store(uri: str) -> tuple[bool, Any, Any, BaseException | None]:
+    def read_store(*, immutable: bool = False) -> tuple[Any, Any, BaseException | None, bool]:
         try:
             runtime_io.check_sqlite_file(path, harness=True)
-            con = runtime_io.sqlite_module.connect(uri, uri=True, timeout=0.2)
+            con = runtime_io.sqlite_module.connect(
+                runtime_io.sqlite_ro_uri(path, immutable=immutable), uri=True, timeout=0.2
+            )
         except runtime_io.sqlite_module.Error as exc:
-            return False, None, None, exc
+            return None, None, exc, False
         try:
             row = con.execute(query).fetchone()
             # The model rides this connection rather than opening a second one,
@@ -530,27 +532,30 @@ def _session_info(
             # `gen_metadata` still reports its parent.
             model_read = _model_tail(con)
         except runtime_io.sqlite_module.Error as exc:
-            return False, None, None, exc
+            empty = (
+                immutable
+                and store_coverage.tracking()
+                and store_coverage.database_has_no_schema(con)
+            )
+            return None, None, exc, empty
         else:
-            return True, row, model_read, None
+            return row, model_read, None, False
         finally:
             con.close()
 
-    readable, row, model_read, read_error = read_store(runtime_io.sqlite_ro_uri(path))
-    if not readable and _wal_has_data(path):
-        if read_error:
-            store_coverage.record_database_error(state, path, read_error)
-        return info
-    if not readable:
-        readable, row, model_read, fallback_error = read_store(
-            runtime_io.sqlite_ro_uri(path, immutable=True)
-        )
+    row, model_read, read_error, _ = read_store()
+    if read_error is not None:
         if _wal_has_data(path):
-            if read_error:
-                store_coverage.record_database_error(state, path, read_error)
+            store_coverage.record_database_error(state, path, read_error)
             return info
-        if not readable:
-            if fallback_error:
+        row, model_read, fallback_error, empty = read_store(immutable=True)
+        if _wal_has_data(path):
+            store_coverage.record_database_error(state, path, read_error)
+            return info
+        if fallback_error is not None:
+            if empty:
+                runtime_io.record_store_error(state, path, fallback_error)
+            else:
                 store_coverage.record_database_error(state, path, fallback_error)
             return info
     # A store with no generations yet reads fine and reports no model; that is a

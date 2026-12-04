@@ -21,7 +21,6 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime import io as runtime_io
 from compass_runtime import records, sessions, store_coverage, transcripts, turns
 
 if TYPE_CHECKING:
@@ -45,7 +44,7 @@ def collect(
     # appended from its per-conversation SQLite stores below.
     # sanitized parent session id -> [(label, mtime)]
     agents_by_parent: dict[str, list[tuple[str, float]]] = {}
-    for fp in runtime_io.glob_stores(
+    for fp in store_coverage.glob_stores(
         config,
         "gemini.tmp",
         "*",
@@ -53,9 +52,8 @@ def collect(
         "*",
         "*.jsonl",
     ):
-        try:
-            mtime = os.path.getmtime(fp)
-        except OSError:
+        mtime = store_coverage.mtime(fp)
+        if mtime is None:
             continue
         if not sessions.is_fresh(config, now, mtime, config.working_threshold_sec):
             continue

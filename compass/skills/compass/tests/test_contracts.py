@@ -1496,7 +1496,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
         "compass_runtime.collectors.gemini": {
             "compass_runtime.store_coverage",
             "compass_runtime.config",
-            "compass_runtime.io",
             "compass_runtime.records",
             "compass_runtime.sessions",
             "compass_runtime.state",

@@ -447,6 +447,7 @@ def discover(config: RuntimeConfig, state: RuntimeState) -> bool:
     for path in _session_paths(config):
         try:
             if _session_meta(config, state, path).get("session_id"):
+                store_coverage.remember_discovered(path)
                 return True
         except (OSError, ValueError):
             continue
@@ -531,6 +532,7 @@ def collect(
         try:
             info = scan_pi_session(config, state, path)
         except (OSError, ValueError):
+            store_coverage.mark_unread()
             continue
         last_event_ts = info["last_event_ts"] if info else 0
         last_activity = sessions.newest_plausible(config, now, (last_event_ts, mtime))
