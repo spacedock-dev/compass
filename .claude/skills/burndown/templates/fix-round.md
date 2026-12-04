@@ -1,8 +1,9 @@
 # Fix round: {{LABEL}}
 
 You fix findings on the branch in `{{WORKTREE}}`. Read `{{RUN_DIR}}/templates/agent-rules.md`
-(binding) first. If you built this branch, you already know it; otherwise read the original task
-file `{{TASK_FILE}}` and the analysis `{{ANALYSIS}}`.
+(binding) first. End every commit message with `{{CO_AUTHOR}}`. If you built this branch, you
+already know it; otherwise read the original task file `{{TASK_FILE}}` and the analysis
+`{{ANALYSIS}}`.
 
 ## Findings to fix
 

@@ -11,13 +11,13 @@ write (stale text, a missing relation, a wrong state) are **repairs**, done afte
 
 ## Tag each issue
 
-- **Surface.** `python3 $S/surface_lock.py surfaces` on a draft branch, or the profile's lists for
-  the files the issue names. Serial surfaces decide the arrangement below.
+- **Surface.** The profile's lists, for the files the issue names (no branch exists yet; `claim`
+  records the diff's surfaces at SUBMIT). Serial surfaces decide the arrangement below.
 - **Bounded or not.** A surface with open-ended inputs (parsing another tool's files, many harness
   stores, Git internals) is unbounded. For each, write down the safe answer ("can't tell") and a
   discovery budget, so review cannot grow the work without end.
-- **Tier**, from AGENTS.md "Calibrating Effort": self-verify, standard, or full adversarial
-  (`Security`, credentials, data loss, a boundary `SECURITY.md` names). Mark the layer that makes a
+- **Tier**, from AGENTS.md "Calibrating Effort": self-verify, low risk (one lens), standard, or full
+  adversarial (`Security`, credentials, data loss, a boundary `SECURITY.md` names). Mark the layer that makes a
   behaviour reachable; review depth is spent there, on the combined diff.
 - **Real payloads.** A parity or shape test plans its fixture from a captured payload
   (`docs/captures/`, a recorded hook, `scripts/session_smoke.py`).
@@ -55,24 +55,26 @@ times from the profile. Choose a model and effort per stage from the plan table,
 | Build | Sonnet, medium | Sonnet, high: web surface L or more, `config.py`, shipped `SKILL.md`; Opus, high: full adversarial | Haiku, medium: self-verify XS or S, prose or tests only |
 | Review | Sonnet, medium | Opus, high: full adversarial | none |
 
-Under `--delegate`, use the [delegate card](delegate.md#models)'s mapping. Record each answer as a
-rule keyed on tier, size and surface, so a later group takes its setting from the rule. Never
-recommend `xhigh` or `max` unless asked. A forked subagent ignores model overrides: do not fork stage
-work; inline work runs on the session's model, so dispatch it when the choice differs. Never change a
+Under `--delegate`, use the [delegate card](delegate.md#models)'s mapping; without it, see
+[who runs stage work](delegate.md#without---delegate). Record each answer as a rule keyed on tier,
+size and surface, so a later group takes its setting from the rule. Never recommend `xhigh` or `max`
+unless asked. Never change a
 setting on your own: recommend a step up when a stage keeps failing, and report a step-up stage that
 came back clean on every group.
 
 ## Print the plan
 
 One block: groups (issues, surfaces, bounded or not, tier, estimate, stack position or independent,
-base), repairs, issues left out and why, order, the closing docs-marker PR, estimate, and models with
-their reasons. Ask the stage questions and the approval together, recommendation first. Skip what
+base), repairs, issues left out and why, the backlog label, order, the closing docs-marker PR,
+estimate, and models with their reasons. Ask the stage questions and the approval together, recommendation first. Skip what
 `--models` answered.
 
 ## After approval
 
-1. `run_state.py set <run-dir> stage APPROVED`; write each group with its issues, tier, `order` and
-   `surfaces`; record rulings under `rulings`.
+1. Write each group: `run_state.py group <run-dir> <g> issues=[12,13] tier=standard order=1
+   surfaces='["web"]' stack=s1` (`stack` only for a stack's layers). Then `run_state.py approve
+   <run-dir>` moves the run and its groups to APPROVED, and `run_state.py set <run-dir>
+   estimate_hours <h>` records the approved estimate. Rulings go under `rulings.<issue>`.
 2. Do the repairs and read each write back.
 3. Render the plan critic: `python3 $S/checkpoint.py render <run-dir> plan-critic`, and hand the file
    to a fresh subagent. Apply its apply-now items before the first build.

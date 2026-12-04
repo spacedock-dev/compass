@@ -2,9 +2,9 @@
 
 ## Worktree
 
-`python3 $S/wt.py new <run-dir> <name> --branch <branch>` creates it from `origin/main` (or
-`--base <parent branch>` for a stack layer) and installs the frontend dependencies, so the commit
-hook can run. One heavy job per worktree. A stack is built serially in one worktree.
+`python3 $S/wt.py new <run-dir> <name> --branch <branch> --group <g>` creates it from `origin/main`
+(or `--base <parent branch>` for a stack layer), records branch, worktree and base on the group, and
+installs the frontend dependencies, so the commit hook can run. One heavy job per worktree. A stack is built serially in one worktree.
 
 ## What the builder does
 
@@ -22,7 +22,8 @@ the same file.
 3. **Probes and fixtures** live outside the checkout, under the run directory.
 4. **Focused tests while iterating**, and one story file at a time (profile, Checks). The full
    `pnpm test:stories` runs once per layer.
-5. **The full dashboard suite once** before hand-back, through `suite_lock.py` (profile, Checks).
+5. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
+   <run-dir>/suite.lock` (profile, Checks).
    The scripts suite too when the layer touches `scripts/` or the fingerprint.
 6. **Docs.** `sync-docs` in the layer that ships the behaviour, never once for the stack. Never
    advance `docs-synced-through` in a layer. A docs-only branch on a base with a new page layer reruns
@@ -41,6 +42,9 @@ the same file.
 ```bash
 python3 $S/check_handback.py <run-dir>/out/<job>.md --worktree <wt> --run-dir <run-dir> --job <job>
 ```
+
+For an upper stack layer add `--base <lower head>`, so only this layer's commits are checked. Record
+the head it names: `run_state.py group <run-dir> <g> head=<sha> next="<what comes next>"`.
 
 It refuses a hand-back that does not name the branch head, a worktree with modified or untracked
 files, a missing `Unexplained failures` section, and any unexplained or "under load" failure in a

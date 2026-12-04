@@ -1,7 +1,7 @@
 # Compass profile
 
-Repository facts the cards and scripts read. The scripts read the JSON block at the end; the prose
-is for the coordinator. AGENTS.md stays the authority on the gate, the queue and parallel work.
+Repository facts. The scripts read the JSON block at the end; the prose is for the
+coordinator. AGENTS.md stays the authority on the gate, the queue and parallel work.
 
 ## Surfaces
 
@@ -13,8 +13,8 @@ is for the coordinator. AGENTS.md stays the authority on the gate, the queue and
   `python3 scripts/codex_parser_stamp.py --files` lists, plus
   `scripts/codex_case_source_compat.py`), and `docs/flaky-tests.md`.
 - **Fingerprint**: follow `docs/abstention/README.md`, "Changing a runtime file in the Codex parser
-  fingerprint". Stamps are the layer's last commit and are regenerated once per landing order, on
-  the next group after each landing.
+  fingerprint". Stamps are each layer's last commit. A stack lands in one queue run, so its
+  layers carry their own stamps; between independent groups, the next to land regenerates them.
 - **macOS-sensitive**: `python3 scripts/ci_scope.py --paths <files>` prints `platform=true`.
 
 ## Checks
@@ -22,7 +22,7 @@ is for the coordinator. AGENTS.md stays the authority on the gate, the queue and
 - Focused: `python3 -m unittest <module> -v`, `ruff check <files>`, `ruff format --check <files>`,
   `mypy`, `python3 scripts/validate_plugins.py`.
 - Full dashboard suite, once before hand-back:
-  `python3 .claude/skills/burndown/scripts/suite_lock.py -- python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}`.
+  `python3 .claude/skills/burndown/scripts/suite_lock.py --lock <run-dir>/suite.lock -- python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}`.
   The scripts suite (`-s scripts/tests -t scripts/tests`) also runs when the layer touches the
   fingerprint or `scripts/`. Never `scripts/pre_pr.py` in a burndown.
 - One story file while iterating:
@@ -47,19 +47,21 @@ stamp command to `RESTACK_REGEN`. A measurement conflict keeps both paragraphs a
 
 ## Delegate sandbox
 
-Proven on Codex CLI 0.173 with a real build-shaped run (commit and loopback bind, prompt on stdin):
+Proven on Codex CLI 0.173 (a real build-shaped run, and `codex sandbox`):
 
-- `codex exec --approve-for-me -c sandbox_workspace_write.network_access=true`: the workspace-write
-  sandbox with network on. Loopback bind and connect work inside it. `git commit` cannot write the
-  git common directory from the sandbox, so Codex escalates that one command and its automatic
-  reviewer approves it; the commit hook runs.
-- `--sandbox workspace-write` alone refuses both the commit and the loopback bind (`EPERM`).
-  Adding `--add-dir <git common dir>` does not help: Codex keeps `.git` paths read-only.
-- Resume takes the same policy as config:
-  `-c approval_policy=on-request -c approvals_reviewer=auto_review -c sandbox_mode=workspace-write -c sandbox_workspace_write.network_access=true`.
-- Codex runs the user's commit guard hook, so every building worktree needs `node_modules`.
-- AGY runs with `--sandbox`; a lens adds `--dangerously-skip-permissions`. Claude reroutes run
-  with `--permission-mode auto` (not yet proven to commit; commit for it if it cannot).
+- `codex exec --approve-for-me -c sandbox_workspace_write.network_access=true`: workspace-write with
+  network on; loopback bind works. `.git` paths stay read-only even with `--add-dir`, so Codex
+  escalates `git commit` and its reviewer approves it; the commit hook runs (it needs
+  `node_modules`). `--sandbox workspace-write` alone refuses the commit and the bind (`EPERM`).
+- Resume takes the policy as config (`codex_resume_args` below) plus the run directory as a
+  writable root.
+- The suite lock is `<run-dir>/suite.lock`: the git common directory refuses it inside the sandbox.
+  Dispatch sets `BURNDOWN_RUN_DIR` and `BURNDOWN_SUITE_LOCK` through
+  `shell_environment_policy.set`, since `inherit = "core"` drops them. A lens cannot
+  `git worktree add`, so you make its base checkout.
+- AGY runs with `--sandbox` and `--add-dir` for its prompt, report and probe directories (writes
+  there unproven); a lens adds `--dangerously-skip-permissions`. Claude runs with
+  `--permission-mode auto` (unproven to commit; commit for it if it cannot).
 
 ## Ports, queue and seed times
 
@@ -94,7 +96,6 @@ CI takes about 25 minutes and a queue batch about 15.
   "claude_args": ["--permission-mode", "auto"],
   "strip_env": ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "SSH_AUTH_SOCK"],
   "push_hosts": ["https://github.com/", "git@github.com:", "ssh://git@github.com/"],
-  "log_jobs": "(?i)test|frontend|storybook",
   "surfaces": {
     "serial": ["web", "shipped_skill", "config", "fingerprint", "flaky_ledger"],
     "globs": {

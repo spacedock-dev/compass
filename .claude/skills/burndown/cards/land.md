@@ -24,7 +24,9 @@ AGENTS.md "Parallel Work" owns the queue rules; this card is the order of operat
   reachable. Afterwards update with `gh stack push`.
 - Push a lower layer and open its PR as soon as its verification passes; walk the board while CI
   runs.
-- Wait for a queued PR to land before linking another onto it.
+- Open PRs become one stack with `gh stack link <bottom> … <top>`, landed in one queue run. Wait
+  for a queued PR to land before linking another onto it.
+- An independent PR: `git push -u origin HEAD`, then `gh pr create --title … --body-file …`.
 
 ## Titles and bodies
 
@@ -50,11 +52,13 @@ on a source conflict. Then:
 
 ## Watch and land
 
-`python3 $S/watch_pr.py OWNER/REPO <n> --run-dir <run-dir> --group <g> [--arm]`, one watcher per PR.
-It counts a head green only when every check completed, no test passed only on retry in a module the
-branch touches, every other retry has a flaky-ledger row, and, when `ci_scope.py` says the change is
-macOS-sensitive, a macOS job passed on that head. `--arm` enqueues an independent PR then, and only
-then; never arm at creation. It counts red heads toward the stop rule.
+From the repository root, in the background, one per PR:
+`python3 $S/watch_pr.py OWNER/REPO <n> --run-dir <run-dir> --group <g> [--arm]`. A head is green only
+when every check completed and every job log was read, no test passed only on retry in a touched
+module, every other retry has a flaky-ledger row, and a macOS job passed when `ci_scope.py` asks for
+one. `--arm` enqueues an independent PR then, and only then; never arm at creation. Auto-merge on a
+red or held head is turned off. Red heads count toward the stop rule. Set `groups.<g>.stage QUEUED`
+once queued.
 
 Land when every PR being landed is ready: `git fetch origin main:main`; current-head checks green;
 `mergeStateStatus` `CLEAN` (`UNKNOWN`: ask again; `BLOCKED` with green checks: an open thread or a

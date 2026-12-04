@@ -4,7 +4,7 @@ You build one layer of a coordinated burndown in `{{WORKTREE}}`. A coordinator r
 hand-back, runs review lenses on your branch, and pushes. You do not push.
 
 Read first, in order: `{{RUN_DIR}}/templates/agent-rules.md` (binding), `AGENTS.md`, then the task
-below.
+below. End every commit message with this co-author line: `{{CO_AUTHOR}}`.
 
 ## Task
 

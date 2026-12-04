@@ -49,6 +49,14 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
   `.agents/skills/sync-docs/SKILL.md` by path.
 - **Fix rounds** use `--resume-from <build job>` (see [review](review.md#fix-rounds)).
 
+## Without `--delegate`
+
+Stage work still goes through `dispatch.py`, with `--cli claude` at the plan's model and effort, so
+admission, the cap and the supervisor apply as they do to Codex. The two lenses are Claude models of
+two sizes. An inline subagent (the Agent tool) has no cap: use one only for a bounded read, such as a
+checkpoint, arm a wake-up for it, and stop it once it delivers. A forked subagent ignores model
+overrides, so never fork stage work.
+
 ## Supervisor events
 
 The coordinator watches `run_state.py watch`; every event is a checkpoint to ask what can start,
@@ -58,7 +66,8 @@ what waits and what collides (`checkpoint.py status`).
 |---|---|
 | `exit` with hand-back | `check_handback.py`, then read it |
 | `exit` with no hand-back, or reason `unknown` or `pid_reused` | Read the log tail; relaunch or stop |
-| `failure_string` content_filter | `dispatch.py reroute <run-dir> <job>` (or start the supervisor with `--auto-reroute`); a Claude reroute that cannot commit hands back, and you commit |
+| `failure_string` content_filter | The supervisor reroutes a failed job to Claude by default; a Claude reroute that cannot commit hands back, and you commit |
+| `reroute_failed` | Fix the cause it names, then `dispatch.py reroute <run-dir> <job>` |
 | `failure_string` auth, model, quota, sandbox | Fix the cause; a model that keeps failing is a stop |
 | `hang`, `spin`, `overrun` | Read the log and probe directory before killing; a lens may write only at the end |
 | `system` (memory, load, swap), `paused`, `rss_kill` | Start nothing heavy; paused jobs resume when memory recovers |

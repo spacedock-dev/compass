@@ -3,8 +3,9 @@
 You decide which review findings are real before a fix round is paid for. You do not fix. Read
 `{{RUN_DIR}}/templates/agent-rules.md` (binding) first.
 
-- Head `{{HEAD}}`, base `{{BASE}}`, your checkout `{{WORKTREE}}` (detached; do not edit tracked
-  files). Write everything to `{{PROBE_DIR}}`.
+- Head `{{HEAD}}` in your checkout `{{WORKTREE}}`, base `{{BASE}}` checked out at `{{BASE_DIR}}`
+  (both detached; edit no tracked file and create no worktree). Write everything to
+  `{{PROBE_DIR}}`.
 - The lens reports: {{LENS_REPORTS}}. Their probe directories hold each reproduction.
 
 For every blocking finding, and every should-fix the lenses disagree on:

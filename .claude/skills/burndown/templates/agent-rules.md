@@ -6,8 +6,9 @@ These bind you whatever the task file says. The run directory is `{{RUN_DIR}}`.
 
 - Run a full suite only through the lock, from your worktree root. It allows one full suite on the
   machine at a time and waits while free memory is under 30%:
-  `python3 .claude/skills/burndown/scripts/suite_lock.py -- python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}`
-  (the scripts suite: `-s scripts/tests -t scripts/tests`). Waiting on the lock is normal.
+  `python3 .claude/skills/burndown/scripts/suite_lock.py --lock {{RUN_DIR}}/suite.lock -- python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}`
+  (the scripts suite: `-s scripts/tests -t scripts/tests`). Waiting on the lock is normal. The lock
+  lives in the run directory because your sandbox can write there and not in `.git`.
 - Before any other heavy step (fuzzing, many git subprocesses), check `memory_pressure | tail -1`;
   under 30% free, wait.
 - Never run a mutant that removes a memory, size, count or work cap against input that can grow

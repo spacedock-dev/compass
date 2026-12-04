@@ -16,14 +16,15 @@ Then:
    stack's worktree until the whole stack merges.
 3. Refetch the scope (issues move outside the session) and recompute the plan. A change beyond the
    approval needs a new yes.
-4. Read `checkpoint.py status`: what can start now, what waits, what collides. When a midpoint or
+4. `run_state.py set <run-dir> groups.<g>.stage RECONCILED` for each group reconciled.
+5. Read `checkpoint.py status`: what can start now, what waits, what collides. When a midpoint or
    event checkpoint is due, `checkpoint.py render <run-dir> <kind> --reason …` and give the file to a
    fresh subagent. Apply its apply-now items; record its skill changes with `checkpoint.py propose`.
 
 ## Discoveries
 
-- **Introduced** by this run's change, or deferred from its review: file it in the scope through the
-  adapter, with a `blocks` edge to a non-owner-gated Verification issue when one exists, and
+- **Introduced** by this run's change (an introduced finding a review deferred too): file it in the
+  scope through the adapter, with a `blocks` edge to a non-owner-gated Verification issue when one exists, and
   `--filed-in` it. Group a review's minor deferred items into one issue. A small one may ride the next
   open layer or a running fix round.
 - **Pre-existing**: file it in the separate backlog the adapter names, never in the scope, with its
@@ -33,8 +34,8 @@ Then:
 
 ## Verification issues
 
-They run last, once every other issue is finished, on a live board built from `origin/main`. Each
-closes on its verdict comment. A defect one finds is fixed or filed as above. An owner-gated one goes
+They run last, once every other issue is finished, on a live board built from `origin/main`. Move
+their group to `VERIFY` when the walk starts. Each closes on its verdict comment. A defect one finds is fixed or filed as above. An owner-gated one goes
 to the owner, not walked.
 
 ## Finish
@@ -48,12 +49,13 @@ For a multi-issue scope, from `main`, run `sync-docs` once to advance `COMPATIBI
 `docs-synced-through` marker over the merged range, as one docs-only PR. Report the issue count, PR
 count and date range.
 
-**Blocked**: no open issue can start. Name each blocker and stop.
+**Blocked**: no open issue can start. Record each blocker
+(`run_state.py group <run-dir> <g> blocked_on="<what>"`), name it, and stop.
 
 ## Closeout
 
-1. `run_state.py set <run-dir> stage CLOSEOUT`, then render the closeout checkpoint and give it to a
-   fresh subagent.
+1. Move each finished group to `CLOSEOUT`, then `run_state.py set <run-dir> stage CLOSEOUT`, render
+   the closeout checkpoint and give it to a fresh subagent.
 2. `checkpoint.py proposals <run-dir>` lists the accumulated skill changes with their byte budgets.
    Ask the owner which to apply. Each applied change replaces or removes text and keeps its file
    within budget; its incident story goes to HISTORY.md.

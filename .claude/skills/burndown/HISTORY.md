@@ -8,7 +8,7 @@ one. Times are UTC.
 
 The skill had grown to 122 KB across nine references; a full run loaded about 90 KB of it on top of
 AGENTS.md and memory, and about 17% of it was incident narrative or repetition. Seven of its rules
-conflicted with newer rules that lived only in memory. The project 4 plan-board burndown
+conflicted with newer rules that lived only in memory. A burndown of a private GitHub project board
 (2026-12-01 to 2026-12-04, 80 hours from first invocation to last merge, about 30 hours of active
 coordination, 28 PRs) exposed the costs below. The skill was rebuilt as a state machine, stage
 cards, adapters, a profile, templates and scripts. The entries under each card heading follow.
@@ -26,7 +26,7 @@ cards, adapters, a profile, templates and scripts. The entries under each card h
 - 2026-11-08: a run shipped all eleven planned issues of a Linear milestone and reported it burned
   down while five follow-ups it had filed into that milestone were still open. The owner corrected
   the claim. Hence the [burned-down definition](SKILL.md#burned-down).
-- Project 4, run 2 started with 4 open issues and grew to 22. Over runs 2 and 3 the burndown filed 28
+- That board's run 2 started with 4 open issues and grew to 22. Over runs 2 and 3 the burndown filed 28
   issues and closed 31. Adversarial lenses on unbounded surfaces (Git parsing, ten harness stores)
   found two to four pre-existing cases per round, and the old rule put every discovery into scope
   (+86%). Six of run 3's 13 built issues were found by run 3's own reviews.
@@ -260,3 +260,27 @@ cards, adapters, a profile, templates and scripts. The entries under each card h
 - Run 3's time went to the shape of the work (fix rounds, serial landings), not coordinator idle
   time: under 11 minutes had nothing running and nothing in flight. Nobody stepped back to look at
   the shape until the owner asked. Fresh-subagent checkpoints read the state, not the transcript.
+
+## [Rebuild review](SKILL.md#start-or-resume), 2026-12-04
+
+Two review lenses read the rebuilt skill before its PR and both said NO-GO. Every finding was in
+code the rebuild introduced, and one fix round took them all:
+
+- Dispatch admitted a job and registered it in two steps, with a network call between, so jobs
+  started together could all pass the cap. Admission now reserves a `starting` slot under the run
+  lock. Duplicate labels raced the same way.
+- The supervisor could pause a reused pid's process group and never resume it, treated an unreadable
+  memory reading as healthy, and rerouted any job whose log quoted the content-filter text. Each now
+  refuses or waits, and a test fails when its guard is removed. Seven of the first tests stayed green
+  with their guard deleted; mutants against every guard now turn a test red.
+- `watch_pr.py` read only the logs of jobs named like tests, so a retry-pass in the runtime-floor job
+  went unread, and a failed download read as clean.
+- The suite lock lived in the git common directory. Measured with `codex sandbox` in workspace-write
+  mode, that open fails with `EPERM` and a lock in a writable root works. A real `codex exec` run
+  also showed that a Codex config with `shell_environment_policy.inherit = "core"` drops custom
+  variables, so the delegate's lock path is passed with `--lock`, not only in the environment. A
+  lens cannot run `git worktree add` in the sandbox either, so the coordinator makes its base
+  checkout.
+- Run state had no command that wrote a group's branch, PR, head or next action, nor owner waits and
+  corrections, so a resumed coordinator saw empty columns and wall-clock time counted overnight
+  waits against the estimate.

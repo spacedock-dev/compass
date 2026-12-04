@@ -1,9 +1,15 @@
 # Understand each issue in the group
 
+## Prerequisites
+
+Before the first group: `gh stack --version` is 0.3.0 or later, the same in every worktree, and
+browser automation is available for the walks. When a capability an operation needs is missing,
+stop before that operation; a walk that cannot run is reported by name, never skipped silently.
+
 ## Deep dive
 
-Run the adapter's **Understand** section at the plan stage's model, as soon as scope is known, so
-the builder starts from it. Write the analysis to `<run-dir>/out/analysis-<issue>.md`: current
+Set `run_state.py set <run-dir> groups.<g>.stage UNDERSTAND`. Run the adapter's **Understand**
+section at the plan stage's model, as soon as scope is known, so the builder starts from it. Write the analysis to `<run-dir>/out/analysis-<issue>.md`: current
 behaviour, the gap, files and contracts, blockers and a concrete approach. Skip any interview,
 branch or plan-file hand-off a supporting skill offers. An unresolved architectural choice becomes
 a decision issue.

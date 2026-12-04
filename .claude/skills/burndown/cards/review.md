@@ -4,11 +4,15 @@ Review before the PR opens: a finding on an open PR costs a second CI cycle. One
 
 ## Lenses
 
-- **Standard:** two lenses from different model families. **Full adversarial:** add a third lens of
-  another model, then an arbiter. Self-verify has no lens.
+- **Self-verify:** no lens. **Low risk** (standard tier, S or smaller, no serial surface): one lens.
+  **Standard:** two lenses from different model families. **Full adversarial:** a third lens of
+  another model, then an arbiter. A run with no Codex or AGY uses Claude models of two sizes and
+  says the families matched.
 - Each lens gets its own detached worktree at the reviewed head
-  (`wt.py new <run-dir> rv-<g>-a --detach --base <head>`) and a probe directory under the run
-  directory. A lens never shares a builder's worktree.
+  (`wt.py new <run-dir> rv-<g>-a --detach --base <head> --group <g>`) and a probe directory under the
+  run directory. A lens never shares a builder's worktree.
+- You make the lens's base checkout too, since a sandboxed lens cannot write `.git/worktrees`:
+  `wt.py new <run-dir> base --root <probe dir> --detach --base <base>`, passed as `{{BASE_DIR}}`.
 - Launch with `dispatch.py launch --kind lens --probe <dir>`. It refuses a head that does not contain
   `origin/main`; rebase first, or pass `--stale-ok` for a stacked layer reviewed on its own diff
   (`git diff <lower head>..HEAD`), naming the lower head in the prompt.
@@ -22,11 +26,12 @@ Review before the PR opens: a finding on an open PR costs a second CI cycle. One
 Read every lens report yourself. Then:
 
 - A blocking finding is reproduced before it buys a fix round: an arbiter job
-  ([template](../templates/arbiter.md)) reruns the lens's probe on the base and the head. Keep the
+  ([template](../templates/arbiter.md), `dispatch.py launch --kind arbiter --label arb-<g> --probe
+  <dir>`) reruns the lens's probe on the base and the head. Keep the
   lens worktrees until it has; `wt.py remove` refuses while the group is in REVIEW or FIX.
 - Full adversarial always gets the arbiter. Its NO-GO is a stop.
 - When lenses disagree on a rule, write the proposed rule and have the arbiter test it.
-- Record each lens:
+- Record each lens and the arbiter (verdict `GO`, `GO with should-fix` or `NO-GO`):
   `run_state.py lens-result <run-dir> <job> --verdict NO-GO --blocking 2 --reproduced 1 --refuted 1 --preexisting 3`.
   `status.html` shows NO-GO rate and reproduction rate per model; weigh a lens's NO-GO by them.
 - Pre-existing findings go to the backlog the adapter names, with their evidence, never into the
@@ -46,8 +51,11 @@ Read every lens report yourself. Then:
 - After the round, rerun every lens probe and the arbiter's reproductions on the base and on the fix
   head yourself (positive controls). A probe that still fails on the head reopens the finding; one
   that now fails on the base was never testing the change. No second lens pass.
+- After a round with several fixes, walk the live board again (Mode 2): fix rounds have introduced
+  about one new defect per four fixes.
 - A second fix round needs a named user-visible regression; record it with
   `run_state.py set <run-dir> groups.<g>.regression_named true`. Without one, stop. The second round
   also renders an event checkpoint.
 
-Then `groups.<g>.stage SUBMIT`, and remove the lens worktrees with `wt.py remove`.
+Then `groups.<g>.stage SUBMIT`. Remove the lens worktrees with `wt.py remove` once the branch is
+pushed; before that their detached heads are on no remote, and it refuses.
