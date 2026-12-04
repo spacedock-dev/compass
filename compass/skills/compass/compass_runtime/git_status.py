@@ -779,6 +779,8 @@ def _capture_plan_read(
             stderr=err_writer,
             env=env,
             deadline=deadline,
+            # Filesystem checks can block, so they run outside the spawn lock. Waiting for
+            # the lock can widen the race. _capture rechecks admission before using the bytes.
             prepare_spawn=verify,
             output_poll=drain_output,
             cleanup_deadline=deadline + _PLAN_CLEANUP_GRACE,

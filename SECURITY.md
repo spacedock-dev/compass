@@ -1335,11 +1335,12 @@ each file read have their own timeout. For `GET /api/plan`, all Git commands als
 monotonic deadline of ten seconds. Each command has a 64 KiB stderr budget. Stdout has a 32 KiB
 budget for short metadata, 8 MiB for marker directory listings, 256 KiB for a blob and 32 MiB
 for blame. Compass reads both streams through pipes with fixed kernel buffers and stops the
-process group or Windows Job Object if either stream exceeds its budget. It creates no output
-files. Cleanup gets up to 250 milliseconds beyond the shared deadline. Output that arrives
-after the deadline is discarded. An oversized capture makes that Git read unreadable. A failed
-date lookup leaves the item undated. `--no-git` stops these commands while leaving the brief
-and log readers available. `--no-plan` disables the entire plan read.
+process group if either stream exceeds its budget. It creates no output files. Cleanup gets up
+to 250 milliseconds beyond the shared deadline. Output that arrives after the deadline is
+discarded. An oversized capture makes that Git read unreadable. A failed date lookup leaves the
+item undated. `--no-git` stops these commands while leaving the brief and log readers available.
+`--no-plan` disables the entire plan read. Native Windows refuses Plan settings before any of
+these commands run. See [platform-specific behavior](COMPATIBILITY.md#platform-specific-behavior).
 
 ### Plan reads from GitHub
 
