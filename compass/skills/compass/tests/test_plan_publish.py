@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import io
 import json
@@ -16,11 +17,14 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import (
+    cli,
     diagnostics,
     events,
     git_status,
     history,
     http_api,
+    lifecycle,
+    loopback_transport,
     records,
     sessions,
     state,
@@ -72,6 +76,7 @@ def request(
     peer: str = "127.0.0.1",
     host: str = "127.0.0.1:8000",
     headers: str = "",
+    path: str = "/api/plan",
 ) -> tuple[int, bytes, bytes]:
     handler: Any = http_api._RequestHandler.__new__(http_api._RequestHandler)
     handler.server = SimpleNamespace(
@@ -81,7 +86,7 @@ def request(
     )
     handler.client_address = (peer, 12345)
     handler.rfile = io.BytesIO(
-        f"GET /api/plan HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n".encode()
+        f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n".encode()
     )
     handler.wfile = io.BytesIO()
     handler.connection = SimpleNamespace()
@@ -257,6 +262,150 @@ class PlanPublicationTest(PlanRepoTestCase):
             responses.append({"data": {"viewer": {"id": viewer}}})
         child.read_json.side_effect = responses
         return tracker_linear.read(tracker_source.declaration(declaration), child)
+
+    def test_a_reader_sees_each_linear_goals_own_completion_condition_in_the_plan(self) -> None:
+        project = {
+            **linear.DECLARATION,
+            "done_when": "The orchard inventory is published.",
+        }
+        milestone = {
+            **linear.DECLARATION,
+            "kind": "milestone",
+            "milestone": linear.MILESTONE,
+            "done_when": "Every tree is mapped." + "🌳" * 107,
+        }
+        without_condition = dict(milestone)
+        del without_condition["done_when"]
+        for second in (milestone, without_condition):
+            with self.subTest(configured="done_when" in second):
+                self.tracker_plan(trackers=[project, second])
+                app = self.application()
+                loaded = settings.load(str(self.home))
+                self.assertIsNotNone(loaded.settings, loaded.detail)
+                observations = tuple(
+                    tracker_refresh.Observation(
+                        self.read_linear_plan(source), observed_at=time.monotonic()
+                    )
+                    for source in (project, second)
+                )
+                with mock.patch.object(
+                    app.state.plan_trackers, "observe", return_value=observations
+                ):
+                    payload, _ = self.payload(app)
+                self.assertEqual(
+                    {
+                        "Orchard Inventory": project["done_when"],
+                        "Spring Survey": second.get("done_when"),
+                    },
+                    {goal["title"]: goal["doneWhen"] for goal in payload["goals"]},
+                )
+
+    def test_a_reader_sees_the_completion_condition_across_tracker_aliases(self) -> None:
+        first = "The catalogue is published."
+        other = "Every branch has verified its stock."
+        for conditions in (
+            (None, None),
+            (first, None),
+            (None, first),
+            (first, first),
+            (first, other),
+        ):
+            declarations = [linear.DECLARATION, {**linear.DECLARATION, "project": linear.PROJECT}]
+            reads = []
+            for index, (selector, condition) in enumerate(
+                zip(declarations, conditions, strict=True)
+            ):
+                declaration = (
+                    selector if condition is None else {**selector, "done_when": condition}
+                )
+                data = self.read_linear_plan(declaration, None if index == 0 else [])
+                reads.append((declaration, data))
+            for times in ((100, 110), (110, 100)):
+                with self.subTest(conditions=conditions, times=times):
+                    payload = self.linear_ask_payload(
+                        (reads[0][0], reads[0][1], times[0]),
+                        (reads[1][0], reads[1][1], times[1]),
+                    )
+                    newest = times.index(max(times))
+                    (goal,) = payload["goals"]
+                    self.assertEqual(reads[newest][1].goals[0].lanes, tuple(goal["lanes"]))
+                    self.assertEqual(conditions[0] or conditions[1], goal["doneWhen"])
+                    (update,) = payload["trackerRead"]["updates"]
+                    self.assertEqual(
+                        []
+                        if goal["doneWhen"] == conditions[newest]
+                        else [{**goal, "doneWhen": conditions[newest]}],
+                        update["goals"]["upsert"],
+                    )
+
+    def test_a_reader_sees_the_completion_condition_when_the_tracker_link_is_private(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        condition = "Readers can collect their orders."
+        payload, _ = self.tracker_ask_payload(
+            (
+                {**github.MILESTONE, "done_when": condition},
+                (github.MILESTONE_INFO, github.milestone_page(github.issue(1))),
+            ),
+            private={"roots": [], "markers": [{"value": "paper-kite", "mode": "component"}]},
+        )
+        (goal,) = payload["goals"]
+        (source,) = payload["sources"]
+        self.assertEqual(github.MILESTONE_INFO["title"], goal["title"])
+        self.assertEqual(condition, goal["doneWhen"])
+        self.assertIsNone(source["link"])
+
+    def test_a_reader_sees_a_masked_credential_in_a_tracker_completion_condition(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        canary = "xoxb-225556655-example-token"
+        condition = f"Audit {canary} at https://audit.example.test/private/draft"
+        payload, body = self.tracker_ask_payload(
+            (
+                {**github.MILESTONE, "done_when": condition},
+                (github.MILESTONE_INFO, github.milestone_page(github.issue(1))),
+            ),
+        )
+        (goal,) = payload["goals"]
+        self.assertEqual("Audit xoxb-…REDACTED at audit.example.test", goal["doneWhen"])
+        self.assertNotIn(canary.encode(), body)
+
+    def test_a_reader_gets_not_found_for_the_retired_plan_diagnosis_url(self) -> None:
+        status, _, _ = request(self.application(), path="/api/plan-diagnosis")
+        self.assertEqual(404, status)
+
+    def test_a_reader_sees_tracker_availability_without_completion_conflicts_in_diagnosis(
+        self,
+    ) -> None:
+        first = "The catalogue is published."
+        second = "Stock is verified."
+        self.tracker_plan(
+            trackers=[
+                {**linear.DECLARATION, "done_when": first},
+                {**linear.DECLARATION, "project": linear.PROJECT, "done_when": second},
+            ]
+        )
+        app = self.application()
+        args = cli.build_parser().parse_args(["--diagnose", "--port", "8000"])
+        instance = {"pid": os.getpid(), "started": app.state.server_started}
+        reply = json.dumps({**instance, "conflicts": [[1, 2]]}).encode()
+        output = io.StringIO()
+        with (
+            mock.patch.object(cli, "build_application", return_value=app),
+            mock.patch.object(lifecycle, "read_state", return_value=instance),
+            mock.patch.object(
+                loopback_transport, "exchange", return_value=(200, reply)
+            ) as exchange,
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(0, cli.run_one_shot(args, app.config, app.state))
+        diagnosis = output.getvalue()
+        self.assertIn("Tracker 1. linear project (linear):", diagnosis)
+        self.assertIn("Tracker 2. linear project (linear):", diagnosis)
+        self.assertNotIn("done_when conflicts", diagnosis)
+        self.assertNotIn(first, diagnosis)
+        self.assertNotIn(second, diagnosis)
+        exchange.assert_not_called()
 
     def test_a_linear_only_plan_shows_both_sources_and_joins_their_shared_lane(self) -> None:
         project = linear.DECLARATION

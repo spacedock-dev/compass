@@ -523,13 +523,23 @@ class _FreshTrackerRead:
 
 def _freshest_goals(reads: dict[int, _FreshTrackerRead]) -> dict[str, model.TrackerData]:
     by_goal: dict[str, _FreshTrackerRead] = {}
+    conditions: dict[str, str] = {}
     for read in reads.values():
         (goal,) = read.data.goals
         previous = by_goal.get(goal.id)
         if previous is None or read.observed_at > previous.observed_at:
             by_goal[goal.id] = read
+        # Reads are in settings order. A refresh changes membership without reordering
+        # the reader's completion sentences.
+        if goal.done is not None:
+            conditions.setdefault(goal.id, goal.done)
     # An alias can report an empty goal. Its older membership must not enter the merge.
-    return {goal_id: read.data for goal_id, read in by_goal.items()}
+    return {
+        goal_id: replace(read.data, goals=(replace(read.data.goals[0], done=conditions[goal_id]),))
+        if goal_id in conditions
+        else read.data
+        for goal_id, read in by_goal.items()
+    }
 
 
 def _tracker_projection(

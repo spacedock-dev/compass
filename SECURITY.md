@@ -1164,6 +1164,10 @@ unsupported versions, unknown fields and invalid declarations refuse the whole f
 leaves the settings file untouched. The agent summary setting defaults to off. The SessionStart hook reads that
 setting independently of the dashboard process.
 
+A GitHub or Linear tracker entry may include a `done_when` sentence you write. Use one nonblank
+line of up to 128 characters with no control characters. An invalid value refuses the settings
+file. `--diagnose` names the entry and the `done_when` field and leaves out the rejected text.
+
 For file sources, the settings name each repository, its local branch, an optional draft branch
 and the exact tree paths for each file. A file may also carry a short label of up to 40 characters,
 which the Plan page shows in place of the file's kind. A label holds no slash or backslash, nor a character that looks
@@ -1427,6 +1431,12 @@ navigations and cross-origin fetches are refused. An admitted request gets 404 u
 prompt rather than a plan. On native Windows the same request returns the platform refusal, never
 `not-configured`. Refused settings
 return `state: refused` and a closed `reason`.
+
+A tracker goal publishes its configured `done_when` as `doneWhen` through the same published-text
+filter as its title. The filter redacts credentials, reduces URLs to hostnames and caps the text.
+The sentence appears whether or not a validated tracker link is shown, including when a privacy
+marker withholds the link. If several current reads publish the same goal, the earliest entry
+with a sentence supplies it and the newest read supplies membership.
 
 A configured reply has `state: ready` and the following fields.
 

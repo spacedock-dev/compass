@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from compass_runtime.plan import grammar, model, publish, tracker_refresh, tracker_source
+from compass_runtime.plan import grammar, model, publish, settings, tracker_refresh, tracker_source
 
 from .test_plan_trackers import TrackerTestCase
 
@@ -402,6 +402,28 @@ class GitHubAdapterTest(TrackerTestCase):
                 tracker_source.declaration(invalid)
         with self.assertRaises(grammar.SettingsError):
             tracker_source.declarations([PROJECT, {**PROJECT, "owner": "paper-kite"}])
+
+    def test_a_reader_sees_the_declared_completion_condition_for_any_github_goal(self) -> None:
+        condition = "The charts at https://maps.example.org/private/draft are ready."
+        for source, responses in (
+            (MILESTONE, (MILESTONE_INFO, milestone_page(issue(1)))),
+            (PARENT, (parent_page(issue(1)),)),
+            (PROJECT, (project_fields(STATUS_FIELD), project_page(project_item(issue(1))))),
+        ):
+            with self.subTest(kind=source["kind"]):
+                before = self.measured(self.read(source, *responses))
+                self.assertIsNone(publish._goals(before.goals)[0]["doneWhen"])
+                configured = {**source, "done_when": condition}
+                (self.root / settings.FILENAME).write_text(
+                    json.dumps({"version": 1, "trackers": [configured]}), encoding="utf-8"
+                )
+                loaded = settings.load(str(self.root), git_enabled=False)
+                self.assertIsNotNone(loaded.settings, loaded.detail)
+                after = self.measured(self.read(configured, *responses))
+                self.assertEqual(
+                    "The charts at maps.example.org are ready.",
+                    publish._goals(after.goals)[0]["doneWhen"],
+                )
 
     def test_milestone_reads_all_issues_and_dates_with_exact_read_only_argv(self) -> None:
         data = self.measured(

@@ -286,7 +286,7 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         date=target,
         additional_dates=additional_dates,
     )
-    goal = model.Goal(goal_id, _title(name), None, origin, slugs)
+    goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs)
     return model.TrackerData(
         (goal,),
         lanes,

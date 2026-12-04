@@ -26,6 +26,7 @@ class UnknownKeyError(SettingsError):
         self.names = names
 
 
+MAX_STRING_CHARS = 128
 _BIDI_CONTROLS = frozenset(
     "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
 )
@@ -43,7 +44,7 @@ def is_line(text: str) -> bool:
     return _NOT_A_LINE.search(text) is None
 
 
-def string(value: object, max_chars: int = 128) -> str:
+def string(value: object, max_chars: int = MAX_STRING_CHARS) -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= max_chars or not is_line(value):
         raise SettingsError
     return value
@@ -74,7 +75,7 @@ def array(value: object, limit: int, *, min_items: int = 0) -> list[object]:
 
 
 def strings(
-    value: object, limit: int, max_chars: int = 128, *, min_items: int = 0
+    value: object, limit: int, max_chars: int = MAX_STRING_CHARS, *, min_items: int = 0
 ) -> tuple[str, ...]:
     items = tuple(string(item, max_chars) for item in array(value, limit, min_items=min_items))
     if len(set(items)) != len(items):

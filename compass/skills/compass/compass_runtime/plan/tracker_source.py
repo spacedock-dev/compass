@@ -44,6 +44,10 @@ class InvalidBranchRepos(grammar.SettingsError):
     """Report the refused field without exposing its values."""
 
 
+class InvalidDoneWhen(grammar.SettingsError):
+    """Report the refused field without exposing its value."""
+
+
 class OtherProviderKey(grammar.SettingsError):
     """A key the other provider takes, found on this source: its name and who takes it."""
 
@@ -114,6 +118,11 @@ def _problem(exc: grammar.SettingsError) -> str:
         return (
             f"invalid branch_repos (a list of 1 to {MAX_BRANCH_REPOS} different owner/repo names)"
         )
+    if isinstance(exc, InvalidDoneWhen):
+        return (
+            f"invalid done_when (a nonblank string of at most {grammar.MAX_STRING_CHARS} "
+            "characters on one line without control characters)"
+        )
     if isinstance(exc, OtherProviderKey):
         return f"{exc.key} is only for {exc.provider} sources"
     if isinstance(exc, grammar.UnknownKeyError):
@@ -128,6 +137,7 @@ class RepositoryDeclaration:
     repo: str
     number: int
     ask_labels: tuple[str, ...] = ()
+    done_when: str | None = None
 
     @property
     def key(self) -> SourceKey:
@@ -147,6 +157,7 @@ class ProjectDeclaration:
     status_field: str
     words: Mapping[str, str]
     ask_labels: tuple[str, ...] = ()
+    done_when: str | None = None
 
     @property
     def key(self) -> SourceKey:
@@ -187,6 +198,18 @@ def _ask_labels(raw: dict[str, object]) -> tuple[str, ...]:
     return labels
 
 
+def _done_when(raw: dict[str, object]) -> str | None:
+    if "done_when" not in raw:
+        return None
+    try:
+        text = grammar.string(raw["done_when"])
+    except grammar.SettingsError:
+        raise InvalidDoneWhen from None
+    if not text.strip():
+        raise InvalidDoneWhen
+    return text
+
+
 def declaration(value: object) -> Declaration:
     raw = grammar.dictionary(value)
     if raw.get("provider") == "linear":
@@ -196,7 +219,9 @@ def declaration(value: object) -> Declaration:
     number = grammar.integer(raw.get("number"), MAX_NUMBER)
     kind = raw.get("kind")
     if kind == "project":
-        raw = _github_keys(raw, "provider kind owner number status_field words", "ask_labels")
+        raw = _github_keys(
+            raw, "provider kind owner number status_field words", "ask_labels done_when"
+        )
         owner = grammar.string(raw["owner"], 39)
         if not _OWNER.fullmatch(owner):
             raise grammar.SettingsError
@@ -209,11 +234,12 @@ def declaration(value: object) -> Declaration:
             node_id(raw["status_field"]),
             MappingProxyType(words),
             _ask_labels(raw),
+            _done_when(raw),
         )
     if kind in ("milestone", "parent-issue"):
-        raw = _github_keys(raw, "provider kind repo number", "ask_labels")
+        raw = _github_keys(raw, "provider kind repo number", "ask_labels done_when")
         return RepositoryDeclaration(
-            "github", kind, repository(raw["repo"]), number, _ask_labels(raw)
+            "github", kind, repository(raw["repo"]), number, _ask_labels(raw), _done_when(raw)
         )
     raise grammar.SettingsError
 
@@ -244,6 +270,7 @@ class LinearDeclaration:
     words: Mapping[str, str]
     ask_labels: tuple[str, ...] = ()
     branch_repos: tuple[str, ...] | None = None
+    done_when: str | None = None
 
     @property
     def key(self) -> SourceKey:
@@ -294,7 +321,7 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         raw = grammar.keys(
             value,
             "provider kind workspace project",
-            optional="milestone words ask_labels branch_repos",
+            optional="milestone words ask_labels branch_repos done_when",
         )
     except grammar.UnknownKeyError as exc:
         _other_provider_key(exc, _GITHUB_KEYS, "GitHub")
@@ -318,4 +345,5 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         MappingProxyType(words),
         _ask_labels(raw),
         _branch_repos(raw),
+        _done_when(raw),
     )

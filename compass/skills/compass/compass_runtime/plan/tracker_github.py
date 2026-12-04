@@ -275,9 +275,18 @@ def _issue_state(issue: Record) -> str | None:
     return STATUS_UNKNOWN
 
 
-def _goal(kind: str, identity: str, title: object, due: model.ItemDate | None = None) -> model.Goal:
+def _goal(
+    kind: str,
+    identity: str,
+    title: object,
+    due: model.ItemDate | None = None,
+    *,
+    done_when: str | None = None,
+) -> model.Goal:
     source = model.Source(f"github {kind}", tracker_source.GITHUB_SOURCE_LABELS[kind], _WEB)
-    return model.Goal(_slug(kind, identity), _title(title), None, model.Origin(source, date=due))
+    return model.Goal(
+        _slug(kind, identity), _title(title), done_when, model.Origin(source, date=due)
+    )
 
 
 def _viewer(data: Record) -> str | None:
@@ -425,7 +434,7 @@ def _milestone(
     # A legacy REST node ID may resolve to a current GraphQL ID.
     first = get_milestone(rest_id, None)
     identity = tracker_source.node_id(first["id"])
-    goal = _goal("milestone", identity, info["title"], due)
+    goal = _goal("milestone", identity, info["title"], due, done_when=source.done_when)
 
     def page(cursor: str | None) -> tuple[str, Record]:
         milestone = first if cursor is None else get_milestone(identity, cursor)
@@ -463,7 +472,7 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
 
     first = get_parent(None)
     identity = tracker_source.node_id(first["id"])
-    goal = _goal("parent-issue", identity, first["title"])
+    goal = _goal("parent-issue", identity, first["title"], done_when=source.done_when)
 
     def page(cursor: str | None) -> tuple[str, Record]:
         parent = first if cursor is None else get_parent(cursor)
@@ -534,7 +543,7 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
     if number != source.number or form is None:
         raise grammar.SettingsError
     identity = tracker_source.node_id(project["id"])
-    goal = _goal("project", identity, project["title"])
+    goal = _goal("project", identity, project["title"], done_when=source.done_when)
     name = _project_field(project, source.status_field)
     viewers: set[str | None] = set()
 
