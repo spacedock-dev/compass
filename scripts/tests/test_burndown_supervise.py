@@ -1,0 +1,348 @@
+"""The supervisor reports each job's exit, hang, overrun, failure strings and memory, keyed by pid
+and start time so a reused pid is never mistaken for the job. Most tests drive it with a fake
+process table and clock; one class runs short real jobs."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
+
+import bdlib
+import dispatch
+import supervise
+
+if TYPE_CHECKING:
+    from tests.burndown_support import (
+        TempDirTest,
+        add_worktree,
+        commit,
+        fake_reading,
+        git,
+        make_repo,
+        make_run,
+        proc,
+        profile,
+        write_fake_system,
+    )
+else:
+    from burndown_support import (
+        TempDirTest,
+        add_worktree,
+        commit,
+        fake_reading,
+        git,
+        make_repo,
+        make_run,
+        proc,
+        profile,
+        write_fake_system,
+    )
+
+# Above any real pid on macOS and Linux defaults, so a fake job can never be a real process.
+FAKE_PID = 4_000_001
+START = "Thu Dec  4 10:00:00 2026"
+
+
+class FakeWorld:
+    def __init__(self) -> None:
+        self.now = time.time()
+        self.table: dict[int, bdlib.Proc] = {}
+        self.reading = fake_reading()
+        self.rerouted: list[str] = []
+
+
+class SupervisorFakeTest(TempDirTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_dir = make_run(self.root)
+        self.world = FakeWorld()
+
+    def supervisor(self, **overrides: Any) -> supervise.Supervisor:
+        auto = overrides.pop("auto_reroute", False)
+        return supervise.Supervisor(
+            self.run_dir,
+            profile(**overrides),
+            reader=lambda: self.world.reading,
+            table=lambda: self.world.table,
+            clock=lambda: self.world.now,
+            auto_reroute=auto,
+            pause=False,
+            reroute=self.world.rerouted.append,
+        )
+
+    def add_job(self, job_id: str, *, cli: str = "codex", **fields: Any) -> dict[str, Any]:
+        log = self.run_dir / "logs" / f"{job_id}.log"
+        output = self.run_dir / "out" / f"{job_id}.md"
+        log.write_text("", encoding="utf-8")
+        job = {
+            "kind": "build",
+            "cli": cli,
+            "pid": FAKE_PID,
+            "start": START,
+            "log": str(log),
+            "output": str(output),
+            "exit_file": str(self.run_dir / "exit" / f"{job_id}.json"),
+            "started_at": self.world.now,
+            "typical_min": 50,
+            "cap_s": 6000,
+            "weight": 1,
+            "state": "running",
+            "worktree": str(self.root),
+            **fields,
+        }
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"][job_id] = job
+        self.world.table[FAKE_PID] = proc(FAKE_PID, START)
+        return job
+
+    def types(self, events: list[dict[str, Any]]) -> list[str]:
+        return [e["type"] for e in events]
+
+    def test_an_exit_is_reported_once_with_its_reason_and_hand_back(self) -> None:
+        job = self.add_job("build-g1")
+        sup = self.supervisor()
+        self.assertNotIn("exit", self.types(sup.tick()))
+        Path(job["output"]).write_text("hand-back\n", encoding="utf-8")
+        Path(job["exit_file"]).write_text('{"status": 0, "reason": "exit", "end": 1}\n')
+        del self.world.table[FAKE_PID]
+        events = sup.tick()
+        exits = [e for e in events if e["type"] == "exit"]
+        self.assertEqual(len(exits), 1)
+        self.assertEqual((exits[0]["reason"], exits[0]["handback"]), ("exit", "present"))
+        self.assertNotIn("exit", self.types(sup.tick()))
+        self.assertEqual(bdlib.read_state(self.run_dir)["jobs"]["build-g1"]["state"], "exited")
+
+    def test_a_reused_pid_is_not_mistaken_for_the_job(self) -> None:
+        self.add_job("build-g1")
+        self.world.table[FAKE_PID] = proc(FAKE_PID, "Fri Dec  5 09:00:00 2026")
+        exits = [e for e in self.supervisor().tick() if e["type"] == "exit"]
+        self.assertEqual(exits[0]["reason"], "pid_reused")
+        self.assertEqual(exits[0]["handback"], "missing")
+
+    def test_a_job_that_vanished_without_a_record_exits_as_unknown(self) -> None:
+        self.add_job("build-g1")
+        del self.world.table[FAKE_PID]
+        exits = [e for e in self.supervisor().tick() if e["type"] == "exit"]
+        self.assertEqual(exits[0]["reason"], "unknown")
+
+    def test_silence_with_no_cpu_is_a_hang_and_silence_with_cpu_is_a_spin(self) -> None:
+        job = self.add_job("build-g1", started_at=self.world.now - 1000)
+        old = self.world.now - 1000
+        os.utime(job["log"], (old, old))
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        events = sup.tick()
+        self.assertEqual(self.types(events).count("hang"), 1)
+        self.assertEqual(self.types(sup.tick()).count("hang"), 0)
+        Path(job["log"]).write_text("working again\n", encoding="utf-8")
+        self.world.now += 30
+        self.assertIn("recovered", self.types(sup.tick()))
+
+        spinner = self.add_job("lens-g1", started_at=self.world.now - 1000, cpu_s=0)
+        os.utime(spinner["log"], (old, old))
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"]["build-g1"]["state"] = "exited"
+        self.world.table[FAKE_PID] = proc(FAKE_PID, START, cpu_s=0)
+        sup.tick()
+        self.world.now += 30
+        self.world.table[FAKE_PID] = proc(FAKE_PID, START, cpu_s=29)
+        self.assertIn("spin", self.types(sup.tick()))
+
+    def test_overruns_are_reported_at_the_typical_time_and_past_the_cap(self) -> None:
+        self.add_job("build-g1", started_at=self.world.now - 200, typical_min=1, cap_s=120)
+        events = [e for e in self.supervisor().tick() if e["type"] == "overrun"]
+        self.assertEqual(sorted(e["level"] for e in events), ["cap", "typical"])
+        self.assertEqual(self.types(self.supervisor().tick()).count("overrun"), 0)
+
+    def test_a_content_filter_stop_is_reported_and_rerouted_when_asked(self) -> None:
+        job = self.add_job("lens-g1-a")
+        Path(job["log"]).write_text(
+            "ERROR: This content was flagged for possible cybersecurity risk.\n", encoding="utf-8"
+        )
+        sup = self.supervisor(auto_reroute=True)
+        events = sup.tick()
+        found = [e for e in events if e["type"] == "failure_string"]
+        self.assertEqual(found[0]["kind"], "content_filter")
+        del self.world.table[FAKE_PID]
+        sup.tick()
+        self.assertEqual(self.world.rerouted, ["lens-g1-a"])
+
+    def test_without_auto_reroute_the_coordinator_decides(self) -> None:
+        job = self.add_job("lens-g1-a")
+        Path(job["log"]).write_text("This content was flagged\n", encoding="utf-8")
+        del self.world.table[FAKE_PID]
+        self.supervisor().tick()
+        self.assertEqual(self.world.rerouted, [])
+
+    def test_a_codex_hand_back_quoting_test_output_raises_no_failure_string(self) -> None:
+        job = self.add_job("build-g1")
+        Path(job["output"]).write_text("bind: Operation not permitted (from a test)\n")
+        self.assertNotIn("failure_string", self.types(self.supervisor().tick()))
+
+    def test_an_agy_report_on_stdout_is_scanned(self) -> None:
+        job = self.add_job("lens-g1-b", cli="agy")
+        Path(job["output"]).write_text("Error: 401 Unauthorized\n", encoding="utf-8")
+        found = [e for e in self.supervisor().tick() if e["type"] == "failure_string"]
+        self.assertEqual(found[0]["kind"], "auth")
+
+    def test_the_codex_session_id_is_captured_for_a_later_resume(self) -> None:
+        job = self.add_job("build-g1")
+        Path(job["log"]).write_text(
+            "model: m\nsession id: 0199aaaa-1111-2222-3333-444455556666\n", encoding="utf-8"
+        )
+        self.supervisor().tick()
+        state = bdlib.read_state(self.run_dir)
+        self.assertEqual(
+            state["jobs"]["build-g1"]["session_id"], "0199aaaa-1111-2222-3333-444455556666"
+        )
+
+    def test_low_memory_is_reported_once_and_cleared_once(self) -> None:
+        sup = self.supervisor()
+        self.world.reading = fake_reading(free_pct=25)
+        events = [e for e in sup.tick() if e["type"] == "system"]
+        self.assertEqual([e["condition"] for e in events], ["memory_low"])
+        self.assertEqual(self.types(sup.tick()).count("system"), 0)
+        self.world.reading = fake_reading(free_pct=80)
+        cleared = [e for e in sup.tick() if e["type"] == "system_clear"]
+        self.assertEqual([e["condition"] for e in cleared], ["memory_low"])
+
+    def test_samples_name_the_largest_processes_that_are_not_the_runs(self) -> None:
+        self.world.table[123] = proc(123, START, rss_kb=9_000_000)
+        self.supervisor().tick()
+        sample = bdlib.read_jsonl(self.run_dir / "samples.jsonl")[-1]
+        self.assertEqual(sample["top_foreign"][0]["pid"], 123)
+
+    def test_a_due_checkpoint_is_announced_once(self) -> None:
+        with bdlib.update_state(self.run_dir) as state:
+            state["stage"] = "APPROVED"
+        sup = self.supervisor()
+        due = [e["kind"] for e in sup.tick() if e["type"] == "checkpoint_due"]
+        self.assertEqual(due, ["plan-critic"])
+        self.assertEqual(self.types(sup.tick()).count("checkpoint_due"), 0)
+
+    def test_a_delegate_that_moved_a_remote_branch_is_reported(self) -> None:
+        _, clone = make_repo(self.root)
+        worktree = add_worktree(clone, "b1", "p4/g1")
+        git(worktree, "push", "-q", "origin", "p4/g1")
+        before = dispatch.remote_head(str(worktree))
+        self.assertTrue(before)
+        commit(worktree, "x.txt", "x\n", "pushed by a delegate")
+        git(worktree, "push", "-q", "origin", "p4/g1")
+        self.add_job(
+            "build-g1",
+            worktree=str(worktree),
+            remote_before=before,
+            hooks_digest=dispatch.hooks_digest(str(worktree)),
+        )
+        (
+            Path(git(worktree, "rev-parse", "--git-common-dir").strip()) / "hooks" / "pre-push"
+        ).write_text("#!/bin/sh\n")
+        del self.world.table[FAKE_PID]
+        kinds = self.types(self.supervisor().tick())
+        self.assertIn("remote_changed", kinds)
+        self.assertIn("git_config_changed", kinds)
+
+
+class SupervisorRealJobTest(TempDirTest):
+    # Starts real short-lived processes and reads hang and exit from the real clock.
+    REAL_TIME_TESTS = True
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_dir = make_run(self.root)
+        fake = write_fake_system(self.root / "system.json")
+        patcher = mock.patch.dict(
+            os.environ, {"BURNDOWN_FAKE_SYSTEM": str(fake), "CAPPED_GRACE_SECONDS": "1"}
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.stop_all)
+
+    def stop_all(self) -> None:
+        state = bdlib.read_state(self.run_dir)
+        table = bdlib.process_table()
+        for job in state["jobs"].values():
+            if bdlib.same_process(int(job["pid"]), job.get("start"), table):
+                bdlib.stop_tree(bdlib.job_tree(table, int(job["pid"])), grace=2)
+
+    def launch(self, label: str, *argv: str) -> dict[str, Any]:
+        worktree = self.root / f"wt-{label}"
+        worktree.mkdir()
+        args = argparse.Namespace(
+            kind="build",
+            cli="cmd",
+            label=label,
+            group="g1",
+            model=None,
+            effort=None,
+            worktree=str(worktree),
+            prompt=None,
+            output=None,
+            typical=0.05,
+            probe=None,
+            ref=[],
+            resume_from=None,
+            stale_ok=True,
+            base_ref="origin/main",
+            wait=0,
+            extra=list(argv),
+        )
+        return dispatch.launch(self.run_dir, args, bdlib.load_profile())
+
+    def tick_until(
+        self, sup: supervise.Supervisor, wanted: set[tuple[str, str]]
+    ) -> set[tuple[str, str]]:
+        seen: set[tuple[str, str]] = set()
+        deadline = time.time() + 8
+        while time.time() < deadline and not wanted <= seen:
+            seen |= {(e["type"], str(e.get("job"))) for e in sup.tick()}
+            time.sleep(0.2)
+        return seen
+
+    def test_one_job_exits_and_the_other_hangs_and_is_reported(self) -> None:
+        self.launch("quick", "true")
+        self.launch("stuck", "sleep", "30")
+        sup = supervise.Supervisor(self.run_dir, profile(hang_minutes=0.01), pause=False)
+        seen = self.tick_until(sup, {("exit", "quick"), ("hang", "stuck")})
+        self.assertIn(("exit", "quick"), seen)
+        self.assertIn(("hang", "stuck"), seen)
+        job = bdlib.read_state(self.run_dir)["jobs"]["stuck"]
+        table = bdlib.process_table()
+        bdlib.stop_tree(bdlib.job_tree(table, int(job["pid"])), grace=2)
+        seen = self.tick_until(sup, {("exit", "stuck")})
+        self.assertIn(("exit", "stuck"), seen)
+        self.assertEqual(bdlib.read_state(self.run_dir)["jobs"]["stuck"]["reason"], "stopped")
+
+    def test_critical_memory_pauses_the_newest_heavy_job_and_recovery_resumes_it(self) -> None:
+        job = self.launch("pausable", "sleep", "30")
+        reading = {"value": fake_reading(free_pct=15)}
+        sup = supervise.Supervisor(
+            self.run_dir, profile(), reader=lambda: reading["value"], pause=True
+        )
+        events = sup.tick()
+        self.assertIn("paused", [e["type"] for e in events])
+        status = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(job["pid"])],  # noqa: S607 - system ps
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        self.assertIn("T", status)
+        reading["value"] = fake_reading(free_pct=80)
+        self.assertIn("resumed", [e["type"] for e in sup.tick()])
+
+    def test_a_job_over_its_memory_ceiling_is_stopped_with_notice(self) -> None:
+        self.launch("hungry", "sleep", "30")
+        sup = supervise.Supervisor(self.run_dir, profile(rss_ceiling_mb=0.0001), pause=False)
+        seen = self.tick_until(sup, {("rss_kill", "hungry"), ("exit", "hungry")})
+        self.assertIn(("rss_kill", "hungry"), seen)
+        self.assertIn(("exit", "hungry"), seen)

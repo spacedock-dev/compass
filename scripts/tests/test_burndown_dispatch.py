@@ -1,0 +1,355 @@
+"""Dispatch admits a job only when the machine and the slot budget allow it, starts it sandboxed
+with its prompt on stdin and no tokens, and reroutes or resumes it on the right CLI. Fake system
+readings and fake `codex` and `claude` executables stand in for the real ones."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import time
+import unittest
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
+
+import bdlib
+import dispatch
+
+if TYPE_CHECKING:
+    from tests.burndown_support import (
+        TempDirTest,
+        add_worktree,
+        commit,
+        fake_reading,
+        git,
+        make_repo,
+        make_run,
+        write_fake_system,
+    )
+else:
+    from burndown_support import (
+        TempDirTest,
+        add_worktree,
+        commit,
+        fake_reading,
+        git,
+        make_repo,
+        make_run,
+        write_fake_system,
+    )
+
+PROFILE = bdlib.load_profile()
+
+
+def running(weight: float, worktree: str = "/elsewhere") -> dict[str, Any]:
+    return {"state": "running", "weight": weight, "worktree": worktree}
+
+
+class AdmitTest(unittest.TestCase):
+    def admit(
+        self, jobs: dict[str, Any], kind: str = "build", cli: str = "codex", **reading: Any
+    ) -> dispatch.Decision:
+        return dispatch.admit(
+            {"jobs": jobs}, fake_reading(**reading), PROFILE, kind, cli, "/wt/new", None
+        )
+
+    def test_a_healthy_machine_with_free_slots_admits_a_builder(self) -> None:
+        decision = self.admit({})
+        self.assertTrue(decision.ok, decision.reasons)
+        self.assertEqual(decision.weight, 1)
+
+    def test_nothing_heavy_starts_below_thirty_percent_free_memory(self) -> None:
+        decision = self.admit({}, free_pct=29)
+        self.assertFalse(decision.ok)
+        self.assertIn("free memory 29%", decision.reasons[0])
+
+    def test_unreadable_memory_refuses_rather_than_guessing(self) -> None:
+        self.assertFalse(self.admit({}, free_pct=None).ok)
+
+    def test_growing_swap_refuses(self) -> None:
+        decision = dispatch.admit(
+            {"jobs": {}}, fake_reading(swap_used_mb=900), PROFILE, "build", "codex", None, 400
+        )
+        self.assertFalse(decision.ok)
+        self.assertIn("swap grew", decision.reasons[0])
+
+    def test_load_above_one_and_a_half_per_core_refuses(self) -> None:
+        self.assertFalse(self.admit({}, load1=16, cores=10).ok)
+        self.assertTrue(self.admit({}, load1=14, cores=10).ok)
+
+    def test_three_weighted_slots_with_an_agy_lens_as_half_below_load_fifteen(self) -> None:
+        two = {"a": running(1), "b": running(1)}
+        self.assertTrue(self.admit(two).ok)
+        three = {**two, "c": running(1)}
+        self.assertFalse(self.admit(three).ok)
+        two_and_half = {**two, "c": running(0.5)}
+        self.assertTrue(self.admit(two_and_half, kind="lens", cli="agy").ok)
+        self.assertFalse(self.admit(two_and_half, kind="lens", cli="codex").ok)
+        busy = self.admit(two_and_half, kind="lens", cli="agy", load1=15)
+        self.assertEqual(busy.weight, 1)
+        self.assertFalse(busy.ok)
+
+    def test_planning_jobs_take_no_slot(self) -> None:
+        full = {"a": running(1), "b": running(1), "c": running(1)}
+        self.assertTrue(self.admit(full, kind="plan").ok)
+
+    def test_a_second_job_in_the_same_worktree_is_refused(self) -> None:
+        jobs = {"build-g1": running(1, str(Path("/wt/new").resolve()))}
+        decision = self.admit(jobs, kind="lens")
+        self.assertFalse(decision.ok)
+        self.assertIn("build-g1", decision.reasons[-1])
+
+
+class BuildCommandTest(unittest.TestCase):
+    def build(self, cli: str, kind: str = "build", resume: str | None = None) -> dispatch.Plan:
+        return dispatch.build_command(
+            cli,
+            kind=kind,
+            model="m",
+            effort="medium",
+            worktree="/wt",
+            prompt="/run/prompts/p.md",
+            output="/run/out/p.md",
+            log="/run/logs/p.log",
+            run_dir=Path("/run"),
+            profile=PROFILE,
+            resume_session=resume,
+        )
+
+    def test_codex_reads_its_prompt_from_stdin_inside_the_sandbox(self) -> None:
+        plan = self.build("codex")
+        self.assertEqual(plan.argv[:2], ["codex", "exec"])
+        self.assertEqual(plan.argv[-1], "-")
+        self.assertEqual(plan.stdin, "/run/prompts/p.md")
+        for arg in PROFILE["codex_args"]:
+            self.assertIn(arg, plan.argv)
+        self.assertNotIn("danger-full-access", " ".join(plan.argv))
+        self.assertIn("-C", plan.argv)
+
+    def test_a_codex_resume_keeps_the_session_and_grants_the_run_directory(self) -> None:
+        plan = self.build("codex", resume="0199aaaa-0000-0000-0000-000000000000")
+        self.assertEqual(plan.argv[:4], ["codex", "exec", "resume", plan.argv[3]])
+        self.assertIn('sandbox_workspace_write.writable_roots=["/run"]', plan.argv)
+        self.assertNotIn("-C", plan.argv)
+        self.assertEqual(plan.argv[-1], "-")
+
+    def test_agy_gets_a_path_to_its_prompt_never_the_prompt_text(self) -> None:
+        lens = self.build("agy", kind="lens")
+        self.assertIn("--sandbox", lens.argv)
+        self.assertIn("--dangerously-skip-permissions", lens.argv)
+        self.assertEqual(lens.argv[-2], "-p")
+        self.assertIn("/run/prompts/p.md", lens.argv[-1])
+        self.assertIsNone(lens.stdin)
+        builder = self.build("agy")
+        self.assertNotIn("--dangerously-skip-permissions", builder.argv)
+
+    def test_claude_takes_its_prompt_on_stdin(self) -> None:
+        plan = self.build("claude")
+        self.assertEqual(plan.argv[:2], ["claude", "-p"])
+        self.assertEqual(plan.stdin, "/run/prompts/p.md")
+
+
+class EnvironmentTest(TempDirTest):
+    def test_a_delegate_gets_no_tokens_and_cannot_push(self) -> None:
+        _, clone = make_repo(self.root)
+        git(clone, "remote", "set-url", "origin", "https://github.com/OWNER/REPO.git")
+        run_dir = make_run(self.root)
+        planted = {"GH_TOKEN": "placeholder", "SSH_AUTH_SOCK": "/nowhere", "GITHUB_TOKEN": "x"}
+        with mock.patch.dict(os.environ, planted):
+            env = dispatch.delegate_env(run_dir, "build-g1", PROFILE)
+        for name in planted:
+            self.assertNotIn(name, env)
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(env["BURNDOWN_JOB"], "build-g1")
+        self.assertNotEqual(env["GH_CONFIG_DIR"], os.environ.get("GH_CONFIG_DIR"))
+        done = subprocess.run(
+            ["git", "remote", "get-url", "--push", "origin"],  # noqa: S607 - local Git
+            cwd=clone,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        out = done.stdout.strip()
+        self.assertTrue(out.startswith("https://push-disabled.invalid/"), out)
+
+
+class FreshBaseTest(TempDirTest):
+    def test_a_lens_on_a_head_behind_main_is_refused(self) -> None:
+        _, clone = make_repo(self.root)
+        review = add_worktree(clone, "rv", None)
+        commit(clone, "later.txt", "x\n", "main moves on")
+        with self.assertRaises(bdlib.BurndownError):
+            dispatch.check_fresh_base(str(review), "main")
+        git(review, "checkout", "-q", "--detach", "main")
+        dispatch.check_fresh_base(str(review), "main")
+
+
+def wait_for(path: Path, seconds: float = 10.0) -> dict[str, Any]:
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if path.is_file() and path.read_text(encoding="utf-8").strip():
+            return dict(json.loads(path.read_text(encoding="utf-8")))
+        time.sleep(0.05)
+    raise AssertionError(f"{path} never appeared")
+
+
+def write_exe(path: Path, body: str) -> Path:
+    path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+class LaunchTest(TempDirTest):
+    def setUp(self) -> None:
+        super().setUp()
+        self.run_dir = make_run(self.root)
+        self.worktree = self.root / "wt"
+        self.worktree.mkdir()
+        self.prompt = self.run_dir / "prompts" / "p.md"
+        self.prompt.write_text("PROMPT BODY\n", encoding="utf-8")
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        fake = write_fake_system(self.root / "system.json")
+        patcher = mock.patch.dict(
+            os.environ,
+            {
+                "BURNDOWN_FAKE_SYSTEM": str(fake),
+                "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
+                "GH_TOKEN": "placeholder",
+            },
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def args(self, label: str, *extra: str, **values: Any) -> argparse.Namespace:
+        base = {
+            "kind": "other",
+            "cli": "cmd",
+            "label": label,
+            "group": "g1",
+            "model": None,
+            "effort": None,
+            "worktree": str(self.worktree),
+            "prompt": str(self.prompt),
+            "output": None,
+            "typical": 0.1,
+            "probe": None,
+            "ref": [],
+            "resume_from": None,
+            "stale_ok": False,
+            "base_ref": "origin/main",
+            "wait": 0,
+            "extra": list(extra),
+        }
+        base.update(values)
+        return argparse.Namespace(**base)
+
+    def test_a_job_runs_capped_with_its_prompt_on_stdin_and_leaves_an_exit_record(self) -> None:
+        job = dispatch.launch(self.run_dir, self.args("echo", "cat"), PROFILE)
+        record = wait_for(Path(job["exit_file"]))
+        self.assertEqual(record["status"], 0)
+        self.assertEqual(record["reason"], "exit")
+        self.assertEqual(Path(job["output"]).read_text(encoding="utf-8"), "PROMPT BODY\n")
+        self.assertEqual(job["cap_s"], 12)
+        self.assertTrue(job["start"])
+        items = bdlib.ledger_open_items(self.run_dir)
+        self.assertIn(("pid", str(job["pid"])), [(i["kind"], i["id"]) for i in items])
+        events = [e["type"] for e in bdlib.read_jsonl(self.run_dir / "events.jsonl")]
+        self.assertIn("dispatch", events)
+
+    def test_the_job_environment_holds_no_token(self) -> None:
+        job = dispatch.launch(self.run_dir, self.args("env", "env"), PROFILE)
+        wait_for(Path(job["exit_file"]))
+        text = Path(job["output"]).read_text(encoding="utf-8")
+        self.assertNotIn("GH_TOKEN=", text)
+        self.assertIn("BURNDOWN_JOB=env", text)
+
+    def test_a_refused_launch_exits_75_and_starts_nothing(self) -> None:
+        write_fake_system(self.root / "system.json", free_pct=12)
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["launch", str(self.run_dir), "--kind", "build", "--cli", "cmd", "--label", "x"]
+        argv += ["--worktree", str(self.worktree), "--", "true"]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dispatch.main(argv)
+        self.assertEqual(code, dispatch.REFUSED)
+        self.assertIn("free memory 12%", err.getvalue())
+        self.assertEqual(bdlib.read_state(self.run_dir)["jobs"], {})
+        events = [e["type"] for e in bdlib.read_jsonl(self.run_dir / "events.jsonl")]
+        self.assertIn("refused", events)
+
+    def test_a_relaunch_needs_a_new_label(self) -> None:
+        job = dispatch.launch(self.run_dir, self.args("same", "true"), PROFILE)
+        wait_for(Path(job["exit_file"]))
+        with self.assertRaises(bdlib.BurndownError):
+            dispatch.launch(self.run_dir, self.args("same", "true"), PROFILE)
+
+    def test_a_content_filtered_job_is_rerouted_to_claude_as_a_new_job(self) -> None:
+        write_exe(self.bin / "claude", 'printf "argv:%s\\n" "$*"; cat\n')
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"]["lens-g1-a"] = {
+                "kind": "lens",
+                "cli": "codex",
+                "group": "g1",
+                "worktree": str(self.worktree),
+                "prompt": str(self.prompt),
+                "typical_min": 0.1,
+                "state": "exited",
+                "failures": ["content_filter"],
+            }
+        job = dispatch.reroute(self.run_dir, "lens-g1-a", PROFILE, "opus", "high")
+        wait_for(Path(job["exit_file"]))
+        self.assertEqual(job["id"], "lens-g1-a-claude")
+        text = Path(job["output"]).read_text(encoding="utf-8")
+        self.assertIn("PROMPT BODY", text)
+        self.assertIn("--model opus", text)
+        self.assertNotIn("PROMPT BODY", text.splitlines()[0])
+        state = bdlib.read_state(self.run_dir)
+        self.assertEqual(state["jobs"]["lens-g1-a"]["rerouted_to"], "lens-g1-a-claude")
+        with self.assertRaises(bdlib.BurndownError):
+            dispatch.reroute(self.run_dir, "lens-g1-a", PROFILE, "opus", "high")
+
+    def test_a_fix_round_resumes_the_builders_codex_session(self) -> None:
+        calls = self.root / "codex-calls.txt"
+        write_exe(
+            self.bin / "codex",
+            f'echo "$*" >> "{calls}"\ncase "$*" in *--help*) exit 0;; esac\ncat >> "{calls}"\n',
+        )
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"]["build-g1"] = {
+                "state": "exited",
+                "session_id": "0199aaaa-0000-0000-0000-000000000000",
+            }
+        args = self.args("fix1-g1", kind="fix", cli="codex", model="m", effort="medium")
+        args.resume_from = "build-g1"
+        job = dispatch.launch(self.run_dir, args, PROFILE)
+        wait_for(Path(job["exit_file"]))
+        text = calls.read_text(encoding="utf-8")
+        self.assertIn("exec resume 0199aaaa-0000-0000-0000-000000000000", text)
+        self.assertIn("PROMPT BODY", text)
+        self.assertEqual(job["resumed_session"], "0199aaaa-0000-0000-0000-000000000000")
+
+    def test_a_fix_round_without_a_session_falls_back_to_a_fresh_run(self) -> None:
+        calls = self.root / "codex-calls.txt"
+        write_exe(self.bin / "codex", f'echo "$*" >> "{calls}"\ncat > /dev/null\n')
+        with bdlib.update_state(self.run_dir) as state:
+            state["jobs"]["build-g1"] = {"state": "exited"}
+        args = self.args("fix1-g1", kind="fix", cli="codex", model="m", effort="medium")
+        args.resume_from = "build-g1"
+        job = dispatch.launch(self.run_dir, args, PROFILE)
+        wait_for(Path(job["exit_file"]))
+        self.assertNotIn("resume", calls.read_text(encoding="utf-8"))
+        events = [e["type"] for e in bdlib.read_jsonl(self.run_dir / "events.jsonl")]
+        self.assertIn("resume_unavailable", events)
+
+
+if __name__ == "__main__":
+    unittest.main()
