@@ -5515,6 +5515,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
             for error in (errno.EIO, errno.ENOENT, errno.ENOTDIR):
                 with self.subTest(error=error):
                     app, _ = self.store_plan_application("cursor.chats", self.root)
+                    # Give the old chat an end so lane coverage depends on the WAL stat.
+                    app.overlays = EndsSource(old + 1, [])
 
                     def unreadable(path: str, error: int = error) -> float:
                         if path == f"{db}-wal":
@@ -5536,6 +5538,8 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 ):
                     old = app.clock() - 400_000
                     os.utime(worker, (old, old))
+                    # End both the old parent and worker to isolate WAL read failures.
+                    app.overlays = EndsSource(old + 1, [])
                     stat_value = getattr(os.path, operation)
 
                     def unreadable(
