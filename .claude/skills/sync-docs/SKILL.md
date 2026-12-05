@@ -633,14 +633,15 @@ minutes, a Python version. Stale counts are this repository's most common drift.
    The branch scan reports new occurrences against the merge base. During a periodic or release
    reconciliation, the full inventory also reports inherited matches.
 
-   **Then decide whether you owe the full gate, by who authors the PR:**
-   - **Pre-PR-gate run** — checks a to f are enough. The suite in `AGENTS.md` § Pre-PR Checks ran on
-     this same tree minutes ago and the human author owns the result.
-   - **Standalone/periodic run** — you are the PR author, so run the **whole** pre-PR suite from
-     `AGENTS.md` before opening anything. `quality-gate` is a required check covering ruff, format,
+   **Then decide what you owe before the PR, by who authors it:**
+   - **Pre-PR-gate run** — checks a to f are enough. The PR's author owns the gate, and CI runs the
+     suite in `AGENTS.md` § Pre-PR Checks on the PR.
+   - **Standalone/periodic run** — you are the PR author, so run the focused tests for the docs you
+     changed (the documentation and validator test modules), open the PR, and watch its required
+     checks to green (step 11). `quality-gate` is a required check covering ruff, format,
      `mypy --strict`, the frontend lint, strict types and tests, coverage against `fail_under`, and, for a
-     platform-sensitive change, `platform-tests` on macOS; none of that is implied by a to f. Opening a PR you have not gated pushes your own
-     verification onto the reviewer.
+     platform-sensitive change, `platform-tests` on macOS; none of that is implied by a to f. Watching it to green is your job,
+     not the reviewer's.
 
    Never open or update a PR on the strength of a to f alone.
 11. **Stage, commit in the right place, then report.** Never commit to `main`. Stage explicitly —
@@ -653,7 +654,7 @@ minutes, a Python version. Stale counts are this repository's most common drift.
       commit onto **that same branch** with `git commit -s` — do not create a new branch or a second
       PR; the doc updates ride in the PR you are about to open.
     - **Standalone/periodic run** (started from `main`, no feature work in flight): create a
-      `docs/…` branch, commit, and open its own PR — having run the full suite per step 10.
+      `docs/…` branch, commit, and open its own PR — having run the focused tests per step 10.
 
     **A standalone run is not finished when the PR opens; it is finished when the required checks are
     green.** Watch them. If one goes red, either it is your doing — fix it — or it is unrelated to a

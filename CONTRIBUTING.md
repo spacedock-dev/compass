@@ -303,9 +303,10 @@ become covered, and check the record with `pnpm test:css:coverage`. The
 
 ## Before you open a PR
 
-Run `python3 scripts/pre_pr.py` and make sure it is clean. It runs the checks from the canonical
-pre-PR suite in [AGENTS.md](AGENTS.md#pre-pr-checks) that the lanes your change touches can fail,
-and names every one it skips; `--all` runs the whole suite. The list is kept in one place deliberately. A second copy here would drift, and a contributor following a
+Run the focused tests for the files you changed. CI runs the canonical pre-PR suite in
+[AGENTS.md](AGENTS.md#pre-pr-checks) on every pull request. When you want that answer before
+pushing, `python3 scripts/pre_pr.py` runs the checks from it that the lanes your change touches can
+fail, and names every one it skips; `--all` runs the whole suite. The list is kept in one place deliberately. A second copy here would drift, and a contributor following a
 short copy passes locally and then fails the required gate.
 
 Finish with a docs pass. Invoke the `sync-docs` skill to reconcile the documentation against
@@ -694,7 +695,7 @@ Format: `<type>(<scope>): <description>`, where type is one of `feat`, `fix`, `d
 ## Pull requests
 
 1. Fork (or branch, for maintainers) and make your change.
-2. Run `python3 scripts/pre_pr.py` (the pre-PR suite in [AGENTS.md](AGENTS.md#pre-pr-checks)), then invoke the `sync-docs` skill.
+2. Run the focused tests for what you changed ([AGENTS.md](AGENTS.md#pre-pr-checks) says what CI runs), then invoke the `sync-docs` skill.
 3. Open a PR against `main`. `main` is protected: PRs are required, the `validate`, `version-guard` and `quality-gate` checks must pass, history is linear (squash/rebase), all conversations must be resolved, and merged branches are deleted automatically. When `main`'s ruleset requires a merge queue, merging adds the PR to the queue instead. The queue runs the same three checks on your PR combined with `main` and any PRs ahead of it, so you never update the branch by hand. A PR measured below the coverage threshold there needs its own `coverage-exception` label, even when the drop came from a labelled PR ahead of it. [AGENTS.md](AGENTS.md#parallel-work) says how to tell which rule is in force.
 4. If your PR closes an issue, use an explicit `Closes #NNN` line, one line per issue. A comma-separated list does not autoclose.
 
