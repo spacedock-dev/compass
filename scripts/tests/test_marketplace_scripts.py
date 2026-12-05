@@ -207,10 +207,36 @@ class HostKeyFetchTest(unittest.TestCase):
             },
         )
 
-    def test_the_metadata_key_renders_the_exact_known_hosts_row(self) -> None:
+    def test_the_complete_pinned_set_renders_the_exact_known_hosts_rows(self) -> None:
         done = self.fetch()
         self.assertEqual(0, done.returncode, done.stderr)
-        self.assertEqual(f"github.com {publish_fakes.HOST_KEY}\n".encode(), done.stdout)
+        self.assertEqual(b"", done.stderr)
+        expected = "".join(f"github.com {key}\n" for key in publish_fakes.HOST_KEYS)
+        self.assertEqual(expected.encode(), done.stdout)
+
+    def test_an_extra_unpinned_key_leaves_known_hosts_empty(self) -> None:
+        # A readable Ed25519 key with a fingerprint outside GitHub's published set.
+        extra = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+        done = self.fetch(json.dumps({"ssh_keys": [*publish_fakes.HOST_KEYS, extra]}))
+
+        self.assertNotEqual(0, done.returncode)
+        self.assertEqual(b"", done.stdout)
+        self.assertIn(b"unpinned GitHub host key for ssh-ed25519", done.stderr)
+        self.assertIn(b"one-line PR", done.stderr)
+
+    def test_a_missing_pinned_algorithm_leaves_known_hosts_empty(self) -> None:
+        for missing in publish_fakes.HOST_KEYS:
+            algorithm = missing.split()[0]
+            with self.subTest(algorithm=algorithm):
+                kept = [key for key in publish_fakes.HOST_KEYS if key != missing]
+                done = self.fetch(json.dumps({"ssh_keys": [*kept, kept[0]]}))
+
+                self.assertNotEqual(0, done.returncode)
+                self.assertEqual(b"", done.stdout)
+                self.assertIn(
+                    f"missing pinned GitHub host key for {algorithm}".encode(), done.stderr
+                )
+                self.assertIn(b"one-line PR", done.stderr)
 
     def test_direct_shell_tracing_does_not_expose_the_bearer(self) -> None:
         done = self.fetch(trace=True)
@@ -221,20 +247,25 @@ class HostKeyFetchTest(unittest.TestCase):
         self.assertNotIn(marker, done.stderr)
 
     def test_a_commented_key_renders_the_same_known_hosts_row(self) -> None:
-        done = self.fetch(json.dumps({"ssh_keys": [f"{publish_fakes.HOST_KEY} fixture comment"]}))
+        keys = publish_fakes.HOST_KEYS
+        done = self.fetch(json.dumps({"ssh_keys": [f"{keys[0]} fixture comment", *keys[1:]]}))
 
         self.assertEqual(0, done.returncode, done.stderr)
-        self.assertEqual(f"github.com {publish_fakes.HOST_KEY}\n".encode(), done.stdout)
+        self.assertEqual("".join(f"github.com {key}\n" for key in keys).encode(), done.stdout)
 
     def test_one_malformed_key_rejects_the_whole_array_before_rendering(self) -> None:
-        key = publish_fakes.HOST_KEY
+        key = publish_fakes.HOST_KEYS[0]
         for malformed in (42, f"{key}\n{key}", f"{key} a\tb", f"{key} a\x00b", f"{key} a\x85b"):
-            for keys in ([key, malformed], [malformed, key]):
+            for keys in (
+                [*publish_fakes.HOST_KEYS, malformed],
+                [malformed, *publish_fakes.HOST_KEYS],
+            ):
                 with self.subTest(keys=keys):
                     done = self.fetch(json.dumps({"ssh_keys": keys}))
 
                     self.assertNotEqual(0, done.returncode)
                     self.assertEqual(b"", done.stdout)
+                    self.assertIn(b"invalid GitHub SSH host key metadata", done.stderr)
 
     def test_missing_or_invalid_key_metadata_produces_no_rows(self) -> None:
         for body in (
@@ -242,7 +273,7 @@ class HostKeyFetchTest(unittest.TestCase):
             "{}",
             '{"ssh_keys":null}',
             '{"ssh_keys":[]}',
-            json.dumps({"ssh_keys": publish_fakes.HOST_KEY}),
+            json.dumps({"ssh_keys": publish_fakes.HOST_KEYS[0]}),
             '{"ssh_keys":[',
         ):
             with self.subTest(body=body):
@@ -252,7 +283,7 @@ class HostKeyFetchTest(unittest.TestCase):
                 self.assertEqual(b"", done.stdout)
 
     def test_concatenated_metadata_documents_produce_no_rows(self) -> None:
-        valid = json.dumps({"ssh_keys": [publish_fakes.HOST_KEY]})
+        valid = json.dumps({"ssh_keys": publish_fakes.HOST_KEYS})
         for body in ('{"ssh_keys":[]}\n' + valid, valid + "\n" + valid):
             with self.subTest(body=body):
                 done = self.fetch(body)
@@ -260,21 +291,25 @@ class HostKeyFetchTest(unittest.TestCase):
                 self.assertEqual(b"", done.stdout)
 
     def test_an_unreadable_key_compromises_the_whole_response(self) -> None:
-        key = publish_fakes.HOST_KEY
+        key = publish_fakes.HOST_KEYS[0]
         _, blob = key.split()
         for unreadable in ("example label", f"ssh-rsa {blob}", "ssh-ed25519 label"):
-            for keys in ([key, unreadable], [unreadable, key]):
+            for keys in (
+                [*publish_fakes.HOST_KEYS, unreadable],
+                [unreadable, *publish_fakes.HOST_KEYS],
+            ):
                 with self.subTest(keys=keys):
                     done = self.fetch(json.dumps({"ssh_keys": keys}))
                     self.assertNotEqual(0, done.returncode)
                     self.assertEqual(b"", done.stdout)
+                    self.assertIn(b"invalid GitHub SSH host key", done.stderr)
 
     def test_noclobber_allows_fingerprinting_the_full_host_key_set(self) -> None:
-        key = publish_fakes.HOST_KEY
-        done = self.fetch(json.dumps({"ssh_keys": [key, key]}), noclobber=True)
+        done = self.fetch(noclobber=True)
 
         self.assertEqual(0, done.returncode, done.stderr)
-        self.assertEqual(f"github.com {key}\n".encode() * 2, done.stdout)
+        expected = "".join(f"github.com {key}\n" for key in publish_fakes.HOST_KEYS)
+        self.assertEqual(expected.encode(), done.stdout)
 
 
 class PublishMarketplaceTest(unittest.TestCase):
@@ -534,7 +569,9 @@ class PublishMarketplaceTest(unittest.TestCase):
         self.assertFalse((log / "git").exists())
 
     def test_a_partially_malformed_host_key_response_stops_before_git(self) -> None:
-        done = self.ssh_publish("200", body=json.dumps({"ssh_keys": [publish_fakes.HOST_KEY, 42]}))
+        done = self.ssh_publish(
+            "200", body=json.dumps({"ssh_keys": [*publish_fakes.HOST_KEYS, 42]})
+        )
 
         self.assertEqual(1, done.returncode)
         self.assertIn("no GitHub host keys fetched", done.stderr)
