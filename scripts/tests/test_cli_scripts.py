@@ -361,32 +361,55 @@ done""",
 
 
 class BundledOpenSslTest(unittest.TestCase):
-    def test_a_release_builder_sees_the_embedded_version_and_the_required_floor(self) -> None:
-        for version, status in (((3, 0, 16), 1), ((3, 5, 0), 0), ((3, 5, 10), 0)):
-            with self.subTest(version=version):
-                label = "OpenSSL " + ".".join(map(str, version))
-                probe = (
-                    "import runpy, ssl, sys\n"
-                    f"ssl.OPENSSL_VERSION_INFO = {(*version, 0, 0)!r}\n"
-                    f"ssl.OPENSSL_VERSION = {label!r}\n"
-                    "sys.frozen = True\n"
-                    f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
-                    f"sys.argv = [{str(SERVER)!r}, '--check-bundled-openssl']\n"
-                    f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
-                )
-                result = subprocess.run(
-                    [sys.executable, "-c", probe],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=10,
-                )
+    def run_probe(
+        self, version: tuple[int, int, int, int, int], label: str, *args: str, frozen: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        probe = (
+            "import runpy, ssl, sys\n"
+            f"ssl.OPENSSL_VERSION_INFO = {version!r}\n"
+            f"ssl.OPENSSL_VERSION = {label!r}\n"
+            f"if {frozen!r}: sys.frozen = True\n"
+            f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
+            f"sys.argv = {[str(SERVER), *args]!r}\n"
+            f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
+        )
+        return subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, check=False, timeout=10
+        )
 
+    def test_a_release_builder_sees_the_embedded_version_and_the_required_floor(self) -> None:
+        for version, label, status in (
+            ((3, 0, 0, 16, 0), "OpenSSL 3.0.16", 1),
+            ((3, 4, 0, 1, 0), "OpenSSL 3.4.1", 1),
+            ((3, 5, 0, 0, 0), "OpenSSL 3.5.0", 0),
+            ((3, 5, 0, 10, 0), "OpenSSL 3.5.10", 0),
+        ):
+            with self.subTest(version=version):
+                result = self.run_probe(version, label, "--check-bundled-openssl")
                 self.assertEqual(status, result.returncode, result.stderr)
                 if status:
+                    self.assertEqual("", result.stdout)
                     self.assertIn(f"{label}; need OpenSSL 3.5.0 or newer", result.stderr)
                 else:
                     self.assertEqual(label, result.stdout.strip())
+
+    def test_a_user_running_from_source_cannot_call_the_packaging_probe(self) -> None:
+        result = self.run_probe(
+            (3, 5, 0, 10, 0), "OpenSSL 3.5.10", "--check-bundled-openssl", frozen=False
+        )
+
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertEqual("", result.stdout)
+        self.assertIn("unrecognized arguments: --check-bundled-openssl", result.stderr)
+
+    def test_a_release_builder_cannot_pass_extra_arguments_to_the_packaging_probe(self) -> None:
+        result = self.run_probe(
+            (3, 5, 0, 10, 0), "OpenSSL 3.5.10", "--check-bundled-openssl", "--extra"
+        )
+
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertEqual("", result.stdout)
+        self.assertIn("unrecognized arguments: --check-bundled-openssl --extra", result.stderr)
 
 
 class SmokeCliTest(unittest.TestCase):

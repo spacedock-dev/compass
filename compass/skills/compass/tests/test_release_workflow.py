@@ -1376,6 +1376,8 @@ class ArtifactRecoveryTest(unittest.TestCase):
 class BuildCliJobTest(unittest.TestCase):
     """The standalone binary: built where no credential is, attached where only the token is."""
 
+    CLI_JOBS = (("release.yml", "build-cli"), ("cli-package.yml", "package"))
+
     def test_it_builds_one_archive_per_target_on_a_host_of_that_target(self) -> None:
         matrix = jobs()["build-cli"]["strategy"]["matrix"]["include"]
         self.assertEqual(CLI_TARGETS, {row["target"]: row["runner"] for row in matrix})
@@ -1386,21 +1388,33 @@ class BuildCliJobTest(unittest.TestCase):
         release = jobs()["build-cli"]
         rows = release["strategy"]["matrix"]["include"]
         self.assertEqual(rows, package["strategy"]["matrix"]["include"])
+        # Astral's 20261201 SHA256SUMS for the four install_only_stripped assets.
         self.assertEqual(
             {
-                "darwin_arm64": "aarch64-apple-darwin",
-                "darwin_amd64": "x86_64-apple-darwin",
-                "linux_arm64": "aarch64-unknown-linux-gnu",
-                "linux_amd64": "x86_64-unknown-linux-gnu",
+                "darwin_arm64": (
+                    "aarch64-apple-darwin",
+                    "36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65",
+                ),
+                "darwin_amd64": (
+                    "x86_64-apple-darwin",
+                    "67787e702e1deee0e5b718668371b122ae3df669298890c47a5a1b03874b1607",
+                ),
+                "linux_arm64": (
+                    "aarch64-unknown-linux-gnu",
+                    "75e8448caee1ad84d8ed3b923e7f48046da746b5f944acc9ff0834b5d27d4f67",
+                ),
+                "linux_amd64": (
+                    "x86_64-unknown-linux-gnu",
+                    "9c494efad4224aa6f6ed2e0083ff26abd2a743c6698451fd99758974b453a617",
+                ),
             },
-            {row["target"]: row.get("python_target") for row in rows},
+            {row["target"]: (row["python_target"], row["python_sha256"]) for row in rows},
         )
-        self.assertEqual(4, len({row["python_sha256"] for row in rows}))
-        for row in rows:
-            self.assertRegex(row["python_sha256"], r"^[0-9a-f]{64}$")
 
         (setup,) = [s for s in release["steps"] if s.get("id") == "python"]
         self.assertIn(setup, package["steps"])
+        self.assertNotIn("continue-on-error", setup)
+        self.assertNotIn("if", setup)
         self.assertEqual(
             {
                 "PYTHON_TARGET": "${{ matrix.python_target }}",
@@ -1415,8 +1429,14 @@ class BuildCliJobTest(unittest.TestCase):
         )
         self.assertIn("cpython-3.12.16%2B20261201-${PYTHON_TARGET}-install_only_stripped", command)
         self.assertIn("--proto '=https' --proto-redir '=https' --tlsv1.2", command)
+        (curl,) = [words for words in shell_commands(command) if words[0] == "curl"]
+        self.assertEqual("--disable", curl[1])
+        self.assertIn("--fail", curl)
         self.assertTrue(command.startswith("set -euo pipefail\n"))
-        self.assertIn('"$PYTHON_SHA256" "$archive" | shasum -a 256 -c', command)
+        self.assertIn(
+            r"""printf '%s  %s\n' "$PYTHON_SHA256" "$archive" | shasum -a 256 -c""",
+            command.splitlines(),
+        )
         self.assertLess(command.index("shasum -a 256 -c"), command.index("tar -xzf"))
         self.assertLess(command.index("tar -xzf"), command.index("python-path="))
         for job in (release, package):
@@ -1427,11 +1447,90 @@ class BuildCliJobTest(unittest.TestCase):
                 step = next(s for s in job["steps"] if needle in s.get("run", ""))
                 self.assertEqual("${{ steps.python.outputs.python-path }}", step["env"]["PYTHON"])
                 self.assertLess(job["steps"].index(setup), job["steps"].index(step))
+            (install,) = pip_installs(job)
+            self.assertIn("--no-cache-dir", shlex.split(install))
+
+    @unittest.skipUnless(os.name == "posix", "CLI build steps run on macOS and Linux")
+    def test_a_cli_builder_can_only_extract_a_download_with_a_verified_digest(self) -> None:
+        import hashlib  # noqa: PLC0415
+        import shutil  # noqa: PLC0415
+        import tarfile  # noqa: PLC0415
+
+        tools = {}
+        for program in ("bash", "cp", "gzip", "mktemp", "shasum", "tar"):
+            executable = shutil.which(program)
+            if executable is None:
+                self.skipTest(f"{program} is required to run the installer step")
+            tools[program] = executable
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            payload = root / "python3"
+            payload.write_text("interpreter fixture\n", encoding="utf-8")
+            archive = root / "python.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                tar.add(payload, arcname="python/bin/python3")
+            digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+            curl = root / "curl"
+            curl.write_text(
+                '#!/bin/sh\nwhile [ "$#" -gt 1 ]; do\n'
+                '    if [ "$1" = --output ]; then exec cp "$ARCHIVE_FIXTURE" "$2"; fi\n'
+                "    shift\ndone\nexit 2\n",
+                encoding="utf-8",
+            )
+            curl.chmod(0o755)
+
+            for workflow, job in self.CLI_JOBS:
+                listed = load(WORKFLOWS / workflow)["jobs"][job]["steps"]
+                (setup,) = [step for step in listed if step.get("id") == "python"]
+                for case, want_digest, status in (
+                    ("match", digest, 0),
+                    ("mismatch", "0" * 64, 1),
+                    ("missing-checker", digest, 127),
+                ):
+                    with self.subTest(workflow=workflow, case=case):
+                        work = root / f"{workflow}-{case}"
+                        bin_dir = work / "bin"
+                        bin_dir.mkdir(parents=True)
+                        (bin_dir / "curl").symlink_to(curl)
+                        for program in ("cp", "gzip", "mktemp", "tar"):
+                            (bin_dir / program).symlink_to(tools[program])
+                        if case != "missing-checker":
+                            (bin_dir / "shasum").symlink_to(tools["shasum"])
+                        output = work / "step-output"
+                        result = subprocess.run(
+                            [tools["bash"], "--noprofile", "--norc", "-c", setup["run"]],
+                            cwd=work,
+                            env={
+                                "PATH": str(bin_dir),
+                                "ARCHIVE_FIXTURE": str(archive),
+                                "RUNNER_TEMP": str(work),
+                                "GITHUB_OUTPUT": str(output),
+                                "PYTHON_SHA256": want_digest,
+                                "PYTHON_TARGET": "aarch64-apple-darwin",
+                            },
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                            timeout=10,
+                        )
+                        self.assertEqual(status, result.returncode, result.stdout + result.stderr)
+                        extracted = list(work.glob("cli-python.*/python"))
+                        if status:
+                            self.assertEqual([], extracted)
+                            self.assertFalse(output.exists())
+                        else:
+                            (installation,) = extracted
+                            interpreter = installation / "bin/python3"
+                            self.assertEqual(payload.read_bytes(), interpreter.read_bytes())
+                            self.assertEqual(
+                                f"python-path={interpreter}\n", output.read_text(encoding="utf-8")
+                            )
 
     def test_a_cli_installer_gets_an_archive_only_after_both_workflows_check_embedded_openssl(
         self,
     ) -> None:
-        for workflow, job in (("release.yml", "build-cli"), ("cli-package.yml", "package")):
+        for workflow, job in self.CLI_JOBS:
             with self.subTest(workflow=workflow):
                 listed = load(WORKFLOWS / workflow)["jobs"][job]["steps"]
                 (guard,) = [
@@ -1447,6 +1546,41 @@ class BuildCliJobTest(unittest.TestCase):
                 self.assertNotIn("if", guard)
                 build = next(s for s in listed if "scripts/package-cli.sh" in s.get("run", ""))
                 self.assertLess(listed.index(build), listed.index(guard))
+
+    @unittest.skipUnless(os.name == "posix", "CLI build steps run on macOS and Linux")
+    def test_a_release_builder_sees_a_failed_workflow_step_when_archive_smoke_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            smoke = root / "scripts/smoke-cli.sh"
+            smoke.parent.mkdir()
+            smoke.write_text(
+                '#!/bin/sh\nprintf "smoke rejected %s\\n" "$1" >&2\nexit 19\n',
+                encoding="utf-8",
+            )
+            smoke.chmod(0o755)
+            for workflow, job in self.CLI_JOBS:
+                with self.subTest(workflow=workflow):
+                    listed = load(WORKFLOWS / workflow)["jobs"][job]["steps"]
+                    (step,) = [s for s in listed if "scripts/smoke-cli.sh" in s.get("run", "")]
+                    result = subprocess.run(
+                        ["/bin/bash", "--noprofile", "--norc", "-c", step["run"]],
+                        cwd=root,
+                        env={
+                            "PATH": os.defpath,
+                            "RUNNER_TEMP": str(root),
+                            "VERSION": "0.0.0",
+                            "ARCHIVE_TARGET": "darwin_arm64",
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=10,
+                    )
+                    self.assertEqual(19, result.returncode, result.stderr)
+                    self.assertEqual(
+                        f"smoke rejected {root}/cli/compass_0.0.0_darwin_arm64.tar.gz\n",
+                        result.stderr,
+                    )
 
     def test_the_toolchain_is_pinned_exactly(self) -> None:
         # The source pins; HashPinnedInstallTest holds the generated, hashed file to them.
