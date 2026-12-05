@@ -168,14 +168,21 @@ def _ssl_report() -> dict[str, Any]:
         return {"error": "Python could not import ssl"}
 
     version = ssl.OPENSSL_VERSION_INFO
+    available: bool | None = version[:3] >= (3, 5, 0)
+    method = "inferred"
     get_groups = getattr(ssl.SSLContext, "get_groups", None)
     if get_groups is not None:
-        groups = get_groups(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
-        available = _POST_QUANTUM_GROUP in groups
-        method = "measured"
-    else:
-        available = version[:3] >= (3, 5, 0)
-        method = "inferred"
+        try:
+            groups = get_groups(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+        except NotImplementedError:
+            # Python 3.15 exposes the method even with older OpenSSL builds.
+            pass
+        except ssl.SSLError:
+            available = None
+            method = "unmeasured"
+        else:
+            available = _POST_QUANTUM_GROUP in groups
+            method = "measured"
     return {
         "openssl_version": ssl.OPENSSL_VERSION,
         "openssl_version_info": list(version),
@@ -346,6 +353,8 @@ def _ssl_text(report: dict[str, Any]) -> str:
     if "error" in report:
         return str(report["error"])
     group = report["x25519mlkem768"]
+    if group["available"] is None:
+        return f"{report['openssl_version']}, {_POST_QUANTUM_GROUP} could not be measured"
     available = "available" if group["available"] else "unavailable"
     return f"{report['openssl_version']}, {_POST_QUANTUM_GROUP} {available} ({group['method']})"
 

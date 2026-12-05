@@ -8,9 +8,11 @@ import json
 import ntpath
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import tempfile
+import textwrap
 import types
 import unittest
 from pathlib import Path
@@ -1112,7 +1114,7 @@ class DiagnoseTest(unittest.TestCase):
         self,
         version: tuple[int, int, int, int, int],
         context: type,
-        available: bool,
+        available: bool | None,
         method: str,
     ) -> None:
         version_name = "OpenSSL " + ".".join(str(part) for part in version[:3])
@@ -1121,6 +1123,7 @@ class DiagnoseTest(unittest.TestCase):
             OPENSSL_VERSION_INFO=version,
             SSLContext=context,
             PROTOCOL_TLS_CLIENT=16,
+            SSLError=ssl.SSLError,
         )
         with (
             tempfile.TemporaryDirectory() as home,
@@ -1143,8 +1146,12 @@ class DiagnoseTest(unittest.TestCase):
             },
         )
         self.assertIn(version_name, text_output.getvalue())
-        availability = "available" if available else "unavailable"
-        self.assertIn(f"X25519MLKEM768 {availability} ({method})", text_output.getvalue())
+        expected_text = {
+            True: f"available ({method})",
+            False: f"unavailable ({method})",
+            None: "could not be measured",
+        }
+        self.assertIn(f"X25519MLKEM768 {expected_text[available]}", text_output.getvalue())
 
     def test_reader_sees_measured_support_when_the_group_is_listed(self) -> None:
         class Context:
@@ -1171,6 +1178,62 @@ class DiagnoseTest(unittest.TestCase):
 
     def test_reader_sees_inferred_absence_below_openssl_3_5(self) -> None:
         self._assert_ssl_diagnosis((3, 4, 99, 0, 0), object, False, "inferred")
+
+    def test_reader_sees_inferred_absence_when_group_listing_is_unimplemented(self) -> None:
+        class Context:
+            def __init__(self, protocol: int) -> None:
+                self.protocol = protocol
+
+            def get_groups(self) -> list[str]:
+                raise NotImplementedError
+
+        self._assert_ssl_diagnosis((3, 4, 0, 0, 0), Context, False, "inferred")
+
+    def test_reader_keeps_the_openssl_version_when_group_measurement_fails(self) -> None:
+        class Context:
+            def __init__(self, _protocol: int) -> None:
+                raise ssl.SSLError("no ciphers available")
+
+            def get_groups(self) -> list[str]:
+                raise AssertionError("context construction should fail first")
+
+        self._assert_ssl_diagnosis((4, 1, 0, 0, 0), Context, None, "unmeasured")
+
+    def test_https_caller_gets_an_oserror_before_opener_use_when_ssl_is_missing(self) -> None:
+        run_without_ssl = textwrap.dedent("""
+            import sys
+
+            sys.modules["ssl"] = None
+            sys.path.insert(0, sys.argv[1])
+
+            import threading
+            from urllib.request import Request
+            from compass_runtime.https_transport import open_bounded
+
+            class UnusedOpener:
+                def __getattribute__(self, name):
+                    raise AssertionError(f"opener was used through {name}")
+
+            try:
+                with open_bounded(
+                    UnusedOpener(),
+                    Request("https://example.invalid"),
+                    timeout=1,
+                    dns_slot=threading.BoundedSemaphore(1),
+                ):
+                    raise AssertionError("HTTPS opened without ssl")
+            except OSError as error:
+                if str(error) != "HTTPS unavailable: Python could not import ssl":
+                    raise
+        """)
+        result = subprocess.run(
+            [sys.executable, "-c", run_without_ssl, str(SERVER_PATH.parent)],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_reader_can_diagnose_when_python_cannot_import_ssl(self) -> None:
         run_without_ssl = (
