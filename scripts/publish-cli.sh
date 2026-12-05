@@ -8,12 +8,14 @@
 # Spacedock's installer reads releases/latest, one compass_<version>_<os>_<arch>.tar.gz per target
 # and a checksums.txt of `sha256  filename` lines, with <version> the tag without its `v`.
 #
-# Usage: publish-cli.sh <tag> <archive-dir> [--dry-run]
+# Usage: publish-cli.sh <tag> <archive-dir> [--dry-run | --attested-checksums <sha256>]
 set -eu
 unset CDPATH
-tag="${1:?usage: publish-cli.sh <tag> <archive-dir> [--dry-run]}"
-dir="${2:?usage: publish-cli.sh <tag> <archive-dir> [--dry-run]}"
-dry="${3:-}"
+usage='usage: publish-cli.sh <tag> <archive-dir> [--dry-run | --attested-checksums <sha256>]'
+tag="${1:?$usage}"
+dir="${2:?$usage}"
+mode="${3:-}"
+expected_digest="${4:-}"
 version="${tag#v}"
 
 case "$version" in
@@ -44,11 +46,19 @@ else
 	(cd "$dir" && sha256sum "$@" >checksums.txt)
 fi
 
-if [ "$dry" = --dry-run ]; then
+case "$mode" in
+--dry-run)
 	echo "would run: gh release upload $tag $* checksums.txt --clobber"
-	exit 0
-fi
-[ -z "$dry" ] || { echo "publish-cli.sh: unknown option $dry" >&2; exit 1; }
+	exit 0 ;;
+--attested-checksums)
+	digest=$(sha256sum <"$dir/checksums.txt")
+	if [ "${digest%% *}" != "$expected_digest" ]; then
+		echo "publish-cli.sh: checksums.txt does not match the attested digest" >&2
+		exit 1
+	fi ;;
+"") ;;
+*) echo "publish-cli.sh: unknown option $mode" >&2; exit 1 ;;
+esac
 # gh finds the repository from the working directory, so the upload runs where this script was
 # started, which is the checkout, and not inside $dir, which is not a repository: the first release
 # to use this failed that way. gh names each asset by its file name, so full paths attach the same

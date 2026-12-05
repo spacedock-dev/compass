@@ -1531,7 +1531,9 @@ cat "$FAKE_ASSETS/checksums.txt"
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("release create v0.2.0", self.gh_calls.read_text(encoding="utf-8"))
 
-    def run_attach(self) -> tuple[subprocess.CompletedProcess[str], dict[str, bytes], Path]:
+    def run_attach(
+        self, *, attested_digest: str | None = None, change_archive: bool = False
+    ) -> tuple[subprocess.CompletedProcess[str], dict[str, bytes], Path]:
         release = SCRIPT.parents[1] / ".github/workflows/release.yml"
         workflow = yaml.safe_load(release.read_text(encoding="utf-8"))
         step = next(
@@ -1543,14 +1545,37 @@ cat "$FAKE_ASSETS/checksums.txt"
         for name, content in archives.items():
             (scratch / name).write_bytes(content)
         shutil.copy2(SCRIPT.with_name("publish-cli.sh"), self.fx.work / "scripts")
+        env = {
+            **os.environ,
+            "TAG": "v0.2.0",
+            "TARGET": git(self.fx.work, "rev-parse", "HEAD"),
+            "RUNNER_TEMP": str(self.fx.root),
+        }
+        prepare = next(
+            step for step in workflow["jobs"]["attest-cli"]["steps"] if step.get("id") == "prepare"
+        )
+        prepared = self.fx.root / "attestation-output"
+        result = subprocess.run(
+            [shutil.which("bash") or "bash", "-c", prepare["run"]],
+            cwd=self.fx.work,
+            env={**env, "GITHUB_OUTPUT": str(prepared)},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertFalse(self.gh_calls.exists(), "preparing the attestation cannot call gh")
+        _, digest = prepared.read_text(encoding="utf-8").strip().split("=", 1)
+        if change_archive:
+            (scratch / self.ARCHIVES[0]).write_bytes(b"different build")
         output = self.fx.root / "github-output"
         result = subprocess.run(
             [shutil.which("bash") or "bash", "-c", step["run"]],
             cwd=self.fx.work,
             env={
-                **os.environ,
-                "TAG": "v0.2.0",
-                "RUNNER_TEMP": str(self.fx.root),
+                **env,
+                "ATTESTED_CHECKSUMS_SHA256": digest if attested_digest is None else attested_digest,
                 "GITHUB_OUTPUT": str(output),
             },
             capture_output=True,
@@ -1577,6 +1602,36 @@ cat "$FAKE_ASSETS/checksums.txt"
         (call,) = calls
         self.assertTrue(call.startswith("release upload v0.2.0 "), call)
         self.assertTrue(call.endswith("/checksums.txt --clobber"), call)
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "the attestation job uses sha256sum")
+    def test_a_reader_can_verify_every_published_asset_against_the_signed_subjects(self) -> None:
+        self.github_release()
+        self.assert_attach_replaced_all_assets()
+        subjects = (self.fx.root / "cli-attestation-subjects.txt").read_text(encoding="utf-8")
+        self.assertEqual(
+            [
+                f"{hashlib.sha256((self.published / name).read_bytes()).hexdigest()}  {name}"
+                for name in (*self.ARCHIVES, "checksums.txt")
+            ],
+            subjects.splitlines(),
+        )
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "the attestation job uses sha256sum")
+    def test_a_reader_never_gets_assets_whose_checksum_digest_was_not_attested(self) -> None:
+        self.github_release()
+        before = {path.name: path.read_bytes() for path in self.published.iterdir()}
+        for digest, change_archive in (("", False), (None, True)):
+            with self.subTest(digest=digest, change_archive=change_archive):
+                result, _, output = self.run_attach(
+                    attested_digest=digest, change_archive=change_archive
+                )
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("does not match the attested digest", result.stderr)
+                self.assertFalse(self.gh_calls.exists(), "a mismatch must stop before upload")
+                self.assertFalse(output.exists())
+                self.assertEqual(
+                    before, {path.name: path.read_bytes() for path in self.published.iterdir()}
+                )
 
     @unittest.skipUnless(shutil.which("sha256sum"), "the attach job uses sha256sum")
     def test_a_full_rerun_repairs_mismatched_published_archives_and_checksums(self) -> None:

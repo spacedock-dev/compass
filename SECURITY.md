@@ -7155,12 +7155,26 @@ OpenSSL version it actually loads before packaging, and the archive smoke test r
 A third-party build dependency runs there, so what those jobs produce is
 treated as data. It never reaches the job that holds the key. A separate job that holds only the
 repository write token downloads the archives, checksums them and uploads them to the release,
-and never unpacks or runs one. That job cannot push to `main` or move a tag. The checksums file
-lives beside the archives, so it detects a corrupted download and not a hostile release; the
-binaries carry no signature of their own, and on macOS no developer identity or notarization. The
-job that writes the Homebrew formula fetches that file over HTTPS only and uses it only when its
-SHA-256 is the one the uploading job reported, so the formula carries the checksums this run
-uploaded and not whatever was served under that name.
+and never unpacks or runs one. That job cannot push to `main` or move a tag.
+
+Before publication, a separate job with read-only repository access uses GitHub Actions OIDC
+and a short-lived Sigstore certificate to sign the SHA-256 digests of the four archives and
+`checksums.txt`. Only that job can request the OIDC token and write GitHub Artifact Attestations.
+It uses an ephemeral signing key. The uploader requires its own `checksums.txt` to match the
+attested digest before it uploads any of the five files. The Homebrew job fetches the published
+manifest over HTTPS and requires the digest reported by the uploader before it writes the formula.
+
+To verify a downloaded archive, run `gh attestation verify <archive> --repo spacedock-dev/compass`,
+with the archive's filename in place of `<archive>`. Use `checksums.txt` to verify the manifest itself.
+Check that the result names `.github/workflows/release.yml` as the signer workflow, or require that
+workflow with `--signer-workflow spacedock-dev/compass/.github/workflows/release.yml`.
+
+The SHA-256 manifest on its own detects download corruption. The attestation ties the same bytes
+to a specific GitHub Actions run in this repository. A compromised workflow or build dependency
+could still produce signed harmful bytes. The attestation is separate from operating-system code
+signing, and the macOS binaries still carry no developer identity or notarization. The Sigstore
+signing path used by GitHub Artifact Attestations uses classical ECDSA. ML-DSA is not available on
+that signing path. [GitHub's verification guide](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
 
 The resolve job uses its read-only token to check previously published assets. It streams the
 checksum file over HTTPS after checking the API URL and asset ID against the release metadata.
