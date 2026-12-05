@@ -214,15 +214,35 @@ class HostKeyFetchTest(unittest.TestCase):
         expected = "".join(f"github.com {key}\n" for key in publish_fakes.HOST_KEYS)
         self.assertEqual(expected.encode(), done.stdout)
 
-    def test_an_extra_unpinned_key_leaves_known_hosts_empty(self) -> None:
-        # A readable Ed25519 key with a fingerprint outside GitHub's published set.
-        extra = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
-        done = self.fetch(json.dumps({"ssh_keys": [*publish_fakes.HOST_KEYS, extra]}))
+    def test_alternate_rsa_labels_for_the_pinned_key_leave_known_hosts_empty(self) -> None:
+        rsa_blob = next(
+            key.split()[1] for key in publish_fakes.HOST_KEYS if key.startswith("ssh-rsa ")
+        )
+        for algorithm in ("rsa-sha2-256", "rsa-sha2-512"):
+            with self.subTest(algorithm=algorithm):
+                keys = [*publish_fakes.HOST_KEYS, f"{algorithm} {rsa_blob}"]
+                done = self.fetch(json.dumps({"ssh_keys": keys}))
 
-        self.assertNotEqual(0, done.returncode)
-        self.assertEqual(b"", done.stdout)
-        self.assertIn(b"unpinned GitHub host key for ssh-ed25519", done.stderr)
-        self.assertIn(b"one-line PR", done.stderr)
+                self.assertNotEqual(0, done.returncode)
+                self.assertEqual(b"", done.stdout)
+                self.assertIn(f"unpinned GitHub host key for {algorithm}.".encode(), done.stderr)
+
+    def test_an_extra_unpinned_key_leaves_known_hosts_empty(self) -> None:
+        # Fixed public keys keep the test independent of key generation and GitHub's pins.
+        extras = (
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f",
+            "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBFyiBq4cte46vK8G0+odX+I9vkw54c6tfoJ1DJJaZ0IR2UbV/nxz+MaOP7n78OynIdTW8fQ3RhQ/uLttj2NNNGU=",
+            "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCvfXiqOnPRnEkAGuuf7HjLlKBxE8ujGeuaZHU4OuLvJjqmR/WUHoCqgsXmRO6CyHAlpCiBewFXul+D8y58yDcEuAOzH1YvVDTvwuHcAkvcXMztCXNnC6yxCLHuOjFi5YpVIjBo6rlOyiG7DFRK1n/0HFt8ztq82b1mU6ux9MYKNdewbSj/rMgE7pA4D2l2lhU45ZOlhNO7k26LOkhsbSATOgjtQu3cRR5GC1FzlUdEF0bKMao7L2Ba1giVk4YawbYbFUQm5aU59bnAFK4S+8gXF6bVSkHiXKAE1zHvc46Aux2Cn+9TIWq4J0BcVBB6erkG9aj8pOwLbL0PAbOz2VeP",
+        )
+        for extra in extras:
+            algorithm = extra.split()[0]
+            with self.subTest(algorithm=algorithm):
+                done = self.fetch(json.dumps({"ssh_keys": [*publish_fakes.HOST_KEYS, extra]}))
+
+                self.assertNotEqual(0, done.returncode)
+                self.assertEqual(b"", done.stdout)
+                self.assertIn(f"unpinned GitHub host key for {algorithm}.".encode(), done.stderr)
+                self.assertIn(b"one-line PR", done.stderr)
 
     def test_a_missing_pinned_algorithm_leaves_known_hosts_empty(self) -> None:
         for missing in publish_fakes.HOST_KEYS:
@@ -265,7 +285,10 @@ class HostKeyFetchTest(unittest.TestCase):
 
                     self.assertNotEqual(0, done.returncode)
                     self.assertEqual(b"", done.stdout)
-                    self.assertIn(b"invalid GitHub SSH host key metadata", done.stderr)
+                    self.assertEqual(
+                        b"fetch-github-host-keys.sh: invalid GitHub SSH host key metadata\n",
+                        done.stderr,
+                    )
 
     def test_missing_or_invalid_key_metadata_produces_no_rows(self) -> None:
         for body in (
@@ -302,7 +325,10 @@ class HostKeyFetchTest(unittest.TestCase):
                     done = self.fetch(json.dumps({"ssh_keys": keys}))
                     self.assertNotEqual(0, done.returncode)
                     self.assertEqual(b"", done.stdout)
-                    self.assertIn(b"invalid GitHub SSH host key", done.stderr)
+                    self.assertEqual(
+                        b"fetch-github-host-keys.sh: invalid GitHub SSH host key\n",
+                        done.stderr,
+                    )
 
     def test_noclobber_allows_fingerprinting_the_full_host_key_set(self) -> None:
         done = self.fetch(noclobber=True)
