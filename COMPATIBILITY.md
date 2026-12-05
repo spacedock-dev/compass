@@ -206,6 +206,9 @@ The release workflow builds under Python 3.12, so that is the interpreter in eve
 floor above governs running `server.py` from source or a plugin; it does not constrain the binary,
 which never runs on an interpreter the user picked.
 
+The standalone CLI embeds OpenSSL 3.5.0 or newer on all four targets. Its default TLS client
+can offer the hybrid X25519MLKEM768 key exchange when connecting to a server.
+
 PyInstaller embeds the interpreter it runs under and cannot cross-compile, so each archive is built
 on a host of its own OS and architecture. The Linux hosts are Ubuntu 22.04, the oldest image the
 workflow can use, because a PyInstaller binary needs at least the glibc of the machine that built

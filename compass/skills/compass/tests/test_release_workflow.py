@@ -1381,14 +1381,72 @@ class BuildCliJobTest(unittest.TestCase):
         self.assertEqual(CLI_TARGETS, {row["target"]: row["runner"] for row in matrix})
         self.assertEqual("${{ matrix.runner }}", jobs()["build-cli"]["runs-on"])
 
-    def test_it_embeds_the_pinned_interpreter_and_nothing_it_picked_up_by_accident(self) -> None:
-        (python,) = uses("build-cli", "actions/setup-python")
-        self.assertEqual("3.12", python["with"]["python-version"])
-        install = next(c for c in commands("build-cli") if "pip install" in c)
-        self.assertIn("--only-binary=:all:", install)
-        self.assertIn("--requirement requirements-cli.txt", install)
-        build = next(s for s in steps("build-cli") if "package-cli.sh" in s.get("run", ""))
-        self.assertEqual("${{ steps.python.outputs.python-path }}", build["env"]["PYTHON"])
+    def test_a_cli_installer_gets_the_same_hash_verified_python_for_each_target(self) -> None:
+        package = load(WORKFLOWS / "cli-package.yml")["jobs"]["package"]
+        release = jobs()["build-cli"]
+        rows = release["strategy"]["matrix"]["include"]
+        self.assertEqual(rows, package["strategy"]["matrix"]["include"])
+        self.assertEqual(
+            {
+                "darwin_arm64": "aarch64-apple-darwin",
+                "darwin_amd64": "x86_64-apple-darwin",
+                "linux_arm64": "aarch64-unknown-linux-gnu",
+                "linux_amd64": "x86_64-unknown-linux-gnu",
+            },
+            {row["target"]: row.get("python_target") for row in rows},
+        )
+        self.assertEqual(4, len({row["python_sha256"] for row in rows}))
+        for row in rows:
+            self.assertRegex(row["python_sha256"], r"^[0-9a-f]{64}$")
+
+        (setup,) = [s for s in release["steps"] if s.get("id") == "python"]
+        self.assertIn(setup, package["steps"])
+        self.assertEqual(
+            {
+                "PYTHON_TARGET": "${{ matrix.python_target }}",
+                "PYTHON_SHA256": "${{ matrix.python_sha256 }}",
+            },
+            setup["env"],
+        )
+        command = code(setup["run"])
+        self.assertIn(
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/",
+            command,
+        )
+        self.assertIn("cpython-3.12.16%2B20261201-${PYTHON_TARGET}-install_only_stripped", command)
+        self.assertIn("--proto '=https' --proto-redir '=https' --tlsv1.2", command)
+        self.assertTrue(command.startswith("set -euo pipefail\n"))
+        self.assertIn('"$PYTHON_SHA256" "$archive" | shasum -a 256 -c', command)
+        self.assertLess(command.index("shasum -a 256 -c"), command.index("tar -xzf"))
+        self.assertLess(command.index("tar -xzf"), command.index("python-path="))
+        for job in (release, package):
+            self.assertFalse(
+                any("actions/setup-python@" in s.get("uses", "") for s in job["steps"])
+            )
+            for needle in ("pip install", "scripts/package-cli.sh"):
+                step = next(s for s in job["steps"] if needle in s.get("run", ""))
+                self.assertEqual("${{ steps.python.outputs.python-path }}", step["env"]["PYTHON"])
+                self.assertLess(job["steps"].index(setup), job["steps"].index(step))
+
+    def test_a_cli_installer_gets_an_archive_only_after_both_workflows_check_embedded_openssl(
+        self,
+    ) -> None:
+        for workflow, job in (("release.yml", "build-cli"), ("cli-package.yml", "package")):
+            with self.subTest(workflow=workflow):
+                listed = load(WORKFLOWS / workflow)["jobs"][job]["steps"]
+                (guard,) = [
+                    s
+                    for s in listed
+                    if s.get("name") == "Check embedded OpenSSL and run the packed archive"
+                ]
+                self.assertIn(
+                    'scripts/smoke-cli.sh "$RUNNER_TEMP/cli/compass_${VERSION}_${ARCHIVE_TARGET}.tar.gz"',
+                    code(guard["run"]),
+                )
+                self.assertNotIn("continue-on-error", guard)
+                self.assertNotIn("if", guard)
+                build = next(s for s in listed if "scripts/package-cli.sh" in s.get("run", ""))
+                self.assertLess(listed.index(build), listed.index(guard))
 
     def test_the_toolchain_is_pinned_exactly(self) -> None:
         # The source pins; HashPinnedInstallTest holds the generated, hashed file to them.
@@ -1487,10 +1545,6 @@ class BuildCliJobTest(unittest.TestCase):
                 self.assertRegex(step["uses"].split("@", 1)[1], SHA)
         (checkout,) = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
         self.assertIs(False, checkout["with"]["persist-credentials"])
-        python = next(
-            s for s in job["steps"] if s.get("uses", "").startswith("actions/setup-python@")
-        )
-        self.assertEqual("3.12", python["with"]["python-version"])
 
 
 def assert_host_key_lookup_boundary(test: unittest.TestCase, publisher: str) -> None:

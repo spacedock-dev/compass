@@ -13,6 +13,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 PACKAGE = SCRIPTS / "package-cli.sh"
 PUBLISH = SCRIPTS / "publish-cli.sh"
 SMOKE = SCRIPTS / "smoke-cli.sh"
+SERVER = SCRIPTS.parent / "compass/skills/compass/server.py"
 SH = shutil.which("sh") or "sh"
 TARGETS = ("darwin_arm64", "darwin_amd64", "linux_arm64", "linux_amd64")
 
@@ -80,7 +82,11 @@ while [ $# -gt 0 ]; do
 	shift
 done
 mkdir -p "$dist/compass/_internal"
-printf '#!/bin/sh\\n' > "$dist/compass/compass"
+cat > "$dist/compass/compass" <<PROGRAM
+#!/bin/sh
+[ "\\${{1:-}}" = --check-bundled-openssl ] || exit 2
+exit ${{FAKE_BUNDLED_OPENSSL_REFUSES:-0}}
+PROGRAM
 chmod +x "$dist/compass/compass"
 """,
         )
@@ -153,6 +159,13 @@ chmod +x "$dist/compass/compass"
 
         self.assertEqual(1, result.returncode)
         self.assertIn("3.12 or newer", result.stderr)
+        self.assertEqual([], list((self.root / "out").glob("*.tar.gz")))
+
+    def test_a_release_builder_cannot_pack_a_binary_with_old_openssl(self) -> None:
+        result = self.package(FAKE_BUNDLED_OPENSSL_REFUSES="1")
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("embedded OpenSSL check failed", result.stderr)
         self.assertEqual([], list((self.root / "out").glob("*.tar.gz")))
 
     def test_it_says_so_when_pyinstaller_is_not_installed(self) -> None:
@@ -347,6 +360,35 @@ done""",
         self.assertFalse(self.calls.exists())
 
 
+class BundledOpenSslTest(unittest.TestCase):
+    def test_a_release_builder_sees_the_embedded_version_and_the_required_floor(self) -> None:
+        for version, status in (((3, 0, 16), 1), ((3, 5, 0), 0), ((3, 5, 10), 0)):
+            with self.subTest(version=version):
+                label = "OpenSSL " + ".".join(map(str, version))
+                probe = (
+                    "import runpy, ssl, sys\n"
+                    f"ssl.OPENSSL_VERSION_INFO = {(*version, 0, 0)!r}\n"
+                    f"ssl.OPENSSL_VERSION = {label!r}\n"
+                    "sys.frozen = True\n"
+                    f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
+                    f"sys.argv = [{str(SERVER)!r}, '--check-bundled-openssl']\n"
+                    f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
+                )
+                result = subprocess.run(
+                    [sys.executable, "-c", probe],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=10,
+                )
+
+                self.assertEqual(status, result.returncode, result.stderr)
+                if status:
+                    self.assertIn(f"{label}; need OpenSSL 3.5.0 or newer", result.stderr)
+                else:
+                    self.assertEqual(label, result.stdout.strip())
+
+
 class SmokeCliTest(unittest.TestCase):
     def test_it_refuses_an_archive_without_the_program(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -385,6 +427,25 @@ class SmokeCliTest(unittest.TestCase):
         self.assertIn(
             "--version printed '1.2.2', but the archive is named for 1.2.3", result.stderr
         )
+
+    def test_a_release_builder_cannot_pass_smoke_with_old_embedded_openssl(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            archive = self.archive_with_program(
+                Path(folder),
+                "compass_1.2.3_test.tar.gz",
+                'case "$1" in '
+                "--version) echo 1.2.3 ;; "
+                '--check-bundled-openssl) echo "OpenSSL 3.0.16" >&2; exit 1 ;; '
+                '--port) echo "daemon reached" >&2; exit 2 ;; '
+                "esac",
+            )
+
+            result = run([str(SMOKE), str(archive)])
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("OpenSSL 3.0.16", result.stderr)
+        self.assertIn("embedded OpenSSL check failed", result.stderr)
+        self.assertNotIn("daemon reached", result.stderr)
 
     def test_it_refuses_a_program_that_cannot_report_a_version(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

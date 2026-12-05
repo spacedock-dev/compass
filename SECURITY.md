@@ -7148,7 +7148,11 @@ as described can only be shown by a real run.
 
 The standalone `compass` binaries are built the same way: by four jobs with a read-only token, no
 secrets and a checkout without persisted credentials, under an exactly pinned PyInstaller toolchain
-installed from wheels only. A third-party build dependency runs there, so what those jobs produce is
+installed from wheels only. The builders download Astral's python-build-standalone CPython 3.12.16
+from release `20261201` over HTTPS. The release and pull request workflows each pin a SHA-256
+digest per target and verify the download before extracting it. The built executable checks the
+OpenSSL version it actually loads before packaging, and the archive smoke test repeats the check.
+A third-party build dependency runs there, so what those jobs produce is
 treated as data. It never reaches the job that holds the key. A separate job that holds only the
 repository write token downloads the archives, checksums them and uploads them to the release,
 and never unpacks or runs one. That job cannot push to `main` or move a tag. The checksums file
