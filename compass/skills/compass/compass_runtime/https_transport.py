@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import http.client
 import socket
-import ssl
 import threading
 import time
 import urllib.parse
@@ -19,6 +18,12 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+
+try:
+    import ssl
+except ImportError:
+    ssl = None  # type: ignore[assignment]
 
 
 def _remaining(deadline: float) -> float:
@@ -60,72 +65,77 @@ def _resolve(host: str, port: int, deadline: float, slot: threading.BoundedSemap
     return answers
 
 
-class _DeadlineConnection(http.client.HTTPSConnection):
-    def __init__(
-        self,
-        host: str,
-        *,
-        deadline: float,
-        slot: threading.BoundedSemaphore,
-        **kwargs: Any,
-    ) -> None:
-        super().__init__(host, **kwargs)
-        self.deadline = deadline
-        self.slot = slot
-        self.transport: socket.socket | None = None
-        self._create_connection = self._connect
+# The stdlib omits these HTTPS base classes when ssl cannot be imported.
+if ssl is not None:
 
-    def _connect(self, address: tuple[str, int], *_args: Any) -> socket.socket:
-        error: OSError = OSError("HTTPS exchange has no addresses")
-        for family, kind, protocol, _, target in _resolve(*address, self.deadline, self.slot):
+    class _DeadlineConnection(http.client.HTTPSConnection):
+        def __init__(
+            self,
+            host: str,
+            *,
+            deadline: float,
+            slot: threading.BoundedSemaphore,
+            **kwargs: Any,
+        ) -> None:
+            super().__init__(host, **kwargs)
+            self.deadline = deadline
+            self.slot = slot
+            self.transport: socket.socket | None = None
+            self._create_connection = self._connect
+
+        def _connect(self, address: tuple[str, int], *_args: Any) -> socket.socket:
+            error: OSError = OSError("HTTPS exchange has no addresses")
+            for family, kind, protocol, _, target in _resolve(*address, self.deadline, self.slot):
+                _remaining(self.deadline)
+                sock = socket.socket(family, kind, protocol)
+                self.transport = sock
+                try:
+                    sock.settimeout(_remaining(self.deadline))
+                    sock.connect(target)
+                    sock.settimeout(_remaining(self.deadline))
+                except OSError as exc:
+                    sock.close()
+                    error = exc
+                else:
+                    return sock
+            raise error
+
+        def connect(self) -> None:
+            super().connect()
+            self.transport = self.sock
             _remaining(self.deadline)
-            sock = socket.socket(family, kind, protocol)
-            self.transport = sock
-            try:
-                sock.settimeout(_remaining(self.deadline))
-                sock.connect(target)
-                sock.settimeout(_remaining(self.deadline))
-            except OSError as exc:
-                sock.close()
-                error = exc
-            else:
-                return sock
-        raise error
 
-    def connect(self) -> None:
-        super().connect()
-        self.transport = self.sock
-        _remaining(self.deadline)
+        def interrupt(self) -> None:
+            if self.transport is not None:
+                # A whole-exchange watchdog interrupts HTTP's internal header and body reads,
+                # including chunk parsing; inactivity timeouts alone permit an endless drip.
+                with contextlib.suppress(OSError):
+                    self.transport.shutdown(socket.SHUT_RDWR)
 
-    def interrupt(self) -> None:
-        if self.transport is not None:
-            # A whole-exchange watchdog interrupts HTTP's internal header and body reads,
-            # including chunk parsing; inactivity timeouts alone permit an endless drip.
-            with contextlib.suppress(OSError):
-                self.transport.shutdown(socket.SHUT_RDWR)
+    class _DeadlineHTTPS(urllib.request.HTTPSHandler):
+        # Before urllib's default HTTPS handler, retaining the no-redirect opener.
+        handler_order = 499
 
+        def __init__(
+            self, deadline: float, slot: threading.BoundedSemaphore, context: ssl.SSLContext
+        ) -> None:
+            self.context = context
+            super().__init__(context=self.context)
+            self.deadline = deadline
+            self.slot = slot
+            self.connections: list[_DeadlineConnection] = []
 
-class _DeadlineHTTPS(urllib.request.HTTPSHandler):
-    handler_order = 499  # Before urllib's default HTTPS handler, retaining the no-redirect opener.
+        def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+            def connection(host: str, **kwargs: Any) -> _DeadlineConnection:
+                conn = _DeadlineConnection(host, deadline=self.deadline, slot=self.slot, **kwargs)
+                self.connections.append(conn)
+                return conn
 
-    def __init__(self, deadline: float, slot: threading.BoundedSemaphore) -> None:
-        self.context = ssl.create_default_context()
-        super().__init__(context=self.context)
-        self.deadline = deadline
-        self.slot = slot
-        self.connections: list[_DeadlineConnection] = []
+            return self.do_open(connection, req, context=self.context)
 
-    def https_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
-        def connection(host: str, **kwargs: Any) -> _DeadlineConnection:
-            conn = _DeadlineConnection(host, deadline=self.deadline, slot=self.slot, **kwargs)
-            self.connections.append(conn)
-            return conn
-
-        return self.do_open(connection, req, context=self.context)
-
-    def interrupt(self) -> None:
-        for conn in self.connections:
-            conn.interrupt()
+        def interrupt(self) -> None:
+            for conn in self.connections:
+                conn.interrupt()
 
 
 class BoundedResponse:
@@ -164,8 +174,10 @@ def open_bounded(
     """
     if urllib.parse.urlsplit(request.full_url).scheme != "https":
         raise ValueError("HTTPS exchange requires an https URL")
+    if ssl is None:
+        raise OSError("HTTPS unavailable: Python could not import ssl")
     deadline = time.monotonic() + timeout
-    handler = _DeadlineHTTPS(deadline, dns_slot)
+    handler = _DeadlineHTTPS(deadline, dns_slot, ssl.create_default_context())
     opener.add_handler(handler)
     watchdog = threading.Timer(_remaining(deadline), handler.interrupt)
     watchdog.daemon = True
