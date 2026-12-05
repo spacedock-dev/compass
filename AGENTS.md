@@ -236,8 +236,17 @@ git commit -s -m "feat(skill): add new capability to compass"
 
 ## Pre-PR Checks
 
-**Run `python3 scripts/pre_pr.py` before opening any PR**; do not rely on CI to surface failures.
-It asks `scripts/ci_scope.py` which lanes the diff against the merge base with `origin/main` touches,
+**Run the focused tests for what you changed, then push and let CI gate the rest.** Focused means
+the test modules for the files the change touches, with `ruff check`, `ruff format --check` and
+`mypy` on those files, and the story file for a changed component. They take seconds to minutes and
+keep an obvious break from costing a CI cycle. The required checks and the merge queue run the whole
+list below on every pull request, so a full local run only repeats them: the owner ruled it out on
+2026-11-09, after the local gate took 12 to 15 minutes per branch and held parallel builders behind
+one lock for most of an hour. Fix a red check on the branch. Red twice on one head after a local
+green means stop and find out why before pushing again.
+
+`python3 scripts/pre_pr.py` is still the way to get CI's answer locally before pushing, when you
+want one. It asks `scripts/ci_scope.py` which lanes the diff against the merge base with `origin/main` touches,
 uncommitted and untracked files included, and runs those lanes' commands from the list below:
 
 - Always: ruff, `ruff format --check`, mypy, `validate_plugins.py`, the two version checks (the
@@ -279,8 +288,9 @@ are how the gate drifts. `scripts/tests/test_pre_pr.py` parses this block and fa
 `.github/PULL_REQUEST_TEMPLATE.md`, or a file under `docs/` outside the effective deny list below —
 then the measurable quality-gate jobs skip. CI applies the same rule (see Quality Gate), so
 the two agree by construction rather than by memory. Skipping those jobs is all the short path
-buys: **run the suite locally anyway**, because `validate.yml` is unfiltered by design and runs the
-same `unittest discover` on every PR. `scripts/pre_pr.py` does, for that reason. `validate_plugins.py` is not what catches a prose edit that
+buys: `validate.yml` is unfiltered by design and runs the same `unittest discover` on every PR, so
+a prose edit that breaks an assertion still turns a required check red, and `scripts/pre_pr.py`
+runs that suite too, for that reason. `validate_plugins.py` is not what catches a prose edit that
 breaks an assertion — measured, one stranded row in `docs/captures/README.md`, which the detector
 then called prose, left the validator at exit 0 and turned that suite red. **`SKILL.md` is not prose
 for this purpose**: `tests/test_documentation.py` asserts its `~/...` paths against
@@ -309,7 +319,8 @@ runtime reads, the Vitest files that read a document only Vitest reads, and the 
 for one any other frontend file reads). `scripts/ci_scope.py` owns the scan and the rules.
 
 The interface is verified in Storybook: a visible change is proven by a story whose `play` function
-asserts it, and `pnpm build:storybook` with `pnpm test:stories` are required before a PR. The Playwright
+asserts it. Run that story file while you work; CI's Storybook job runs `pnpm build:storybook` and
+`pnpm test:stories` on every frontend change. The Playwright
 parity proofs under `frontend/e2e` were retired from CI and from this list by the owner on 2026-10-12.
 They run on demand with `pnpm test:*:browser`. CI runs `pnpm test:parser` and `pnpm test:installed`
 on frontend or runtime contract changes. CI exercises macOS and Linux. Windows dashboard and frontend
@@ -561,13 +572,21 @@ byte-pin oracles (a pair of tests since removed).
 |---|---|
 | No user-visible behaviour change and nothing calls it yet | Self-verify: read the diff, run the checks, merge. |
 | Security, credential handling, or data loss | Full adversarial — several lenses, a completeness critic, an arbiter. |
-| Owns a conflict-prone surface (the built page, `SKILL.md`, `config.py`) | Two lenses plus an arbiter. |
-| Anything else | Two lenses plus an arbiter. |
+| Owns a conflict-prone surface (the built page, `SKILL.md`, `config.py`) | Two lenses. |
+| Low risk: estimate S or smaller, and none of the rows above | One lens. |
+| Anything else | Two lenses. |
 
-What makes the rest affordable is an **arbiter that reproduces findings rather than ranking them**.
-Across that run it refuted 13 of the findings put to it — including two blockers the orchestrator
-had asserted himself, and several that were correct numbers attached to the wrong conclusion.
-Without that pass the lens count would have to rise to compensate.
+The **arbiter reproduces findings rather than ranking them**, and it runs only when a lens reports a
+blocking finding, before that finding buys a fix round. Full adversarial review always gets one.
+Across that run it refuted 13 of the findings put to it, including two blockers the orchestrator
+had asserted himself and several that were correct numbers attached to the wrong conclusion. A
+standing arbiter on every two-lens review later refuted one of 22 and zero of 17 findings on two
+layers, at 12 to 15 minutes a layer, which is why it now waits for a blocker.
+
+**One review round per PR.** After a fix round, rerun the lenses' reproductions on the base and on
+the fix head yourself instead of a second lens pass. A probe that still fails on the head reopens
+its finding; one that now fails on the base was never testing the change. A finding that predates
+the change is filed to the backlog, never fixed in the round.
 
 **One PR per conflict surface, not one per issue.** Issues are units of reasoning; PRs are units of
 merge risk. Five issues became five PRs on that run where three would have done. The only
