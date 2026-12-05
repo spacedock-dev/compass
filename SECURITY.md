@@ -7171,10 +7171,13 @@ through stdin with shell tracing disabled. This lookup requires HTTPS and TLS 1.
 curl configuration files, and stops on a redirect. It retries HTTP 403, 429, 5xx and transient
 transport failures, with up to four eight-second attempts and waits of one, two and four seconds.
 Local runs can use the same lookup anonymously. The helper requires one JSON document with a
-nonempty `ssh_keys` array. It checks the format of every entry and uses `ssh-keygen` to confirm
-OpenSSH can read each key before writing the algorithm and key fields for `github.com` to
-`known_hosts`. OpenSSH uses strict host checking to verify the server against a usable key in that
-file. Homebrew's separate checksum download uses the public release URL anonymously.
+nonempty `ssh_keys` array. It checks the format of every entry and verifies each key's SHA-256
+fingerprint with `ssh-keygen` against the pins for Ed25519, ECDSA and RSA. A malformed or unpinned
+key or a missing pinned algorithm stops publishing before any keys reach `known_hosts`. When GitHub
+rotates a key, compare the fingerprint in GitHub Docs with the fingerprint of the live metadata key,
+then update the corresponding pin through a reviewed pull request. OpenSSH uses strict host checking
+to verify `github.com` against the checked keys. Homebrew's separate checksum download uses the
+public release URL anonymously.
 
 ## Merge queue re-queue (the queue token)
 
