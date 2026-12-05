@@ -39,6 +39,11 @@ harness launched it. `datetime.UTC` and `sqlite3.Connection.blobopen` need 3.11 
 Antigravity collector uses the second to read the last 64 bytes of a generation blob without
 materialising a row that can run past 700 KB.
 
+Plugin and source installs can offer the hybrid post-quantum key exchange `X25519MLKEM768`
+only when the Python running Compass links OpenSSL 3.5 or newer. The python.org Python 3.12
+installers link OpenSSL 3.0. Run `server.py --diagnose` to see the linked version and whether
+the group is available.
+
 The floor is raised when the code would use a feature of the newer version, and not when CPython
 ends support for the old one. An end-of-life date is not a reason: distributions keep patching the
 interpreter they ship long after it (Debian patches its own Python 3.11 through 2028), and each raise

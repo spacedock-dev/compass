@@ -82,6 +82,7 @@ class DiagnoseTest(unittest.TestCase):
             "platform": "p",
             "python": "3",
             "executable": hostile,
+            "ssl": {"error": "Python could not import ssl"},
             "home": hostile,
             "compass_home": None,
             "sqlite": {"version": None, "error": hostile},

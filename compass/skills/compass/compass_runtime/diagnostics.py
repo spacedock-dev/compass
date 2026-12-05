@@ -40,6 +40,7 @@ _REPORT_KEY_ORDER = (
     "goose.db",
     "droid.projects",
 )
+_POST_QUANTUM_GROUP = "X25519MLKEM768"
 
 
 def store_primaries(config: RuntimeConfig) -> dict[str, str]:
@@ -160,6 +161,28 @@ def _plan_status_word(text: str) -> str:
     return plan_markdown.STATUS_UNKNOWN
 
 
+def _ssl_report() -> dict[str, Any]:
+    try:
+        import ssl  # noqa: PLC0415
+    except ImportError:
+        return {"error": "Python could not import ssl"}
+
+    version = ssl.OPENSSL_VERSION_INFO
+    get_groups = getattr(ssl.SSLContext, "get_groups", None)
+    if get_groups is not None:
+        groups = get_groups(ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+        available = _POST_QUANTUM_GROUP in groups
+        method = "measured"
+    else:
+        available = version[:3] >= (3, 5, 0)
+        method = "inferred"
+    return {
+        "openssl_version": ssl.OPENSSL_VERSION,
+        "openssl_version_info": list(version),
+        "x25519mlkem768": {"available": available, "method": method},
+    }
+
+
 def diagnose(application: Application) -> dict[str, Any]:
     """Everything needed to explain a harness that is not showing up.
 
@@ -199,6 +222,7 @@ def diagnose(application: Application) -> dict[str, Any]:
         "platform": config.platform_name,
         "python": sys.version.split()[0],
         "executable": sys.executable,
+        "ssl": _ssl_report(),
         "home": config.home,
         "compass_home": config.state_home,
         "sqlite": {
@@ -318,12 +342,21 @@ def _plan_lines(report: dict[str, Any] | None) -> list[str]:
     return lines
 
 
+def _ssl_text(report: dict[str, Any]) -> str:
+    if "error" in report:
+        return str(report["error"])
+    group = report["x25519mlkem768"]
+    available = "available" if group["available"] else "unavailable"
+    return f"{report['openssl_version']}, {_POST_QUANTUM_GROUP} {available} ({group['method']})"
+
+
 def _diagnosis_text(report: dict[str, Any]) -> str:
     sqlite_info = report["sqlite"]
     lines = [
         "Compass diagnostics",
         f"  platform   {report['platform']} (python {report['python']})",
         f"  python at  {report['executable']}",
+        f"  ssl        {_ssl_text(report['ssl'])}",
         f"  home       {report['home']}",
         f"  compass   {report.get('compass_home') or report['home']}",
         f"  sqlite3    {sqlite_info['version'] or 'UNAVAILABLE: ' + str(sqlite_info['error'])}",
