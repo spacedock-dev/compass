@@ -3,11 +3,12 @@ import { PLAN_WORDS, SESSION_ROW_WORDS } from '../language/glossary';
 import { cn } from '../lib/utils';
 import { fragmentForRoute, type SessionRoute } from '../router/grammar';
 import { RouteAnchor } from '../sessions/RouteAnchor';
+import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { Icon, SESSION_TILE_ICONS } from '../ui/icons';
 import { titleLink } from '../ui/link';
-import { fromPlan, laneAbsences, STATE_WORDS } from './model';
+import { fromPlan, laneAbsences, openerId, STATE_WORDS, type WorkMapItem } from './model';
 import {
   SOURCE_REFUSALS,
   type PlanLink,
@@ -26,7 +27,7 @@ const sessionStates = {
 } as const;
 
 /* A tracker page opens in a new tab; its accessible name says where it goes. */
-function TrackerLink({
+export function TrackerLink({
   link,
   className,
   children,
@@ -129,14 +130,77 @@ function SessionReferences({
   );
 }
 
+const askKinds = {
+  decision: {
+    word: 'Decision',
+    tone: 'bg-[var(--status-waiting-bg)] text-[var(--status-waiting-ink)]',
+  },
+  review: { word: 'Review', tone: 'bg-[var(--status-quiet-bg)] text-[var(--status-quiet-ink)]' },
+  reply: { word: 'Reply', tone: 'bg-[var(--status-working-bg)] text-[var(--status-working-ink)]' },
+} as const;
+
+function AskKind({ kind }: { readonly kind: keyof typeof askKinds }) {
+  const { word, tone } = askKinds[kind];
+  return (
+    <span
+      className={cn(
+        'inline-block min-w-20 rounded-pill px-2.5 text-center text-label font-bold',
+        tone,
+      )}
+    >
+      {word}
+    </span>
+  );
+}
+
 export function WaitingOnYou({
   asks,
   waitingSessions,
   trackerAsks,
-}: Pick<PlanModel, 'asks' | 'waitingSessions' | 'trackerAsks'>) {
+  items,
+  onShow,
+}: Pick<PlanModel, 'asks' | 'waitingSessions' | 'trackerAsks'> & {
+  readonly items: ReadonlyMap<string, WorkMapItem>;
+  readonly onShow: (itemId: string, opener: string) => void;
+}) {
   const waitingId = useId();
   const [open, setOpen] = useState(true);
   const count = asks.length + (trackerAsks?.length ?? 0) + waitingSessions.length;
+  const local = asks.filter(({ kind }) => !kind);
+  const tracker = (trackerAsks ?? []).filter(({ kind }) => !kind);
+  const typed = (['decision', 'review', 'reply'] as const).flatMap((kind) => [
+    ...(trackerAsks ?? []).filter((ask) => ask.kind === kind).map((ask) => ({ ask, kind })),
+    ...asks.filter((ask) => ask.kind === kind).map((ask) => ({ ask, kind })),
+  ]);
+  const mapAction = (item: WorkMapItem | undefined, id: string) =>
+    item ? (
+      <Button id={id} variant="quiet" onClick={() => onShow(item.id, id)}>
+        Show on the map
+      </Button>
+    ) : (
+      <span className="text-label text-muted-foreground">This item is not on the Work map.</span>
+    );
+
+  const trackerTitle = ({
+    title,
+    issue,
+    linkHost,
+  }: NonNullable<PlanModel['trackerAsks']>[number]) =>
+    issue ? (
+      <TrackerLink link={issue} className="w-fit max-w-[var(--measure)] font-semibold">
+        {title}
+      </TrackerLink>
+    ) : (
+      <a
+        href={`https://${linkHost}`}
+        target="_blank"
+        rel="noreferrer"
+        className={cn(titleLink, 'w-fit max-w-[var(--measure)] font-semibold')}
+        data-authored
+      >
+        {title}
+      </a>
+    );
   return (
     <Card as="section" aria-labelledby={waitingId} className="overflow-hidden p-0">
       <h2 className="m-0">
@@ -176,15 +240,70 @@ export function WaitingOnYou({
             )
           ) : (
             <div className="grid gap-4">
-              {asks.length > 0 && (
+              {typed.length > 0 && (
+                <ul role="list" aria-label="Open asks" className="m-0 list-none p-0">
+                  {typed.map(({ ask, kind }) => {
+                    const isTracker = 'linkHost' in ask;
+                    const id = isTracker
+                      ? openerId('tracker-ask', ask.lane)
+                      : openerId('ask', ask.id);
+                    const itemId = ask.itemId ?? (isTracker ? ask.lane : ask.lane?.id);
+                    const item = itemId === undefined ? undefined : items.get(itemId);
+                    return (
+                      <li
+                        key={id}
+                        className="flex flex-wrap items-center gap-x-4 gap-y-2 border-0 border-t border-solid border-[var(--line)] py-3.5"
+                      >
+                        <AskKind kind={kind} />
+                        <div className="grid min-w-0 flex-[1_1_20rem] gap-0.5">
+                          {isTracker ? (
+                            trackerTitle(ask)
+                          ) : (
+                            <p
+                              className="m-0 font-semibold"
+                              data-authored={ask.text !== null || undefined}
+                            >
+                              {ask.text ?? PLAN_WORDS.askWithoutText}
+                            </p>
+                          )}
+                          <p className="m-0 text-label text-muted-foreground" data-authored>
+                            {item ? `${item.title}${item.ref ? ` · ${item.ref}` : ''} · ` : ''}
+                            {ask.source}
+                          </p>
+                        </div>
+                        {mapAction(item, id)}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {local.length > 0 && (
                 <div className="grid gap-2">
                   <h3 className="m-0 flex items-center gap-2 text-value font-bold">
                     <Icon name="help" className="shrink-0 text-[var(--amber)]" />
                     Open asks
                   </h3>
-                  <ul role="list" aria-label="Open asks" className="m-0 grid list-none gap-3 p-0">
-                    {asks.map(
-                      ({ id, text, at, timeLabel, source, lane, sessions, sessionsReason }) => {
+                  <ul
+                    role="list"
+                    aria-label={typed.length ? 'Log asks' : 'Open asks'}
+                    className="m-0 grid list-none gap-3 p-0"
+                  >
+                    {local.map(
+                      ({
+                        id,
+                        text,
+                        at,
+                        timeLabel,
+                        source,
+                        lane,
+                        sessions,
+                        sessionsReason,
+                        itemId,
+                      }) => {
+                        const resolvedId = itemId ?? lane?.id;
+                        const item = resolvedId === undefined ? undefined : items.get(resolvedId);
+                        const itemTitle =
+                          item?.title ?? (itemId === undefined ? lane?.title : undefined);
                         const date = at && timeLabel ? new Date(at) : null;
                         const hasDate = date !== null && !Number.isNaN(date.getTime());
                         return (
@@ -224,9 +343,9 @@ export function WaitingOnYou({
                                 )}
                                 <span data-authored>{source}</span>
                               </p>
-                              {lane && (
+                              {itemTitle && (
                                 <p className="m-0 text-label leading-relaxed text-muted-foreground">
-                                  Item · <span data-authored>{lane.title}</span>
+                                  Item · <span data-authored>{itemTitle}</span>
                                 </p>
                               )}
                               {sessionsReason === 'cannot-match' && (
@@ -236,6 +355,7 @@ export function WaitingOnYou({
                               )}
                             </div>
                             <SessionReferences sessions={sessions} />
+                            {mapAction(item, openerId('ask', id))}
                           </li>
                         );
                       },
@@ -243,7 +363,7 @@ export function WaitingOnYou({
                   </ul>
                 </div>
               )}
-              {!!trackerAsks?.length && (
+              {tracker.length > 0 && (
                 <div className="grid gap-2">
                   <h3 className="m-0 flex items-center gap-2 text-value font-bold">
                     <Icon name="help" className="shrink-0 text-[var(--amber)]" />
@@ -254,31 +374,23 @@ export function WaitingOnYou({
                     aria-label={PLAN_WORDS.trackerAsks}
                     className="m-0 grid list-none gap-3 p-0"
                   >
-                    {trackerAsks.map(({ lane, title, source, linkHost, issue }) => (
-                      <li key={lane} className="grid min-w-0 gap-1">
-                        {issue ? (
-                          <TrackerLink
-                            link={issue}
-                            className="w-fit max-w-[var(--measure)] font-semibold"
-                          >
-                            {title}
-                          </TrackerLink>
-                        ) : (
-                          <a
-                            href={`https://${linkHost}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className={cn(titleLink, 'w-fit max-w-[var(--measure)] font-semibold')}
-                            data-authored
-                          >
-                            {title}
-                          </a>
-                        )}
-                        <p className="m-0 text-label leading-relaxed text-muted-foreground">
-                          {source} · {linkHost}
-                        </p>
-                      </li>
-                    ))}
+                    {tracker.map((ask) => {
+                      const item = items.get(ask.itemId ?? ask.lane);
+                      return (
+                        <li key={ask.lane} className="grid min-w-0 gap-1">
+                          {trackerTitle(ask)}
+                          <p className="m-0 text-label leading-relaxed text-muted-foreground">
+                            {ask.source} · {ask.linkHost}
+                          </p>
+                          {item && item.title !== ask.title && (
+                            <p className="m-0 text-label text-muted-foreground">
+                              Item · <span data-authored>{item.title}</span>
+                            </p>
+                          )}
+                          <div>{mapAction(item, openerId('tracker-ask', ask.lane))}</div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}
@@ -299,6 +411,7 @@ export function WaitingOnYou({
                         const requestId = `${waitingId}-${index}-request`;
                         return (
                           <li key={fragmentForRoute(key)}>
+                            <AskKind kind="reply" />
                             <RouteAnchor
                               route={fromPlan(key)}
                               label={title}

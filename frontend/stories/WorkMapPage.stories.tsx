@@ -177,7 +177,9 @@ export const FilterByState: Story = {
     );
     await userEvent.click(canvas.getByRole('button', { name: /^Blocked/ }));
     await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
-    await expect(canvas.getByRole('link', { name: 'Build the shared game frame' })).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Details for Build the shared game frame' }),
+    ).toBeVisible();
     // Ends filtered, which is what the story shows.
     await userEvent.click(canvas.getByRole('button', { name: /^Blocked/ }));
     await expect(canvas.getByRole('button', { name: /^Blocked/, pressed: true })).toBeVisible();
@@ -272,8 +274,8 @@ export const StartsWithTheFirstGoalInProgressWhenNoGoalNeedsAttention: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole('heading', { name: 'Work map' });
     await expect(
-      goalCard(canvasElement, 'Arcade foundation').getByRole('link', {
-        name: 'Build the shared game frame',
+      goalCard(canvasElement, 'Arcade foundation').getByRole('button', {
+        name: 'Details for Build the shared game frame',
       }),
     ).toBeVisible();
     await expect(goalCard(canvasElement, 'Crab Dig').queryByText('Add flags')).toBeNull();
@@ -318,7 +320,7 @@ function sessionAbsence(index: number, known = false): Story {
       await canvas.findByRole('heading', { name: 'Work map' });
       const item = within(
         goalCard(canvasElement, 'Hosting')
-          .getByRole('link', { name: 'Publish the arcade on every merge' })
+          .getByRole('button', { name: 'Details for Publish the arcade on every merge' })
           .closest('li') as HTMLElement,
       );
       for (const [other, notice] of notices.entries()) {
@@ -441,12 +443,12 @@ export const FindsAnItemOutsideTheChosenStep: Story = {
     await userEvent.click(goal.getByRole('button', { name: /App shell/ }));
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), '#9');
     await expect(
-      goal.getByRole('link', { name: 'Create the seaside theme and buttons' }),
+      goal.getByRole('button', { name: 'Details for Create the seaside theme and buttons' }),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
     await expect(goal.getByRole('button', { name: /App shell/, pressed: true })).toBeVisible();
     await expect(
-      goal.queryByRole('link', { name: 'Create the seaside theme and buttons' }),
+      goal.queryByRole('button', { name: 'Details for Create the seaside theme and buttons' }),
     ).toBeNull();
   },
 };
@@ -833,7 +835,7 @@ function matchesAcrossSteps(search: boolean): Story {
       ).toBeVisible();
       await expect(goal.queryByText('Label the orbit')).toBeNull();
       await expect(goal.getByText('Choose the ink')).toBeVisible();
-      await expect(canvas.getByRole('button', { name: 'By status' })).toBeDisabled();
+      await expect(canvas.getByRole('button', { name: 'By goal', pressed: true })).toBeVisible();
     },
   };
 }
@@ -1074,4 +1076,656 @@ export const AConfiguredDiagramShowsItsCaptionAndLinkHosts: Story = {
     await expect(diagrams.queryByText('Internal drawing source')).toBeNull();
     await expect(diagrams.queryByText('No diagrams are listed.')).toBeNull();
   },
+};
+
+const frame = 'Build the shared game frame';
+const summary = 'Put all games in the same frame.';
+const explanation = 'its branch 7-game-frame names this issue';
+const file = 'https://github.com/example/arcade/blob/main/docs/frame.md';
+const frameDetails = {
+  summary,
+  checklist: [
+    { text: 'Frame opens', checked: true },
+    { text: 'Keyboard works', checked: true },
+    { text: 'Touch works', checked: false },
+  ],
+  additionalDates: [{ label: 'Changed', at: '2026-12-06' }],
+  planFile: { href: file },
+  sessions: [{ key: 'session:["claude","shell-layout"]', linkedBy: explanation }],
+};
+
+function detailsPlan(overrides: Record<string, unknown> = {}) {
+  return {
+    ...arcadePlan,
+    lanes: arcadePlan.lanes.map((lane) =>
+      lane.id === 'arcade:7' ? { ...lane, ...frameDetails, ...overrides } : lane,
+    ),
+  };
+}
+
+async function openFrame(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await allWork(canvasElement);
+  const foundation = goalCard(canvasElement, 'Arcade foundation');
+  await userEvent.click(
+    foundation.getByRole('button', { name: /Arcade foundation/, expanded: false }),
+  );
+  const opener = foundation.getByRole('button', { name: `Details for ${frame}` });
+  await userEvent.click(opener);
+  return { canvas, opener, panel: within(canvas.getByRole('complementary', { name: frame })) };
+}
+
+export const DetailsPanel: Story = {
+  name: 'Details panel — the reader sees what was published about an item',
+  args: { plan: detailsPlan() },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('Arcade foundation › Step 2 · App shell')).toBeVisible();
+    await expect(panel.getByText('In progress', { exact: true })).toBeVisible();
+    await expect(panel.getByText(/^Changed /)).toHaveAttribute('datetime', '2026-12-06');
+    await expect(panel.getByText(summary)).toBeVisible();
+    await expect(panel.getByText('2 of 3 checked on the issue')).toBeVisible();
+    await expect(panel.getByText('Not checked:')).toBeInTheDocument();
+    await expect(panel.getByText(explanation)).toBeVisible();
+    await expect(panel.getByRole('link', { name: 'Open issue #7 on GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/example/arcade/issues/7',
+    );
+    await expect(panel.getByRole('link', { name: 'Open the plan file' })).toHaveAttribute(
+      'href',
+      file,
+    );
+  },
+};
+
+export const ItemDetails: Story = {
+  name: 'Item details — the reader follows dependencies and returns to the opener',
+  args: { plan: detailsPlan({ waitsOn: ['arcade:5', 'example/press#12'], waitsOnOmitted: 2 }) },
+  play: async ({ canvasElement }) => {
+    const { canvas, opener, panel } = await openFrame(canvasElement);
+    await expect(panel.getByRole('heading', { name: frame })).toHaveFocus();
+    const waits = within(panel.getByRole('region', { name: 'Waits on' }));
+    await expect(waits.getByText('example/press#12')).toBeVisible();
+    await expect(waits.queryByRole('link')).toBeNull();
+    await expect(waits.queryByRole('button', { name: 'example/press#12' })).toBeNull();
+    await expect(waits.getByText('and 2 more not shown')).toBeVisible();
+    await userEvent.click(
+      waits.getByRole('button', { name: /#5 Give every game its own address/ }),
+    );
+    const address = within(
+      canvas.getByRole('complementary', { name: 'Give every game its own address' }),
+    );
+    await expect(
+      address.getByRole('heading', { name: 'Give every game its own address' }),
+    ).toHaveFocus();
+    await userEvent.click(
+      within(address.getByRole('region', { name: 'Unblocks' })).getByRole('button', {
+        name: /#7 Build the shared game frame/,
+      }),
+    );
+    const reopened = within(canvas.getByRole('complementary', { name: frame }));
+    const unblocks = within(reopened.getByRole('region', { name: 'Unblocks' }));
+    await expect(unblocks.getAllByRole('button')).toHaveLength(3);
+    await userEvent.click(
+      unblocks.getByRole('button', { name: /#8 Remember sound and motion settings/ }),
+    );
+    const settings = within(
+      canvas.getByRole('complementary', { name: 'Remember sound and motion settings' }),
+    );
+    await expect(settings.getByText('Compass found no session for this.')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.queryByRole('complementary')).toBeNull();
+    await expect(opener).toHaveFocus();
+  },
+};
+
+export const ShowAnAskOnTheMap: Story = {
+  name: 'Show an ask on the map — the reader finds reviews after decisions',
+  args: {
+    plan: {
+      ...arcadePlan,
+      asks: [
+        {
+          id: 'legacy-log',
+          text: 'Check the frame',
+          source: 'Journal',
+          at: null,
+          timeLabel: null,
+          lane: { id: 'arcade:7', title: 'Earlier frame title' },
+        },
+
+        {
+          id: 'reply',
+          kind: 'reply',
+          text: 'Reply to the illustrator',
+          source: 'Journal',
+          lane: null,
+          at: null,
+          timeLabel: null,
+        },
+      ],
+      trackerRead: { freshForMs: 30_000, localGoals: [], localLanes: [] },
+      trackerAsksEnabled: true,
+      trackerAsksFreshForMs: 30_000,
+      trackerAsks: [
+        {
+          title: 'Check the flags',
+          lane: 'arcade:34',
+          goals: ['crab'],
+          source: 'GitHub project',
+          linkHost: 'github.com',
+          link: 'https://github.com/example/arcade/issues/34',
+        },
+        {
+          title: 'Check the game screen',
+          lane: 'arcade:52',
+          goals: ['sand'],
+          source: 'Linear project',
+          linkHost: 'linear.app',
+          link: 'https://linear.app/arcade/issue/ARC-52',
+        },
+
+        {
+          kind: 'review',
+          title: 'Review the word list',
+          itemId: 'arcade:50',
+          lane: 'arcade:50',
+          goals: ['sand'],
+          source: 'GitHub project',
+          linkHost: 'github.com',
+          link: 'https://github.com/example/arcade/issues/50',
+        },
+        {
+          kind: 'decision',
+          itemId: 'arcade:outside',
+          title: 'Choose a colour',
+          lane: 'arcade:7',
+          goals: [],
+          source: 'GitHub project',
+          linkHost: 'github.com',
+          link: 'https://github.com/example/arcade/issues/70',
+        },
+      ],
+      lanes: arcadePlan.lanes.map((lane) =>
+        lane.id === 'arcade:50'
+          ? { ...lane, reason: 'Labelled needs-me and assigned to you' }
+          : lane,
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const asks = within(await canvas.findByRole('list', { name: 'Open asks' }));
+    const rows = asks.getAllByRole('listitem').map((row) => within(row));
+    await expect(rows.map((row) => row.getByText(/^(Decision|Review|Reply)$/).textContent)).toEqual(
+      ['Decision', 'Review', 'Reply'],
+    );
+    await expect(asks.getAllByText('This item is not on the Work map.')).toHaveLength(2);
+    await expect(
+      asks.getByRole('link', { name: /Review the word list, opens the issue/ }),
+    ).toBeVisible();
+    const log = within(canvas.getByRole('list', { name: 'Log asks' }));
+    await expect(log.getByText(frame, { selector: 'p span' })).toBeVisible();
+    const tracker = within(canvas.getByRole('list', { name: 'Tracker asks' }));
+    for (const [list, label, title] of [
+      [log, 'Check the frame', frame],
+      [tracker, 'Check the flags', 'Add flags'],
+      [tracker, 'Check the game screen', 'Build the game screen'],
+    ] as const) {
+      const row = within(list.getByText(label).closest('li') as HTMLElement);
+      await userEvent.click(row.getByRole('button', { name: 'Show on the map' }));
+      const details = within(canvas.getByRole('complementary', { name: title }));
+      await userEvent.click(details.getByRole('button', { name: 'Close details' }));
+    }
+    const sand = goalCard(canvasElement, 'Sandcastle Words');
+    await userEvent.click(sand.getByRole('button', { name: /Sandcastle Words/, expanded: true }));
+    await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+    const opener = asks.getByRole('button', { name: 'Show on the map' });
+    await userEvent.click(opener);
+    await expect(canvas.getByRole('button', { name: 'By goal', pressed: true })).toBeVisible();
+    await expect(
+      goalCard(canvasElement, 'Sandcastle Words').getByRole('button', {
+        name: /Sandcastle Words/,
+        expanded: true,
+      }),
+    ).toBeVisible();
+    const panel = within(canvas.getByRole('complementary', { name: 'Create friendly word lists' }));
+    await expect(panel.getByText('Labelled needs-me and assigned to you')).toBeVisible();
+    await expect(panel.getByRole('link', { name: 'Open issue #50 on GitHub' })).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Close details' }));
+    await expect(canvas.queryByRole('complementary')).toBeNull();
+    await expect(opener).toHaveFocus();
+    await userEvent.click(opener);
+    await expect(
+      canvas.getByRole('complementary', { name: 'Create friendly word lists' }),
+    ).toBeVisible();
+  },
+};
+
+export const ByStatus: Story = {
+  name: 'By status — the reader filters the cards and their column counts',
+  args: {
+    plan: detailsPlan({
+      sessions: ['session:["claude","shell-layout"]', 'session:["claude","theme"]'],
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await allWork(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+    await expect(canvas.getByRole('button', { name: 'By status', pressed: true })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'By goal' }));
+    await expect(canvas.getByRole('heading', { name: 'Goals' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+    const board = within(canvas.getByRole('region', { name: 'By status' }));
+    const columns = within(board.getByRole('region', { name: 'Status columns' })).getAllByRole(
+      'region',
+    );
+    await expect(columns.map((column) => column.getAttribute('aria-label'))).toEqual([
+      'Waiting on you',
+      'Blocked',
+      'In progress',
+      'Planned',
+      'Done',
+    ]);
+    const waiting = within(board.getByRole('region', { name: 'Waiting on you' }));
+    await expect(waiting.getByText('Sandcastle Words › Game rules')).toBeVisible();
+    await expect(waiting.getByRole('link', { name: 'Open issue #50 on GitHub' })).toBeVisible();
+    await expect(
+      waiting.getByRole('link', { name: /Open session Word lists for Sandcastle Words/ }),
+    ).toBeVisible();
+    await expect(
+      within(board.getByRole('region', { name: 'Done' })).getAllByRole('listitem'),
+    ).toHaveLength(10);
+    const verifyCounts = async () => {
+      for (const column of columns) {
+        const cards = within(column);
+        await expect(cards.getByRole('heading')).toHaveTextContent(
+          `${column.getAttribute('aria-label')} ${cards.queryAllByRole('listitem').length}`,
+        );
+      }
+    };
+    await verifyCounts();
+    const frameCard = within(
+      board.getByRole('button', { name: `Details for ${frame}` }).closest('li') as HTMLElement,
+    );
+    await expect(
+      frameCard.getByRole('link', { name: `Open session ${frame}, Working` }),
+    ).toBeVisible();
+    await expect(
+      frameCard.queryByRole('link', { name: /Open session Seaside theme and buttons/ }),
+    ).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Has a session' }));
+    await expect(
+      within(board.getByRole('region', { name: 'Done' })).queryByText('Add linting and formatting'),
+    ).toBeNull();
+    await verifyCounts();
+    await userEvent.click(canvas.getByRole('button', { name: 'Has a session' }));
+    await userEvent.click(canvas.getByRole('button', { name: /^In progress \d/ }));
+    await expect(waiting.getByText('Nothing here.')).toBeVisible();
+    await verifyCounts();
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), '#7');
+    await expect(board.getAllByRole('listitem')).toHaveLength(1);
+    await verifyCounts();
+    await userEvent.click(board.getByRole('button', { name: `Details for ${frame}` }));
+    const panel = within(canvas.getByRole('complementary', { name: frame }));
+    await userEvent.click(panel.getByRole('button', { name: 'Close details' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+    await expect(waiting.getByText('Sandcastle Words › Game rules')).toBeVisible();
+  },
+};
+
+export const TheReaderScrollsStatusColumnsInsideThePhonePage: Story = {
+  ...Phone,
+  play: async ({ canvasElement }) =>
+    atPageWidth(400, async () => {
+      const canvas = within(canvasElement);
+      await allWork(canvasElement);
+      await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+      const box = canvas.getByRole('region', { name: 'Status columns' });
+      await expect(box.scrollWidth).toBeGreaterThan(box.clientWidth);
+      box.scrollLeft = box.scrollWidth;
+      await expect(box.scrollLeft).toBeGreaterThan(0);
+      const report = overflowReport();
+      await expect(report.page).toBeLessThanOrEqual(report.client);
+    }),
+};
+
+export const TheReaderSeesWhenNoSummaryWasPublished: Story = {
+  args: { plan: detailsPlan({ summary: null }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('There is no summary to show.')).toBeVisible();
+    await expect(panel.queryByText(summary)).toBeNull();
+    await expect(panel.queryByText('There is no checklist to show.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesWhenNoChecklistWasPublished: Story = {
+  args: { plan: detailsPlan({ checklist: [] }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('There is no checklist to show.')).toBeVisible();
+    await expect(panel.queryByText(/checked on the issue/)).toBeNull();
+    await expect(panel.queryByText('There is no summary to show.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesNoReasonWhenNoneWasPublished: Story = {
+  args: { plan: detailsPlan({ state: 'blocked', reason: null }) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await allWork(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+    await userEvent.click(canvas.getByRole('button', { name: `Details for ${frame}` }));
+    const panel = within(canvas.getByRole('complementary', { name: frame }));
+    await expect(panel.getByText('Blocked', { exact: true })).toBeVisible();
+    await expect(panel.getByText(summary)).toBeVisible();
+    await expect(panel.queryByRole('region', { name: 'Reason' })).toBeNull();
+    await expect(panel.queryByText(/tracker.s status|Labelled needs-me|No reason/)).toBeNull();
+  },
+};
+
+export const TheReaderCanOpenASessionWithoutAnExplanation: Story = {
+  args: { plan: detailsPlan({ sessions: ['session:["claude","shell-layout"]'] }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const sessions = within(panel.getByRole('region', { name: 'Sessions' }));
+    await expect(
+      sessions.getByRole('link', { name: `Open session ${frame}, Working` }),
+    ).toBeVisible();
+    await expect(
+      sessions.queryByText(/Linked because|No explanation|Compass found no session/),
+    ).toBeNull();
+  },
+};
+
+export const TheReaderSeesWhenCompassCouldNotReadDependencies: Story = {
+  args: { plan: detailsPlan({ waitsOn: null, waitsOnOmitted: 2 }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('Compass could not read what this waits on.')).toBeVisible();
+    await expect(panel.getByText('2 blockers are not shown.')).toBeVisible();
+    await expect(panel.queryByText('No blockers were found.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesWhenNoBlockersWereFound: Story = {
+  args: { plan: detailsPlan({ waitsOn: [], waitsOnOmitted: -1 }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('No blockers were found.')).toBeVisible();
+    await expect(panel.queryByText('Compass could not read what this waits on.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesWhenNoPlanFileLinkWasPublished = {
+  args: { plan: detailsPlan({ planFile: { href: 'https://example.com/docs/frame.md' } }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('No plan file link to show.')).toBeVisible();
+    await expect(panel.queryByRole('link', { name: 'Open the plan file' })).toBeNull();
+    await expect(panel.getByRole('link', { name: 'Open issue #7 on GitHub' })).toBeVisible();
+  },
+} satisfies Story;
+
+export const TheReaderSeesWhenNoIssueLinkWasPublished = {
+  args: { plan: detailsPlan({ link: null }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('No issue link to show.')).toBeVisible();
+    await expect(panel.queryByRole('link', { name: /Open issue/ })).toBeNull();
+    await expect(panel.getByRole('link', { name: 'Open the plan file' })).toBeVisible();
+  },
+} satisfies Story;
+
+export const TheReaderSeesWhenTheChangeDateIsUnknown = {
+  args: { plan: detailsPlan({ additionalDates: [{ label: 'Changed', at: 'not a date' }] }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('Change date is not known.')).toBeVisible();
+    await expect(panel.queryByText(/^Changed /)).toBeNull();
+  },
+} satisfies Story;
+
+export const TheReaderSeesWhenNoItemIsShownWaitingOnThis = {
+  args: {
+    plan: {
+      ...detailsPlan(),
+      lanes: detailsPlan().lanes.map((lane) => ({
+        ...lane,
+        waitsOn: lane.waitsOn ?? [],
+      })),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await allWork(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Details for Remember sound and motion settings' }),
+    );
+    const panel = within(
+      canvas.getByRole('complementary', { name: 'Remember sound and motion settings' }),
+    );
+    await userEvent.click(
+      within(panel.getByRole('region', { name: 'Unblocks' })).getByRole('button', {
+        name: /Add short sound effects/,
+      }),
+    );
+    const sounds = within(canvas.getByRole('complementary', { name: 'Add short sound effects' }));
+    const unblocks = within(sounds.getByRole('region', { name: 'Unblocks' }));
+    await expect(
+      unblocks.getByText('No items on the map are shown waiting on this.'),
+    ).toBeVisible();
+    await expect(unblocks.queryByRole('button')).toBeNull();
+    await expect(unblocks.queryByText('No blockers were found.')).toBeNull();
+  },
+} satisfies Story;
+
+function reverseLookup(
+  waitsOn: unknown,
+  omitted: number,
+  dependent: boolean,
+  message: string,
+): Story {
+  const plan = detailsPlan();
+  return {
+    args: {
+      plan: {
+        ...plan,
+        lanes: plan.lanes.map((lane) =>
+          lane.id === 'arcade:8'
+            ? { ...lane, waitsOn: dependent ? ['arcade:7'] : waitsOn, waitsOnOmitted: omitted }
+            : { ...lane, waitsOn: lane.id === 'arcade:7' ? [] : undefined },
+        ),
+      },
+    },
+    play: async ({ canvasElement }) => {
+      const { panel } = await openFrame(canvasElement);
+      const unblocks = within(panel.getByRole('region', { name: 'Unblocks' }));
+      await expect(unblocks.getByText(message)).toBeVisible();
+      await expect(
+        unblocks.queryByText('No items on the map are shown waiting on this.'),
+      ).toBeNull();
+      if (dependent)
+        await expect(unblocks.getByRole('button', { name: /Remember sound/ })).toBeVisible();
+      else await expect(unblocks.queryByRole('button')).toBeNull();
+    },
+  };
+}
+
+export const TheReaderSeesAnUnreadReverseLookup = reverseLookup(
+  null,
+  0,
+  false,
+  'Compass could not tell which items wait on this.',
+);
+export const TheReaderSeesACappedReverseLookup = reverseLookup(
+  [],
+  2,
+  false,
+  'Compass could not check every item.',
+);
+export const TheReaderSeesAKnownDependentDuringAPartialRead = reverseLookup(
+  null,
+  0,
+  true,
+  'Other items may also wait on this.',
+);
+
+export const TheReaderSeesAnOmittedCountWithoutDisplayedBlockers: Story = {
+  args: { plan: detailsPlan({ waitsOn: [], waitsOnOmitted: 2 }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const waits = within(panel.getByRole('region', { name: 'Waits on' }));
+    await expect(waits.getByText('2 blockers are not shown.')).toBeVisible();
+    await expect(waits.queryByText('No blockers were found.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesASelfReferenceWithoutASelfLink: Story = {
+  args: { plan: detailsPlan({ waitsOn: ['arcade:7'] }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const waits = within(panel.getByRole('region', { name: 'Waits on' }));
+    await expect(waits.getByText('This item lists itself as a blocker.')).toBeVisible();
+    await expect(waits.queryByRole('button')).toBeNull();
+    const unblocks = within(panel.getByRole('region', { name: 'Unblocks' }));
+    await expect(
+      unblocks.queryByRole('button', { name: /Build the shared game frame/ }),
+    ).toBeNull();
+    await expect(unblocks.getByRole('button', { name: /Remember sound/ })).toBeVisible();
+  },
+};
+
+async function openStatus(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await allWork(canvasElement);
+  await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+  return { canvas, status: within(canvas.getByRole('region', { name: 'By status' })) };
+}
+
+export const TheReaderSeesIncompleteSessionMatchesBesideWaiting: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['press'])],
+      lanes: [
+        reviewItem('press', 'Prepare the press', 'running', { sessionsReason: 'cannot-match' }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { status } = await openStatus(canvasElement);
+    const waiting = within(status.getByRole('region', { name: 'Waiting on you' }));
+    await expect(waiting.getByText('No items are marked as waiting on you.')).toBeVisible();
+    await expect(waiting.getByText('Session matches are incomplete.')).toBeVisible();
+    await expect(waiting.queryByText('Nothing here.')).toBeNull();
+    await expect(
+      within(status.getByRole('region', { name: 'In progress' })).getByText('Prepare the press'),
+    ).toBeVisible();
+  },
+};
+
+function statusWithoutMeasurement(plan: unknown): Story {
+  return {
+    args: { plan, board: quietBoard },
+    play: async ({ canvasElement }) => {
+      const { status } = await openStatus(canvasElement);
+      await expect(status.getByText('Item progress is not measured.')).toBeVisible();
+      await expect(status.queryByText('Nothing here.')).toBeNull();
+    },
+  };
+}
+
+export const TheReaderSeesWhenAStatusSourceIsUnread = statusWithoutMeasurement(
+  githubPlan('refused'),
+);
+export const TheReaderSeesWhenItemStatesAreUnmeasured = statusWithoutMeasurement({
+  ...contractPlan,
+  goals: [reviewGoal(['a'])],
+  lanes: [reviewItem('a', 'Read the gauge', null)],
+});
+
+export const TheReaderSeesMeasuredEmptyStatusColumns: Story = {
+  args: { plan: { ...contractPlan, goals: [], lanes: [], sources: [] }, board: quietBoard },
+  play: async ({ canvasElement }) => {
+    const { status } = await openStatus(canvasElement);
+    await expect(
+      status.getByText('A shared item has a card for each goal it serves.'),
+    ).toBeVisible();
+    await expect(status.getAllByText('Nothing here.')).toHaveLength(5);
+    await expect(status.queryByText('Item progress is not measured.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesWhenFiltersHideEveryStatusCard: Story = {
+  play: async ({ canvasElement }) => {
+    const { canvas, status } = await openStatus(canvasElement);
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), 'not-a-listed-title');
+    await expect(status.getByText('No items match these filters.')).toBeVisible();
+    await expect(status.queryByText('Nothing here.')).toBeNull();
+    await expect(status.queryByRole('listitem')).toBeNull();
+  },
+};
+
+export const TheReaderCountsOnlyReadableChecklistEntries: Story = {
+  args: {
+    plan: detailsPlan({
+      checklist: [
+        { text: '   ', checked: false },
+        { text: '\u0007\u001b', checked: true },
+        { text: 'FIRST\u202e \u2067שלום\u2069', checked: true },
+      ],
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const checklist = within(panel.getByRole('region', { name: 'Done when' }));
+    await expect(checklist.getByText('1 of 1 checked on the issue')).toBeVisible();
+    await expect(checklist.getByText('FIRST שלום')).toBeVisible();
+    await expect(checklist.getAllByRole('listitem')).toHaveLength(1);
+  },
+};
+
+export const TheReaderSeesNoChecklistWhenAllItsEntriesAreBlank: Story = {
+  ...TheReaderSeesWhenNoChecklistWasPublished,
+  args: { plan: detailsPlan({ checklist: [{ text: ' \u0007\u202e\u2067 ', checked: true }] }) },
+};
+
+export const TheReaderSeesNoReasonOnAnItemInProgress: Story = {
+  args: { plan: detailsPlan({ reason: 'The tracker status is Blocked' }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('In progress', { exact: true })).toBeVisible();
+    await expect(panel.queryByRole('region', { name: 'Reason' })).toBeNull();
+    await expect(panel.queryByText('The tracker status is Blocked')).toBeNull();
+  },
+};
+
+export const TheReaderKeepsAKnownSessionWithIncompleteMatches: Story = {
+  args: { plan: detailsPlan({ sessionsReason: 'cannot-match' }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const sessions = within(panel.getByRole('region', { name: 'Sessions' }));
+    await expect(
+      sessions.getByRole('link', { name: `Open session ${frame}, Working` }),
+    ).toBeVisible();
+    await expect(
+      sessions.getByText('Compass can\x27t tell which sessions work on this.'),
+    ).toBeVisible();
+    await expect(sessions.queryByText('Compass found no session for this.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesNoPlanFileLinkWhenTheAddressHasAQuery: Story = {
+  ...TheReaderSeesWhenNoPlanFileLinkWasPublished,
+  args: { plan: detailsPlan({ planFile: { href: `${file}?plain=1` } }) },
+};
+
+export const TheReaderSeesNoPlanFileLinkWhenTheAddressIsAnIssue: Story = {
+  ...TheReaderSeesWhenNoPlanFileLinkWasPublished,
+  args: { plan: detailsPlan({ planFile: { href: 'https://github.com/example/arcade/issues/7' } }) },
 };
