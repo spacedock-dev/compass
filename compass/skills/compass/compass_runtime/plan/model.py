@@ -151,9 +151,9 @@ class IssueRef:
 @dataclass(frozen=True)
 class Blocker:
     issue: IssueRef
-    # Linear's key is display text. Its UUID-derived ID must also match a published item.
-    item_id: str | None = None
-    matchable: bool = True
+    # An ID derived from the provider's node ID or UUID is checked against published membership.
+    item_id: str
+    public_repository: bool = False
 
 
 @dataclass(frozen=True)

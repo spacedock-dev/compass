@@ -1290,6 +1290,38 @@ class TrackerEntryPointTest(TrackerTestCase):
             )
         launch.assert_not_called()
 
+    def test_a_reader_can_configure_review_labels_for_a_github_project(self) -> None:
+        from .test_plan_github import PROJECT  # noqa: PLC0415
+
+        path = self.root / settings.FILENAME
+        for labels in (["needs-review"], ["different-label"]):
+            with self.subTest(labels=labels):
+                path.write_text(
+                    json.dumps(
+                        {
+                            "version": 1,
+                            "trackers": [
+                                {
+                                    **PROJECT,
+                                    "ask_labels": labels,
+                                    "review_labels": ["needs-review"],
+                                }
+                            ],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                loaded = settings.load(str(self.root), git_enabled=False)
+                if labels == ["needs-review"]:
+                    self.assertIsNotNone(loaded.settings)
+                    assert loaded.settings is not None
+                    self.assertEqual(("needs-review",), loaded.settings.trackers[0].review_labels)
+                else:
+                    self.assertIsNone(loaded.settings)
+                    self.assertIn(
+                        "add each review label to ask_labels", settings.report(loaded)["reason"]
+                    )
+
     def test_a_reader_gets_a_next_step_for_review_labels_outside_the_ask_list(self) -> None:
         for declaration in (
             DECLARATION,

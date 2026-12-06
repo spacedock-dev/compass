@@ -382,6 +382,7 @@ def _coordinate(issue: model.IssueRef) -> _IssueCoordinate:
 def _waits_on(
     blockers: model.Blockers | None,
     items: dict[_IssueCoordinate, list[str]],
+    published_ids: set[str],
     text: _TextProjection,
     marked: _Marked,
 ) -> dict[str, Any]:
@@ -391,9 +392,13 @@ def _waits_on(
     for blocker in blockers.entries:
         issue = blocker.issue
         matches = items.get(_coordinate(issue), [])
-        if blocker.matchable and len(matches) == 1 and blocker.item_id in (None, matches[0]):
-            refs.append(matches[0])
+        if matches == [blocker.item_id]:
+            refs.append(blocker.item_id)
             continue
+        if matches or blocker.item_id in published_ids:
+            return {}
+        if issue.provider == "github" and not blocker.public_repository:
+            return {}
         ref = f"{issue.scope}#{issue.key}" if issue.provider == "github" else issue.key
         if text(ref) != ref or (
             marked is not None and any(marked(name) for name in links.issue_address(issue).names)
@@ -414,6 +419,7 @@ def _lanes(
 ) -> list[dict[str, Any]]:
     published = _published_lanes(lanes)
     items: dict[_IssueCoordinate, list[str]] = defaultdict(list)
+    published_ids = {lane.slug for lane in published}
     for lane in published:
         if lane.issue is not None:
             items[_coordinate(lane.issue)].append(lane.slug)
@@ -430,7 +436,7 @@ def _lanes(
             "link": links.published(links.issue_address(lane.issue), marked)
             if lane.issue is not None
             else None,
-            **_waits_on(lane.blockers, items, text, marked),
+            **_waits_on(lane.blockers, items, published_ids, text, marked),
         }
         for lane in published
     ]
@@ -491,12 +497,15 @@ def _issue_revision(lane: model.Lane) -> tuple[datetime, str]:
     return datetime.fromisoformat(stamp), fraction.ljust(9, "0")[6:]
 
 
-def _issue_dates(
-    copies: list[model.Lane],
-) -> tuple[model.ItemDate | None, tuple[model.ItemDate, ...]]:
+def _latest_issue_copies(copies: list[model.Lane]) -> list[model.Lane]:
     revisions = [_issue_revision(lane) for lane in copies]
     newest = max(revisions)
-    latest = [lane for lane, revision in zip(copies, revisions, strict=True) if revision == newest]
+    return [lane for lane, revision in zip(copies, revisions, strict=True) if revision == newest]
+
+
+def _issue_dates(
+    latest: list[model.Lane],
+) -> tuple[model.ItemDate | None, tuple[model.ItemDate, ...]]:
     first = latest[0]
     # A newer revision can clear a date. For equal revisions keep only dates every copy agrees on.
     dates = tuple(
@@ -543,7 +552,8 @@ def _merge_tracker_rows(
     local_lanes = {lane.slug: lane for lane in local.lanes}
     for slug in sorted(remote):
         lane = lanes[slug]
-        primary, dates = _issue_dates(remote[slug])
+        latest = _latest_issue_copies(remote[slug])
+        primary, dates = _issue_dates(latest)
         local_lane = local_lanes.get(slug)
         if local_lane is not None:
             primary = local_lane.date or primary
@@ -555,7 +565,8 @@ def _merge_tracker_rows(
         states = explicit.get(slug) or ordinary[slug]
         copies = [copy.issue for copy in remote[slug]]
         merged = _merged_issue(copies)
-        blockers = {copy.blockers for copy in remote[slug] if copy.blockers is not None}
+        # An incomplete copy of the current revision cannot corroborate an older measurement.
+        blockers = {copy.blockers for copy in latest}
         lane = replace(
             lane,
             issue=merged,
@@ -818,9 +829,13 @@ def _publish_tracker_asks(
             if matches:
                 qualifying.append((issue.lane, source_label, "review" if review else "decision"))
         if qualifying:
-            asks[slug] = max(
-                qualifying, key=lambda row: (row[2] == "review", _ask_revision(row[0], row[1]))
+            newest_lane, source_label, _ = max(
+                qualifying, key=lambda row: _ask_revision(row[0], row[1])
             )
+            kind: _AskKind = (
+                "review" if any(row[2] == "review" for row in qualifying) else "decision"
+            )
+            asks[slug] = newest_lane, source_label, kind
     lane_by_id = {lane.slug: lane for lane in _published_lanes(lanes)}
     # Preserve map order for attached asks and include measured asks without a published item.
     published = []

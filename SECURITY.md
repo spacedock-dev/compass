@@ -1379,9 +1379,9 @@ reads share the source's command, time and byte budgets. Failed or oversized com
 their step's completion text empty. Compass does not query issue comments.
 
 Once membership is established, optional GitHub queries read issues in batches of up to 20.
-One query reads who blocks each issue, including repository, issue number and URL for each blocker.
-Another runs for a source with `ask_labels` and reads label names, assignee logins and the signed-in
-account's login. The sets must be complete and contain at most 20 labels and 20 assignees per
+For sources with `ask_labels`, the ask query comes first and reads label names, assignee logins
+and the signed-in account's login. The blocker query reads the node ID, repository, repository
+visibility, issue number and URL for each blocker. Both come before optional step descriptions. The sets must be complete and contain at most 20 labels and 20 assignees per
 issue. Each ask query requests up to 21 of each to detect overflow. Both queries use the same
 command, time and byte budgets as membership, which stays readable when an optional read fails.
 Compass compares the label names and logins locally. It keeps the normalized viewer comparison
@@ -1428,8 +1428,9 @@ details response can include issues. Compass uses the milestone description and 
 completion condition empty when the details are unavailable or malformed.
 
 The issue response includes assignee information, labels and blocking relations. Compass reads
-blockers from those relations using the existing issue query. A declaration with `ask_labels`
-adds one read-only API query per complete issue read, scoped to the same workspace and run with
+blockers from those relations using the existing issue query. Linear's CLI returns up to 100
+relations per issue without a completeness flag. Compass withholds blockers when the list reaches
+that limit or includes a relation type it does not recognise. A declaration with `ask_labels` adds one read-only API query per complete issue read, scoped to the same workspace and run with
 the same credential isolation and capture bounds. The query requests the signed-in account ID
 only. Compass uses the assignee ID, label names and issue workflow type to compare issues
 locally. It keeps the viewer comparison key, label names and whether each issue is open and
@@ -1472,10 +1473,11 @@ condition empty when it cannot safely publish the excerpt as a single line. See 
 [Work map contract](docs/design-work-map.md#published-plan) for membership and order.
 
 For tracker items, `waitsOn` is an optional list of published item IDs and plain outside references
-(GitHub `owner/repo#number` or a Linear key). Compass publishes no outside blocker URL. The list
-holds up to 20 entries and `waitsOnOmitted` gives the count beyond that cap when positive.
-An empty list means the read found no blockers. An incomplete read or a reference withheld by
-redaction or a plan privacy marker leaves the list absent. The browser can derive Unblocks from
+(GitHub `owner/repo#number` or a Linear key). Outside GitHub references require verified public
+repository visibility. Compass publishes no outside blocker URL. The list holds up to 20 entries
+and `waitsOnOmitted` gives the count beyond that cap when positive. An empty list means the read
+found no blockers. Incomplete reads, contradictory identities and withheld references leave both
+fields absent. The browser can derive Unblocks from
 these rows. Compass makes no reverse dependency read.
 
 A configured reply has `state: ready` and the following fields.

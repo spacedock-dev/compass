@@ -163,7 +163,7 @@ query IssueBlockers($ids: [ID!]!) {{
     ... on Issue {{
       id number url
       blockedBy(first: {model.MAX_BLOCKERS}) {{
-        totalCount nodes {{ number url repository {{ nameWithOwner }} }}
+        totalCount nodes {{ id number url repository {{ nameWithOwner visibility }} }}
       }}
     }}
   }}
@@ -425,15 +425,16 @@ def _ask_read(child: TrackerCLI, batches: tuple[IssueBatch, ...]) -> model.Track
 
 def _blocker(value: object) -> model.Blocker:
     row = grammar.dictionary(value)
-    repo = tracker_source.repository(grammar.dictionary(row["repository"])["nameWithOwner"])
-    number = grammar.integer(row["number"], _MAX_GRAPHQL_INT)
-    # A malformed URL cannot attach an edge to a published item. The checked repository
-    # and number still make a plain reference without an address.
-    try:
-        matchable = _repo_url(row.get("url"), "issues", number) == repo
-    except ValueError:
-        matchable = False
-    return model.Blocker(model.IssueRef("github", repo, str(number)), matchable=matchable)
+    repository = grammar.dictionary(row["repository"])
+    repo = tracker_source.repository(repository["nameWithOwner"])
+    issue = _issue_ref(row)
+    if issue.scope != repo:
+        raise grammar.SettingsError
+    return model.Blocker(
+        issue,
+        _slug("issue", tracker_source.node_id(row["id"])),
+        public_repository=repository.get("visibility") == "PUBLIC",
+    )
 
 
 def _blocker_read(row: Record, identity: str, lane: model.Lane) -> model.Blockers | None:
@@ -447,7 +448,11 @@ def _blocker_read(row: Record, identity: str, lane: model.Lane) -> model.Blocker
         length = min(count, model.MAX_BLOCKERS)
         nodes = grammar.array(connection["nodes"], length, min_items=length)
         entries = tuple(_blocker(node) for node in nodes)
-        if len({entry.issue for entry in entries}) != length:
+        if length != len({entry.issue for entry in entries}) or length != len(
+            {entry.item_id for entry in entries}
+        ):
+            return None
+        if any(entry.item_id == lane.slug or entry.issue == lane.issue for entry in entries):
             return None
         return model.Blockers(entries, count - length)
     except (KeyError, ValueError):
@@ -621,8 +626,7 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
         placed = _parent_steps(source, child, goal, identity, direct, flat)
     except (KeyError, ValueError, TrackerError):
         placed = None
-    result, rows = placed if placed is not None else (flat, issues)
-    return _enrich(source, child, result, rows)
+    return placed if placed is not None else _enrich(source, child, flat, issues)
 
 
 def _step_children(
@@ -671,7 +675,7 @@ def _parent_steps(
     identity: str,
     direct: tuple[Record, ...],
     flat: model.TrackerData,
-) -> tuple[model.TrackerData, list[tuple[Record, str | None]]] | None:
+) -> model.TrackerData | None:
     counts = []
     for issue in direct:
         count = grammar.dictionary(issue["subIssues"])["totalCount"]
@@ -713,13 +717,14 @@ def _parent_steps(
         issues,
         address=flat.source_address,
     )
+    result = _enrich(source, child, result, issues)
     enriched = tuple(
         replace(step, done_when=_issue_done_when(child, issue))
         for step, issue in zip(steps, branches, strict=True)
     )
     if shared:
         enriched += (model.Step.across_all(tuple(shared)),)
-    return replace(result, goals=(replace(result.goals[0], steps=enriched),)), issues
+    return replace(result, goals=(replace(result.goals[0], steps=enriched),))
 
 
 def _project_field(project: Record, wanted: str) -> str:
@@ -846,7 +851,7 @@ def _project_placement(
 
 def _project_steps(
     child: TrackerCLI, identity: str, expected: dict[str, str], lanes: tuple[model.Lane, ...]
-) -> tuple[model.Step, ...]:
+) -> tuple[tuple[model.Step, tuple[str, int] | None], ...]:
     if not lanes:
         return ()
     milestones: dict[tuple[str, int], model.Step] = {}
@@ -871,18 +876,16 @@ def _project_steps(
     # Milestone numbers are repository-local. Keep native numbers where possible.
     numbers: set[int] = set()
     next_number = max(step.n for step in milestones.values()) + 1
-    steps = []
+    steps: list[tuple[model.Step, tuple[str, int] | None]] = []
     for key in sorted(milestones):
         step = milestones[key]
         if step.n in numbers:
             step = replace(step, n=next_number)
             next_number += 1
         numbers.add(step.n)
-        steps.append(
-            replace(step, items=tuple(placements[key]), done_when=_milestone_done_when(child, *key))
-        )
+        steps.append((replace(step, items=tuple(placements[key])), key))
     if shared:
-        steps.append(model.Step.across_all(tuple(shared)))
+        steps.append((model.Step.across_all(tuple(shared)), None))
     return tuple(steps)
 
 
@@ -943,9 +946,13 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
         issues,
         address=links.github_project(source.owner, form, number),
     )
-    steps = _project_steps(child, identity, expected, result.lanes)
-    result = replace(result, goals=(replace(result.goals[0], steps=steps),))
-    return _enrich(source, child, result, issues)
+    placements = _project_steps(child, identity, expected, result.lanes)
+    result = _enrich(source, child, result, issues)
+    steps = tuple(
+        replace(step, done_when=_milestone_done_when(child, *key)) if key is not None else step
+        for step, key in placements
+    )
+    return replace(result, goals=(replace(result.goals[0], steps=steps),))
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:
