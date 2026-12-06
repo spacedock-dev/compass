@@ -1745,16 +1745,29 @@ class AttestCliJobTest(unittest.TestCase):
             jobs()["attest-cli"]["env"],
         )
         self.assertEqual(
-            'python3 scripts/release_transition.py assert-head --expected "$TARGET"',
-            code(prepare["run"]).splitlines()[1],
-        )
-        self.assertEqual(
             {
                 "pattern": self.ARTIFACT_PATTERN,
                 "merge-multiple": True,
                 "path": "${{ runner.temp }}/cli",
             },
             download["with"],
+        )
+
+    def test_signing_preparation_only_checks_the_checkout_and_hashes_the_assets(self) -> None:
+        (prepare,) = [step for step in steps("attest-cli") if step.get("id") == "prepare"]
+        self.assertNotIn("env", prepare)
+        self.assertEqual(
+            [
+                "set -euo pipefail",
+                'python3 scripts/release_transition.py assert-head --expected "$TARGET"',
+                'scripts/publish-cli.sh "$TAG" "$RUNNER_TEMP/cli" --dry-run',
+                'manifest="$RUNNER_TEMP/cli/checksums.txt"',
+                """digest=$(sha256sum < "$manifest" | cut -d ' ' -f 1)""",
+                r"""{ cat "$manifest"; printf '%s  checksums.txt\n' "$digest"; }"""
+                ' > "$RUNNER_TEMP/cli-attestation-subjects.txt"',
+                'printf \'checksums_sha256=%s\\n\' "$digest" >> "$GITHUB_OUTPUT"',
+            ],
+            code(prepare["run"]).splitlines(),
         )
 
     def test_a_reader_waits_for_successful_attestation_before_publication(self) -> None:
