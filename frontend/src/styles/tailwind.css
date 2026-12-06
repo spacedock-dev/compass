@@ -28,6 +28,7 @@
 @source '../drift/{CitationLink,CitedText,EntrySource,DriftLevelView,DriftStamp,ReadingControl,ReadingResult,WorkListView,ActivityHead,ActivityMarks,CheckRun,ShowMore,SteerBack,DriftBody,CiReadNote}.tsx';
 @source '../project/{ActivityViews,PlanView,ProjectDetail,ProjectsView,ScopeNav,parts}.tsx';
 @source '../plan/{PlanPage,PlanView}.tsx';
+@source '../workmap/WorkMapPage.tsx';
 @source '../help/Help.tsx';
 @source '../workstream/ChangesPanel.tsx';
 @source not '../**/*.test.*';
