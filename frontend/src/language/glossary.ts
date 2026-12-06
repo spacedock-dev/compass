@@ -1298,9 +1298,9 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
     planWaiting: kept([
       PLAN_WORDS.waiting,
       'New label',
-      'A lane paused on something outside it',
-      'Waiting on you, a session state',
-      'Plan lane and tracker group',
+      'An entry paused on something outside it',
+      'Waiting on you on a Work map item or session',
+      'Tracker table on Work map',
     ]),
   }) as const)();
 

@@ -520,7 +520,11 @@ On 2026-12-06, replacing the configured Plan body with Work map packages at 2,60
 on Node 26.12.1 and pnpm 12.21.0. The goal bars, step tiles, filters and reader state add
 14,796 bytes after removing the old goal, design, tracker and diagram sections.
 
-The packaged page may be at most **2,602,487 bytes**.
+On 2026-12-06, restoring configured file sections and correcting Work map's progress, session
+notices, and filters packages at 2,609,299 bytes on Node 26.12.1 and pnpm 12.21.0. The page is
+6,812 bytes larger than the first Work map build.
+
+The packaged page may be at most **2,609,299 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

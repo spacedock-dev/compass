@@ -100,7 +100,10 @@ describe('the first-layer glossary', () => {
       'Waiting',
     ]);
     expect(GLOSSARY).toHaveProperty('planInProgress.distinctFrom', 'Working, a session state');
-    expect(GLOSSARY).toHaveProperty('planWaiting.distinctFrom', 'Waiting on you, a session state');
+    expect(GLOSSARY).toHaveProperty(
+      'planWaiting.distinctFrom',
+      'Waiting on you on a Work map item or session',
+    );
   });
 
   it('has no open rows and keeps the Needs you navigation name', () => {

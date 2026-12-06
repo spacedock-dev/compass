@@ -3,14 +3,16 @@ import { PLAN_WORDS, SESSION_ROW_WORDS } from '../language/glossary';
 import { cn } from '../lib/utils';
 import { fragmentForRoute, type SessionRoute } from '../router/grammar';
 import { RouteAnchor } from '../sessions/RouteAnchor';
+import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { Icon, SESSION_TILE_ICONS } from '../ui/icons';
 import { titleLink } from '../ui/link';
-import { fromPlan, laneAbsences } from './model';
+import { fromPlan, laneAbsences, STATE_WORDS } from './model';
 import {
   SOURCE_REFUSALS,
   type PlanLink,
   type PlanModel,
+  type PlanNote,
   type PlanRepoDate,
   type PlanSessionReference,
 } from '../plan/model';
@@ -148,17 +150,21 @@ export function WaitingOnYou({
           <span id={waitingId} className="text-value font-bold">
             {SESSION_ROW_WORDS.waitingOnYou}
           </span>
-          <span className="rounded-pill bg-[var(--status-waiting-bg)] px-2.5 text-label font-bold text-[var(--status-waiting-ink)]">
-            {count}
-          </span>
+          {(count > 0 || trackerAsks !== null) && (
+            <span className="rounded-pill bg-[var(--status-waiting-bg)] px-2.5 text-label font-bold text-[var(--status-waiting-ink)]">
+              {count}
+            </span>
+          )}
+          {trackerAsks === null && (
+            <span className="text-body font-normal text-muted-foreground">
+              {PLAN_WORDS.trackerAsksNotMeasured}
+            </span>
+          )}
           <Icon name="caret-down" className={cn('ms-auto', open && 'rotate-180')} />
         </button>
       </h2>
       {open && (
         <div className="grid gap-4 px-5 pb-4">
-          {trackerAsks === null && (
-            <p className="m-0 text-muted-foreground">{PLAN_WORDS.trackerAsksNotMeasured}</p>
-          )}
           {trackerAsks?.length === 0 && (
             <p className="m-0 text-muted-foreground">{PLAN_WORDS.noTrackerAsks}</p>
           )}
@@ -334,6 +340,145 @@ export function WaitingOnYou({
         </div>
       )}
     </Card>
+  );
+}
+
+function PlanSection({
+  title,
+  sourceLabels = [],
+  children,
+}: {
+  readonly title: string;
+  readonly sourceLabels?: readonly string[];
+  readonly children: ReactNode;
+}) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId} className="grid min-w-0 gap-3">
+      <div>
+        <h2 id={headingId} className="m-0 text-head font-bold">
+          {title}
+        </h2>
+        {sourceLabels.length > 0 && (
+          <p className="m-0 text-label text-muted-foreground">
+            From <span data-authored>{[...new Set(sourceLabels)].join(', ')}</span>
+          </p>
+        )}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function NotesList({
+  notes,
+  label,
+}: {
+  readonly notes: readonly PlanNote[];
+  readonly label?: string;
+}) {
+  return (
+    <ul role="list" aria-label={label} className="m-0 grid list-none gap-4 p-0">
+      {notes.map(({ title, summary, date, linkHosts }, index) => (
+        <li key={`${title}:${index}`} className="grid gap-1">
+          <p className="m-0 max-w-[var(--measure)] font-semibold" data-authored>
+            {title}
+          </p>
+          {summary && (
+            <p className="m-0 max-w-[var(--measure)] text-muted-foreground" data-authored>
+              {summary}
+            </p>
+          )}
+          {date && <RepoDate date={date} />}
+          {linkHosts && linkHosts.length > 0 && (
+            <p className="m-0 text-label text-muted-foreground" data-authored>
+              {linkHosts.join(', ')}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function PlanFileSections({ design, tracker, diagrams }: PlanModel['fileSections']) {
+  const decisionGroups = design && [
+    { label: PLAN_WORDS.productDecisions, notes: design.rows.filter((note) => note.decided) },
+    { label: PLAN_WORDS.notDecidedYet, notes: design.rows.filter((note) => !note.decided) },
+  ];
+  return (
+    <>
+      {design && (
+        <PlanSection title="Design" sourceLabels={design.rows.map((note) => note.source)}>
+          {design.rows.length === 0 ? (
+            <p className="m-0 text-muted-foreground">
+              {design.incomplete ? PLAN_WORDS.notMeasured : 'No product decisions are listed.'}
+            </p>
+          ) : (
+            <Card className="grid gap-4 max-sm:p-4">
+              {decisionGroups
+                ?.filter(({ notes }) => notes.length)
+                .map(({ label, notes }) => (
+                  <div
+                    key={label}
+                    className="grid gap-3 border-0 border-solid border-[var(--rule)] not-first:border-t not-first:pt-4"
+                  >
+                    <h3 className="m-0 text-value font-bold">{label}</h3>
+                    <NotesList notes={notes} label={label} />
+                  </div>
+                ))}
+            </Card>
+          )}
+        </PlanSection>
+      )}
+      {tracker && (
+        <PlanSection title="Tracker" sourceLabels={tracker.rows.map((item) => item.source)}>
+          {tracker.rows.length === 0 ? (
+            <p className="m-0 text-muted-foreground">
+              {tracker.incomplete ? PLAN_WORDS.notMeasured : 'No tracker items are listed.'}
+            </p>
+          ) : (
+            <Card className="max-sm:p-4">
+              <ul role="list" className="m-0 grid list-none gap-4 p-0">
+                {tracker.rows.map(({ title, state, date }, index) => (
+                  <li
+                    key={`${title}:${index}`}
+                    className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5"
+                  >
+                    <div className="grid min-w-0 gap-1">
+                      <p className="m-0 max-w-[var(--measure)] font-semibold" data-authored>
+                        {title}
+                      </p>
+                      {date && <RepoDate date={date} />}
+                    </div>
+                    {state === 'unrecognised' ? (
+                      <span className="text-label text-muted-foreground">
+                        {PLAN_WORDS.statusNotRecognised}
+                      </span>
+                    ) : (
+                      <Badge>{state === 'waiting' ? PLAN_WORDS.waiting : STATE_WORDS[state]}</Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </PlanSection>
+      )}
+      {diagrams && (
+        <PlanSection title="Diagrams" sourceLabels={diagrams.rows.map((note) => note.source)}>
+          {diagrams.rows.length === 0 ? (
+            <p className="m-0 text-muted-foreground">
+              {diagrams.incomplete ? PLAN_WORDS.notMeasured : 'No diagrams are listed.'}
+            </p>
+          ) : (
+            <Card className="max-sm:p-4">
+              <NotesList notes={diagrams.rows} />
+            </Card>
+          )}
+        </PlanSection>
+      )}
+    </>
   );
 }
 

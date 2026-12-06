@@ -12,7 +12,7 @@ import { SESSION_TEXT_ORIGIN, sessionKey, sessionState, sessionTile, type Row } 
 import { observedFor } from '../observed/select';
 import { harnessLabels } from '../sessions/rows';
 import type { SessionRoute } from '../router/grammar';
-import type { ItemState } from '../workmap/model';
+import { COUNTED, type ItemState } from '../workmap/model';
 
 export type PlanTrackerAsk = NonNullable<ReadyPlan['trackerAsks']>[number] & {
   /* The issue, or null when no address was validated: the page then links the tracker's host. */
@@ -27,6 +27,12 @@ export interface PlanModel {
   readonly sources: readonly PlanSource[];
   readonly limits: string;
   readonly trackerIncomplete: boolean;
+  readonly fileWorkIncomplete: boolean;
+  readonly fileSections: {
+    readonly design: FileSection<PlanNote & { readonly decided: boolean }>;
+    readonly tracker: FileSection<PlanNote & { readonly state: ItemState }>;
+    readonly diagrams: FileSection<PlanNote>;
+  };
 }
 
 export interface PlanSessionReference {
@@ -91,6 +97,19 @@ export type PlanRepoDate = {
   readonly kind: 'changed' | 'proposed' | 'due' | 'target' | 'updated' | 'completed';
   readonly at: string | null;
 };
+
+export interface PlanNote {
+  readonly title: string;
+  readonly source: string;
+  readonly date: PlanRepoDate | undefined;
+  readonly summary?: string | null;
+  readonly linkHosts?: readonly string[];
+}
+
+type FileSection<Row> = {
+  readonly rows: readonly Row[];
+  readonly incomplete: boolean;
+} | null;
 
 /* The closed reasons the server gives for a refused source, each with its plain sentence. The page
    shows the sentence and never the server's words; a reason not on this list reads as unreadable. */
@@ -164,7 +183,11 @@ function issueOpens(href: string | null | undefined) {
 function issueReference(href: string | null | undefined) {
   const github = href?.match(/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/(\d+)$/);
   if (github) return `#${github[1]}`;
-  return href?.match(/^https:\/\/linear\.app\/[^/]+\/issue\/([^/]+)/)?.[1] ?? null;
+  return (
+    href?.match(
+      /^https:\/\/linear\.app\/[^/]+\/issue\/([A-Z][A-Z0-9]{0,9}-[1-9][0-9]{0,8})(?:\/[^/]+)?$/,
+    )?.[1] ?? null
+  );
 }
 
 const LINEAR_SOURCE_DETAILS: Partial<Record<PlanRefusalReason, string>> = {
@@ -235,6 +258,15 @@ const repositoryKinds: readonly string[] = [
   'diagrams',
 ];
 const draftPrefix = 'draft ';
+
+function readIncomplete(source: PublishedSource) {
+  return source.state !== 'ok' && source.state !== 'empty';
+}
+
+function isWorkFile({ kind }: PublishedSource) {
+  const fileKind = kind.startsWith(draftPrefix) ? kind.slice(draftPrefix.length) : kind;
+  return ['goals', 'tracker', 'lane brief', 'lane briefs'].includes(fileKind);
+}
 
 function sourceStatus(source: PublishedSource) {
   return source.state === 'ok'
@@ -336,6 +368,12 @@ function waitingRequest(row: ReturnType<typeof observedFor>['sessions'][number])
   return { request: 'The agent is waiting for your input.', requestAuthored: false };
 }
 
+function itemState(state: unknown): ItemState {
+  if (state === 'Status not recognised') return 'unrecognised';
+  if (state === 'dropped') return 'dropped';
+  return COUNTED.find((known) => known === state) ?? 'unmeasured';
+}
+
 export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel {
   const labels = harnessLabels((board ?? {}) as Row);
   const bySession = new Map<string, PlanSessionReference>();
@@ -377,7 +415,7 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
     lanes.set(lane.id, {
       id: lane.id,
       title: lane.title,
-      state: lane.state === 'Status not recognised' ? 'unrecognised' : (lane.state ?? 'unmeasured'),
+      state: itemState(lane.state),
       ref: issueReference(lane.link),
       waitsOn: lane.waitsOn ?? [],
       additionalDates: repoDates(lane.additionalDates),
@@ -392,9 +430,14 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
   }
 
   const trackerSources = plan.sources.filter(isTrackerSource);
+  function fileSection<Row>(kind: string, rows: readonly Row[]): FileSection<Row> {
+    const sources = plan.sources.filter((source) => source.kind === kind);
+    return sources.length ? { rows, incomplete: sources.some(readIncomplete) } : null;
+  }
   const goalOccurrences = new Map<string, number>();
   return {
-    trackerIncomplete: trackerSources.some(({ state }) => state !== 'ok' && state !== 'empty'),
+    trackerIncomplete: trackerSources.some(readIncomplete),
+    fileWorkIncomplete: plan.sources.some((source) => isWorkFile(source) && readIncomplete(source)),
     trackerAsks: plan.trackerAsksEnabled
       ? (plan.trackerAsks?.map((ask) => ({
           ...ask,
@@ -402,14 +445,46 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         })) ?? null)
       : undefined,
     waitingSessions,
+    fileSections: {
+      design: fileSection(
+        'decisions',
+        plan.design.map((item) => ({
+          title: item.title,
+          source: item.source,
+          date: repoDate(item.date),
+          summary: item.summary,
+          decided: item.decided,
+        })),
+      ),
+      tracker: fileSection(
+        'tracker',
+        plan.tracker.map((item) => ({
+          title: item.title,
+          source: item.source,
+          date: repoDate(item.date),
+          state: itemState(item.group),
+        })),
+      ),
+      diagrams: fileSection(
+        'diagrams',
+        plan.diagrams.map(({ title, caption, source, date, linkHosts }) => ({
+          title,
+          source,
+          date: repoDate(date),
+          summary: caption === title ? null : caption,
+          linkHosts,
+        })),
+      ),
+    },
     goals: plan.goals.map((goal) => {
-      // File goals can share an ID. Keep other goals' keys stable when a source disappears.
-      const occurrence = goalOccurrences.get(goal.id) ?? 0;
-      goalOccurrences.set(goal.id, occurrence + 1);
+      // File goals can share an ID. Only identical titles need a positional fallback.
+      const identity = JSON.stringify([goal.id, goal.title]);
+      const occurrence = goalOccurrences.get(identity) ?? 0;
+      goalOccurrences.set(identity, occurrence + 1);
       const items = (ids: readonly string[]) =>
         [...new Set(ids)].flatMap((id) => lanes.get(id) ?? []);
       return {
-        key: `${goal.id}:${occurrence}`,
+        key: `${identity}:${occurrence}`,
         title: goal.title,
         doneWhen: goal.doneWhen,
         date:

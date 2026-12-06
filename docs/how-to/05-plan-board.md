@@ -253,8 +253,10 @@ A lane reads as **not measured** when:
 - a cell such as `hull, paint` or `hull.` mentions it. That cell counts against every lane it
   mentions.
 
-Plan says how many of each goal's lanes are done. Dropped lanes, and lanes without a known status,
-are listed apart and left out of that count.
+Work map counts the items with a measured state. Dropped items and items without a measured
+state stay visible and are left out of progress. When a work source could not be fully read, All
+work names that limit. Declared design, tracker, and diagram files appear in their own sections
+below Goals.
 
 Once you declare `tracker.lane_column`, every tracker table must have that column exactly once.
 A table with none of your declared headers is ignored.

@@ -17,7 +17,7 @@ function PlanBoard({
   plan,
   board = arcadeBoard,
 }: {
-  readonly plan: ReadyPlan;
+  readonly plan: unknown;
   readonly board?: typeof arcadeBoard;
 }) {
   const [shell] = useState(() => {
@@ -448,5 +448,630 @@ export const FindsAnItemOutsideTheChosenStep: Story = {
     await expect(
       goal.queryByRole('link', { name: 'Create the seaside theme and buttons' }),
     ).toBeNull();
+  },
+};
+
+const reviewItem = (id: string, title: string, state: unknown, fields = {}) => ({
+  id,
+  title,
+  state,
+  doneWhen: null,
+  date: null,
+  sessions: [],
+  sessionsReason: 'none-found',
+  ...fields,
+});
+const reviewGoal = (
+  lanes: readonly string[],
+  title = 'Orbit chart',
+  steps: ReadyPlan['goals'][number]['steps'] = [],
+) => ({
+  id: 'chart',
+  title,
+  lanes,
+  steps,
+  doneWhen: null,
+  date: null,
+  proposal: null,
+});
+const reviewSource = (
+  kind: string,
+  state: ReadyPlan['sources'][number]['state'],
+  reason: string | null = null,
+) => ({
+  label: 'Planetarium',
+  kind,
+  state,
+  reason,
+  position: null,
+  fileLabel: null,
+});
+const quietBoard = { ...arcadeBoard, sessions: [], asks: [] };
+const allWork = async (canvasElement: HTMLElement) =>
+  within(await within(canvasElement).findByRole('region', { name: 'All work' }));
+
+export const AnUnfamiliarStateIsUnmeasured: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a'])],
+      lanes: [reviewItem('a', 'Label the chart', 'toString')],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const all = await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await userEvent.click(goal.getByRole('button', { name: /Orbit chart/, expanded: false }));
+    const row = within(goal.getByRole('listitem'));
+    await expect(row.getByText('Label the chart')).toBeVisible();
+    await expect(row.getByText('Not measured')).toBeVisible();
+    await expect(goal.getByText('Item progress is not measured')).toBeVisible();
+    await expect(all.getByText('Item progress is not measured')).toBeVisible();
+    await expect(all.getByText('1 without a measured state.', { exact: false })).toBeVisible();
+    await expect(
+      all.getByRole('img', { name: 'All work: Item progress is not measured, 1 not measured' }),
+    ).toBeVisible();
+    await expect(goal.queryByText(/All done|0 of 0 done/)).toBeNull();
+  },
+};
+
+export const ProgressCountsOnlyItemsWithAKnownState: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a', 'b', 'c', 'd', 'e'])],
+      lanes: [
+        reviewItem('a', 'Draw the chart', 'done'),
+        reviewItem('b', 'Retire the old chart', 'dropped'),
+        reviewItem('c', 'Print copies', null),
+        reviewItem('d', 'Choose ink', 'paused'),
+        reviewItem('e', 'Try the new press', 'Status not recognised'),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const all = await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await userEvent.click(goal.getByRole('button', { name: /Orbit chart/, expanded: false }));
+    await expect(goal.getAllByText('Not measured')).toHaveLength(2);
+    await expect(goal.getByText('Status not recognised')).toBeVisible();
+    await expect(goal.getByText(/3 not measured/)).toBeVisible();
+    await expect(all.getByText('1 of 1 done')).toBeVisible();
+    await expect(all.getByText(/1 dropped, not counted.*3 without a measured state/)).toBeVisible();
+    await expect(
+      all.getByRole('img', {
+        name: 'All work: 1 of 1 done, 1 dropped, not counted, 3 not measured',
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const OnlyDroppedWorkHasNoDenominator: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a'])],
+      lanes: [reviewItem('a', 'Retire the old chart', 'dropped')],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const all = await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await expect(goal.getByText('Only dropped work, not counted')).toBeVisible();
+    await expect(all.getByText('Only dropped work, not counted')).toBeVisible();
+    await expect(
+      all.getByRole('img', { name: /All work: Only dropped work, not counted/ }),
+    ).toBeVisible();
+    await expect(within(canvasElement).queryByText(/0 of 0 done/)).toBeNull();
+  },
+};
+
+export const EmptyGoalsAndStepsHaveNoDenominator: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [
+        reviewGoal(['a'], 'Orbit chart', [
+          { n: 1, name: 'Draw', doneWhen: null, items: ['a'] },
+          { n: 2, name: 'Print', doneWhen: null, items: [] },
+        ]),
+        { ...reviewGoal([], 'Empty goal'), id: 'empty' },
+      ],
+      lanes: [reviewItem('a', 'Draw the chart', 'running')],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await allWork(canvasElement);
+    await expect(
+      goalCard(canvasElement, 'Empty goal').getByText('No work is listed yet'),
+    ).toBeVisible();
+    await expect(
+      goalCard(canvasElement, 'Orbit chart').getByRole('button', {
+        name: /Print.*No work is listed yet/,
+      }),
+    ).toBeVisible();
+    await expect(within(canvasElement).queryByText(/0 of 0 done/)).toBeNull();
+  },
+};
+
+function coverageStory(
+  sources: readonly ReadyPlan['sources'][number][],
+  hasItems: boolean,
+  message?: string,
+): Story {
+  return {
+    args: {
+      board: quietBoard,
+      plan: {
+        ...contractPlan,
+        sources,
+        goals: hasItems ? [reviewGoal(['a'])] : [],
+        lanes: hasItems ? [reviewItem('a', 'Draw the chart', 'done')] : [],
+      },
+    },
+    play: async ({ canvasElement }) => {
+      const all = await allWork(canvasElement);
+      const progress = hasItems
+        ? '1 of 1 done'
+        : message
+          ? 'Item progress is not measured'
+          : 'No work is listed yet';
+      await expect(all.getByText(progress)).toBeVisible();
+      await expect(
+        all.getByRole('img', { name: `All work: ${progress}${message ? `. ${message}` : ''}` }),
+      ).toBeVisible();
+      if (message && !hasItems) {
+        const goals = within(within(canvasElement).getByRole('region', { name: 'Goals' }));
+        await expect(goals.queryByText('No goals are listed.')).toBeNull();
+        await expect(goals.getByText('Item progress is not measured.')).toBeVisible();
+      }
+      if (message) await expect(all.getByText(message)).toBeVisible();
+      else await expect(all.queryByText(/Some (work files|tracker sources)/)).toBeNull();
+      await expect(all.queryByText(/0 of 0 done/)).toBeNull();
+    },
+  };
+}
+export const AnEmptyReadReportsNoListedWork = coverageStory([reviewSource('goals', 'ok')], false);
+export const ARefusedGoalsFileLeavesProgressUnmeasured = coverageStory(
+  [reviewSource('goals', 'refused', 'over the row cap')],
+  false,
+  'Some work files could not be fully read.',
+);
+export const APartialTrackerReadQualifiesTheVisibleTotal = coverageStory(
+  [reviewSource('github project', 'refused', 'partial-result')],
+  true,
+  'Some tracker sources are not measured.',
+);
+export const ARefusedDiagramDoesNotQualifyWorkProgress = coverageStory(
+  [reviewSource('diagrams', 'refused', 'private')],
+  false,
+);
+export const ARefusedBriefQualifiesTheVisibleTotal = coverageStory(
+  [reviewSource('lane brief', 'refused', 'over the row cap')],
+  true,
+  'Some work files could not be fully read.',
+);
+
+const reviewSession = (sid: string, title: string, state: string) => ({
+  sid,
+  title,
+  state,
+  harness: 'claude',
+  project: 'Planetarium',
+});
+const sessionKey = (sid: string) => `session:${JSON.stringify(['claude', sid])}`;
+
+export const AClosedGoalShowsActivityAndIncompleteMatches: Story = {
+  args: {
+    board: {
+      ...quietBoard,
+      sessions: [
+        reviewSession('chart', 'Draw the chart', 'working'),
+        reviewSession('wait', 'Check the chart', 'needs_input'),
+      ],
+    },
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a'])],
+      lanes: [
+        reviewItem('a', 'Label the chart', 'not_started', {
+          sessions: [sessionKey('chart'), sessionKey('wait')],
+          sessionsReason: 'cannot-match',
+        }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await expect(goal.getByRole('button', { name: /Orbit chart/, expanded: false })).toBeVisible();
+    await expect(goal.getByText('1 session working · 1 waiting on you')).toBeVisible();
+    await expect(goal.getByText('Session matches are incomplete')).toBeVisible();
+  },
+};
+
+export const ALinkedSessionWithUnknownStateDoesNotReadAsQuiet: Story = {
+  args: {
+    board: { ...quietBoard, sessions: [reviewSession('chart', 'Label the chart', 'unpublished')] },
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a'])],
+      lanes: [
+        reviewItem('a', 'Print the chart', 'running', {
+          sessions: [sessionKey('chart')],
+          sessionsReason: null,
+        }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await expect(goal.getByText('Some session states are not known')).toBeVisible();
+    await expect(
+      goal.getByRole('link', { name: 'Open session Label the chart, State not known' }),
+    ).toBeVisible();
+    await expect(goal.queryByText('No session is working on this')).toBeNull();
+  },
+};
+
+export const AnItemLinksThreeSessionsAndCountsTheRest: Story = {
+  args: {
+    board: {
+      ...quietBoard,
+      sessions: [1, 2, 3, 4].map((n) => reviewSession(String(n), `Chart session ${n}`, 'working')),
+    },
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a'])],
+      lanes: [
+        reviewItem('a', 'Print the chart', 'running', {
+          sessions: ['1', '2', '3', '4'].map(sessionKey),
+          sessionsReason: 'cannot-match',
+        }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await expect(goal.getByText('4 sessions working')).toBeVisible();
+    await expect(goal.getByText('Session matches are incomplete')).toBeVisible();
+    const item = within(goal.getByRole('listitem'));
+    await expect(item.getAllByRole('link', { name: /Open session Chart session/ })).toHaveLength(3);
+    await expect(item.getByText('and 1 more')).toBeVisible();
+    await expect(item.getByText("Compass can't tell which sessions work on this")).toBeVisible();
+    await userEvent.click(item.getByRole('link', { name: /Open session Chart session 3/ }));
+    await expect(await canvas.findByRole('heading', { name: 'Chart session 3' })).toBeVisible();
+  },
+};
+
+function collapsedAsks(trackerAsksEnabled: boolean, local: boolean, measured: boolean): Story {
+  const plan = {
+    ...contractPlan,
+    trackerAsksEnabled,
+    trackerAsks: measured ? [] : null,
+    trackerAsksFreshForMs: measured ? 30_000 : null,
+    trackerRead: measured ? githubPlan('empty').trackerRead : null,
+    asks: local
+      ? [
+          {
+            id: 'question',
+            text: 'Choose a colour',
+            source: 'Journal',
+            at: null,
+            timeLabel: null,
+            lane: null,
+          },
+        ]
+      : [],
+  };
+  return {
+    args: { plan, board: quietBoard },
+    play: async ({ canvasElement }) => {
+      const waiting = within(
+        await within(canvasElement).findByRole('region', { name: 'Waiting on you' }),
+      );
+      const notice = 'Tracker asks are not measured.';
+      if (local) await expect(waiting.getByText('Choose a colour')).toBeVisible();
+      if (measured) await expect(waiting.getByText('No tracker asks.')).toBeVisible();
+      await userEvent.click(
+        waiting.getByRole('button', { name: /Waiting on you/, expanded: true }),
+      );
+      if (trackerAsksEnabled && !measured) {
+        await expect(waiting.getByText(notice)).toBeVisible();
+        await expect(waiting.queryByText('0')).toBeNull();
+      } else await expect(waiting.queryByText(notice)).toBeNull();
+      await expect(waiting.queryByText('Choose a colour')).toBeNull();
+    },
+  };
+}
+export const FoldingAnUnmeasuredTrackerAskListShowsTheLimit = collapsedAsks(true, false, false);
+export const FoldingOneLocalAskShowsTheTrackerLimit = collapsedAsks(true, true, false);
+export const FoldingAMeasuredEmptyTrackerAskListShowsNoLimit = collapsedAsks(true, false, true);
+export const FoldingWithTrackerAsksDisabledShowsNoLimit = collapsedAsks(false, false, false);
+
+const searchPlan = {
+  ...contractPlan,
+  goals: [
+    reviewGoal(['a', 'b', 'c'], 'Orbit chart', [
+      { n: 1, name: 'Draw', doneWhen: null, items: ['a', 'c'] },
+      { n: 2, name: 'Label', doneWhen: null, items: ['b'] },
+    ]),
+  ],
+  lanes: [
+    reviewItem('a', 'Draw the orbit', 'running'),
+    reviewItem('b', 'Label the orbit', 'running'),
+    reviewItem('c', 'Choose the ink', 'not_started'),
+  ],
+};
+
+function matchesAcrossSteps(search: boolean): Story {
+  return {
+    args: { plan: searchPlan, board: quietBoard },
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      const all = await allWork(canvasElement);
+      const goal = goalCard(canvasElement, 'Orbit chart');
+      await userEvent.click(goal.getByRole('button', { name: /Draw.*completion/ }));
+      await expect(goal.getByText('Draw the orbit')).toBeVisible();
+      await expect(goal.queryByText('Label the orbit')).toBeNull();
+      if (search) await userEvent.type(all.getByRole('searchbox', { name: 'Find' }), 'orbit');
+      else await userEvent.click(all.getByRole('button', { name: /^In progress/ }));
+      await expect(goal.getByText('2 of 3 items match the filters')).toBeVisible();
+      await expect(goal.getByText('Draw the orbit')).toBeVisible();
+      await expect(goal.getByText('Label the orbit')).toBeVisible();
+      await expect(goal.queryByText('Choose the ink')).toBeNull();
+      await userEvent.click(all.getByRole('button', { name: 'Clear' }));
+      await expect(
+        goal.getByRole('button', { name: /Draw.*completion/, pressed: true }),
+      ).toBeVisible();
+      await expect(goal.queryByText('Label the orbit')).toBeNull();
+      await expect(goal.getByText('Choose the ink')).toBeVisible();
+      await expect(canvas.getByRole('button', { name: 'By status' })).toBeDisabled();
+    },
+  };
+}
+export const FindShowsMatchingTitlesInEveryStep = matchesAcrossSteps(true);
+export const TheStateFilterShowsMatchesInEveryStep = matchesAcrossSteps(false);
+
+export const FindMatchesLinearKeysAndExactIssueNumbers: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['linear', 'github', 'other'])],
+      lanes: [
+        reviewItem('linear', 'Print the chart', 'not_started', {
+          link: 'https://linear.app/orchard-labs/issue/ORC-3/print-the-chart',
+        }),
+        reviewItem('github', 'Draw the chart', 'not_started', {
+          link: 'https://github.com/example/arcade/issues/3',
+        }),
+        reviewItem('other', 'Hang the chart', 'not_started', {
+          link: 'https://github.com/example/arcade/issues/30',
+        }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const all = await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    const find = all.getByRole('searchbox', { name: 'Find' });
+    for (const [query, linear, github] of [
+      ['ORC-3', true, false],
+      ['orc-3', true, false],
+      ['3', true, true],
+      ['#3', false, true],
+    ] as const) {
+      await userEvent.clear(find);
+      await userEvent.type(find, query);
+      if (linear)
+        await expect(goal.getByRole('link', { name: 'Open issue ORC-3 in Linear' })).toBeVisible();
+      else await expect(goal.queryByText('Print the chart')).toBeNull();
+      if (github)
+        await expect(goal.getByRole('link', { name: 'Open issue #3 on GitHub' })).toBeVisible();
+      else await expect(goal.queryByText('Draw the chart')).toBeNull();
+      await expect(goal.queryByText('Hang the chart')).toBeNull();
+    }
+  },
+};
+
+export const CloseAndBulkControlsRespectTheReaderDuringFind: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a']), { ...reviewGoal(['b'], 'Moon chart'), id: 'moon' }],
+      lanes: [
+        reviewItem('a', 'Draw the orbit', 'not_started'),
+        reviewItem('b', 'Draw the moon', 'not_started'),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const all = await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    const moon = goalCard(canvasElement, 'Moon chart');
+    const find = all.getByRole('searchbox', { name: 'Find' });
+    const toggle = goal.getByRole('button', { name: /Orbit chart/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.type(find, 'orbit');
+    await expect(goal.getByText('Draw the orbit')).toBeVisible();
+    await userEvent.click(all.getByRole('button', { name: 'Clear' }));
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.type(find, 'orbit');
+    await userEvent.click(toggle);
+    await expect(goal.queryByText('Draw the orbit')).toBeNull();
+    await userEvent.click(all.getByRole('button', { name: 'Clear' }));
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.type(find, 'orbit');
+    await userEvent.click(canvas.getByRole('button', { name: 'Close all' }));
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(canvas.getByRole('button', { name: 'Open all' }));
+    await expect(goal.getByText('Draw the orbit')).toBeVisible();
+    await expect(moon.getByText('No work in this goal matches the filters.')).toBeVisible();
+    await userEvent.click(all.getByRole('button', { name: 'Clear' }));
+    await expect(moon.getByText('Draw the moon')).toBeVisible();
+  },
+};
+
+const fileResults = {
+  design: [
+    {
+      title: 'Pick a red cover',
+      summary: 'Use the thicker paper.',
+      decided: true,
+      source: 'Filed notes',
+      date: null,
+    },
+    { title: 'Pick a typeface', summary: null, decided: false, source: 'Filed notes', date: null },
+  ],
+  tracker: [
+    { title: 'Print special tickets', group: 'waiting', source: 'Filed tracker', date: null },
+  ],
+  diagrams: [],
+};
+export const ConfiguredFileResultsFollowGoalsAndStayOutOfAllWork: Story = {
+  args: {
+    plan: {
+      ...contractPlan,
+      ...fileResults,
+      sources: ['decisions', 'tracker', 'diagrams'].map((kind) => reviewSource(kind, 'ok')),
+    },
+    board: quietBoard,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const all = await allWork(canvasElement);
+    const design = within(canvas.getByRole('region', { name: 'Design' }));
+    await expect(
+      within(design.getByRole('list', { name: 'Product decisions' })).getByText('Pick a red cover'),
+    ).toBeVisible();
+    await expect(
+      within(design.getByRole('list', { name: 'Not decided yet' })).getByText('Pick a typeface'),
+    ).toBeVisible();
+    const tracker = within(canvas.getByRole('region', { name: 'Tracker' }));
+    await expect(tracker.getByText('Print special tickets')).toBeVisible();
+    await expect(tracker.getByText('Waiting')).toBeVisible();
+    await expect(
+      within(canvas.getByRole('region', { name: 'Diagrams' })).getByText('No diagrams are listed.'),
+    ).toBeVisible();
+    await expect(all.getByText('2 of 4 done')).toBeVisible();
+  },
+};
+
+export const ATrackerOnlyMapHasNoFileSections: Story = {
+  args: {
+    plan: {
+      ...contractPlan,
+      ...fileResults,
+      diagrams: [
+        {
+          title: 'Orbit diagram',
+          caption: 'Orbital paths',
+          source: 'Filed diagrams',
+          date: null,
+          linkHosts: [],
+          kind: 'mermaid',
+          body: 'graph TD; A-->B',
+        },
+      ],
+      sources: [reviewSource('github project', 'ok')],
+      trackerRead: githubPlan('empty').trackerRead,
+    },
+    board: quietBoard,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await allWork(canvasElement);
+    for (const name of ['Design', 'Tracker', 'Diagrams'])
+      await expect(canvas.queryByRole('region', { name })).toBeNull();
+    await expect(canvas.getByRole('button', { name: 'By goal', pressed: true })).toBeVisible();
+  },
+};
+
+export const AWaitingOnlyGoalStartsOpen: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['a'])],
+      lanes: [reviewItem('a', 'Approve the chart', 'waiting')],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await expect(goal.getByRole('button', { name: /Orbit chart/, expanded: true })).toBeVisible();
+    await expect(goal.getByText('Approve the chart')).toBeVisible();
+  },
+};
+
+export const WaitsOnShowsUnfinishedDependenciesForOpenItems: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['active', 'done', 'dropped', 'before', 'finished'])],
+      lanes: [
+        reviewItem('active', 'Print the chart', 'running', { waitsOn: ['before', 'finished'] }),
+        reviewItem('done', 'Store the old chart', 'done', { waitsOn: ['before'] }),
+        reviewItem('dropped', 'Retire the draft', 'dropped', { waitsOn: ['before'] }),
+        reviewItem('before', 'Choose paper', 'not_started', {
+          link: 'https://github.com/example/arcade/issues/6',
+        }),
+        reviewItem('finished', 'Prepare the press', 'done', {
+          link: 'https://github.com/example/arcade/issues/7',
+        }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    const row = (name: string) => within(goal.getByText(name).closest('li') as HTMLElement);
+    await expect(row('Print the chart').getByText('Waits on #6')).toBeVisible();
+    for (const title of ['Store the old chart', 'Retire the draft']) {
+      const closed = row(title);
+      await expect(closed.getByText(title)).toBeVisible();
+      await expect(closed.queryByText(/Waits on/)).toBeNull();
+    }
+  },
+};
+
+export const AConfiguredDiagramShowsItsCaptionAndLinkHosts: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      sources: [reviewSource('diagrams', 'ok')],
+      diagrams: [
+        {
+          title: 'Orbit diagram',
+          caption: 'Orbital paths',
+          source: 'Filed diagrams',
+          date: null,
+          linkHosts: ['planetarium.example'],
+          kind: 'mermaid',
+          body: 'Internal drawing source',
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const diagrams = within(await canvas.findByRole('region', { name: 'Diagrams' }));
+    await expect(diagrams.getByText('Orbit diagram')).toBeVisible();
+    await expect(diagrams.getByText('Orbital paths')).toBeVisible();
+    await expect(diagrams.getByText('planetarium.example')).toBeVisible();
+    await expect(diagrams.queryByText('Internal drawing source')).toBeNull();
+    await expect(diagrams.queryByText('No diagrams are listed.')).toBeNull();
   },
 };

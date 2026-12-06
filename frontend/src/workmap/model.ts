@@ -59,12 +59,16 @@ export function tally(items: readonly WorkMapItem[]): Tally {
   if (counts.dropped > 0) parts.push(`${counts.dropped} dropped, not counted`);
   const unknown = counts.unmeasured + counts.unrecognised;
   if (unknown) parts.push(`${unknown} not measured`);
-  const rest = items.length === 0 ? 'No work is listed yet' : parts.join(' · ') || 'All done';
-  const progress =
-    counted === 0 && unknown > 0
+  const empty = !counted && !unknown;
+  const rest = empty ? '' : parts.join(' · ') || 'All done';
+  const progress = counted
+    ? `${counts.done} of ${counted} done`
+    : unknown
       ? 'Item progress is not measured'
-      : `${counts.done} of ${counted} done`;
-  const label = `${progress}${parts.length ? `, ${parts.join(', ')}` : ''}`;
+      : counts.dropped
+        ? 'Only dropped work, not counted'
+        : 'No work is listed yet';
+  const label = `${progress}${!empty && parts.length ? `, ${parts.join(', ')}` : ''}`;
   return { counts, counted, done: counts.done, rest, label, progress };
 }
 
@@ -94,6 +98,7 @@ export const noFilters: Filters = { states: new Set(), withSession: false, text:
 export interface WorkMapState {
   readonly view: WorkMapView;
   readonly expanded: ReadonlySet<string> | null;
+  readonly closedWhileFiltering: ReadonlySet<string>;
   readonly steps: ReadonlyMap<string, number>;
   readonly filters: Filters;
 }
@@ -101,6 +106,7 @@ export interface WorkMapState {
 export const initialWorkMapState: WorkMapState = {
   view: 'goal',
   expanded: null,
+  closedWhileFiltering: new Set(),
   steps: new Map(),
   filters: noFilters,
 };

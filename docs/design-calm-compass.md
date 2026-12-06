@@ -389,7 +389,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Tracker asks | New label | Open issues with a declared label assigned to the signed-in account | Log asks and sessions waiting for a reply | Waiting on you on Plan |
 | Tracker asks are not measured. | New label | An opted-in source lacks a complete ask read | No tracker asks. | Waiting on you on Plan |
 | Updated | New label | When the tracker last changed a goal | Completed, a recorded outcome | Plan goal dates |
-| Waiting | New label | A lane paused on something outside it | Waiting on you, a session state | Plan lane and tracker group |
+| Waiting | New label | An entry paused on something outside it | Waiting on you on a Work map item or session | Tracker table on Work map |
 
 Check means a Compass progress check on the first layer. Use "tests and builds" for the
 agent's own runs. Allowance belongs to the plan quota. The

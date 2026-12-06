@@ -49,3 +49,124 @@ it('keeps the goal, step, filters, Find and view through a refresh and a visit t
   expect(goal().queryByRole('region', { name: 'Step 1 · Project scaffold' })).toBeNull();
   expect(goal().getByRole('region', { name: 'Step 2 · App shell' })).toBeVisible();
 });
+
+it.each(['removed', 'reordered'])(
+  'keeps the second same-ID goal open with its chosen step when its sibling is %s',
+  async (change) => {
+    const [first] = arcadePlan.goals;
+    if (!first) throw new Error('Expected the arcade foundation fixture.');
+    const east = { ...first, title: 'East dome' };
+    const west = { ...first, title: 'West dome' };
+    const getResponses: Record<string, unknown> = {
+      '/api/plan': { ...arcadePlan, goals: [east, west] },
+    };
+    const page = mountShell({ hash: '#n=plan', data: arcadeBoard, getResponses });
+    await page.settle();
+    const eastCard = () => within(screen.getByRole('article', { name: 'East dome' }));
+    fireEvent.click(eastCard().getByRole('button', { name: /East dome/, expanded: true }));
+    const goal = () => within(screen.getByRole('article', { name: 'West dome' }));
+    const chart = 'Open session Build the shared game frame, Working';
+    fireEvent.click(goal().getByRole('button', { name: /West dome/, expanded: false }));
+    fireEvent.click(goal().getByRole('button', { name: /App shell/ }));
+    getResponses['/api/plan'] = {
+      ...arcadePlan,
+      goals: change === 'removed' ? [west] : [west, east],
+    };
+    await act(async () => page.clock.advance(FALLBACK_POLL_MS));
+    const verify = () => {
+      expect(goal().getByRole('button', { name: /West dome/, expanded: true })).toBeVisible();
+      expect(goal().getByRole('button', { name: /App shell/, pressed: true })).toBeVisible();
+      expect(goal().getByRole('link', { name: chart })).toBeVisible();
+      expect(goal().queryByRole('region', { name: 'Step 1 · Project scaffold' })).toBeNull();
+      if (change === 'reordered')
+        expect(
+          eastCard().getByRole('button', { name: /East dome/, expanded: false }),
+        ).toBeVisible();
+    };
+    verify();
+    fireEvent.click(goal().getByRole('link', { name: chart }));
+    await page.settle();
+    expect(screen.queryByRole('heading', { name: 'Work map' })).toBeNull();
+    await page.go('#n=plan');
+    verify();
+  },
+);
+
+it('opens the first in-progress goal when goals arrive on a refresh', async () => {
+  const getResponses: Record<string, unknown> = {
+    '/api/plan': { ...arcadePlan, goals: [], lanes: [] },
+  };
+  const page = mountShell({ hash: '#n=plan', data: arcadeBoard, getResponses });
+  await page.settle();
+  expect(screen.queryByRole('article')).toBeNull();
+  const [item] = arcadePlan.lanes;
+  const [first] = arcadePlan.goals;
+  if (!item || !first) throw new Error('Expected an arcade goal and item.');
+  const drawing = { ...item, state: 'running', title: 'Draw the sketch' };
+  const drawingGoal = { ...first, lanes: [drawing.id], steps: [] };
+  getResponses['/api/plan'] = { ...arcadePlan, goals: [drawingGoal], lanes: [drawing] };
+  await act(async () => page.clock.advance(FALLBACK_POLL_MS));
+  const goal = within(screen.getByRole('article', { name: drawingGoal.title }));
+  expect(goal.getByRole('button', { name: /Arcade foundation/, expanded: true })).toBeVisible();
+  expect(goal.getByText('Draw the sketch')).toBeVisible();
+});
+
+it.each([
+  ['Due', '2026-12-08', 'goal'],
+  ['Target', '2026-11-06', 'goal'],
+  ['Completed', '2026-11-05T16:00:00Z', 'item'],
+  ['Updated', '2026-11-05T12:00:00Z', 'item'],
+  ['Changed', '2026-11-24', 'tracker'],
+  ['Proposed, not merged', null, 'goal'],
+] as const)('shows %s with timestamp %s on the %s row', async (label, at, where) => {
+  const [goal] = arcadePlan.goals;
+  const [item] = arcadePlan.lanes;
+  if (!goal || !item) throw new Error('Expected an arcade goal and item.');
+  const date = at === null ? null : { label, at };
+  const plan = {
+    ...arcadePlan,
+    goals: [
+      {
+        ...goal,
+        lanes: [item.id],
+        steps: [],
+        date: where === 'goal' ? date : null,
+        proposal: at === null ? label : null,
+      },
+    ],
+    lanes: [{ ...item, state: 'running', additionalDates: where === 'item' && date ? [date] : [] }],
+    tracker:
+      where === 'tracker'
+        ? [{ title: 'Paint the sign', group: 'done', source: 'Plan files', date }]
+        : [],
+    sources:
+      where === 'tracker'
+        ? [
+            {
+              kind: 'tracker',
+              label: 'Plan files',
+              state: 'ok',
+              reason: null,
+              position: null,
+              fileLabel: null,
+            },
+          ]
+        : [],
+  };
+  const page = mountShell({
+    hash: '#n=plan',
+    data: arcadeBoard,
+    getResponses: { '/api/plan': plan },
+  });
+  await page.settle();
+  const card = within(screen.getByRole('article', { name: goal.title }));
+  const row =
+    where === 'tracker'
+      ? within(screen.getByRole('region', { name: 'Tracker' }))
+      : where === 'item'
+        ? within(card.getByRole('listitem'))
+        : card;
+  const value = row.getByText(new RegExp(`^${label}`));
+  expect(value).toBeVisible();
+  if (at) expect(value).toHaveAttribute('datetime', at);
+});
