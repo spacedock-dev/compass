@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+import time
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -356,7 +357,22 @@ class GitHubAdapterTest(TrackerTestCase):
             return subprocess.CompletedProcess(argv, code)
 
         self.runner.side_effect = replay
-        return self.result(lambda: self.snapshot(str(self.attempt), sources=(declaration,))[0])
+        return self.settled_read(declaration)
+
+    def settled_read(self, declaration: tracker_source.Declaration) -> tracker_refresh.Observation:
+        def observe() -> tracker_refresh.Observation:
+            return self.snapshot(str(self.attempt), sources=(declaration,))[0]
+
+        observed = self.result(observe)
+        stop = time.monotonic() + 3
+        while observed.data is not None:
+            with self.refresh._lock:
+                idle = declaration.key not in self.refresh._active
+            if idle:
+                return observe()
+            self.assertLess(time.monotonic(), stop, "GitHub text worker did not finish")
+            time.sleep(0.005)
+        return observed
 
     def measured(self, observation: tracker_refresh.Observation) -> tracker_refresh.TrackerData:
         self.assertIsNone(observation.reason)
@@ -672,7 +688,10 @@ class GitHubAdapterTest(TrackerTestCase):
 
                 def reply(args: tuple[str, ...], command_failure: bool = command_failure) -> Any:
                     nodes = [
-                        {**expected[arg.partition("=")[2]], "body": "Normal paragraph."}
+                        {
+                            **expected[arg.partition("=")[2]],
+                            "body": "Normal paragraph.\n\n- [x] Normal task",
+                        }
                         for arg in args
                         if arg.startswith("variables[ids][]=")
                     ]
@@ -688,9 +707,13 @@ class GitHubAdapterTest(TrackerTestCase):
                 capped = self.work_map_payload(first)["lanes"]
                 self.assertEqual(2, len(self.text_calls))
                 self.assertEqual(21, len(capped))
-                self.assertTrue(
-                    all("summary" not in item and "checklist" not in item for item in capped)
-                )
+                for item in capped[:20]:
+                    self.assertEqual("Normal paragraph.", item.pop("summary"))
+                    self.assertEqual(
+                        [{"text": "Normal task", "checked": True}], item.pop("checklist")
+                    )
+                self.assertNotIn("summary", capped[20])
+                self.assertNotIn("checklist", capped[20])
                 no_text = self.measured(self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows)))
                 self.assertEqual(capped, self.work_map_payload(no_text)["lanes"])
 

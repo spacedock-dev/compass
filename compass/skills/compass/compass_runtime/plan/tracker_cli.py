@@ -24,6 +24,18 @@ if TYPE_CHECKING:
 GITHUB_API = "https://api.github.com"
 GITHUB_GRAPHQL = f"{GITHUB_API}/graphql"
 LINEAR_VIEWER_QUERY = "query { viewer { id } }"
+LINEAR_MILESTONE_LIMIT = 50
+LINEAR_MILESTONE_QUERY = f"""
+query ProjectMilestones($id: String!) {{
+  project(id: $id) {{
+    id
+    projectMilestones(first: {LINEAR_MILESTONE_LIMIT}) {{
+      nodes {{ id project {{ id }} description }}
+      pageInfo {{ hasNextPage }}
+    }}
+  }}
+}}
+"""
 ISSUE_TEXT_BATCH_SIZE = 20
 LINEAR_ISSUE_TEXT_QUERY = f"""
 query IssueText($ids: [ID!]!) {{
@@ -33,9 +45,7 @@ query IssueText($ids: [ID!]!) {{
   }}
 }}
 """
-_LINEAR_READ_COMMANDS = frozenset(
-    {("project", "view"), ("milestone", "list"), ("milestone", "view"), ("issue", "query")}
-)
+_LINEAR_READ_COMMANDS = frozenset({("project", "view"), ("milestone", "list"), ("issue", "query")})
 # Leave time to clean up an optional read timeout and publish the completed membership.
 _OPTIONAL_RESERVE_SECONDS = 0.25
 
@@ -137,6 +147,26 @@ def _json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def _non_json_constant(_word: str) -> object:
     raise ValueError("non-JSON constant")
+
+
+def _linear_api_variables(query: str, raw: str) -> bool:
+    try:
+        variables = json.loads(raw, object_pairs_hook=_json_object)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(variables, dict):
+        return False
+    if query == LINEAR_MILESTONE_QUERY:
+        project = variables.get("id")
+        return set(variables) == {"id"} and isinstance(project, str) and is_linear_id(project)
+    ids = variables.get("ids")
+    return (
+        set(variables) == {"ids"}
+        and isinstance(ids, list)
+        and 1 <= len(ids) <= ISSUE_TEXT_BATCH_SIZE
+        and all(isinstance(identity, str) and is_linear_id(identity) for identity in ids)
+        and len(ids) == len(set(ids))
+    )
 
 
 def _response(code: int, stdout: bytes, stderr: bytes, *, graphql: bool) -> object:
@@ -245,27 +275,14 @@ class TrackerCLI:
         scope = ("--workspace", self._linear_workspace)
         if arguments == (*scope, "api", LINEAR_VIEWER_QUERY):
             return True
-        if len(arguments) == 6 and arguments[:5] == (
-            *scope,
-            "api",
-            LINEAR_ISSUE_TEXT_QUERY,
-            "--variables-json",
+        if (
+            len(arguments) == 6
+            and arguments[:3] == (*scope, "api")
+            and arguments[3] in (LINEAR_ISSUE_TEXT_QUERY, LINEAR_MILESTONE_QUERY)
+            and arguments[4] == "--variables-json"
         ):
-            try:
-                variables = json.loads(arguments[-1], object_pairs_hook=_json_object)
-                ids = variables["ids"]
-                if (
-                    set(variables) == {"ids"}
-                    and isinstance(ids, list)
-                    and 1 <= len(ids) <= ISSUE_TEXT_BATCH_SIZE
-                    and all(
-                        isinstance(identity, str) and is_linear_id(identity) for identity in ids
-                    )
-                    and len(ids) == len(set(ids))
-                ):
-                    return True
-            except (KeyError, ValueError, TypeError, RecursionError):
-                pass
+            if _linear_api_variables(arguments[3], arguments[5]):
+                return True
             raise TrackerError(Reason.UNREADABLE_OUTPUT)
         if arguments[:3] != (*scope, "--no-input") or arguments[3:5] not in _LINEAR_READ_COMMANDS:
             raise TrackerError(Reason.UNREADABLE_OUTPUT)

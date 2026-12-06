@@ -191,9 +191,12 @@ in the summary slot takes the place of the checklist, since the page would count
 list as complete. A body read with no usable first paragraph can publish `summary: null`.
 An unread body omits both fields. A body with no checklist omits `checklist`.
 
-The adapters ask for up to 20 issue bodies or descriptions per optional query, after membership
-and the other tracker reads. Identity and update time must match the membership read. If a text
-query fails or hits a cap, the source keeps its items and drops its text for that refresh.
+Membership is available for publication before the optional text read starts. The adapters ask
+for up to 20 issue bodies or descriptions per query under a separate eight-second deadline.
+Compass retains filtered text in memory per source, keyed by issue ID and update time. It reuses
+text only with a current membership read at the same revision, requests missing revisions, and
+drops entries for items that leave the source. Each failed batch leaves its issue text unavailable.
+Other verified batches remain available.
 A replay with 100 issues and a 335-byte description per issue added 49,181 CLI stdout bytes
 across five GitHub calls or 45,145 across five Linear calls. The published item fields added
 40,800 bytes of compact UTF-8 JSON per provider. The existing ceilings are 256 KiB per stdout

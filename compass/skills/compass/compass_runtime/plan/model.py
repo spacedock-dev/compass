@@ -206,6 +206,7 @@ class Lane:
     tracker_folder: bool = False
     tracker_item: bool = False
     issue_text: IssueText | None = None
+    tracker_issue_id: str | None = field(default=None, repr=False)
 
 
 def file_state_reason(state: str | None) -> str | None:

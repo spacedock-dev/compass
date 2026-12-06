@@ -1354,8 +1354,8 @@ these commands run. See [platform-specific behavior](COMPATIBILITY.md#platform-s
 
 A direct loopback Plan fetch, including an automatic refresh, can schedule one read per
 declaration in `compass-plan.json`. Compass runs the resolved CLI off the request thread with
-closed input and a private working folder. Up to four sources run at once, each with an
-eight-second deadline, at most 32 commands and a 1 MiB combined output budget. Per command,
+closed input and a private working folder. Up to four sources run at once. Each membership
+read has an eight-second deadline, at most 32 commands and a 1 MiB combined output budget. Per command,
 stdout is capped at 256 KiB and stderr at 8 KiB. Diagnosis and SessionStart start no tracker
 process.
 
@@ -1386,9 +1386,13 @@ issue number and URL for each blocker. These reads come before optional step des
 of labels or assignees must be complete and hold at most 20 entries per issue. The queries ask
 for up to 21 entries to detect overflow. They share the command, time and byte budgets with
 membership, which stays readable when an optional read fails.
-After these reads and step completion text, an enabled source requests issue bodies in batches
-of up to 20. Compass checks the node ID, issue address and update time against the membership read.
-The same capture bounds and source budgets apply. Issue bodies stay out of membership queries.
+After membership is available for publication, an enabled source requests issue bodies in batches
+of up to 20. Compass checks the node ID, issue address and update time against membership.
+The follow-up has its own eight-second deadline, 32-command allowance and 1 MiB output budget.
+The same per-command capture bounds apply. Compass holds only the filtered excerpts in memory
+for each source, keyed by issue ID and update time. It drops entries when membership or a
+revision changes, and clears them when settings change. A failed batch leaves its text unavailable
+and other verified batches usable. Text publishes only with current membership at the same revision.
 Compass compares the label names and logins locally. It keeps the normalized viewer comparison
 key, label names and whether each issue is open and assigned to that account in the in-memory
 result so it can compare observations across sources. Publication drops logins and raw provider
@@ -1429,10 +1433,10 @@ within that selection. Titles, workflow states and available dates feed the same
 redaction and freshness rules used for GitHub. A list of 200 or more issue rows makes the read
 unmeasured. The CLI applies its normal archive filter. For a whole project with milestone issues,
 Compass reads the milestone list for step names and manual order. A failed milestone list or
-unverified placement leaves the flat goal readable. It requests milestone details once per step
-with issues, up to 50 and within the existing per-source command, byte and time limits. The CLI's
-details response can include issues. Compass uses the milestone description and leaves the step's
-completion condition empty when the details are unavailable or malformed.
+unverified placement leaves the flat goal readable. One fixed API query in the declared workspace
+asks the verified project for up to 50 milestone IDs, parent IDs and descriptions. Compass leaves
+step completion text empty for unavailable or malformed descriptions. An incomplete page leaves
+all completion text empty while keeping the verified steps.
 
 The issue response includes assignee information, labels and blocking relations. Compass reads
 blockers from those relations using the existing issue query. Linear's CLI returns up to 100
@@ -1449,10 +1453,10 @@ link is rebuilt from the declared workspace and either the issue key or the proj
 [host rule](#tracker-links). The URL Linear returns carries the issue or project name in its
 path and is never echoed.
 
-The issue membership command supplies no descriptions. After membership and the other tracker
-reads, an enabled source uses a fixed `linear api` query in the same workspace to request the IDs,
-update times and descriptions of up to 20 member issues at a time. The same capture bounds and
-source budgets apply.
+After membership is available for publication, an enabled source uses a fixed `linear api` query
+in the same workspace to request the IDs, update times and descriptions of up to 20 member issues
+at a time. Linear uses the same separate follow-up budget and revision-bound, memory-only
+retention as GitHub.
 
 Remove a declaration or start with `--no-plan-trackers` or `--no-plan` to stop tracker reads.
 `--no-git` controls local Git reads independently. The CI-read switch controls Check progress.

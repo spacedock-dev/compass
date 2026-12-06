@@ -298,7 +298,9 @@ class TrackerLauncherTest(TrackerTestCase):
                 child.read_json(args)
         self.assertEqual(0, self.runner.call_count)
 
-    def test_linear_milestone_view_runs_only_in_the_declared_workspace(self) -> None:
+    def test_linear_milestone_query_requires_the_declared_workspace_and_one_project_uuid(
+        self,
+    ) -> None:
         source = tracker_source.declaration(
             {"provider": "linear", "kind": "project", "workspace": "chosen", "project": "Example"}
         )
@@ -316,15 +318,27 @@ class TrackerLauncherTest(TrackerTestCase):
             environ=self.environ,
             runner=self.runner,
         )
-        milestone = ("milestone", "view", "00000000-0000-0000-0000-000000000001", "--json")
+        query = tracker_cli.LINEAR_MILESTONE_QUERY
+        project = "00000000-0000-0000-0000-000000000001"
+        raw = json.dumps({"id": project})
         for args in (
-            ("--workspace", "other", "--no-input", *milestone),
-            ("--workspace", "chosen", *milestone),
+            ("--workspace", "other", "api", query, "--variables-json", raw),
+            ("--workspace", "chosen", "api", query + " ", "--variables-json", raw),
+            ("--workspace", "chosen", "api", query, "--variables-json", '{"id":"Example"}'),
+            (
+                "--workspace",
+                "chosen",
+                "api",
+                query,
+                "--variables-json",
+                '{"id":"' + project + '","extra":true}',
+            ),
+            ("--workspace", "chosen", "--no-input", "milestone", "view", project, "--json"),
         ):
-            with self.assertRaises(tracker_cli.TrackerError):
+            with self.subTest(args=args), self.assertRaises(tracker_cli.TrackerError):
                 child.read_json(args, optional=True)
         self.runner.assert_not_called()
-        command = ("--workspace", "chosen", "--no-input", *milestone)
+        command = ("--workspace", "chosen", "api", query, "--variables-json", raw)
         self.assertEqual({}, child.read_json(command, optional=True))
         self.assertEqual(command, tuple(self.runner.call_args.args[0][1:]))
 

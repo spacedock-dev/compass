@@ -382,15 +382,20 @@ def _viewer(data: Record) -> str | None:
 type IssueBatch = tuple[tuple[str, model.Lane], ...]
 
 
-def _issue_details(
-    child: TrackerCLI, query: str, batch: IssueBatch
-) -> tuple[Record, tuple[Record, ...]]:
+def _issue_nodes(child: TrackerCLI, query: str, batch: IssueBatch) -> tuple[Record, list[object]]:
     variables = tuple(
         value for identity, _ in batch for value in ("-f", f"variables[ids][]={identity}")
     )
     # An empty source still needs the signed-in account to measure zero asks.
     data = _graphql(child, query, *(variables or ("-f", "variables[ids][]")), optional=True)
     values = grammar.array(data["nodes"], len(batch), min_items=len(batch))
+    return data, values
+
+
+def _issue_details(
+    child: TrackerCLI, query: str, batch: IssueBatch
+) -> tuple[Record, tuple[Record, ...]]:
+    data, values = _issue_nodes(child, query, batch)
     return data, tuple(grammar.dictionary(row) for row in values)
 
 
@@ -538,8 +543,9 @@ def _enrich(
     )
 
 
-def _item_text(row: Record, identity: str, lane: model.Lane) -> model.IssueText | None:
+def _item_text(value: object, identity: str, lane: model.Lane) -> model.IssueText | None:
     try:
+        row = grammar.dictionary(value)
         verified = _same_issue(row, identity, lane)
     except (KeyError, ValueError):
         return None
@@ -549,30 +555,20 @@ def _item_text(row: Record, identity: str, lane: model.Lane) -> model.IssueText 
     return None
 
 
-def _with_issue_text(
-    source: tracker_source.GitHubDeclaration,
-    child: TrackerCLI,
-    result: model.TrackerData,
-    issues: Sequence[IssueRow],
-) -> model.TrackerData:
-    if not source.issue_text:
-        return result
-    requested = (
-        (tracker_source.node_id(row["id"]), lane)
-        for (row, _), lane in zip(issues, result.lanes, strict=True)
-    )
+def read_issue_text(
+    _source: tracker_source.Declaration, child: TrackerCLI, lanes: tuple[model.Lane, ...]
+) -> dict[str, model.IssueText]:
+    requested = ((lane.tracker_issue_id, lane) for lane in lanes if lane.tracker_issue_id)
     texts = {}
     for batch in batched(requested, _OPTIONAL_BATCH_SIZE):
         try:
-            _, rows = _issue_details(child, ISSUE_TEXT_QUERY, batch)
+            _, rows = _issue_nodes(child, ISSUE_TEXT_QUERY, batch)
         except (KeyError, ValueError, TrackerError):
-            return result
+            continue
         for (identity, lane), row in zip(batch, rows, strict=True):
             if item_text := _item_text(row, identity, lane):
                 texts[lane.slug] = item_text
-    return replace(
-        result, lanes=tuple(replace(lane, issue_text=texts.get(lane.slug)) for lane in result.lanes)
-    )
+    return texts
 
 
 def _rows(
@@ -587,7 +583,8 @@ def _rows(
     project_status_lanes: set[str] = set()
     for issue, project_status in issues:
         coordinate = _issue_ref(issue)
-        slug = _slug("issue", tracker_source.node_id(issue["id"]))
+        identity = tracker_source.node_id(issue["id"])
+        slug = _slug("issue", identity)
         if (
             slug in lanes
             or coordinate in coordinates
@@ -621,6 +618,7 @@ def _rows(
             state_reason=reason,
             # The issue's own URL was validated above; only its repository and number are kept.
             issue=coordinate,
+            tracker_issue_id=identity,
         )
     return model.TrackerData(
         (replace(goal, lanes=tuple(lanes)),),
@@ -685,7 +683,7 @@ def _milestone(
         address=links.github_repository(source.repo, "milestone", source.number),
         repo=source.repo,
     )
-    return _with_issue_text(source, child, _enrich(source, child, result, issues), issues)
+    return _enrich(source, child, result, issues)
 
 
 def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> model.TrackerData:
@@ -726,7 +724,7 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
         placed = None
     if placed is not None:
         return placed
-    return _with_issue_text(source, child, _enrich(source, child, flat, issues), issues)
+    return _enrich(source, child, flat, issues)
 
 
 def _step_children(
@@ -824,8 +822,7 @@ def _parent_steps(
     )
     if shared:
         enriched += (model.Step.across_all(tuple(shared)),)
-    result = replace(result, goals=(replace(result.goals[0], steps=enriched),))
-    return _with_issue_text(source, child, result, issues)
+    return replace(result, goals=(replace(result.goals[0], steps=enriched),))
 
 
 def _project_field(project: Record, wanted: str) -> str:
@@ -1060,8 +1057,7 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
         replace(step, done_when=_milestone_done_when(child, *key)) if key is not None else step
         for step, key in placements
     )
-    result = replace(result, goals=(replace(result.goals[0], steps=steps),))
-    return _with_issue_text(source, child, result, issues)
+    return replace(result, goals=(replace(result.goals[0], steps=steps),))
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:

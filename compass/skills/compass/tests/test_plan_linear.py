@@ -120,6 +120,19 @@ def ask_issue(
     return row
 
 
+def milestone_descriptions(
+    project_id: str, rows: list[dict[str, Any]], *, more: bool = False
+) -> dict[str, object]:
+    return {
+        "data": {
+            "project": {
+                "id": project_id,
+                "projectMilestones": {"nodes": rows, "pageInfo": {"hasNextPage": more}},
+            }
+        }
+    }
+
+
 class LinearTrackerTest(unittest.TestCase):
     def setUp(self) -> None:
         root = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
@@ -144,15 +157,22 @@ class LinearTrackerTest(unittest.TestCase):
         self.clock = time.monotonic
         self.text_reply: tuple[int, object, bytes] = (3, b"", b"")
         self.text_calls: list[list[str]] = []
+        self.milestone_details: dict[str, dict[str, Any]] = {}
 
     def run_cli(self, argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
         command = tuple(argv[-2:] if argv[3] == "api" else argv[4:6])
         if argv[3] == "api" and "query IssueText" in argv[4]:
             self.text_calls.append(argv)
             code, payload, stderr = self.text_reply
-        elif command == ("milestone", "view"):
-            command += (argv[6],)
-            code, payload, stderr = self.responses.get(command, (3, b"", b""))
+        elif tracker_cli.LINEAR_MILESTONE_QUERY in argv:
+            project_id = json.loads(argv[-1])["id"]
+            rows = list(self.milestone_details.values())
+            limit = tracker_cli.LINEAR_MILESTONE_LIMIT
+            code, payload, stderr = (
+                0,
+                milestone_descriptions(project_id, rows[:limit], more=len(rows) > limit),
+                b"",
+            )
         else:
             code, payload, stderr = self.responses[command]
         options["stdout"].write(
@@ -176,15 +196,8 @@ class LinearTrackerTest(unittest.TestCase):
         )
         first = refresh.observe(plan.digest, plan.trackers, enabled=True)[0]
         self.assertEqual("refreshing", first.reason)
-        deadline = time.monotonic() + 3
-        result = first
-        while time.monotonic() < deadline:
-            result = refresh.observe(plan.digest, plan.trackers, enabled=True)[0]
-            if result.reason != "refreshing":
-                return result
-            time.sleep(0.005)
-        self.assertNotEqual("refreshing", result.reason)
-        return result
+        (source,) = plan.trackers
+        return self.settled_read(refresh, source, digest=plan.digest)
 
     def measurement(self, **fields: Any) -> tracker_refresh.TrackerData:
         result = self.read(**fields)
@@ -206,9 +219,14 @@ class LinearTrackerTest(unittest.TestCase):
             (("issue", "query"), "issues"),
         ):
             self.responses[command] = (0, fixture[field], b"")
-        for identity, view in fixture["views"].items():
-            self.responses["milestone", "view", identity] = (0, view, b"")
+        self.milestone_details = fixture["views"]
         return fixture  # type: ignore[no-any-return]
+
+    def milestone_description_calls(self) -> int:
+        return sum(
+            tracker_cli.LINEAR_MILESTONE_QUERY in call.args[0]
+            for call in self.runner.call_args_list
+        )
 
     def work_map_payload(self, **fields: Any) -> dict[str, Any]:
         data = self.measurement(
@@ -224,6 +242,173 @@ class LinearTrackerTest(unittest.TestCase):
             model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
         )["lanes"]
         return item  # type: ignore[no-any-return]
+
+    def settled_read(
+        self,
+        refresh: tracker_refresh.TrackerRefresh,
+        source: tracker_source.Declaration,
+        *,
+        digest: str = "test",
+    ) -> tracker_refresh.Observation:
+        deadline = time.monotonic() + 3
+        while True:
+            (result,) = refresh.observe(digest, (source,), enabled=True)
+            with refresh._lock:
+                idle = source.key not in refresh._active
+            if idle and result.reason != "refreshing":
+                return refresh.observe(digest, (source,), enabled=True)[0]
+            self.assertLess(time.monotonic(), deadline, "Tracker worker did not finish")
+            time.sleep(0.005)
+
+    def test_a_reader_sees_linear_membership_before_text_and_all_54_items_by_next_followup(
+        self,
+    ) -> None:
+        now = 100.0
+        entered = threading.Event()
+        release = threading.Event()
+        project = {"id": PROJECT}
+        milestones: list[dict[str, Any]] = [
+            {
+                "id": str(UUID(int=1000 + index)),
+                "name": f"Step {index}",
+                "sortOrder": index,
+                "project": project,
+                "targetDate": None,
+                "description": "Ready.",
+            }
+            for index in range(8)
+        ]
+        rows = [
+            dict(issue(i), projectMilestone={"id": milestones[i % 8]["id"]}) for i in range(1, 55)
+        ]
+        self.responses["issue", "query"] = (0, rows, b"")
+        self.responses["milestone", "list"] = (0, milestones, b"")
+        self.milestone_details = {row["id"]: row for row in milestones}
+        batches: list[list[str]] = []
+        deadlines = []
+
+        def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            nonlocal now
+            now += 0.55
+            if tracker_cli.LINEAR_ISSUE_TEXT_QUERY in argv:
+                ids = json.loads(argv[-1])["ids"]
+                batches.append(ids)
+                deadlines.append(options["deadline"])
+                if len(batches) == 1:
+                    entered.set()
+                    if not release.wait(3):
+                        raise subprocess.TimeoutExpired(argv, options["timeout"])
+                nodes = [
+                    {"id": identity, "updatedAt": UPDATED, "description": "Issue summary."}
+                    for identity in ids
+                ]
+                self.text_reply = (
+                    (1, b"", b"")
+                    if len(batches) == 3
+                    else (
+                        0,
+                        {"data": {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}}},
+                        b"",
+                    )
+                )
+            return self.run_cli(argv, **options)
+
+        self.runner.side_effect = run
+        source = tracker_source.declaration({**DECLARATION, "ask_labels": [ASK_LABEL]})
+        refresh = tracker_refresh.TrackerRefresh(
+            environ=self.environ, clock=lambda: now, runner=self.runner
+        )
+        refresh.observe("test", (source,), enabled=True)
+        try:
+            self.assertTrue(entered.wait(3))
+            (membership,) = refresh.observe("test", (source,), enabled=True)
+            assert membership.data is not None
+            assert membership.observed_at is not None
+            self.assertLess(membership.observed_at, 108)
+            self.assertEqual(
+                (54, 8), (len(membership.data.lanes), len(membership.data.goals[0].steps))
+            )
+            self.assertTrue(all(lane.issue_text is None for lane in membership.data.lanes))
+            self.assertAlmostEqual(membership.observed_at + 8.0 - 0.25, deadlines[0])
+        finally:
+            release.set()
+        first = self.settled_read(refresh, source)
+        assert first.data is not None
+        self.assertEqual(40, sum(lane.issue_text is not None for lane in first.data.lanes))
+        self.assertEqual(membership.observed_at, first.observed_at)
+        now += 20.0
+        second = self.settled_read(refresh, source)
+        assert second.data is not None
+        self.assertEqual([20, 20, 14, 14], list(map(len, batches)))
+        self.assertEqual(batches[-2], batches[-1])
+        self.assertEqual(54, sum(lane.issue_text is not None for lane in second.data.lanes))
+
+    def test_a_reader_reuses_only_current_linear_issue_revisions_and_forgets_removed_items(
+        self,
+    ) -> None:
+        now = 100.0
+        rows = [issue(3), issue(4)]
+        self.responses["issue", "query"] = (0, rows, b"")
+        requests: list[list[str]] = []
+        revisions = {row["id"]: row["updatedAt"] for row in rows}
+
+        def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            nonlocal now
+            now += 0.55
+            if tracker_cli.LINEAR_ISSUE_TEXT_QUERY in argv:
+                ids = json.loads(argv[-1])["ids"]
+                requests.append(ids)
+                nodes = [
+                    {
+                        "id": identity,
+                        "updatedAt": revisions[identity],
+                        "description": f"Issue {identity}.",
+                    }
+                    for identity in ids
+                ]
+                self.text_reply = (
+                    0,
+                    {
+                        "data": {
+                            "issues": {
+                                "nodes": nodes,
+                                "pageInfo": {"hasNextPage": False},
+                            }
+                        }
+                    },
+                    b"",
+                )
+            return self.run_cli(argv, **options)
+
+        self.runner.side_effect = run
+        source = tracker_source.declaration(DECLARATION)
+        refresh = tracker_refresh.TrackerRefresh(
+            environ=self.environ, clock=lambda: now, runner=self.runner
+        )
+        first, second = (row["id"] for row in rows)
+        original = self.settled_read(refresh, source)
+        assert original.data is not None
+        self.assertEqual(
+            [f"Issue {first}.", f"Issue {second}."],
+            [lane.issue_text.summary if lane.issue_text else None for lane in original.data.lanes],
+        )
+        now += 20
+        self.settled_read(refresh, source)
+        self.assertEqual([[first, second]], requests)
+        rows[0]["updatedAt"] = "2024-04-11T13:37:42.451Z"
+        revisions[first] = rows[0]["updatedAt"]
+        now += 20
+        changed = self.settled_read(refresh, source)
+        assert changed.data is not None
+        self.assertEqual([[first, second], [first]], requests)
+        self.assertIsNotNone(changed.data.lanes[0].issue_text)
+        self.responses["issue", "query"] = (0, rows[:1], b"")
+        now += 20
+        self.settled_read(refresh, source)
+        self.responses["issue", "query"] = (0, rows, b"")
+        now += 20
+        self.settled_read(refresh, source)
+        self.assertEqual([[first, second], [first], [second]], requests)
 
     def test_a_reader_sees_two_of_three_linear_tasks_from_the_issue_description(self) -> None:
         row = issue()
@@ -375,7 +560,7 @@ class LinearTrackerTest(unittest.TestCase):
                                 {
                                     "id": iid,
                                     "updatedAt": UPDATED,
-                                    "description": "Normal paragraph.",
+                                    "description": "Normal paragraph.\n\n- [x] Normal task",
                                 }
                                 for iid in ids
                             ]
@@ -399,9 +584,13 @@ class LinearTrackerTest(unittest.TestCase):
                 self.assertEqual(2, len(self.text_calls))
                 published = publish._lanes(data.lanes, {})
                 self.assertEqual(21, len(published))
-                self.assertTrue(
-                    all("summary" not in item and "checklist" not in item for item in published)
-                )
+                for item in published[:20]:
+                    self.assertEqual("Normal paragraph.", item.pop("summary"))
+                    self.assertEqual(
+                        [{"text": "Normal task", "checked": True}], item.pop("checklist")
+                    )
+                self.assertNotIn("summary", published[20])
+                self.assertNotIn("checklist", published[20])
                 self.assertEqual(
                     publish._lanes(self.measurement(issue_text=False).lanes, {}), published
                 )
@@ -558,7 +747,7 @@ class LinearTrackerTest(unittest.TestCase):
                 milestone = fixture["milestones"][0]
                 view = fixture["views"][milestone["id"]]
                 view["description"] = description
-                self.responses["milestone", "view", milestone["id"]] = (0, view, b"")
+                self.milestone_details[milestone["id"]] = view
                 payload = self.work_map_payload()
                 step = next(
                     row for row in payload["goals"][0]["steps"] if row["name"] == "Star cards"
@@ -576,6 +765,32 @@ class LinearTrackerTest(unittest.TestCase):
                     self.assertEqual(512, len(step["doneWhen"]))
                 else:
                     self.assertEqual(expected, step["doneWhen"])
+
+    def test_a_reader_gets_all_linear_milestone_descriptions_in_one_call(self) -> None:
+        fixture = self.work_map_replay()
+        calls = []
+
+        def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            self.assertNotEqual(["milestone", "view"], argv[4:6])
+            if argv[3] == "api" and "query ProjectMilestones" in argv[4]:
+                calls.append(json.loads(argv[-1]))
+                options["stdout"].write(
+                    json.dumps(
+                        milestone_descriptions(
+                            fixture["project"]["id"], list(fixture["views"].values())
+                        )
+                    ).encode()
+                )
+                return subprocess.CompletedProcess(argv, 0)
+            return self.run_cli(argv, **options)
+
+        self.runner.side_effect = run
+        steps = self.work_map_payload()["goals"][0]["steps"]
+        self.assertEqual([{"id": fixture["project"]["id"]}], calls)
+        self.assertEqual(
+            [None, "Visitors can read planetarium.example", "Every card names a star.", None],
+            [step["doneWhen"] for step in steps],
+        )
 
     def test_a_reader_gets_linear_steps_in_manual_order_and_one_whole_goal_item(self) -> None:
         fixture = self.work_map_replay()
@@ -615,14 +830,9 @@ class LinearTrackerTest(unittest.TestCase):
             ],
         )
         self.assertCountEqual(goal["lanes"], titles.keys())
-        views = [
-            call.args[0][6:]
-            for call in self.runner.call_args_list
-            if call.args[0][4:6] == ["milestone", "view"]
-        ]
-        self.assertEqual([[fixture["milestones"][i]["id"], "--json"] for i in (1, 2, 0)], views)
+        self.assertEqual(1, self.milestone_description_calls())
 
-    def test_a_reader_keeps_linear_steps_when_descriptions_fail_or_reach_the_cap(self) -> None:
+    def test_a_reader_keeps_linear_steps_when_the_description_page_is_incomplete(self) -> None:
         fixture = self.work_map_replay()
         project = {"id": fixture["project"]["id"]}
         milestones: list[dict[str, Any]] = [
@@ -646,35 +856,15 @@ class LinearTrackerTest(unittest.TestCase):
         ]
         self.responses["milestone", "list"] = (0, milestones, b"")
         self.responses["issue", "query"] = (0, issues, b"")
-        for milestone in milestones:
-            self.responses["milestone", "view", milestone["id"]] = (
-                0,
-                dict(milestone, description="Ready for visitors."),
-                b"",
-            )
-        self.responses["milestone", "view", milestones[0]["id"]] = (1, b"", b"failed")
-        self.responses["milestone", "view", milestones[1]["id"]] = (
-            0,
-            {"description": "Unproved"},
-            b"",
-        )
-        self.responses["milestone", "view", milestones[2]["id"]] = (
-            0,
-            dict(milestones[2], id=milestones[3]["id"], description="From another milestone."),
-            b"",
-        )
-        with mock.patch.object(tracker_cli, "REFRESH_CALLS", 60):
-            payload = self.work_map_payload()
+        self.milestone_details = {
+            milestone["id"]: dict(milestone, description="Ready for visitors.")
+            for milestone in milestones
+        }
+        payload = self.work_map_payload()
         steps = payload["goals"][0]["steps"]
         self.assertEqual(52, len(steps))
-        self.assertEqual(
-            [None, None, None] + ["Ready for visitors."] * 47 + [None, None],
-            [step["doneWhen"] for step in steps],
-        )
-        self.assertEqual(
-            50,
-            sum(call.args[0][4:6] == ["milestone", "view"] for call in self.runner.call_args_list),
-        )
+        self.assertEqual([None] * 52, [step["doneWhen"] for step in steps])
+        self.assertEqual(1, self.milestone_description_calls())
 
     def test_a_reader_keeps_linear_steps_when_a_description_uses_the_remaining_time(self) -> None:
         self.work_map_replay()
@@ -685,14 +875,16 @@ class LinearTrackerTest(unittest.TestCase):
 
         self.clock = clock
 
-        def slow_view(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+        def slow_descriptions(
+            argv: list[str], **options: Any
+        ) -> subprocess.CompletedProcess[bytes]:
             nonlocal current_time
-            if argv[4:6] == ["milestone", "view"]:
+            if tracker_cli.LINEAR_MILESTONE_QUERY in argv:
                 current_time = options["cleanup_deadline"] + 0.01
                 raise subprocess.TimeoutExpired(argv, options["timeout"])
             return self.run_cli(argv, **options)
 
-        self.runner.side_effect = slow_view
+        self.runner.side_effect = slow_descriptions
         payload = self.work_map_payload()
         steps = payload["goals"][0]["steps"]
         self.assertEqual(
@@ -702,7 +894,7 @@ class LinearTrackerTest(unittest.TestCase):
         self.assertEqual([None] * 4, [step["doneWhen"] for step in steps])
         self.assertEqual(
             1,
-            sum(call.args[0][4:6] == ["milestone", "view"] for call in self.runner.call_args_list),
+            self.milestone_description_calls(),
         )
 
     def test_a_reader_gets_fractional_manual_order_and_stable_ties(self) -> None:
@@ -763,12 +955,7 @@ class LinearTrackerTest(unittest.TestCase):
                 payload = self.work_map_payload()
                 self.assertEqual([], payload["goals"][0]["steps"])
                 self.assertEqual(4, len(payload["lanes"]))
-                self.assertFalse(
-                    any(
-                        call.args[0][4:6] == ["milestone", "view"]
-                        for call in self.runner.call_args_list
-                    )
-                )
+                self.assertFalse(self.milestone_description_calls())
 
     def test_a_reader_keeps_flat_linear_items_when_the_optional_list_times_out(self) -> None:
         self.work_map_replay()
@@ -786,7 +973,7 @@ class LinearTrackerTest(unittest.TestCase):
 
         self.clock = clock
         self.runner.side_effect = slow_list
-        payload = self.work_map_payload()
+        payload = self.work_map_payload(issue_text=False)
         self.assertEqual([], payload["goals"][0]["steps"])
         self.assertEqual(4, len(payload["lanes"]))
         self.assertEqual(3, self.runner.call_count)
@@ -803,7 +990,7 @@ class LinearTrackerTest(unittest.TestCase):
                     del view["description"]
                 else:
                     view["description"] = [view["description"]]
-                self.responses["milestone", "view", identity] = (0, view, b"")
+                self.milestone_details[identity] = view
                 self.runner.reset_mock()
                 payload = self.work_map_payload()
                 steps = payload["goals"][0]["steps"]
@@ -816,68 +1003,32 @@ class LinearTrackerTest(unittest.TestCase):
                     [step["doneWhen"] for step in steps],
                 )
                 self.assertEqual(
-                    3,
-                    sum(
-                        call.args[0][4:6] == ["milestone", "view"]
-                        for call in self.runner.call_args_list
-                    ),
+                    1,
+                    self.milestone_description_calls(),
                 )
 
     def test_a_reader_keeps_linear_steps_when_the_refresh_command_or_byte_budget_is_spent(
         self,
     ) -> None:
-        for count, byte_cap, descriptions, views in (
-            (31, tracker_cli.REFRESH_BYTES, 29, 29),
-            (3, 13_000, 1, 2),
+        for call_cap, byte_cap, requests in (
+            (3, tracker_cli.REFRESH_BYTES, 0),
+            (tracker_cli.REFRESH_CALLS, 13_000, 1),
         ):
-            with self.subTest(count=count):
-                project = {"id": PROJECT}
-                milestones = [
-                    {
-                        "id": str(UUID(int=1000 + i)),
-                        "name": f"Step {i}",
-                        "targetDate": None,
-                        "sortOrder": i,
-                        "project": project,
-                    }
-                    for i in range(count)
-                ]
-                self.responses["milestone", "list"] = (0, milestones, b"")
-                self.responses["issue", "query"] = (
-                    0,
-                    [
-                        dict(issue(i + 1), projectMilestone={"id": milestone["id"]})
-                        for i, milestone in enumerate(milestones)
-                    ],
-                    b"",
-                )
-                description = "Ready." if count == 31 else "Ready. " + "D" * 5500
-                for milestone in milestones:
-                    self.responses["milestone", "view", str(milestone["id"])] = (
-                        0,
-                        dict(milestone, description=description),
-                        b"",
-                    )
+            with self.subTest(call_cap=call_cap, byte_cap=byte_cap):
+                self.work_map_replay()
+                for view in self.milestone_details.values():
+                    view["description"] = "Ready. " + "D" * 5500
                 self.runner.reset_mock()
-                with mock.patch.object(tracker_cli, "REFRESH_BYTES", byte_cap):
-                    data = self.measurement()
-                payload = publish._project(
-                    model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
-                )
-                self.assertEqual(count, len(payload["lanes"]))
+                with (
+                    mock.patch.object(tracker_cli, "REFRESH_CALLS", call_cap),
+                    mock.patch.object(tracker_cli, "REFRESH_BYTES", byte_cap),
+                ):
+                    payload = self.work_map_payload()
+                self.assertEqual(4, len(payload["lanes"]))
                 steps = payload["goals"][0]["steps"]
-                self.assertEqual(count, len(steps))
-                self.assertEqual(
-                    ["Ready."] * descriptions + [None] * (count - descriptions),
-                    [step["doneWhen"] for step in steps],
-                )
-                self.assertEqual(
-                    views,
-                    sum(
-                        call.args[0][4:6] == ["milestone", "view"]
-                        for call in self.runner.call_args_list
-                    ),
-                )
+                self.assertEqual(4, len(steps))
+                self.assertEqual([None] * 4, [step["doneWhen"] for step in steps])
+                self.assertEqual(requests, self.milestone_description_calls())
 
     def test_a_reader_gets_a_flat_linear_milestone_or_project_without_milestones(self) -> None:
         cases = Path(__file__).with_name("fixtures") / "work-map"
@@ -1116,7 +1267,15 @@ class LinearTrackerTest(unittest.TestCase):
                     "--no-pager",
                 ],
                 [*root, "milestone", "list", "--project", PROJECT, "--limit", "all", "--json"],
-                [*root, "milestone", "view", MILESTONE, "--json"],
+                [
+                    str(self.binary),
+                    "--workspace",
+                    "orchard-labs",
+                    "api",
+                    tracker_cli.LINEAR_MILESTONE_QUERY,
+                    "--variables-json",
+                    json.dumps({"id": PROJECT}),
+                ],
             ],
             [
                 call.args[0]
