@@ -558,6 +558,7 @@ missing or unreadable draft sources and refused lane folders.
 | `Tracker N: add each review label to ask_labels or remove it from review_labels` | Check the spelling and case in both lists on that source. |
 | `Tracker N: invalid branch_repos (a list of 1 to 32 different owner/repo names)` | Use 1 to 32 distinct `owner/repo` names, or omit the setting. |
 | `Tracker N: invalid done_when (a nonblank string of at most 128 characters on one line without control characters)` | Write the goal's completion condition on one line, or omit the setting. |
+| `Tracker N: invalid issue_text (use true or false)` | Write `true` or `false` without quotes, or omit the setting to keep issue text on. |
 | `Tracker N: branch_repos is only for Linear sources` | Remove `branch_repos` from that GitHub source. The same wording covers `workspace`, `project` and `milestone` on a GitHub source, and `repo`, `owner` and `status_field` on a Linear one ("only for GitHub sources"). |
 | `Tracker N: Compass does not know the key "..."` | Fix the spelling of that key or remove it. Up to three keys are named, then "and N more". A key that is not plain lower-case letters and underscores, up to 24 characters, is not named: the line says `Compass does not know a key in this entry`. |
 | `Tracker N: not a valid source` | Check that entry against the source examples above. |

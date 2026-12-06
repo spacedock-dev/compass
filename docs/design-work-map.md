@@ -167,8 +167,9 @@ uses. A matching review rule takes precedence when several sources name the same
 On 2026-12-06 the owner approved publishing the first paragraph of a GitHub issue body or
 Linear issue description as `summary`, up to 280 characters, and its Done when checklist
 as `checklist`, up to 20 lines of 200 characters each. The per-source `issue_text` setting
-defaults to `true`. Set it to `false` for counts only. Neither tracker exposes Markdown task
-counts separately in its issue schema, and the page counts the lines it is given. A source
+defaults to `true`. Set it to `false` to keep the item counts and drop the text. The checklist
+count goes too: neither tracker exposes Markdown task counts separately in its issue schema,
+and the page counts the lines it is given. A source
 with the switch off skips the text reads. While a current read of that source lists an item,
 its text stays hidden even if another source also lists the item.
 
