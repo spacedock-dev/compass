@@ -1,0 +1,131 @@
+{
+  "project": {
+    "data": {
+      "repositoryOwner": {
+        "projectV2": {
+          "id": "PVT_example_board",
+          "number": 12,
+          "title": "Paper planetarium",
+          "url": "https://github.com/orgs/example/projects/12",
+          "fields": {
+            "totalCount": 1,
+            "nodes": [
+              {
+                "type": "ProjectV2SingleSelectField",
+                "id": "PVTSSF_example_progress",
+                "name": "Workshop Stage"
+              }
+            ],
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            }
+          }
+        }
+      }
+    }
+  },
+  "items": {
+    "data": {
+      "node": {
+        "id": "PVT_example_board",
+        "statusField": {
+          "id": "PVTSSF_example_progress"
+        },
+        "items": {
+          "totalCount": 4,
+          "nodes": [
+            {
+              "id": "PVTI_I_synthetic_paper-planetarium_1",
+              "content": {
+                "__typename": "Issue",
+                "id": "I_synthetic_paper-planetarium_1",
+                "number": 1,
+                "title": "Make star cards",
+                "url": "https://github.com/example/paper-planetarium/issues/1",
+                "state": "OPEN",
+                "stateReason": null,
+                "updatedAt": "2026-11-25T19:26:00Z",
+                "milestone": {
+                  "id": "MI_planetarium_2",
+                  "number": 2,
+                  "title": "Star cards",
+                  "dueOn": null,
+                  "description": "Every card names a star. Notes follow.",
+                  "url": "https://github.com/example/paper-planetarium/milestone/2",
+                  "state": "OPEN"
+                }
+              },
+              "status": null
+            },
+            {
+              "id": "PVTI_I_synthetic_paper-planetarium_2",
+              "content": {
+                "__typename": "Issue",
+                "id": "I_synthetic_paper-planetarium_2",
+                "number": 2,
+                "title": "Build the dome",
+                "url": "https://github.com/example/paper-planetarium/issues/2",
+                "state": "OPEN",
+                "stateReason": null,
+                "updatedAt": "2026-11-25T19:26:00Z",
+                "milestone": {
+                  "id": "MI_planetarium_8",
+                  "number": 8,
+                  "title": "Dome",
+                  "dueOn": "2026-12-10T00:00:00Z",
+                  "description": "",
+                  "url": "https://github.com/example/paper-planetarium/milestone/8",
+                  "state": "OPEN"
+                }
+              },
+              "status": null
+            },
+            {
+              "id": "PVTI_I_synthetic_paper-planetarium_3",
+              "content": {
+                "__typename": "Issue",
+                "id": "I_synthetic_paper-planetarium_3",
+                "number": 3,
+                "title": "Draw orbits",
+                "url": "https://github.com/example/paper-planetarium/issues/3",
+                "state": "OPEN",
+                "stateReason": null,
+                "updatedAt": "2026-11-25T19:26:00Z",
+                "milestone": {
+                  "id": "MI_planetarium_7",
+                  "number": 7,
+                  "title": "Sky chart",
+                  "dueOn": "2026-12-08T00:00:00Z",
+                  "description": "A draft for rehearsal.\nDone when: Visitors can read https://planetarium.example/draft",
+                  "url": "https://github.com/example/paper-planetarium/milestone/7",
+                  "state": "OPEN"
+                }
+              },
+              "status": null
+            },
+            {
+              "id": "PVTI_I_synthetic_paper-planetarium_4",
+              "content": {
+                "__typename": "Issue",
+                "id": "I_synthetic_paper-planetarium_4",
+                "number": 4,
+                "title": "Print large text",
+                "url": "https://github.com/example/paper-planetarium/issues/4",
+                "state": "OPEN",
+                "stateReason": null,
+                "updatedAt": "2026-11-25T19:26:00Z",
+                "milestone": null
+              },
+              "status": null
+            }
+          ],
+          "pageInfo": {
+            "hasNextPage": false,
+            "endCursor": null
+          }
+        }
+      }
+    }
+  }
+}

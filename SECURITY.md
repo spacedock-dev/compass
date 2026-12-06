@@ -1364,10 +1364,19 @@ tracker credentials and removes inherited GitHub token variables from the child'
 
 The queries read the declaration's source and its issue membership. They use IDs, numbers,
 titles and URLs, issue state and close reason, issue update times, milestone due dates, project
-field IDs and names, selected status values, and pagination totals and cursors. The GitHub REST
-endpoint for milestone metadata returns its standard response, including a description if one
-exists. Compass uses the milestone ID, number, URL and due date from that response. Issue bodies
-and comments are outside the queries.
+field IDs and names, selected status values, and pagination totals and cursors. After reading
+project membership, Compass uses an optional paginated query for each issue's milestone number,
+title, URL and due date. The issue identities must match the membership read, and a milestone URL
+must name its issue's repository. A parent issue read requests direct sub-issue child counts and
+pages one level of children. It can show up to 200 items, including direct sub-issues with no
+children. If Compass cannot verify milestone or child membership within the read budgets, the
+original flat list stays available.
+
+After step membership is verified, Compass can read each project's used milestone through the
+milestone REST endpoint or each parent step's body through a separate issue query. The REST
+endpoint returns its standard response, including a description if one exists. These optional
+reads share the source's command, time and byte budgets. Failed or oversized completion reads leave
+their step's completion text empty. Compass does not query issue comments.
 
 A source with `ask_labels` also reads each member issue's label names and assignee logins, along
 with the signed-in account's login from each issue page. The sets must be complete and contain at
@@ -1407,8 +1416,13 @@ read. The project and issue URLs must name the declared workspace.
 
 The CLI reads the project, resolves the optional milestone and queries the issues across all teams
 within that selection. Titles, workflow states and available dates feed the same bounded capture,
-redaction and freshness rules used for GitHub. A list of 200 or more rows makes the read unmeasured.
-The CLI applies its normal archive filter. Linear sources supply goals and lanes.
+redaction and freshness rules used for GitHub. A list of 200 or more issue rows makes the read
+unmeasured. The CLI applies its normal archive filter. For a whole project with milestone issues,
+Compass reads the milestone list for step names and manual order. A failed milestone list or
+unverified placement leaves the flat goal readable. It requests milestone details once per step
+with issues, up to 50 and within the existing per-source command, byte and time limits. The CLI's
+details response can include issues. Compass uses the milestone description and leaves the step's
+completion condition empty when the details are unavailable or malformed.
 
 The issue response includes assignee information and labels. A declaration with `ask_labels`
 adds one read-only API query per complete issue read, scoped to the same workspace and run with
@@ -1446,7 +1460,11 @@ Each goal's `steps` list has `n` (step number), `name`, `doneWhen` (text or null
 `items` (published lane IDs). The same filter redacts credentials, reduces URLs to hostnames
 and caps the step name and Done when text. A missing item row, incomplete or conflicting
 membership, or an invalid step list yields `steps: []` and leaves the goal and its available
-items in the flat list. Today's real sources publish empty step lists. See the
+items in the flat list. Steps can carry names and completion text from the goals file, from
+project milestones, or from GitHub direct sub-issues with children. A tracker step uses a
+`Done when` line or the first sentence of its description or issue body. Compass masks links
+and credentials in the complete text before choosing that line or sentence. It leaves the
+condition empty when it cannot safely publish the excerpt as a single line. See the
 [Work map contract](docs/design-work-map.md#published-plan) for membership and order.
 
 A configured reply has `state: ready` and the following fields.

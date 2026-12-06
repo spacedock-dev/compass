@@ -180,12 +180,12 @@ class WorkMapFixtureTest(unittest.TestCase):
         names = re.findall(
             r"^\| `([^ `]+\.json)` \|", record.read_text(encoding="utf-8"), re.MULTILINE
         )
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), 15)
         self.assertCountEqual(names, [file.name for file in WORK_MAP_FIXTURES.glob("*.json")])
         for name in names:
             with self.subTest(fixture=name):
                 case = work_map_fixture(name)
-                self.assertIn("goals" if name == "published-plan.json" else "expected", case)
+                self.assertIn("goals" if name.startswith("published-") else "expected", case)
 
 
 @unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
@@ -200,6 +200,182 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertIn(b"Cache-Control: no-store", headers)
         self.assertIn(b"Content-Type: application/json", headers)
         return json.loads(body), body
+
+    def file_step_settings(self, *, name_cap: int = 200) -> None:
+        brief_labels = json.loads(
+            (Path(__file__).parent / "fixtures/plan/stand-in.json").read_bytes()
+        )["briefs"]["labels"]
+        self.only_goals(
+            goals={
+                "step": {
+                    "heading_level": 3,
+                    "template": [
+                        "Step: ",
+                        {"name": "name", "kind": "text", "max_chars": name_cap},
+                        " | Done when: ",
+                        {"name": "done_when", "kind": "text", "max_chars": 300},
+                    ],
+                }
+            },
+            briefs={
+                "labels": {
+                    **brief_labels,
+                    "step": {**brief_labels["serves"], "label": "Step", "max_chars": 200},
+                }
+            },
+        )
+
+    def test_a_reader_gets_file_steps_in_order_and_a_lane_serving_the_whole_goal(self) -> None:
+        case = work_map_fixture("plan-file-steps.json")
+        self.write_sources({"goals": case["source"]["text"]})
+        self.file_step_settings()
+        for brief in case["briefs"]:
+            step = f"Step: {brief['step']}\n" if "step" in brief else ""
+            serves = ", ".join(brief["serves"])
+            (self.briefs / f"{brief['id']}.md").write_text(
+                f"Goal: {brief['id']}\nServes: {serves}\n{step}"
+            )
+        payload, _ = self.payload()
+        (goal,) = payload["goals"]
+        self.assertEqual("Visitors can follow the show.", goal["doneWhen"])
+        self.assertEqual(
+            case["expected"]["steps"],
+            [{"n": row["n"], "items": row["items"]} for row in goal["steps"]],
+        )
+        self.assertEqual(
+            [(row["name"], row["doneWhen"]) for row in case["stepLines"]]
+            + [("Across all steps", None)],
+            [(row["name"], row["doneWhen"]) for row in goal["steps"]],
+        )
+        self.assertCountEqual(goal["lanes"], [row["id"] for row in payload["lanes"]])
+
+    def test_a_reader_gets_the_file_refusal_when_a_step_heading_is_invalid(self) -> None:
+        for body in (
+            "- G1: First show\n### Step: Sky\n",
+            "- G1: First show\n### Step: Sky | Done when: Ready.\n### Step: Sky | Done when: Again.\n",
+            "- G1: First show\n### Step: Overlong name | Done when: Ready.\n",
+            "- G1: First show\n### Step:   | Done when: Ready.\n",
+            "### Step: Sky | Done when: Ready.\n- G1: First show\n",
+        ):
+            with self.subTest(body=body):
+                self.write_sources({"goals": f"## Goals\n{body}"})
+                self.file_step_settings(name_cap=10)
+                payload, _ = self.payload()
+                self.assertEqual([], payload["goals"])
+                self.assertEqual(
+                    [("refused", "malformed")],
+                    [
+                        (row["state"], row["reason"])
+                        for row in payload["sources"]
+                        if row["kind"] == "goals"
+                    ],
+                )
+
+    def test_a_reader_gets_a_file_refusal_for_an_empty_step_heading(self) -> None:
+        for heading in ("###", "  ###   "):
+            with self.subTest(heading=heading):
+                self.write_sources(
+                    {
+                        "goals": f"## Goals\n- G1: First show\n{heading}\n### Step: Sky | Done when: Ready.\n"
+                    }
+                )
+                self.file_step_settings()
+                payload, _ = self.payload()
+                self.assertEqual([], payload["goals"])
+                self.assertIn(
+                    "malformed",
+                    [row["reason"] for row in payload["sources"] if row["kind"] == "goals"],
+                )
+
+    def test_a_reader_gets_a_settings_refusal_for_an_invalid_step_template(self) -> None:
+        self.file_step_settings()
+        path = self.home / settings.FILENAME
+        original = path.read_bytes()
+        for part, key, value in (
+            (None, "heading_level", 2),
+            (None, "heading_level", 4),
+            (1, "max_chars", 201),
+            (3, "max_chars", 301),
+            (1, "name", "title"),
+        ):
+            with self.subTest(part=part, key=key, value=value):
+                doc = json.loads(original)
+                step = doc["goals"]["step"]
+                target = step if part is None else step["template"][part]
+                target[key] = value
+                path.write_text(json.dumps(doc), encoding="utf-8")
+                self.assertEqual(
+                    {"state": "refused", "reason": "malformed settings"}, self.payload()[0]
+                )
+
+    def test_a_reader_gets_a_file_refusal_when_steps_exceed_the_row_cap(self) -> None:
+        self.write_sources(
+            {
+                "goals": (
+                    "## Goals\n- G1: First show\n### Step: Chart | Done when: Ready.\n"
+                    "### Step: Dome | Done when: Ready.\n- G2: Second show\n"
+                    "### Step: Moon | Done when: Ready.\n"
+                )
+            }
+        )
+        self.file_step_settings()
+        with mock.patch("compass_runtime.plan.markdown.MAX_ROWS", 2):
+            payload, _ = self.payload()
+        self.assertEqual([], payload["goals"])
+        self.assertIn("over the row cap", [row["reason"] for row in payload["sources"]])
+
+    def test_a_reader_gets_a_brief_refusal_when_its_step_is_not_in_its_goal(self) -> None:
+        self.write_sources(
+            {
+                "goals": "## Goals\n- G1: First show\n### Step: Sky | Done when: Ready.\n- G2: Second show\n"
+            }
+        )
+        self.file_step_settings()
+        for name, serves, step in (("invalid", "G1", "Unknown"), ("shared", "G1, G2", "Sky")):
+            (self.briefs / f"{name}.md").write_text(
+                f"Goal: A lane\nServes: {serves}\nStep: {step}\n"
+            )
+        payload, _ = self.payload()
+        self.assertEqual([], payload["lanes"])
+        self.assertEqual(["G1", "G2"], [row["id"] for row in payload["goals"]])
+        self.assertCountEqual(
+            [("invalid", "refused", "malformed"), ("shared", "refused", "malformed")],
+            [
+                (row["label"], row["state"], row["reason"])
+                for row in payload["sources"]
+                if row["kind"] == "lane brief"
+            ],
+        )
+
+    def test_a_reader_gets_a_brief_refusal_without_serves_or_with_ambiguous_goals(self) -> None:
+        self.write_sources(
+            {
+                "goals": "## Goals\n- G1: First show\n### Step: Sky | Done when: Ready.\n",
+                "other": "## Goals\n- G1: Repeat show\n### Step: Sky | Done when: Ready.\n",
+            }
+        )
+        self.file_step_settings()
+        path = self.home / settings.FILENAME
+        doc = json.loads(path.read_bytes())
+        doc["repos"][0]["files"]["goals"].append("plan/other.md")
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        (self.briefs / "unserved.md").write_text("Goal: A lane\nStep: Sky\n", encoding="utf-8")
+        (self.briefs / "ambiguous.md").write_text(
+            "Goal: A lane\nServes: G1\nStep: Sky\n", encoding="utf-8"
+        )
+        payload, _ = self.payload()
+        self.assertEqual([], payload["lanes"])
+        self.assertCountEqual(
+            ["First show", "Repeat show"], [goal["title"] for goal in payload["goals"]]
+        )
+        self.assertCountEqual(
+            ["ambiguous", "unserved"],
+            [
+                row["label"]
+                for row in payload["sources"]
+                if row["kind"] == "lane brief" and row["reason"] == "malformed"
+            ],
+        )
 
     def test_a_reader_keeps_goal_and_items_when_step_placements_are_invalid(self) -> None:
         source = model.Source("linear project", "Paper planetarium", "")
@@ -498,6 +674,8 @@ class PlanPublicationTest(PlanRepoTestCase):
         )
         if declaration.get("ask_labels"):
             responses.append({"data": {"viewer": {"id": viewer}}})
+        if declaration["kind"] == "project":
+            responses.extend((linear.MILESTONES, {}))
         child.read_json.side_effect = responses
         return tracker_linear.read(tracker_source.declaration(declaration), child)
 

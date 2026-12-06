@@ -272,7 +272,7 @@ class Template:
         return fields, rest
 
 
-def template(value: object) -> Template:
+def template(value: object, *, allow_inner_text: bool = False) -> Template:
     tokens: list[str | Field] = []
     names: set[str] = set()
     for raw in array(value, 16, min_items=1):
@@ -288,7 +288,10 @@ def template(value: object) -> Template:
             raise SettingsError
         tokens.append(item)
         names.add(item.name)
-    if not names or any(isinstance(token, Field) and token.kind == "text" for token in tokens[:-1]):
+    if not names or (
+        not allow_inner_text
+        and any(isinstance(token, Field) and token.kind == "text" for token in tokens[:-1])
+    ):
         raise SettingsError
     return Template(tuple(tokens))
 

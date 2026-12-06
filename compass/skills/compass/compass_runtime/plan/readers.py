@@ -242,12 +242,12 @@ def _read_brief(name: str, config: settings.Settings) -> tuple[model.Source, mod
     if result.data is None:
         return replace(source, reason=result.reason), None
     try:
-        goal, done, serves = markdown.brief(markdown.decode(result.data), brief)
+        goal, done, serves, step = markdown.brief(markdown.decode(result.data), brief)
     except markdown.ParseError as exc:
         return replace(source, reason=exc.reason), None
     folder = brief.lane_folders.get(slug)
     identity, reason = config.sources.lane_folder(folder) if folder is not None else (None, None)
-    return source, model.Lane(slug, goal, done, serves, source, identity, reason)
+    return source, model.Lane(slug, goal, done, serves, source, identity, reason, step=step)
 
 
 def _read_briefs(config: settings.Settings) -> tuple[list[model.Source], tuple[model.Lane, ...]]:
@@ -393,6 +393,7 @@ def _link_goals(
 ) -> tuple[tuple[model.Goal, ...], tuple[model.Lane, ...], int]:
     counts = Counter(goal.id for goal in rows)
     links: dict[str, list[str]] = defaultdict(list)
+    placements: dict[tuple[str, str | None], list[str]] = defaultdict(list)
     linked_lanes = []
     mismatches = 0
     for lane in lanes:
@@ -401,12 +402,35 @@ def _link_goals(
         linked_lanes.append(replace(lane, serves=serves, date=lane_dates.get(lane.slug)))
         for goal_id in serves:
             links[goal_id].append(lane.slug)
+            placements[goal_id, lane.step].append(lane.slug)
     goals = []
     for goal in rows:
         actual = tuple(links[goal.id])
-        goals.append(replace(goal, lanes=actual))
+        steps = tuple(
+            replace(step, items=tuple(placements[goal.id, step.name])) for step in goal.steps
+        )
+        shared = placements[goal.id, None]
+        if steps and shared:
+            steps += (model.Step.across_all(tuple(shared)),)
+        goals.append(replace(goal, lanes=actual, steps=steps))
         mismatches += len(set(actual).symmetric_difference(goal.lanes))
     return tuple(goals), tuple(linked_lanes), mismatches
+
+
+def _refused_step_briefs(
+    goals: tuple[model.Goal, ...], lanes: tuple[model.Lane, ...]
+) -> set[model.Source]:
+    names: dict[str, set[str]] = {}
+    counts = Counter(goal.id for goal in goals)
+    for goal in goals:
+        if counts[goal.id] == 1:
+            names[goal.id] = {step.name for step in goal.steps}
+    return {
+        lane.source
+        for lane in lanes
+        if lane.step is not None
+        and (not lane.serves or any(lane.step not in names.get(goal, ()) for goal in lane.serves))
+    }
 
 
 def _lane_states(files: list[_FileRows], config: settings.Settings) -> dict[str, str | None]:
@@ -448,11 +472,16 @@ def read_plan(
     ]
     states = [file.source for file in files]
     rows = [row for file in files for row in file.rows]
+    goal_rows = tuple(row for row in rows if isinstance(row, model.Goal))
     brief_states, lanes = _read_briefs(config)
+    refused = _refused_step_briefs(goal_rows, lanes)
+    lanes = tuple(lane for lane in lanes if lane.source not in refused)
+    brief_states = [
+        replace(source, reason=markdown.MALFORMED) if source in refused else source
+        for source in brief_states
+    ]
     log_source, asks, lane_dates, rejected = _read_log(config, {lane.slug for lane in lanes})
-    goals, lanes, mismatches = _link_goals(
-        tuple(row for row in rows if isinstance(row, model.Goal)), lanes, lane_dates
-    )
+    goals, lanes, mismatches = _link_goals(goal_rows, lanes, lane_dates)
     lane_states = _lane_states(files, config)
     lanes = tuple(replace(lane, state=lane_states.get(lane.slug)) for lane in lanes)
     compared = (

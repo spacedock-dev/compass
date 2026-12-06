@@ -1,0 +1,236 @@
+{
+  "project": {
+    "id": "00000000-0000-0000-0000-000000000258",
+    "name": "Paper planetarium",
+    "slugId": "25fb972bc19d",
+    "url": "https://linear.app/paper-planetarium/project/paper-planetarium",
+    "targetDate": "2024-05-17",
+    "updatedAt": "2024-04-09T13:37:42.451Z",
+    "completedAt": null
+  },
+  "milestones": [
+    {
+      "id": "00000000-0000-0000-0000-00000000025a",
+      "name": "Star cards",
+      "sortOrder": 300,
+      "targetDate": "2026-12-06",
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000000025b",
+      "name": "Dome",
+      "sortOrder": -100,
+      "targetDate": "2026-12-10",
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000259",
+      "name": "Sky chart",
+      "sortOrder": 20,
+      "targetDate": null,
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      }
+    },
+    {
+      "id": "00000000-0000-0000-0000-00000000025c",
+      "name": "Unused",
+      "sortOrder": 0,
+      "targetDate": null,
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      }
+    }
+  ],
+  "issues": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "identifier": "PAP-1",
+      "title": "Make star cards",
+      "url": "https://linear.app/paper-planetarium/issue/pap-1/sample",
+      "createdAt": "2024-04-07T02:00:18Z",
+      "updatedAt": "2024-04-09T13:37:42.451Z",
+      "state": {
+        "id": "00d56411-a8ef-4fa3-90f6-2ad81d297c53",
+        "name": "Ready for field work",
+        "type": "unstarted",
+        "color": "#54199F",
+        "position": 10
+      },
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      },
+      "projectMilestone": {
+        "id": "00000000-0000-0000-0000-00000000025a",
+        "name": "Star cards"
+      },
+      "team": {
+        "id": "258dd938-ad00-4a0e-acc4-d9412ad860eb",
+        "key": "ORC",
+        "name": "Orchard"
+      },
+      "assignee": null,
+      "cycle": null,
+      "estimate": 1,
+      "priority": 2,
+      "priorityLabel": "Sample priority",
+      "labels": [],
+      "inverseRelations": []
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "identifier": "PAP-2",
+      "title": "Build the dome",
+      "url": "https://linear.app/paper-planetarium/issue/pap-2/sample",
+      "createdAt": "2024-04-07T02:00:18Z",
+      "updatedAt": "2024-04-09T13:37:42.451Z",
+      "state": {
+        "id": "00d56411-a8ef-4fa3-90f6-2ad81d297c53",
+        "name": "Ready for field work",
+        "type": "unstarted",
+        "color": "#54199F",
+        "position": 10
+      },
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      },
+      "projectMilestone": {
+        "id": "00000000-0000-0000-0000-00000000025b",
+        "name": "Dome"
+      },
+      "team": {
+        "id": "258dd938-ad00-4a0e-acc4-d9412ad860eb",
+        "key": "ORC",
+        "name": "Orchard"
+      },
+      "assignee": null,
+      "cycle": null,
+      "estimate": 1,
+      "priority": 2,
+      "priorityLabel": "Sample priority",
+      "labels": [],
+      "inverseRelations": []
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000003",
+      "identifier": "PAP-3",
+      "title": "Draw orbits",
+      "url": "https://linear.app/paper-planetarium/issue/pap-3/sample",
+      "createdAt": "2024-04-07T02:00:18Z",
+      "updatedAt": "2024-04-09T13:37:42.451Z",
+      "state": {
+        "id": "00d56411-a8ef-4fa3-90f6-2ad81d297c53",
+        "name": "Ready for field work",
+        "type": "unstarted",
+        "color": "#54199F",
+        "position": 10
+      },
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      },
+      "projectMilestone": {
+        "id": "00000000-0000-0000-0000-000000000259",
+        "name": "Sky chart"
+      },
+      "team": {
+        "id": "258dd938-ad00-4a0e-acc4-d9412ad860eb",
+        "key": "ORC",
+        "name": "Orchard"
+      },
+      "assignee": null,
+      "cycle": null,
+      "estimate": 1,
+      "priority": 2,
+      "priorityLabel": "Sample priority",
+      "labels": [],
+      "inverseRelations": []
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "identifier": "PAP-4",
+      "title": "Print large text",
+      "url": "https://linear.app/paper-planetarium/issue/pap-4/sample",
+      "createdAt": "2024-04-07T02:00:18Z",
+      "updatedAt": "2024-04-09T13:37:42.451Z",
+      "state": {
+        "id": "00d56411-a8ef-4fa3-90f6-2ad81d297c53",
+        "name": "Ready for field work",
+        "type": "unstarted",
+        "color": "#54199F",
+        "position": 10
+      },
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      },
+      "projectMilestone": null,
+      "team": {
+        "id": "258dd938-ad00-4a0e-acc4-d9412ad860eb",
+        "key": "ORC",
+        "name": "Orchard"
+      },
+      "assignee": null,
+      "cycle": null,
+      "estimate": 1,
+      "priority": 2,
+      "priorityLabel": "Sample priority",
+      "labels": [],
+      "inverseRelations": []
+    }
+  ],
+  "views": {
+    "00000000-0000-0000-0000-00000000025a": {
+      "id": "00000000-0000-0000-0000-00000000025a",
+      "name": "Star cards",
+      "sortOrder": 300,
+      "targetDate": "2026-12-06",
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      },
+      "issues": [],
+      "createdAt": "2024-04-09T13:37:42.451Z",
+      "updatedAt": "2024-04-09T13:37:42.451Z",
+      "description": "Every card names a star. Notes follow."
+    },
+    "00000000-0000-0000-0000-00000000025b": {
+      "id": "00000000-0000-0000-0000-00000000025b",
+      "name": "Dome",
+      "sortOrder": -100,
+      "targetDate": "2026-12-10",
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      },
+      "issues": [],
+      "createdAt": "2024-04-09T13:37:42.451Z",
+      "updatedAt": "2024-04-09T13:37:42.451Z",
+      "description": ""
+    },
+    "00000000-0000-0000-0000-000000000259": {
+      "id": "00000000-0000-0000-0000-000000000259",
+      "name": "Sky chart",
+      "sortOrder": 20,
+      "targetDate": null,
+      "project": {
+        "id": "00000000-0000-0000-0000-000000000258",
+        "name": "Paper planetarium"
+      },
+      "issues": [],
+      "createdAt": "2024-04-09T13:37:42.451Z",
+      "updatedAt": "2024-04-09T13:37:42.451Z",
+      "description": "Draft.\nDone when: Visitors can read https://planetarium.example/draft"
+    }
+  }
+}

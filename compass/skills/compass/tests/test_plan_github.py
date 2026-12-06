@@ -6,11 +6,14 @@ import json
 import re
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from compass_runtime.plan import grammar, model, publish, settings, tracker_refresh, tracker_source
 
 from .test_plan_trackers import TrackerTestCase
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 REPLAY = Path(__file__).parent / "fixtures" / "plan" / "github"
 
@@ -161,6 +164,30 @@ def project_item(content: dict[str, Any], status: str | None = None) -> dict[str
     }
 
 
+def optional_field_replay(args: tuple[str, ...], mode: str, sizes: list[int], large: str) -> Any:
+    query = " ".join(args)
+    url = "https://github.com/paper-kite/atlas/milestone/2"
+    if "query ProjectFields" in query:
+        return project_fields(STATUS_FIELD)
+    if "/milestones/2" in args[-1]:
+        return {"number": 2, "html_url": url, "description": "Done when: Ready.\n" + large * 5}
+    if "query SubIssues" in query:
+        fields: dict[str, object] = {"body": large} if " body " in query else {}
+        reply = parent_page(*(dict(issue(i), **fields) for i in range(1, 6)))
+    else:
+        milestone = {"number": 2, "title": "Survey", "dueOn": None, "url": url}
+        if "description" in query:
+            milestone["description"] = large
+        fields = {"milestone": milestone} if "milestone {" in query else {}
+        count = 1 if mode == "forbidden placement" else 5
+        reply = project_page(*(project_item(dict(issue(i), **fields)) for i in range(1, count + 1)))
+        if fields and mode == "forbidden placement":
+            return 1, {**reply, "errors": [{"type": "FORBIDDEN"}]}, b""
+    if "query ProjectIssues" in query or "query SubIssues" in query:
+        sizes.append(len(json.dumps(reply).encode()))
+    return reply
+
+
 def missing_graphql_variable(argv: list[str]) -> dict[str, Any] | None:
     if argv[1:3] != ["api", "https://api.github.com/graphql"]:
         return None
@@ -193,24 +220,43 @@ class GitHubAdapterTest(TrackerTestCase):
             environ=self.environ, clock=self.clock, runner=self.runner
         )
         self.calls: list[tuple[str, ...]] = []
+        self.enrichment_calls: list[tuple[str, ...]] = []
         self.attempt = 0
 
     def read(
-        self, source: dict[str, Any], *responses: Any, same_settings: bool = False
+        self,
+        source: dict[str, Any],
+        *responses: Any,
+        same_settings: bool = False,
+        wire: Callable[[tuple[str, ...], dict[str, Any]], Any] | None = None,
+        enrich: Callable[[tuple[str, ...]], Any] | None = None,
     ) -> tracker_refresh.Observation:
         if not same_settings:
             self.attempt += 1
         declaration = tracker_source.declaration(source)
         self.calls.clear()
+        self.enrichment_calls.clear()
         pending = iter(responses)
 
         def replay(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
             self.assertEqual(str(self.binary), argv[0])
             self.assertNotIn("GH_HOST", options["env"])
             self.assertNotIn("GITHUB_TOKEN", options["env"])
-            self.calls.append(tuple(argv[1:]))
+            args = tuple(argv[1:])
+            enrichment = options.get(
+                "cleanup_deadline"
+            ) is not None and "query StepChildren" not in " ".join(args)
+            (self.enrichment_calls if enrichment else self.calls).append(args)
             missing = missing_graphql_variable(argv)
-            response = (1, missing, b"") if missing is not None else next(pending)
+            response: Any
+            if missing is not None:
+                response = 1, missing, b""
+            elif wire is not None:
+                response = wire(args, options)
+            elif enrichment:
+                response = enrich(args) if enrich is not None else (1, b"", b"not found")
+            else:
+                response = next(pending)
             code, output, error = response if isinstance(response, tuple) else (0, response, b"")
             options["stdout"].write(
                 output if isinstance(output, bytes) else json.dumps(output).encode()
@@ -231,6 +277,466 @@ class GitHubAdapterTest(TrackerTestCase):
         self.assertEqual(expected, observation.reason)
         self.assertIsNone(observation.data)
         self.assertIsNone(observation.observed_at)
+
+    def work_map_payload(self, data: model.TrackerData) -> dict[str, Any]:
+        return publish._project(
+            model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
+        )
+
+    def work_map_project(self) -> dict[str, Any]:
+        return json.loads((REPLAY / "work-map-project.json").read_bytes())  # type: ignore[no-any-return]
+
+    def read_project_replay(
+        self,
+        fixture: dict[str, Any],
+        alter_placement: Callable[[dict[str, Any]], None] | None = None,
+    ) -> model.TrackerData:
+        primary = json.loads(json.dumps(fixture["items"]))
+        placement = json.loads(json.dumps(fixture["items"]))
+        details = {}
+        for row in primary["data"]["node"]["items"]["nodes"]:
+            row["content"].pop("milestone", None)
+        for row in placement["data"]["node"]["items"]["nodes"]:
+            milestone = row["content"].get("milestone")
+            if milestone is not None:
+                description = milestone.pop("description", None)
+                url = milestone.get("url", "")
+                if url.startswith("https://github.com/"):
+                    endpoint = url.replace(
+                        "https://github.com/", "https://api.github.com/repos/", 1
+                    )
+                    details[endpoint.replace("/milestone/", "/milestones/")] = {
+                        "number": milestone["number"],
+                        "html_url": url,
+                        "description": description,
+                    }
+
+        if alter_placement is not None:
+            alter_placement(placement["data"]["node"]["items"])
+
+        def enrich(args: tuple[str, ...]) -> Any:
+            if "query ProjectPlacement" in " ".join(args):
+                return placement
+            return details.get(args[-1], (1, b"", b"not found"))
+
+        return self.measured(
+            self.read({**PROJECT, "owner": "example"}, fixture["project"], primary, enrich=enrich)
+        )
+
+    def test_a_reader_keeps_base_github_items_when_optional_fields_are_large_or_forbidden(
+        self,
+    ) -> None:
+        identifiers = [
+            "github-issue-64fd16b81d5fbdb662aa1518972ea934",
+            "github-issue-8697ed1f535cf60ca1569c520ae5d19d",
+            "github-issue-51865bb31965c1143f6dd5ceb6c467e8",
+            "github-issue-e58c197180b03fbbaeafaba2baa6ec63",
+            "github-issue-6902d8d06970aeb3d50696518ad404df",
+        ]
+        large = "D" * 60_000
+        for mode in ("oversized milestones", "forbidden placement", "oversized leaf bodies"):
+            with self.subTest(mode=mode):
+                seen: list[int] = []
+
+                def provider(
+                    args: tuple[str, ...],
+                    _: dict[str, Any],
+                    mode: str = mode,
+                    seen: list[int] = seen,
+                ) -> Any:
+                    return optional_field_replay(args, mode, seen, large)
+
+                parent = mode == "oversized leaf bodies"
+                payload = self.work_map_payload(
+                    self.measured(self.read(PARENT if parent else PROJECT, wire=provider))
+                )
+                count = 1 if mode == "forbidden placement" else 5
+                self.assertEqual(identifiers[:count], [lane["id"] for lane in payload["lanes"]])
+                self.assertEqual([1307 if parent else (485 if count == 1 else 1661)], seen)
+                steps = payload["goals"][0]["steps"]
+                if mode == "oversized milestones":
+                    self.assertEqual(
+                        [(2, None, identifiers)],
+                        [(step["n"], step["doneWhen"], step["items"]) for step in steps],
+                    )
+                else:
+                    self.assertEqual([], steps)
+                if parent:
+                    self.assertEqual([], self.enrichment_calls)
+
+    def test_a_reader_gets_safe_completion_text_without_losing_tracker_steps(self) -> None:
+        cases = (
+            (
+                '[Guide](./private/guide.md "A title\nDone when: CANARY_LINK_TITLE.\nMore words.")',
+                "[Guide]",
+            ),
+            ('password="CANARY. Quoted remainder" ready. Next sentence.', "redacted"),
+            ('Done when: password="CANARY\nquoted remainder" ready.', None),
+            ('Done when: password="CANARY\n' + "Q" * 600 + '" ready.', None),
+            ("Done when: Unsafe \x1b control", None),
+            ("Done when: Unsafe \x1f control", None),
+            ("Unsafe \x80 control. Next sentence.", None),
+            ("Done when: Unsafe \u202e control", None),
+            ("Done when: " + "A" * 600, "capped"),
+            ("Done when: " + "A" * 4100, None),
+        )
+        for index, (description, expected) in enumerate(cases):
+            with self.subTest(case=index):
+                fixture = self.work_map_project()
+                items = fixture["items"]
+                milestone = items["data"]["node"]["items"]["nodes"][0]["content"]["milestone"]
+                milestone["description"] = description
+                payload = self.work_map_payload(self.read_project_replay(fixture))
+                step = next(row for row in payload["goals"][0]["steps"] if row["n"] == 2)
+                self.assertEqual(4, len(payload["goals"][0]["lanes"]))
+                self.assertCountEqual(
+                    payload["goals"][0]["lanes"],
+                    [item for row in payload["goals"][0]["steps"] for item in row["items"]],
+                )
+                self.assertEqual(1, len(step["items"]))
+                if expected == "redacted":
+                    self.assertFalse("CANARY" in (step["doneWhen"] or ""))
+                    self.assertTrue((step["doneWhen"] or "").endswith(" ready."))
+                elif expected == "capped":
+                    self.assertEqual(512, len(step["doneWhen"]))
+                else:
+                    self.assertEqual(expected, step["doneWhen"])
+
+    def test_a_reader_gets_github_project_steps_in_due_order_and_one_whole_goal_item(self) -> None:
+        fixture = self.work_map_project()
+        payload = self.work_map_payload(self.read_project_replay(fixture))
+        (goal,) = payload["goals"]
+        self.assertEqual("Paper planetarium", goal["title"])
+        titles = {lane["id"]: lane["title"] for lane in payload["lanes"]}
+        self.assertEqual(
+            [
+                (7, "Sky chart", "Visitors can read planetarium.example", ["Draw orbits"]),
+                (8, "Dome", None, ["Build the dome"]),
+                (2, "Star cards", "Every card names a star.", ["Make star cards"]),
+                (0, "Across all steps", None, ["Print large text"]),
+            ],
+            [
+                (
+                    step["n"],
+                    step["name"],
+                    step["doneWhen"],
+                    [titles[item] for item in step["items"]],
+                )
+                for step in goal["steps"]
+            ],
+        )
+        self.assertCountEqual(goal["lanes"], titles.keys())
+        self.assertIn(
+            "milestone { number title url dueOn }",
+            " ".join(self.enrichment_calls[0]).replace("\n", " "),
+        )
+        recorded = Path(__file__).with_name("fixtures") / "work-map/published-github-steps.json"
+        self.assertEqual(json.loads(recorded.read_bytes()), payload)
+
+    def test_a_reader_gets_github_due_order_at_the_admitted_fraction_precision(self) -> None:
+        def row(number: int, due: str, repo: str = "example/paper-planetarium") -> dict[str, Any]:
+            return project_item(
+                dict(
+                    issue(number, repo=repo),
+                    milestone={
+                        "number": number,
+                        "title": f"Milestone {number}",
+                        "dueOn": due,
+                        "url": f"https://github.com/{repo}/milestone/{number}",
+                    },
+                )
+            )
+
+        for rows, expected in (
+            (
+                (
+                    row(2, "2026-12-10T00:00:00.000000002Z"),
+                    row(3, "2026-12-10T00:00:00.000000001Z"),
+                ),
+                [3, 2],
+            ),
+            (
+                (
+                    row(3, "2026-12-10T00:00:00.000000001Z"),
+                    row(2, "2026-12-10T02:00:00.000000001+02:00", "example/a-travelling-show"),
+                    row(2, "2026-12-09T19:00:00.000000001-05:00", "example/z-travelling-show"),
+                ),
+                [2, 4, 3],
+            ),
+        ):
+            with self.subTest(expected=expected):
+                fixture = self.work_map_project()
+                fixture["items"] = project_page(*rows)
+                payload = self.work_map_payload(self.read_project_replay(fixture))
+                self.assertEqual(expected, [step["n"] for step in payload["goals"][0]["steps"]])
+
+    def test_a_reader_gets_distinct_steps_when_repositories_reuse_milestone_numbers(self) -> None:
+        fixture = self.work_map_project()
+        membership = fixture["items"]["data"]["node"]["items"]
+        repo = "example/travelling-planetarium"
+        first = membership["nodes"][0]["content"]["milestone"]
+        membership["nodes"].append(
+            project_item(
+                dict(
+                    issue(5, repo=repo),
+                    milestone={
+                        **first,
+                        "title": "Travel cards",
+                        "url": f"https://github.com/{repo}/milestone/2",
+                    },
+                )
+            )
+        )
+        membership["totalCount"] += 1
+        payload = self.work_map_payload(self.read_project_replay(fixture))
+        self.assertEqual(
+            [
+                (7, "Sky chart"),
+                (8, "Dome"),
+                (2, "Star cards"),
+                (9, "Travel cards"),
+                (0, "Across all steps"),
+            ],
+            [(step["n"], step["name"]) for step in payload["goals"][0]["steps"]],
+        )
+
+    def test_a_reader_sees_capped_step_text_with_links_reduced_to_hosts(self) -> None:
+        fixture = self.work_map_project()
+        milestone = fixture["items"]["data"]["node"]["items"]["nodes"][0]["content"]["milestone"]
+        contract = Path(__file__).with_name("fixtures") / "work-map/step-done-when.json"
+        cap = json.loads(contract.read_bytes())["expected"]["maximumCharacters"]
+        milestone["title"] = "https://planetarium.example/private " + "T" * (cap + 25)
+        milestone["description"] = "Done when: https://planetarium.example/private " + "D" * (
+            cap + 25
+        )
+        payload = self.work_map_payload(self.read_project_replay(fixture))
+        step = next(row for row in payload["goals"][0]["steps"] if row["n"] == 2)
+        for key in ("name", "doneWhen"):
+            self.assertEqual(cap, len(step[key]))
+            self.assertTrue(step[key].startswith("planetarium.example "))
+            self.assertNotIn("private", step[key])
+
+    def test_a_reader_gets_flat_items_when_optional_github_placement_changes_issue_identity(
+        self,
+    ) -> None:
+        fixture = self.work_map_project()
+        measured_ids = [lane.slug for lane in self.read_project_replay(fixture).lanes]
+        for kind in ("issue", "project item", "omitted"):
+            with self.subTest(kind=kind):
+
+                def alter(membership: dict[str, Any], kind: str = kind) -> None:
+                    row = membership["nodes"][0]
+                    if kind == "issue":
+                        row["content"]["id"] = "I_different"
+                    elif kind == "project item":
+                        row["id"] = "PVTI_different"
+                    else:
+                        membership["nodes"].pop(0)
+                        membership["totalCount"] -= 1
+
+                payload = self.work_map_payload(self.read_project_replay(fixture, alter))
+                self.assertEqual(measured_ids, payload["goals"][0]["lanes"])
+                self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertEqual(1, len(self.enrichment_calls))
+
+    def test_a_reader_keeps_github_project_items_when_milestone_placement_is_unproved(self) -> None:
+        for field, value in (
+            ("milestone", None),
+            ("url", "https://github.com/example/elsewhere/milestone/2"),
+            ("url", "https://elsewhere.test/example/paper-planetarium/milestone/2"),
+            ("dueOn", "later"),
+            ("dueOn", "2026-12-10"),
+            ("dueOn", "2026-12-10T00:00:00"),
+            ("title", "Conflicting title"),
+        ):
+            with self.subTest(field=field, value=value):
+                fixture = self.work_map_project()
+                membership = fixture["items"]["data"]["node"]["items"]
+                item = membership["nodes"][0]["content"]
+                if field == "milestone":
+                    del item["milestone"]
+                elif field == "title":
+                    milestone = {**item["milestone"], "title": value}
+                    membership["nodes"].append(
+                        project_item(
+                            dict(issue(5, repo="example/paper-planetarium"), milestone=milestone)
+                        )
+                    )
+                    membership["totalCount"] += 1
+                else:
+                    item["milestone"][field] = value
+                payload = self.work_map_payload(self.read_project_replay(fixture))
+                self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertEqual(membership["totalCount"], len(payload["lanes"]))
+
+    def test_a_reader_gets_sub_issue_steps_and_one_direct_leaf(self) -> None:
+        branch = dict(
+            issue(10, title="Sky chart"),
+            body="Draft.\nDone when: Orbits are labelled.",
+            subIssues={"totalCount": 2},
+        )
+        other = dict(issue(11, title="Star cards"), body="", subIssues={"totalCount": 1})
+        leaf = dict(issue(12, title="Large print"), subIssues={"totalCount": 0})
+        orbit = dict(
+            issue(20, title="Draw orbits"), subIssues=connection(issue(80, title="Deeper issue"))
+        )
+        label = issue(21, title="Label orbits")
+        cards = issue(22, title="Make cards")
+
+        def page(parent: dict[str, Any], members: dict[str, Any]) -> dict[str, Any]:
+            return {"data": {"node": {**parent, "subIssues": members}}}
+
+        responses = (
+            parent_page(branch, other, leaf),
+            page(branch, connection(orbit, total=2, next_cursor="more")),
+            page(branch, connection(label, total=2)),
+            page(other, connection(cards)),
+        )
+
+        def enrich(args: tuple[str, ...]) -> Any:
+            row = branch if f"variables[id]={branch['id']}" in args else other
+            return {"data": {"node": row}}
+
+        payload = self.work_map_payload(self.measured(self.read(PARENT, *responses, enrich=enrich)))
+        titles = {lane["id"]: lane["title"] for lane in payload["lanes"]}
+        self.assertEqual(
+            [
+                (1, "Sky chart", "Orbits are labelled.", ["Draw orbits", "Label orbits"]),
+                (2, "Star cards", None, ["Make cards"]),
+                (0, "Across all steps", None, ["Large print"]),
+            ],
+            [
+                (
+                    step["n"],
+                    step["name"],
+                    step["doneWhen"],
+                    [titles[item] for item in step["items"]],
+                )
+                for step in payload["goals"][0]["steps"]
+            ],
+        )
+        self.assertCountEqual(payload["goals"][0]["lanes"], titles.keys())
+        self.assertEqual(4, len(titles))
+        self.assertIn("variables[cursor]=more", self.calls[2])
+        self.assertTrue(
+            all(
+                call[:4] == ("api", "https://api.github.com/graphql", "--hostname", "github.com")
+                for call in self.calls
+            )
+        )
+
+    def test_a_reader_keeps_direct_items_when_the_parent_appears_in_its_own_membership(
+        self,
+    ) -> None:
+        branch = dict(issue(10), subIssues={"totalCount": 1})
+        child = {"data": {"node": {**branch, "subIssues": connection(issue(20))}}}
+        for echo in (
+            {**issue(12), "id": PARENT_INFO["id"]},
+            issue(18),
+        ):
+            with self.subTest(echo_coordinate=echo["number"]):
+                flat = self.measured(self.read(PARENT, parent_page(branch, echo)))
+                repeated = dict(echo, subIssues={"totalCount": 0})
+                payload = self.work_map_payload(
+                    self.measured(self.read(PARENT, parent_page(branch, repeated), child))
+                )
+                self.assertEqual(
+                    [lane.slug for lane in flat.lanes], [lane["id"] for lane in payload["lanes"]]
+                )
+                self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertEqual(1, len(self.calls))
+                self.assertEqual([], self.enrichment_calls)
+
+    def test_a_reader_keeps_direct_items_when_optional_child_read_runs_out_of_time(self) -> None:
+        branch = dict(issue(10), subIssues={"totalCount": 1})
+        leaf = dict(issue(12), subIssues={"totalCount": 0})
+        flat = self.measured(self.read(PARENT, parent_page(issue(10), issue(12))))
+
+        def provider(args: tuple[str, ...], options: dict[str, Any]) -> Any:
+            if "query StepChildren" in " ".join(args):
+                self.clock.now = options["cleanup_deadline"] + 0.01
+                raise subprocess.TimeoutExpired(args, options["timeout"])
+            return parent_page(branch, leaf)
+
+        payload = self.work_map_payload(self.measured(self.read(PARENT, wire=provider)))
+        self.assertEqual([lane.slug for lane in flat.lanes], payload["goals"][0]["lanes"])
+        self.assertEqual([], payload["goals"][0]["steps"])
+        self.assertEqual(2, len(self.calls))
+
+    def test_a_reader_keeps_parent_steps_when_the_optional_body_exceeds_the_byte_cap(self) -> None:
+        branch = dict(issue(10), subIssues={"totalCount": 1})
+        leaf = dict(issue(12), subIssues={"totalCount": 0})
+        child = {"data": {"node": {**branch, "subIssues": connection(issue(20))}}}
+
+        def enrich(_: tuple[str, ...]) -> Any:
+            return {"data": {"node": {**branch, "body": "Done when: Ready.\n" + "D" * 262_144}}}
+
+        data = self.measured(self.read(PARENT, parent_page(branch, leaf), child, enrich=enrich))
+        payload = self.work_map_payload(data)
+        self.assertEqual([1, 0], [step["n"] for step in payload["goals"][0]["steps"]])
+        self.assertEqual([None, None], [step["doneWhen"] for step in payload["goals"][0]["steps"]])
+        self.assertEqual(1, len(self.enrichment_calls))
+
+    def test_a_reader_keeps_direct_sub_issues_when_child_membership_cannot_be_proved(self) -> None:
+        for declared, children in (
+            (None, connection()),
+            (True, connection()),
+            (-1, connection()),
+            (1, connection(dict(issue(20), id=PARENT_INFO["id"]))),
+            (1, connection(issue(18))),
+            (200, connection(issue(20), total=200)),
+            (2, connection(issue(20))),
+            (1, connection(issue(12))),
+            (1, connection(dict(issue(20), id=issue(10)["id"]))),
+            (1, connection(dict(issue(10), id="I_other_node_same_issue"))),
+        ):
+            with self.subTest(declared=declared):
+                branch = dict(issue(10, title="Sky chart"), subIssues={"totalCount": declared})
+                leaf = dict(issue(12, title="Large print"), subIssues={"totalCount": 0})
+                reply = {"data": {"node": {**branch, "subIssues": children}}}
+                payload = self.work_map_payload(
+                    self.measured(self.read(PARENT, parent_page(branch, leaf), reply))
+                )
+                self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertCountEqual(
+                    ["Sky chart", "Large print"], [item["title"] for item in payload["lanes"]]
+                )
+                self.assertEqual(
+                    1 if declared is None or declared is True or declared in (-1, 200) else 2,
+                    len(self.calls),
+                )
+
+    def test_a_reader_gets_a_flat_github_milestone_or_project_without_milestones(self) -> None:
+        cases = Path(__file__).with_name("fixtures") / "work-map"
+        milestone = json.loads((cases / "github-milestone.json").read_bytes())
+        project = json.loads((cases / "github-project-without-milestones.json").read_bytes())
+        milestone_row = dict(
+            issue(1, title=milestone["issues"][0]["id"]),
+            milestone={
+                "number": 7,
+                "title": "First show",
+                "dueOn": None,
+                "description": "Ready.",
+                "url": MILESTONE_INFO["html_url"],
+            },
+        )
+        project_row = dict(
+            issue(1, title=project["issues"][0]["id"]), milestone=project["issues"][0]["milestone"]
+        )
+        for case, observation in (
+            (milestone, self.read(MILESTONE, MILESTONE_INFO, milestone_page(milestone_row))),
+            (
+                project,
+                self.read(
+                    PROJECT, project_fields(STATUS_FIELD), project_page(project_item(project_row))
+                ),
+            ),
+        ):
+            payload = self.work_map_payload(self.measured(observation))
+            self.assertEqual(case["expected"]["steps"], payload["goals"][0]["steps"])
+            self.assertEqual(
+                case["expected"]["items"], [lane["title"] for lane in payload["lanes"]]
+            )
 
     def read_asks(self, page: dict[str, Any], *, same_settings: bool = False) -> model.TrackerData:
         return self.measured(

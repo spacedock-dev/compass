@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
+from compass_runtime import records
+
 from . import grammar, model
 from .settings import BriefLabel
 
@@ -24,6 +26,7 @@ MAX_ROWS = 1000
 MAX_TEXT_CHARS = 512
 
 _HEADING = re.compile(r" {0,3}(#{1,6}) +(\S.*)")
+_EMPTY_HEADING = re.compile(r" {0,3}(#{1,6}) *")
 _LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|[0-9]{1,9}[.)]) +(.+)")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 _TABLE_DIVIDER = re.compile(r":?-{3,}:?")
@@ -38,6 +41,11 @@ _DIRECTIVE = re.compile(
 )
 _FLOW = re.compile(r"(flowchart|graph) +(?:LR|RL|TB|TD|BT)")
 _TRAILING_DATE = re.compile(r" +[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+_DONE_WHEN = re.compile(r"Done when(?: *: *| +|$)(.*)")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+_MULTILINE_VALUE = re.compile(
+    r"""[=:] *(?:"(?:[^"\\\n]|\\[^\n])*+\\?\n|'(?:[^'\\\n]|\\[^\n])*+\\?\n)"""
+)
 
 
 class ParseError(ValueError):
@@ -111,6 +119,33 @@ def _text(value: str, maximum: int = MAX_TEXT_CHARS) -> str:
     if len(value) > maximum:
         raise ParseError(TOO_LARGE)
     return value
+
+
+def description_done_when(description: object, *, maximum: int = 4096) -> str | None:
+    if not isinstance(description, str):
+        return None
+    text, _ = records.hosts_only(records.redact_secrets(description))
+    lines = text.replace("\r\n", "\n").split("\n")
+    if not all(grammar.is_line(line) for line in lines):
+        return None
+    joined = " ".join(lines)
+    # The whole-field redactor deliberately stops a quoted value at a newline.
+    # A match revealed only by joining those lines cannot safely supply an excerpt.
+    if len(lines) > 1 and (
+        _MULTILINE_VALUE.search(text) or records.redact_secrets(joined) != joined
+    ):
+        return None
+    chosen = None
+    for line in lines:
+        match = _DONE_WHEN.fullmatch(line.strip())
+        if match is not None:
+            chosen = " ".join(match[1].split())
+            break
+    if chosen is None:
+        text = " ".join(joined.split())
+        end = _SENTENCE_END.search(text)
+        chosen = text if end is None else text[: end.start()]
+    return chosen if 0 < len(chosen) <= maximum and grammar.is_line(chosen) else None
 
 
 def _label(line: Line, spec: settings.BriefLabel, emphasis: tuple[str, ...]) -> str | None:
@@ -188,7 +223,9 @@ def _ids(
     return items
 
 
-def brief(text: str, spec: settings.Briefs) -> tuple[str | None, str | None, tuple[str, ...]]:
+def brief(
+    text: str, spec: settings.Briefs
+) -> tuple[str | None, str | None, tuple[str, ...], str | None]:
     values, _ = _labels(prose(text), tuple(spec.labels.items()), spec.emphasis)
     if not values:
         raise ParseError
@@ -197,7 +234,7 @@ def brief(text: str, spec: settings.Briefs) -> tuple[str | None, str | None, tup
         if "serves" in values
         else ()
     )
-    return values.get("goal"), values.get("done"), serves
+    return values.get("goal"), values.get("done"), serves, values.get("step")
 
 
 def _section(lines: tuple[Line, ...], spec: settings.Goals) -> Iterator[Line]:
@@ -239,6 +276,46 @@ def _goal_match(line: Line, spec: settings.Goals) -> dict[str, str] | None:
     return None
 
 
+def _step_match(line: Line, spec: settings.StepHeading | None) -> tuple[str, str] | None:
+    if spec is None:
+        return None
+    heading = line.heading()
+    if heading is None:
+        empty = _EMPTY_HEADING.fullmatch(line.text)
+        if empty is not None and len(empty[1]) == spec.level:
+            raise ParseError
+        return None
+    if heading[0] != spec.level:
+        return None
+    fields = spec.template.match(heading[1])
+    if fields is None:
+        raise ParseError
+    name, done = fields["name"].strip(), fields["done_when"].strip()
+    if not name or not done:
+        raise ParseError
+    return name, done
+
+
+def _file_steps(
+    block: list[Line], spec: settings.StepHeading | None, remaining: int
+) -> tuple[model.Step, ...]:
+    if spec is None:
+        return ()
+    steps: dict[str, model.Step] = {}
+    for index, line in enumerate(block):
+        match = _step_match(line, spec)
+        if match is None:
+            continue
+        name, done = match
+        if name in steps:
+            raise ParseError
+        if len(steps) >= remaining:
+            raise ParseError(TOO_MANY_ROWS)
+        steps[name] = model.Step(len(steps) + 1, name, done, ())
+        block[index] = Line(line.number, "")
+    return tuple(steps.values())
+
+
 def goals(
     text: str, spec: settings.Goals, briefs: settings.Briefs | None, source: model.Source
 ) -> tuple[tuple[model.Goal, tuple[str, ...]], ...]:
@@ -262,8 +339,10 @@ def goals(
     rows: dict[str, tuple[model.Goal, tuple[str, ...]]] = {}
     pending: tuple[str, str, int] | None = None
     block: list[Line] = []
+    step_count = 0
 
     def finish() -> None:
+        nonlocal step_count
         if pending is None:
             return
         goal_id, title, number = pending
@@ -271,6 +350,8 @@ def goals(
             raise ParseError
         if len(rows) >= MAX_ROWS:
             raise ParseError(TOO_MANY_ROWS)
+        steps = _file_steps(block, spec.step, MAX_ROWS - step_count)
+        step_count += len(steps)
         values, used_lines = _labels(block, labels, spec.emphasis)
         expected = (
             _ids(values["lanes"], briefs.separators, briefs.max_files, grammar.is_slug)
@@ -283,6 +364,7 @@ def goals(
                 _text(title),
                 values.get("done"),
                 model.Origin(source, number, used_lines),
+                steps=steps,
             ),
             expected,
         )
@@ -292,6 +374,8 @@ def goals(
         if match is None:
             if pending:
                 block.append(line)
+            elif spec.step is not None and _step_match(line, spec.step) is not None:
+                raise ParseError
             continue
         finish()
         goal_id = match["id"] if "id" in match else spec.numbered_id_prefix + match["n"]

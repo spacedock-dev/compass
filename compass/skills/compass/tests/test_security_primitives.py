@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from compass_runtime.plan import tracker_cli
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -60,7 +62,7 @@ PROCESSES = {
         ("[self._executable, *arguments]",),
         (
             "Rooted tracker CLI with adapter-owned argv, a supervised deadline and an output cap. "
-            "Linear pins its workspace for issue query, milestone list and project view. Its only "
+            "Linear pins its workspace for issue query, milestone list, milestone view and project view. Its only "
             "API command is linear --workspace <slug> api 'query { viewer { id } }'."
         ),
     ),
@@ -563,6 +565,12 @@ def _unscanned_plan_entries(scanned: set[str]) -> list[str]:
 
 
 class SecurityPrimitivesTest(unittest.TestCase):
+    def test_linear_read_rationale_names_each_workspace_scoped_command(self) -> None:
+        _, rationale = PROCESSES["compass_runtime/plan/tracker_cli.py", "TrackerCLI._capture"]
+        for command in tracker_cli._LINEAR_READ_COMMANDS:
+            with self.subTest(command=command):
+                self.assertIn(" ".join(command), rationale)
+
     def test_plan_primitive_requires_a_reviewed_caller(self) -> None:
         found = violations(
             "from compass_runtime import io; io.read_plan_source('/tmp/value', policy, 7)",

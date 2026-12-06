@@ -68,6 +68,14 @@ once in the goal bar and is excluded from every numbered step. A goal with no st
 its items directly after the goal bar. This covers single-milestone sources and projects
 whose issues have no milestones.
 
+GitHub projects may include issues from several repositories. A milestone URL must name its
+issue's repository. When different repositories reuse a milestone number, the published
+step numbers remain unique and the native milestone numbers still break due-date ties.
+Missing milestone evidence leaves a project flat. When GitHub cannot prove the next level
+of a parent issue's hierarchy within the read limits, the direct sub-issues remain visible
+as a flat list. A Linear milestone's completion condition can be absent even when its
+membership and order were measured.
+
 An item serving two goals counts once in each. The existing state authority still applies.
 An explicit state from the file tracker or a project status field takes precedence over an
 ordinary issue state. Conflicting explicit states leave the state unmeasured. Item IDs stay
@@ -112,3 +120,4 @@ The fixtures describe an invented paper planetarium. Each file is in the
 | `item-shared-by-two-goals.json` | One issue ID, the existing state authority and one membership per goal. |
 | `stable-item-ids.json` | A milestone move leaves the issue ID and its folder setting usable. |
 | `published-plan.json` | The shared runtime and browser contract with three numbered steps, a whole-goal item and a goal with no steps. |
+| `published-github-steps.json` | The runtime output of the synthetic GitHub project replay, for the Choose a step story. |

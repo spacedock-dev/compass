@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from datetime import date
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
 
 # The CLI paginates internally for --limit all. Compass bounds its decoded rows as well as bytes.
 _ROW_LIMIT = 200
+_DESCRIPTION_LIMIT = 50
 # The CLI flattens the default label page without reporting whether another page exists.
 _LABEL_PAGE_SIZE = 50
 _WEB = "https://linear.app"
@@ -115,24 +117,32 @@ def _project(
     return row
 
 
-def _milestone(
-    child: TrackerCLI, root: tuple[str, ...], project_id: str, selector: str
-) -> tuple[str, str, model.ItemDate | None]:
+def _milestone_rows(
+    child: TrackerCLI, root: tuple[str, ...], project_id: str, *, optional: bool = False
+) -> dict[str, dict[str, object]]:
     result = child.read_json(
-        (*root, "milestone", "list", "--project", project_id, "--limit", "all", "--json")
+        (*root, "milestone", "list", "--project", project_id, "--limit", "all", "--json"),
+        optional=optional,
     )
-    matches = []
-    seen: set[str] = set()
-    by_id = tracker_source.is_linear_id(selector)
-    if not by_id:
-        selector = grammar.folded(selector)
+    milestones = {}
     for value in _rows(result):
         row = _object(value, "id name project targetDate")
         identity = tracker_source.linear_id(row["id"])
         parent = _object(row["project"], "id")
-        if tracker_source.linear_id(parent["id"]) != project_id or identity in seen:
+        if tracker_source.linear_id(parent["id"]) != project_id or identity in milestones:
             raise TrackerError(Reason.PARTIAL)
-        seen.add(identity)
+        milestones[identity] = row
+    return milestones
+
+
+def _milestone(
+    child: TrackerCLI, root: tuple[str, ...], project_id: str, selector: str
+) -> tuple[str, str, model.ItemDate | None]:
+    matches = []
+    by_id = tracker_source.is_linear_id(selector)
+    if not by_id:
+        selector = grammar.folded(selector)
+    for identity, row in _milestone_rows(child, root, project_id).items():
         name = _name(row["name"])
         target = _date("Target", row["targetDate"], calendar=True)
         if selector == (identity if by_id else grammar.folded(name)):
@@ -142,6 +152,74 @@ def _milestone(
     if not matches:
         raise TrackerError(Reason.NOT_FOUND)
     return matches[0]
+
+
+def _milestone_done_when(
+    child: TrackerCLI, root: tuple[str, ...], project_id: str, identity: str
+) -> str | None:
+    try:
+        row = _object(
+            child.read_json((*root, "milestone", "view", identity, "--json"), optional=True),
+            "id project description",
+        )
+        parent = _object(row["project"], "id")
+        if tracker_source.linear_id(row["id"]) != identity or (
+            tracker_source.linear_id(parent["id"]) != project_id
+        ):
+            return None
+        return markdown.description_done_when(row["description"], maximum=2048)
+    except (ValueError, TrackerError):
+        return None
+
+
+def _project_steps(
+    child: TrackerCLI,
+    root: tuple[str, ...],
+    project_id: str,
+    rows: list[object],
+    lanes: tuple[model.Lane, ...],
+) -> tuple[model.Step, ...]:
+    placements: dict[str, list[str]] = {}
+    shared = []
+    try:
+        for value, lane in zip(rows, lanes, strict=True):
+            member = _object(value, "projectMilestone")["projectMilestone"]
+            if member is None:
+                shared.append(lane.slug)
+                continue
+            identity = tracker_source.linear_id(_object(member, "id")["id"])
+            placements.setdefault(identity, []).append(lane.slug)
+        if not placements:
+            return ()
+        milestones = _milestone_rows(child, root, project_id, optional=True)
+        ordered = []
+        for identity in placements:
+            row = milestones[identity]
+            order = row.get("sortOrder")
+            if (
+                isinstance(order, bool)
+                or not isinstance(order, (int, float))
+                or (isinstance(order, float) and not math.isfinite(order))
+            ):
+                return ()
+            ordered.append((order, identity, _name(row["name"])))
+    except (KeyError, ValueError, TrackerError):
+        return ()
+    # The list is not returned in manual order and does not carry descriptions.
+    steps = [
+        model.Step(
+            number,
+            name,
+            _milestone_done_when(child, root, project_id, identity)
+            if number <= _DESCRIPTION_LIMIT
+            else None,
+            tuple(placements[identity]),
+        )
+        for number, (_, identity, name) in enumerate(sorted(ordered), 1)
+    ]
+    if shared:
+        steps.append(model.Step.across_all(tuple(shared)))
+    return tuple(steps)
 
 
 def _lane(
@@ -286,11 +364,13 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         date=target,
         additional_dates=additional_dates,
     )
-    goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs)
+    ask_read = _ask_read(source, child, rows, lanes)
+    steps = _project_steps(child, root, project_id, rows, lanes) if milestone_id is None else ()
+    goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs, steps)
     return model.TrackerData(
         (goal,),
         lanes,
-        ask_read=_ask_read(source, child, rows, lanes),
+        ask_read=ask_read,
         source_address=_project_address(project, source.workspace),
     )
 

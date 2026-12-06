@@ -298,6 +298,36 @@ class TrackerLauncherTest(TrackerTestCase):
                 child.read_json(args)
         self.assertEqual(0, self.runner.call_count)
 
+    def test_linear_milestone_view_runs_only_in_the_declared_workspace(self) -> None:
+        source = tracker_source.declaration(
+            {"provider": "linear", "kind": "project", "workspace": "chosen", "project": "Example"}
+        )
+        (self.root / ("linear.exe" if os.name == "nt" else "linear")).touch(mode=0o700)
+
+        def replay(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            options["stdout"].write(b"{}")
+            return subprocess.CompletedProcess(argv, 0)
+
+        self.runner.side_effect = replay
+        child = tracker_cli.TrackerCLI(
+            source,
+            deadline=self.clock() + 8.0,
+            clock=self.clock,
+            environ=self.environ,
+            runner=self.runner,
+        )
+        milestone = ("milestone", "view", "00000000-0000-0000-0000-000000000001", "--json")
+        for args in (
+            ("--workspace", "other", "--no-input", *milestone),
+            ("--workspace", "chosen", *milestone),
+        ):
+            with self.assertRaises(tracker_cli.TrackerError):
+                child.read_json(args, optional=True)
+        self.runner.assert_not_called()
+        command = ("--workspace", "chosen", "--no-input", *milestone)
+        self.assertEqual({}, child.read_json(command, optional=True))
+        self.assertEqual(command, tuple(self.runner.call_args.args[0][1:]))
+
     def test_missing_rooted_cli_starts_nothing(self) -> None:
         self.environ["PATH"] = "."
         with self.assertRaises(tracker_cli.TrackerError) as raised:

@@ -2468,6 +2468,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.grammar",
             "compass_runtime.plan.model",
             "compass_runtime.plan.settings",
+            "compass_runtime.records",
         },
         "compass_runtime.plan.model": set(),
         "compass_runtime.plan.publish": {
