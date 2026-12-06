@@ -6,8 +6,10 @@ check on the current head has completed green, every completed job's log was rea
 only on retry in a module the branch touches, every other retried test has a ledger row, and, when
 the branch can behave differently on macOS, a macOS job ran and passed on this head (the merge queue
 runs no macOS leg; a skipped one is not a pass). Whenever the head is not safe to arm (running,
-red or held), it turns off auto-merge armed by hand. A red head counts toward the stop rule. Each
-step records the PR and its head on the group.
+red or held), it turns off auto-merge armed by hand. Only a required check's failure is red; any
+other failed check is reported as a note and never holds the merge. A red head counts toward the
+stop rule once per failing run, however often it is polled. Each step records the PR and its head
+on the group.
 """
 
 from __future__ import annotations
@@ -45,14 +47,14 @@ JOB_RE = re.compile(r"/actions/runs/\d+/job/(\d+)")
 ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
-def gh(*args: str, timeout: float = 120) -> str:
+def gh(*args: str, timeout: float = 120, ok: tuple[int, ...] = (0,)) -> str:
     executable = shutil.which("gh")
     if not executable:
         raise BurndownError("gh is not on PATH")
     done = subprocess.run(
         [executable, *args], capture_output=True, text=True, timeout=timeout, check=False
     )
-    if done.returncode != 0:
+    if done.returncode not in ok:
         raise BurndownError(f"gh {' '.join(args[:3])} failed: {done.stderr.strip()[:300]}")
     return done.stdout
 
@@ -82,6 +84,24 @@ class Assessment:
     retry_unrecorded: list[str] = field(default_factory=list)
     unread_logs: list[str] = field(default_factory=list)
     blockers: list[str] = field(default_factory=list)
+    # Failed checks the branch rules do not require: reported, never red, never a blocker.
+    nonblocking_failed: list[str] = field(default_factory=list)
+    # One identity per check run behind the red, so a run polled twice is counted once.
+    red_keys: list[str] = field(default_factory=list)
+
+
+def check_name(item: dict[str, Any]) -> str:
+    return str(item.get("name") or item.get("context") or "check")
+
+
+def run_key(item: dict[str, Any]) -> str:
+    """A check run's identity: its job id, which a re-run replaces, else name and time."""
+    url = str(item.get("detailsUrl") or item.get("targetUrl") or "")
+    match = JOB_RE.search(url)
+    if match:
+        return match.group(1)
+    when = item.get("completedAt") or item.get("startedAt") or item.get("createdAt") or url
+    return f"{check_name(item)}@{when}"
 
 
 def check_state(item: dict[str, Any]) -> tuple[bool, str]:
@@ -100,15 +120,24 @@ def assess(
     ledger_text: str,
     *,
     macos_required: bool,
+    required: set[str] | None = None,
 ) -> Assessment:
+    """`required` names the checks the branch rules require; None, when unknown, counts all."""
     states = [check_state(item) for item in rollup]
     if not rollup or not all(done for done, _ in states):
         return Assessment(complete=False, blockers=["checks still running on this head"])
     result = Assessment(complete=True)
     for item, (_, conclusion) in zip(rollup, states, strict=True):
-        name = str(item.get("name") or item.get("context") or "check")
-        if conclusion in FAILED:
+        name = check_name(item)
+        if conclusion not in FAILED:
+            continue
+        # #1295, 2026-12-05: a non-required audit job failing on a pre-existing advisory raised
+        # the red-twice stop while every required check was green.
+        if required is None or name in required:
             result.failed_jobs.append(name)
+            result.red_keys.append(run_key(item))
+        else:
+            result.nonblocking_failed.append(name)
     names = module_names(touched)
     # Every job that ran must have its log read: a retry-pass hides in any suite job's log.
     for item, (_, conclusion) in zip(rollup, states, strict=True):
@@ -117,7 +146,8 @@ def assess(
         text = logs.get(name)
         if ran and (text is None or text.startswith(UNREADABLE)):
             result.unread_logs.append(name)
-    for text in logs.values():
+    keys = {check_name(item): run_key(item) for item in rollup}
+    for log_name, text in logs.items():
         if text.startswith(UNREADABLE):
             continue
         retried, failed = parse_log(text)
@@ -125,11 +155,13 @@ def assess(
         for test_id in retried:
             if module_of(test_id) in names:
                 result.retry_touched.append(test_id)
+                result.red_keys.append(keys.get(log_name, log_name))
             elif test_id.split(".")[-1] not in ledger_text:
                 result.retry_unrecorded.append(test_id)
     result.failed_tests = sorted(set(result.failed_tests))
     result.retry_touched = sorted(set(result.retry_touched))
     result.retry_unrecorded = sorted(set(result.retry_unrecorded))
+    result.red_keys = sorted(set(result.red_keys))
     if result.failed_jobs:
         result.red = True
         result.blockers.append("failed: " + ", ".join(result.failed_jobs))
@@ -196,6 +228,18 @@ def rollup_for(repo: str, pr: int) -> tuple[str, list[dict[str, Any]]]:
     return str(data.get("headRefOid")), list(data.get("statusCheckRollup") or [])
 
 
+def required_checks(repo: str, pr: int) -> set[str] | None:
+    """Names of the checks the branch rules require, or None when they cannot be read."""
+    try:
+        # Exit 1 (a check failed) and 8 (one is pending) still print the JSON.
+        raw = gh("pr", "checks", str(pr), "-R", repo, "--required", "--json", "name", ok=(0, 1, 8))
+        rows = json.loads(raw)
+    except (BurndownError, ValueError):
+        return None
+    names = {str(r["name"]) for r in rows if isinstance(r, dict) and r.get("name")}
+    return names or None
+
+
 def job_logs(repo: str, rollup: list[dict[str, Any]]) -> dict[str, str]:
     """The log of every job that ran; a download that fails is marked, never read as clean."""
     logs = {}
@@ -250,14 +294,19 @@ class Watcher:
                 self.run_dir, etype, pr=self.args.pr, group=self.args.group, **fields
             )
 
-    def count_red(self, head: str) -> int:
+    def count_red(self, head: str, keys: list[str]) -> int:
+        """Count a red once per new failing run: a relaunched watcher re-reads the same runs."""
         if not (self.run_dir and self.args.group):
             return 0
         with bdlib.update_state(self.run_dir) as state:
             group = state["groups"].setdefault(self.args.group, {"stage": "PLAN"})
             reds = group.setdefault("ci_red", {})
-            reds[head] = int(reds.get(head, 0)) + 1
-            return int(reds[head])
+            seen = group.setdefault("ci_red_runs", {}).setdefault(head, [])
+            fresh = [key for key in keys if key not in seen]
+            if fresh or not keys:
+                reds[head] = int(reds.get(head, 0)) + 1
+                seen.extend(fresh)
+            return int(reds.get(head, 0))
 
     def record(self, head: str) -> None:
         """Keep the PR and its head on the group, so a resumed coordinator has them."""
@@ -307,17 +356,16 @@ class Watcher:
             ledger = Path(self.args.ledger)
             ledger_text = ledger.read_text(encoding="utf-8") if ledger.is_file() else ""
             states = [check_state(item) for item in rollup]
-            logs = (
-                job_logs(self.args.repo, rollup)
-                if rollup and all(done for done, _ in states)
-                else {}
-            )
+            complete = bool(rollup) and all(done for done, _ in states)
+            logs = job_logs(self.args.repo, rollup) if complete else {}
+            required = required_checks(self.args.repo, self.args.pr) if complete else None
             result = assess(
                 rollup,
                 logs,
                 touched,
                 ledger_text,
                 macos_required=platform_required(Path(self.args.repo_dir), touched),
+                required=required,
             )
             self.assessed[head] = result
             if result.complete:
@@ -330,10 +378,14 @@ class Watcher:
                     "unread_logs": result.unread_logs[:LIST_LIMIT],
                     "blockers": [b[:300] for b in result.blockers[:LIST_LIMIT]],
                 }
+                if result.nonblocking_failed:
+                    fields["nonblocking_failed"] = result.nonblocking_failed[:LIST_LIMIT]
+                if required is None:
+                    fields["note"] = "required checks unreadable: every failed check counts"
                 if not result.armable:
                     self.disarm(snap, head, "red" if result.red else "held")
                 if result.red:
-                    fields["red_count_on_head"] = self.count_red(head)
+                    fields["red_count_on_head"] = self.count_red(head, result.red_keys)
                     self.emit("ci_red", **fields)
                     if int(fields["red_count_on_head"]) >= 2:
                         self.emit("stop_rule", rule="CI red twice on one head", head=head)

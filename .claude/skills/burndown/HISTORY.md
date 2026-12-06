@@ -298,3 +298,11 @@ code the rebuild introduced, and one fix round took them all:
 - `checkpoint.py render --key owner-correction:c1` stored the key without its `event:` prefix, so
   the announced `event:owner-correction:c1` stayed due and was rendered a second time to clear it.
   `render` now accepts either form and stores the announced one, and older records still match.
+
+## [Watch the PR: required checks](cards/land.md#watch-and-land), 2026-12-05
+
+- On #1295 a non-required `Audit npm dependencies` job failed on a pre-existing advisory, and a
+  relaunched `watch_pr.py` read that one run a second time. The CI-red-twice stop fired while every
+  required check was green, and the coordinator had to log it as a correction. Only a check the
+  branch rules require now goes red, each failing run counts once per head, and any other failure
+  is a `nonblocking_failed` note that never holds the merge. Unreadable rules count every failure.
