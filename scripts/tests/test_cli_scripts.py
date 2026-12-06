@@ -85,6 +85,8 @@ mkdir -p "$dist/compass/_internal"
 cat > "$dist/compass/compass" <<PROGRAM
 #!/bin/sh
 [ "\\${{1:-}}" = --check-bundled-openssl ] || exit 2
+[ -z "\\${{HOST_LIBRARY_PATH:-}}" ] || {{ echo "probe saw the host environment" >&2; exit 3; }}
+[ "${{FAKE_BUNDLED_OPENSSL_REFUSES:-0}}" = 0 ] && echo "OpenSSL 3.5.10 fixture"
 exit ${{FAKE_BUNDLED_OPENSSL_REFUSES:-0}}
 PROGRAM
 chmod +x "$dist/compass/compass"
@@ -94,7 +96,9 @@ chmod +x "$dist/compass/compass"
     def package(self, version: str = "1.2.3", **env: str) -> subprocess.CompletedProcess[str]:
         return run(
             [str(PACKAGE), version, str(self.root / "out"), str(self.src)],
-            env={"PYTHON": str(self.python), **env},
+            # The probe must run with a clean environment, so a host library path set here
+            # never reaches it; and it prints its version, which must not reach stdout.
+            env={"PYTHON": str(self.python), "HOST_LIBRARY_PATH": "/host/lib", **env},
         )
 
     def test_it_packs_one_compass_directory_named_for_the_version_and_this_host(self) -> None:
