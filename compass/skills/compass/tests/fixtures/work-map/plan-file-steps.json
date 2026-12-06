@@ -1,0 +1,60 @@
+{
+  "source": {
+    "kind": "goals",
+    "text": "| Goal | Done when |\n| --- | --- |\n| First show | Visitors can follow the show. |\n"
+  },
+  "stepLines": [
+    {
+      "name": "Sky chart",
+      "doneWhen": "Orbits are labelled."
+    },
+    {
+      "name": "Star cards",
+      "doneWhen": "Every card names a star."
+    }
+  ],
+  "briefs": [
+    {
+      "id": "draw-orbits",
+      "serves": [
+        "first-show"
+      ],
+      "step": "Sky chart"
+    },
+    {
+      "id": "make-cards",
+      "serves": [
+        "first-show"
+      ],
+      "step": "Star cards"
+    },
+    {
+      "id": "large-print",
+      "serves": [
+        "first-show"
+      ]
+    }
+  ],
+  "expected": {
+    "steps": [
+      {
+        "n": 1,
+        "items": [
+          "draw-orbits"
+        ]
+      },
+      {
+        "n": 2,
+        "items": [
+          "make-cards"
+        ]
+      },
+      {
+        "n": 0,
+        "items": [
+          "large-print"
+        ]
+      }
+    ]
+  }
+}

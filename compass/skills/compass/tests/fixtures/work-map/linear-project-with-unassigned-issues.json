@@ -1,0 +1,38 @@
+{
+  "source": {
+    "kind": "linear project",
+    "title": "Paper planetarium"
+  },
+  "milestones": [
+    {
+      "id": "first-show",
+      "name": "First show"
+    }
+  ],
+  "issues": [
+    {
+      "id": "star-cards",
+      "milestone": "first-show"
+    },
+    {
+      "id": "large-print",
+      "milestone": null
+    }
+  ],
+  "expected": {
+    "steps": [
+      {
+        "n": 1,
+        "items": [
+          "star-cards"
+        ]
+      },
+      {
+        "n": 0,
+        "items": [
+          "large-print"
+        ]
+      }
+    ]
+  }
+}

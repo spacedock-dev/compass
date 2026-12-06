@@ -54,12 +54,29 @@ class Origin:
 
 
 @dataclass(frozen=True)
+class Step:
+    n: int
+    name: str
+    done_when: str | None
+    items: tuple[str, ...]
+    due: str | None = None
+
+
+@dataclass(frozen=True)
 class Goal:
     id: str
     title: str
     done: str | None
     origin: Origin
     lanes: tuple[str, ...] = ()
+    steps: tuple[Step, ...] = ()
+
+    def ordered_steps(self) -> list[Step]:
+        if self.origin.source.kind == "github project":
+            return sorted(
+                self.steps, key=lambda step: (step.n == 0, step.due is None, step.due or "", step.n)
+            )
+        return sorted(self.steps, key=lambda step: step.n == 0)
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,35 @@
+{
+  "source": {
+    "kind": "github project",
+    "title": "Paper planetarium"
+  },
+  "milestones": [
+    {
+      "number": 7
+    },
+    {
+      "number": 6,
+      "due": "2026-12-08"
+    },
+    {
+      "number": 3,
+      "due": "2026-12-10"
+    },
+    {
+      "number": 2
+    },
+    {
+      "number": 1,
+      "due": "2026-12-10"
+    }
+  ],
+  "expected": {
+    "order": [
+      6,
+      1,
+      3,
+      2,
+      7
+    ]
+  }
+}

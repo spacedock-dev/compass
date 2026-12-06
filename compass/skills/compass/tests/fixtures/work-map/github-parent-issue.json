@@ -1,0 +1,44 @@
+{
+  "source": {
+    "kind": "github issue",
+    "number": 8,
+    "title": "Paper planetarium"
+  },
+  "subIssues": [
+    {
+      "number": 10,
+      "title": "Make a sky chart",
+      "children": [
+        {
+          "id": "draw-orbits",
+          "children": [
+            {
+              "id": "draw-mars"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "number": 11,
+      "id": "large-print",
+      "children": []
+    }
+  ],
+  "expected": {
+    "steps": [
+      {
+        "n": 1,
+        "items": [
+          "draw-orbits"
+        ]
+      },
+      {
+        "n": 0,
+        "items": [
+          "large-print"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "source": {
+    "kind": "github project",
+    "title": "Paper planetarium"
+  },
+  "milestones": [
+    {
+      "number": 3,
+      "title": "First show"
+    }
+  ],
+  "issues": [
+    {
+      "id": "sky-chart",
+      "milestone": 3
+    },
+    {
+      "id": "large-print",
+      "milestone": null
+    }
+  ],
+  "expected": {
+    "steps": [
+      {
+        "n": 3,
+        "items": [
+          "sky-chart"
+        ]
+      },
+      {
+        "n": 0,
+        "items": [
+          "large-print"
+        ]
+      }
+    ]
+  }
+}

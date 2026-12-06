@@ -1,0 +1,136 @@
+{
+  "state": "ready",
+  "goals": [
+    {
+      "proposal": null,
+      "date": null,
+      "additionalDates": [],
+      "doneWhen": null,
+      "id": "first-show",
+      "title": "First show",
+      "lanes": [
+        "draw-orbits",
+        "label-orbits",
+        "make-cards",
+        "rehearse",
+        "large-print"
+      ],
+      "steps": [
+        {
+          "n": 1,
+          "name": "Sky chart",
+          "doneWhen": "Orbits are labelled.",
+          "items": [
+            "draw-orbits",
+            "label-orbits"
+          ]
+        },
+        {
+          "n": 3,
+          "name": "Star cards",
+          "doneWhen": "Read the planetarium.example guide.",
+          "items": [
+            "make-cards"
+          ]
+        },
+        {
+          "n": 2,
+          "name": "Rehearsal",
+          "doneWhen": null,
+          "items": [
+            "rehearse"
+          ]
+        },
+        {
+          "n": 0,
+          "name": "Across all steps",
+          "doneWhen": null,
+          "items": [
+            "large-print"
+          ]
+        }
+      ]
+    },
+    {
+      "proposal": null,
+      "date": null,
+      "additionalDates": [],
+      "doneWhen": null,
+      "id": "second-show",
+      "title": "Second show",
+      "lanes": [
+        "large-print"
+      ],
+      "steps": []
+    }
+  ],
+  "lanes": [
+    {
+      "id": "draw-orbits",
+      "title": "Draw orbits",
+      "doneWhen": null,
+      "state": "done",
+      "date": null,
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": null
+    },
+    {
+      "id": "label-orbits",
+      "title": "Label orbits",
+      "doneWhen": null,
+      "state": "running",
+      "date": null,
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": null
+    },
+    {
+      "id": "make-cards",
+      "title": "Make cards",
+      "doneWhen": null,
+      "state": "waiting",
+      "date": null,
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": null
+    },
+    {
+      "id": "rehearse",
+      "title": "Rehearse",
+      "doneWhen": null,
+      "state": "dropped",
+      "date": null,
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": null
+    },
+    {
+      "id": "large-print",
+      "title": "Large print",
+      "doneWhen": null,
+      "state": "done",
+      "date": null,
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": null
+    }
+  ],
+  "asks": [],
+  "trackerAsks": null,
+  "trackerAsksEnabled": false,
+  "trackerAsksFreshForMs": null,
+  "design": [],
+  "tracker": [],
+  "inventory": [],
+  "diagrams": [],
+  "sources": [],
+  "logRejected": null,
+  "trackerRead": null,
+  "limits": "Compass cannot detect health information or confidential text typed into these sources."
+}

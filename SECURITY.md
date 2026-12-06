@@ -1442,11 +1442,18 @@ The sentence appears whether or not a validated tracker link is shown, including
 marker withholds the link. If several current reads publish the same goal, the earliest entry
 with a sentence supplies it and the newest read supplies membership.
 
+Each goal's `steps` list has `n` (step number), `name`, `doneWhen` (text or null) and
+`items` (published lane IDs). The same filter redacts credentials, reduces URLs to hostnames
+and caps the step name and Done when text. A missing item row, incomplete or conflicting
+membership, or an invalid step list yields `steps: []` and leaves the goal and its available
+items in the flat list. Today's real sources publish empty step lists. See the
+[Work map contract](docs/design-work-map.md#published-plan) for membership and order.
+
 A configured reply has `state: ready` and the following fields.
 
 | Field | Published contents |
 |---|---|
-| `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). |
+| `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `steps` (ordered goal steps or an empty list), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). |
 | `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys or null), `sessionsReason` (explains an absent or partial list. See the [session join](#plan-session-join)) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address). `state` is one of the six board groups or `Status not recognised`, taken from a complete tracker read or the one file tracker row that names the lane. Conflicting explicit states yield null. For file tracker rows it is null when the settings declare no lane column, no row or more than one row names the lane, the only row is on a draft branch, or a declared primary tracker file could not be read. |
 | `asks` | `id`, `text`, `at` (the log time or null), `timeLabel` (`from the log` when timestamped, otherwise null), `source` and `lane` (its `id` and `title`, or null). |
 | `trackerAsksEnabled` | Whether any tracker source declares `ask_labels`. |

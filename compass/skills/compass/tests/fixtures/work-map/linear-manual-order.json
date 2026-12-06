@@ -1,0 +1,24 @@
+{
+  "source": {
+    "kind": "linear project",
+    "title": "Paper planetarium"
+  },
+  "milestones": [
+    {
+      "id": "second-show",
+      "manualOrder": 1,
+      "due": "2026-12-15"
+    },
+    {
+      "id": "first-show",
+      "manualOrder": 2,
+      "due": "2026-12-10"
+    }
+  ],
+  "expected": {
+    "order": [
+      "second-show",
+      "first-show"
+    ]
+  }
+}

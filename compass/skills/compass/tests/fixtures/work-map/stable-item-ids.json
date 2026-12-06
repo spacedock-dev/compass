@@ -1,0 +1,24 @@
+{
+  "source": {
+    "kind": "github project",
+    "title": "Paper planetarium"
+  },
+  "before": {
+    "number": 17,
+    "id": "github-issue-b86fb6e8fe692aca206f138a8966cbaf",
+    "milestone": 3,
+    "nodeId": "I_paper_planetarium_synthetic_17"
+  },
+  "after": {
+    "number": 17,
+    "id": "github-issue-b86fb6e8fe692aca206f138a8966cbaf",
+    "milestone": 4,
+    "nodeId": "I_paper_planetarium_synthetic_17"
+  },
+  "lane_folders": {
+    "github-issue-b86fb6e8fe692aca206f138a8966cbaf": "invented-workspaces/chart-room"
+  },
+  "expected": {
+    "id": "github-issue-b86fb6e8fe692aca206f138a8966cbaf"
+  }
+}

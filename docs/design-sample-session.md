@@ -509,6 +509,13 @@ On 2026-12-03, linking each tracker ask to its issue, packages at 2,585,583 byte
 
 On 2026-12-04, keeping a Plan lane's known sessions beside the can't-tell note on the lane and on its open asks, packages at 2,585,807 bytes on the same toolchain, up 224 bytes. The page bound follows that measurement.
 
+On 2026-12-06, accepting ordered goal steps and optional Work map details in the Plan parser
+adds 1,352 bytes. The package measures 2,587,159 bytes on Node 26.12.1 and pnpm 12.21.0.
+The page bound follows that measurement.
+
+On 2026-12-06, validating step membership against the item rows at each Plan deadline adds
+532 bytes. The package measures 2,587,691 bytes on the same toolchain and sets the page bound.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 

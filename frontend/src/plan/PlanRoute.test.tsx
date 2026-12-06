@@ -206,6 +206,30 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.getByText('Marked private.')).toBeVisible();
   });
 
+  it('opens the board session that an object reference joins to a Plan lane', async () => {
+    const page = mountPlan({
+      ...readyPlan,
+      lanes: readyPlan.lanes.map((lane) =>
+        lane.id === 'shelf'
+          ? {
+              ...lane,
+              sessions: [
+                { key: 'session:["codex","shelf:review"]', linkedBy: 'The lane folder matches.' },
+              ],
+            }
+          : lane,
+      ),
+    });
+    await page.settle();
+    const goal = within(screen.getByRole('article', { name: 'Make library pickup easier' }));
+    const link = goal.getByRole('link', {
+      name: 'Open session Review the shelf layout, Waiting on you',
+    });
+    expect(link).toHaveAttribute('href', `${shelfHref}&from=plan`);
+    await act(async () => fireEvent.click(link));
+    expect(page.router.getRoute()).toMatchObject({ view: 'session', from: 'plan' });
+  });
+
   it('lists every session waiting on you with what it asked, or a plain sentence when nothing was published', async () => {
     const page = mountPlan();
     await page.settle();

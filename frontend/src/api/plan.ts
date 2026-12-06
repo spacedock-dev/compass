@@ -36,7 +36,24 @@ interface PublishedPlanItem {
   readonly date: PublishedPlanDate | null;
 }
 
-interface PublishedTrackerAsk {
+interface WorkMapAskFields {
+  readonly kind?: 'decision' | 'review' | 'reply';
+  readonly itemId?: string;
+}
+
+export interface PublishedPlanStep {
+  readonly n: number;
+  readonly name: string;
+  readonly doneWhen: string | null;
+  readonly items: readonly string[];
+}
+
+interface PublishedPlanSessionReference {
+  readonly key: string;
+  readonly linkedBy?: string;
+}
+
+interface PublishedTrackerAsk extends WorkMapAskFields {
   readonly title: string;
   readonly linkHost: 'github.com' | 'linear.app';
   readonly source: string;
@@ -65,6 +82,7 @@ export interface ReadyPlan {
     readonly title: string;
     readonly doneWhen: string | null;
     readonly lanes: readonly string[];
+    readonly steps?: readonly PublishedPlanStep[];
     readonly proposal: 'Proposed, not merged' | null;
     readonly date: PublishedPlanDate | null;
     readonly additionalDates?: readonly PublishedPlanDate[];
@@ -76,12 +94,17 @@ export interface ReadyPlan {
     readonly state: PublishedLaneState;
     readonly date: PublishedPlanDate | null;
     readonly additionalDates?: readonly PublishedPlanDate[];
-    readonly sessions: readonly string[] | null;
+    readonly sessions: readonly (string | PublishedPlanSessionReference)[] | null;
+    readonly waitsOn?: readonly string[];
+    readonly summary?: string | null;
+    readonly checklist?: readonly { readonly text: string; readonly checked: boolean }[];
+    readonly reason?: string | null;
+    readonly step?: number;
     readonly sessionsReason?: LaneSessionsReason | null;
     /** The lane's tracker issue, after `trackerLink`. */
     readonly link?: string | null;
   }[];
-  readonly asks: readonly {
+  readonly asks: readonly (WorkMapAskFields & {
     readonly id: string;
     /** Null when the settings forbid the log verb's text on the board. */
     readonly text: string | null;
@@ -89,7 +112,7 @@ export interface ReadyPlan {
     readonly timeLabel: 'from the log' | null;
     readonly source: string;
     readonly lane: { readonly id: string; readonly title: string } | null;
-  }[];
+  })[];
   readonly trackerAsksEnabled: boolean;
   readonly trackerAsks: readonly PublishedTrackerAsk[] | null;
   readonly trackerAsksFreshForMs: number | null;
@@ -158,7 +181,12 @@ function isRecord(value: unknown): value is Fields {
 }
 const text = (value: unknown): value is string => typeof value === 'string';
 const textOrNull = (value: unknown) => value === null || text(value);
-const texts = (value: unknown) => Array.isArray(value) && value.every(text);
+const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
+const stepNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const completeList = (value: unknown, check: (item: Fields) => boolean) =>
+  Array.isArray(value) && value.every((item) => isRecord(item) && check(item));
+const sessionKey = (value: unknown) => isRecord(value) && text(value['key']);
 const dateLabels: readonly unknown[] = [
   'Changed',
   'Proposed, not merged',
@@ -197,7 +225,9 @@ const ITEM_CHECKS = {
     textOrNull(lane['state']) &&
     planDate(lane['date']) &&
     additionalDates(lane['additionalDates']) &&
-    (lane['sessions'] === null || texts(lane['sessions'])),
+    (lane['sessions'] === null ||
+      (Array.isArray(lane['sessions']) &&
+        lane['sessions'].every((session) => text(session) || sessionKey(session)))),
   // A log verb the settings declare with its text forbidden publishes an ask with no words.
   asks: (ask: Fields) =>
     text(ask['id']) &&
@@ -266,39 +296,105 @@ export function trackerLink(value: unknown): string | null {
 /* A bad link or reason becomes null: the row it sits on still shows, as plain text. */
 const withLink = (item: unknown) =>
   isRecord(item) ? { ...item, link: trackerLink(item['link']) } : item;
-const withLaneFields = (item: unknown) =>
-  isRecord(item)
-    ? {
-        ...item,
-        link: trackerLink(item['link']),
-        sessionsReason: sessionsReasons.includes(item['sessionsReason'])
-          ? item['sessionsReason']
-          : null,
-      }
-    : item;
+
+function optionalField(row: Fields, key: string, valid: (value: unknown) => boolean) {
+  if (key in row && !valid(row[key])) delete row[key];
+}
+
+function validSteps(steps: unknown, lanes: unknown) {
+  if (!texts(lanes)) return false;
+  const unplaced = new Set(lanes);
+  const numbers = new Set<number>();
+  const placed = completeList(steps, (step) => {
+    const { n, name, doneWhen, items } = step;
+    if (
+      !stepNumber(n) ||
+      numbers.has(n) ||
+      numbers.has(0) ||
+      (n === 0 && numbers.size === 0) ||
+      !text(name) ||
+      !textOrNull(doneWhen) ||
+      !texts(items)
+    )
+      return false;
+    numbers.add(n);
+    return items.every((id) => unplaced.delete(id));
+  });
+  return placed && (numbers.size === 0 || unplaced.size === 0);
+}
+
+function withGoalFields(item: unknown) {
+  if (!isRecord(item) || !('steps' in item)) return item;
+  return validSteps(item['steps'], item['lanes']) ? item : { ...item, steps: [] };
+}
+
+function withSessionFields(item: unknown) {
+  if (!isRecord(item)) return item;
+  const session = { ...item };
+  optionalField(session, 'linkedBy', text);
+  return session;
+}
+
+function withAskFields(item: unknown) {
+  if (!isRecord(item)) return item;
+  const ask = { ...item };
+  optionalField(
+    ask,
+    'kind',
+    (kind) => kind === 'decision' || kind === 'review' || kind === 'reply',
+  );
+  optionalField(ask, 'itemId', text);
+  return ask;
+}
+
 const mapList = (value: unknown, row: (item: unknown) => unknown) =>
   Array.isArray(value) ? value.map(row) : value;
 
+function withLaneFields(item: unknown) {
+  if (!isRecord(item)) return item;
+  const lane: Fields = {
+    ...item,
+    link: trackerLink(item['link']),
+    sessionsReason: sessionsReasons.includes(item['sessionsReason'])
+      ? item['sessionsReason']
+      : null,
+    sessions: mapList(item['sessions'], withSessionFields),
+  };
+  optionalField(lane, 'waitsOn', texts);
+  optionalField(lane, 'summary', textOrNull);
+  optionalField(lane, 'checklist', (value) =>
+    completeList(value, (entry) => text(entry['text']) && typeof entry['checked'] === 'boolean'),
+  );
+  optionalField(lane, 'reason', textOrNull);
+  optionalField(lane, 'step', stepNumber);
+  return lane;
+}
+
 function cleanUpdate(update: unknown) {
   if (!isRecord(update)) return update;
+  const goals = update['goals'];
   const lanes = update['lanes'];
   return {
     ...update,
+    goals: isRecord(goals) ? { ...goals, upsert: mapList(goals['upsert'], withGoalFields) } : goals,
     lanes: isRecord(lanes) ? { ...lanes, upsert: mapList(lanes['upsert'], withLaneFields) } : lanes,
     sources: mapList(update['sources'], withLink),
   };
 }
 
-function cleanLinks(body: Fields): Fields {
+function cleanRows(body: Fields): Fields {
   const read = body['trackerRead'];
   return {
     ...body,
+    goals: mapList(body['goals'], withGoalFields),
     lanes: mapList(body['lanes'], withLaneFields),
+    asks: mapList(body['asks'], withAskFields),
     sources: mapList(body['sources'], withLink),
-    trackerAsks: mapList(body['trackerAsks'], withLink),
+    trackerAsks: mapList(body['trackerAsks'], (ask) => withAskFields(withLink(ask))),
     trackerRead: isRecord(read)
       ? {
           ...read,
+          localGoals: mapList(read['localGoals'], withGoalFields),
           localLanes: mapList(read['localLanes'], withLaneFields),
           ...(read['localSources'] === undefined
             ? {}
@@ -310,9 +406,6 @@ function cleanLinks(body: Fields): Fields {
       : read,
   };
 }
-
-const completeList = (value: unknown, check: (item: Fields) => boolean) =>
-  Array.isArray(value) && value.every((item) => isRecord(item) && check(item));
 
 const trackerAsk = (item: Fields) =>
   text(item['title']) &&
@@ -346,6 +439,16 @@ function applyRowChanges<Row extends { readonly id: string }>(
   return [...kept, ...[...replacements.values()].flat()];
 }
 
+function withPublishedStepItems(goals: ReadyPlan['goals'], lanes: ReadyPlan['lanes']) {
+  if (!goals.some((goal) => goal.steps?.length)) return goals;
+  const published = new Set(lanes.map((lane) => lane.id));
+  return goals.map((goal) =>
+    goal.steps?.length && !goal.lanes.every((id) => published.has(id))
+      ? { ...goal, steps: [] }
+      : goal,
+  );
+}
+
 function expireTrackerRead(plan: ReadyPlan, elapsed: number): ReadyPlan {
   let current = plan;
   while (current.trackerRead && current.trackerRead.freshForMs <= elapsed) {
@@ -354,7 +457,7 @@ function expireTrackerRead(plan: ReadyPlan, elapsed: number): ReadyPlan {
     if (!update) {
       return {
         ...current,
-        goals: read.localGoals,
+        goals: withPublishedStepItems(read.localGoals, read.localLanes),
         lanes: read.localLanes,
         sources:
           read.localSources ??
@@ -366,10 +469,11 @@ function expireTrackerRead(plan: ReadyPlan, elapsed: number): ReadyPlan {
         trackerRead: null,
       };
     }
+    const lanes = applyRowChanges(current.lanes, update.lanes);
     current = {
       ...current,
-      goals: applyRowChanges(current.goals, update.goals),
-      lanes: applyRowChanges(current.lanes, update.lanes),
+      goals: withPublishedStepItems(applyRowChanges(current.goals, update.goals), lanes),
+      lanes,
       sources: update.sources,
       trackerRead: { ...read, freshForMs: update.freshForMs, updates },
     };
@@ -444,7 +548,7 @@ export function usablePlan(reply: unknown): ConfiguredPlan | null {
   if (!isRecord(reply)) return null;
   if (reply['state'] === 'refused') return text(reply['reason']) ? (reply as RefusedPlan) : null;
   if (reply['state'] !== 'ready' || !text(reply['limits'])) return null;
-  const body = cleanLinks(reply);
+  const body = cleanRows(reply);
   const lists = Object.entries(ITEM_CHECKS);
   if (!lists.every(([list]) => Array.isArray(body[list]))) return null;
   const trackerRead = body['trackerRead'];
@@ -485,11 +589,20 @@ export function usablePlan(reply: unknown): ConfiguredPlan | null {
     completeList(body['trackerAsks'], trackerAsk)
       ? body['trackerAsks']
       : null;
-  return {
+  const plan = {
     ...body,
     ...Object.fromEntries(kept),
     trackerAsksEnabled,
     trackerAsks,
     trackerAsksFreshForMs: trackerAsks === null ? null : askFreshness,
   } as unknown as ReadyPlan;
+  const read = plan.trackerRead;
+  return {
+    ...plan,
+    goals: withPublishedStepItems(plan.goals, plan.lanes),
+    trackerRead: read && {
+      ...read,
+      localGoals: withPublishedStepItems(read.localGoals, read.localLanes),
+    },
+  };
 }

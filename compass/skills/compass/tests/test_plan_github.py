@@ -412,7 +412,9 @@ class GitHubAdapterTest(TrackerTestCase):
         ):
             with self.subTest(kind=source["kind"]):
                 before = self.measured(self.read(source, *responses))
-                self.assertIsNone(publish._goals(before.goals)[0]["doneWhen"])
+                self.assertIsNone(
+                    publish._goals(before.goals, publish._lanes(before.lanes, {}))[0]["doneWhen"]
+                )
                 configured = {**source, "done_when": condition}
                 (self.root / settings.FILENAME).write_text(
                     json.dumps({"version": 1, "trackers": [configured]}), encoding="utf-8"
@@ -422,7 +424,7 @@ class GitHubAdapterTest(TrackerTestCase):
                 after = self.measured(self.read(configured, *responses))
                 self.assertEqual(
                     "The charts at maps.example.org are ready.",
-                    publish._goals(after.goals)[0]["doneWhen"],
+                    publish._goals(after.goals, publish._lanes(after.lanes, {}))[0]["doneWhen"],
                 )
 
     def test_milestone_reads_all_issues_and_dates_with_exact_read_only_argv(self) -> None:

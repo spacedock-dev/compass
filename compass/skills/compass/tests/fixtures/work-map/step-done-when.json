@@ -1,0 +1,26 @@
+{
+  "source": {
+    "kind": "github project",
+    "title": "Paper planetarium"
+  },
+  "descriptions": [
+    {
+      "input": "A draft for rehearsal.\nDone when: Visitors can read https://planetarium.example/draft",
+      "expected": "Visitors can read planetarium.example",
+      "selected": "Visitors can read https://planetarium.example/draft"
+    },
+    {
+      "input": "Every card names a star. Notes from rehearsal follow.",
+      "expected": "Every card names a star.",
+      "selected": "Every card names a star."
+    },
+    {
+      "input": null,
+      "expected": null,
+      "selected": null
+    }
+  ],
+  "expected": {
+    "maximumCharacters": 512
+  }
+}
