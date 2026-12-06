@@ -129,6 +129,11 @@ the existing Goal explanation. Help keeps no second copy of the explanation.
 | The Goal editor | A saved goal opens for reading. Edit goal opens the editor per session for the life of the tab, and Done editing returns to read mode once no draft or adoption is pending. A board refresh keeps the editor and any held draft. | `frontend/src/intent/IntentSection.tsx`, `frontend/src/intent/held.ts`. The explicit edit flag uses the same session key as the goal draft. |
 | The Goal explanation | Open state survives board refreshes and remounts for the life of the tab, keyed by project and exact harness:sid | `frontend/src/intent/HowTo.tsx`: `GoalExplanation`; `frontend/src/controls/Disclosure.tsx`: `AccordionDisclosure`. The store name is `intent-howto`, and the trigger registers `intent-howto:<harness:sid>`. The body has the `goal-explanation` target. |
 | Sessions explanations | The filter counts, session history and AI allowance disclosures each keep their open state for the life of the tab | `frontend/src/controls/disclosureStore.ts`: `disclosureKey`; keys `sessions-filter-counts`, `sessions-history-why` and `ai-allowance`. The allowance disclosure stays open when the selected window changes. |
+| Open goals on Work map | Up to three goals with a Waiting on you or Blocked item start open. Otherwise the first goal in progress starts open, if there is one. Filters and Find reveal matching goals while applied. Reader choices survive refreshes and navigation. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
+| Chosen Work map step | All steps starts selected. The choice is held per goal through refreshes and navigation. A filter can reveal a match in a different step while the choice stays in memory. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
+| Work map state and session filters | Starts without filters. The selected states and Has a session survive refreshes and navigation. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
+| Work map Find text | Starts empty. The typed text survives refreshes and navigation. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
+| Work map view | Starts By goal. The view is held through refreshes and navigation. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
 
 Two rules follow from the table rather than from any one row.
 
@@ -174,6 +179,10 @@ code, which cites this file instead:
 A terminal monitor can save the page's drafted goal before its first tick. It changes the stored annotation, not the browser's held edit. The [typed monitor guard](design-reading-a-session.md#owner-ruling-2026-11-06-the-skill-pre-approves-its-own-actions-in-claude-code) records admission and concurrent-save rules.
 
 ## Plan page and session links
+
+The configured page body is Work map. Its controls share the Sessions filters' lifetime. A
+reload starts from the defaults. These choices live in memory for the tab and stay out of
+browser storage and the fragment.
 
 The fragment holds the requested destination. The runtime reads Plan after the board at boot, on
 safety polls, and after manual refresh. The store holds one of five answers in memory: not read yet,

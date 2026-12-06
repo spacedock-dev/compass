@@ -3,8 +3,6 @@ import {
   isTrackerSource,
   trackerProvider,
   trackerRetryReason,
-  type PlanGroup,
-  type PublishedLaneState,
   type PublishedPlanDate,
   type ReadyPlan,
 } from '../api/plan';
@@ -14,6 +12,7 @@ import { SESSION_TEXT_ORIGIN, sessionKey, sessionState, sessionTile, type Row } 
 import { observedFor } from '../observed/select';
 import { harnessLabels } from '../sessions/rows';
 import type { SessionRoute } from '../router/grammar';
+import type { ItemState } from '../workmap/model';
 
 export type PlanTrackerAsk = NonNullable<ReadyPlan['trackerAsks']>[number] & {
   /* The issue, or null when no address was validated: the page then links the tracker's host. */
@@ -25,22 +24,10 @@ export interface PlanModel {
   readonly trackerAsks: readonly PlanTrackerAsk[] | null | undefined;
   readonly waitingSessions: readonly PlanWaitingSession[];
   readonly goals: readonly PlanGoal[];
-  readonly design: readonly PlanNote[];
-  readonly tracker: readonly PlanTrackerItem[];
-  readonly diagrams: readonly PlanNote[];
   readonly sources: readonly PlanSource[];
   readonly limits: string;
   readonly trackerIncomplete: boolean;
-  readonly fileSections: {
-    readonly design: boolean;
-    readonly tracker: boolean;
-    readonly diagrams: boolean;
-  };
 }
-
-/* The published tracker words, kept as published. A lane with no measured state is null. */
-export type PlanTrackerStatus = PlanGroup | 'Status not recognised';
-export type PlanLaneState = PlanTrackerStatus | null;
 
 export interface PlanSessionReference {
   readonly key: SessionRoute;
@@ -49,16 +36,24 @@ export interface PlanSessionReference {
 }
 
 export interface PlanGoal {
-  readonly id: string;
+  readonly key: string;
   readonly title: string;
   readonly doneWhen: string | null;
   readonly proposal?: 'Proposed, not merged';
   readonly date?: PlanRepoDate | undefined;
   readonly additionalDates?: readonly PlanRepoDate[];
-  readonly lanes: readonly {
+  readonly steps: readonly {
+    readonly n: number;
+    readonly name: string;
+    readonly doneWhen: string | null;
+    readonly items: PlanGoal['items'];
+  }[];
+  readonly items: readonly {
     readonly id: string;
     readonly title: string;
-    readonly state: PlanLaneState;
+    readonly ref: string | null;
+    readonly waitsOn: readonly string[];
+    readonly state: ItemState;
     readonly additionalDates?: readonly PlanRepoDate[];
     readonly sessions: readonly PlanSessionReference[] | null;
     readonly sessionsReason?: LaneSessionsReason | null;
@@ -96,25 +91,6 @@ export type PlanRepoDate = {
   readonly kind: 'changed' | 'proposed' | 'due' | 'target' | 'updated' | 'completed';
   readonly at: string | null;
 };
-
-export interface PlanNote {
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string | null;
-  readonly source: string;
-  readonly date?: PlanRepoDate | undefined;
-  readonly linkHosts?: readonly string[];
-  /** Design notes only: false for a note the decision log has not marked decided. */
-  readonly decided?: boolean;
-}
-
-interface PlanTrackerItem {
-  readonly id: string;
-  readonly title: string;
-  readonly status: PlanTrackerStatus;
-  readonly source: string;
-  readonly date?: PlanRepoDate | undefined;
-}
 
 /* The closed reasons the server gives for a refused source, each with its plain sentence. The page
    shows the sentence and never the server's words; a reason not on this list reads as unreadable. */
@@ -185,6 +161,12 @@ function issueOpens(href: string | null | undefined) {
   return undefined;
 }
 
+function issueReference(href: string | null | undefined) {
+  const github = href?.match(/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/(\d+)$/);
+  if (github) return `#${github[1]}`;
+  return href?.match(/^https:\/\/linear\.app\/[^/]+\/issue\/([^/]+)/)?.[1] ?? null;
+}
+
 const LINEAR_SOURCE_DETAILS: Partial<Record<PlanRefusalReason, string>> = {
   'cli-missing': 'The Linear CLI is unavailable.',
   'signed-out': 'Sign in to Linear with your Linear CLI.',
@@ -213,30 +195,6 @@ export type PlanSource = {
       readonly link?: PlanLink | null;
     }
 );
-
-const trackerStatuses: readonly PlanTrackerStatus[] = [
-  'not_started',
-  'running',
-  'waiting',
-  'blocked',
-  'done',
-  'dropped',
-  'Status not recognised',
-];
-
-function known(state: string): state is PlanTrackerStatus {
-  return (trackerStatuses as readonly string[]).includes(state);
-}
-
-/* A tracker row always has a status word, so an unknown one reads as not recognised. A lane's
-   state is optional, so anything outside the closed list reads as not measured. */
-function trackerStatus(group: string): PlanTrackerStatus {
-  return known(group) ? group : 'Status not recognised';
-}
-
-function laneState(state: PublishedLaneState): PlanLaneState {
-  return state !== null && known(state) ? state : null;
-}
 
 const sessionStates = {
   Working: 'working',
@@ -408,7 +366,7 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
     }
   }
 
-  const lanes = new Map<string, PlanGoal['lanes'][number]>();
+  const lanes = new Map<string, PlanGoal['items'][number]>();
   for (const lane of plan.lanes) {
     const sessions =
       lane.sessions === null
@@ -419,7 +377,9 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
     lanes.set(lane.id, {
       id: lane.id,
       title: lane.title,
-      state: laneState(lane.state),
+      state: lane.state === 'Status not recognised' ? 'unrecognised' : (lane.state ?? 'unmeasured'),
+      ref: issueReference(lane.link),
+      waitsOn: lane.waitsOn ?? [],
       additionalDates: repoDates(lane.additionalDates),
       sessions,
       // The board can lag the lane's keys. Keep any uncertainty the server already reported.
@@ -432,14 +392,9 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
   }
 
   const trackerSources = plan.sources.filter(isTrackerSource);
-  const sourceKinds = new Set(plan.sources.map(({ kind }) => kind));
+  const goalOccurrences = new Map<string, number>();
   return {
     trackerIncomplete: trackerSources.some(({ state }) => state !== 'ok' && state !== 'empty'),
-    fileSections: {
-      design: sourceKinds.has('decisions'),
-      tracker: sourceKinds.has('tracker'),
-      diagrams: sourceKinds.has('diagrams'),
-    },
     trackerAsks: plan.trackerAsksEnabled
       ? (plan.trackerAsks?.map((ask) => ({
           ...ask,
@@ -447,18 +402,26 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         })) ?? null)
       : undefined,
     waitingSessions,
-    goals: plan.goals.map((goal) => ({
-      id: goal.id,
-      title: goal.title,
-      doneWhen: goal.doneWhen,
-      date:
-        goal.date?.label === 'Due' || goal.date?.label === 'Target'
-          ? repoDate(goal.date)
-          : undefined,
-      additionalDates: repoDates(goal.additionalDates),
-      ...(goal.proposal ? { proposal: goal.proposal } : {}),
-      lanes: [...new Set(goal.lanes)].flatMap((id) => lanes.get(id) ?? []),
-    })),
+    goals: plan.goals.map((goal) => {
+      // File goals can share an ID. Keep other goals' keys stable when a source disappears.
+      const occurrence = goalOccurrences.get(goal.id) ?? 0;
+      goalOccurrences.set(goal.id, occurrence + 1);
+      const items = (ids: readonly string[]) =>
+        [...new Set(ids)].flatMap((id) => lanes.get(id) ?? []);
+      return {
+        key: `${goal.id}:${occurrence}`,
+        title: goal.title,
+        doneWhen: goal.doneWhen,
+        date:
+          goal.date?.label === 'Due' || goal.date?.label === 'Target'
+            ? repoDate(goal.date)
+            : undefined,
+        additionalDates: repoDates(goal.additionalDates),
+        ...(goal.proposal ? { proposal: goal.proposal } : {}),
+        items: items(goal.lanes),
+        steps: (goal.steps ?? []).map((step) => ({ ...step, items: items(step.items) })),
+      };
+    }),
     asks: plan.asks.map(({ lane, ...ask }) => {
       const details = lane ? lanes.get(lane.id) : undefined;
       return {
@@ -468,29 +431,6 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         sessionsReason: details?.sessionsReason ?? null,
       };
     }),
-    design: plan.design.map((item, index) => ({
-      id: String(index),
-      title: item.title,
-      summary: item.summary,
-      decided: item.decided,
-      source: item.source,
-      date: repoDate(item.date),
-    })),
-    tracker: plan.tracker.map((item, index) => ({
-      id: String(index),
-      title: item.title,
-      status: trackerStatus(item.group),
-      source: item.source,
-      date: repoDate(item.date),
-    })),
-    diagrams: plan.diagrams.map(({ title, caption, source, date, linkHosts }, index) => ({
-      id: String(index),
-      title,
-      summary: caption === title ? null : caption,
-      source,
-      date: repoDate(date),
-      linkHosts,
-    })),
     sources: planSources(plan.sources),
     limits: plan.limits,
   };

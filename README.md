@@ -203,13 +203,13 @@ exposes it to your network with no password, so read that section before you use
 what can leave your machine and how to stop it, and explains the dashboard's tabs. To see a
 completed check on the board, choose See an example above the Sessions list or in Help.
 
-The Plan page puts goals and lanes from your files and configured trackers beside the sessions
-doing the work. Compass reads GitHub and Linear through their own CLIs. Linear can supply
+Open Plan to see Work map. It puts goals and items from your files and configured trackers
+beside the sessions doing the work. Compass reads GitHub and Linear through their own CLIs. Linear can supply
 projects and their milestones. Waiting on you can also show open issues from
 configured tracker sources that are assigned to you and have a label you chose. Until you set
 it up, Plan offers a prompt your coding agent can follow to write the settings file. Plan links
 to the GitHub or Linear sources and issues it can identify and shows the sessions it can match
-to each lane. Links written in your plan text show only their host name. Plan opens only in a
+to each item. Links written in your plan text show only their host name. Plan opens only in a
 browser on the Compass computer.
 [Set up the plan board](docs/how-to/05-plan-board.md).
 

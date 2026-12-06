@@ -758,6 +758,56 @@
   ],
   "reader_state": [
     {
+      "name": "Open goals on Work map",
+      "owner": "DRC-4823",
+      "oracles": [
+        "frontend/src/plan/WorkMapRoute.test.tsx",
+        "frontend/stories/WorkMapPage.stories.tsx"
+      ],
+      "contract": "Up to three goals with a Waiting on you or Blocked item start open. Otherwise the first goal in progress starts open, if there is one. Filters and Find reveal matching goals while applied. Reader choices survive refreshes and navigation.",
+      "disposition": "store-held"
+    },
+    {
+      "name": "Chosen Work map step",
+      "owner": "DRC-4823",
+      "oracles": [
+        "frontend/src/plan/WorkMapRoute.test.tsx",
+        "frontend/stories/WorkMapPage.stories.tsx"
+      ],
+      "contract": "All steps starts selected. The choice is held per goal through refreshes and navigation. A filter can reveal a match in a different step while the choice stays in memory.",
+      "disposition": "store-held"
+    },
+    {
+      "name": "Work map state and session filters",
+      "owner": "DRC-4823",
+      "oracles": [
+        "frontend/src/plan/WorkMapRoute.test.tsx",
+        "frontend/stories/WorkMapPage.stories.tsx"
+      ],
+      "contract": "Starts without filters. The selected states and Has a session survive refreshes and navigation.",
+      "disposition": "store-held"
+    },
+    {
+      "name": "Work map Find text",
+      "owner": "DRC-4823",
+      "oracles": [
+        "frontend/src/plan/WorkMapRoute.test.tsx",
+        "frontend/stories/WorkMapPage.stories.tsx"
+      ],
+      "contract": "Starts empty. The typed text survives refreshes and navigation.",
+      "disposition": "store-held"
+    },
+    {
+      "name": "Work map view",
+      "owner": "DRC-4823",
+      "oracles": [
+        "frontend/src/plan/WorkMapRoute.test.tsx",
+        "frontend/stories/WorkMapPage.stories.tsx"
+      ],
+      "contract": "Starts By goal. The view is held through refreshes and navigation.",
+      "disposition": "store-held"
+    },
+    {
       "name": "Projects search text",
       "owner": "DRC-4823",
       "oracles": ["frontend/stories/Projects.stories.tsx"],

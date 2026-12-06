@@ -149,7 +149,7 @@ export const PLAN_WORDS = {
   dropped: 'Dropped',
   inProgress: 'In progress',
   lane: 'Lane',
-  noLanesFound: 'No lanes found',
+  noItemsFound: 'No items found',
   noTrackerAsks: 'No tracker asks.',
   notDecidedYet: 'Not decided yet',
   notMeasured: 'Not measured',
@@ -1184,7 +1184,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Plan goals and lane counts',
     ]),
     planNoLanesFound: kept([
-      PLAN_WORDS.noLanesFound,
+      PLAN_WORDS.noItemsFound,
       'New label',
       'A complete tracker read with no issues to show',
       'Not measured',

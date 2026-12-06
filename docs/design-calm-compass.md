@@ -373,7 +373,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Dropped | New label | A lane set aside and left out of the progress count | Done, a finished lane | Plan lane and tracker group |
 | In progress | New label | A lane with work underway | Working, a session state | Plan lane and tracker group |
 | Lane | New label | A line of work serving a plan goal | Working, a session state | Plan goals and lane counts |
-| No lanes found | New label | A complete tracker read with no issues to show | Not measured | Tracker source on Plan |
+| No items found | New label | A complete tracker read with no issues to show | Not measured | Tracker source on Plan |
 | No tracker asks. | New label | A complete ask read with no matching issues | Tracker asks are not measured. | Waiting on you on Plan |
 | Not decided yet | New label | A design note the decision log has not marked decided | Product decisions | Design section on Plan |
 | Not measured | New label | A lane with no usable state, or an incomplete tracker read | Planned, a lane not started | Plan lane group and tracker source state |

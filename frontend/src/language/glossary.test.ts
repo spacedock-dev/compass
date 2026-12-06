@@ -81,7 +81,7 @@ describe('the first-layer glossary', () => {
       'Dropped',
       'In progress',
       'Lane',
-      'No lanes found',
+      'No items found',
       'No tracker asks.',
       'Not decided yet',
       'Not measured',
