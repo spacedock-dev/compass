@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import threading
 import time
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import supervise
 
-from . import model, tracker_cli, tracker_github, tracker_linear
+from . import model, tracker_cli, tracker_github, tracker_linear, tracker_statuses
 
 if TYPE_CHECKING:
     import subprocess
@@ -85,11 +86,14 @@ class TrackerRefresh:
     def __init__(
         self,
         *,
+        state_home: str | None = None,
         adapters: Mapping[str, Adapter] | None = None,
         clock: Callable[[], float] = time.monotonic,
         environ: Mapping[str, str] | None = None,
         runner: Callable[..., subprocess.CompletedProcess[Any]] | None = None,
     ) -> None:
+        self._state_home = state_home
+        self._positions: dict[SourceKey, int] = {}
         self._adapters = _ADAPTERS if adapters is None else MappingProxyType(dict(adapters))
         self._issue_text_adapters = _ISSUE_TEXT_ADAPTERS if adapters is None else {}
         self._clock = clock
@@ -133,6 +137,7 @@ class TrackerRefresh:
         """Return current measurements and submit cold, expiring or expired sources at once."""
         with self._lock:
             self._use_digest(digest if enabled and sources else None)
+            self._positions = {source.key: index for index, source in enumerate(sources, 1)}
             now = self._clock()
             result = tuple(self._observe_source(source, enabled, now) for source in sources)
             self._start_waiting()
@@ -284,6 +289,20 @@ class TrackerRefresh:
             return Observation(reason=tracker_cli.Reason.CLI_FAILED)
         return Observation(data=data, observed_at=now)
 
+    def _save_status_words(self, source: Declaration, result: Observation) -> None:
+        if self._state_home is None or self._digest is None or result.data is None:
+            return
+        words = result.data.status_words
+        if words is not None:
+            with contextlib.suppress(OSError, ValueError):
+                tracker_statuses.save(
+                    self._state_home,
+                    self._positions[source.key],
+                    self._digest,
+                    words,
+                    now=time.time(),
+                )
+
     def _publish_membership(
         self, source: Declaration, result: Observation
     ) -> tuple[Observation, tuple[model.Lane, ...]]:
@@ -343,6 +362,8 @@ class TrackerRefresh:
             with self._lock:
                 if flight.superseded.is_set():
                     return
+                # Bind the write to the same settings as the admitted read, before exposing it.
+                self._save_status_words(source, result)
                 membership, pending = self._publish_membership(source, result)
             if pending:
                 self._refresh_issue_text(

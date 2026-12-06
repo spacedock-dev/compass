@@ -13,13 +13,16 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 from dataclasses import replace
+from functools import partial
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import cli, diagnostics, state, supervise
+from compass_runtime import cli, diagnostics, loopback_transport, state, supervise
 from compass_runtime.plan import (
     model,
     publish,
@@ -29,6 +32,7 @@ from compass_runtime.plan import (
     tracker_source,
 )
 
+from . import test_plan_linear as linear
 from .support import SERVER_PATH
 from .test_plan_publish import request
 
@@ -1522,3 +1526,208 @@ def tracker_source_digest(root: Path) -> str:
     plan = settings.load(str(root)).settings
     assert plan is not None
     return plan.digest
+
+
+@unittest.skipIf(os.name == "nt", "Plan settings require POSIX directory descriptors")
+class TrackerStatusDiagnosisTest(TrackerTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        from . import test_plan_github as github  # noqa: PLC0415 - replays share TrackerTestCase
+
+        self.github = github
+        self.wall = 1_700_000_000.0
+        (self.root / "linear").touch(mode=0o700)
+        self.github_reply = github.project_page()
+        self.linear_rows = [
+            linear.issue(name="Survey queue", kind="unstarted"),
+            linear.issue(4, name="Built, not shown", kind="started"),
+        ]
+        self.environ["COMPASS_HOME"] = str(self.root)
+        self.providers = (
+            {**github.PROJECT, "issue_text": False},
+            {**linear.DECLARATION, "words": {"Built, not shown": "done"}, "issue_text": False},
+        )
+        self.write_settings(*self.providers)
+        with (
+            mock.patch.dict(os.environ, self.environ, clear=True),
+            mock.patch.object(
+                tracker_refresh,
+                "TrackerRefresh",
+                side_effect=partial(
+                    tracker_refresh.TrackerRefresh, clock=self.clock, runner=self.replay
+                ),
+            ),
+        ):
+            options = cli.build_parser().parse_args(["--no-git"])
+            config, runtime = cli.build_runtime(options, started=0.0)
+        self.board = cli.build_application(config, runtime, record_history=False)
+
+    def write_settings(self, *sources: dict[str, Any]) -> None:
+        (self.root / settings.FILENAME).write_text(
+            json.dumps({"version": 1, "trackers": sources}), encoding="utf-8"
+        )
+
+    def replay(self, argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+        body: object
+        if argv[0] == str(self.binary):
+            command = " ".join(argv)
+            if "query ProjectFields" in command:
+                body = self.github.project_fields(self.github.STATUS_FIELD)
+            elif "query ProjectIssues" in command:
+                body = self.github_reply
+            else:
+                return subprocess.CompletedProcess(argv, 1)
+        elif argv[4:6] == ["project", "view"]:
+            body = linear.PROJECT_ROW
+        elif argv[4:6] == ["issue", "query"]:
+            body = self.linear_rows
+        else:
+            return subprocess.CompletedProcess(argv, 1)
+        options["stdout"].write(json.dumps(body).encode())
+        return subprocess.CompletedProcess(argv, 0)
+
+    def github_words(self, *words: str) -> None:
+        self.github_reply = self.github.project_page(
+            *(
+                self.github.project_item(self.github.issue(n), word)
+                for n, word in enumerate(words, 1)
+            )
+        )
+
+    def read_board(self, *reasons: str | None) -> None:
+        stop = time.monotonic() + 3.0
+        with mock.patch("time.time", side_effect=lambda: self.wall):
+            while time.monotonic() < stop:
+                code, _, raw = request(self.board)
+                self.assertEqual(200, code)
+                sources = json.loads(raw)["sources"]
+                measured = tuple(row["reason"] for row in sources)
+                if measured == reasons:
+                    return
+                time.sleep(0.005)
+        self.fail(f"Board did not settle to {reasons!r}, last reasons were {measured!r}")
+
+    def diagnose(self, *, as_json: bool = False) -> str:
+        flags = ["--diagnose", "--no-git", "--json"] if as_json else ["--diagnose", "--no-git"]
+        output = StringIO()
+        with (
+            mock.patch.dict(os.environ, self.environ, clear=True),
+            mock.patch("time.time", side_effect=lambda: self.wall),
+            mock.patch.object(
+                tracker_refresh.TrackerRefresh,
+                "observe",
+                side_effect=AssertionError("tracker dispatch"),
+            ) as observe,
+            mock.patch.object(
+                supervise, "run", side_effect=AssertionError("tracker process")
+            ) as run,
+            mock.patch.object(
+                loopback_transport, "exchange", side_effect=AssertionError("loopback exchange")
+            ) as exchange,
+            redirect_stdout(output),
+        ):
+            self.assertEqual(0, cli.main(flags))
+        observe.assert_not_called()
+        run.assert_not_called()
+        exchange.assert_not_called()
+        return output.getvalue()
+
+    def test_a_reader_sees_each_source_word_without_a_tracker_dispatch_or_loopback_exchange(
+        self,
+    ) -> None:
+        self.github_words("On Watch", "In Workshop", "On Watch")
+        self.read_board(None, None)
+        output = self.diagnose()
+        self.assertIn("Tracker 1. github project (gh)", output)
+        self.assertIn("Tracker 2. linear project (linear)", output)
+        self.assertIn("Status not recognised (tracker 1): On Watch", output)
+        self.assertIn("Status not recognised (tracker 2): Survey queue", output)
+        trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+        self.assertEqual(["On Watch"], (trackers[0].get("statuses") or {}).get("unmapped"))
+        self.assertEqual(["Survey queue"], trackers[1]["statuses"]["unmapped"])
+
+    def test_a_reader_sees_that_tracker_statuses_were_not_checked_until_a_read_completes(
+        self,
+    ) -> None:
+        self.assertIn("Tracker statuses were not checked", self.diagnose())
+        trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+        self.assertIsNone(trackers[0]["statuses"])
+        self.github_reply = {"errors": [{"message": "initial read failed"}]}
+        self.read_board("cli-failed", None)
+        trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+        self.assertIsNone(trackers[0]["statuses"])
+        self.clock.now += 31
+        self.github_words()
+        self.read_board(None, None)
+        self.assertIn("No unmapped tracker statuses", self.diagnose())
+        trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+        self.assertEqual([], (trackers[0].get("statuses") or {}).get("unmapped"))
+
+    def test_a_reader_sees_only_screened_status_words(self) -> None:
+        token = "sk-" + "s" * 36
+        self.github_words("Ready-Later", "Cycle 12", token)
+        self.read_board(None, None)
+        output = self.diagnose(as_json=True)
+        tracker = json.loads(output)["plan"]["trackers"][0]
+        words = (tracker.get("statuses") or {}).get("unmapped")
+        self.assertEqual(["Ready-Later", "Status not recognised"], words)
+        record = self.root / "compass-plan-tracker-status-1.json"
+        self.assertEqual(0o600, record.stat().st_mode & 0o777)
+        saved = record.read_text(encoding="utf-8")
+        for secret in ("Cycle 12", token, "https://"):
+            self.assertNotIn(secret, saved)
+        for secret in ("Cycle 12", token):
+            self.assertNotIn(secret, output)
+
+    def test_a_reader_is_told_when_the_unmapped_word_list_is_cut(self) -> None:
+        words = ["Queue " + letter for letter in "abcdefghijklmnopqrstu"]
+        self.github_words(*words)
+        self.read_board(None, None)
+        self.assertIn("Unmapped tracker status list was capped", self.diagnose())
+        statuses = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]["statuses"]
+        self.assertEqual(words[:20], statuses["unmapped"])
+        self.assertTrue(statuses["truncated"])
+
+    def test_a_reader_sees_the_age_of_a_stale_read(self) -> None:
+        self.github_words("On Watch")
+        self.read_board(None, None)
+        self.wall += 29
+        self.assertNotIn("Tracker statuses are stale", self.diagnose())
+        self.wall += 1
+        self.assertIn("Tracker statuses are stale (30 seconds old)", self.diagnose())
+        self.wall += 17
+        output = self.diagnose()
+        self.assertIn("Tracker statuses are stale (47 seconds old)", output)
+        self.assertIn("Status not recognised (tracker 1): On Watch", output)
+        statuses = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]["statuses"]
+        self.assertTrue(statuses["stale"])
+        self.assertEqual(47, statuses["age_seconds"])
+
+    def test_a_reader_keeps_the_last_complete_statuses_after_a_failed_or_capped_read(self) -> None:
+        self.github_words("On Watch")
+        self.read_board(None, None)
+        for response, reason in (
+            ({"errors": [{"message": "read failed"}]}, "cli-failed"),
+            (self.github.project_page(total=201), "limit-exceeded"),
+        ):
+            with self.subTest(reason=reason):
+                self.github_reply = response
+                self.clock.now += 31
+                self.wall += 31
+                self.read_board(reason, None)
+                trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+                self.assertEqual(["On Watch"], (trackers[0].get("statuses") or {}).get("unmapped"))
+                self.assertTrue(trackers[0]["statuses"]["stale"])
+                self.assertEqual(["Survey queue"], trackers[1]["statuses"]["unmapped"])
+                self.assertFalse(trackers[1]["statuses"]["stale"])
+
+    def test_a_reader_does_not_see_status_words_from_a_removed_source(self) -> None:
+        self.github_words("On Watch")
+        self.read_board(None, None)
+        self.write_settings(self.providers[1])
+        text = self.diagnose()
+        self.assertIn("Tracker statuses were not checked", text)
+        self.assertNotIn("On Watch", text)
+        trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+        self.assertEqual(["linear"], [tracker["provider"] for tracker in trackers])
+        self.assertIsNone(trackers[0]["statuses"])

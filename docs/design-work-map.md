@@ -114,7 +114,9 @@ combined asks list unmeasured while an item still has a measured ask. A reason u
 harness, file state, or a known close reason. If several facts establish the same state, a
 mapped state takes precedence over a label and an assigned ask takes precedence over a
 session wait. The issue link stays in the item's `link` field. Diagnosis names unmapped status
-words from plan files. Remote status words are unavailable to the standalone diagnostic.
+words from plan files and the last complete GitHub project or Linear read. The board saves a
+screened list per tracker source under the digest of the settings it read. Diagnosis reads that
+record locally and reports the age of stale reads.
 
 A session joined by folder publishes the matched folder's final name. A tracker folder
 also names the matching `lane_folders` entry. A folder match wins over a branch because the

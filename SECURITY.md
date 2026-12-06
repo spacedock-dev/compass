@@ -1224,8 +1224,20 @@ Platforms without the guarded traversal refuse the read.
 each source by kind and position, and its refusal reason if any. It reports counts for private
 roots and markers, rejected log lines when the log was read, and goal and lane link mismatches
 when both inputs were available, including brief references to missing goals. Diagnostics
-can show up to 32 characters of ordinary unknown tracker and inventory status words. For
+can show up to 32 characters of ordinary unknown status words from tracker and inventory files. For
 other unknown values it shows `Status not recognised`.
+
+For a GitHub project or Linear source, the board saves the status names absent from the source's
+`words` map in `compass-plan-tracker-status-N.json` in the Compass state home, where `N` is the
+source's position in `trackers`. The record holds up to 20 distinct screened words, whether the
+list was capped, the read time and the settings file's SHA-256 digest. Spaces and hyphens may
+separate letters. A name that fails this screen or matches credential redaction is stored as
+`Status not recognised`. The file contains no other tracker fields. The board atomically replaces
+the owner-only file (`0600`, at most 64 KiB) after a complete read. Failed or incomplete reads
+leave it in place. Diagnosis reads the file locally when its digest matches the current settings.
+At 30 seconds the report shows the read as stale with its age. The file stays on disk until
+replaced or removed. Delete the numbered files from the state home to clear them.
+
 A refused tracker entry is named by its position. An unknown settings key in it is named only when
 it is plain lower-case letters and underscores, up to 24 characters (at most three keys, then a
 count), never a value. Digits are refused because a lower-case hex key would otherwise pass.
