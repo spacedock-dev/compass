@@ -1554,7 +1554,8 @@ cat "$FAKE_ASSETS/checksums.txt"
         prepare = next(
             step for step in workflow["jobs"]["attest-cli"]["steps"] if step.get("id") == "prepare"
         )
-        prepared = self.fx.root / "attestation-output"
+        step_outputs = Path(tempfile.mkdtemp(dir=self.fx.root))
+        prepared = step_outputs / "attestation-output"
         result = subprocess.run(
             [shutil.which("bash") or "bash", "-c", prepare["run"]],
             cwd=self.fx.work,
@@ -1566,10 +1567,12 @@ cat "$FAKE_ASSETS/checksums.txt"
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertFalse(self.gh_calls.exists(), "preparing the attestation cannot call gh")
-        _, digest = prepared.read_text(encoding="utf-8").strip().split("=", 1)
+        attestation_output = prepared.read_text(encoding="utf-8")
+        self.assertRegex(attestation_output, r"\Achecksums_sha256=[0-9a-f]{64}\n\Z")
+        digest = attestation_output.removeprefix("checksums_sha256=").rstrip("\n")
         if change_archive:
             (scratch / self.ARCHIVES[0]).write_bytes(b"different build")
-        output = self.fx.root / "github-output"
+        output = step_outputs / "github-output"
         result = subprocess.run(
             [shutil.which("bash") or "bash", "-c", step["run"]],
             cwd=self.fx.work,
@@ -1632,6 +1635,7 @@ cat "$FAKE_ASSETS/checksums.txt"
                 self.assertEqual(
                     before, {path.name: path.read_bytes() for path in self.published.iterdir()}
                 )
+        self.assert_attach_replaced_all_assets()
 
     @unittest.skipUnless(shutil.which("sha256sum"), "the attach job uses sha256sum")
     def test_a_full_rerun_repairs_mismatched_published_archives_and_checksums(self) -> None:
