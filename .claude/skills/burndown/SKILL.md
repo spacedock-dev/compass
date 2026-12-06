@@ -35,8 +35,8 @@ python3 $S/supervise.py start <run-dir>
 python3 $S/run_state.py watch <run-dir> --name coord   # in the background
 ```
 
-Put the run directory in the session scratchpad and give the owner `<run-dir>/status.html`. Re-arm
-the watcher when it exits; its cursor resumes. Wrap each wait on the owner in `run_state.py wait
+Run dir in the scratchpad; owner gets `<run-dir>/status.html`. Re-arm the watcher the turn it
+exits, before replying; its cursor resumes. Wrap each wait on the owner in `run_state.py wait
 <run-dir> start|stop`; record each correction with `run_state.py correction <run-dir> "<text>"`.
 After a compaction, run `run_state.py report <run-dir>` and read only `HANDOFF.md`. Read
 `checkpoint.py status <run-dir>` at every event: what can start, waits or collides.

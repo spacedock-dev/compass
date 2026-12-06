@@ -312,6 +312,55 @@ class LaunchTest(TempDirTest):
         events = [e["type"] for e in bdlib.read_jsonl(self.run_dir / "events.jsonl")]
         self.assertIn("dispatch", events)
 
+    def test_the_cli_output_never_takes_the_hand_back_path_the_templates_name(self) -> None:
+        # 2026-12-05: `codex -o` at out/<label>.md overwrote three builders' hand-backs.
+        job = dispatch.launch(self.run_dir, self.args("build-g1", "cat"), PROFILE)
+        wait_for(Path(job["exit_file"]))
+        self.assertEqual(job["output"], str(self.run_dir / "out" / "build-g1.final.md"))
+        for name in ("builder.md", "fix-round.md"):
+            template = (self.run_dir / "templates" / name).read_text(encoding="utf-8")
+            self.assertIn("`{{RUN_DIR}}/out/{{LABEL}}.handback.md`", template)
+            self.assertNotIn(".final.md", template)
+
+    def test_relative_paths_are_read_from_the_shells_directory(self) -> None:
+        # The 2026-12-05 shape: the shell sits in a symlinked directory, as `/tmp` is on macOS,
+        # and `..` from the physical directory lands somewhere else.
+        physical = self.root / "private" / "tmp" / "here"
+        physical.mkdir(parents=True)
+        (self.root / "tmp").symlink_to(physical.parent)
+        logical = str(self.root / "tmp" / "here")
+        target = self.root / "wt"
+        relative = "../../wt"
+        self.assertEqual(
+            dispatch.absolute(relative, cwd=str(physical), pwd=logical), str(target.resolve())
+        )
+        # A `$PWD` naming another directory is stale, and the real cwd wins.
+        stale = dispatch.absolute(relative, cwd=str(physical), pwd=str(self.root))
+        self.assertEqual(stale, str((self.root / "private" / "wt").resolve()))
+        self.assertEqual(dispatch.absolute(str(target)), str(target.resolve()))
+
+    def test_relative_worktree_probe_and_ref_are_stored_absolute(self) -> None:
+        probe = self.root / "probe"
+        probe.mkdir()
+        self.enterContext(contextlib.chdir(self.root))
+        self.enterContext(mock.patch.dict(os.environ, {"PWD": str(self.root)}))
+        args = self.args("rel", "true", worktree="wt", probe="probe", ref=["probe"])
+        args.prompt = os.path.relpath(self.prompt, self.root)
+        job = dispatch.launch(self.run_dir, args, PROFILE)
+        wait_for(Path(job["exit_file"]))
+        stored = bdlib.read_state(self.run_dir)["jobs"]["rel"]
+        self.assertEqual(stored["worktree"], str(self.worktree.resolve()))
+        self.assertEqual(stored["watch"], [str(probe.resolve())])
+        self.assertEqual(stored["refs"], [str(probe.resolve())])
+        self.assertEqual(stored["prompt"], str(self.prompt.resolve()))
+
+    def test_a_worktree_that_is_not_a_directory_is_refused_before_admission(self) -> None:
+        missing = str(self.root / "private" / "Users" / "wt")
+        with self.assertRaises(bdlib.BurndownError) as raised:
+            dispatch.launch(self.run_dir, self.args("bad", "true", worktree=missing), PROFILE)
+        self.assertIn("git worktree list", str(raised.exception))
+        self.assertEqual(bdlib.read_state(self.run_dir)["jobs"], {})
+
     def test_the_job_environment_holds_no_token(self) -> None:
         job = dispatch.launch(self.run_dir, self.args("env", "env"), PROFILE)
         wait_for(Path(job["exit_file"]))

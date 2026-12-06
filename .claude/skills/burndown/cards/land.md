@@ -57,7 +57,7 @@ From the repository root, in the background, one per PR:
 when every check completed and every job log was read, no test passed only on retry in a touched
 module, every other retry has a flaky-ledger row, and a macOS job passed when `ci_scope.py` asks for
 one. `--arm` enqueues an independent PR then, and only then; never arm at creation. Auto-merge on a
-red or held head is turned off. Red heads count toward the stop rule. Set `groups.<g>.stage QUEUED`
+red or held head is turned off. Only required checks go red, once per run. Set `groups.<g>.stage QUEUED`
 once queued.
 
 Land when every PR being landed is ready: `git fetch origin main:main`; current-head checks green;

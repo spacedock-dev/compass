@@ -284,3 +284,35 @@ code the rebuild introduced, and one fix round took them all:
 - Run state had no command that wrote a group's branch, PR, head or next action, nor owner waits and
   corrections, so a resumed coordinator saw empty columns and wall-clock time counted overnight
   waits against the estimate.
+
+## [Re-arm the watcher](SKILL.md#start-or-resume), 2026-12-05
+
+- The watcher exited at 12:52 and was not re-armed. fix-g2 and build-g3 hit their caps at 13:12 and
+  13:41 and nobody saw it: about 19.5 hours idle in a run estimated at 5. The rule now says to
+  re-arm in the same turn, before replying. The watcher prints a re-arm line as it exits, and
+  touches its cursor every poll, so `checkpoint.py status` prints `WATCHER NOT ARMED` when jobs are
+  live and no watcher has polled for 30 minutes.
+
+## [Checkpoint keys](cards/reconcile.md#closeout), 2026-12-05
+
+- `checkpoint.py render --key owner-correction:c1` stored the key without its `event:` prefix, so
+  the announced `event:owner-correction:c1` stayed due and was rendered a second time to clear it.
+  `render` now accepts either form and stores the announced one, and older records still match.
+
+## [Watch the PR: required checks](cards/land.md#watch-and-land), 2026-12-05
+
+- On #1295 a non-required `Audit npm dependencies` job failed on a pre-existing advisory, and a
+  relaunched `watch_pr.py` read that one run a second time. The CI-red-twice stop fired while every
+  required check was green, and the coordinator had to log it as a correction. Only a check the
+  branch rules require now goes red, each failing run counts once per head, and any other failure
+  is a `nonblocking_failed` note that never holds the merge. Unreadable rules count every failure.
+
+## [Dispatch paths](cards/delegate.md#dispatch), 2026-12-05
+
+- `dispatch.py` defaulted Codex's `-o` to `out/<label>.md`, the hand-back path the prompts named,
+  and the final message overwrote three builders' hand-backs at exit. The CLI's own output is now
+  `out/<label>.final.md`, and the builder and fix-round templates name `out/<label>.handback.md`.
+- fix-g4a's relative worktree path, typed in a shell sitting in `/tmp/...`, resolved against the
+  physical `/private/tmp/...` to `/private/Users/...`, and the launch failed with `ENOENT` after
+  taking a slot. Relative paths are now read from the shell's `$PWD`, and a worktree that is not a
+  directory is refused before admission.

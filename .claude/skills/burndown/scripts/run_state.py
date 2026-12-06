@@ -14,6 +14,7 @@ import argparse
 import contextlib
 import html
 import json
+import os
 import shutil
 import sys
 import time
@@ -21,10 +22,11 @@ from pathlib import Path
 from typing import Any
 
 import bdlib
+import checkpoint
 from bdlib import BurndownError
 
 SCHEMA_VERSION = 1
-WATCH_NAME = "coord"
+WATCH_NAME = bdlib.WATCH_NAME
 GROUP_COLUMNS: tuple[str, ...] = ("Group", "Issues", "Tier", "Stack", "Stage", "Branch")
 GROUP_COLUMNS += ("Worktree", "Base", "Head", "PR", "Fix", "Next", "Blocked on")
 GROUP_FIELDS: tuple[str, ...] = ("issues", "tier", "order", "surfaces", "stack", "estimate")
@@ -258,7 +260,7 @@ def unread_handbacks(state: dict[str, Any]) -> list[str]:
 def due_unrendered(state: dict[str, Any]) -> list[str]:
     """Checkpoints announced and not yet rendered: they stay due across a compaction."""
     checkpoints = state.get("checkpoints", {})
-    rendered = {str(r.get("key") or r.get("kind")) for r in checkpoints.get("rendered", [])}
+    rendered = checkpoint.rendered_keys(checkpoints)
     return [k for k in checkpoints.get("announced", []) if k not in rendered]
 
 
@@ -520,6 +522,9 @@ def watch(run_dir: Path, name: str, max_seconds: float, poll: float) -> int:
     line, so a re-armed watcher resumes where the last one stopped. Nothing is skipped; a watcher
     killed between printing a line and saving its cursor prints that one line again, with the same
     sequence number.
+
+    The cursor's mtime is also the watcher's heartbeat, touched every poll, so `checkpoint.py
+    status` can tell a watcher nobody re-armed from a quiet run.
     """
     cursor_path = run_dir / f"watch-{name}.cursor"
     offset = 0
@@ -528,9 +533,11 @@ def watch(run_dir: Path, name: str, max_seconds: float, poll: float) -> int:
         if not text.isdigit():
             raise BurndownError(f"{cursor_path} is unreadable; fix or delete it deliberately")
         offset = int(text)
+    _save_cursor(cursor_path, offset)
     events_path = run_dir / bdlib.EVENTS
     deadline = time.time() + max_seconds
     while True:
+        os.utime(cursor_path)
         if events_path.is_file():
             with events_path.open("rb") as handle:
                 handle.seek(offset)
@@ -546,6 +553,13 @@ def watch(run_dir: Path, name: str, max_seconds: float, poll: float) -> int:
                 offset += len(raw)
                 _save_cursor(cursor_path, offset)
         if time.time() >= deadline:
+            # 2026-12-05: a watcher exited, nobody re-armed it, and two capped jobs went unseen
+            # for 19 h. The exit is itself a line, so whatever streams this output sees it.
+            sys.stdout.write(
+                f"[watch] exited; re-arm now, before replying: python3 $S/run_state.py watch "
+                f"{run_dir} --name {name}\n"
+            )
+            sys.stdout.flush()
             return 0
         time.sleep(poll)
 

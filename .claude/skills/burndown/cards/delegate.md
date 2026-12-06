@@ -30,7 +30,8 @@ Never `xhigh`, `max` or `ultra` unless asked.
 
 ```bash
 python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g3 --group g3 \
-  --model <slug> --effort medium --worktree <wt> --prompt <run-dir>/prompts/build-g3.md
+  --model <slug> --effort medium --prompt <run-dir>/prompts/build-g3.md \
+  --worktree <absolute path from git worktree list>
 ```
 
 - **Admission.** It refuses below the profile's free-memory floor, while swap grows, above the load

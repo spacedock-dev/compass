@@ -28,6 +28,7 @@ STATE = "state.json"
 EVENTS = "events.jsonl"
 LEDGER = "ledger.jsonl"
 SAMPLES = "samples.jsonl"
+WATCH_NAME = "coord"
 LOCK = "run.lock"
 
 STAGES = (

@@ -48,6 +48,13 @@ elif args[:2] == ["pr", "view"]:
     print(json.dumps({"headRefOid": head, "statusCheckRollup": scenario["rollup"]}))
 elif args[:2] == ["pr", "diff"]:
     print("\\n".join(scenario["touched"]))
+elif args[:2] == ["pr", "checks"]:
+    if "required" not in scenario:
+        print("no required checks reported on the 'main' branch", file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps([{"name": name} for name in scenario["required"]]))
+    # gh exits 1 when a required check failed, with the JSON already printed.
+    sys.exit(scenario.get("checks_exit", 0))
 elif args[0] == "api" and args[-1].endswith("/logs"):
     text = scenario["logs"].get(args[-1].split("/")[-2], "")
     if text == "!fail":
@@ -123,6 +130,24 @@ class AssessTest(TempDirTest):
         self.assertEqual(result.failed_jobs, ["Tests"])
         self.assertEqual(len(result.failed_tests), 1)
 
+    def test_only_a_required_check_failing_is_red(self) -> None:
+        audit = check("Audit npm dependencies", "FAILURE", 3)
+        rollup = [check("quality-gate", "SUCCESS"), audit]
+        logs = {"quality-gate": PASSING_LOG, "Audit npm dependencies": PASSING_LOG}
+        required = {"quality-gate", "validate"}
+        result = watch_pr.assess(rollup, logs, [], "", macos_required=False, required=required)
+        self.assertFalse(result.red)
+        self.assertTrue(result.armable, result.blockers)
+        self.assertEqual(result.nonblocking_failed, ["Audit npm dependencies"])
+        self.assertEqual(result.red_keys, [])
+        gate = [check("quality-gate", "FAILURE", 4), audit]
+        red = watch_pr.assess(gate, logs, [], "", macos_required=False, required=required)
+        self.assertTrue(red.red)
+        self.assertEqual((red.failed_jobs, red.red_keys), (["quality-gate"], ["4"]))
+        # Unknown required checks fail closed: every failure counts, as before.
+        unknown = watch_pr.assess(rollup, logs, [], "", macos_required=False)
+        self.assertTrue(unknown.red)
+
     def test_macos_is_required_when_the_branch_can_differ_there(self) -> None:
         # Every log is supplied, so only the macOS rule can hold these.
         linux = [check("Tests (ubuntu-latest)", "SUCCESS")]
@@ -195,6 +220,8 @@ class WatcherTest(TempDirTest):
         head: str = "a" * 40,
         logs: dict[str, str] | None = None,
         rollup_head: str | None = None,
+        required: list[str] | None = None,
+        checks_exit: int = 0,
         **snap: Any,
     ) -> None:
         snapshot = {
@@ -213,6 +240,9 @@ class WatcherTest(TempDirTest):
         }
         if rollup_head:
             scenario["rollup_head"] = rollup_head
+        if required is not None:
+            scenario["required"] = required
+            scenario["checks_exit"] = checks_exit
         self.scenario.write_text(json.dumps(scenario), encoding="utf-8")
 
     def merges(self) -> list[list[str]]:
@@ -244,11 +274,42 @@ class WatcherTest(TempDirTest):
     def test_red_twice_on_one_head_fires_the_stop_rule(self) -> None:
         self.scene([check("Tests", "FAILURE", 2)])
         self.assertEqual(self.watcher.step(), "RED")
+        self.scene([check("Tests", "FAILURE", 3)], logs={"3": FAILED_LOG})
         self.watcher.assessed.clear()
         self.assertEqual(self.watcher.step(), "RED")
         self.assertIn("stop_rule", self.events())
         self.assertEqual(bdlib.read_state(self.run_dir)["groups"]["g1"]["ci_red"]["a" * 40], 2)
         self.assertEqual(self.merges(), [])
+
+    def test_one_failing_run_read_on_two_polls_counts_once(self) -> None:
+        # #1295: a relaunched watcher re-read the same failed run and raised the stop.
+        self.scene([check("Tests", "FAILURE", 2)])
+        self.assertEqual(self.watcher.step(), "RED")
+        self.watcher.assessed.clear()
+        self.assertEqual(self.watcher.step(), "RED")
+        self.assertNotIn("stop_rule", self.events())
+        self.assertEqual(bdlib.read_state(self.run_dir)["groups"]["g1"]["ci_red"]["a" * 40], 1)
+
+    def test_a_failed_check_the_rules_do_not_require_is_a_note_and_still_arms(self) -> None:
+        audit = check("Audit npm dependencies", "FAILURE", 2)
+        self.scene(
+            [check("quality-gate", "SUCCESS"), audit],
+            required=["quality-gate", "validate"],
+            checks_exit=1,
+        )
+        for _ in range(2):
+            self.watcher.assessed.clear()
+            self.assertIsNone(self.watcher.step())
+        events = bdlib.read_jsonl(self.run_dir / "events.jsonl")
+        self.assertNotIn("ci_red", self.events())
+        self.assertNotIn("stop_rule", self.events())
+        green = [e for e in events if e["type"] == "ci_green"]
+        self.assertEqual(green[0]["nonblocking_failed"], ["Audit npm dependencies"])
+        self.assertNotIn("note", green[0])
+        # The stub never records the arm, so each poll arms again; none disarms.
+        self.assertTrue(self.merges())
+        self.assertTrue(all("--squash" in merge for merge in self.merges()))
+        self.assertNotIn("ci_red", bdlib.read_state(self.run_dir)["groups"]["g1"])
 
     def test_leaving_the_queue_without_merging_is_an_ejection(self) -> None:
         self.scene([check("Tests", "SUCCESS")], mergeQueueEntry={"state": "AWAITING_CHECKS"})

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import sys
 import time
 from pathlib import Path
@@ -196,7 +197,33 @@ class WatchTest(TempDirTest):
         _, out, _ = run(
             "watch", str(run_dir), "--name", "t", "--max-seconds", "0", "--poll", "0.01"
         )
-        self.assertEqual(out, "")
+        self.assertEqual(out.splitlines(), [out.splitlines()[0]])
+        self.assertIn("[watch] exited; re-arm now, before replying", out)
+        self.assertIn(f"watch {run_dir} --name t", out)
+
+    def test_status_says_so_when_no_watcher_has_polled_while_jobs_are_live(self) -> None:
+        run_dir = make_run(self.root)
+        now = time.time()
+        with bdlib.update_state(run_dir) as state:
+            state["jobs"]["build-g1"] = {"state": "running", "weight": 1}
+
+        def status(at: float) -> str:
+            return checkpoint.status_text(bdlib.read_state(run_dir), run_dir, at)
+
+        self.assertIn("WATCHER NOT ARMED: no watcher has run", status(now))
+        run("watch", str(run_dir), "--max-seconds", "0")
+        self.assertNotIn("WATCHER NOT ARMED", status(now))
+        # The 2026-12-05 shape: the watcher exited and nobody re-armed it.
+        later = now + checkpoint.WATCHER_STALE_S + 120
+        self.assertIn("WATCHER NOT ARMED: no watcher for 32 min", status(later))
+        self.assertIn(f"watch {run_dir} --name {run_state.WATCH_NAME}", status(later))
+        # Re-arming clears it, and a run with nothing live does not nag.
+        cursor = run_dir / f"watch-{run_state.WATCH_NAME}.cursor"
+        os.utime(cursor, (later, later))
+        self.assertNotIn("WATCHER NOT ARMED", status(later))
+        with bdlib.update_state(run_dir) as state:
+            state["jobs"]["build-g1"]["state"] = "exited"
+        self.assertNotIn("WATCHER NOT ARMED", status(later + 7200))
 
     def test_a_half_written_event_waits_for_its_newline(self) -> None:
         run_dir = make_run(self.root)
@@ -382,6 +409,28 @@ class ResumeFieldsTest(TempDirTest):
         checkpoint.render(
             self.run_dir, "event", "owner correction", key="event:owner-correction:c1"
         )
+        self.assertEqual(run_state.due_unrendered(bdlib.read_state(self.run_dir)), [])
+
+    def test_the_announced_key_clears_with_or_without_its_kind_prefix(self) -> None:
+        for _ in range(3):
+            run("correction", self.path, "a correction")
+        with bdlib.update_state(self.run_dir) as fresh:
+            fresh["checkpoints"]["announced"] = [f"event:owner-correction:c{n}" for n in (1, 2, 3)]
+        # c1 verbatim; c2 as announced without `event:`, the 2026-12-05 shape, through the CLI.
+        checkpoint.render(self.run_dir, "event", "", key="event:owner-correction:c1")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(["render", self.path, "event", "--key", "owner-correction:c2"])
+        self.assertEqual(code, 0, err.getvalue())
+        state = bdlib.read_state(self.run_dir)
+        self.assertEqual(run_state.due_unrendered(state), ["event:owner-correction:c3"])
+        status = checkpoint.status_text(state, self.run_dir, time.time())
+        self.assertIn("Checkpoints due: event:owner-correction:c3\n", status)
+        rendered = state["checkpoints"]["rendered"]
+        self.assertEqual(rendered[-1]["key"], "event:owner-correction:c2")
+        # A record written before the fix, with the bare key, still clears its announcement.
+        with bdlib.update_state(self.run_dir) as fresh:
+            fresh["checkpoints"]["rendered"].append({"kind": "event", "key": "owner-correction:c3"})
         self.assertEqual(run_state.due_unrendered(bdlib.read_state(self.run_dir)), [])
 
     def test_the_handoff_names_the_watcher_the_skill_uses(self) -> None:

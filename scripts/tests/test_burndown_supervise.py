@@ -128,6 +128,16 @@ class SupervisorFakeTest(TempDirTest):
         self.assertNotIn("exit", self.types(sup.tick()))
         self.assertEqual(bdlib.read_state(self.run_dir)["jobs"]["build-g1"]["state"], "exited")
 
+    def test_the_named_hand_back_counts_when_the_final_message_is_empty(self) -> None:
+        job = self.add_job("build-g1")
+        sup = self.supervisor()
+        (self.run_dir / "out").mkdir(exist_ok=True)
+        (self.run_dir / "out" / "build-g1.handback.md").write_text("## Commits\n", encoding="utf-8")
+        Path(job["exit_file"]).write_text('{"status": 0, "reason": "exit", "end": 1}\n')
+        del self.world.table[FAKE_PID]
+        exits = [e for e in sup.tick() if e["type"] == "exit"]
+        self.assertEqual(exits[0]["handback"], "present")
+
     def test_a_reused_pid_is_not_mistaken_for_the_job(self) -> None:
         self.add_job("build-g1")
         self.world.table[FAKE_PID] = proc(FAKE_PID, "Fri Dec  5 09:00:00 2026")
