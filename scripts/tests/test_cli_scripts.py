@@ -13,6 +13,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 PACKAGE = SCRIPTS / "package-cli.sh"
 PUBLISH = SCRIPTS / "publish-cli.sh"
 SMOKE = SCRIPTS / "smoke-cli.sh"
+SERVER = SCRIPTS.parent / "compass/skills/compass/server.py"
 SH = shutil.which("sh") or "sh"
 TARGETS = ("darwin_arm64", "darwin_amd64", "linux_arm64", "linux_amd64")
 
@@ -80,7 +82,13 @@ while [ $# -gt 0 ]; do
 	shift
 done
 mkdir -p "$dist/compass/_internal"
-printf '#!/bin/sh\\n' > "$dist/compass/compass"
+cat > "$dist/compass/compass" <<PROGRAM
+#!/bin/sh
+[ "\\${{1:-}}" = --check-bundled-openssl ] || exit 2
+[ -z "\\${{HOST_LIBRARY_PATH:-}}" ] || {{ echo "probe saw the host environment" >&2; exit 3; }}
+[ "${{FAKE_BUNDLED_OPENSSL_REFUSES:-0}}" = 0 ] && echo "OpenSSL 3.5.10 fixture"
+exit ${{FAKE_BUNDLED_OPENSSL_REFUSES:-0}}
+PROGRAM
 chmod +x "$dist/compass/compass"
 """,
         )
@@ -88,7 +96,9 @@ chmod +x "$dist/compass/compass"
     def package(self, version: str = "1.2.3", **env: str) -> subprocess.CompletedProcess[str]:
         return run(
             [str(PACKAGE), version, str(self.root / "out"), str(self.src)],
-            env={"PYTHON": str(self.python), **env},
+            # The probe must run with a clean environment, so a host library path set here
+            # never reaches it; and it prints its version, which must not reach stdout.
+            env={"PYTHON": str(self.python), "HOST_LIBRARY_PATH": "/host/lib", **env},
         )
 
     def test_it_packs_one_compass_directory_named_for_the_version_and_this_host(self) -> None:
@@ -153,6 +163,13 @@ chmod +x "$dist/compass/compass"
 
         self.assertEqual(1, result.returncode)
         self.assertIn("3.12 or newer", result.stderr)
+        self.assertEqual([], list((self.root / "out").glob("*.tar.gz")))
+
+    def test_a_release_builder_cannot_pack_a_binary_with_old_openssl(self) -> None:
+        result = self.package(FAKE_BUNDLED_OPENSSL_REFUSES="1")
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("embedded OpenSSL check failed", result.stderr)
         self.assertEqual([], list((self.root / "out").glob("*.tar.gz")))
 
     def test_it_says_so_when_pyinstaller_is_not_installed(self) -> None:
@@ -347,6 +364,58 @@ done""",
         self.assertFalse(self.calls.exists())
 
 
+class BundledOpenSslTest(unittest.TestCase):
+    def run_probe(
+        self, version: tuple[int, int, int, int, int], label: str, *args: str, frozen: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        probe = (
+            "import runpy, ssl, sys\n"
+            f"ssl.OPENSSL_VERSION_INFO = {version!r}\n"
+            f"ssl.OPENSSL_VERSION = {label!r}\n"
+            f"if {frozen!r}: sys.frozen = True\n"
+            f"sys.path.insert(0, {str(SERVER.parent)!r})\n"
+            f"sys.argv = {[str(SERVER), *args]!r}\n"
+            f"runpy.run_path({str(SERVER)!r}, run_name='__main__')\n"
+        )
+        return subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, check=False, timeout=10
+        )
+
+    def test_a_release_builder_sees_the_embedded_version_and_the_required_floor(self) -> None:
+        for version, label, status in (
+            ((3, 0, 0, 16, 0), "OpenSSL 3.0.16", 1),
+            ((3, 4, 0, 1, 0), "OpenSSL 3.4.1", 1),
+            ((3, 5, 0, 0, 0), "OpenSSL 3.5.0", 0),
+            ((3, 5, 0, 10, 0), "OpenSSL 3.5.10", 0),
+        ):
+            with self.subTest(version=version):
+                result = self.run_probe(version, label, "--check-bundled-openssl")
+                self.assertEqual(status, result.returncode, result.stderr)
+                if status:
+                    self.assertEqual("", result.stdout)
+                    self.assertIn(f"{label}; need OpenSSL 3.5.0 or newer", result.stderr)
+                else:
+                    self.assertEqual(label, result.stdout.strip())
+
+    def test_a_user_running_from_source_cannot_call_the_packaging_probe(self) -> None:
+        result = self.run_probe(
+            (3, 5, 0, 10, 0), "OpenSSL 3.5.10", "--check-bundled-openssl", frozen=False
+        )
+
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertEqual("", result.stdout)
+        self.assertIn("unrecognized arguments: --check-bundled-openssl", result.stderr)
+
+    def test_a_release_builder_cannot_pass_extra_arguments_to_the_packaging_probe(self) -> None:
+        result = self.run_probe(
+            (3, 5, 0, 10, 0), "OpenSSL 3.5.10", "--check-bundled-openssl", "--extra"
+        )
+
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertEqual("", result.stdout)
+        self.assertIn("unrecognized arguments: --check-bundled-openssl --extra", result.stderr)
+
+
 class SmokeCliTest(unittest.TestCase):
     def test_it_refuses_an_archive_without_the_program(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -385,6 +454,25 @@ class SmokeCliTest(unittest.TestCase):
         self.assertIn(
             "--version printed '1.2.2', but the archive is named for 1.2.3", result.stderr
         )
+
+    def test_a_release_builder_cannot_pass_smoke_with_old_embedded_openssl(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            archive = self.archive_with_program(
+                Path(folder),
+                "compass_1.2.3_test.tar.gz",
+                'case "$1" in '
+                "--version) echo 1.2.3 ;; "
+                '--check-bundled-openssl) echo "OpenSSL 3.0.16" >&2; exit 1 ;; '
+                '--port) echo "daemon reached" >&2; exit 2 ;; '
+                "esac",
+            )
+
+            result = run([str(SMOKE), str(archive)])
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("OpenSSL 3.0.16", result.stderr)
+        self.assertIn("embedded OpenSSL check failed", result.stderr)
+        self.assertNotIn("daemon reached", result.stderr)
 
     def test_it_refuses_a_program_that_cannot_report_a_version(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

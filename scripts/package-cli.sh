@@ -56,6 +56,9 @@ printf '%s\n' "$version" >"$work/release-version.txt"
 	"$skill/server.py" >"$work/pyinstaller.log" 2>&1 \
 	|| { cat "$work/pyinstaller.log" >&2; echo "package-cli.sh: PyInstaller failed" >&2; exit 1; }
 
+env -i HOME="$work" PATH=/usr/bin:/bin "$work/dist/compass/compass" --check-bundled-openssl >&2 \
+	|| { echo "package-cli.sh: embedded OpenSSL check failed" >&2; exit 1; }
+
 archive="compass_${version}_${os}_${arch}.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$out/$archive" -C "$work/dist" compass
 echo "$out/$archive"

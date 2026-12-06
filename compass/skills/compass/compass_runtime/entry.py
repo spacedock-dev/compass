@@ -17,6 +17,15 @@ if TYPE_CHECKING:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    # Packaging checks the library loaded by the frozen executable itself.
+    if getattr(sys, "frozen", False) and args == ["--check-bundled-openssl"]:
+        import ssl  # noqa: PLC0415
+
+        if ssl.OPENSSL_VERSION_INFO < (3, 5, 0):
+            print(f"found {ssl.OPENSSL_VERSION}; need OpenSSL 3.5.0 or newer", file=sys.stderr)
+            return 1
+        print(ssl.OPENSSL_VERSION)
+        return 0
     if args[:1] == ["--monitor-sidecar"]:
         from compass_runtime import terminal_monitor  # noqa: PLC0415
 

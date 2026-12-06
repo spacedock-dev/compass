@@ -329,15 +329,23 @@ jobs:
         include:
           - target: darwin_arm64
             runner: macos-15
+            python_target: aarch64-apple-darwin
+            python_sha256: 36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65
           - target: darwin_amd64
             runner: macos-15-intel
+            python_target: x86_64-apple-darwin
+            python_sha256: 67787e702e1deee0e5b718668371b122ae3df669298890c47a5a1b03874b1607
           # The Linux hosts are the oldest image still offered: a PyInstaller binary
           # needs at least the glibc of the machine that built it, so building on the
           # newest image would shut out every older distribution for nothing.
           - target: linux_arm64
             runner: ubuntu-22.04-arm
+            python_target: aarch64-unknown-linux-gnu
+            python_sha256: 75e8448caee1ad84d8ed3b923e7f48046da746b5f944acc9ff0834b5d27d4f67
           - target: linux_amd64
             runner: ubuntu-22.04
+            python_target: x86_64-unknown-linux-gnu
+            python_sha256: 9c494efad4224aa6f6ed2e0083ff26abd2a743c6698451fd99758974b453a617
     env:
       TARGET: ${{ needs.resolve.outputs.target }}
       VERSION: ${{ needs.resolve.outputs.version }}
@@ -349,13 +357,22 @@ jobs:
           ref: ${{ needs.resolve.outputs.target }}
           persist-credentials: false
 
-      # The interpreter PyInstaller runs under is the one embedded in the binary, so the
-      # version is pinned here and is the whole of "which Python do users get". It also
-      # runs the target check below: ubuntu-22.04's own python3 is 3.10, under the floor.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - name: Install hash-verified CPython with OpenSSL 3.5
         id: python
-        with:
-          python-version: "3.12"
+        timeout-minutes: 5
+        env:
+          PYTHON_TARGET: ${{ matrix.python_target }}
+          PYTHON_SHA256: ${{ matrix.python_sha256 }}
+        run: |
+          set -euo pipefail
+          directory=$(mktemp -d "$RUNNER_TEMP/cli-python.XXXXXX")
+          archive="$directory/cpython.tar.gz"
+          curl --disable --fail --silent --show-error --location --retry 3 \
+            --proto '=https' --proto-redir '=https' --tlsv1.2 --output "$archive" \
+            "https://github.com/astral-sh/python-build-standalone/releases/download/20261201/cpython-3.12.16%2B20261201-${PYTHON_TARGET}-install_only_stripped.tar.gz"
+          printf '%s  %s\n' "$PYTHON_SHA256" "$archive" | shasum -a 256 -c
+          tar -xzf "$archive" -C "$directory"
+          printf 'python-path=%s\n' "$directory/python/bin/python3" >> "$GITHUB_OUTPUT"
 
       - name: Confirm the checkout is the target
         timeout-minutes: 1
@@ -371,7 +388,7 @@ jobs:
           PYTHON: ${{ steps.python.outputs.python-path }}
         run: |
           set -euo pipefail
-          "$PYTHON" -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes --no-deps --requirement requirements-cli.txt
+          "$PYTHON" -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: --require-hashes --no-deps --requirement requirements-cli.txt
 
       - name: Build the binary and pack the archive
         timeout-minutes: 10
@@ -382,7 +399,7 @@ jobs:
           scripts/package-cli.sh "$VERSION" "$RUNNER_TEMP/cli" .
           test -f "$RUNNER_TEMP/cli/compass_${VERSION}_${ARCHIVE_TARGET}.tar.gz"
 
-      - name: Run the packed archive
+      - name: Check embedded OpenSSL and run the packed archive
         timeout-minutes: 3
         run: |
           set -euo pipefail
