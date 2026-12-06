@@ -69,12 +69,14 @@ drop `--daemon` to run it in the foreground instead.
 Every [release](https://github.com/spacedock-dev/compass/releases) attaches a build of the
 dashboard that carries its own Python, so there is nothing else to install. Pick the archive for your
 machine, `compass_<version>_<os>_<arch>.tar.gz` with `os` `darwin` or `linux` and `arch` `arm64` or
-`amd64`. For new releases, verify the archive's build provenance with the GitHub CLI, then check
-it against `checksums.txt` and run it. [Build provenance](SECURITY.md#release-workflow-the-deploy-key)
+`amd64`. For new releases, verify the archive's
+[build provenance](SECURITY.md#release-workflow-the-deploy-key) with the GitHub CLI, then check
+it against `checksums.txt` and run it.
 
 ```bash
 archive="compass_<version>_<os>_<arch>.tar.gz"
-gh attestation verify "$archive" --repo spacedock-dev/compass &&
+gh attestation verify "$archive" --repo spacedock-dev/compass \
+  --signer-workflow spacedock-dev/compass/.github/workflows/release.yml &&
   grep -F "  $archive" checksums.txt | shasum -a 256 -c &&
   tar -xzf "$archive" &&
   ./compass/compass --port 4553 --daemon
