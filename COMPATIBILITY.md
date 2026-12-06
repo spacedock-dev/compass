@@ -80,7 +80,7 @@ runs the newest-CPython leg on Linux.
 | Terminal raise from the gate queue | yes (tmux, one attached client) | not yet | not yet | not yet |
 | Claude quota token read (the usage fetch) | Keychain via `security`; the first read can prompt | credential file | credential file | credential file (Linux-side home) |
 | Cursor quota token read (the usage fetch) | Keychain via `security`, service `cursor-access-token` | no (see below) | no (see below) | no (see below) |
-| Plan board (declared files and trackers) | yes | yes | no (guarded plan reads are unavailable) | yes (Linux-side files and CLIs) |
+| Work map (declared files and trackers) | yes | yes | no (guarded plan reads are unavailable) | yes (Linux-side files and CLIs) |
 
 Exactly one layer delivers a given popup: the server where it has a native backend, the page otherwise. `/api/data` reports which as `native_notify`. The split covers an arriving `ask_operator` question as well as a needs-input transition, which is why the ask rows above read the same way. It covers a session going quiet too, with one asymmetry the rows record and the sentence cannot: the native layer fires off Claude's own idle hook and so reaches only Claude, while the page has no hook and fires on any harness's row when it stops looking busy. Those are near the same moment and not the same event, so the wording differs by layer. Both layers are harness-independent: the server decides once per collected row, whatever harness produced it, so a Codex gate is delivered on macOS exactly as a Claude one is. That is new. The server used to fire only from Claude's collector, which left a gate on any other harness with no popup on macOS at all while the page stood down for it.
 
@@ -113,17 +113,17 @@ checks; Windows cannot pass those checks. The registration client reports this p
 restriction. Shutdown can still remove its own registration file on every platform: a separate
 bounded regular-file read compares the server generation without trusting any capabilities.
 
-The plan board is unsupported on native Windows too. Its reads walk held POSIX directory
+Work map is unsupported on native Windows too. Its reads walk held POSIX directory
 descriptors and refuse symlinks and hard links, and Windows has no equivalent in this build. A
 `compass-plan.json` there is refused with the reason "guarded plan reads are unavailable on this
-platform", which `--diagnose` reports. Without a settings file the Plan page is still listed
-there and says it cannot read Plan settings on this platform, rather than offering setup.
+platform", which `--diagnose` reports. Without a settings file Work map is still listed
+there and says it cannot read Work map settings on this platform.
 Settings admission comes before any file or tracker CLI
 read.
 [Plan settings and source admission](SECURITY.md#plan-settings-and-source-admission) owns the
 read rules.
 
-To link a session to a lane by its branch, the plan board reads a checkout in either of Git's ref
+To link a session to an item by its branch, Work map reads a checkout in either of Git's ref
 storages: the default `files` format, or the reftable format that `git init --ref-format=reftable`
 writes (Git 2.45 or newer), SHA-1 or SHA-256. It reads the files itself and runs no Git, so the Git
 installed does not change the result. A reftable checkout's limits are under
@@ -186,13 +186,13 @@ refuses before evidence calls instead of silently proceeding without it. Verifie
 applicable pull-request binding permit a reading without claiming CI was read. This differs from
 the fallback for Check progress described above.
 
-A GitHub Plan source requires `gh` in an absolute PATH entry and an existing login for
+A GitHub source for Work map requires `gh` in an absolute PATH entry and an existing login for
 GitHub.com. Projects v2 also requires access to the project and the CLI's `project` scope.
-A Linear Plan source requires `linear` in an absolute PATH entry and a stored login for the
+A Linear source for Work map requires `linear` in an absolute PATH entry and a stored login for the
 declared workspace.
 In WSL, the CLI and its login must be available to the Linux-side dashboard process. File-based
 sources can still be read without either tracker CLI.
-[Set up the plan board](docs/how-to/05-plan-board.md).
+[Set up Work map](docs/how-to/05-plan-board.md).
 
 ### Standalone binary
 
@@ -315,9 +315,9 @@ agy plugin validate ./compass
 <!-- Reconciled 1e3bf696..42773b2f: the previous docs pass, two releases, board actions for readers
      signed in through a login proxy, the recorded SessionStart hook payloads, and the plan board
      build (settings, source readers, dates, the loopback-only /api/plan route, lane state, privacy
-     edges, tracker headers, link forms, the Plan page and its Sources list). This pass added the
+     edges, tracker headers, link forms, the plan view and its Sources list). This pass added the
      plan board's Windows refusal to the platform matrix, the Plan route and API row to the bundled
-     references, and the Plan page to the README, the terminal guide, the walkthrough and the
+     references, and the plan view to the README, the terminal guide, the walkthrough and the
      promise map, and recorded which parts of the plan board plan remain. The harness matrix still
      applies. -->
 

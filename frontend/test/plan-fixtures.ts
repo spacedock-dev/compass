@@ -263,8 +263,8 @@ export const crowdedSourceRows = [
   'Model ship · inventory 2RefusedThe file is not on the branch.',
   'Model ship · Spare partsRead',
   'Model ship · draftRefusedThe branch is missing.',
-  'Lane briefs7 read',
-  'Lane brief · mastRefusedThe source did not have the expected format.',
+  'Item briefs7 read',
+  'Item brief · mastRefusedThe source did not have the expected format.',
   'CoordinationRead',
 ] as const;
 

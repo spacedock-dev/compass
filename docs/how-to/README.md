@@ -36,7 +36,7 @@ The guides are moving here one at a time. Until a guide moves, its link opens it
 
 ## 5. Plan your work
 
-- [Set up the plan board](05-plan-board.md)
+- [Set up Work map](05-plan-board.md)
 
 ## 6. Usage, quota and notifications
 

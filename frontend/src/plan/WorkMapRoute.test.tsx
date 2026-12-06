@@ -41,7 +41,7 @@ it('keeps the goal, step, filters, Find and view through a refresh and a visit t
   await page.settle();
   expect(screen.queryByRole('heading', { name: 'Work map' })).toBeNull();
   const back = within(screen.getByRole('navigation', { name: 'Primary' })).getByRole('link', {
-    name: 'Plan',
+    name: 'Work map',
   });
   fireEvent.click(back);
   await page.settle();
@@ -202,7 +202,7 @@ it('keeps the reader’s panel and returns focus to the session link after a vis
   const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
   fireEvent.click(nav.getByRole('link', { name: 'Settings' }));
   await page.settle();
-  fireEvent.click(nav.getByRole('link', { name: 'Plan' }));
+  fireEvent.click(nav.getByRole('link', { name: 'Work map' }));
   await page.settle();
   expect(panel().getByRole('heading', { name: title })).toHaveFocus();
   expect(screen.getByRole('button', { name: 'By status', pressed: true })).toBeVisible();

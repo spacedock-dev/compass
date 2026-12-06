@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { Disclosure } from '../controls';
-import { EXPLANATIONS, GLOSSARY, SESSION_ROW_WORDS } from '../language/glossary';
+import { EXPLANATIONS, GLOSSARY, SESSION_ROW_WORDS, SHOWN } from '../language/glossary';
 import { SAMPLE_HARNESS, SAMPLE_PROJECT, SAMPLE_SID } from '../sample/ids';
 import { planListed } from '../api/plan';
 import { useDisplayed } from '../shell/context';
@@ -211,15 +211,16 @@ export function Help() {
             a <RouteLink route={{ view: 'projects' }}>project page</RouteLink>.
           </p>
         </Disclosure>
-        <Disclosure className="px-6" disclosureKey="help:plan" summary="What is the Plan page?">
+        <Disclosure className="px-6" disclosureKey="help:plan" summary="What is the Work map?">
           <p>
-            Plan shows your goals, the lanes of work serving each one, and what is waiting on you.{' '}
+            Work map shows your goals, the items that serve each one, and what is waiting on you.{' '}
             {plan ? (
               <>
-                Open <RouteLink route={{ view: 'plan' }}>Plan</RouteLink> to see it or to set it up.
+                Open <RouteLink route={{ view: 'plan' }}>{SHOWN.plan}</RouteLink> to see it or to
+                set it up.
               </>
             ) : (
-              'Plan is not available on this board right now.'
+              'Work map is not available on this board right now.'
             )}
           </p>
         </Disclosure>

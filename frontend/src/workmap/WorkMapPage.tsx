@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
+import { SHOWN } from '../language/glossary';
 import type { PlanModel } from '../plan/model';
 import { fragmentForRoute } from '../router/grammar';
 import { useControls, useValueStore } from '../controls/kit';
@@ -142,7 +143,7 @@ function ItemRow({
           <span className="text-label text-[var(--clay)]">
             Waits on{' '}
             {waiting
-              .map((id) => (byId.has(id) ? (byId.get(id)?.ref ?? 'a plan item') : id))
+              .map((id) => (byId.has(id) ? (byId.get(id)?.ref ?? 'an item on the map') : id))
               .join(', ')}
           </span>
         )}
@@ -554,7 +555,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
             tabIndex={-1}
             className="m-0 text-hero leading-tight font-extrabold"
           >
-            Work map
+            {SHOWN.plan}
           </h1>
         </div>
         <div

@@ -91,7 +91,7 @@ describe('the first-layer glossary', () => {
       'Reading GitHub…',
       'Reading Linear…',
       'Sessions not checked yet',
-      'Set up the plan board',
+      'Set up Work map',
       'Status not recognised',
       'Target',
       'Tracker asks',
@@ -104,6 +104,14 @@ describe('the first-layer glossary', () => {
       'planWaiting.distinctFrom',
       'Waiting on you on a Work map item or session',
     );
+  });
+
+  it('gives Work map and its levels an ordered glossary block', () => {
+    expect(
+      Object.entries(GLOSSARY)
+        .filter(([key]) => key.startsWith('workMap'))
+        .map(([, { plain }]) => plain),
+    ).toEqual(['Work map', 'goal', 'step', 'item', 'Across all steps']);
   });
 
   it('has no open rows and keeps the Needs you navigation name', () => {

@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2629191,
+    "bytes": 2629963,
     "file": "react.html",
-    "sha256": "fea989e18774f9c6077a9776b907d8920b5fa572d19e0450d95f6c132f0315a7"
+    "sha256": "2689d349b2f1ebabe4a3953b51c9f31eb73e0370a1c30b172a18ca05eabf159f"
   },
   "format": 1,
   "frontend": "react",
@@ -787,7 +787,7 @@
       },
       {
         "file": "frontend/src/help/Help.tsx",
-        "sha256": "4b33d2b84a117346a9a34203bf0e3b7b9d5be6eaf62a5308de8020f7b4eb8c33"
+        "sha256": "211062b86bd48ed30c090a8749877bd76c3cf2b154bbb1e312d4c37de38f7928"
       },
       {
         "file": "frontend/src/help/agents.ts",
@@ -943,7 +943,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "5be97211167f52ca391764dde2460719db0c299b3cf9bf875c23cfc1383fffc7"
+        "sha256": "1ea20793b5abfb6152c2d1c41eb9b4401dfe5c2c0d855fbb43de415b0b95797a"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1023,11 +1023,11 @@
       },
       {
         "file": "frontend/src/plan/PlanNotice.tsx",
-        "sha256": "622f072a5d0ab5e71f71858bfbb86b6a17a82e937cb4f74c5b4340cc5af0bd87"
+        "sha256": "f3124b79fef4d441666e8105fd980473579d85dabc7033ea1718388d45f0432b"
       },
       {
         "file": "frontend/src/plan/PlanSetup.tsx",
-        "sha256": "065a3c2f746cc81aeb2a0bc89e8e56ac078d31822f50dce6efa89a0474d1d1f5"
+        "sha256": "295a6574b39d272129433b453ef578b5c0334f574efc4deb34eaf38f1aafc617"
       },
       {
         "file": "frontend/src/plan/PlanView.tsx",
@@ -1035,11 +1035,11 @@
       },
       {
         "file": "frontend/src/plan/model.ts",
-        "sha256": "51fbe938c4eb8e340eaacd4135c7d6dc01b5f3958675bc8320ff598b2c508a1b"
+        "sha256": "d9434ea6fc60283b2bdf246b506de2fa2ebf8612971d83d2d55d4e9ef8d486ee"
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",
-        "sha256": "9a7bcd67cc52acbcbd8ad6173e9738cbd58d6b30171f552bf20e1feb5fe12a3b"
+        "sha256": "a3dd2936ddd4c93b2e0aa441d8143ec4928f6bdf8fd6fa4ffd24be8aed9b6fe0"
       },
       {
         "file": "frontend/src/project/ActivityViews.tsx",
@@ -1887,7 +1887,7 @@
       },
       {
         "file": "frontend/src/workmap/WorkMapPage.tsx",
-        "sha256": "4996397f0abda236c58e107664e242fa4417159e0b5e51c0b555423e029b7ee3"
+        "sha256": "2bac69c0aaecad9f453cffce8b76b3d58433bd723ff6a7736f72245e6217fb8a"
       },
       {
         "file": "frontend/src/workmap/WorkMapSections.tsx",

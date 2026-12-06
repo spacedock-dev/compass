@@ -286,10 +286,10 @@ answering, as the [ask lane design](design-ask-lane.md) describes.
 Work map shows your open asks and waiting sessions, followed by your goals and the items
 serving them. Open a goal to see its items. When the goal has steps, choose a step to see its work. It reads the sources you declare, from local files or through the GitHub and
 Linear CLIs. Waiting on you can include open issues from configured tracker sources that are
-assigned to you and match a label you chose. Before a settings file exists, Plan opens a setup
-prompt to give your coding agent. Only a browser on the Compass computer can open Plan.
+assigned to you and match a label you chose. Before a settings file exists, Work map opens a setup
+prompt to give your coding agent. Only a browser on the Compass computer can open Work map.
 With complete reads, Work map counts how many of a goal's measured items are done. Dates come
-from the source. [Set up the plan board](how-to/05-plan-board.md).
+from the source. [Set up Work map](how-to/05-plan-board.md).
 
 If you already run a Claude Code status line, `spacedock-compass --footer` can add how many other
 sessions are waiting on you. It counts by the same rule as the board's Needs you queue and

@@ -625,7 +625,7 @@ longer resolves, so a renamed pin cannot leave this table citing nothing.
 | A native notification | On macOS, `/usr/bin/osascript` with text Compass composes. Other platforms have no native notifier. Nothing leaves the machine. | `--quiet-hours` holds it back inside a window you name. No switch turns it off outright. | None: the program is meant to launch. `test_notifications.NoNativeNotificationTest` only keeps this repository's own test run from launching one. |
 | The optional read-only terminal | Run against the tmux server of the one collected session you name: `tmux display-message` to resolve its pane and a read-only `tmux -CC attach-session -r`. Compass starts no tmux server of its own on this path. Output flows to the page and no keystroke flows back. [Operator-cockpit prototype](#operator-cockpit-prototype) owns the contract. | Off unless both `--interaction-origin-session` and `--interaction-origin-registration-file` are given | Off by default: `test_interaction_prototype.InteractionPrototypeDisabledTest.test_normal_dashboard_has_no_prototype_routes`. A lone flag is refused: `test_interaction_prototype.CollectedSessionCliBoundaryTest.test_interaction_flags_are_an_exact_pair`. None runs an attach with a process patched to raise, so "nothing starts without both flags" rests on those two. |
 | The development frontend probe | A loopback HTTP request carrying a challenge to the development server, which only `pnpm dev` starts. The run is forced to refuse model calls and vendor usage, and a non-loopback host or `--daemon` is refused. | Not passing `--frontend-dev-manifest` | `test_frontend_dev.FrontendDevelopmentTest.test_cli_dev_requires_a_foreground_loopback_server_and_freezes_safe_services` |
-| The process-group check around a supervised child | `/bin/ps -axo pgid=,stat=` with `LC_ALL=C`, started on macOS and Linux each time a supervised child ends. This includes a model CLI, `gh`, `glab`, and Git reads for the Plan page and committed scripts. It reads each process's group ID and state to distinguish live members from zombies and confirm the group has stopped before Compass uses its output. Nothing leaves the machine. | Whatever stops the call it supervises | `test_supervise.GroupQuiescenceTest.test_the_native_probe_distinguishes_a_running_group_from_its_zombie` runs it. None counts its launches, which happen on the supervised path only. |
+| The process-group check around a supervised child | `/bin/ps -axo pgid=,stat=` with `LC_ALL=C`, started on macOS and Linux each time a supervised child ends. This includes a model CLI, `gh`, `glab`, and Git reads for Work map and committed scripts. It reads each process's group ID and state to distinguish live members from zombies and confirm the group has stopped before Compass uses its output. Nothing leaves the machine. | Whatever stops the call it supervises | `test_supervise.GroupQuiescenceTest.test_the_native_probe_distinguishes_a_running_group_from_its_zombie` runs it. None counts its launches, which happen on the supervised path only. |
 | The daemon | With `--daemon` the server forks and detaches on POSIX. On Windows, which has no fork, it respawns itself with an argv built from the parsed switches. | Do not pass `--daemon` | `test_lifecycle.EveryOptOutReachesTheWindowsChildTest` (the Windows respawn carries every opt-out) |
 
 ### The launch grant for tool output
@@ -1174,7 +1174,7 @@ file. `--diagnose` names the entry and the `done_when` field and leaves out the 
 
 For file sources, the settings name each repository, its local branch, an optional draft branch
 and the exact tree paths for each file. A file may also carry a short label of up to 40 characters,
-which the Plan page shows in place of the file's kind. A label holds no slash or backslash, nor a character that looks
+which Work map shows in place of the file's kind. A label holds no slash or backslash, nor a character that looks
 like one, no invisible or format character and no spacing other than a plain space. It cannot
 repeat a declared file's name or path, in any case, or a name the page gives a file without a
 label, such as `inventory 2` or `draft`. Two files in one repository cannot share one, so a path
@@ -1399,9 +1399,9 @@ labels. The separate `blocked_labels` response carries issue coordinates and lab
 are removed when capture finishes, including on handled errors. Complete measurements are fresh for
 30 seconds. A Plan fetch in the last 15 seconds of that time queues
 the next read while the current measurement stays published, so the page can take the new one
-before the old one expires. While Plan is open, a source can refresh about every 18 to 20
+before the old one expires. While Work map is open, a source can refresh about every 18 to 20
 seconds, roughly twice the earlier rate. Each GitHub read can make several requests that count
-against the signed-in account's API allowance. After a failed early read, Plan keeps the
+against the signed-in account's API allowance. After a failed early read, Work map keeps the
 measurement until it expires and then shows the failure. A later fetch can retry 30 seconds
 after the failure. The last failure reason remains visible through the retry, with the
 source unmeasured. Expired measurements may remain in memory until evicted on
@@ -5775,7 +5775,7 @@ What is never written to it, under any circumstances and with no exception avail
 
 - Tool input, in whole or in part, including any substring of a command.
 - Paths. Neither a session's working directory nor any path a tool touched.
-- File contents, of any file. This includes all text and source records from the [Plan board](#published-plan-fields).
+- File contents, of any file. This includes all text and source records from the [Work map](#published-plan-fields).
 
 **Prompt-derived text is avoided by default and allowlisted per field when a feature needs it.**
 Until 2026-09-04 this was a fourth outright prohibition, and DEC-13 replaced it with the allowlist

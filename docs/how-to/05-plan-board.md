@@ -1,18 +1,19 @@
-# Set up the plan board
+<a name="set-up-the-plan-board"></a>
 
-The Plan page shows your goals, the lanes of work serving each one, and the questions waiting on
-you. Use plan files, GitHub through `gh`, or Linear through `linear`. A GitHub milestone can
-show its due date. Linear can supply target, update and completion dates.
+# Set up Work map
+
+Work map shows your goals, the items that serve them, and the questions waiting on you.
+Use plan files, GitHub through `gh`, or Linear through `linear`. A GitHub milestone can show its due date. Linear can supply target, update and completion dates.
 
 You write one settings file, `compass-plan.json`. Most people have their coding agent write it.
 
 ## Let your agent set it up
 
-On the Compass computer, open Plan and choose Copy under Set up the plan board. Paste the
+On the Compass computer, open Work map and choose Copy under Set up Work map. Paste the
 prompt into a Claude Code or Codex session. You can also copy it here.
 
 ```text
-Please set up the Compass plan board for me.
+Please set up Work map in Compass for me.
 
 1. Read https://raw.githubusercontent.com/spacedock-dev/compass/main/docs/how-to/05-plan-board.md
    and follow the steps for plan files, GitHub or Linear.
@@ -23,8 +24,8 @@ Please set up the Compass plan board for me.
 3. Show me the compass-plan.json you plan to write before saving it. It is the only file you may
    create or change. Don't edit, move or commit my plan files or anything in my repositories.
 4. Run --diagnose to check the declarations and whether Compass can find the CLI.
-   Open Plan and check Sources to see whether the tracker read succeeded.
-5. Ask me to open Plan on the dashboard and tell you whether it looks right.
+   Open Work map and check Sources to see whether the tracker read succeeded.
+5. Ask me to open Work map on the dashboard and tell you whether it looks right.
 6. Explain the optional session summary, including what it sends. Turn it on only if I say yes.
 
 When you're done, tell me what you set up and anything Compass refused.
@@ -39,7 +40,7 @@ When you're done, tell me what you set up and anything Compass refused.
 3. Run `spacedock-compass --diagnose` and check Plan settings. Diagnosis checks the declaration
    and whether Compass can find the CLI. For a plugin install,
    [find the launcher](../../HOW_TO_USE.md#find-the-copy-your-commands-will-run).
-4. On the Compass computer, choose Plan from the page links or from Menu on a narrow screen.
+4. On the Compass computer, choose Work map from the page links or from Menu on a narrow screen.
    Check Sources for the read state and wait for the next refresh if Compass is still reading GitHub.
 
 A milestone uses the number in its URL. Its issues appear directly under the goal, which shows
@@ -110,7 +111,7 @@ field into `status_field`. Match the option names your project uses in `words`.
 
 Install the `linear` CLI and sign in to the workspace you want Compass to read. Copy the
 example into `compass-plan.json` in your Compass home, then replace the workspace slug and
-project name. Run `spacedock-compass --diagnose` and check Sources on the Plan page.
+project name. Run `spacedock-compass --diagnose` and check Sources in Work map.
 
 ```json
 {
@@ -189,8 +190,8 @@ and sessions waiting for a reply remain available.
   with just a tracker and an event log, use the flag so the local log stays available. Remove
   the last tracker declaration and any top-level `lane_folders` only if the remaining settings
   are valid as a standalone file plan.
-- Use `--no-plan` to turn off the whole Plan page for the run. Removing the settings file does
-  not hide Plan: it shows the setup prompt instead.
+- Use `--no-plan` to turn off Work map for the run. Removing the settings file does
+  not hide Work map. It shows the setup prompt instead.
 
 ## Set it up yourself
 
@@ -209,9 +210,8 @@ Use these steps if you keep your plan in files.
 4. **Mark anything private.** List folders Compass must skip. See [Private folders](#private-folders).
 5. **Check it.** Run the dashboard launcher with `--diagnose` and read the **Plan settings** section.
    Fix what it refuses. See [When --diagnose refuses something](#when---diagnose-refuses-something).
-6. **Open Plan.** On the Compass computer, choose **Plan** in the page links, or open **Menu** on a
-   narrow screen. If Compass refuses the settings, Plan says why, says where it reads
-   `compass-plan.json` from, and links here. Plan updates once the file is fixed.
+6. On the Compass computer, choose Work map in the page links. On a narrow screen, open Menu first. If Compass refuses the settings, Work map says why, says where it reads
+   `compass-plan.json` from, and links here. Work map updates once the file is fixed.
 
 To find the launcher for step 5, see
 [Find the copy your commands will run](../../HOW_TO_USE.md#find-the-copy-your-commands-will-run).
@@ -290,7 +290,7 @@ lane brief, check the step name against each goal listed in `Serves`.
 | `blocked_labels` | Marks an item Blocked when a label matches exactly, including case. Use the same list format as `ask_labels`. |
 | `branch_repos` | Limits where a Linear issue key counts as a branch match. See [Limit branch keys to your repositories](#limit-branch-keys-to-your-repositories). |
 
-If two entries with current reads for the same goal give different sentences, Plan shows the
+If two entries with current reads for the same goal give different sentences, Work map shows the
 sentence from the entry listed first.
 
 A blocked item can still have an open tracker ask in Waiting on you. An unfinished dependency
@@ -303,7 +303,7 @@ shown. Use Sources on the board to check whether Compass read the tracker.
 Under `repos`, Compass reads only the files you list, as committed on the local branch you name.
 It never reads uncommitted edits or fetches from a Git remote.
 
-| You write | Plan shows it as |
+| You write | Work map shows it as |
 |---|---|
 | `"plan/parts.md"` | its kind and position, such as `inventory 2` |
 | `{"path": "plan/parts.md"}` | the same |
@@ -312,7 +312,7 @@ It never reads uncommitted edits or fetches from a Git remote.
 A label:
 
 - has at most 40 characters and no slash;
-- can't repeat a file's name or path, or a name Plan would give, such as `inventory 2`;
+- can't repeat a file's name or path, or a name Work map would give, such as `inventory 2`;
 - must differ from every other label in the same repository.
 
 ### Lane state from the tracker
@@ -342,7 +342,7 @@ A table with none of your declared headers is ignored.
 ### Linking sessions to lanes
 
 For lanes from a tracker CLI, put `lane_folders` at the top level. Ask your agent to read the lane's
-stable `id` from the local Plan response (`GET /api/plan`) and use it as the key. The ID stays
+stable `id` from the local response (`GET /api/plan`) and use it as the key. The ID stays
 the same when the issue title changes.
 
 For lanes from files, use `briefs.lane_folders` and map each lane's brief slug to its working
@@ -352,20 +352,20 @@ folder.
 "lane_folders": {"hull": "/Users/me/work/hull"}
 ```
 
-Sessions started in that folder then appear under the lane.
+Sessions started in that folder then appear under the item.
 
-Plan uses the latest published session list, including All sessions when that view refreshed
-most recently. Plan keeps the matches it can confirm and says **Compass can't tell which sessions
+Work map uses the latest published session list, including All sessions when that view refreshed
+most recently. Work map keeps the matches it can confirm and says **Compass can't tell which sessions
 work on this** if the latest list is missing a session from the other view's last refresh or
 Compass had trouble reading a harness's sessions. The same note appears if the default view left
 out a session that went quiet before its time window and has no recorded end. This can happen more
 often with `--no-events` or with a harness that does not report session ends.
 An old Antigravity or Cursor worker is covered when its parent session is visible or has a
-confirmed end. Plan keeps the note when Compass cannot confirm which session the worker belongs to
+confirmed end. Work map keeps the note when Compass cannot confirm which session the worker belongs to
 or when that session last wrote.
 
 For a lane from GitHub or Linear you can skip `lane_folders`: name the issue in the branch. A
-session working in a checkout whose branch names exactly one lane's issue appears under that lane.
+session working in a checkout whose branch names exactly one item's issue appears under that item.
 
 - A Linear key counts as a separate word in the branch, in any case: `feature/orc-3-map-plots`
   names ORC-3, and `orc-3x` names nothing.
@@ -540,7 +540,7 @@ The **Plan settings** section of `--diagnose` names each source by its kind and 
 gives the reason for a refusal. In diagnosis, `Tracker 2` identifies the second entry in the
 `trackers` list. When Compass refuses the file because of one entry, the diagnosis says which, as
 in `Tracker 2: branch_repos is only for Linear sources`. It names a setting by its key and never
-quotes a value from your file. The board still says only that the settings are malformed. On Plan,
+quotes a value from your file. The board still says only that the settings are malformed. In Work map,
 source numbers count entries of the same provider and kind. For file plans, diagnosis includes
 missing or unreadable draft sources and refused lane folders.
 
@@ -594,10 +594,12 @@ How it behaves:
   See [saved lane states](../../SECURITY.md#saved-lane-states-for-the-session-summary).
 - To turn it off, remove `summary` or set `"enabled": false`.
 
-## Turn the plan board off
+<a name="turn-the-plan-board-off"></a>
 
-Start the dashboard with `--no-plan` and the Plan page is hidden for the run. Removing
-`compass-plan.json` does not hide it: with no settings file, Plan stays in the page links and opens
+## Turn off Work map
+
+Start the dashboard with `--no-plan` and Work map is hidden for the run. Removing
+`compass-plan.json` does not hide it: with no settings file, Work map stays in the page links and opens
 this setup prompt, ready to copy.
 
 [What the local plan route publishes](../../SECURITY.md#published-plan-fields) lists every field

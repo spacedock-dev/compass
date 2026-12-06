@@ -22,7 +22,7 @@ import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from './setupPrompt';
 import { FALLBACK_POLL_MS } from '../transport/live';
 
 const shelfHref = '#n=session:Library%20pickup:codex:shelf%3Areview';
-const planReadFailed = 'Compass could not read the plan. It tries again on the next refresh.';
+const planReadFailed = 'Compass could not read Work map. It tries again on the next refresh.';
 
 function mountPlan(response: unknown = readyPlan, hash = '#n=plan') {
   const getResponses: Record<string, unknown> = { '/api/plan': response };
@@ -49,8 +49,8 @@ describe('the Plan destination follows the published plan', () => {
     const page = mountPlan(response);
     await page.settle();
     expect(page.gets('/api/plan')).toBe(1);
-    expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Plan' })).toBeNull();
+    expect(primary().queryByRole('link', { name: 'Work map' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Work map' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'All sessions', level: 2 })).toBeVisible();
     expect(document.title).toBe('Compass — Sessions');
   });
@@ -58,10 +58,13 @@ describe('the Plan destination follows the published plan', () => {
   it('lists Plan and opens its setup when there is no settings file yet', async () => {
     const page = mountPlan(unconfiguredPlan);
     await page.settle();
-    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    expect(primary().getByRole('link', { name: 'Work map' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'All sessions' })).toBeNull();
-    expect(screen.getByText(/^Please set up the Compass plan board for me\./)).toBeVisible();
+    expect(screen.getByText(/^Please set up Work map in Compass for me\./)).toBeVisible();
     expect(screen.getByText(/^Please set up/).textContent).toBe(PLAN_SETUP_PROMPT);
     expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
     const guide = screen.getByRole('link', { name: 'Read the full guide' });
@@ -75,7 +78,7 @@ describe('the Plan destination follows the published plan', () => {
   it('opens Plan from the page links when there is no settings file yet', async () => {
     const page = mountPlan(unconfiguredPlan, '#n=sessions');
     await page.settle();
-    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('href', '#n=plan');
+    expect(primary().getByRole('link', { name: 'Work map' })).toHaveAttribute('href', '#n=plan');
   });
 
   it('shows neither Sessions nor Plan on a plan bookmark until the plan read answers', async () => {
@@ -84,8 +87,8 @@ describe('the Plan destination follows the published plan', () => {
     await page.settle();
     expect(page.gets('/api/plan')).toBe(1);
     expect(screen.queryByRole('heading', { name: 'All sessions' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Plan', level: 1 })).toBeNull();
-    expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Work map', level: 1 })).toBeNull();
+    expect(primary().queryByRole('link', { name: 'Work map' })).toBeNull();
     await act(async () => answer(Response.json(readyPlan)));
     await page.settle();
     expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
@@ -95,7 +98,10 @@ describe('the Plan destination follows the published plan', () => {
     const page = mountPlan(new Response('Boom', { status: 500 }));
     await page.settle();
     expect(screen.getByText(planReadFailed, { exact: true })).toBeVisible();
-    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+    expect(primary().getByRole('link', { name: 'Work map' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     expect(screen.queryByRole('heading', { name: 'All sessions' })).toBeNull();
     page.getResponses['/api/plan'] = readyPlan;
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
@@ -115,13 +121,16 @@ describe('the Plan destination follows the published plan', () => {
     ]) {
       page.getResponses['/api/plan'] = failure;
       await act(async () => page.clock.advance(FALLBACK_POLL_MS));
-      expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+      expect(primary().getByRole('link', { name: 'Work map' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
       expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
       expect(screen.getByText(ask)).toBeVisible();
     }
     page.getResponses['/api/plan'] = new Response(null, { status: 404 });
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
-    expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
+    expect(primary().queryByRole('link', { name: 'Work map' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'All sessions', level: 2 })).toBeVisible();
   });
 
@@ -131,16 +140,24 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.getByText('Should the pickup shelf stay open on Sundays?')).toBeVisible();
     page.getResponses['/api/plan'] = { state: 'not-configured' };
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
-    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('heading', { name: 'Set up the plan board' })).toBeVisible();
+    expect(primary().getByRole('link', { name: 'Work map' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(screen.getByRole('heading', { name: 'Set up Work map' })).toBeVisible();
     expect(screen.queryByText('Should the pickup shelf stay open on Sundays?')).toBeNull();
   });
 
   it('offers Plan when the settings are refused and gives a reason without drawing the plan', async () => {
     const page = mountPlan(refusedPlanSettings);
     await page.settle();
-    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('The Plan settings did not have the expected format.')).toBeVisible();
+    expect(primary().getByRole('link', { name: 'Work map' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(
+      screen.getByText('The Work map settings did not have the expected format.'),
+    ).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Goals' })).toBeNull();
   });
 
@@ -169,13 +186,15 @@ describe('the Plan destination follows the published plan', () => {
     },
   );
 
-  it('offers no file location or guide when the platform cannot read Plan settings', async () => {
+  it('offers no file location or guide when the platform cannot read Work map settings', async () => {
     const page = mountPlan({
       state: 'refused',
       reason: 'guarded plan reads are unavailable on this platform',
     });
     await page.settle();
-    expect(screen.getByText('Compass cannot read Plan settings on this platform.')).toBeVisible();
+    expect(
+      screen.getByText('Compass cannot read Work map settings on this platform.'),
+    ).toBeVisible();
     expect(screen.queryByText(/Compass reads compass-plan.json/)).toBeNull();
     expect(screen.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
   });
@@ -249,8 +268,11 @@ describe('the Plan destination follows the published plan', () => {
     await page.settle();
     expect(page.router.getRoute()).toMatchObject({ view: 'session', from: 'plan' });
     const crumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumb.getByRole('link', { name: 'Plan' })).toHaveAttribute('href', '#n=plan');
-    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
+    expect(crumb.getByRole('link', { name: 'Work map' })).toHaveAttribute('href', '#n=plan');
+    expect(primary().getByRole('link', { name: 'Work map' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     await act(async () => fireEvent.keyDown(document.body, { key: 'Escape' }));
     await page.settle();
     expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
@@ -261,7 +283,7 @@ describe('the Plan destination follows the published plan', () => {
     await page.settle();
     const crumb = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(crumb.getByRole('link', { name: 'Sessions' })).toHaveAttribute('href', '#n=sessions');
-    expect(crumb.queryByRole('link', { name: 'Plan' })).toBeNull();
+    expect(crumb.queryByRole('link', { name: 'Work map' })).toBeNull();
     expect(primary().getByRole('link', { name: 'Sessions' })).toHaveAttribute(
       'aria-current',
       'page',
@@ -283,7 +305,7 @@ describe('the Plan destination follows the published plan', () => {
     ['over the row cap', 'The file has more rows than Compass reads.'],
     [
       'over the brief folder entry cap',
-      'The lane-brief folder has more entries than Compass reads.',
+      'The item brief folder has more entries than Compass reads.',
     ],
     [
       'guarded plan reads are unavailable on this platform',
@@ -292,15 +314,15 @@ describe('the Plan destination follows the published plan', () => {
     ['file changed before it could be read', 'The file changed while Compass read it.'],
     ['malformed', 'The source did not have the expected format.'],
     ['Status not recognised', 'Compass did not recognise a status the source needs.'],
-    ['not named in settings', 'The Plan settings do not name this file.'],
-    ['outside declared root', 'The file is outside the folder the Plan settings declare.'],
+    ['not named in settings', 'The Work map settings do not name this file.'],
+    ['outside declared root', 'The file is outside the folder the Work map settings declare.'],
     ['git reads are off', 'Git reads are off.'],
     ['git timed out', 'Git did not answer in time.'],
     ['git unavailable', 'Git is not available.'],
     ['branch missing', 'The branch is missing.'],
     ['not in branch', 'The file is not on the branch.'],
     ['not a regular file in branch', 'The file on the branch is not a regular file.'],
-    ['unsafe lane identifier', 'The lane name has characters Compass does not accept.'],
+    ['unsafe lane identifier', 'Compass could not use this brief’s file name.'],
     ['a reason from a newer server', 'The source could not be read.'],
   ])('says why a source was refused: %s', async (reason, sentence) => {
     const page = mountPlan({
@@ -366,7 +388,7 @@ describe('the Plan destination follows the published plan', () => {
       'Model ship · Spare partsRead',
       'Model ship · draft · inventory 1Read',
       'Model ship · draft · Spare partsRead',
-      'Lane briefsRead',
+      'Item briefsRead',
     ]);
   });
 
@@ -419,7 +441,7 @@ describe('the Plan destination follows the published plan', () => {
         ['Lane briefs', 'lane briefs', null, null],
         ['mast', 'lane brief', null, 'malformed'],
       ],
-      ['Lane briefs0 read', 'Lane brief · mastRefusedThe source did not have the expected format.'],
+      ['Item briefs0 read', 'Item brief · mastRefusedThe source did not have the expected format.'],
     ],
     [
       'refused briefs without a lane name are counted by reason',
@@ -431,9 +453,9 @@ describe('the Plan destination follows the published plan', () => {
         ['', 'lane brief', null, 'malformed'],
       ],
       [
-        'Lane briefs1 read',
-        'Lane briefRefusedThe lane name has characters Compass does not accept.',
-        '2 lane briefsRefusedThe source did not have the expected format.',
+        'Item briefs1 read',
+        'Item briefRefusedCompass could not use this brief’s file name.',
+        '2 item briefsRefusedThe source did not have the expected format.',
       ],
     ],
   ] as const)(
@@ -476,7 +498,7 @@ describe('the Plan destination follows the published plan', () => {
   it('names the refused and failed Plan pages as regions', async () => {
     const page = mountPlan(refusedPlanSettings);
     await page.settle();
-    expect(screen.getByRole('region', { name: 'Plan' })).toHaveAttribute(
+    expect(screen.getByRole('region', { name: 'Work map' })).toHaveAttribute(
       'data-next-view-body',
       'plan',
     );
@@ -505,8 +527,8 @@ describe('the Plan destination follows the published plan', () => {
 
     page.getResponses['/api/plan'] = new Response('Disabled', { status: 404 });
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
-    expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Plan' })).toBeNull();
+    expect(primary().queryByRole('link', { name: 'Work map' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Work map' })).toBeNull();
   });
 });
 
@@ -733,7 +755,7 @@ describe('tracker plans on Plan', () => {
     page.getResponses['/api/plan'] = () => Promise.reject(new Error('offline'));
     await act(async () => page.clock.advance(1_000));
     expect(sources.queryByText('Reading GitHub…')).toBeNull();
-    expect(sources.getByText('Compass could not refresh the plan.')).toBeVisible();
+    expect(sources.getByText('Compass could not refresh Work map.')).toBeVisible();
     expect(screen.getByText(readyPlan.asks[0].text)).toBeVisible();
   });
 
@@ -767,7 +789,7 @@ describe('tracker plans on Plan', () => {
       const page = mountPlan({ ...remote, sources: [{ ...remote.sources[0], reason }] });
       await page.settle();
       const sources = within(screen.getByRole('region', { name: 'Sources' }));
-      const failure = 'Compass could not refresh the plan.';
+      const failure = 'Compass could not refresh Work map.';
       expect(sources.getByText(failure)).toBeVisible();
 
       page.getResponses['/api/plan'] = () => Promise.reject(new Error('offline'));

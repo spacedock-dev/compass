@@ -190,3 +190,30 @@ The fixtures describe an invented paper planetarium. Each file is in the
 | `state-waiting.json` | An assigned open ask outranks the In progress mapping. |
 | `state-in-progress.json` | The configured In workshop word counts as In progress. |
 | `state-planned.json` | An open issue with an unfinished blocker stays Planned. |
+
+## Large work maps
+
+On 2026-12-06, the Large Work Map story ran in Storybook's pinned, headless Chromium at
+400 pixels on macOS arm64. The story generates four sources of 200 items each, with ten
+numbered steps per goal, whole-goal and shared items, unmeasured states, and long titles.
+
+| Run | First render | Find keystroke |
+|---|---:|---:|
+| 1 | 201.0 ms | 59.7 ms |
+| 2 | 197.5 ms | 59.7 ms |
+| 3 | 199.1 ms | 61.3 ms |
+| Story budget | 345 ms | 110 ms |
+
+First render starts when the synthetic API receives the request. It includes the
+response, parsing and the React update. Find starts at the input event for the first
+letter, `y`, from the unfiltered map. This removes the nonmatching long titles and opens
+the fourth goal with its matches. Both measurements end after the relevant content appears
+and Chromium has a frame to paint it. Each row comes from a fresh browser run.
+The budgets leave about 72% headroom for the first render and 79% for Find over the slowest
+standalone runs. Three runs of the whole story file peaked at 67.4 ms for Find. The exact-number search
+for `#8799` runs separately after Clear.
+
+The existing opening rule was enough. Up to three goals with Waiting on you or
+Blocked items open at first. If none need attention, the first goal with work in
+progress opens. Closed goals keep their progress bars. The story finds an issue by
+number in the fourth goal and confirms that a state filter reaches that goal too.
