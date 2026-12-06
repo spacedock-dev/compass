@@ -1503,6 +1503,8 @@ has `text` and `checked`. Compass redacts credentials, reduces links to hostname
 control characters, Unicode direction overrides and isolates from both fields. An ellipsis marks
 shortened text. If a checklist exceeds 20 lines, the summary slot reports the limit and the
 checklist is omitted. An unread body omits both fields. A body with no checklist omits `checklist`.
+Compass reads the text after the item list, keeps the filtered text in the running board's
+memory only, per source and keyed by issue and revision, and writes none of it to disk.
 Set `"issue_text": false` on a source to turn off both text fields and their optional reads.
 The tracker schemas supply no separate counts for Markdown tasks, so the switch also leaves
 the counts unavailable. See the [issue text ruling](docs/design-work-map.md#ruling-10-issue-text).
