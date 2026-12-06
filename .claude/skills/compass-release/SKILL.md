@@ -297,6 +297,15 @@ The last line must list five files: `compass_$VERSION_<os>_<arch>.tar.gz` for `d
 the release itself, from the `attach-cli` job, so look again before calling it missing. The
 Spacedock installer reads exactly these names from `releases/latest`.
 
+Then confirm the published checksum file carries the release workflow's build-provenance
+attestation, which is what the README tells readers to verify:
+
+```bash
+dir=$(mktemp -d) && gh release download "v$VERSION" --pattern checksums.txt --dir "$dir" &&
+  gh attestation verify "$dir/checksums.txt" --repo spacedock-dev/compass \
+    --signer-workflow spacedock-dev/compass/.github/workflows/release.yml
+```
+
 The marketplace listing is stamped by the `marketplace` job, after `release`. Confirm it shows the
 version, because `stable` alone already serves the release and a failed stamp would otherwise pass
 unnoticed:
@@ -365,8 +374,16 @@ Read which job failed first:
   pull request touching the runtime, so a break here that it did not catch is usually a runner
   image change. A fix goes through a PR, then Re-run all jobs; a fix to `release.yml` itself needs
   the next version number.
-- **`attach-cli` failed.** Re-run all jobs. The workflow rebuilds and uploads all four archives
-  with their new `checksums.txt`, replacing any existing copies.
+- **`attest-cli` failed.** Nothing was published, because `release` and `attach-cli` both wait for
+  signing. Read whether the archive download, the checkout check or the signing step failed. A
+  GitHub attestation outage needs only Re-run all jobs once it clears. Anything else needs a fix
+  through a PR first.
+- **`attach-cli` failed.** Re-run all jobs. The workflow rebuilds, signs again and uploads all four
+  archives with their new `checksums.txt`, replacing any existing copies. If the log says
+  `checksums.txt does not match the attested digest`, the bytes changed between signing and
+  upload, and a full re-run builds and signs them together again. If it says
+  `unknown option --attested-checksums`, the resolved target predates the signing guard, which
+  needs an owner rather than a re-run.
 - **`release` stopped at an existing draft.** Review the draft and either publish it or remove it.
   Then re-run all jobs to attach the archives and finish distribution.
 - **`release` could not look up the release or determine its draft state.** Check the GitHub
@@ -391,7 +408,11 @@ Read which job failed first:
 
 If either distribution job reports `no GitHub host keys fetched`, it stopped before cloning the
 destination. Transient lookup failures already get up to four attempts. Check GitHub API
-availability and rerun the affected job once the lookup is available.
+availability and rerun the affected job once the lookup is available. An `unpinned GitHub host key`
+or `missing pinned GitHub host key` message is different: GitHub answered with keys that do not
+match the pins in `scripts/fetch-github-host-keys.sh`. Do not re-run. Check GitHub's published
+fingerprints against the live keys. A confirmed rotation is a one-line pin change in a reviewed PR,
+then a re-run of the distribution job.
 
 ### The release hold
 
