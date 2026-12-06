@@ -1405,7 +1405,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_scripts",
             "compass_runtime.reader_checks",
             "compass_runtime.plan.tracker_refresh",
-            "compass_runtime.plan.tracker_statuses",
+            "compass_runtime.records",
             "compass_runtime.tripwires",
             "compass_runtime.aggregate",
             "compass_runtime.config",
@@ -2573,7 +2573,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.markdown",
             "compass_runtime.plan.model",
             "compass_runtime.records",
-            "compass_runtime.terminal_sessions",
+            "compass_runtime.plan.settings",
+            "compass_runtime.plan.tracker_source",
         },
         "compass_runtime.plan.tracker_source": {
             "compass_runtime.plan.grammar",

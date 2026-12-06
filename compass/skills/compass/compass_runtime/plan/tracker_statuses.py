@@ -4,25 +4,56 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import threading
+import unicodedata
 from dataclasses import dataclass
 
 from compass_runtime import io, records
-from compass_runtime.terminal_sessions import printable_text
 
 from . import markdown, model
+from .settings import digest_on_disk
+from .tracker_source import MAX_SOURCES
 
 MAX_WORDS = 20
-MAX_WORD_CHARS = 256
+MAX_WORD_CHARS = 64
 _MAX_BYTES = 64 * 1024
 _FUTURE_SECONDS = 60
+_LOCK_FILENAME = "compass-plan-tracker-status.lock"
+_LOCK_WAIT_SECONDS = 0.25
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_FIELDS = frozenset({"read_at", "settings", "unmapped", "truncated"})
+# On filesystems that emulate flock with process locks, two board threads must still serialize.
+_WRITE_LOCK = threading.Lock()
+
+
+# The letter and mark categories also include a few invisible fillers and selectors.
+_HIDDEN_LABEL_CHARS = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164"
+    r"\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
+_TOKEN_OR_LONG_NUMBER = re.compile(
+    r"\d{4}|\b[0-9a-f]{24,}\b|\b(?=[a-z0-9]{24,}\b)[a-z0-9]*[0-9][a-z0-9]*\b",
+    re.IGNORECASE,
+)
 
 
 def status_word(text: str) -> str:
     if (
-        all(word.isalpha() for word in text.replace("-", " ").split(" "))
+        len(text) <= MAX_WORD_CHARS
+        and any(char.isalpha() for char in text)
+        and all(
+            char.isalpha()
+            or unicodedata.category(char).startswith("M")
+            or char.isdecimal()
+            or char in " ,'-\u2019"
+            for char in text
+        )
+        and _HIDDEN_LABEL_CHARS.search(text) is None
+        and _TOKEN_OR_LONG_NUMBER.search(text) is None
         and records.redact_secrets(text) == text
     ):
-        return printable_text(text)
+        return text
     return markdown.STATUS_UNKNOWN
 
 
@@ -57,6 +88,19 @@ def _path(home: str, position: int) -> str:
     return os.path.join(home, f"compass-plan-tracker-status-{position}.json")
 
 
+def forget(home: str) -> bool:
+    root = os.path.abspath(home)
+    cleared = True
+    for position in range(1, MAX_SOURCES + 1):
+        try:
+            os.unlink(_path(root, position))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            cleared = False
+    return cleared
+
+
 def save(home: str, position: int, settings: str, words: model.StatusWords, *, now: float) -> None:
     data = json.dumps(
         {
@@ -71,10 +115,23 @@ def save(home: str, position: int, settings: str, words: model.StatusWords, *, n
     )
     if len(data) <= _MAX_BYTES:
         root = os.path.abspath(home)
-        io.atomic_write_owner_only(_path(root, position), data, root=root)
+        with (
+            _WRITE_LOCK,
+            io.held_file_lock(
+                os.path.join(root, _LOCK_FILENAME), wait=_LOCK_WAIT_SECONDS, root=root
+            ) as held,
+        ):
+            if held != io.LOCK_HELD:
+                return
+            # An independently serving board can still hold a result for an earlier settings file.
+            # Read after taking the lock so it cannot overwrite a newer board's publication.
+            if digest_on_disk(root) == settings:
+                io.atomic_write_owner_only(_path(root, position), data, root=root)
 
 
 def load(home: str, position: int, settings: str, *, now: float) -> Snapshot | None:
+    if not _DIGEST.fullmatch(settings):
+        return None
     root = os.path.abspath(home)
     try:
         with os.fdopen(io.open_regular(_path(root, position), root=root), "rb") as stream:
@@ -83,28 +140,46 @@ def load(home: str, position: int, settings: str, *, now: float) -> Snapshot | N
             raw = stream.read(_MAX_BYTES + 1)
         if len(raw) > _MAX_BYTES:
             return None
-        return _parse(json.loads(raw), settings, now)
+        entry = json.loads(
+            raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_refuse_constant
+        )
+        return _parse(entry, settings, now)
     except (OSError, ValueError, RecursionError):
         return None
 
 
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    entry: dict[str, object] = {}
+    for key, value in pairs:
+        if key in entry:
+            raise ValueError
+        entry[key] = value
+    return entry
+
+
+def _refuse_constant(_constant: str) -> object:
+    raise ValueError
+
+
 def _parse(entry: object, settings: str, now: float) -> Snapshot | None:
-    if not isinstance(entry, dict) or entry.get("settings") != settings:
+    if not isinstance(entry, dict) or entry.keys() != _FIELDS or entry["settings"] != settings:
         return None
-    read_at, words, truncated = entry.get("read_at"), entry.get("unmapped"), entry.get("truncated")
+    read_at, words, truncated = entry["read_at"], entry["unmapped"], entry["truncated"]
     if (
         not isinstance(read_at, (int, float))
         or isinstance(read_at, bool)
         or not 0 <= read_at <= now + _FUTURE_SECONDS
     ):
         return None
-    if type(truncated) is not bool or not isinstance(words, list) or len(words) > MAX_WORDS:
-        return None
-    if not all(
-        isinstance(word, str)
-        and len(word) <= MAX_WORD_CHARS
-        and (word == markdown.STATUS_UNKNOWN or word == status_word(word))
-        for word in words
+    if (
+        type(truncated) is not bool
+        or not isinstance(words, list)
+        or len(words) > MAX_WORDS
+        or (truncated and len(words) != MAX_WORDS)
     ):
+        return None
+    if not all(isinstance(word, str) and word == status_word(word) for word in words):
+        return None
+    if len(set(words)) != len(words):
         return None
     return Snapshot(read_at, model.StatusWords(tuple(words), truncated))

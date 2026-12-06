@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
-from compass_runtime import project_context, project_scripts, reader_checks, tripwires
+from compass_runtime import project_context, project_scripts, reader_checks, records, tripwires
+from compass_runtime.plan import markdown as plan_markdown
 from compass_runtime.plan import readers as plan_readers
 from compass_runtime.plan import settings as plan_settings
 from compass_runtime.plan import tracker_cli, tracker_statuses
 from compass_runtime.plan.tracker_refresh import FRESH_SECONDS
-from compass_runtime.plan.tracker_statuses import status_word as _plan_status_word
 from compass_runtime.terminal_sessions import printable_text
 
 if TYPE_CHECKING:
@@ -158,6 +158,15 @@ def _plan_report(state: RuntimeState) -> dict[str, Any]:
         ],
     )
     return report
+
+
+def _plan_status_word(text: str) -> str:
+    if (
+        all(word.isalpha() for word in text.replace("-", " ").split(" "))
+        and records.redact_secrets(text) == text
+    ):
+        return printable_text(text)
+    return plan_markdown.STATUS_UNKNOWN
 
 
 def _tracker_status_report(
@@ -381,7 +390,10 @@ def _tracker_status_lines(index: int, statuses: dict[str, Any] | None) -> list[s
     if not statuses["unmapped"]:
         lines.append("    No unmapped tracker statuses in the last read")
     lines.extend(
-        f"    Status not recognised (tracker {index}): {word}" for word in statuses["unmapped"]
+        f"    {plan_markdown.STATUS_UNKNOWN} (tracker {index})"
+        if word == plan_markdown.STATUS_UNKNOWN
+        else f"    Status not in your words map (tracker {index}): {word}"
+        for word in statuses["unmapped"]
     )
     if statuses["truncated"]:
         lines.append(

@@ -1170,6 +1170,16 @@ class DocumentationMatchesCodeTest(unittest.TestCase):
         )
         return roots
 
+    def test_a_reader_can_find_the_owner_of_each_plan_module(self) -> None:
+        architecture = (SERVER_PATH.parents[3] / "docs/design-runtime-architecture.md").read_text(
+            encoding="utf-8"
+        )
+        modules = (SERVER_PATH.parent / "compass_runtime" / "plan").glob("*.py")
+        missing = sorted(
+            module.name for module in modules if f"| `plan/{module.name}` |" not in architecture
+        )
+        self.assertEqual([], missing)
+
     def test_plan_tracker_inventory_describes_every_supported_selector(self) -> None:
         architecture = (SERVER_PATH.parents[3] / "docs/design-runtime-architecture.md").read_text(
             encoding="utf-8"

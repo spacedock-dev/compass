@@ -22,7 +22,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import cli, diagnostics, loopback_transport, state, supervise
+from compass_runtime import cli, diagnostics, lifecycle, loopback_transport, state, supervise
+from compass_runtime import io as runtime_io
 from compass_runtime.plan import (
     model,
     publish,
@@ -30,6 +31,7 @@ from compass_runtime.plan import (
     tracker_cli,
     tracker_refresh,
     tracker_source,
+    tracker_statuses,
 )
 
 from . import test_plan_linear as linear
@@ -38,6 +40,8 @@ from .test_plan_publish import request
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from compass_runtime.aggregate import Application
 
 DECLARATION = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
 SOURCE = tracker_source.declaration(DECLARATION)
@@ -1548,6 +1552,9 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             {**linear.DECLARATION, "words": {"Built, not shown": "done"}, "issue_text": False},
         )
         self.write_settings(*self.providers)
+        self.board = self.start_board()
+
+    def start_board(self) -> Application:
         with (
             mock.patch.dict(os.environ, self.environ, clear=True),
             mock.patch.object(
@@ -1560,7 +1567,7 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         ):
             options = cli.build_parser().parse_args(["--no-git"])
             config, runtime = cli.build_runtime(options, started=0.0)
-        self.board = cli.build_application(config, runtime, record_history=False)
+        return cli.build_application(config, runtime, record_history=False)
 
     def write_settings(self, *sources: dict[str, Any]) -> None:
         (self.root / settings.FILENAME).write_text(
@@ -1594,21 +1601,24 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             )
         )
 
-    def read_board(self, *reasons: str | None) -> None:
+    def read_board(self, *reasons: str | None) -> dict[str, Any]:
         stop = time.monotonic() + 3.0
         with mock.patch("time.time", side_effect=lambda: self.wall):
             while time.monotonic() < stop:
                 code, _, raw = request(self.board)
                 self.assertEqual(200, code)
-                sources = json.loads(raw)["sources"]
-                measured = tuple(row["reason"] for row in sources)
+                reply: dict[str, Any] = json.loads(raw)
+                measured = tuple(row["reason"] for row in reply["sources"])
                 if measured == reasons:
-                    return
+                    return reply
                 time.sleep(0.005)
-        self.fail(f"Board did not settle to {reasons!r}, last reasons were {measured!r}")
+        msg = f"Board did not settle to {reasons!r}, last reasons were {measured!r}"
+        raise AssertionError(msg)
 
-    def diagnose(self, *, as_json: bool = False) -> str:
-        flags = ["--diagnose", "--no-git", "--json"] if as_json else ["--diagnose", "--no-git"]
+    def diagnose(self, *extra_flags: str, as_json: bool = False) -> str:
+        flags = ["--diagnose", "--no-git", *extra_flags]
+        if as_json:
+            flags.append("--json")
         output = StringIO()
         with (
             mock.patch.dict(os.environ, self.environ, clear=True),
@@ -1640,8 +1650,8 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         output = self.diagnose()
         self.assertIn("Tracker 1. github project (gh)", output)
         self.assertIn("Tracker 2. linear project (linear)", output)
-        self.assertIn("Status not recognised (tracker 1): On Watch", output)
-        self.assertIn("Status not recognised (tracker 2): Survey queue", output)
+        self.assertIn("Status not in your words map (tracker 1): On Watch", output)
+        self.assertIn("Status not in your words map (tracker 2): Survey queue", output)
         trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
         self.assertEqual(["On Watch"], (trackers[0].get("statuses") or {}).get("unmapped"))
         self.assertEqual(["Survey queue"], trackers[1]["statuses"]["unmapped"])
@@ -1663,21 +1673,71 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
         self.assertEqual([], (trackers[0].get("statuses") or {}).get("unmapped"))
 
-    def test_a_reader_sees_only_screened_status_words(self) -> None:
-        token = "sk-" + "s" * 36
-        self.github_words("Ready-Later", "Cycle 12", token)
+    def test_a_reader_sees_ordinary_status_names_and_screened_private_values(self) -> None:
+        ordinary = ("Built, not shown", "QA 2", "Won't fix", "E\u0301valuation", "In Review - QA")
+        longest = "Stage " + "x" * 58
+        refused = (
+            "sk-" + "s" * 36,
+            "https://example.test/private",
+            "0123456789abcdef" * 2,
+            "abcdef" * 5,
+            "Ph4se" * 6,
+            "Phase 1234",
+            "Stage" + "\u200b" + "Hidden",
+            "Ready" + "\u034f",
+            "999",
+            longest + "x",
+        )
+        self.write_settings(self.providers[0], {**self.providers[1], "words": {"Done": "done"}})
+        self.github_words(*ordinary, longest, *refused)
+        self.linear_rows = [
+            linear.issue(n, name=word) for n, word in enumerate((*ordinary, *refused), 1)
+        ]
         self.read_board(None, None)
+
         output = self.diagnose(as_json=True)
-        tracker = json.loads(output)["plan"]["trackers"][0]
-        words = (tracker.get("statuses") or {}).get("unmapped")
-        self.assertEqual(["Ready-Later", "Status not recognised"], words)
-        record = self.root / "compass-plan-tracker-status-1.json"
-        self.assertEqual(0o600, record.stat().st_mode & 0o777)
-        saved = record.read_text(encoding="utf-8")
-        for secret in ("Cycle 12", token, "https://"):
-            self.assertNotIn(secret, saved)
-        for secret in ("Cycle 12", token):
-            self.assertNotIn(secret, output)
+        text = self.diagnose()
+        self.assertIn("Status not recognised (tracker 1)", text)
+        self.assertNotIn("Status not recognised (tracker 1): Status not recognised", text)
+        trackers = json.loads(output)["plan"]["trackers"]
+        for index, names in enumerate(([*ordinary, longest], list(ordinary)), 1):
+            with self.subTest(index=index):
+                for name in names:
+                    self.assertIn(f"(tracker {index}): {name}", text)
+                self.assertEqual(
+                    [*names, "Status not recognised"], trackers[index - 1]["statuses"]["unmapped"]
+                )
+                record = self.root / f"compass-plan-tracker-status-{index}.json"
+                self.assertEqual(0o600, record.stat().st_mode & 0o777)
+                self.assertEqual(
+                    [*names, "Status not recognised"], json.loads(record.read_bytes())["unmapped"]
+                )
+                for word in refused:
+                    self.assertNotIn(word, output)
+                    self.assertNotIn(word, text)
+        self.assertEqual("Status not recognised", diagnostics._plan_status_word(ordinary[0]))
+
+    def test_a_reader_can_override_linear_names_already_placed_by_workflow_type(self) -> None:
+        self.write_settings(
+            {key: value for key, value in self.providers[1].items() if key != "words"}
+        )
+        names = ("Todo", "In Progress", "Done")
+        self.linear_rows = [
+            linear.issue(index, name=name, kind=kind)
+            for index, (name, kind) in enumerate(
+                zip(names, ("unstarted", "started", "completed"), strict=True), 1
+            )
+        ]
+        reply = self.read_board(None)
+        self.assertEqual(
+            ["not_started", "running", "done"], [lane["state"] for lane in reply["lanes"]]
+        )
+        text = self.diagnose()
+        for name in names:
+            self.assertIn(f"Status not in your words map (tracker 1): {name}", text)
+        self.assertNotIn("Status not recognised", text)
+        tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+        self.assertEqual(list(names), tracker["statuses"]["unmapped"])
 
     def test_a_reader_is_told_when_the_unmapped_word_list_is_cut(self) -> None:
         words = ["Queue " + letter for letter in "abcdefghijklmnopqrstu"]
@@ -1698,7 +1758,7 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         self.wall += 17
         output = self.diagnose()
         self.assertIn("Tracker statuses are stale (47 seconds old)", output)
-        self.assertIn("Status not recognised (tracker 1): On Watch", output)
+        self.assertIn("Status not in your words map (tracker 1): On Watch", output)
         statuses = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]["statuses"]
         self.assertTrue(statuses["stale"])
         self.assertEqual(47, statuses["age_seconds"])
@@ -1720,6 +1780,212 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                 self.assertTrue(trackers[0]["statuses"]["stale"])
                 self.assertEqual(["Survey queue"], trackers[1]["statuses"]["unmapped"])
                 self.assertFalse(trackers[1]["statuses"]["stale"])
+
+    def wait_for_reads(self, refresh: tracker_refresh.TrackerRefresh) -> None:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            with refresh._lock:
+                if not refresh._active:
+                    return
+            time.sleep(0.005)
+        self.fail("Tracker refresh did not finish")
+
+    def test_a_reader_never_sees_a_superseded_read_while_its_replacement_is_held(self) -> None:
+        github = self.providers[0]
+        self.write_settings(github)
+        self.github_words("Old Stage")
+        finished, release = threading.Event(), threading.Event()
+        replacing, replace_release = threading.Event(), threading.Event()
+        measure = tracker_refresh.TrackerRefresh._measure
+
+        def hold_read(
+            refresh: tracker_refresh.TrackerRefresh,
+            source: tracker_source.Declaration,
+            flight: Any,
+            deadline: float,
+        ) -> tracker_refresh.Observation:
+            if finished.is_set():
+                replacing.set()
+                replace_release.wait(4)
+                return measure(refresh, source, flight, deadline)
+            result = measure(refresh, source, flight, deadline)
+            finished.set()
+            release.wait(4)
+            return result
+
+        with (
+            mock.patch.object(tracker_refresh.TrackerRefresh, "_measure", hold_read),
+            mock.patch("time.time", side_effect=lambda: self.wall),
+        ):
+            try:
+                self.read_board("refreshing")
+                self.assertTrue(finished.wait(3))
+                self.write_settings({**github, "words": {"Old Stage": "done"}})
+                self.read_board("refreshing")
+                self.github_words("New Stage")
+                release.set()
+                self.assertTrue(replacing.wait(3))
+                tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+                self.assertIsNone(tracker["statuses"])
+                self.assertIn("Tracker statuses were not checked", self.diagnose())
+                replace_release.set()
+                self.read_board(None)
+                tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+                self.assertEqual(["New Stage"], tracker["statuses"]["unmapped"])
+            finally:
+                release.set()
+                replace_release.set()
+                self.wait_for_reads(self.board.state.plan_trackers)
+
+    def test_a_reader_keeps_the_current_record_after_another_board_finishes_an_old_read(
+        self,
+    ) -> None:
+        github = self.providers[0]
+        self.write_settings(github)
+        self.github_words("Old Stage")
+        old_refresh = self.board.state.plan_trackers
+        finished, release = threading.Event(), threading.Event()
+        measure = tracker_refresh.TrackerRefresh._measure
+
+        def hold_old_read(
+            refresh: tracker_refresh.TrackerRefresh,
+            source: tracker_source.Declaration,
+            flight: Any,
+            deadline: float,
+        ) -> tracker_refresh.Observation:
+            result = measure(refresh, source, flight, deadline)
+            if refresh is old_refresh:
+                finished.set()
+                release.wait(4)
+            return result
+
+        with (
+            mock.patch.object(tracker_refresh.TrackerRefresh, "_measure", hold_old_read),
+            mock.patch("time.time", side_effect=lambda: self.wall),
+        ):
+            try:
+                self.read_board("refreshing")
+                self.assertTrue(finished.wait(3))
+                self.write_settings({**github, "words": {"Old Stage": "done"}})
+                self.github_words("New Stage")
+                self.board = self.start_board()
+                self.read_board(None)
+                self.assertIn("(tracker 1): New Stage", self.diagnose())
+                release.set()
+                self.wait_for_reads(old_refresh)
+                tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+                self.assertEqual(["New Stage"], (tracker["statuses"] or {}).get("unmapped"))
+                self.assertIn("(tracker 1): New Stage", self.diagnose())
+            finally:
+                release.set()
+                self.wait_for_reads(old_refresh)
+                self.wait_for_reads(self.board.state.plan_trackers)
+
+    def test_a_reader_keeps_the_previous_record_while_the_publication_lock_is_held(self) -> None:
+        self.write_settings(self.providers[0])
+        self.github_words("Old Stage")
+        self.read_board(None)
+        lock = self.root / "compass-plan-tracker-status.lock"
+        with runtime_io.held_file_lock(lock, wait=0, root=str(self.root)) as held:
+            self.assertEqual(runtime_io.LOCK_HELD, held)
+            self.clock.now += 31
+            self.wall += 31
+            self.github_words("New Stage")
+            self.read_board(None)
+            tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+            self.assertEqual(["Old Stage"], tracker["statuses"]["unmapped"])
+
+    def planted_record(self) -> tuple[Path, dict[str, Any]]:
+        return self.root / "compass-plan-tracker-status-1.json", {
+            "read_at": self.wall,
+            "settings": tracker_source_digest(self.root),
+            "unmapped": ["Alpha"],
+            "truncated": False,
+        }
+
+    def assert_statuses_unavailable(self, *extra_flags: str) -> None:
+        tracker = json.loads(self.diagnose(*extra_flags, as_json=True))["plan"]["trackers"][0]
+        self.assertIsNone(tracker["statuses"])
+        text = self.diagnose(*extra_flags)
+        self.assertIn("Tracker statuses were not checked", text)
+        self.assertNotIn("No unmapped tracker statuses", text)
+        self.assertNotIn("Unmapped tracker status list was capped", text)
+
+    def test_a_reader_sees_an_unavailable_result_for_every_damaged_record(self) -> None:
+        target, valid = self.planted_record()
+        encoded = json.dumps(valid)
+        target.write_text(encoded, encoding="utf-8")
+        self.assertIn("(tracker 1): Alpha", self.diagnose())
+        payloads = (
+            ("duplicate key", encoded[:-1] + ', "unmapped": ["Beta"]}'),
+            ("unknown constant", encoded[:-1] + ', "extra": NaN}'),
+            ("constant in words", encoded.replace('["Alpha"]', "[NaN]")),
+            ("extra key", json.dumps({**valid, "extra": "field"})),
+            ("duplicate word", json.dumps({**valid, "unmapped": ["Alpha", "Alpha"]})),
+            ("empty capped list", json.dumps({**valid, "unmapped": [], "truncated": True})),
+            ("short capped list", json.dumps({**valid, "truncated": True})),
+            ("empty digest", json.dumps({**valid, "settings": ""})),
+        )
+        for label, payload in payloads:
+            with self.subTest(label=label):
+                target.write_text(payload, encoding="utf-8")
+                self.assert_statuses_unavailable()
+                if label == "empty digest":
+                    self.assertIsNone(tracker_statuses.load(str(self.root), 1, "", now=self.wall))
+
+    def test_a_reader_sees_no_result_from_unsafe_files_or_while_tracker_reads_are_off(self) -> None:
+        target, valid = self.planted_record()
+        encoded = json.dumps(valid)
+        target.write_text(encoded, encoding="utf-8")
+        self.assertIn("(tracker 1): Alpha", self.diagnose())
+        self.assert_statuses_unavailable("--no-plan-trackers")
+        other = self.root / "record-alias"
+        other.hardlink_to(target)
+        self.addCleanup(other.unlink, missing_ok=True)
+        with self.subTest(label="hard link"):
+            self.assert_statuses_unavailable()
+        target.unlink()
+        target.symlink_to(other)
+        with self.subTest(label="symbolic link"):
+            self.assert_statuses_unavailable()
+        target.unlink()
+        for label, payload in (
+            ("byte cap", encoded + " " * (64 * 1024)),
+            ("future time", json.dumps({**valid, "read_at": self.wall + 61})),
+            ("negative time", json.dumps({**valid, "read_at": -1})),
+            ("boolean time", json.dumps({**valid, "read_at": True})),
+            ("nonboolean cap flag", json.dumps({**valid, "truncated": 0})),
+            ("overlong word", json.dumps({**valid, "unmapped": ["Stage " + "x" * 59]})),
+            ("unsafe word", json.dumps({**valid, "unmapped": ["On\u202e Watch"]})),
+            ("too many words", json.dumps({**valid, "unmapped": [f"QA {n}" for n in range(21)]})),
+        ):
+            with self.subTest(label=label):
+                target.write_text(payload, encoding="utf-8")
+                self.assert_statuses_unavailable()
+
+    def test_a_reader_can_forget_current_and_removed_sources_up_to_the_last_slot(self) -> None:
+        self.github_words("On Watch")
+        self.read_board(None, None)
+        first, _ = self.planted_record()
+
+        def record(pos: int) -> Path:
+            return self.root / f"compass-plan-tracker-status-{pos}.json"
+
+        self.assertTrue(record(2).is_file())
+        record(33).write_bytes(first.read_bytes())
+        record(32).symlink_to(record(33))
+        self.write_settings(self.providers[0])
+        with (
+            mock.patch.dict(os.environ, self.environ, clear=True),
+            mock.patch.object(lifecycle, "instance_status", return_value={"state": "stopped"}),
+            redirect_stdout(StringIO()),
+        ):
+            self.assertEqual(0, cli.main(["--forget"]))
+        self.assertFalse(first.exists())
+        self.assertFalse(record(2).exists())
+        self.assertFalse(os.path.lexists(record(32)))
+        self.assertTrue(record(33).is_file())
+        self.assert_statuses_unavailable()
 
     def test_a_reader_does_not_see_status_words_from_a_removed_source(self) -> None:
         self.github_words("On Watch")
