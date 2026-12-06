@@ -68,7 +68,13 @@ class TrackerPlanGuideTest(unittest.TestCase):
         fields = " ".join(section.split())
         rows = section.splitlines()
         lanes = next(row for row in rows if row.startswith("| `lanes` |"))
-        for detail in ("`link`", "`sessionsReason`", "[host rule](#tracker-links)"):
+        for detail in (
+            "`link`",
+            "`reason`",
+            "`linkedBy`",
+            "`sessionsReason`",
+            "[host rule](#tracker-links)",
+        ):
             with self.subTest(detail=detail):
                 self.assertIn(detail, lanes)
         sources = next(row for row in rows if row.startswith("| `sources` |"))
@@ -83,7 +89,8 @@ class TrackerPlanGuideTest(unittest.TestCase):
             "`HEAD`",
             "`origin`",
             "`config`",
-            "never published, logged, stored or sent",
+            "Compass keeps the remote in memory",
+            "`linkedBy`",
             "`none-found`",
             "`cannot-match`",
             "`not-checked`",

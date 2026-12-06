@@ -1044,7 +1044,9 @@ class TrackerEntryPointTest(TrackerTestCase):
         config = replace(config, state_home=str(self.root))
         runtime = state.build_runtime_state(config, started=0.0)
         runtime.plan_trackers = self.refresh
-        return SimpleNamespace(config=config, state=runtime)
+        return SimpleNamespace(
+            config=config, state=runtime, clock=time.time, monotonic=time.monotonic
+        )
 
     def declare(self) -> None:
         (self.root / "compass-plan.json").write_text(

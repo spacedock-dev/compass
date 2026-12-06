@@ -483,7 +483,11 @@ def read_plan(
     log_source, asks, lane_dates, rejected = _read_log(config, {lane.slug for lane in lanes})
     goals, lanes, mismatches = _link_goals(goal_rows, lanes, lane_dates)
     lane_states = _lane_states(files, config)
-    lanes = tuple(replace(lane, state=lane_states.get(lane.slug)) for lane in lanes)
+    lanes = tuple(
+        replace(lane, state=state, state_reason=model.file_state_reason(state))
+        for lane in lanes
+        for state in (lane_states.get(lane.slug),)
+    )
     compared = (
         config.goals is not None
         and config.goals.lanes_label is not None

@@ -1,0 +1,17 @@
+{
+  "status": "In workshop",
+  "group": "running",
+  "label": "needs-me",
+  "expected": "waiting",
+  "reason": "Labelled needs-me and assigned to you.",
+  "issue": {
+    "id": "I_planetarium_23",
+    "number": 23,
+    "title": "Tracker title canary for the paper planetarium",
+    "body": "Tracker body canary",
+    "url": "https://github.com/paper-kite/atlas/issues/23",
+    "state": "OPEN",
+    "stateReason": null,
+    "updatedAt": "2026-11-25T19:26:00Z"
+  }
+}

@@ -35,6 +35,7 @@ from . import (
     store_coverage,
     summary_jobs,
     summary_store,
+    terminal_sessions,
     tripwires,
     unasked,
     update_check,
@@ -1862,6 +1863,13 @@ class Application:
             snapshot_check = validate.prepare_snapshot(withheld) if validate else None
             body = json.dumps(board_explanations.compact(collection, _BOARD_EXPLANATIONS)).encode()
             built_at, built_monotonic = self.clock(), self.monotonic()
+            waiting: runtime_snapshot.SessionWaits = ()
+            if self.config.plan_enabled:
+                labels = {row["key"]: row["label"] for row in collection.get("harnesses", ())}
+                waiting = tuple(
+                    (harness, sid, labels.get(harness) or harness)
+                    for harness, sid in terminal_sessions.waiting_session_keys(collection)
+                )
             revision, kept = self.snapshot.publish(
                 key,
                 body,
@@ -1869,6 +1877,7 @@ class Application:
                 monotonic_now=built_monotonic,
                 generation=generation,
                 validate=snapshot_check,
+                waiting=waiting,
                 coverage=runtime_snapshot.PlanCoverage(
                     collector_failed=self.config.plan_enabled
                     and (

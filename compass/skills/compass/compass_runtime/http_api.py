@@ -2385,7 +2385,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
             application.state.plan_trackers.invalidate()
             self.send_error(404)
             return
-        payload = plan_publish.payload(application.config, application.state)
+        payload = plan_publish.payload(
+            application.config,
+            application.state,
+            clock=application.clock,
+            monotonic=application.monotonic,
+        )
         self._send(json.dumps(payload).encode(), "application/json")
 
     def _interaction_get(self, url: ParseResult) -> None:

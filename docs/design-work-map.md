@@ -81,6 +81,49 @@ An explicit state from the file tracker or a project status field takes preceden
 ordinary issue state. Conflicting explicit states leave the state unmeasured. Item IDs stay
 stable when membership changes because `lane_folders` uses those IDs.
 
+## Item states and precedence
+
+Compass first settles the source state. A single file tracker row or a configured GitHub
+project status takes precedence over ordinary issue state. Disagreeing states at the same
+authority leave the source state unmeasured. A blank project status falls back to ordinary
+GitHub issue state. A named status with no mapping has the existing unrecognised marker.
+Other missing evidence leaves the state null. Neither contributes to progress. An unmeasured
+tracker item retains that state when a label, ask or session wait is present. A file-only item
+with no tracker state can become Waiting on you from a joined session.
+
+Read the rules from top to bottom. The first measured rule applies. This run puts Done and
+Dropped ahead of open asks and joined session waits. A tracker ask keeps its place in Waiting
+on you when the item is Done, Dropped, Blocked or unmeasured. An unfinished dependency supplies
+Waits on and leaves the state alone.
+
+| State | GitHub project | GitHub milestone and parent issue | Linear project and milestone | Plan files | Fixture |
+|---|---|---|---|---|---|
+| Done | Status maps to `done`, or the issue is completed when project status is blank. | Issue closed as completed. | Name maps to `done`, or an unmapped name has workflow type `completed`. | The lane's tracker word maps to `done`. | `state-done.json` |
+| Dropped | Status maps to `dropped`, or a dropped issue fallback applies. | Issue closed as not planned or duplicate. | Name maps to `dropped`, or an unmapped name has type `canceled` or `duplicate`. | The lane's tracker word maps to `dropped`. | `state-dropped.json` |
+| Blocked | Status maps to `blocked` or a configured `blocked_labels` label matches. | A configured `blocked_labels` label matches. | Name maps to `blocked` or a configured `blocked_labels` label matches. | The lane's tracker word maps to `blocked`. | `state-blocked.json` |
+| Waiting on you | Status maps to `waiting`, a matching open ask is assigned to the signed-in reader, or a joined session waits on the reader. | A matching open ask is assigned to the signed-in reader, or a joined session waits on the reader. | Name maps to `waiting`, a matching open ask is assigned to the signed-in reader, or a joined session waits on the reader. | The lane's tracker word maps to `waiting` or a joined session waits on the reader. | `state-waiting.json` |
+| In progress | Status maps to `running`. | No native issue state supplies this. | Name maps to `running`, or an unmapped name has type `started`. | The lane's tracker word maps to `running`. | `state-in-progress.json` |
+| Planned | Status maps to `not_started`, or the issue is open when project status is blank. | The issue is open. | Name maps to `not_started`, or an unmapped name has type `backlog`, `triage` or `unstarted`. | The lane's tracker word maps to `not_started`. | `state-planned.json` |
+
+There is no built-in status-name mapping. Add your own name for work that is built and waiting
+to be shown. Label matches use the exact names the tracker returned within the read limits. For the current
+issue revision, a blocked label must agree across the copies with a blocked-label rule. An
+assigned ask needs agreement about the viewer and a matching rule. If copies use different
+labels under that rule, the reason omits the label name. An unrelated source can leave the
+combined asks list unmeasured while an item still has a measured ask. A reason uses the mapped status, matching configured label, waiting session's
+harness, file state, or a known close reason. If several facts establish the same state, a
+mapped state takes precedence over a label and an assigned ask takes precedence over a
+session wait. The issue link stays in the item's `link` field. Diagnosis names unmapped status
+words from plan files. Remote status words are unavailable to the standalone diagnostic.
+
+A session joined by folder publishes the matched folder's final name. A tracker folder
+also names the matching `lane_folders` entry. A folder match wins over a branch because the
+reader explicitly placed the lane there. A branch join names the branch that names the issue.
+The join uses the same published session state as the board, including an open request
+with a single matching session. The newest snapshot must still be usable for the board to
+supply a wait. An ended session cannot make an item wait. Explanations that carry private
+absolute paths are omitted while Compass keeps the measured state or session key.
+
 ## Published plan
 
 A goal keeps its existing `lanes` list and gains ordered `steps`. Each step has `n`, `name`,
@@ -94,8 +137,8 @@ leaves the goal flat with `steps: []`. The goal and its available items stay on 
 The page derives each count from the items listed at that level and uses each item once
 per goal. The API carries the rows and their membership.
 
-The parser also accepts optional item dependencies, summaries, checklists, reasons and step
-numbers, and optional ask kinds and item IDs. A session reference can still be a board key
+The runtime publishes optional item dependencies and reasons, and optional ask kinds and item IDs.
+The parser also accepts item summaries, checklists and step numbers. A session reference can be a board key
 string, or it can be an object with that string as `key` and an optional `linkedBy` explanation.
 Goal membership and step membership come from the goal's lists.
 
@@ -141,3 +184,9 @@ The fixtures describe an invented paper planetarium. Each file is in the
 | `stable-item-ids.json` | A milestone move leaves the issue ID and its folder setting usable. |
 | `published-plan.json` | The shared runtime and browser contract with three numbered steps, a whole-goal item and a goal with no steps. |
 | `published-github-steps.json` | The runtime output of the synthetic GitHub project replay, for the Choose a step story. |
+| `state-done.json` | The configured Built, not shown word counts as Done. |
+| `state-dropped.json` | An issue closed as not planned has only the measured close reason. |
+| `state-blocked.json` | An exact Blocked label wins and the open ask stays visible. |
+| `state-waiting.json` | An assigned open ask outranks the In progress mapping. |
+| `state-in-progress.json` | The configured In workshop word counts as In progress. |
+| `state-planned.json` | An open issue with an unfinished blocker stays Planned. |

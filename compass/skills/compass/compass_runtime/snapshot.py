@@ -29,11 +29,13 @@ Revision = tuple[float, int]
 # recorded the session's end, in board order. An empty directory field means the live row
 # supplied no usable path. Only the plan's lane join reads these.
 SessionFolders = tuple[tuple[str, str, str, bool], ...]
+SessionWaits = tuple[tuple[str, str, str], ...]
 
 
 class PlanSessions(NamedTuple):
     folders: SessionFolders
     complete: bool
+    waiting: SessionWaits = ()
 
 
 class PlanCoverage(NamedTuple):
@@ -55,6 +57,7 @@ class Entry(NamedTuple):
     validate: Callable[[], bool] | None
     folders: SessionFolders
     coverage: PlanCoverage
+    waiting: SessionWaits
 
 
 def format_revision(revision: Revision) -> str:
@@ -83,7 +86,7 @@ class Snapshot:
         with self._lock:
             return self._generation
 
-    def publish(
+    def publish(  # noqa: PLR0913 - body and private metadata share a revision fence
         self,
         key: SnapshotKey,
         body: bytes,
@@ -94,6 +97,7 @@ class Snapshot:
         validate: Callable[[], bool] | None = None,
         folders: SessionFolders = (),
         coverage: PlanCoverage = _COMPLETE_COVERAGE,
+        waiting: SessionWaits = (),
     ) -> tuple[Revision, bool]:
         """Mint a revision for `body`, and keep it unless a `clear` came after `generation`.
 
@@ -114,7 +118,7 @@ class Snapshot:
             kept = generation is None or generation == self._generation
             if kept:
                 self._entries[key] = Entry(
-                    revision, body, now, monotonic_now, validate, folders, coverage
+                    revision, body, now, monotonic_now, validate, folders, coverage, waiting
                 )
             return revision, kept
 
@@ -131,26 +135,70 @@ class Snapshot:
             entry = self._entries.get(key)
         return None if entry is None else entry.folders
 
-    def plan_sessions(self, window_hours: float) -> PlanSessions | None:
+    def plan_sessions(
+        self, window_hours: float, *, now: float, max_age: float, monotonic_now: float
+    ) -> PlanSessions | None:
         with self._lock:
             default = self._entries.get((window_hours, False))
             all_sessions = self._entries.get((window_hours, True))
-        if default is None or all_sessions is None:
-            only = default or all_sessions
-            if only is None:
-                return None
-            return PlanSessions(only.folders, only.coverage.complete(show_all=default is None))
-        newer, older = default, all_sessions
-        if all_sessions.revision > default.revision:
-            newer, older = all_sessions, default
-
-        # Even All sessions can miss a row when a store read fails. Older keys show that
-        # something is missing, but their folders cannot settle where that session is now.
-        keys = {(harness, sid) for harness, sid, _, _ in newer.folders}
-        complete = newer.coverage.complete(show_all=newer is all_sessions) and all(
-            (harness, sid) in keys for harness, sid, _, _ in older.folders
+        candidates = [entry for entry in (default, all_sessions) if entry is not None]
+        if not candidates:
+            return None
+        newest = max(candidates, key=lambda entry: entry.revision)
+        show_all = newest is all_sessions
+        older = default if show_all else all_sessions
+        complete = newest.coverage.complete(show_all=show_all)
+        if older is not None:
+            # Older keys can prove a coverage gap. Their folders and waits cannot fill it.
+            keys = {(harness, sid) for harness, sid, _, _ in newest.folders}
+            complete = complete and all(
+                (harness, sid) in keys for harness, sid, _, _ in older.folders
+            )
+        # A folder can still explain an association after the board memo expires.
+        # A live request needs the same freshness and validation as the board.
+        waiting = (
+            newest.waiting
+            if newest.waiting
+            and self._entry_is_fresh(
+                (window_hours, show_all),
+                newest,
+                now=now,
+                max_age=max_age,
+                monotonic_now=monotonic_now,
+            )
+            else ()
         )
-        return PlanSessions(newer.folders, complete)
+        if waiting:
+            with self._lock:
+                if (
+                    self._entries.get((window_hours, False)) is not default
+                    or self._entries.get((window_hours, True)) is not all_sessions
+                ):
+                    waiting = ()
+        return PlanSessions(newest.folders, complete, waiting)
+
+    def _entry_is_fresh(
+        self,
+        key: SnapshotKey,
+        entry: Entry,
+        *,
+        now: float,
+        max_age: float,
+        monotonic_now: float | None,
+    ) -> bool:
+        # After a setback, an old response can appear recent again once the wall clock catches up.
+        if not 0 <= now - entry.published_at < max_age:
+            return False
+        if (
+            monotonic_now is not None
+            and entry.published_monotonic is not None
+            and not 0 <= monotonic_now - entry.published_monotonic < max_age
+        ):
+            return False
+        if entry.validate is not None and not entry.validate():
+            return False
+        with self._lock:
+            return self._entries.get(key) is entry
 
     def fresh(
         self, key: SnapshotKey, *, now: float, max_age: float, monotonic_now: float | None = None
@@ -158,24 +206,11 @@ class Snapshot:
         """Check evidence outside the lock and never reuse a response cleared during that check."""
         with self._lock:
             entry = self._entries.get(key)
-        if entry is None:
-            return None
-        # After a setback, an old response can appear recent again once the wall clock catches up.
-        if not 0 <= now - entry.published_at < max_age:
-            return None
-        if (
-            monotonic_now is not None
-            and entry.published_monotonic is not None
-            and not 0 <= monotonic_now - entry.published_monotonic < max_age
+        if entry is not None and self._entry_is_fresh(
+            key, entry, now=now, max_age=max_age, monotonic_now=monotonic_now
         ):
-            return None
-        if entry.validate is not None:
-            if not entry.validate():
-                return None
-            with self._lock:
-                if self._entries.get(key) is not entry:
-                    return None
-        return entry.revision, entry.body
+            return entry.revision, entry.body
+        return None
 
     def clear(self) -> None:
         """Drop every published variant, so the next read collects.
