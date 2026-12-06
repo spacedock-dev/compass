@@ -54,6 +54,7 @@ the milestone's due date when set.
     "ask_labels": ["needs-me", "needs-review"],
     "review_labels": ["needs-review"],
     "blocked_labels": ["blocked"],
+    "issue_text": true,
     "done_when": "Readers can collect reserved books during weekend hours."
   }]
 }
@@ -118,6 +119,7 @@ project name. Run `spacedock-compass --diagnose` and check Sources in Work map.
   "version": 1,
   "trackers": [{
     "provider": "linear", "kind": "project", "workspace": "example", "project": "Example project",
+    "issue_text": false,
     "done_when": "The new catalogue is available to every branch."
   }]
 }
@@ -128,6 +130,9 @@ with its name. Issues appear directly under that milestone's goal, with status a
 Linear. When you read the whole project, milestones with issues become steps in Linear's manual
 order. Issues without a milestone go in Across all steps when the goal has steps.
 [How Linear reads work](../../SECURITY.md#plan-reads-from-linear).
+
+This example turns off issue text. Omit `issue_text` or set it to `true` to show the issue summary
+and checklist whenever Compass can read them.
 
 <a name="limit-linear-branch-keys"></a>
 
@@ -288,6 +293,7 @@ lane brief, check the step name against each goal listed in `Serves`.
 | `ask_labels` | Selects labeled issues for **Waiting on you**. See [Show tracker asks](#show-tracker-asks). |
 | `review_labels` | Marks matching asks as reviews. Use labels also listed in `ask_labels` on the same source. |
 | `blocked_labels` | Marks an item Blocked when a label matches exactly, including case. Use the same list format as `ask_labels`. |
+| `issue_text` | Defaults to `true` for GitHub and Linear. Set `"issue_text": false` to skip reading issue summaries and checklists for this source. Checklist counts are unavailable with the setting off. See [published plan fields](../../SECURITY.md#published-plan-fields). |
 | `branch_repos` | Limits where a Linear issue key counts as a branch match. See [Limit branch keys to your repositories](#limit-branch-keys-to-your-repositories). |
 
 If two entries with current reads for the same goal give different sentences, Work map shows the
@@ -552,6 +558,7 @@ missing or unreadable draft sources and refused lane folders.
 | `Tracker N: add each review label to ask_labels or remove it from review_labels` | Check the spelling and case in both lists on that source. |
 | `Tracker N: invalid branch_repos (a list of 1 to 32 different owner/repo names)` | Use 1 to 32 distinct `owner/repo` names, or omit the setting. |
 | `Tracker N: invalid done_when (a nonblank string of at most 128 characters on one line without control characters)` | Write the goal's completion condition on one line, or omit the setting. |
+| `Tracker N: invalid issue_text (use true or false)` | Write `true` or `false` without quotes, or omit the setting to keep issue text on. |
 | `Tracker N: branch_repos is only for Linear sources` | Remove `branch_repos` from that GitHub source. The same wording covers `workspace`, `project` and `milestone` on a GitHub source, and `repo`, `owner` and `status_field` on a Linear one ("only for GitHub sources"). |
 | `Tracker N: Compass does not know the key "..."` | Fix the spelling of that key or remove it. Up to three keys are named, then "and N more". A key that is not plain lower-case letters and underscores, up to 24 characters, is not named: the line says `Compass does not know a key in this entry`. |
 | `Tracker N: not a valid source` | Check that entry against the source examples above. |

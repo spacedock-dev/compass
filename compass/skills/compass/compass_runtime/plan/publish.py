@@ -78,9 +78,12 @@ PLAN_ITEM_FIELDS: Final = MappingProxyType(
                 "link",
                 "waitsOn",
                 "waitsOnOmitted",
+                "summary",
+                "checklist",
             }
         ),
         "lanes.sessions": frozenset({"key", "linkedBy"}),
+        "lanes.checklist": frozenset({"text", "checked"}),
         "asks": frozenset({"id", "text", "at", "timeLabel", "source", "lane"}),
         "asks.lane": frozenset({"id", "title"}),
         "trackerAsks": frozenset(
@@ -493,6 +496,7 @@ def _lanes(
     marked: _Marked = None,
     *,
     ask_reasons: dict[str, str] | None = None,
+    hidden_issue_text: frozenset[str] = frozenset(),
 ) -> list[dict[str, Any]]:
     published = _published_lanes(lanes)
     items: dict[_IssueCoordinate, list[str]] = defaultdict(list)
@@ -524,6 +528,13 @@ def _lanes(
         }
         if reason and (sentence := _explanation(reason.removesuffix("."), text)):
             row["reason"] = _cap(f"{sentence}.", _TEXT_CHARS)
+        if lane.issue_text is not None and lane.slug not in hidden_issue_text:
+            row["summary"] = lane.issue_text.summary
+            if lane.issue_text.checklist:
+                row["checklist"] = [
+                    {"text": line.text, "checked": line.checked}
+                    for line in lane.issue_text.checklist
+                ]
         rows.append(row)
     return rows
 
@@ -674,6 +685,7 @@ def _merge_tracker_rows(
         merged = _merged_issue(copies)
         # An incomplete copy of the current revision cannot corroborate an older measurement.
         blockers = {copy.blockers for copy in latest}
+        issue_text = {copy.issue_text for copy in latest if copy.issue_text is not None}
         label_copies = (
             [copy for _, copy in current_copies.get(slug, ())]
             if current_copies is not None
@@ -695,6 +707,9 @@ def _merge_tracker_rows(
             issue_conflict=merged is None and any(copies),
             blockers=next(iter(blockers)) if len(blockers) == 1 and merged is not None else None,
             blocked_labels=labels,
+            issue_text=next(iter(issue_text))
+            if len(issue_text) == 1 and merged is not None
+            else None,
         )
         folder = lane_folders.get(slug)
         if folder is not None and lane.folder is None and lane.folder_reason is None:
@@ -1158,7 +1173,14 @@ def _with_tracker_reads(
         )
         joins = _lane_sessions(merged.lanes, published, ancestry, checkout)
         reasons = _item_ask_reasons(settings.trackers, reads, freshest, copies)
-        lanes = _lanes(merged.lanes, joins, text, marked, ask_reasons=reasons)
+        lanes = _lanes(
+            merged.lanes,
+            joins,
+            text,
+            marked,
+            ask_reasons=reasons,
+            hidden_issue_text=hidden_issue_text,
+        )
         return (
             merged,
             _goals(merged.goals, lanes, text),
@@ -1171,6 +1193,14 @@ def _with_tracker_reads(
     tracker_sources, reads, _ = _tracker_projection(observations, settings, trackers)
     local_sources = projected["sources"]
     while reads:
+        freshest = _freshest_goals(reads)
+        # Expiry updates travel in this reply, before the disabled source expires.
+        hidden_issue_text = frozenset(
+            lane.slug
+            for index, fresh in reads.items()
+            if not settings.trackers[index].issue_text
+            for lane in freshest[fresh.data.goals[0].id].lanes
+        )
         merged, goals, lanes, folder_sources = render(reads)
         updates = _tracker_updates(reads, render, goals, lanes, local_sources, tracker_sources)
         # Folder admission and the session join can finish after a read's deadline.

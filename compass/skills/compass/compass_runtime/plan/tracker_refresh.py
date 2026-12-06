@@ -29,8 +29,15 @@ MAX_WORKERS = 4
 TrackerData = model.TrackerData
 
 type Adapter = Callable[[Declaration, tracker_cli.TrackerCLI], TrackerData]
+type IssueTextAdapter = Callable[
+    [Declaration, tracker_cli.TrackerCLI, tuple[model.Lane, ...]], dict[str, model.IssueText]
+]
+type IssueTextKey = tuple[str, str]
 _ADAPTERS: Mapping[str, Adapter] = MappingProxyType(
     {"github": tracker_github.read, "linear": tracker_linear.read}
+)
+_ISSUE_TEXT_ADAPTERS: Mapping[str, IssueTextAdapter] = MappingProxyType(
+    {"github": tracker_github.read_issue_text, "linear": tracker_linear.read_issue_text}
 )
 
 
@@ -56,6 +63,24 @@ class _Flight:
     group: supervise.Group | None = None
 
 
+def _issue_text_key(lane: model.Lane) -> IssueTextKey | None:
+    if lane.tracker_issue_id and lane.date and lane.date.value:
+        return lane.tracker_issue_id, lane.date.value
+    return None
+
+
+def _attach_issue_text(data: TrackerData, held: dict[IssueTextKey, model.IssueText]) -> TrackerData:
+    if not held:
+        return data
+    lanes = tuple(
+        replace(lane, issue_text=held[key])
+        if (key := _issue_text_key(lane)) is not None and key in held
+        else lane
+        for lane in data.lanes
+    )
+    return replace(data, lanes=lanes)
+
+
 class TrackerRefresh:
     def __init__(
         self,
@@ -66,6 +91,7 @@ class TrackerRefresh:
         runner: Callable[..., subprocess.CompletedProcess[Any]] | None = None,
     ) -> None:
         self._adapters = _ADAPTERS if adapters is None else MappingProxyType(dict(adapters))
+        self._issue_text_adapters = _ISSUE_TEXT_ADAPTERS if adapters is None else {}
         self._clock = clock
         self._environment = tracker_cli.environment(os.environ if environ is None else environ)
         self._runner = runner
@@ -77,6 +103,7 @@ class TrackerRefresh:
         self._waiting: dict[SourceKey, Declaration] = {}
         self._active: dict[SourceKey, _Flight] = {}
         self._cache: dict[SourceKey, _Cached] = {}
+        self._held_issue_text: dict[SourceKey, dict[IssueTextKey, model.IssueText]] = {}
 
     def invalidate(self) -> None:
         with self.settings_lock, self._lock:
@@ -94,6 +121,7 @@ class TrackerRefresh:
         self._digest = digest
         self._waiting.clear()
         self._cache.clear()
+        self._held_issue_text.clear()
 
     def observe(
         self,
@@ -218,7 +246,9 @@ class TrackerRefresh:
             entry = replace(current, failed_ahead=entry)
         self._cache[key] = entry
 
-    def _measure(self, source: Declaration, flight: _Flight, deadline: float) -> Observation:
+    def _child(
+        self, source: Declaration, flight: _Flight, deadline: float
+    ) -> tracker_cli.TrackerCLI:
         def check_current() -> None:
             # Also called inside supervise's launch lock. An Event check takes no runtime lock.
             if flight.superseded.is_set():
@@ -230,17 +260,20 @@ class TrackerRefresh:
                 if flight.superseded.is_set():
                     group.cancel()
 
+        check_current()
+        return tracker_cli.TrackerCLI(
+            source,
+            deadline=deadline,
+            clock=self._clock,
+            environ=self._environment,
+            runner=self._runner,
+            check_current=check_current,
+            on_spawn=register,
+        )
+
+    def _measure(self, source: Declaration, flight: _Flight, deadline: float) -> Observation:
         try:
-            check_current()
-            child = tracker_cli.TrackerCLI(
-                source,
-                deadline=deadline,
-                clock=self._clock,
-                environ=self._environment,
-                runner=self._runner,
-                check_current=check_current,
-                on_spawn=register,
-            )
+            child = self._child(source, flight, deadline)
             data = self._adapters[source.provider](source, child)
             now = self._clock()
             if now >= deadline:
@@ -251,17 +284,72 @@ class TrackerRefresh:
             return Observation(reason=tracker_cli.Reason.CLI_FAILED)
         return Observation(data=data, observed_at=now)
 
+    def _publish_membership(
+        self, source: Declaration, result: Observation
+    ) -> tuple[Observation, tuple[model.Lane, ...]]:
+        pending: tuple[model.Lane, ...] = ()
+        if (
+            result.data is not None
+            and source.issue_text
+            and source.provider in self._issue_text_adapters
+        ):
+            current = {
+                key: lane
+                for lane in result.data.lanes
+                if (key := _issue_text_key(lane)) is not None
+            }
+            previous = self._held_issue_text.get(source.key, {})
+            held = {key: previous[key] for key in current.keys() & previous.keys()}
+            self._held_issue_text[source.key] = held
+            pending = tuple(lane for key, lane in current.items() if key not in held)
+            result = replace(result, data=_attach_issue_text(result.data, held))
+        finished_at = result.observed_at if result.observed_at is not None else self._clock()
+        self._store(source.key, result, finished_at)
+        return result, pending
+
+    def _refresh_issue_text(
+        self,
+        source: Declaration,
+        flight: _Flight,
+        membership: Observation,
+        pending: tuple[model.Lane, ...],
+        deadline: float,
+    ) -> None:
+        data = membership.data
+        if data is None:
+            return
+        try:
+            child = self._child(source, flight, deadline)
+            texts = self._issue_text_adapters[source.provider](source, child, pending)
+        except Exception:  # noqa: BLE001 - optional text cannot withdraw published membership
+            return
+        with self._lock:
+            cached = self._cache.get(source.key)
+            if flight.superseded.is_set() or cached is None or cached.observation is not membership:
+                return
+            held = self._held_issue_text[source.key]
+            held.update(
+                (key, texts[lane.slug])
+                for lane in pending
+                if lane.slug in texts and (key := _issue_text_key(lane)) is not None
+            )
+            # Text follows the same membership observation and inherits its expiry.
+            observation = replace(membership, data=_attach_issue_text(data, held))
+            self._cache[source.key] = replace(cached, observation=observation)
+
     def _refresh(self, source: Declaration, flight: _Flight, deadline: float) -> None:
-        result = Observation(reason=tracker_cli.Reason.CLI_FAILED)
         try:
             result = self._measure(source, flight, deadline)
+            with self._lock:
+                if flight.superseded.is_set():
+                    return
+                membership, pending = self._publish_membership(source, result)
+            if pending:
+                self._refresh_issue_text(
+                    source, flight, membership, pending, self._clock() + REFRESH_SECONDS
+                )
         finally:
             with self._lock:
                 del self._active[source.key]
-                if not flight.superseded.is_set():
-                    finished_at = (
-                        result.observed_at if result.observed_at is not None else self._clock()
-                    )
-                    self._store(source.key, result, finished_at)
                 # A settings change drops the queue and a late result cannot restore its data.
                 self._start_waiting()

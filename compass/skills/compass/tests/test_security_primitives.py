@@ -62,8 +62,12 @@ PROCESSES = {
         ("[self._executable, *arguments]",),
         (
             "Rooted tracker CLI with adapter-owned argv, a supervised deadline and an output cap. "
-            "Linear pins its workspace for issue query, milestone list, milestone view and project view. Its only "
-            "API command is linear --workspace <slug> api 'query { viewer { id } }'."
+            "Linear pins its workspace for issue query, milestone list and project view. "
+            "The fixed API reads use linear --workspace <slug> api. They admit "
+            "'query { viewer { id } }' for the account, query ProjectMilestones for milestone "
+            "descriptions and query IssueText for issue descriptions. Through --variables-json, "
+            "the milestone query takes one project UUID and the issue query takes "
+            "1 to 20 unique issue UUIDs."
         ),
     ),
     ("compass_runtime/git_status.py", "_capture_git_read"): (
@@ -570,6 +574,20 @@ class SecurityPrimitivesTest(unittest.TestCase):
         for command in tracker_cli._LINEAR_READ_COMMANDS:
             with self.subTest(command=command):
                 self.assertIn(" ".join(command), rationale)
+
+    def test_linear_read_rationale_describes_the_fixed_queries_and_id_bounds(self) -> None:
+        _, rationale = PROCESSES["compass_runtime/plan/tracker_cli.py", "TrackerCLI._capture"]
+        for detail in (
+            "--workspace",
+            tracker_cli.LINEAR_VIEWER_QUERY,
+            tracker_cli.LINEAR_MILESTONE_QUERY.split("(", 1)[0].strip(),
+            "one project UUID",
+            tracker_cli.LINEAR_ISSUE_TEXT_QUERY.split("(", 1)[0].strip(),
+            "--variables-json",
+            f"{tracker_cli.ISSUE_TEXT_BATCH_SIZE} unique issue UUIDs",
+        ):
+            with self.subTest(detail=detail):
+                self.assertIn(detail, rationale)
 
     def test_plan_primitive_requires_a_reviewed_caller(self) -> None:
         found = violations(

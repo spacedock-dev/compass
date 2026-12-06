@@ -10,7 +10,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Literal
 
 from . import grammar, links, model, tracker_source
-from .markdown import STATUS_UNKNOWN, description_done_when
+from .markdown import STATUS_UNKNOWN, description_done_when, issue_text
 from .tracker_cli import GITHUB_API, GITHUB_GRAPHQL, Reason, TrackerError
 
 if TYPE_CHECKING:
@@ -141,6 +141,12 @@ query ProjectPlacement($id: ID!, $cursor: String) {{
 ISSUE_COMPLETION_QUERY = """
 query IssueCompletion($id: ID!) {
   node(id: $id) { ... on Issue { id number url body } }
+}
+"""
+
+ISSUE_TEXT_QUERY = """
+query IssueText($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on Issue { id number url updatedAt body } }
 }
 """
 
@@ -376,15 +382,20 @@ def _viewer(data: Record) -> str | None:
 type IssueBatch = tuple[tuple[str, model.Lane], ...]
 
 
-def _issue_details(
-    child: TrackerCLI, query: str, batch: IssueBatch
-) -> tuple[Record, tuple[Record, ...]]:
+def _issue_nodes(child: TrackerCLI, query: str, batch: IssueBatch) -> tuple[Record, list[object]]:
     variables = tuple(
         value for identity, _ in batch for value in ("-f", f"variables[ids][]={identity}")
     )
     # An empty source still needs the signed-in account to measure zero asks.
     data = _graphql(child, query, *(variables or ("-f", "variables[ids][]")), optional=True)
     values = grammar.array(data["nodes"], len(batch), min_items=len(batch))
+    return data, values
+
+
+def _issue_details(
+    child: TrackerCLI, query: str, batch: IssueBatch
+) -> tuple[Record, tuple[Record, ...]]:
+    data, values = _issue_nodes(child, query, batch)
     return data, tuple(grammar.dictionary(row) for row in values)
 
 
@@ -532,6 +543,34 @@ def _enrich(
     )
 
 
+def _item_text(value: object, identity: str, lane: model.Lane) -> model.IssueText | None:
+    try:
+        row = grammar.dictionary(value)
+        verified = _same_issue(row, identity, lane)
+    except (KeyError, ValueError):
+        return None
+    body = row.get("body")
+    if verified and lane.date and row.get("updatedAt") == lane.date.value and isinstance(body, str):
+        return issue_text(body)
+    return None
+
+
+def read_issue_text(
+    _source: tracker_source.Declaration, child: TrackerCLI, lanes: tuple[model.Lane, ...]
+) -> dict[str, model.IssueText]:
+    requested = ((lane.tracker_issue_id, lane) for lane in lanes if lane.tracker_issue_id)
+    texts = {}
+    for batch in batched(requested, _OPTIONAL_BATCH_SIZE):
+        try:
+            _, rows = _issue_nodes(child, ISSUE_TEXT_QUERY, batch)
+        except (KeyError, ValueError, TrackerError):
+            continue
+        for (identity, lane), row in zip(batch, rows, strict=True):
+            if item_text := _item_text(row, identity, lane):
+                texts[lane.slug] = item_text
+    return texts
+
+
 def _rows(
     goal: model.Goal,
     issues: Sequence[IssueRow],
@@ -544,7 +583,8 @@ def _rows(
     project_status_lanes: set[str] = set()
     for issue, project_status in issues:
         coordinate = _issue_ref(issue)
-        slug = _slug("issue", tracker_source.node_id(issue["id"]))
+        identity = tracker_source.node_id(issue["id"])
+        slug = _slug("issue", identity)
         if (
             slug in lanes
             or coordinate in coordinates
@@ -578,6 +618,7 @@ def _rows(
             state_reason=reason,
             # The issue's own URL was validated above; only its repository and number are kept.
             issue=coordinate,
+            tracker_issue_id=identity,
         )
     return model.TrackerData(
         (replace(goal, lanes=tuple(lanes)),),
@@ -681,7 +722,9 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
         placed = _parent_steps(source, child, goal, identity, direct, flat)
     except (KeyError, ValueError, TrackerError):
         placed = None
-    return placed if placed is not None else _enrich(source, child, flat, issues)
+    if placed is not None:
+        return placed
+    return _enrich(source, child, flat, issues)
 
 
 def _step_children(

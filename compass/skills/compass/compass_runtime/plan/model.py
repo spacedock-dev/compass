@@ -169,6 +169,18 @@ class BlockedLabels:
 
 
 @dataclass(frozen=True)
+class ChecklistLine:
+    text: str = field(repr=False)
+    checked: bool
+
+
+@dataclass(frozen=True)
+class IssueText:
+    summary: str | None = field(repr=False)
+    checklist: tuple[ChecklistLine, ...] = ()
+
+
+@dataclass(frozen=True)
 class Lane:
     slug: str
     goal: str | None
@@ -193,6 +205,8 @@ class Lane:
     blocked_labels: BlockedLabels | None = field(default=None, repr=False)
     tracker_folder: bool = False
     tracker_item: bool = False
+    issue_text: IssueText | None = None
+    tracker_issue_id: str | None = field(default=None, repr=False)
 
 
 def file_state_reason(state: str | None) -> str | None:

@@ -3,23 +3,32 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from dataclasses import replace
 from datetime import date
+from itertools import batched
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from compass_runtime import records
 
 from . import grammar, links, markdown, model, tracker_source
-from .tracker_cli import LINEAR_VIEWER_QUERY, Reason, TrackerError
+from .tracker_cli import (
+    ISSUE_TEXT_BATCH_SIZE,
+    LINEAR_ISSUE_TEXT_QUERY,
+    LINEAR_MILESTONE_LIMIT,
+    LINEAR_MILESTONE_QUERY,
+    LINEAR_VIEWER_QUERY,
+    Reason,
+    TrackerError,
+)
 
 if TYPE_CHECKING:
     from .tracker_cli import TrackerCLI
 
 # The CLI paginates internally for --limit all. Compass bounds its decoded rows as well as bytes.
 _ROW_LIMIT = 200
-_DESCRIPTION_LIMIT = 50
 # The CLI flattens the default label page without reporting whether another page exists.
 _LABEL_PAGE_SIZE = 50
 # The pinned CLI flattens this first page without reporting whether another page exists.
@@ -157,27 +166,51 @@ def _milestone(
     return matches[0]
 
 
-def _milestone_done_when(
-    child: TrackerCLI, root: tuple[str, ...], project_id: str, identity: str
-) -> str | None:
+def _milestone_descriptions(
+    child: TrackerCLI, workspace: str, project_id: str
+) -> dict[str, str | None]:
     try:
-        row = _object(
-            child.read_json((*root, "milestone", "view", identity, "--json"), optional=True),
-            "id project description",
+        response = child.read_json(
+            (
+                "--workspace",
+                workspace,
+                "api",
+                LINEAR_MILESTONE_QUERY,
+                "--variables-json",
+                json.dumps({"id": project_id}),
+            ),
+            optional=True,
         )
-        parent = _object(row["project"], "id")
-        if tracker_source.linear_id(row["id"]) != identity or (
-            tracker_source.linear_id(parent["id"]) != project_id
+        data = _object(_object(response, "data")["data"], "project")
+        project = _object(data["project"], "id projectMilestones")
+        connection = _object(project["projectMilestones"], "nodes pageInfo")
+        if tracker_source.linear_id(project["id"]) != project_id or (
+            _object(connection["pageInfo"], "hasNextPage")["hasNextPage"] is not False
         ):
-            return None
-        return markdown.description_done_when(row["description"], maximum=2048)
+            return {}
+        nodes = grammar.array(connection["nodes"], LINEAR_MILESTONE_LIMIT)
     except (ValueError, TrackerError):
-        return None
+        return {}
+    descriptions = {}
+    for value in nodes:
+        try:
+            row = _object(value, "id project description")
+            identity = tracker_source.linear_id(row["id"])
+            parent = _object(row["project"], "id")
+            if tracker_source.linear_id(parent["id"]) != project_id:
+                continue
+        except (ValueError, TrackerError):
+            continue
+        if identity in descriptions:
+            return {}
+        descriptions[identity] = markdown.description_done_when(row["description"], maximum=2048)
+    return descriptions
 
 
 def _project_steps(
     child: TrackerCLI,
     root: tuple[str, ...],
+    workspace: str,
     project_id: str,
     rows: list[object],
     lanes: tuple[model.Lane, ...],
@@ -208,14 +241,12 @@ def _project_steps(
             ordered.append((order, identity, _name(row["name"])))
     except (KeyError, ValueError, TrackerError):
         return ()
-    # The list is not returned in manual order and does not carry descriptions.
+    descriptions = _milestone_descriptions(child, workspace, project_id)
     steps = [
         model.Step(
             number,
             name,
-            _milestone_done_when(child, root, project_id, identity)
-            if number <= _DESCRIPTION_LIMIT
-            else None,
+            descriptions.get(identity),
             tuple(placements[identity]),
         )
         for number, (_, identity, name) in enumerate(sorted(ordered), 1)
@@ -262,6 +293,7 @@ def _lane(
         state=state,
         state_reason=reason,
         issue=_issue(row.get("identifier"), url_key, source.workspace, source.branch_repos),
+        tracker_issue_id=identity,
         additional_dates=tuple(
             stamp
             for stamp in (
@@ -382,6 +414,58 @@ def _ask_read(
     return model.TrackerAskRead(viewer, issues)
 
 
+def _text_rows(
+    child: TrackerCLI, workspace: str, ids: dict[str, model.Lane]
+) -> dict[str, dict[str, object]]:
+    response = child.read_json(
+        (
+            "--workspace",
+            workspace,
+            "api",
+            LINEAR_ISSUE_TEXT_QUERY,
+            "--variables-json",
+            json.dumps({"ids": list(ids)}),
+        ),
+        optional=True,
+    )
+    data = _object(_object(response, "data")["data"], "issues")
+    issues = _object(data["issues"], "nodes pageInfo")
+    if _object(issues["pageInfo"], "hasNextPage")["hasNextPage"] is not False:
+        raise TrackerError(Reason.PARTIAL)
+    rows = {}
+    for value in grammar.array(issues["nodes"], len(ids)):
+        row = _object(value, "id updatedAt description")
+        identity = tracker_source.linear_id(row["id"])
+        if identity not in ids or identity in rows:
+            raise TrackerError(Reason.PARTIAL)
+        rows[identity] = row
+    return rows
+
+
+def read_issue_text(
+    source: tracker_source.Declaration, child: TrackerCLI, lanes: tuple[model.Lane, ...]
+) -> dict[str, model.IssueText]:
+    if not isinstance(source, tracker_source.LinearDeclaration):
+        raise TrackerError(Reason.UNREADABLE_OUTPUT)
+    requested = ((lane.tracker_issue_id, lane) for lane in lanes if lane.tracker_issue_id)
+    texts = {}
+    for batch in batched(requested, ISSUE_TEXT_BATCH_SIZE):
+        ids = dict(batch)
+        try:
+            entries = _text_rows(child, source.workspace, ids)
+        except (ValueError, TrackerError):
+            continue
+        for identity, row in entries.items():
+            lane = ids[identity]
+            if lane.date and lane.date.value == row["updatedAt"]:
+                body = row["description"]
+                if (body is None or isinstance(body, str)) and (
+                    text := markdown.issue_text(body or "")
+                ):
+                    texts[lane.slug] = text
+    return texts
+
+
 def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.TrackerData:
     root = ("--workspace", source.workspace, "--no-input")
     project = _project(child, root, source.workspace, source.project)
@@ -426,7 +510,11 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         additional_dates=additional_dates,
     )
     ask_read = _ask_read(source, child, rows, lanes)
-    steps = _project_steps(child, root, project_id, rows, lanes) if milestone_id is None else ()
+    steps = (
+        _project_steps(child, root, source.workspace, project_id, rows, lanes)
+        if milestone_id is None
+        else ()
+    )
     lanes = tuple(
         replace(
             lane,

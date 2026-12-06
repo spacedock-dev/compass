@@ -43,9 +43,33 @@ _FLOW = re.compile(r"(flowchart|graph) +(?:LR|RL|TB|TD|BT)")
 _TRAILING_DATE = re.compile(r" +[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _DONE_WHEN = re.compile(r"Done when(?: *: *| +|$)(.*)")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
-_MULTILINE_VALUE = re.compile(
-    r"""[=:] *(?:"(?:[^"\\\n]|\\[^\n])*+\\?\n|'(?:[^'\\\n]|\\[^\n])*+\\?\n)"""
+_OPEN_QUOTED_LINE = r"""(?:"(?:[^"\\\n]|\\[^\n])*+\\?\n|'(?:[^'\\\n]|\\[^\n])*+\\?\n)"""
+_MULTILINE_VALUE = re.compile(r"[=:] *" + _OPEN_QUOTED_LINE)
+_ISSUE_MULTILINE_VALUE = re.compile(
+    r"""(?:=|(?<![\w-])(?:[\w-]+[_-])?(?:authorization|password|passwd|passphrase|pwd|"""
+    r"""secret|token|api[_-]?key|key)["']? *:)[ \t]*""" + _OPEN_QUOTED_LINE,
+    re.IGNORECASE,
 )
+_ISSUE_INLINE_MARKER = re.compile(r"`+|<!--|-->")
+_ISSUE_BRACKET_TAGS = re.compile(r"(?:\[[^\[\]\n]+\] +)+\[[^\[\]\n]+\](?=: )")
+_ISSUE_FRONT_MATTER = {"---": {"---", "..."}, "+++": {"+++"}}
+_ISSUE_METADATA = re.compile(r"[\w.-]+(?: *: +| *= *)\S.*")
+_ISSUE_SETEXT = re.compile(r" {0,3}(?:=+|-+) *")
+_ISSUE_LIST = re.compile(r" {0,3}([-+*]|[0-9]{1,9}[.)]) +")
+_ISSUE_LIST_INDENT = ("  ", "\t")
+_ISSUE_TASK = re.compile(r"- \[([ x])\] +(.+)")
+_ISSUE_HTML_TAG = re.compile(
+    r"<(/?)(details|figure|picture|table|pre|script|style|div)\b[^<>]*>", re.IGNORECASE
+)
+_ISSUE_NON_PROSE = re.compile(
+    r"(?: {4}|\t)| {0,3}(?:>|\||<(?:[a-z][a-z0-9-]*\b|/)|\[[^\[\]]+\]: +\S|\[?!\[|`{3,}|~{3,}"
+    r"|(?: *[-*_]){3,} *$|_No response_ *$)",
+    re.IGNORECASE,
+)
+_ISSUE_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+_ISSUE_SUMMARY_CHARS = 280
+_ISSUE_CHECKLIST_LINES = 20
+_ISSUE_LINE_CHARS = 200
 
 
 class ParseError(ValueError):
@@ -146,6 +170,219 @@ def description_done_when(description: object, *, maximum: int = 4096) -> str | 
         end = _SENTENCE_END.search(text)
         chosen = text if end is None else text[: end.start()]
     return chosen if 0 < len(chosen) <= maximum and grammar.is_line(chosen) else None
+
+
+type _IssueLine = tuple[tuple[int, str] | None, str | None]
+
+
+def _without_issue_front_matter(text: str) -> str:
+    first, _, rest = text.partition("\n")
+    if closing := _ISSUE_FRONT_MATTER.get(first):
+        after_first = rest.split("\n")
+        for offset, line in enumerate(after_first):
+            if offset and line.strip() in closing:
+                return "\n".join(after_first[offset + 1 :])
+            if not _ISSUE_METADATA.fullmatch(line):
+                break
+    return text
+
+
+def _strip_issue_comments(line: str, in_comment: bool) -> tuple[str, bool]:
+    markers = list(_ISSUE_INLINE_MARKER.finditer(line))
+    last_tick = {m[0]: m.start() for m in markers if m[0].startswith("`")}
+    output = []
+    cursor = 0
+    code = ""
+    for marker in markers:
+        word = marker[0]
+        if in_comment:
+            if word == "-->":
+                in_comment = False
+                cursor = marker.end()
+        elif code:
+            if word == code:
+                code = ""
+        elif word == "<!--":
+            output.append(line[cursor : marker.start()])
+            in_comment = True
+        elif word in last_tick and marker.start() < last_tick[word]:
+            code = word
+    if not in_comment:
+        output.append(line[cursor:])
+    return "".join(output), in_comment
+
+
+def _issue_markup(body: str) -> Iterator[str | None]:
+    text = _without_issue_front_matter(body.removeprefix("\ufeff").replace("\r\n", "\n"))
+    fence = ""
+    comment = False
+    for raw in text.split("\n"):
+        marker = _FENCE.fullmatch(raw.lstrip(" \t")) if not comment else None
+        if fence:
+            if marker and marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+        elif marker:
+            fence = marker[1]
+            yield raw if raw.startswith(_ISSUE_LIST_INDENT) else None
+        else:
+            line, comment = _strip_issue_comments(raw, comment)
+            yield line
+
+
+def _issue_blocks(body: str) -> Iterator[_IssueLine]:
+    tags: list[str] = []
+    for line in _issue_markup(body):
+        if line is None:
+            yield None, None
+        elif tags or _ISSUE_HTML_TAG.match(line.lstrip(" ")):
+            for tag in _ISSUE_HTML_TAG.finditer(line):
+                name = tag[2].lower()
+                if not tag[1]:
+                    tags.append(name)
+                elif tags and tags[-1] == name:
+                    tags.pop()
+            yield None, None
+        elif heading := Line(0, line).heading():
+            yield heading, None
+        else:
+            yield None, line
+
+
+def _issue_lines(body: str) -> Iterator[_IssueLine]:
+    prose_lines: list[str] = []
+    for heading, line in _issue_blocks(body):
+        if prose_lines and line and _ISSUE_SETEXT.fullmatch(line):
+            level = 1 if line.lstrip().startswith("=") else 2
+            yield (level, " ".join(part.strip() for part in prose_lines)), None
+            prose_lines.clear()
+            continue
+        if line and line.strip() and not (_ISSUE_LIST.match(line) or _ISSUE_NON_PROSE.match(line)):
+            prose_lines.append(line)
+            continue
+        yield from ((None, part) for part in prose_lines)
+        prose_lines.clear()
+        yield heading, line
+    yield from ((None, part) for part in prose_lines)
+
+
+def _issue_paragraph(lines: tuple[_IssueLine, ...]) -> str:
+    paragraph: list[str] = []
+    in_list = False
+    for _, line in lines:
+        if line is None:
+            in_list = False
+        elif _ISSUE_LIST.match(line):
+            in_list = True
+        elif line.strip() and not line.startswith(_ISSUE_LIST_INDENT):
+            in_list = False
+        if in_list or not line or not line.strip() or _ISSUE_NON_PROSE.match(line):
+            if paragraph:
+                break
+        else:
+            paragraph.append(line)
+    return "\n".join(paragraph)
+
+
+def _ends_issue_task_list(
+    line: str | None, indent: int, marker: str, root: tuple[int, str]
+) -> bool:
+    if line is None:
+        return True
+    if marker:
+        return indent < root[0] or (indent == root[0] and marker != root[1])
+    # Loose lists allow blank lines and indented notes between tasks.
+    return bool(line.strip()) and indent < root[0] + 2
+
+
+def _issue_task_blocks(
+    lines: tuple[_IssueLine, ...],
+) -> Iterator[tuple[tuple[int, str] | None, list[re.Match[str]]]]:
+    tasks: list[re.Match[str]] = []
+    root: tuple[int, str] | None = None
+    parents: list[tuple[int, int]] = []
+    for heading, line in (*lines, (None, None)):
+        content = (line or "").lstrip(" \t")
+        prefix = (line or "")[: len(line or "") - len(content)]
+        indent = len(prefix.expandtabs(4))
+        bullet = _ISSUE_LIST.match(content)
+        marker = bullet[1][-1] if bullet else ""
+        if root and _ends_issue_task_list(line, indent, marker, root):
+            yield None, tasks
+            tasks = []
+            root = None
+            parents.clear()
+        if heading:
+            yield heading, []
+        if not bullet:
+            continue
+        if not root:
+            if indent >= 4:
+                continue
+            root = indent, marker
+        while parents and indent <= parents[-1][0]:
+            parents.pop()
+        if parents and indent >= parents[-1][1] + 4:
+            continue
+        parents.append((indent, indent + bullet.end()))
+        if match := _ISSUE_TASK.fullmatch(content):
+            tasks.append(match)
+
+
+def _issue_tasks(lines: tuple[_IssueLine, ...]) -> list[re.Match[str]]:
+    first: list[re.Match[str]] = []
+    section: int | None = None
+    for heading, tasks in _issue_task_blocks(lines):
+        if heading:
+            level, title = heading
+            if section is not None and level <= section:
+                section = None
+            if section is None and title.casefold().startswith("done when"):
+                section = level
+        elif not tasks:
+            continue
+        elif section is not None:
+            return tasks
+        elif not first:
+            first = tasks
+    return first
+
+
+def _issue_words(text: str) -> str:
+    redacted = records.redact_secrets(text.replace("\t", " "))
+    joined = " ".join(_ISSUE_CONTROLS.sub("", line).strip() for line in redacted.split("\n"))
+    safe = records.redact_secrets(joined)
+    if tags := _ISSUE_BRACKET_TAGS.match(safe):
+        # The link filter consumes reference definitions. Consecutive tags can introduce prose.
+        return (records.hosts_only(tags[0])[0] + records.hosts_only(safe[tags.end() :])[0]).strip()
+    return records.hosts_only(safe)[0].strip()
+
+
+def issue_text(body: str) -> model.IssueText | None:
+    lines = tuple(_issue_lines(body))
+    # Check the visible body before selecting individual fields. A partial quoted value could
+    # escape redaction when its continuation lies outside the chosen paragraph or checklist line.
+    visible = "\n".join(
+        _ISSUE_CONTROLS.sub("", (line or "").replace("\t", " ")) for _, line in lines
+    )
+    if _ISSUE_MULTILINE_VALUE.search(visible):
+        return None
+    summary = _issue_words(_issue_paragraph(lines))
+    checklist: list[model.ChecklistLine] = []
+    notice = ""
+    for task in _issue_tasks(lines):
+        words = _issue_words(task[2])
+        text, _ = records.cut_text(words, _ISSUE_LINE_CHARS, len(words))
+        if not text.strip():
+            continue
+        if len(checklist) == _ISSUE_CHECKLIST_LINES:
+            # The page counts rendered rows. Showing a prefix would report a false total.
+            notice = f"Checklist exceeds {_ISSUE_CHECKLIST_LINES} lines."
+            checklist.clear()
+            break
+        checklist.append(model.ChecklistLine(text, task[1] == "x"))
+    suffix = f" {notice}" if notice else ""
+    summary, _ = records.cut_text(summary, _ISSUE_SUMMARY_CHARS - len(suffix), len(summary))
+    return model.IssueText((summary + suffix).strip() or None, tuple(checklist))
 
 
 def _label(line: Line, spec: settings.BriefLabel, emphasis: tuple[str, ...]) -> str | None:
