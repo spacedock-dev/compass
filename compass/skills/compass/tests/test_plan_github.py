@@ -9,7 +9,16 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from compass_runtime.plan import grammar, model, publish, settings, tracker_refresh, tracker_source
+from compass_runtime import records
+from compass_runtime.plan import (
+    grammar,
+    model,
+    publish,
+    settings,
+    tracker_cli,
+    tracker_refresh,
+    tracker_source,
+)
 
 from .test_plan_trackers import TrackerTestCase
 
@@ -274,6 +283,7 @@ class GitHubAdapterTest(TrackerTestCase):
         self.calls: list[tuple[str, ...]] = []
         self.enrichment_calls: list[tuple[str, ...]] = []
         self.fact_calls: list[tuple[str, ...]] = []
+        self.text_calls: list[tuple[str, ...]] = []
         self.attempt = 0
 
     def read(
@@ -283,6 +293,7 @@ class GitHubAdapterTest(TrackerTestCase):
         same_settings: bool = False,
         wire: Callable[[tuple[str, ...], dict[str, Any]], Any] | None = None,
         enrich: Callable[[tuple[str, ...]], Any] | None = None,
+        issue_text: Callable[[tuple[str, ...]], Any] | None = None,
     ) -> tracker_refresh.Observation:
         if not same_settings:
             self.attempt += 1
@@ -290,6 +301,7 @@ class GitHubAdapterTest(TrackerTestCase):
         self.calls.clear()
         self.enrichment_calls.clear()
         self.fact_calls.clear()
+        self.text_calls.clear()
         pending = iter(responses)
         asks = AskReplay()
 
@@ -303,15 +315,25 @@ class GitHubAdapterTest(TrackerTestCase):
             ) is not None and "query StepChildren" not in " ".join(args)
             ask_query = "query IssueAsks" in " ".join(args)
             blockers_query = "query IssueBlockers" in " ".join(args)
+            text_query = "query IssueText" in " ".join(args)
             facts = ask_query or blockers_query
             calls = (
-                self.fact_calls if facts else self.enrichment_calls if enrichment else self.calls
+                self.text_calls
+                if text_query
+                else self.fact_calls
+                if facts
+                else self.enrichment_calls
+                if enrichment
+                else self.calls
             )
             calls.append(args)
             missing = missing_graphql_variable(argv)
             response: Any
             if missing is not None:
                 response = 1, missing, b""
+            elif text_query:
+                self.assertTrue(enrichment)
+                response = issue_text(args) if issue_text is not None else (1, b"", b"not found")
             elif facts:
                 self.assertTrue(enrichment)
                 if enrich is not None:
@@ -351,6 +373,181 @@ class GitHubAdapterTest(TrackerTestCase):
         return publish._project(
             model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
         )
+
+    def item_with_text(self, body: str) -> dict[str, Any]:
+        row = issue(3)
+        read = self.read(
+            MILESTONE,
+            MILESTONE_INFO,
+            milestone_page(row),
+            issue_text=lambda _: {"data": {"nodes": [{**row, "body": body}]}},
+        )
+        (item,) = self.work_map_payload(self.measured(read))["lanes"]
+        self.assertTrue(all(" body " not in " ".join(args) for args in self.calls))
+        return item  # type: ignore[no-any-return]
+
+    def test_a_reader_sees_two_of_three_github_tasks_under_done_when(self) -> None:
+        item = self.item_with_text(
+            "---\ntitle: Template instructions\n---\n"
+            "<!-- Tell us what happened\n- [x] hidden task -->\n"
+            "![Template screenshot](https://example.org/image.png)\n"
+            "<details>\n<summary>Template help</summary>\nDescribe the problem here.\n</details>\n"
+            "## Description\n_No response_\n\n"
+            "A new map covers the whole estuary.\nIt shows the ferry stops.\n\n"
+            "### Notes\n- [x] Ignore this list\n"
+            "## dOnE WhEn the map is ready\n### Field work\n"
+            "- [x] Survey the flats\n  Start at the north end.\n\n"
+            "- [ ] Print the map\n- [x] Label ferry stops\n"
+            "## Other work\n- [x] Also ignore this list"
+        )
+        self.assertEqual(
+            "A new map covers the whole estuary. It shows the ferry stops.", item["summary"]
+        )
+        self.assertEqual(
+            [
+                {"text": "Survey the flats", "checked": True},
+                {"text": "Print the map", "checked": False},
+                {"text": "Label ferry stops", "checked": True},
+            ],
+            item["checklist"],
+        )
+
+    def test_a_reader_gets_the_first_actual_task_list_when_there_is_no_done_when(self) -> None:
+        item = self.item_with_text(
+            "Template title\n==============\n\n"
+            "```md\n- [x] Code example\n```\n"
+            "- A note from the template\n  More boilerplate in the same list item.\n\n"
+            "Build a paper globe.\n\n"
+            "* [x] Different syntax\n+ [ ] Also different\n- [X] Uppercase\n"
+            "- [x] Cut the globe\n- [ ] Hang the globe\n\n"
+            "* A different loose list\n\n- [x] A later list"
+        )
+        self.assertEqual("Build a paper globe.", item["summary"])
+        self.assertEqual(
+            [
+                {"text": "Cut the globe", "checked": True},
+                {"text": "Hang the globe", "checked": False},
+            ],
+            item["checklist"],
+        )
+        self.assertEqual(
+            [{"text": "First task", "checked": True}],
+            self.item_with_text("- [x] First task\n\n```\nexample\n```\n\n- [ ] Later task")[
+                "checklist"
+            ],
+        )
+
+    def test_a_reader_gets_hostnames_and_redacted_credentials_in_issue_text(self) -> None:
+        fake = "ghp_" + "0123456789abcdefghij" * 2
+        item = self.item_with_text(
+            f"See [the map](https://example.org/private?key=hidden) with {fake}.\n\n"
+            f"- [ ] Check https://example.net/private/receipt and {fake}"
+        )
+        self.assertEqual(
+            f"See [the map] (example.org) with ghp_{records.SECRET_MARKER}.", item["summary"]
+        )
+        self.assertEqual(
+            [{"text": f"Check example.net and ghp_{records.SECRET_MARKER}", "checked": False}],
+            item["checklist"],
+        )
+
+    def test_a_reader_gets_rtl_words_without_direction_overrides_or_controls(self) -> None:
+        item = self.item_with_text(
+            "A\u202e\u2067\x07\x85\tB שלום.\n\n- [x] F\u2069\x7f\u202aIRST שלום"
+        )
+        self.assertEqual("AB שלום.", item["summary"])
+        self.assertEqual([{"text": "FIRST שלום", "checked": True}], item["checklist"])
+
+    def test_a_reader_sees_an_ellipsis_when_the_summary_hits_its_cap(self) -> None:
+        item = self.item_with_text("S" * 281 + "\n\n- [x] Sized normally")
+        self.assertEqual("S" * 279 + "…", item["summary"])
+        self.assertEqual("S" * 280, self.item_with_text("S" * 280)["summary"])
+
+    def test_a_reader_sees_an_ellipsis_when_a_checklist_line_hits_its_cap(self) -> None:
+        item = self.item_with_text(
+            "Short paragraph.\n\n- [x] " + "T" * 201 + "\n- [ ] " + "U" * 200
+        )
+        self.assertEqual(
+            [{"text": "T" * 199 + "…", "checked": True}, {"text": "U" * 200, "checked": False}],
+            item["checklist"],
+        )
+
+    def test_a_reader_sees_the_checklist_limit_without_a_partial_total(self) -> None:
+        tasks = "\n".join(f"- [x] Map fixture {i}" for i in range(20))
+        self.assertEqual(20, len(self.item_with_text(tasks)["checklist"]))
+        item = self.item_with_text("S" * 300 + "\n\n" + tasks + "\n- [ ] Map another fixture")
+        self.assertNotIn("checklist", item)
+        self.assertLessEqual(len(item["summary"]), 280)
+        self.assertTrue(item["summary"].endswith("… Checklist exceeds 20 lines."))
+        without_prose = self.item_with_text(tasks + "\n- [ ] Map another fixture")
+        self.assertEqual("Checklist exceeds 20 lines.", without_prose["summary"])
+        self.assertNotIn("checklist", without_prose)
+
+    def test_a_reader_can_distinguish_an_unread_body_from_one_with_no_checklist(self) -> None:
+        row = issue(3)
+        missing = self.measured(self.read(MILESTONE, MILESTONE_INFO, milestone_page(row)))
+        (unread,) = self.work_map_payload(missing)["lanes"]
+        measured = self.item_with_text("<!-- Nothing filled in yet. -->")
+        self.assertEqual(unread["id"], measured["id"])
+        self.assertNotIn("summary", unread)
+        self.assertIsNone(measured["summary"])
+        for item in (unread, measured, self.item_with_text("Just some prose.")):
+            self.assertNotIn("checklist", item)
+
+    def test_a_reader_can_disable_github_issue_text_without_losing_items(self) -> None:
+        row = issue(3)
+        data = self.measured(
+            self.read({**MILESTONE, "issue_text": False}, MILESTONE_INFO, milestone_page(row))
+        )
+        (item,) = self.work_map_payload(data)["lanes"]
+        self.assertEqual([], self.text_calls)
+        self.assertNotIn("summary", item)
+        self.assertNotIn("checklist", item)
+        self.assertEqual(self.item_with_text("Prose.")["id"], item["id"])
+
+    def test_a_reader_keeps_every_item_when_a_later_github_body_batch_exceeds_the_cap(self) -> None:
+        rows = [issue(i) for i in range(1, 22)]
+        expected = {row["id"]: row for row in rows}
+
+        def reply(args: tuple[str, ...]) -> Any:
+            nodes = [
+                {**expected[arg.partition("=")[2]], "body": "Normal paragraph."}
+                for arg in args
+                if arg.startswith("variables[ids][]=")
+            ]
+            if len(nodes) == 1:
+                nodes[0]["body"] = "B" * tracker_cli.STDOUT_LIMIT
+            return {"data": {"nodes": nodes}}
+
+        first = self.measured(
+            self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows), issue_text=reply)
+        )
+        capped = self.work_map_payload(first)["lanes"]
+        self.assertEqual(2, len(self.text_calls))
+        self.assertEqual(21, len(capped))
+        self.assertTrue(all("summary" not in item and "checklist" not in item for item in capped))
+        no_text = self.measured(self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows)))
+        self.assertEqual(capped, self.work_map_payload(no_text)["lanes"])
+
+    def test_a_reader_never_sees_text_returned_for_the_wrong_github_issue(self) -> None:
+        original = issue(3)
+        for row in (issue(4), {**original, "updatedAt": "2026-12-06T08:00:00Z"}):
+            with self.subTest(row=row):
+
+                def reply(_: tuple[str, ...], row: dict[str, Any] = row) -> object:
+                    return {"data": {"nodes": [{**row, "body": "Wrong text."}]}}
+
+                data = self.measured(
+                    self.read(
+                        MILESTONE,
+                        MILESTONE_INFO,
+                        milestone_page(original),
+                        issue_text=reply,
+                    )
+                )
+                (item,) = self.work_map_payload(data)["lanes"]
+                self.assertEqual(original["url"], item["link"])
+                self.assertNotIn("summary", item)
 
     def test_a_reader_sees_both_github_blockers_and_can_derive_three_reverse_edges(self) -> None:
         rows = [issue(number) for number in range(1, 7)]

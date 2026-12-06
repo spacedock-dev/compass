@@ -50,6 +50,24 @@ from .test_first_layer_words import PUBLIC_TRACKER_TOKENS, _glossary_words
 
 
 class TrackerPlanGuideTest(unittest.TestCase):
+    def test_a_reader_can_find_the_issue_text_publication_boundary(self) -> None:
+        root = SERVER_PATH.parents[3]
+        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        section = security.split("### Published plan fields", 1)[1].split("\n### ", 1)[0]
+        lanes = next(row for row in section.splitlines() if row.startswith("| `lanes` |"))
+        for field in ("`summary`", "`checklist`"):
+            self.assertIn(field, lanes)
+        for limit in (
+            "280 characters",
+            "20 lines",
+            "200 characters",
+            "control characters",
+            '"issue_text": false',
+        ):
+            self.assertIn(limit, " ".join(section.split()))
+        guide = (root / "docs/how-to/05-plan-board.md").read_text(encoding="utf-8")
+        self.assertIn('"issue_text": false', guide)
+
     def test_workspace_tracker_refusal_sentences_are_documented(self) -> None:
         security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
         reasons = " ".join(

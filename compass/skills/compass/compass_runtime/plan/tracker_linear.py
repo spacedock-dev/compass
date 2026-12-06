@@ -3,16 +3,24 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from dataclasses import replace
 from datetime import date
+from itertools import batched
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from compass_runtime import records
 
 from . import grammar, links, markdown, model, tracker_source
-from .tracker_cli import LINEAR_VIEWER_QUERY, Reason, TrackerError
+from .tracker_cli import (
+    ISSUE_TEXT_BATCH_SIZE,
+    LINEAR_ISSUE_TEXT_QUERY,
+    LINEAR_VIEWER_QUERY,
+    Reason,
+    TrackerError,
+)
 
 if TYPE_CHECKING:
     from .tracker_cli import TrackerCLI
@@ -382,6 +390,66 @@ def _ask_read(
     return model.TrackerAskRead(viewer, issues)
 
 
+def _text_rows(
+    child: TrackerCLI, workspace: str, ids: dict[str, model.Lane]
+) -> dict[str, dict[str, object]]:
+    response = child.read_json(
+        (
+            "--workspace",
+            workspace,
+            "api",
+            LINEAR_ISSUE_TEXT_QUERY,
+            "--variables-json",
+            json.dumps({"ids": list(ids)}),
+        ),
+        optional=True,
+    )
+    data = _object(_object(response, "data")["data"], "issues")
+    issues = _object(data["issues"], "nodes pageInfo")
+    if _object(issues["pageInfo"], "hasNextPage")["hasNextPage"] is not False:
+        raise TrackerError(Reason.PARTIAL)
+    rows = {}
+    for value in grammar.array(issues["nodes"], len(ids)):
+        row = _object(value, "id updatedAt description")
+        identity = tracker_source.linear_id(row["id"])
+        if identity not in ids or identity in rows:
+            raise TrackerError(Reason.PARTIAL)
+        rows[identity] = row
+    return rows
+
+
+def _with_issue_text(
+    child: TrackerCLI,
+    source: tracker_source.LinearDeclaration,
+    rows: list[object],
+    lanes: tuple[model.Lane, ...],
+) -> tuple[model.Lane, ...]:
+    if not source.issue_text:
+        return lanes
+    requested = (
+        (tracker_source.linear_id(_object(row, "id")["id"]), lane)
+        for row, lane in zip(rows, lanes, strict=True)
+    )
+    texts = {}
+    for batch in batched(requested, ISSUE_TEXT_BATCH_SIZE):
+        ids = dict(batch)
+        try:
+            entries = _text_rows(child, source.workspace, ids)
+        except TrackerError as exc:
+            if exc.reason == Reason.LIMIT_EXCEEDED:
+                return lanes
+            continue
+        except ValueError:
+            continue
+        for identity, row in entries.items():
+            lane = ids[identity]
+            if lane.date and lane.date.value == row["updatedAt"]:
+                body = row["description"]
+                if body is None or isinstance(body, str):
+                    texts[lane.slug] = markdown.issue_text(body or "")
+    return tuple(replace(lane, issue_text=texts.get(lane.slug)) for lane in lanes)
+
+
 def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.TrackerData:
     root = ("--workspace", source.workspace, "--no-input")
     project = _project(child, root, source.workspace, source.project)
@@ -438,7 +506,7 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
     goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs, steps)
     return model.TrackerData(
         (goal,),
-        lanes,
+        _with_issue_text(child, source, rows, lanes),
         ask_read=ask_read,
         source_address=_project_address(project, source.workspace),
     )

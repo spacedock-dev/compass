@@ -54,6 +54,7 @@ the milestone's due date when set.
     "ask_labels": ["needs-me", "needs-review"],
     "review_labels": ["needs-review"],
     "blocked_labels": ["blocked"],
+    "issue_text": true,
     "done_when": "Readers can collect reserved books during weekend hours."
   }]
 }
@@ -118,6 +119,7 @@ project name. Run `spacedock-compass --diagnose` and check Sources in Work map.
   "version": 1,
   "trackers": [{
     "provider": "linear", "kind": "project", "workspace": "example", "project": "Example project",
+    "issue_text": false,
     "done_when": "The new catalogue is available to every branch."
   }]
 }
@@ -128,6 +130,9 @@ with its name. Issues appear directly under that milestone's goal, with status a
 Linear. When you read the whole project, milestones with issues become steps in Linear's manual
 order. Issues without a milestone go in Across all steps when the goal has steps.
 [How Linear reads work](../../SECURITY.md#plan-reads-from-linear).
+
+This example turns off issue text. Omit `issue_text` or set it to `true` to show the issue summary
+and checklist whenever Compass can read them.
 
 <a name="limit-linear-branch-keys"></a>
 
@@ -288,6 +293,7 @@ lane brief, check the step name against each goal listed in `Serves`.
 | `ask_labels` | Selects labeled issues for **Waiting on you**. See [Show tracker asks](#show-tracker-asks). |
 | `review_labels` | Marks matching asks as reviews. Use labels also listed in `ask_labels` on the same source. |
 | `blocked_labels` | Marks an item Blocked when a label matches exactly, including case. Use the same list format as `ask_labels`. |
+| `issue_text` | Defaults to `true` for GitHub and Linear. Set `"issue_text": false` to skip reading issue summaries and checklists for this source. Checklist counts are unavailable with the setting off. See [published plan fields](../../SECURITY.md#published-plan-fields). |
 | `branch_repos` | Limits where a Linear issue key counts as a branch match. See [Limit branch keys to your repositories](#limit-branch-keys-to-your-repositories). |
 
 If two entries with current reads for the same goal give different sentences, Work map shows the

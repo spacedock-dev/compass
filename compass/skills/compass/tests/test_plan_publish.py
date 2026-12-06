@@ -630,6 +630,38 @@ class PlanPublicationTest(PlanRepoTestCase):
         lane = model.Lane("hull", "Build the hull", None, (goal_id,), source, state=state)
         return model.TrackerData((goal,), () if empty else (lane,), frozenset({"hull"}))
 
+    def test_a_reader_can_hide_issue_text_on_an_item_shared_with_an_enabled_source(self) -> None:
+        project = linear.DECLARATION
+        milestone = {**project, "kind": "milestone", "milestone": linear.MILESTONE}
+        enabled = self.read_linear_plan(project)
+        (item,) = enabled.lanes
+        enabled = replace(
+            enabled,
+            lanes=(replace(item, issue_text=model.IssueText("An issue paragraph.")),),
+        )
+        other = self.read_linear_plan(milestone)
+        for off in (False, True):
+            with self.subTest(off=off):
+                self.tracker_plan(trackers=[project, {**milestone, "issue_text": not off}])
+                app = self.application()
+                observations = tuple(
+                    tracker_refresh.Observation(read, observed_at=100.0)
+                    for read in (enabled, other)
+                )
+                with (
+                    mock.patch.object(
+                        app.state.plan_trackers, "observe", return_value=observations
+                    ),
+                    mock.patch.object(app.state.plan_trackers, "_clock", return_value=101.0),
+                ):
+                    payload, _ = self.payload(app)
+                (published,) = payload["lanes"]
+                self.assertEqual(item.slug, published["id"])
+                if off:
+                    self.assertNotIn("summary", published)
+                else:
+                    self.assertEqual("An issue paragraph.", published["summary"])
+
     def test_tracker_only_plan_publishes_due_dates_and_joins_declared_folders(self) -> None:
         self.tracker_plan(lane_folders={"hull": str(self.hull)})
         app = self.application()
@@ -651,7 +683,11 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(payload["sources"][0]["label"], "GitHub milestone")
         self.assertEqual(payload["sources"][0]["state"], "ok")
         for key in ("goals", "lanes", "sources"):
-            optional = {"waitsOn", "waitsOnOmitted", "reason"} if key == "lanes" else set()
+            optional = (
+                {"waitsOn", "waitsOnOmitted", "reason", "summary", "checklist"}
+                if key == "lanes"
+                else set()
+            )
             self.assertEqual(set(payload[key][0]), publish.PLAN_ITEM_FIELDS[key] - optional)
         self.assertEqual(payload["goals"][0]["steps"], [])
         self.assertEqual(set(payload["trackerRead"]), publish.PLAN_ITEM_FIELDS["trackerRead"])
@@ -685,7 +721,10 @@ class PlanPublicationTest(PlanRepoTestCase):
             responses.append({"data": {"viewer": {"id": viewer}}})
         if declaration["kind"] == "project":
             responses.extend((linear.MILESTONES, {}))
-        child.read_json.side_effect = responses
+        pending = iter(responses)
+        child.read_json.side_effect = lambda args, **_: (
+            {} if tracker_cli.LINEAR_ISSUE_TEXT_QUERY in args else next(pending)
+        )
         return tracker_linear.read(tracker_source.declaration(declaration), child)
 
     def test_a_reader_gets_blockers_only_when_the_current_issue_copies_agree(self) -> None:
@@ -1151,7 +1190,11 @@ class PlanPublicationTest(PlanRepoTestCase):
             with self.subTest(fallback=key):
                 self.assertTrue(rows)
                 for row in rows:
-                    optional = {"waitsOn", "waitsOnOmitted", "reason"} if key == "lanes" else set()
+                    optional = (
+                        {"waitsOn", "waitsOnOmitted", "reason", "summary", "checklist"}
+                        if key == "lanes"
+                        else set()
+                    )
                     self.assertEqual(set(row), publish.PLAN_ITEM_FIELDS[key] - optional)
                     if row["date"] is not None:
                         self.assertEqual(set(row["date"]), publish.PLAN_ITEM_FIELDS["date"])
@@ -2666,7 +2709,10 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "link",
                 "waitsOn",
                 "waitsOnOmitted",
+                "summary",
+                "checklist",
             },
+            "lanes.checklist": {"text", "checked"},
             "lanes.sessions": {"key", "linkedBy"},
             "asks": {"id", "text", "at", "timeLabel", "source", "lane"},
             "asks.lane": {"id", "title"},
@@ -2712,6 +2758,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                     for name in expected.keys()
                     - {
                         "goals.steps",
+                        "lanes.checklist",
                         "lanes.sessions",
                         "asks.lane",
                         "date",
@@ -2731,7 +2778,12 @@ class PlanPublicationTest(PlanRepoTestCase):
                         if name == "goals.steps":
                             self.assertTrue(all(goal["steps"] == [] for goal in plan["goals"]))
                             continue
-                        if name in ("lanes.sessions", "trackerRead.update", "trackerRead.changes"):
+                        if name in (
+                            "lanes.checklist",
+                            "lanes.sessions",
+                            "trackerRead.update",
+                            "trackerRead.changes",
+                        ):
                             continue
                         if name in ("trackerRead", "trackerAsks"):
                             self.assertIsNone(rows[name])
@@ -2739,7 +2791,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                         self.assertTrue(rows[name])
                         for row in rows[name]:
                             optional = (
-                                {"waitsOn", "waitsOnOmitted", "reason"}
+                                {"waitsOn", "waitsOnOmitted", "reason", "summary", "checklist"}
                                 if name == "lanes"
                                 else set()
                             )

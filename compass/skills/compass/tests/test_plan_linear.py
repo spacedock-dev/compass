@@ -142,10 +142,15 @@ class LinearTrackerTest(unittest.TestCase):
         }
         self.runner = mock.Mock(side_effect=self.run_cli)
         self.clock = time.monotonic
+        self.text_reply: tuple[int, object, bytes] = (3, b"", b"")
+        self.text_calls: list[list[str]] = []
 
     def run_cli(self, argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
         command = tuple(argv[-2:] if argv[3] == "api" else argv[4:6])
-        if command == ("milestone", "view"):
+        if argv[3] == "api" and "query IssueText" in argv[4]:
+            self.text_calls.append(argv)
+            code, payload, stderr = self.text_reply
+        elif command == ("milestone", "view"):
             command += (argv[6],)
             code, payload, stderr = self.responses.get(command, (3, b"", b""))
         else:
@@ -212,6 +217,122 @@ class LinearTrackerTest(unittest.TestCase):
         return publish._project(
             model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
         )
+
+    def issue_text_payload(self, **fields: Any) -> dict[str, Any]:
+        data = self.measurement(**fields)
+        (item,) = publish._project(
+            model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
+        )["lanes"]
+        return item  # type: ignore[no-any-return]
+
+    def test_a_reader_sees_two_of_three_linear_tasks_from_the_issue_description(self) -> None:
+        row = issue()
+        self.text_reply = (
+            0,
+            {
+                "data": {
+                    "issues": {
+                        "nodes": [
+                            {
+                                "id": row["id"],
+                                "updatedAt": UPDATED,
+                                "description": "Open the garden.\n\nDone when\n---------\n"
+                                "- [x] Hang the sign\n- [x] Test the latch\n- [ ] Unlock the gate",
+                            }
+                        ],
+                        "pageInfo": {"hasNextPage": False},
+                    }
+                }
+            },
+            b"",
+        )
+        item = self.issue_text_payload()
+        self.assertEqual("Open the garden.", item["summary"])
+        self.assertEqual(
+            [
+                {"text": "Hang the sign", "checked": True},
+                {"text": "Test the latch", "checked": True},
+                {"text": "Unlock the gate", "checked": False},
+            ],
+            item["checklist"],
+        )
+        (call,) = self.text_calls
+        self.assertEqual(["--workspace", "orchard-labs", "api"], call[1:4])
+        self.assertEqual({"ids": [row["id"]]}, json.loads(call[6]))
+
+    def test_a_reader_can_disable_linear_issue_text_without_losing_items(self) -> None:
+        default = self.issue_text_payload()
+        self.assertEqual(1, len(self.text_calls))
+        self.text_calls.clear()
+        self.responses["issue", "query"] = (
+            0,
+            [{**issue(), "description": "Incidental prose"}],
+            b"",
+        )
+        disabled = self.issue_text_payload(issue_text=False)
+        self.assertEqual([], self.text_calls)
+        self.assertEqual(default, disabled)
+
+    def test_a_reader_cannot_set_issue_text_to_a_string_or_number(self) -> None:
+        for value in ("false", 0, None):
+            with self.subTest(value=value):
+                loaded = self.load([{**DECLARATION, "issue_text": value}])
+                self.assertIsNone(loaded.settings)
+                self.assertIn("invalid issue_text", loaded.detail or "")
+
+    def test_a_reader_keeps_the_linear_item_when_its_text_read_is_incomplete(self) -> None:
+        self.text_reply = (
+            0,
+            {
+                "data": {
+                    "issues": {
+                        "nodes": [
+                            {
+                                "id": issue()["id"],
+                                "updatedAt": UPDATED,
+                                "description": "Partial prose.",
+                            }
+                        ],
+                        "pageInfo": {"hasNextPage": True},
+                    }
+                }
+            },
+            b"",
+        )
+        incomplete = self.issue_text_payload()
+        self.assertEqual("https://linear.app/orchard-labs/issue/ORC-3", incomplete["link"])
+        self.assertNotIn("summary", incomplete)
+        self.assertNotIn("checklist", incomplete)
+
+    def test_a_reader_keeps_every_linear_item_when_a_later_text_batch_exceeds_the_cap(self) -> None:
+        self.responses["issue", "query"] = (0, [issue(i) for i in range(1, 22)], b"")
+
+        def capped(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            if tracker_cli.LINEAR_ISSUE_TEXT_QUERY in argv:
+                ids = json.loads(argv[-1])["ids"]
+                if self.text_calls:
+                    self.text_reply = (0, b" " * (tracker_cli.STDOUT_LIMIT + 1), b"")
+                else:
+                    nodes = [
+                        {"id": iid, "updatedAt": UPDATED, "description": "Normal paragraph."}
+                        for iid in ids
+                    ]
+                    self.text_reply = (
+                        0,
+                        {"data": {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}}},
+                        b"",
+                    )
+            return self.run_cli(argv, **options)
+
+        self.runner.side_effect = capped
+        data = self.measurement()
+        self.assertEqual(2, len(self.text_calls))
+        published = publish._lanes(data.lanes, {})
+        self.assertEqual(21, len(published))
+        self.assertTrue(
+            all("summary" not in item and "checklist" not in item for item in published)
+        )
+        self.assertEqual(publish._lanes(self.measurement(issue_text=False).lanes, {}), published)
 
     def test_a_reader_gets_only_complete_linear_dependency_pages(self) -> None:
         for length, kind, expected in (
@@ -774,7 +895,9 @@ class LinearTrackerTest(unittest.TestCase):
                     ["Catalogue orchard plot 3", "Catalogue orchard plot 11"],
                     [ask.lane.goal for ask in read.issues if ask.matches((ASK_LABEL,))],
                 )
-                (call,) = [call for call in self.runner.call_args_list if call.args[0][3] == "api"]
+                (call,) = [
+                    call for call in self.runner.call_args_list if VIEWER_QUERY in call.args[0]
+                ]
                 self.assertEqual(viewer_argv, call.args[0])
                 self.assertEqual(b"", call.kwargs["input"])
                 self.assertEqual(
@@ -923,7 +1046,11 @@ class LinearTrackerTest(unittest.TestCase):
                 [*root, "milestone", "list", "--project", PROJECT, "--limit", "all", "--json"],
                 [*root, "milestone", "view", MILESTONE, "--json"],
             ],
-            [call.args[0] for call in self.runner.call_args_list],
+            [
+                call.args[0]
+                for call in self.runner.call_args_list
+                if call.args[0] not in self.text_calls
+            ],
         )
         for call in self.runner.call_args_list:
             env = call.kwargs["env"]
@@ -983,7 +1110,11 @@ class LinearTrackerTest(unittest.TestCase):
                     "--no-pager",
                 ],
             ],
-            [call.args[0] for call in self.runner.call_args_list],
+            [
+                call.args[0]
+                for call in self.runner.call_args_list
+                if call.args[0] not in self.text_calls
+            ],
         )
         self.assertEqual(
             goal.id, self.measurement(kind="milestone", milestone=MILESTONE).goals[0].id

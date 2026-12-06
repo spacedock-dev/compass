@@ -137,8 +137,8 @@ leaves the goal flat with `steps: []`. The goal and its available items stay on 
 The page derives each count from the items listed at that level and uses each item once
 per goal. The API carries the rows and their membership.
 
-The runtime publishes optional item dependencies and reasons, and optional ask kinds and item IDs.
-The parser also accepts item summaries, checklists and step numbers. A session reference can be a board key
+The runtime publishes optional item dependencies, reasons, summaries and checklists, and optional
+ask kinds and item IDs. The parser also accepts item step numbers. A session reference can be a board key
 string, or it can be an object with that string as `key` and an optional `linkedBy` explanation.
 Goal membership and step membership come from the goal's lists.
 
@@ -161,6 +161,39 @@ in that source's `review_labels`, which makes it a Review. A session waiting on 
 Reply. The page orders decisions, then reviews, then replies. Tracker asks have `kind` and carry
 `itemId` only when their item is on the map. Sessions remain in the session data the page already
 uses. A matching review rule takes precedence when several sources name the same ask.
+
+### Ruling 10. Issue text
+
+On 2026-12-06 the owner approved publishing the first paragraph of a GitHub issue body or
+Linear issue description as `summary`, up to 280 characters, and its Done when checklist
+as `checklist`, up to 20 lines of 200 characters each. The per-source `issue_text` setting
+defaults to `true`. Set it to `false` for counts only. Neither tracker exposes Markdown task
+counts separately in its issue schema, and the page counts the lines it is given. A source
+with the switch off skips the text reads. While a current read of that source lists an item,
+its text stays hidden even if another source also lists the item.
+
+The summary uses the first prose block. Compass skips headings, HTML comments, fenced and
+indented code, image-led lines, HTML disclosure blocks, list items and template placeholders
+such as `_No response_`.
+It skips closed YAML or TOML front matter at the beginning. Compass uses the first task list
+under a heading starting with Done when, ignoring letter case, or the first task list in the
+body if that section supplies none. Only `- [ ]` and `- [x]` entries with readable text count.
+
+Compass redacts credentials, reduces links to hostnames and removes control characters and
+Unicode direction overrides and isolates. Ordinary right-to-left words stay readable. A long
+summary or checklist line ends in an ellipsis. When the checklist exceeds 20 lines, a notice
+in the summary slot takes the place of the checklist, since the page would count a partial
+list as complete. A body read with no usable first paragraph can publish `summary: null`.
+An unread body omits both fields. A body with no checklist omits `checklist`.
+
+The adapters ask for up to 20 issue bodies or descriptions per optional query, after membership
+and the other tracker reads. Identity and update time must match the membership read. If a text
+query hits a byte or command cap, the source keeps its items and drops its text for that refresh.
+A replay with 100 issues and a 335-byte description per issue added 49,181 CLI stdout bytes
+across five GitHub calls or 45,145 across five Linear calls. The published item fields added
+40,800 bytes of compact UTF-8 JSON per provider. The existing ceilings are 256 KiB per stdout
+capture, 1 MiB across the refresh and 32 commands per source.
+The [published fields boundary](../SECURITY.md#published-plan-fields) owns the exposure contract.
 
 ## Named fixtures
 

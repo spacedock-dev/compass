@@ -62,6 +62,12 @@ class InvalidDoneWhen(grammar.SettingsError):
     """Report the refused field without exposing its value."""
 
 
+class InvalidIssueText(grammar.SettingsError):
+    """Report the refused switch without exposing its value."""
+
+    problem = "invalid issue_text (use true or false)"
+
+
 class OtherProviderKey(grammar.SettingsError):
     """A key the other provider takes, found on this source: its name and who takes it."""
 
@@ -123,7 +129,7 @@ def _unknown_key_problem(names: tuple[str, ...]) -> str:
 
 
 def _problem(exc: grammar.SettingsError) -> str:
-    if isinstance(exc, InvalidAskLabels):
+    if isinstance(exc, (InvalidAskLabels, InvalidIssueText)):
         return exc.problem
     if isinstance(exc, InvalidBranchRepos):
         return (
@@ -151,6 +157,7 @@ class RepositoryDeclaration:
     done_when: str | None = None
     review_labels: tuple[str, ...] = ()
     blocked_labels: tuple[str, ...] = ()
+    issue_text: bool = True
 
     @property
     def key(self) -> SourceKey:
@@ -173,6 +180,7 @@ class ProjectDeclaration:
     done_when: str | None = None
     review_labels: tuple[str, ...] = ()
     blocked_labels: tuple[str, ...] = ()
+    issue_text: bool = True
 
     @property
     def key(self) -> SourceKey:
@@ -230,6 +238,13 @@ def _done_when(raw: dict[str, object]) -> str | None:
     return text
 
 
+def _issue_text(raw: dict[str, object]) -> bool:
+    try:
+        return grammar.boolean(raw.get("issue_text", True))
+    except grammar.SettingsError:
+        raise InvalidIssueText from None
+
+
 def declaration(value: object) -> Declaration:
     raw = grammar.dictionary(value)
     if raw.get("provider") == "linear":
@@ -242,7 +257,7 @@ def declaration(value: object) -> Declaration:
         raw = _github_keys(
             raw,
             "provider kind owner number status_field words",
-            "ask_labels review_labels blocked_labels done_when",
+            "ask_labels review_labels blocked_labels done_when issue_text",
         )
         owner = grammar.string(raw["owner"], 39)
         if not _OWNER.fullmatch(owner):
@@ -260,10 +275,13 @@ def declaration(value: object) -> Declaration:
             _done_when(raw),
             _review_labels(raw, ask_labels),
             _labels(raw, "blocked_labels"),
+            _issue_text(raw),
         )
     if kind in ("milestone", "parent-issue"):
         raw = _github_keys(
-            raw, "provider kind repo number", "ask_labels review_labels blocked_labels done_when"
+            raw,
+            "provider kind repo number",
+            "ask_labels review_labels blocked_labels done_when issue_text",
         )
         ask_labels = _labels(raw, "ask_labels")
         return RepositoryDeclaration(
@@ -275,6 +293,7 @@ def declaration(value: object) -> Declaration:
             _done_when(raw),
             _review_labels(raw, ask_labels),
             _labels(raw, "blocked_labels"),
+            _issue_text(raw),
         )
     raise grammar.SettingsError
 
@@ -308,6 +327,7 @@ class LinearDeclaration:
     done_when: str | None = None
     review_labels: tuple[str, ...] = ()
     blocked_labels: tuple[str, ...] = ()
+    issue_text: bool = True
 
     @property
     def key(self) -> SourceKey:
@@ -359,7 +379,8 @@ def _linear_declaration(value: object) -> LinearDeclaration:
             value,
             "provider kind workspace project",
             optional=(
-                "milestone words ask_labels review_labels blocked_labels branch_repos done_when"
+                "milestone words branch_repos ask_labels review_labels blocked_labels "
+                "done_when issue_text"
             ),
         )
     except grammar.UnknownKeyError as exc:
@@ -388,4 +409,5 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         _done_when(raw),
         _review_labels(raw, ask_labels),
         _labels(raw, "blocked_labels"),
+        _issue_text(raw),
     )

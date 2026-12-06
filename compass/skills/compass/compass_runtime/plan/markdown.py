@@ -46,6 +46,24 @@ _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 _MULTILINE_VALUE = re.compile(
     r"""[=:] *(?:"(?:[^"\\\n]|\\[^\n])*+\\?\n|'(?:[^'\\\n]|\\[^\n])*+\\?\n)"""
 )
+_ISSUE_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
+_ISSUE_FRONT_MATTER = {"---": {"---", "..."}, "+++": {"+++"}}
+_ISSUE_SETEXT = re.compile(r" {0,3}(?:=+|-+) *")
+_ISSUE_LIST = re.compile(r" {0,3}([-+*]|[0-9]{1,9}[.)]) +")
+_ISSUE_LIST_INDENT = ("  ", "\t")
+_ISSUE_TASK = re.compile(r" {0,3}- \[([ x])\] +(.+)")
+_ISSUE_HTML_BLOCK = re.compile(
+    r" {0,3}<(details|figure|picture|table|pre|script|style|div)\b", re.IGNORECASE
+)
+_ISSUE_NON_PROSE = re.compile(
+    r"(?: {4}|\t)| {0,3}(?:>|\| |<(?:[a-z][a-z0-9-]*\b|/)|!?\[.*?\]: |\[?!\["
+    r"|(?: *[-*_]){3,} *$|_No response_ *$)",
+    re.IGNORECASE,
+)
+_ISSUE_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+_ISSUE_SUMMARY_CHARS = 280
+_ISSUE_CHECKLIST_LINES = 20
+_ISSUE_LINE_CHARS = 200
 
 
 class ParseError(ValueError):
@@ -146,6 +164,128 @@ def description_done_when(description: object, *, maximum: int = 4096) -> str | 
         end = _SENTENCE_END.search(text)
         chosen = text if end is None else text[: end.start()]
     return chosen if 0 < len(chosen) <= maximum and grammar.is_line(chosen) else None
+
+
+type _IssueLine = tuple[tuple[int, str] | None, str | None]
+
+
+def _without_issue_front_matter(text: str) -> str:
+    first, _, rest = text.partition("\n")
+    if closing := _ISSUE_FRONT_MATTER.get(first.strip()):
+        after_first = rest.split("\n")
+        for offset, line in enumerate(after_first):
+            if line.strip() in closing:
+                return "\n".join(after_first[offset + 1 :])
+    return text
+
+
+def _issue_lines(body: str) -> Iterator[_IssueLine]:
+    text = _ISSUE_COMMENT.sub("", body.replace("\r\n", "\n")).lstrip("\ufeff\n")
+    text = _without_issue_front_matter(text)
+    remaining = iter(pairwise((*_blocks(text), Line(0, ""))))
+    end_tag = ""
+    for line, next_line in remaining:
+        if isinstance(line, Fence):
+            yield None, None
+            continue
+        if not end_tag and (tag := _ISSUE_HTML_BLOCK.match(line.text)):
+            end_tag = f"</{tag[1].lower()}>"
+        if end_tag:
+            if end_tag in line.text.lower():
+                end_tag = ""
+            yield None, None
+        elif heading := line.heading():
+            yield heading, None
+        elif (
+            line.text.strip()
+            and not _ISSUE_LIST.match(line.text)
+            and not _ISSUE_NON_PROSE.match(line.text)
+            and isinstance(next_line, Line)
+            and _ISSUE_SETEXT.fullmatch(next_line.text)
+        ):
+            yield (1 if next_line.text.lstrip().startswith("=") else 2, line.text.strip()), None
+            next(remaining)
+        else:
+            yield None, line.text
+
+
+def _issue_paragraph(lines: tuple[_IssueLine, ...]) -> str:
+    paragraph: list[str] = []
+    in_list = False
+    for _, line in lines:
+        if line is None:
+            in_list = False
+        elif _ISSUE_LIST.match(line):
+            in_list = True
+        elif line.strip() and not line.startswith(_ISSUE_LIST_INDENT):
+            in_list = False
+        if in_list or not line or not line.strip() or _ISSUE_NON_PROSE.match(line):
+            if paragraph:
+                break
+        else:
+            paragraph.append(line)
+    return "\n".join(paragraph)
+
+
+def _ends_issue_task_list(line: str | None) -> bool:
+    if line is None:
+        return True
+    if bullet := _ISSUE_LIST.match(line):
+        return bullet[1] != "-"
+    # Loose lists allow blank lines and indented notes between tasks.
+    return bool(line.strip()) and not line.startswith(_ISSUE_LIST_INDENT)
+
+
+def _issue_tasks(lines: tuple[_IssueLine, ...]) -> list[re.Match[str]]:
+    first: list[re.Match[str]] = []
+    tasks: list[re.Match[str]] = []
+    section: int | None = None
+    for heading, line in (*lines, (None, None)):
+        if tasks and _ends_issue_task_list(line):
+            if section is not None:
+                return tasks
+            if not first:
+                first = tasks
+            tasks = []
+        if heading:
+            level, title = heading
+            if section is not None and level <= section:
+                section = None
+            if section is None and title.casefold().startswith("done when"):
+                section = level
+        elif line and (match := _ISSUE_TASK.fullmatch(line)):
+            tasks.append(match)
+    return first
+
+
+def _issue_words(text: str) -> str:
+    redacted = records.redact_secrets(text)
+    joined = " ".join(_ISSUE_CONTROLS.sub("", line).strip() for line in redacted.split("\n"))
+    return records.hosts_only(records.redact_secrets(joined))[0].strip()
+
+
+def issue_text(body: str) -> model.IssueText:
+    # Use the same multiline credential boundary as tracker step descriptions.
+    if _MULTILINE_VALUE.search(body):
+        return model.IssueText(None)
+    lines = tuple(_issue_lines(body))
+    summary = _issue_words(_issue_paragraph(lines))
+    checklist: list[model.ChecklistLine] = []
+    notice = ""
+    for task in _issue_tasks(lines):
+        words = _issue_words(task[2])
+        if not words:
+            continue
+        if len(checklist) == _ISSUE_CHECKLIST_LINES:
+            # The page counts rendered rows. Showing a prefix would report a false total.
+            notice = f"Checklist exceeds {_ISSUE_CHECKLIST_LINES} lines."
+            checklist.clear()
+            break
+        text, _ = records.cut_text(words, _ISSUE_LINE_CHARS, len(words))
+        checklist.append(model.ChecklistLine(text, task[1] == "x"))
+    suffix = f" {notice}" if notice else ""
+    summary, _ = records.cut_text(summary, _ISSUE_SUMMARY_CHARS - len(suffix), len(summary))
+    return model.IssueText((summary + suffix).strip() or None, tuple(checklist))
 
 
 def _label(line: Line, spec: settings.BriefLabel, emphasis: tuple[str, ...]) -> str | None:

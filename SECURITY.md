@@ -1386,6 +1386,9 @@ issue number and URL for each blocker. These reads come before optional step des
 of labels or assignees must be complete and hold at most 20 entries per issue. The queries ask
 for up to 21 entries to detect overflow. They share the command, time and byte budgets with
 membership, which stays readable when an optional read fails.
+After these reads and step completion text, an enabled source requests issue bodies in batches
+of up to 20. Compass checks the node ID, issue address and update time against the membership read.
+The same capture bounds and source budgets apply. Issue bodies stay out of membership queries.
 Compass compares the label names and logins locally. It keeps the normalized viewer comparison
 key, label names and whether each issue is open and assigned to that account in the in-memory
 result so it can compare observations across sources. Publication drops logins and raw provider
@@ -1446,6 +1449,11 @@ link is rebuilt from the declared workspace and either the issue key or the proj
 [host rule](#tracker-links). The URL Linear returns carries the issue or project name in its
 path and is never echoed.
 
+The issue membership command supplies no descriptions. After membership and the other tracker
+reads, an enabled source uses a fixed `linear api` query in the same workspace to request the IDs,
+update times and descriptions of up to 20 member issues at a time. The same capture bounds and
+source budgets apply.
+
 Remove a declaration or start with `--no-plan-trackers` or `--no-plan` to stop tracker reads.
 `--no-git` controls local Git reads independently. The CI-read switch controls Check progress.
 
@@ -1485,12 +1493,22 @@ found no blockers. Incomplete reads, contradictory identities and withheld refer
 fields absent. The browser can derive Unblocks from
 these rows. Compass makes no reverse dependency read.
 
+A tracker item can publish `summary`, the first prose paragraph of the issue body or description,
+up to 280 characters, and `checklist`, up to 20 lines of 200 characters each. Each checklist entry
+has `text` and `checked`. Compass redacts credentials, reduces links to hostnames and removes
+control characters, Unicode direction overrides and isolates from both fields. An ellipsis marks
+shortened text. If a checklist exceeds 20 lines, the summary slot reports the limit and the
+checklist is omitted. An unread body omits both fields. A body with no checklist omits `checklist`.
+Set `"issue_text": false` on a source to turn off both text fields and their optional reads.
+The tracker schemas supply no separate counts for Markdown tasks, so the switch also leaves
+the counts unavailable. See the [issue text ruling](docs/design-work-map.md#ruling-10-issue-text).
+
 A configured reply has `state: ready` and the following fields.
 
 | Field | Published contents |
 |---|---|
 | `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `steps` (ordered goal steps or an empty list), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). |
-| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys, objects with `key` and `linkedBy`, or null), `sessionsReason` (explains an absent or partial list. See the [session join](#plan-session-join)) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address), plus optional `waitsOn` and `waitsOnOmitted` as described above and optional `reason`. A reason for a blocked, waiting or dropped item can name the mapped status, a matching configured label, the session harness, a mapped file state or a known close reason. It includes no tracker title, body, comment, session text or elapsed time. `linkedBy` names the matched branch, plan file folder name, or `lane_folders` entry and folder name. Compass omits explanations carrying private absolute paths and applies the usual credential redaction, URL host masking and 512-character cap to the remaining text. `state` follows the [item state rules](docs/design-work-map.md#item-states-and-precedence). |
+| `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys, objects with `key` and `linkedBy`, or null), `sessionsReason` (explains an absent or partial list. See the [session join](#plan-session-join)) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address), plus optional `waitsOn` and `waitsOnOmitted`, `summary` and `checklist` as described above, and optional `reason`. A reason for a blocked, waiting or dropped item can name the mapped status, a matching configured label, the session harness, a mapped file state or a known close reason. It includes no tracker title, body, comment, session text or elapsed time. `linkedBy` names the matched branch, plan file folder name, or `lane_folders` entry and folder name. Compass omits explanations carrying private absolute paths and applies the usual credential redaction, URL host masking and 512-character cap to the remaining text. `state` follows the [item state rules](docs/design-work-map.md#item-states-and-precedence). |
 | `asks` | `id`, `text`, `at` (the log time or null), `timeLabel` (`from the log` when timestamped, otherwise null), `source` and `lane` (its `id` and `title`, or null). |
 | `trackerAsksEnabled` | Whether any tracker source declares `ask_labels`. |
 | `trackerAsks` | Null when no source declares `ask_labels`, any such source lacks a complete ask read, signed-in accounts differ or come from different providers, or issue observations conflict about whether an ask or review rule matches. Otherwise one row per matching open issue, with `title`, `linkHost` (the tracker web hostname), `source` (the source label), `kind` (`review` when a matching label is in `review_labels`, otherwise `decision`), `itemId` (present only when the item is published), `lane` (the same ID or an empty string), `goals` (published goal IDs) and `link` (a validated issue address under the [host rule](#tracker-links), or null when none is available, in which case the page links `linkHost`). An empty list means a complete read found no matches. |

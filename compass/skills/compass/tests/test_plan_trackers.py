@@ -328,6 +328,44 @@ class TrackerLauncherTest(TrackerTestCase):
         self.assertEqual({}, child.read_json(command, optional=True))
         self.assertEqual(command, tuple(self.runner.call_args.args[0][1:]))
 
+    def test_a_reader_can_only_request_linear_descriptions_by_bounded_workspace_issue_ids(
+        self,
+    ) -> None:
+        source = tracker_source.declaration(
+            {"provider": "linear", "kind": "project", "workspace": "chosen", "project": "Example"}
+        )
+        (self.root / ("linear.exe" if os.name == "nt" else "linear")).touch(mode=0o700)
+        child = tracker_cli.TrackerCLI(
+            source,
+            deadline=self.clock() + 8.0,
+            clock=self.clock,
+            environ=self.environ,
+            runner=self.runner,
+        )
+        query = tracker_cli.LINEAR_ISSUE_TEXT_QUERY
+        identity = "00000000-0000-0000-0000-000000000001"
+        many = [f"00000000-0000-0000-0000-{i:012d}" for i in range(21)]
+        for workspace, operation, variables in (
+            ("duplicate IDs", query, {"ids": [identity, identity]}),
+            ("invalid ID", query, {"ids": ["other"]}),
+            ("extra variable", query, {"ids": [identity], "other": True}),
+            ("too many IDs", query, {"ids": many}),
+            ("different query", "query { viewer { name } }", {"ids": [identity]}),
+            ("other", query, {"ids": [identity]}),
+        ):
+            with self.subTest(case=workspace), self.assertRaises(tracker_cli.TrackerError):
+                child.read_json(
+                    (
+                        "--workspace",
+                        "other" if workspace == "other" else "chosen",
+                        "api",
+                        operation,
+                        "--variables-json",
+                        json.dumps(variables),
+                    )
+                )
+        self.runner.assert_not_called()
+
     def test_missing_rooted_cli_starts_nothing(self) -> None:
         self.environ["PATH"] = "."
         with self.assertRaises(tracker_cli.TrackerError) as raised:
