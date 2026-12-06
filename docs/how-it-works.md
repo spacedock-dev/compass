@@ -179,7 +179,7 @@ through the `linear` CLI. Plan shows target, update and completion dates when Li
 them. Plan can show a fresh tracker result while the next read runs. Check Sources for the
 read state. When an incomplete read has no fresh result to fall back on, progress from that
 source is unmeasured. Local file rows stay on the page. A tracker source's name and a tracker
-lane's title open that milestone, issue or project on github.com or in Linear in a new tab. That is
+item's title open that milestone, issue or project on github.com or in Linear in a new tab. That is
 your own visit to the tracker; Compass sends nothing when you open one.
 
 If you enable the lane summary in `compass-plan.json`, Claude Code or Codex adds the file-based
@@ -232,7 +232,7 @@ even on a project page.
 | Projects | `p` | Sessions grouped by project. Each project has a page with a briefing and the views Overview, Timeline, Decisions and Usage and alerts. |
 | Needs you | `n` | Waiting on you comes first, followed by Worth a look and Ready to wrap up. The badge counts the first two queues. Open What Compass can't see for coverage and its limits. |
 | Goal history | none | Search current and older goals by their text or by session title where available. Each goal shows its source and time. Open How long goals are kept for the limits. |
-| Plan | none | Goals and lanes from declared files and trackers. Waiting on you shows log asks, sessions waiting for a reply and issues from configured tracker sources that match your ask settings. Declared files can also supply product decisions, tracker items and diagram captions. Available on the Compass computer. Before [plan setup](how-to/05-plan-board.md), it shows the setup prompt. |
+| Plan | none | Work map shows goals and their items from declared files and trackers. Open a goal to see its work. Use the state filters, Has a session or Find to locate an item. Waiting on you shows log asks, sessions waiting for a reply and issues from configured tracker sources that match your ask settings. Available on the Compass computer. Before [plan setup](how-to/05-plan-board.md), it shows the setup prompt. |
 | Settings | none | AI use controls, browser notifications, progress check limits, and what Forget everything deletes and keeps. Changes save as you make them. |
 | Help | none | How Compass works, See an example, the icon legend, progress check terms and common questions, including what the Plan page is. |
 

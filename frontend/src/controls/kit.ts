@@ -1,6 +1,7 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { FocusOutcome, FocusRefusal, SessionIdentity } from '../api/types';
 import type { MemoState, MemoStore } from '../storage';
+import { initialWorkMapState, type WorkMapState } from '../workmap/model';
 import type { Clock } from '../transport/ports';
 import { createDisclosureStore } from './disclosureStore';
 import { createFieldMemory } from './fieldMemory';
@@ -124,6 +125,7 @@ export function createControls(deps: ControlsDeps) {
     cues,
     briefing,
     disclosures: createDisclosureStore(),
+    workMap: createValueStore<WorkMapState>(initialWorkMapState),
     technicalTabs: createKeyedState<string>({ clock: deps.clock, ttlMs: null, limit: null }),
     activityLogFilters: createKeyedState<string>({ clock: deps.clock, ttlMs: null, limit: null }),
     fields: createFieldMemory(),

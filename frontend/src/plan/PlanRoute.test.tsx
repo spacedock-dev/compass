@@ -6,12 +6,9 @@ import {
   crowdedSources,
   githubAsksPlan,
   githubPlan,
-  githubPlanWithLog,
-  hostileDiagramBody,
   laneAbsencePlan,
   linearAsksPlan,
   linearPlan,
-  linkedTrackerPlan,
   mixedTrackerPlan,
   openAskLanePlan,
   planBoard,
@@ -19,7 +16,6 @@ import {
   readyPlan,
   refusedPlanSettings,
   unconfiguredPlan,
-  unlistedSessionPlan,
 } from '../../test/plan-fixtures';
 import { mountShell } from '../shell/testing';
 import { PLAN_GUIDE_URL, PLAN_SETUP_PROMPT } from './setupPrompt';
@@ -32,6 +28,13 @@ function mountPlan(response: unknown = readyPlan, hash = '#n=plan') {
   const getResponses: Record<string, unknown> = { '/api/plan': response };
   const page = mountShell({ hash, data: planBoard, getResponses });
   return { ...page, getResponses };
+}
+
+function openGoal(name: string) {
+  const goal = within(screen.getByRole('article', { name }));
+  const closed = goal.queryByRole('button', { expanded: false });
+  if (closed) fireEvent.click(closed);
+  return goal;
 }
 
 function primary() {
@@ -85,7 +88,7 @@ describe('the Plan destination follows the published plan', () => {
     expect(primary().queryByRole('link', { name: 'Plan' })).toBeNull();
     await act(async () => answer(Response.json(readyPlan)));
     await page.settle();
-    expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
   });
 
   it('says a first plan read failed on the plan route instead of landing on Sessions', async () => {
@@ -96,7 +99,7 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.queryByRole('heading', { name: 'All sessions' })).toBeNull();
     page.getResponses['/api/plan'] = readyPlan;
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
-    expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
     expect(screen.queryByText(planReadFailed, { exact: true })).toBeNull();
   });
 
@@ -113,7 +116,7 @@ describe('the Plan destination follows the published plan', () => {
       page.getResponses['/api/plan'] = failure;
       await act(async () => page.clock.advance(FALLBACK_POLL_MS));
       expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
-      expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
       expect(screen.getByText(ask)).toBeVisible();
     }
     page.getResponses['/api/plan'] = new Response(null, { status: 404 });
@@ -177,35 +180,6 @@ describe('the Plan destination follows the published plan', () => {
     expect(screen.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
   });
 
-  it('joins lane and ask links to board sessions and distinguishes the published absences', async () => {
-    const page = mountPlan();
-    await page.settle();
-    expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('href', '#n=plan');
-    expect(screen.getByRole('heading', { name: 'Plan' })).toBeVisible();
-    const links = screen.getAllByRole('link', {
-      name: 'Open session Review the shelf layout, Waiting on you',
-    });
-    expect(links).toHaveLength(2);
-    for (const link of links) expect(link).toHaveAttribute('href', `${shelfHref}&from=plan`);
-    expect(screen.queryByRole('link', { name: /missing|weekend rota/i })).toBeNull();
-    expect(screen.queryByText(/and \d+ more/)).toBeNull();
-    expect(page.backend.requests.map(({ url }) => url.split('?')[0])).toEqual([
-      '/api/data',
-      '/api/plan',
-    ]);
-    expect(screen.getByText('Lane progress is not measured.')).toBeVisible();
-    const goal = within(screen.getByRole('article', { name: 'Make library pickup easier' }));
-    expect(goal.getAllByRole('listitem')).toHaveLength(3);
-    expect(goal.queryByText(/\d+ of \d+ lanes/)).toBeNull();
-    expect(screen.getByText('Proposed, not merged')).toBeVisible();
-    const untimed = screen.getByText('Who can check the entrance signs?').closest('li');
-    if (!untimed) throw new Error('The untimed ask needs a row.');
-    expect(within(untimed).getByText('Library plan log', { exact: true })).toBeVisible();
-    expect(within(untimed).queryByRole('time')).toBeNull();
-    expect(within(untimed).queryByText(/from the log|Asked/i)).toBeNull();
-    expect(screen.getByText('Marked private.')).toBeVisible();
-  });
-
   it('opens the board session that an object reference joins to a Plan lane', async () => {
     const page = mountPlan({
       ...readyPlan,
@@ -221,7 +195,7 @@ describe('the Plan destination follows the published plan', () => {
       ),
     });
     await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Make library pickup easier' }));
+    const goal = openGoal('Make library pickup easier');
     const link = goal.getByRole('link', {
       name: 'Open session Review the shelf layout, Waiting on you',
     });
@@ -242,63 +216,6 @@ describe('the Plan destination follows the published plan', () => {
       );
     }
     expect(list).not.toHaveTextContent('No exact request published');
-  });
-
-  it('counts only the lanes rendered under the goal', async () => {
-    const page = mountPlan({
-      ...readyPlan,
-      lanes: readyPlan.lanes.map((lane) => ({
-        ...lane,
-        state: lane.id === 'shelf' ? 'done' : 'not_started',
-      })),
-    });
-    await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Make library pickup easier' }));
-    expect(goal.getByText('1 of 3 lanes are done', { exact: true })).toBeVisible();
-    expect(goal.getAllByRole('listitem')).toHaveLength(3);
-    expect(goal.queryByText('1 of 5 lanes are done')).toBeNull();
-  });
-
-  it('groups lanes by their published state and counts only the measured, kept ones', async () => {
-    const published = [
-      ['blocked', 'Blocked'],
-      ['waiting', 'Waiting'],
-      ['running', 'In progress'],
-      ['not_started', 'Planned'],
-      ['done', 'Done'],
-      ['dropped', 'Dropped'],
-      ['Status not recognised', 'Status not recognised'],
-      [null, 'Not measured'],
-      ['parked', 'Not measured'],
-    ] as const;
-    const lanes = published.map(([state], index) => ({
-      ...readyPlan.lanes[2],
-      id: `lane-${String(index)}`,
-      title: `Lane ${String(index)}`,
-      state,
-    }));
-    const page = mountPlan({
-      ...readyPlan,
-      goals: [{ ...readyPlan.goals[0], lanes: lanes.map(({ id }) => id) }],
-      lanes,
-    });
-    await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Make library pickup easier' }));
-    expect(goal.getAllByRole('heading', { level: 4 }).map((el) => el.textContent)).toEqual([
-      ...new Set(published.map(([, word]) => word)),
-    ]);
-    for (const [index, [, word]] of published.entries()) {
-      expect(
-        within(goal.getByRole('list', { name: word })).getByText(`Lane ${String(index)}`),
-      ).toBeVisible();
-    }
-    expect(goal.getByText('1 of 5 lanes are done', { exact: true })).toBeVisible();
-    expect(
-      goal.getByText('Dropped lanes and lanes without a known status are not counted.', {
-        exact: true,
-      }),
-    ).toBeVisible();
-    expect(goal.queryByText('parked')).toBeNull();
   });
 
   it('draws an ask the settings keep wordless as a plain sentence, and drops only a broken ask', async () => {
@@ -334,7 +251,7 @@ describe('the Plan destination follows the published plan', () => {
     expect(primary().getByRole('link', { name: 'Plan' })).toHaveAttribute('aria-current', 'page');
     await act(async () => fireEvent.keyDown(document.body, { key: 'Escape' }));
     await page.settle();
-    expect(screen.getByRole('heading', { name: 'Plan', level: 1 })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
   });
 
   it('sends a session opened from Plan back to Sessions when Plan is switched off', async () => {
@@ -351,22 +268,6 @@ describe('the Plan destination follows the published plan', () => {
     await page.settle();
     expect(screen.getByRole('heading', { name: 'All sessions', level: 2 })).toBeVisible();
     expect(page.router.getRoute().view).toBe('sessions');
-  });
-
-  it('keeps a design note that is not decided out of Product decisions', async () => {
-    const page = mountPlan({
-      ...readyPlan,
-      design: [
-        ...readyPlan.design,
-        { ...readyPlan.design[0], title: 'Add pickup lockers', decided: false },
-      ],
-    });
-    await page.settle();
-    const decided = within(screen.getByRole('list', { name: 'Product decisions' }));
-    expect(decided.getAllByRole('listitem')).toHaveLength(1);
-    expect(decided.queryByText('Add pickup lockers')).toBeNull();
-    const open = within(screen.getByRole('list', { name: 'Not decided yet' }));
-    expect(open.getByText('Add pickup lockers')).toBeVisible();
   });
 
   it.each([
@@ -579,18 +480,6 @@ describe('the Plan destination follows the published plan', () => {
     );
   });
 
-  it('draws only the diagram caption and hosts from a hostile diagram', async () => {
-    const page = mountPlan({
-      ...readyPlan,
-      diagrams: [{ ...readyPlan.diagrams[0], body: hostileDiagramBody }],
-    });
-    await page.settle();
-    const diagrams = screen.getByRole('region', { name: 'Diagrams' });
-    expect(within(diagrams).getByText('diagrams.example.org')).toBeVisible();
-    expect(diagrams.querySelector('img, script, a')).toBeNull();
-    expect(diagrams).not.toHaveTextContent(/plan-image|Run diagram|javascript:/);
-  });
-
   it('refreshes the plan and the joined session names on the board safety poll without remounting its links', async () => {
     const page = mountPlan();
     await page.settle();
@@ -620,27 +509,6 @@ describe('the Plan destination follows the published plan', () => {
 });
 
 describe('tracker plans on Plan', () => {
-  it('shows Linear source states and keeps target and completion dates distinct', async () => {
-    const page = mountPlan(linearPlan);
-    await page.settle();
-    const sources = within(screen.getByRole('region', { name: 'Sources' }));
-    expect(sources.getAllByRole('listitem').map((row) => row.textContent)).toEqual([
-      'Linear projectRead',
-      'Linear project milestoneRead',
-    ]);
-    const project = within(screen.getByRole('article', { name: 'Survey the orchard' }));
-    expect(project.getByText(/^Target /)).toHaveAttribute('datetime', '2026-11-06');
-    expect(
-      project.getAllByText(/^Completed /).map((date) => date.getAttribute('datetime')),
-    ).toEqual(['2026-11-05T16:00:00Z', '2026-11-03T16:00:00Z']);
-    const milestone = within(screen.getByRole('article', { name: 'Finish the north plot' }));
-    expect(milestone.getByText(/^Target /)).toHaveAttribute('datetime', '2026-11-04');
-    expect(milestone.getByText(/^Completed /)).toHaveAttribute('datetime', '2026-11-03T16:00:00Z');
-    expect(milestone.getByRole('link', { name: /Review the shelf layout/ })).toBeVisible();
-    expect(screen.queryByText('Tracker asks are not measured.')).toBeNull();
-    expect(screen.queryByText('No tracker asks.')).toBeNull();
-  });
-
   it.each(['mixed', 'reverse mixed'] as const)(
     'withdraws only the expired tracker while a refresh is pending (%s)',
     async (scenario) => {
@@ -728,12 +596,13 @@ describe('tracker plans on Plan', () => {
     });
     await page.settle();
     const fresh = within(screen.getByRole('article', { name: secondGoal.title }));
-    expect(fresh.getByText('Lane progress is not measured.')).toBeVisible();
+    expect(fresh.getByText('Item progress is not measured')).toBeVisible();
     page.getResponses['/api/plan'] = () => new Promise<Response>(() => undefined);
     await act(async () => page.clock.advance(1_000));
     expect(screen.queryByRole('article', { name: firstGoal.title })).toBeNull();
     const survivingGoal = within(screen.getByRole('article', { name: secondGoal.title }));
-    expect(survivingGoal.getByText('1 of 1 lane is done')).toBeVisible();
+    expect(survivingGoal.getByText('1 of 1 done')).toBeVisible();
+    openGoal(secondGoal.title);
     expect(survivingGoal.getByText(lane.title)).toBeVisible();
     expect(screen.getByText('Tracker asks are not measured.')).toBeVisible();
   });
@@ -757,7 +626,7 @@ describe('tracker plans on Plan', () => {
   });
 
   it.each([
-    ['empty', null, 'No lanes found'],
+    ['empty', null, 'No items found'],
     ['refreshing', 'refreshing', 'Reading Linear…'],
     ['refused', 'signed-out', 'Sign in to Linear with your Linear CLI.'],
     ['refused', 'partial-result', 'Linear returned an incomplete read.'],
@@ -775,39 +644,7 @@ describe('tracker plans on Plan', () => {
     expect(screen.queryAllByRole('article')).toHaveLength(state === 'empty' ? 1 : 0);
     expect(screen.queryByText('Map the old apple trees')).toBeNull();
     if (state !== 'empty') {
-      expect(screen.getByText('Lane progress is not measured.')).toBeVisible();
-    }
-  });
-
-  it.each([
-    [null, null],
-    ['decisions', 'Design'],
-    ['tracker', 'Tracker'],
-    ['diagrams', 'Diagrams'],
-  ] as const)('shows only file sections declared in a sparse plan (%s)', async (kind, section) => {
-    const page = mountPlan({
-      ...githubPlanWithLog,
-      sources: kind
-        ? [
-            ...githubPlanWithLog.sources,
-            {
-              label: 'Declared file',
-              kind,
-              fileLabel: null,
-              position: null,
-              state: 'refused',
-              reason: 'not in branch',
-            },
-          ]
-        : githubPlanWithLog.sources,
-    });
-    await page.settle();
-    expect(screen.getByText(readyPlan.asks[0].text)).toBeVisible();
-    expect(screen.getByText('Put up the welcome sign')).toBeVisible();
-    for (const name of ['Design', 'Tracker', 'Diagrams']) {
-      const heading = screen.queryByRole('heading', { name, level: 2 });
-      if (name === section) expect(heading).toBeVisible();
-      else expect(heading).toBeNull();
+      expect(screen.getByText('Item progress is not measured.')).toBeVisible();
     }
   });
 
@@ -846,6 +683,7 @@ describe('tracker plans on Plan', () => {
     };
     await act(async () => page.clock.advance(1_000));
     expect(page.gets('/api/plan')).toBe(2);
+    openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     page.getResponses['/api/plan'] = {
       ...remote,
@@ -861,6 +699,7 @@ describe('tracker plans on Plan', () => {
     expect(page.gets('/api/plan')).toBe(4);
     await act(async () => page.clock.advance(9_999));
     expect(page.gets('/api/plan')).toBe(4);
+    openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     await act(async () => page.clock.advance(1));
     expect(screen.queryByText('Put up the welcome sign')).toBeNull();
@@ -879,6 +718,7 @@ describe('tracker plans on Plan', () => {
     expect(screen.getByText('The last read is out of date.')).toBeVisible();
     page.getResponses['/api/plan'] = remote;
     await act(async () => page.clock.advance(1_000));
+    openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
   });
 
@@ -908,11 +748,12 @@ describe('tracker plans on Plan', () => {
     expect(sources.getByText(signedOut)).toBeVisible();
     expect(sources.queryByText('Reading GitHub…')).toBeNull();
     expect(sources.getByText('Not measured.')).toBeVisible();
-    expect(screen.getByText('Lane progress is not measured.')).toBeVisible();
+    expect(screen.getByText('Item progress is not measured.')).toBeVisible();
     expect(screen.getByText('Tracker asks are not measured.')).toBeVisible();
 
     page.getResponses['/api/plan'] = githubPlan('ok');
     await act(async () => page.clock.advance(1_000));
+    openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     expect(sources.queryByText(signedOut)).toBeNull();
   });
@@ -1039,22 +880,6 @@ describe('tracker plans on Plan', () => {
     },
   );
 
-  it('shows a due date, a complete lane count and its linked session', async () => {
-    const page = mountPlan(githubPlan('ok'));
-    await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
-    expect(goal.getByText(/Due /)).toHaveAttribute('datetime', '2026-12-08');
-    expect(goal.getByText('1 of 1 lane is done')).toBeVisible();
-    expect(goal.getByRole('link', { name: /Review the shelf layout/ })).toBeVisible();
-  });
-
-  it('distinguishes a complete empty read from missing measurements', async () => {
-    const page = mountPlan(githubPlan('empty'));
-    await page.settle();
-    expect(screen.getByText('No lanes serve this goal yet')).toBeVisible();
-    expect(screen.getByText('No lanes found')).toBeVisible();
-  });
-
   it.each([false, true])(
     'keeps the tracker-ask limit through goal reads (local asks: %s)',
     async (withLocalAsks) => {
@@ -1074,11 +899,13 @@ describe('tracker plans on Plan', () => {
       expectDisclosure();
       getResponses['/api/plan'] = reply('ok');
       await act(async () => page.clock.advance(1_000));
+      openGoal('Open the new library');
       expect(screen.getByText('Put up the welcome sign')).toBeVisible();
       expectDisclosure();
       getResponses['/api/plan'] = reply('empty');
       await act(async () => page.clock.advance(FALLBACK_POLL_MS - 1_000));
-      expect(screen.getByText('No lanes serve this goal yet')).toBeVisible();
+      openGoal('Open the new library');
+      expect(screen.getByText('No items serve this goal yet.')).toBeVisible();
       expectDisclosure();
     },
   );
@@ -1091,7 +918,7 @@ describe('tracker plans on Plan', () => {
     const page = mountPlan(githubPlan(state));
     await page.settle();
     expect(screen.getByText(reason)).toBeVisible();
-    expect(screen.getByText('Lane progress is not measured.')).toBeVisible();
+    expect(screen.getByText('Item progress is not measured.')).toBeVisible();
     expect(screen.queryByText('No goals are listed.')).toBeNull();
   });
 
@@ -1109,8 +936,8 @@ describe('tracker plans on Plan', () => {
         sources: [...github.sources, { ...linearPlan.sources[0], state, reason }],
       });
       await page.settle();
-      const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
-      expect(goal.getByText('0 of 1 lane is done')).toBeVisible();
+      const goal = openGoal('Open the new library');
+      expect(goal.getByText('0 of 1 done')).toBeVisible();
       const sources = within(screen.getByRole('region', { name: 'Sources' }));
       expect(sources.getByText(explanation)).toBeVisible();
       expect(sources.getByText('Not measured.')).toBeVisible();
@@ -1138,7 +965,7 @@ describe('tracker plans on Plan', () => {
       expect(sources.getByText('GitHub returned an incomplete read.')).toBeVisible();
       for (const { title } of measured.goals) {
         const goal = within(screen.getByRole('article', { name: title }));
-        expect(goal.getByText('1 of 1 lane is done')).toBeVisible();
+        expect(goal.getByText('1 of 1 done')).toBeVisible();
       }
     },
   );
@@ -1156,18 +983,21 @@ describe('tracker plans on Plan', () => {
       },
     });
     await page.settle();
+    openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     page.getResponses['/api/plan'] = new Response(null, { status: 503 });
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
     expect(screen.queryByText('Put up the welcome sign')).toBeNull();
+    openGoal('Make library pickup easier');
     expect(screen.getByText('Set up the pickup shelf')).toBeVisible();
-    expect(screen.queryAllByText(/ of .* lanes? (?:is|are) done/)).toHaveLength(0);
+    expect(screen.queryByText('1 of 1 done')).toBeNull();
   });
 
   it('withdraws a tracker read when its freshness time runs out', async () => {
     const remote = githubPlan('ok');
     const page = mountPlan({ ...remote, trackerRead: { ...remote.trackerRead, freshForMs: 100 } });
     await page.settle();
+    openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     page.getResponses['/api/plan'] = new Response(null, { status: 503 });
     await act(async () => page.clock.advance(100));
@@ -1192,35 +1022,6 @@ describe('tracker plans on Plan', () => {
 });
 
 describe('tracker links and lane absences', () => {
-  it('links validated tracker sources and lanes and keeps every other name as text', async () => {
-    const page = mountPlan(linkedTrackerPlan);
-    await page.settle();
-    const link = (name: string) => screen.getByRole('link', { name });
-    expect(link('GitHub milestone 1, opens the milestone on GitHub')).toHaveAttribute(
-      'href',
-      'https://github.com/paper-kite/atlas/milestone/7',
-    );
-    expect(link('Linear project milestone, opens its project in Linear')).toHaveAttribute(
-      'href',
-      'https://linear.app/orchard-labs/project/25fb972bc19d',
-    );
-    expect(link('Put up the welcome sign, opens the issue on GitHub')).toHaveAttribute(
-      'target',
-      '_blank',
-    );
-    for (const name of [
-      'Library plan log',
-      'GitHub milestone 2',
-      'Linear project 2',
-      'Check the lending desk',
-    ]) {
-      expect(screen.getByText(name)).toBeVisible();
-      expect(screen.queryByRole('link', { name: new RegExp(`^${name}`) })).toBeNull();
-    }
-    expect(screen.getByText('Compass found no session for this')).toBeVisible();
-    expect(screen.getByText("Compass can't tell which sessions work on this")).toBeVisible();
-  });
-
   it.each([
     ['none-found', 'Compass found no session for this'],
     ['cannot-match', "Compass can't tell which sessions work on this"],
@@ -1228,19 +1029,21 @@ describe('tracker links and lane absences', () => {
   ] as const)('says which absence applies (%s)', async (reason, words) => {
     const page = mountPlan(laneAbsencePlan(reason));
     await page.settle();
-    expect(screen.getByText(words)).toBeVisible();
+    const goal = openGoal('Open the new library');
+    expect(goal.getByText(words)).toBeVisible();
     for (const other of [
       'Compass found no session for this',
       "Compass can't tell which sessions work on this",
       'Sessions not checked yet',
     ].filter((absence) => absence !== words)) {
-      expect(screen.queryByText(other)).toBeNull();
+      expect(goal.queryByText(other)).toBeNull();
     }
   });
 
   it.each(['done', 'dropped'] as const)('says no absence on a %s lane', async (state) => {
     const page = mountPlan(laneAbsencePlan('none-found', state));
     await page.settle();
+    openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     for (const words of [
       'Compass found no session for this',
@@ -1249,41 +1052,6 @@ describe('tracker links and lane absences', () => {
     ]) {
       expect(screen.queryByText(words)).toBeNull();
     }
-  });
-
-  it('says sessions were not checked when the board does not list a joined session', async () => {
-    const page = mountPlan(unlistedSessionPlan());
-    await page.settle();
-    expect(screen.getByText('Put up the welcome sign')).toBeVisible();
-    expect(screen.getByText('Sessions not checked yet')).toBeVisible();
-  });
-
-  it('keeps the uncertainty note when none of a partial list has reached the board', async () => {
-    const plan = unlistedSessionPlan();
-    const page = mountPlan({
-      ...plan,
-      lanes: plan.lanes.map((lane) => ({ ...lane, sessionsReason: 'cannot-match' })),
-    });
-    await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
-    expect(goal.getByText("Compass can't tell which sessions work on this")).toBeVisible();
-    expect(goal.queryByText('Sessions not checked yet')).toBeNull();
-  });
-
-  it('shows a reader the known session and the uncertainty note on an open lane', async () => {
-    const plan = githubPlan('ok');
-    const page = mountPlan({
-      ...plan,
-      lanes: plan.lanes.map((lane) => ({
-        ...lane,
-        state: 'running',
-        sessionsReason: 'cannot-match',
-      })),
-    });
-    await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
-    expect(goal.getByRole('link', { name: /^Open session Review the shelf layout/ })).toBeVisible();
-    expect(goal.getByText("Compass can't tell which sessions work on this")).toBeVisible();
   });
 
   it.each([
@@ -1296,7 +1064,7 @@ describe('tracker links and lane absences', () => {
       lanes: plan.lanes.map((lane) => ({ ...lane, state: 'running', sessionsReason: reason })),
     });
     await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
+    const goal = openGoal('Open the new library');
     expect(goal.getByRole('link', { name: /^Open session Review the shelf layout/ })).toBeVisible();
     expect(goal.queryByText(words)).toBeNull();
   });
@@ -1310,7 +1078,7 @@ describe('tracker links and lane absences', () => {
         lanes: plan.lanes.map((lane) => ({ ...lane, state, sessionsReason: 'cannot-match' })),
       });
       await page.settle();
-      const goal = within(screen.getByRole('article', { name: 'Open the new library' }));
+      const goal = openGoal('Open the new library');
       expect(
         goal.getByRole('link', { name: /^Open session Review the shelf layout/ }),
       ).toBeVisible();
@@ -1338,7 +1106,7 @@ describe('tracker links and lane absences', () => {
   ] as const)('a reader sees the %s note on the lane alone', async (reason, sessions, words) => {
     const page = mountPlan(openAskLanePlan(reason, sessions));
     await page.settle();
-    const goal = within(screen.getByRole('article', { name: 'Make library pickup easier' }));
+    const goal = openGoal('Make library pickup easier');
     const asks = within(screen.getByRole('list', { name: 'Open asks' }));
     expect(goal.getByText(words)).toBeVisible();
     expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();

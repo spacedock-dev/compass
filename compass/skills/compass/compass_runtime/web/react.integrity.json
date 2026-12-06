@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2587691,
+    "bytes": 2609299,
     "file": "react.html",
-    "sha256": "20718ca00fe741107ab309374c919aca337080a1f2c1479c59781525e34ea3d0"
+    "sha256": "be4a2351fe29cdb451e40fece373ac3dd7389e99b62db620aa7ef3c0028bbb4c"
   },
   "format": 1,
   "frontend": "react",
@@ -431,7 +431,7 @@
       },
       {
         "file": "frontend/src/controls/kit.ts",
-        "sha256": "f029a3bfb395ea7e05177e2abb5463e95da7828faaa90474fede31ba07070de7"
+        "sha256": "d5046a13247abb5fd916ba1875644625d6a78eca477a712693d3255d4170f9ce"
       },
       {
         "file": "frontend/src/controls/popoverEscape.ts",
@@ -943,7 +943,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "7857327c9c0864640fc4429f0b750b802c94db6a7d55b1ea58c1a1da4e41d7cf"
+        "sha256": "5be97211167f52ca391764dde2460719db0c299b3cf9bf875c23cfc1383fffc7"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1022,8 +1022,8 @@
         "sha256": "c194e47e2f4a8c63d21a76079113f3ef408e5950ad4fa9622c77a36025da3efc"
       },
       {
-        "file": "frontend/src/plan/PlanPage.tsx",
-        "sha256": "ba12316a74f4a20bf1eb90a1aa8548dbf34c496254ccc46b0351f13cb81480ab"
+        "file": "frontend/src/plan/PlanNotice.tsx",
+        "sha256": "622f072a5d0ab5e71f71858bfbb86b6a17a82e937cb4f74c5b4340cc5af0bd87"
       },
       {
         "file": "frontend/src/plan/PlanSetup.tsx",
@@ -1031,11 +1031,11 @@
       },
       {
         "file": "frontend/src/plan/PlanView.tsx",
-        "sha256": "d2a487d6e489a8ae39be05df5f801bd677737421679773039487a3c8f958c4c5"
+        "sha256": "052aa3ee70698b0b0b472823d5d857d9a12d10d85fa026babdcd2394dab94e53"
       },
       {
         "file": "frontend/src/plan/model.ts",
-        "sha256": "1d9768480423aee4326a0d5595ca179cfbdf774ae7bf88f06a6b690e5c66494d"
+        "sha256": "412deceddd1b9911d23f99407616d6245640c0f17dbab16f12d7177a35936b9c"
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",
@@ -1631,7 +1631,7 @@
       },
       {
         "file": "frontend/src/styles/tailwind.css",
-        "sha256": "23203fe6beeb0beb177a7579101bd4ff07163a15784d129e4cbc5246a5704ed9"
+        "sha256": "a9ca7c7f737814872a0added8cacdff4e4e244a438a12c33ccc3af2a68573828"
       },
       {
         "file": "frontend/src/terminal/TerminalSurface.tsx",
@@ -1872,6 +1872,18 @@
       {
         "file": "frontend/src/ui/tooltip.tsx",
         "sha256": "89d103e63e74a7affbc1eef6b111f7ca0234f4ee1ea5cb1b5141487a7f9c792b"
+      },
+      {
+        "file": "frontend/src/workmap/WorkMapPage.tsx",
+        "sha256": "bea0ccd184b19eb3d74d88424d68be97062a9fc75231be7a5ae6783a1d5fada9"
+      },
+      {
+        "file": "frontend/src/workmap/WorkMapSections.tsx",
+        "sha256": "93d83667c9faab8259e9fb1fbc26f1027e8d0050722a54b174b0a7f8c311ed22"
+      },
+      {
+        "file": "frontend/src/workmap/model.ts",
+        "sha256": "b7deaf9cee12dc9ab665e9b961bd973695f508d0c6d9b62a9e580603dcc8b10c"
       },
       {
         "file": "frontend/src/workstream/ChangesPanel.tsx",

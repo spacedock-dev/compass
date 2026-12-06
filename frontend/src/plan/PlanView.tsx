@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useDisplayed } from '../shell/context';
-import { PlanPage, PlanReadFailed, RefusedPlanPage } from './PlanPage';
+import { WorkMapPage } from '../workmap/WorkMapPage';
+import { PlanReadFailed, RefusedPlanPage } from './PlanNotice';
 import { PlanSetup } from './PlanSetup';
 import { planModel } from './model';
 
@@ -22,7 +23,7 @@ export function PlanView() {
       ) : plan.state === 'failed' ? (
         <PlanReadFailed />
       ) : (
-        model && <PlanPage model={model} />
+        model && <WorkMapPage model={model} />
       )}
     </div>
   );

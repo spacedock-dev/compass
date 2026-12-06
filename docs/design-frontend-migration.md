@@ -16,12 +16,12 @@ keeps all twenty names out of `web/`. The recorded answers the React page is hel
 
 ## Conditional Plan destination
 
-`#n=plan` opens the signed-off Plan layout when the local plan route reports ready or refused
-settings, and the setup screen when there is no settings file. A plan switched off with `--no-plan`
-or read from a browser off the Compass computer uses the Sessions view with no Plan destination.
-This route
-arrived after the retired page. The [Plan route stories](../frontend/stories/PlanRoute.stories.tsx)
-and [shell test](../frontend/src/plan/PlanRoute.test.tsx) cover its states and refresh.
+`#n=plan` opens Work map when the local route reports ready. A settings refusal opens its
+explanation, and a missing settings file opens setup. With `--no-plan` or a browser off the
+Compass computer, the bookmark opens Sessions and the page links omit Plan.
+The [Work map stories](../frontend/stories/WorkMapPage.stories.tsx) cover the reader's controls.
+The [route stories](../frontend/stories/PlanRoute.stories.tsx) and
+[shell test](../frontend/src/plan/PlanRoute.test.tsx) cover setup, source states and refresh.
 [Reader state](design-reader-state.md#plan-page-and-session-links) records who holds the current reply.
 
 ## Held to recorded answers

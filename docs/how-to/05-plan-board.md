@@ -94,7 +94,7 @@ field into `status_field`. Match the option names your project uses in `words`.
   `gh project --help`.
 - Compass uses your stored GitHub CLI login. See
   [what the tracker read sends](../../SECURITY.md#plan-reads-from-github).
-- A complete read with no issues shows **No lanes found**. An incomplete issue read supplies no
+- A complete read with no issues shows **No items found**. An incomplete issue read supplies no
   goals or lane progress of its own.
 
 <a name="read-a-workspace-project"></a>
@@ -303,7 +303,7 @@ Your tracker is a Markdown table. Each lane takes its state from the one row tha
 - Add a column that holds each lane's brief slug, and name its header in `tracker.lane_column`.
 - Put exactly one slug in each lane cell.
 - Map each status word you use to one of `not_started`, `running`, `waiting`, `blocked`, `done`
-  or `dropped`. Plan shows them as Planned, In progress, Waiting, Blocked, Done and Dropped.
+  or `dropped`. Work map shows them as Planned, In progress, Waiting on you, Blocked, Done and Dropped.
 
 A lane reads as **not measured** when:
 
@@ -312,8 +312,10 @@ A lane reads as **not measured** when:
 - a cell such as `hull, paint` or `hull.` mentions it. That cell counts against every lane it
   mentions.
 
-Plan says how many of each goal's lanes are done. Dropped lanes, and lanes without a known status,
-are listed apart and left out of that count.
+Work map counts the items with a measured state. Dropped items and items without a measured
+state stay visible and are left out of progress. When a work source could not be fully read, All
+work names that limit. Declared design, tracker, and diagram files appear in their own sections
+below Goals.
 
 Once you declare `tracker.lane_column`, every tracker table must have that column exactly once.
 A table with none of your declared headers is ignored.
