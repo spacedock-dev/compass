@@ -2156,13 +2156,31 @@ class GitHubAdapterTest(TrackerTestCase):
             ),
         )
 
+    def test_a_capped_milestone_publishes_its_verified_prefix(self) -> None:
+        pages = [
+            milestone_page(
+                *(issue(n) for n in range(start, start + 50)),
+                total=201,
+                next_cursor=f"page-{start}",
+            )
+            for start in range(1, 201, 50)
+        ]
+        result = self.read(MILESTONE, MILESTONE_INFO, *pages).data
+        self.assertIsNotNone(result)
+        assert result is not None
+        self.assertEqual(200, result.goals[0].item_cap)
+        self.assertEqual(
+            [str(n) for n in range(1, 201)], [lane.issue.key for lane in result.lanes if lane.issue]
+        )
+        self.assertEqual(5, len(self.calls))
+
     def test_provider_totals_and_page_limits_are_closed_overflow(self) -> None:
         pages = [parent_page(issue(i), total=9, next_cursor=f"page-{i}") for i in range(1, 9)]
         self.abstains("limit-exceeded", self.read(PARENT, *pages))
         self.assertEqual(8, len(self.calls))
-        self.abstains("limit-exceeded", self.read(PARENT, parent_page(total=201)))
+        self.abstains("partial-result", self.read(PARENT, parent_page(total=201)))
         self.abstains(
-            "limit-exceeded",
+            "partial-result",
             self.read(
                 PROJECT,
                 project_fields(STATUS_FIELD),
@@ -2170,7 +2188,7 @@ class GitHubAdapterTest(TrackerTestCase):
             ),
         )
         self.abstains(
-            "limit-exceeded", self.read(MILESTONE, MILESTONE_INFO, milestone_page(total=201))
+            "partial-result", self.read(MILESTONE, MILESTONE_INFO, milestone_page(total=201))
         )
         self.abstains("limit-exceeded", self.read(PROJECT, project_fields(total=101)))
 

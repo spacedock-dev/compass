@@ -91,7 +91,7 @@ describe('the first-layer glossary', () => {
       'Reading GitHub…',
       'Reading Linear…',
       'Sessions not checked yet',
-      'Set up Work map',
+      'Set up the Work map',
       'Status not recognised',
       'Target',
       'Tracker asks',

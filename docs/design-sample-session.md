@@ -535,7 +535,11 @@ On 2026-12-06, the Work map name in navigation, Help, setup and source notices p
 2,629,967 bytes on Node 26.12.1 and pnpm 12.21.0. The page adds 776 bytes. The large Work map
 story generates its own data and stays outside the package. The fixture bound stays at 250,000 bytes.
 
-The packaged page may be at most **2,629,967 bytes**.
+On 2026-12-07, the Work map source and session notices, the direct item list and Show all
+package at 2,636,539 bytes on Node 26.12.1 and pnpm 12.21.0. The page adds 6,576 bytes to the
+parent build. The fixture bound stays at 250,000 bytes.
+
+The packaged page may be at most **2,636,539 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

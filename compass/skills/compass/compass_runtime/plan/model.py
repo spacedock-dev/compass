@@ -77,6 +77,7 @@ class Goal:
     origin: Origin
     lanes: tuple[str, ...] = ()
     steps: tuple[Step, ...] = ()
+    item_cap: int | None = None
 
     def ordered_steps(self) -> list[Step]:
         if self.origin.source.kind == "github project":
@@ -240,7 +241,7 @@ class StatusWords:
 
 @dataclass(frozen=True)
 class TrackerData:
-    """An adapter returns these rows only after proving complete membership."""
+    """An adapter returns complete membership or a verified prefix marked with an item cap."""
 
     goals: tuple[Goal, ...]
     lanes: tuple[Lane, ...]

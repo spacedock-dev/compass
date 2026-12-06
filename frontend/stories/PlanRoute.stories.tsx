@@ -260,7 +260,7 @@ export const NotConfigured: Story = {
       (await primary(canvas)).getByRole('link', { name: 'Work map', current: 'page' }),
     ).toBeVisible();
     await expect(canvas.queryByRole('heading', { name: 'All sessions' })).toBeNull();
-    await expect(canvas.getByRole('heading', { name: 'Set up Work map' })).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Set up the Work map' })).toBeVisible();
     const prompt = canvas.getByText(/^Please set up Work map in Compass for me\./);
     await expect(prompt).toBeVisible();
     await expect(prompt.textContent).toBe(PLAN_SETUP_PROMPT);

@@ -923,23 +923,26 @@ class Application:
         usage_supported = False
         usage_fetch_active = False
         for spec in self.harnesses:
-            try:
-                found = bool(spec.discover(config, state))
-            except OSError:
-                found = False
-            harness = _harness_row(spec, found=found)
-            harnesses.append(harness)
-            if not found:
-                continue
-            try:
-                out_sessions.extend(spec.collect(config, state, now, window_hours, show_all))
-            except Exception as e:  # noqa: BLE001 — one broken harness must not take down the rest
-                harness["error"] = f"{type(e).__name__}: {e}"
-                runtime_io.diag(
-                    f"[{runtime_io.value(spec.key)}] collector error: "
-                    f"{runtime_io.value(harness['error'])}",
-                    self.diagnostic_sink,
-                )
+            with store_coverage.collecting(spec.key):
+                try:
+                    found = bool(spec.discover(config, state))
+                except OSError:
+                    store_coverage.mark_unread()
+                    found = False
+                harness = _harness_row(spec, found=found)
+                harnesses.append(harness)
+                if not found:
+                    continue
+                try:
+                    out_sessions.extend(spec.collect(config, state, now, window_hours, show_all))
+                except Exception as e:  # noqa: BLE001 — one broken harness must not take down the rest
+                    store_coverage.mark_unread()
+                    harness["error"] = f"{type(e).__name__}: {e}"
+                    runtime_io.diag(
+                        f"[{runtime_io.value(spec.key)}] collector error: "
+                        f"{runtime_io.value(harness['error'])}",
+                        self.diagnostic_sink,
+                    )
             if spec.usage is None:
                 continue
             usage_supported = True
@@ -1885,6 +1888,7 @@ class Application:
                         or any(harness.get("error") for harness in collection.get("harnesses", ()))
                     ),
                     aged_out_unended=coverage.aged_out_unended,
+                    unread_stores=tuple(sorted(coverage.unread_stores)),
                 ),
                 folders=tuple(
                     (

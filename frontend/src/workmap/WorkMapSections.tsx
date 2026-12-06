@@ -8,7 +8,15 @@ import { Badge } from '../ui/badge';
 import { Card } from '../ui/card';
 import { Icon, SESSION_TILE_ICONS } from '../ui/icons';
 import { titleLink } from '../ui/link';
-import { fromPlan, laneAbsences, openerId, STATE_WORDS, type WorkMapItem } from './model';
+import {
+  fromPlan,
+  laneAbsences,
+  openerId,
+  SESSION_STORE_NAMES,
+  sessionStoreGap,
+  STATE_WORDS,
+  type WorkMapItem,
+} from './model';
 import {
   SOURCE_REFUSALS,
   type PlanLink,
@@ -16,6 +24,7 @@ import {
   type PlanNote,
   type PlanRepoDate,
   type PlanSessionReference,
+  type PlanSource,
 } from '../plan/model';
 
 const sessionStates = {
@@ -595,12 +604,67 @@ export function PlanFileSections({ design, tracker, diagrams }: PlanModel['fileS
   );
 }
 
-export function PlanSources({ sources, limits }: Pick<PlanModel, 'sources' | 'limits'>) {
+export function MapAbsences({
+  gaps,
+  unreadSessionStores,
+}: Pick<PlanModel, 'unreadSessionStores'> & {
+  readonly gaps: readonly { readonly id: string; readonly message: string }[];
+}) {
+  const heading = useId();
+  if (!gaps.length && !unreadSessionStores.length) return null;
+
+  return (
+    <Card
+      as="section"
+      aria-labelledby={heading}
+      className="grid gap-2 border-l-4 border-l-[var(--amber)] px-5 py-4"
+    >
+      <h2 id={heading} className="m-0 flex items-center gap-2 text-value font-bold">
+        <Icon name="help" aria-hidden="true" className="shrink-0 text-[var(--amber)]" />
+        Not everything is on this map
+      </h2>
+      <ul role="list" className="m-0 grid list-disc gap-1 ps-5 text-muted-foreground">
+        {gaps.map(({ id, message }) => (
+          <li key={id}>{message}</li>
+        ))}
+        {unreadSessionStores.map((store) => (
+          <li key={store}>{sessionStoreGap(store)}</li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function SourceStatus({ source }: { readonly source: PlanSource }) {
+  if (source.status === 'ok') return source.read === undefined ? 'Read' : `${source.read} read`;
+  if (source.status === 'refused') {
+    return (
+      <>
+        Refused · <span>{SOURCE_REFUSALS[source.reason]}</span>
+      </>
+    );
+  }
+  if (source.itemCap !== undefined) return `Read · stopped at ${source.itemCap} items`;
+  if (source.state === 'ok') return 'Read';
+  if (source.state === 'empty') return PLAN_WORDS.noItemsFound;
+  if (source.state === 'refreshing') return 'Reading…';
+  return (
+    <>
+      Couldn't read · <span>{source.detail}</span>
+    </>
+  );
+}
+
+export function PlanSources({
+  sources,
+  limits,
+  unreadSessionStores,
+}: Pick<PlanModel, 'sources' | 'limits' | 'unreadSessionStores'>) {
   return (
     <footer className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-6 border-0 border-t border-solid border-[var(--rule)] pt-6">
       <section aria-label="Sources" className="grid content-start gap-2">
         <h2 className="m-0 text-value font-bold">Sources</h2>
-        {sources.length === 0 ? (
+        {sources.length === 0 && unreadSessionStores.length === 0 ? (
           <p className="m-0 text-muted-foreground">No sources are listed.</p>
         ) : (
           <ul role="list" className="m-0 grid list-none gap-2 p-0">
@@ -615,30 +679,15 @@ export function PlanSources({ sources, limits }: Pick<PlanModel, 'sources' | 'li
                     {source.name}
                   </span>
                 )}
-                {source.status === 'tracker' ? (
-                  <span className="min-w-0 text-label text-muted-foreground">
-                    {source.state === 'ok' ? (
-                      'Read'
-                    ) : source.state === 'empty' ? (
-                      PLAN_WORDS.noItemsFound
-                    ) : (
-                      <>
-                        {PLAN_WORDS.notMeasured}. <span>{source.detail}</span>
-                      </>
-                    )}
-                  </span>
-                ) : source.status === 'ok' ? (
-                  <span className="text-label text-muted-foreground">
-                    {source.read === undefined ? 'Read' : `${source.read} read`}
-                  </span>
-                ) : (
-                  <>
-                    <span className="text-label font-semibold text-muted-foreground">Refused</span>
-                    <span className="text-label text-muted-foreground">
-                      {SOURCE_REFUSALS[source.reason]}
-                    </span>
-                  </>
-                )}
+                <span className="min-w-0 text-label text-muted-foreground">
+                  <SourceStatus source={source} />
+                </span>
+              </li>
+            ))}
+            {unreadSessionStores.map((store) => (
+              <li key={store} className="flex flex-wrap items-baseline gap-x-3">
+                <span className="font-semibold">{SESSION_STORE_NAMES[store]} session files</span>
+                <span className="text-label text-muted-foreground">Couldn't read</span>
               </li>
             ))}
           </ul>

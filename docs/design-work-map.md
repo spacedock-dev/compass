@@ -205,6 +205,22 @@ across five GitHub calls or 45,145 across five Linear calls. The published item 
 capture, 1 MiB across the refresh and 32 commands per source.
 The [published fields boundary](../SECURITY.md#published-plan-fields) owns the exposure contract.
 
+## Missing and partial reads
+
+| What the reader sees | Published evidence |
+|---|---|
+| Set up the Work map | The response has `state: "not-configured"`. |
+| A source Compass is still reading or couldn't read | Each source's `state` and closed `reason` identify a tracker read in progress, a failed or expired tracker read, or a refused file. |
+| Counts cover the first 200 items | A verified tracker prefix publishes `itemCap` on its source and its goal. A failed read with no verified prefix keeps its refusal reason. The cap travels with the tracker read and expires with it. |
+| This goal has no steps | The goal's checked `steps` is empty. Its `lanes` still supply the direct item list. |
+| Showing 25 of N | A step's checked `items` list supplies its rows. The page applies Find and filters before limiting the displayed rows. Show all expands the list, and the bars count the full membership throughout. |
+| Can't tell which sessions | A lane's `sessionsReason: "cannot-match"` says its matches are incomplete. An empty row says No session found only for `none-found`. `not-checked` keeps its own wording. The named unreadable stores come from `unreadSessionStores`, a list of harness keys from the same board snapshot that supplies the private completeness check and known matches. |
+
+The absence card lists the source gaps and the unreadable session stores with a next step for
+each. Sources gives the short state. All work qualifies its counts when a source couldn't be read
+in full. The card disappears once the reads have no reported gaps. The page supplies the wording
+from the published tokens and count.
+
 ## Named fixtures
 
 The fixtures describe an invented paper planetarium. Each file is in the

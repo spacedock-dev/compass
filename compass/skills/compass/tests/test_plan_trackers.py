@@ -1768,7 +1768,7 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         self.read_board(None, None)
         for response, reason in (
             ({"errors": [{"message": "read failed"}]}, "cli-failed"),
-            (self.github.project_page(total=201), "limit-exceeded"),
+            (self.github.project_page(total=201), "partial-result"),
         ):
             with self.subTest(reason=reason):
                 self.github_reply = response
@@ -1780,6 +1780,17 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                 self.assertTrue(trackers[0]["statuses"]["stale"])
                 self.assertEqual(["Survey queue"], trackers[1]["statuses"]["unmapped"])
                 self.assertFalse(trackers[1]["statuses"]["stale"])
+
+        self.linear_rows = [
+            linear.issue(n, name="In the workshop", kind="started") for n in range(1, 202)
+        ]
+        self.clock.now += 31
+        self.wall += 31
+        plan = self.read_board("partial-result", None)
+        self.assertEqual(200, plan["sources"][1]["itemCap"])
+        trackers = json.loads(self.diagnose(as_json=True))["plan"]["trackers"]
+        self.assertEqual(["Survey queue"], trackers[1]["statuses"]["unmapped"])
+        self.assertTrue(trackers[1]["statuses"]["stale"])
 
     def wait_for_reads(self, refresh: tracker_refresh.TrackerRefresh) -> None:
         deadline = time.monotonic() + 3

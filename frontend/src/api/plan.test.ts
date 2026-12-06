@@ -428,3 +428,31 @@ it.each([
   });
   expect(plan?.state === 'ready' && plan.lanes[0]?.planFile).toBeUndefined();
 });
+
+describe('Work map coverage fields', () => {
+  const capped = (itemCap: unknown, unreadSessionStores: unknown) =>
+    usablePlan({
+      ...linearPlan,
+      goals: [{ ...linearPlan.goals[0], itemCap }, ...linearPlan.goals.slice(1)],
+      sources: [{ ...linearPlan.sources[0], itemCap }, ...linearPlan.sources.slice(1)],
+      unreadSessionStores,
+    }) as ReadyPlan;
+
+  it('keeps a positive item cap and each known session store once', () => {
+    const plan = capped(200, ['codex', 'claude', 'codex']);
+    expect(plan.goals[0]?.itemCap).toBe(200);
+    expect(plan.sources[0]?.itemCap).toBe(200);
+    expect(plan.unreadSessionStores).toEqual(['codex', 'claude']);
+  });
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '200', {}, null])(
+    'omits a malformed cap (%j) and refuses unknown session store tokens',
+    (itemCap) => {
+      const plan = capped(itemCap, ['codex', '/a/private/path', 'https://example.com', {}]);
+      expect(plan.goals[0]).not.toHaveProperty('itemCap');
+      expect(plan.sources[0]).not.toHaveProperty('itemCap');
+      expect(plan.unreadSessionStores).toEqual(['codex']);
+      expect(capped(itemCap, 'codex').unreadSessionStores).toEqual([]);
+    },
+  );
+});

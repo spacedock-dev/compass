@@ -1262,7 +1262,7 @@ class LinearTrackerTest(unittest.TestCase):
                     PROJECT,
                     "--all-teams",
                     "--limit",
-                    "all",
+                    "201",
                     "--json",
                     "--no-pager",
                 ],
@@ -1336,7 +1336,7 @@ class LinearTrackerTest(unittest.TestCase):
                     MILESTONE,
                     "--all-teams",
                     "--limit",
-                    "all",
+                    "201",
                     "--json",
                     "--no-pager",
                 ],
@@ -1683,11 +1683,13 @@ class LinearTrackerTest(unittest.TestCase):
         self.assertIsNone(milestone.origin.date)
         self.assertEqual((), milestone.origin.additional_dates)
 
-    def test_row_cap_reports_overflow_even_at_the_limit(self) -> None:
-        self.responses["issue", "query"] = (0, [issue(i) for i in range(1, 200)], b"")
-        self.assertEqual(199, len(self.measurement().lanes))
-        self.responses["issue", "query"] = (0, [issue(i) for i in range(1, 201)], b"")
-        self.assert_unmeasured("limit-exceeded")
+    def test_row_cap_keeps_only_the_first_200_verified_issues(self) -> None:
+        for count in (199, 200, 201):
+            with self.subTest(count=count):
+                self.responses["issue", "query"] = (0, [issue(i) for i in range(1, count + 1)], b"")
+                result = self.measurement()
+                self.assertEqual(min(200, count), len(result.lanes))
+                self.assertEqual(200 if count > 200 else None, result.goals[0].item_cap)
 
     def test_complete_empty_membership_is_measured_and_absent_milestone_is_not(self) -> None:
         self.responses["issue", "query"] = (0, [], b"")

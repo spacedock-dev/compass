@@ -9,7 +9,7 @@ You write one settings file, `compass-plan.json`. Most people have their coding 
 
 ## Let your agent set it up
 
-On the Compass computer, open Work map and choose Copy under Set up Work map. Paste the
+On the Compass computer, open Work map and choose Copy under Set up the Work map. Paste the
 prompt into a Claude Code or Codex session. You can also copy it here.
 
 ```text
@@ -552,6 +552,14 @@ in `Tracker 2: branch_repos is only for Linear sources`. It names a setting by i
 quotes a value from your file. The board still says only that the settings are malformed. In Work map,
 source numbers count entries of the same provider and kind. For file plans, diagnosis includes
 missing or unreadable draft sources and refused lane folders.
+
+When a source is still being read, fails, or reaches its item limit, **Not everything is on this
+map** names the source and gives you a next step. Sources shows the same read state in brief.
+The All work counts cover the items Compass read. A tracker read that stopped after 200 items
+also marks its goal's counts. Open the source to see the rest of the work.
+
+The same card names any session files Compass couldn't read. Check that Compass has read access,
+then refresh. Item details show which session files were unreadable when they could affect matches.
 
 | Refusal | Fix |
 |---|---|
