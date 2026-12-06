@@ -108,6 +108,12 @@ export const ChooseAStep: Story = {
   play: async ({ canvasElement }) => {
     const foundation = goalCard(canvasElement, 'Arcade foundation');
     await userEvent.click(foundation.getByRole('button', { name: /App shell/ }));
+    await userEvent.click(foundation.getByRole('button', { name: 'All steps' }));
+    await expect(
+      foundation.getByRole('region', { name: 'Step 1 · Project scaffold' }),
+    ).toBeVisible();
+    // Ends on the chosen step, which is what the story shows.
+    await userEvent.click(foundation.getByRole('button', { name: /App shell/ }));
     await expect(
       foundation.getByRole('button', { name: /App shell/, pressed: true }),
     ).toBeVisible();
@@ -115,10 +121,6 @@ export const ChooseAStep: Story = {
     await expect(
       foundation.queryByRole('region', { name: 'Step 1 · Project scaffold' }),
     ).toBeNull();
-    await userEvent.click(foundation.getByRole('button', { name: 'All steps' }));
-    await expect(
-      foundation.getByRole('region', { name: 'Step 1 · Project scaffold' }),
-    ).toBeVisible();
   },
 };
 
@@ -145,6 +147,12 @@ export const FilterByState: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button', { name: /^Blocked/ }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+    await expect(
+      canvas.getByRole('button', { name: 'Details for Build the shared game frame' }),
+    ).toBeVisible();
+    // Ends filtered, which is what the story shows.
+    await userEvent.click(canvas.getByRole('button', { name: /^Blocked/ }));
     await expect(canvas.getByRole('button', { name: /^Blocked/, pressed: true })).toBeVisible();
     const hosting = goalCard(canvasElement, 'Hosting');
     await expect(
@@ -154,10 +162,6 @@ export const FilterByState: Story = {
     await expect(
       canvas.queryByRole('button', { name: 'Details for Build the shared game frame' }),
     ).toBeNull();
-    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
-    await expect(
-      canvas.getByRole('button', { name: 'Details for Build the shared game frame' }),
-    ).toBeVisible();
   },
 };
 
@@ -209,6 +213,21 @@ export const ItemDetails: Story = {
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Close details' }));
     await expect(canvas.queryByRole('complementary')).toBeNull();
+  },
+};
+
+export const DetailsPanel: Story = {
+  args: { initialOpen: '#7' },
+  play: async ({ canvasElement }) => {
+    const panel = within(
+      within(canvasElement).getByRole('complementary', { name: 'Build the shared game frame' }),
+    );
+    await expect(panel.getByText('2 of 3 checked on the issue')).toBeVisible();
+    await expect(panel.getByText('Not checked:', { exact: false })).toBeInTheDocument();
+    await expect(panel.getByRole('link', { name: 'Open issue #7 on GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/example/arcade/issues/7',
+    );
   },
 };
 
