@@ -520,7 +520,8 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
       };
     }),
     asks: plan.asks.map(({ lane, ...ask }) => {
-      const details = lane ? lanes.get(lane.id) : undefined;
+      const itemId = ask.itemId ?? lane?.id;
+      const details = itemId === undefined ? undefined : lanes.get(itemId);
       return {
         ...ask,
         ...(lane ? { lane } : {}),

@@ -82,6 +82,14 @@ export interface ItemPlacement {
   readonly item: WorkMapItem;
 }
 
+export function sessionMatchesIncomplete(item: WorkMapItem) {
+  return (
+    item.sessions === null ||
+    item.sessionsReason === 'cannot-match' ||
+    item.sessionsReason === 'not-checked'
+  );
+}
+
 export function itemPlacements(goals: readonly WorkMapGoal[]): ItemPlacement[] {
   return goals.flatMap<ItemPlacement>((goal) =>
     goal.steps.length
@@ -119,7 +127,8 @@ export interface WorkMapState {
     readonly itemId: string;
     readonly goalKey: string;
     readonly opener: string;
-    readonly returningSession?: string;
+    readonly openVersion: number;
+    readonly returningSession: string | null;
   } | null;
   readonly itemLeftMap: boolean;
 }

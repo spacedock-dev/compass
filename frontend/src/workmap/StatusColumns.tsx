@@ -4,11 +4,15 @@ import { type CountedState, type ItemPlacement, openerId, STATE_WORDS } from './
 
 export function StatusColumns({
   placed,
+  showEmpty,
+  incompleteMatches,
   order,
   segment,
   onOpen,
 }: {
   readonly placed: readonly ItemPlacement[];
+  readonly showEmpty: boolean;
+  readonly incompleteMatches: boolean;
   readonly order: readonly CountedState[];
   readonly segment: Readonly<Record<CountedState, string>>;
   readonly onOpen: (id: string, goalKey: string, opener: string) => void;
@@ -23,6 +27,7 @@ export function StatusColumns({
       <div className="grid grid-cols-[repeat(5,minmax(15rem,1fr))] items-start gap-3">
         {order.map((state) => {
           const cards = placed.filter(({ item }) => item.state === state);
+          const waitingIncomplete = state === 'waiting' && incompleteMatches;
           return (
             <section
               key={state}
@@ -34,8 +39,15 @@ export function StatusColumns({
                 {STATE_WORDS[state]}{' '}
                 <span className="font-semibold text-muted-foreground">{cards.length}</span>
               </h3>
-              {cards.length === 0 && (
-                <p className="m-0 text-label text-muted-foreground">Nothing here.</p>
+              {cards.length === 0 && showEmpty && (
+                <p className="m-0 text-label text-muted-foreground">
+                  {waitingIncomplete ? 'No items are marked as waiting on you.' : 'Nothing here.'}
+                </p>
+              )}
+              {waitingIncomplete && (
+                <p className="m-0 text-label text-muted-foreground">
+                  Session matches are incomplete.
+                </p>
               )}
               <ul role="list" className="m-0 grid list-none gap-2 p-0">
                 {cards.map(({ item, goal, step }) => {

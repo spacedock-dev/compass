@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import type { PlanModel } from '../plan/model';
 import { fragmentForRoute } from '../router/grammar';
@@ -18,6 +18,7 @@ import {
   itemPlacements,
   laneAbsences,
   noFilters,
+  sessionMatchesIncomplete,
   openerId,
   type Filters,
   type CountedState,
@@ -230,12 +231,7 @@ function GoalCard({
   ]
     .filter(Boolean)
     .join(' · ');
-  const incomplete = items.some(
-    (item) =>
-      item.sessions === null ||
-      item.sessionsReason === 'cannot-match' ||
-      item.sessionsReason === 'not-checked',
-  );
+  const incomplete = items.some(sessionMatchesIncomplete);
   const unknownState = [...sessions.values()].some((session) => session.state === 'unknown');
   const filtered = filtering(filters);
   const selectedStep = goal.steps.some((group) => group.n === step) ? step : null;
@@ -478,8 +474,27 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
     }
   }, [details, itemLeft, store]);
 
+  useLayoutEffect(() => {
+    // The panel has restored its focus in the layout pass. Another visit starts at its heading.
+    const current = store.get();
+    if (current.details?.returningSession) {
+      store.set({ ...current, details: { ...current.details, returningSession: null } });
+    }
+  }, [store]);
+
+  const selectDetails = (itemId: string, goalKey: string, opener: string) => ({
+    itemId,
+    goalKey,
+    opener,
+    openVersion: (store.get().details?.openVersion ?? 0) + 1,
+    returningSession: null,
+  });
   const openDetails = (itemId: string, goalKey: string, opener: string) =>
-    store.set({ ...store.get(), details: { itemId, goalKey, opener }, itemLeftMap: false });
+    store.set({
+      ...store.get(),
+      details: selectDetails(itemId, goalKey, opener),
+      itemLeftMap: false,
+    });
   const closeDetails = () => {
     store.set({ ...store.get(), details: null });
     const opener = details && document.getElementById(details.opener);
@@ -497,7 +512,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
       view: 'goal',
       expanded: new Set([...expanded, goal.key]),
       steps: nextSteps,
-      details: { itemId: id, goalKey: goal.key, opener },
+      details: selectDetails(id, goal.key, opener),
       itemLeftMap: false,
     });
   };
@@ -512,6 +527,14 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
   const progress =
     coverage && counts.counted === 0 ? 'Item progress is not measured' : counts.progress;
   const progressLabel = counts.label.replace(counts.progress, progress);
+  const statusCards =
+    view === 'status'
+      ? placed.filter(
+          ({ item }) => COUNTED.some((state) => state === item.state) && matches(item, filters),
+        )
+      : [];
+  const statusUnmeasured = coverage !== '' || unmeasured > 0;
+  const noStatusMatches = filtered && statusCards.length === 0;
   const toggleState = (state: ItemState) => {
     const states = new Set(filters.states);
     if (states.has(state)) states.delete(state);
@@ -687,8 +710,25 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
           <h2 id={`${headingId}-status`} className="m-0 text-head font-bold">
             By status
           </h2>
+          <p className="m-0 text-body text-muted-foreground">
+            A shared item has a card for each goal it serves.
+          </p>
+          {statusUnmeasured && (
+            <p className="m-0 text-body text-muted-foreground">
+              {counts.counted === 0
+                ? 'Item progress is not measured.'
+                : [coverage, unmeasured > 0 && `${unmeasured} without a measured state.`]
+                    .filter(Boolean)
+                    .join(' ')}
+            </p>
+          )}
+          {noStatusMatches && (
+            <p className="m-0 text-body text-muted-foreground">No items match these filters.</p>
+          )}
           <StatusColumns
-            placed={placed.filter(({ item }) => matches(item, filters))}
+            placed={statusCards}
+            showEmpty={!statusUnmeasured && !noStatusMatches}
+            incompleteMatches={[...byId.values()].some(sessionMatchesIncomplete)}
             order={COLUMN_ORDER}
             segment={segment}
             onOpen={openDetails}
@@ -702,6 +742,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
           key={opened.item.id}
           placement={opened}
           byId={byId}
+          openVersion={details.openVersion}
           returningSession={details.returningSession}
           onSession={(key) =>
             store.set({ ...store.get(), details: { ...details, returningSession: key } })

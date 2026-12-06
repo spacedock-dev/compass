@@ -172,9 +172,9 @@ export function WaitingOnYou({
     ...(trackerAsks ?? []).filter((ask) => ask.kind === kind).map((ask) => ({ ask, kind })),
     ...asks.filter((ask) => ask.kind === kind).map((ask) => ({ ask, kind })),
   ]);
-  const mapAction = (itemId: string | undefined, id: string) =>
-    itemId && items.has(itemId) ? (
-      <Button id={id} variant="quiet" onClick={() => onShow(itemId, id)}>
+  const mapAction = (item: WorkMapItem | undefined, id: string) =>
+    item ? (
+      <Button id={id} variant="quiet" onClick={() => onShow(item.id, id)}>
         Show on the map
       </Button>
     ) : (
@@ -247,7 +247,8 @@ export function WaitingOnYou({
                     const id = isTracker
                       ? openerId('tracker-ask', ask.lane)
                       : openerId('ask', ask.id);
-                    const item = ask.itemId ? items.get(ask.itemId) : undefined;
+                    const itemId = ask.itemId ?? (isTracker ? ask.lane : ask.lane?.id);
+                    const item = itemId === undefined ? undefined : items.get(itemId);
                     return (
                       <li
                         key={id}
@@ -270,7 +271,7 @@ export function WaitingOnYou({
                             {ask.source}
                           </p>
                         </div>
-                        {mapAction(ask.itemId, id)}
+                        {mapAction(item, id)}
                       </li>
                     );
                   })}
@@ -299,6 +300,10 @@ export function WaitingOnYou({
                         sessionsReason,
                         itemId,
                       }) => {
+                        const resolvedId = itemId ?? lane?.id;
+                        const item = resolvedId === undefined ? undefined : items.get(resolvedId);
+                        const itemTitle =
+                          item?.title ?? (itemId === undefined ? lane?.title : undefined);
                         const date = at && timeLabel ? new Date(at) : null;
                         const hasDate = date !== null && !Number.isNaN(date.getTime());
                         return (
@@ -338,9 +343,9 @@ export function WaitingOnYou({
                                 )}
                                 <span data-authored>{source}</span>
                               </p>
-                              {lane && (
+                              {itemTitle && (
                                 <p className="m-0 text-label leading-relaxed text-muted-foreground">
-                                  Item · <span data-authored>{lane.title}</span>
+                                  Item · <span data-authored>{itemTitle}</span>
                                 </p>
                               )}
                               {sessionsReason === 'cannot-match' && (
@@ -350,7 +355,7 @@ export function WaitingOnYou({
                               )}
                             </div>
                             <SessionReferences sessions={sessions} />
-                            {mapAction(itemId, openerId('ask', id))}
+                            {mapAction(item, openerId('ask', id))}
                           </li>
                         );
                       },
@@ -369,15 +374,23 @@ export function WaitingOnYou({
                     aria-label={PLAN_WORDS.trackerAsks}
                     className="m-0 grid list-none gap-3 p-0"
                   >
-                    {tracker.map((ask) => (
-                      <li key={ask.lane} className="grid min-w-0 gap-1">
-                        {trackerTitle(ask)}
-                        <p className="m-0 text-label leading-relaxed text-muted-foreground">
-                          {ask.source} · {ask.linkHost}
-                        </p>
-                        <div>{mapAction(ask.itemId, openerId('tracker-ask', ask.lane))}</div>
-                      </li>
-                    ))}
+                    {tracker.map((ask) => {
+                      const item = items.get(ask.itemId ?? ask.lane);
+                      return (
+                        <li key={ask.lane} className="grid min-w-0 gap-1">
+                          {trackerTitle(ask)}
+                          <p className="m-0 text-label leading-relaxed text-muted-foreground">
+                            {ask.source} · {ask.linkHost}
+                          </p>
+                          {item && item.title !== ask.title && (
+                            <p className="m-0 text-label text-muted-foreground">
+                              Item · <span data-authored>{item.title}</span>
+                            </p>
+                          )}
+                          <div>{mapAction(item, openerId('tracker-ask', ask.lane))}</div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
               )}

@@ -11,6 +11,7 @@ import { laneAbsences, stepLabel, type ItemPlacement, type WorkMapItem } from '.
 export function DetailsPanel({
   placement: { item, goal, step },
   byId,
+  openVersion,
   returningSession,
   onSession,
   onOpen,
@@ -18,7 +19,8 @@ export function DetailsPanel({
 }: {
   readonly placement: ItemPlacement;
   readonly byId: ReadonlyMap<string, WorkMapItem>;
-  readonly returningSession: string | undefined;
+  readonly openVersion: number;
+  readonly returningSession: string | null;
   readonly onSession: (key: string) => void;
   readonly onOpen: (id: string) => void;
   readonly onClose: () => void;
@@ -26,14 +28,18 @@ export function DetailsPanel({
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const panel = useRef<HTMLElement>(null);
-  // The keyed panel mounts for a new item or a return to Plan. Refreshes keep the reader's focus.
-  const focusOnMount = useRef(returningSession);
+  const lastOpen = useRef<number | null>(null);
   useLayoutEffect(() => {
-    const link = [
-      ...(panel.current?.querySelectorAll<HTMLAnchorElement>('[data-panel-session]') ?? []),
-    ].find((node) => node.dataset['panelSession'] === focusOnMount.current);
+    if (lastOpen.current === openVersion) return;
+    const returning = lastOpen.current === null ? returningSession : null;
+    lastOpen.current = openVersion;
+    const link = returning
+      ? [
+          ...(panel.current?.querySelectorAll<HTMLAnchorElement>('[data-panel-session]') ?? []),
+        ].find((node) => node.dataset['panelSession'] === returning)
+      : undefined;
     (link ?? heading.current)?.focus();
-  }, []);
+  }, [openVersion, returningSession]);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
@@ -44,9 +50,17 @@ export function DetailsPanel({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const unblocks = [...byId.values()].flatMap((other) =>
-    other.waitsOn?.includes(item.id) ? [other.id] : [],
-  );
+  const others = [...byId.values()].filter((other) => other.id !== item.id);
+  const unblocks = others.flatMap((other) => (other.waitsOn?.includes(item.id) ? [other.id] : []));
+  const reverseIncomplete = others.some((other) => !other.waitsOn || other.waitsOnOmitted > 0);
+  const anyRead = others.some((other) => other.waitsOn || other.waitsOnOmitted > 0);
+  const reverseNotice = reverseIncomplete
+    ? unblocks.length
+      ? 'Other items may also wait on this.'
+      : anyRead
+        ? 'Compass could not check every item.'
+        : 'Compass could not tell which items wait on this.'
+    : null;
   const checklist = item.checklist ?? [];
   const checked = checklist.filter((entry) => entry.checked).length;
   const sessions = item.sessions ?? [];
@@ -190,6 +204,7 @@ export function DetailsPanel({
         <Dependencies
           label="Waits on"
           ids={item.waitsOn}
+          selfId={item.id}
           omitted={item.waitsOnOmitted}
           empty="No blockers were found."
           byId={byId}
@@ -199,7 +214,8 @@ export function DetailsPanel({
           label="Unblocks"
           ids={unblocks}
           omitted={0}
-          empty="No items on the map are shown waiting on this."
+          empty={reverseNotice ?? 'No items on the map are shown waiting on this.'}
+          notice={unblocks.length ? reverseNotice : null}
           byId={byId}
           onOpen={onOpen}
         />
@@ -213,6 +229,8 @@ function Dependencies({
   ids,
   omitted,
   empty,
+  selfId,
+  notice,
   byId,
   onOpen,
 }: {
@@ -220,6 +238,8 @@ function Dependencies({
   readonly ids: readonly string[] | undefined;
   readonly omitted: number;
   readonly empty: string;
+  readonly selfId?: string;
+  readonly notice?: string | null;
   readonly byId: ReadonlyMap<string, WorkMapItem>;
   readonly onOpen: (id: string) => void;
 }) {
@@ -232,7 +252,9 @@ function Dependencies({
             const other = byId.get(id);
             return (
               <li key={id} className="flex flex-wrap items-center gap-2.5">
-                {other ? (
+                {id === selfId ? (
+                  <span>This item lists itself as a blocker.</span>
+                ) : other ? (
                   <>
                     <StateBadge state={other.state} />
                     <button
@@ -262,7 +284,16 @@ function Dependencies({
           </p>
         )
       )}
-      {omitted > 0 && <p className="m-0 text-muted-foreground">and {omitted} more not shown</p>}
+      {notice && <p className="m-0 text-muted-foreground">{notice}</p>}
+      {omitted > 0 && (
+        <p className="m-0 text-muted-foreground">
+          {ids?.length
+            ? `and ${omitted} more not shown`
+            : omitted === 1
+              ? '1 blocker is not shown.'
+              : `${omitted} blockers are not shown.`}
+        </p>
+      )}
     </section>
   );
 }

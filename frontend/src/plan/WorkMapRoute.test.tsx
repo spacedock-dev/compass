@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { expect } from 'storybook/test';
 import { it } from 'vitest';
+import { linearPlan, planBoard } from '../../test/plan-fixtures';
 import { arcadeBoard, arcadePlan } from '../../test/workmap-fixtures';
 import { mountShell } from '../shell/testing';
 import { FALLBACK_POLL_MS } from '../transport/live';
@@ -178,6 +179,10 @@ it('keeps the reader’s panel and returns focus to the session link after a vis
   const frame = 'Build the shared game frame';
   fireEvent.click(screen.getByRole('button', { name: 'By status' }));
   fireEvent.click(screen.getByRole('button', { name: `Details for ${frame}` }));
+  const close = within(screen.getByRole('complementary', { name: frame })).getByRole('button', {
+    name: 'Close details',
+  });
+  close.focus();
   const title = 'Finish the shared game frame';
   getResponses['/api/plan'] = {
     ...arcadePlan,
@@ -187,12 +192,19 @@ it('keeps the reader’s panel and returns focus to the session link after a vis
   const panel = () => within(screen.getByRole('complementary', { name: title }));
   const session = () => panel().getByRole('link', { name: `Open session ${frame}, Working` });
   expect(panel().getByRole('heading', { name: title })).toBeVisible();
+  expect(close).toHaveFocus();
   fireEvent.click(session());
   await page.settle();
   expect(screen.getByRole('heading', { level: 1, name: frame })).toBeVisible();
   fireEvent.keyDown(window, { key: 'Escape' });
   await page.settle();
   expect(session()).toHaveFocus();
+  const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
+  fireEvent.click(nav.getByRole('link', { name: 'Settings' }));
+  await page.settle();
+  fireEvent.click(nav.getByRole('link', { name: 'Plan' }));
+  await page.settle();
+  expect(panel().getByRole('heading', { name: title })).toHaveFocus();
   expect(screen.getByRole('button', { name: 'By status', pressed: true })).toBeVisible();
   fireEvent.keyDown(session(), { key: 'Escape' });
   expect(screen.queryByRole('complementary')).toBeNull();
@@ -224,3 +236,70 @@ it('tells the reader when the open item leaves the Work map', async () => {
   ).toBeVisible();
   expect(screen.queryByRole('complementary')).toBeNull();
 });
+
+it('focuses the current item again when the reader opens it from a second goal', async () => {
+  const page = mountShell({
+    hash: '#n=plan',
+    data: planBoard,
+    getResponses: { '/api/plan': linearPlan },
+  });
+  await page.settle();
+  const title = 'Map the old apple trees';
+  const opener = (goal: string) => {
+    const card = within(screen.getByRole('article', { name: goal }));
+    const closed = card.queryByRole('button', { expanded: false });
+    if (closed) fireEvent.click(closed);
+    return card.getByRole('button', { name: `Details for ${title}` });
+  };
+  const first = opener('Survey the orchard');
+  const second = opener('Finish the north plot');
+  fireEvent.click(first);
+  const heading = within(screen.getByRole('complementary', { name: title })).getByRole('heading', {
+    name: title,
+  });
+  expect(heading).toHaveFocus();
+  second.focus();
+  fireEvent.click(second);
+  expect(
+    within(screen.getByRole('complementary', { name: title })).getByText('Finish the north plot'),
+  ).toBeVisible();
+  expect(heading).toHaveFocus();
+  second.focus();
+  fireEvent.click(second);
+  expect(heading).toHaveFocus();
+  fireEvent.keyDown(heading, { key: 'Escape' });
+  expect(second).toHaveFocus();
+});
+
+it.each(['already handled', 'composing'])(
+  'keeps the panel when the reader uses Escape and it is %s',
+  async (kind) => {
+    const page = mountShell({
+      hash: '#n=plan',
+      data: arcadeBoard,
+      getResponses: { '/api/plan': arcadePlan },
+    });
+    await page.settle();
+    fireEvent.click(screen.getByRole('button', { name: 'By status' }));
+    const title = 'Build the shared game frame';
+    const opener = screen.getByRole('button', { name: `Details for ${title}` });
+    fireEvent.click(opener);
+    const heading = within(screen.getByRole('complementary', { name: title })).getByRole(
+      'heading',
+      { name: title },
+    );
+    const handled = new KeyboardEvent('keydown', {
+      key: 'Escape',
+      bubbles: true,
+      cancelable: true,
+      isComposing: kind === 'composing',
+    });
+    if (kind === 'already handled') handled.preventDefault();
+    const target = kind === 'composing' ? screen.getByRole('searchbox', { name: 'Find' }) : heading;
+    fireEvent(target, handled);
+    expect(heading).toBeVisible();
+    fireEvent.keyDown(heading, { key: 'Escape' });
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(opener).toHaveFocus();
+  },
+);

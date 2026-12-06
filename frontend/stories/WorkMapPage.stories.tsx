@@ -1186,6 +1186,15 @@ export const ShowAnAskOnTheMap: Story = {
       ...arcadePlan,
       asks: [
         {
+          id: 'legacy-log',
+          text: 'Check the frame',
+          source: 'Journal',
+          at: null,
+          timeLabel: null,
+          lane: { id: 'arcade:7', title: 'Earlier frame title' },
+        },
+
+        {
           id: 'reply',
           kind: 'reply',
           text: 'Reply to the illustrator',
@@ -1200,6 +1209,23 @@ export const ShowAnAskOnTheMap: Story = {
       trackerAsksFreshForMs: 30_000,
       trackerAsks: [
         {
+          title: 'Check the flags',
+          lane: 'arcade:34',
+          goals: ['crab'],
+          source: 'GitHub project',
+          linkHost: 'github.com',
+          link: 'https://github.com/example/arcade/issues/34',
+        },
+        {
+          title: 'Check the game screen',
+          lane: 'arcade:52',
+          goals: ['sand'],
+          source: 'Linear project',
+          linkHost: 'linear.app',
+          link: 'https://linear.app/arcade/issue/ARC-52',
+        },
+
+        {
           kind: 'review',
           title: 'Review the word list',
           itemId: 'arcade:50',
@@ -1213,7 +1239,7 @@ export const ShowAnAskOnTheMap: Story = {
           kind: 'decision',
           itemId: 'arcade:outside',
           title: 'Choose a colour',
-          lane: 'arcade:outside',
+          lane: 'arcade:7',
           goals: [],
           source: 'GitHub project',
           linkHost: 'github.com',
@@ -1238,6 +1264,19 @@ export const ShowAnAskOnTheMap: Story = {
     await expect(
       asks.getByRole('link', { name: /Review the word list, opens the issue/ }),
     ).toBeVisible();
+    const log = within(canvas.getByRole('list', { name: 'Log asks' }));
+    await expect(log.getByText(frame, { selector: 'p span' })).toBeVisible();
+    const tracker = within(canvas.getByRole('list', { name: 'Tracker asks' }));
+    for (const [list, label, title] of [
+      [log, 'Check the frame', frame],
+      [tracker, 'Check the flags', 'Add flags'],
+      [tracker, 'Check the game screen', 'Build the game screen'],
+    ] as const) {
+      const row = within(list.getByText(label).closest('li') as HTMLElement);
+      await userEvent.click(row.getByRole('button', { name: 'Show on the map' }));
+      const details = within(canvas.getByRole('complementary', { name: title }));
+      await userEvent.click(details.getByRole('button', { name: 'Close details' }));
+    }
     const sand = goalCard(canvasElement, 'Sandcastle Words');
     await userEvent.click(sand.getByRole('button', { name: /Sandcastle Words/, expanded: true }));
     await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
@@ -1406,7 +1445,7 @@ export const TheReaderSeesWhenCompassCouldNotReadDependencies: Story = {
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
     await expect(panel.getByText('Compass could not read what this waits on.')).toBeVisible();
-    await expect(panel.getByText('and 2 more not shown')).toBeVisible();
+    await expect(panel.getByText('2 blockers are not shown.')).toBeVisible();
     await expect(panel.queryByText('No blockers were found.')).toBeNull();
   },
 };
@@ -1450,7 +1489,15 @@ export const TheReaderSeesWhenTheChangeDateIsUnknown = {
 } satisfies Story;
 
 export const TheReaderSeesWhenNoItemIsShownWaitingOnThis = {
-  args: { plan: detailsPlan() },
+  args: {
+    plan: {
+      ...detailsPlan(),
+      lanes: detailsPlan().lanes.map((lane) => ({
+        ...lane,
+        waitsOn: lane.waitsOn ?? [],
+      })),
+    },
+  },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await allWork(canvasElement);
@@ -1475,3 +1522,210 @@ export const TheReaderSeesWhenNoItemIsShownWaitingOnThis = {
     await expect(unblocks.queryByText('No blockers were found.')).toBeNull();
   },
 } satisfies Story;
+
+function reverseLookup(
+  waitsOn: unknown,
+  omitted: number,
+  dependent: boolean,
+  message: string,
+): Story {
+  const plan = detailsPlan();
+  return {
+    args: {
+      plan: {
+        ...plan,
+        lanes: plan.lanes.map((lane) =>
+          lane.id === 'arcade:8'
+            ? { ...lane, waitsOn: dependent ? ['arcade:7'] : waitsOn, waitsOnOmitted: omitted }
+            : { ...lane, waitsOn: lane.id === 'arcade:7' ? [] : undefined },
+        ),
+      },
+    },
+    play: async ({ canvasElement }) => {
+      const { panel } = await openFrame(canvasElement);
+      const unblocks = within(panel.getByRole('region', { name: 'Unblocks' }));
+      await expect(unblocks.getByText(message)).toBeVisible();
+      await expect(
+        unblocks.queryByText('No items on the map are shown waiting on this.'),
+      ).toBeNull();
+      if (dependent)
+        await expect(unblocks.getByRole('button', { name: /Remember sound/ })).toBeVisible();
+      else await expect(unblocks.queryByRole('button')).toBeNull();
+    },
+  };
+}
+
+export const TheReaderSeesAnUnreadReverseLookup = reverseLookup(
+  null,
+  0,
+  false,
+  'Compass could not tell which items wait on this.',
+);
+export const TheReaderSeesACappedReverseLookup = reverseLookup(
+  [],
+  2,
+  false,
+  'Compass could not check every item.',
+);
+export const TheReaderSeesAKnownDependentDuringAPartialRead = reverseLookup(
+  null,
+  0,
+  true,
+  'Other items may also wait on this.',
+);
+
+export const TheReaderSeesAnOmittedCountWithoutDisplayedBlockers: Story = {
+  args: { plan: detailsPlan({ waitsOn: [], waitsOnOmitted: 2 }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const waits = within(panel.getByRole('region', { name: 'Waits on' }));
+    await expect(waits.getByText('2 blockers are not shown.')).toBeVisible();
+    await expect(waits.queryByText('No blockers were found.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesASelfReferenceWithoutASelfLink: Story = {
+  args: { plan: detailsPlan({ waitsOn: ['arcade:7'] }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const waits = within(panel.getByRole('region', { name: 'Waits on' }));
+    await expect(waits.getByText('This item lists itself as a blocker.')).toBeVisible();
+    await expect(waits.queryByRole('button')).toBeNull();
+    const unblocks = within(panel.getByRole('region', { name: 'Unblocks' }));
+    await expect(
+      unblocks.queryByRole('button', { name: /Build the shared game frame/ }),
+    ).toBeNull();
+    await expect(unblocks.getByRole('button', { name: /Remember sound/ })).toBeVisible();
+  },
+};
+
+async function openStatus(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  await allWork(canvasElement);
+  await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+  return { canvas, status: within(canvas.getByRole('region', { name: 'By status' })) };
+}
+
+export const TheReaderSeesIncompleteSessionMatchesBesideWaiting: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['press'])],
+      lanes: [
+        reviewItem('press', 'Prepare the press', 'running', { sessionsReason: 'cannot-match' }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { status } = await openStatus(canvasElement);
+    const waiting = within(status.getByRole('region', { name: 'Waiting on you' }));
+    await expect(waiting.getByText('No items are marked as waiting on you.')).toBeVisible();
+    await expect(waiting.getByText('Session matches are incomplete.')).toBeVisible();
+    await expect(waiting.queryByText('Nothing here.')).toBeNull();
+    await expect(
+      within(status.getByRole('region', { name: 'In progress' })).getByText('Prepare the press'),
+    ).toBeVisible();
+  },
+};
+
+function statusWithoutMeasurement(plan: unknown): Story {
+  return {
+    args: { plan, board: quietBoard },
+    play: async ({ canvasElement }) => {
+      const { status } = await openStatus(canvasElement);
+      await expect(status.getByText('Item progress is not measured.')).toBeVisible();
+      await expect(status.queryByText('Nothing here.')).toBeNull();
+    },
+  };
+}
+
+export const TheReaderSeesWhenAStatusSourceIsUnread = statusWithoutMeasurement(
+  githubPlan('refused'),
+);
+export const TheReaderSeesWhenItemStatesAreUnmeasured = statusWithoutMeasurement({
+  ...contractPlan,
+  goals: [reviewGoal(['a'])],
+  lanes: [reviewItem('a', 'Read the gauge', null)],
+});
+
+export const TheReaderSeesMeasuredEmptyStatusColumns: Story = {
+  args: { plan: { ...contractPlan, goals: [], lanes: [], sources: [] }, board: quietBoard },
+  play: async ({ canvasElement }) => {
+    const { status } = await openStatus(canvasElement);
+    await expect(
+      status.getByText('A shared item has a card for each goal it serves.'),
+    ).toBeVisible();
+    await expect(status.getAllByText('Nothing here.')).toHaveLength(5);
+    await expect(status.queryByText('Item progress is not measured.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesWhenFiltersHideEveryStatusCard: Story = {
+  play: async ({ canvasElement }) => {
+    const { canvas, status } = await openStatus(canvasElement);
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), 'not-a-listed-title');
+    await expect(status.getByText('No items match these filters.')).toBeVisible();
+    await expect(status.queryByText('Nothing here.')).toBeNull();
+    await expect(status.queryByRole('listitem')).toBeNull();
+  },
+};
+
+export const TheReaderCountsOnlyReadableChecklistEntries: Story = {
+  args: {
+    plan: detailsPlan({
+      checklist: [
+        { text: '   ', checked: false },
+        { text: '\u0007\u001b', checked: true },
+        { text: 'FIRST\u202e \u2067שלום\u2069', checked: true },
+      ],
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const checklist = within(panel.getByRole('region', { name: 'Done when' }));
+    await expect(checklist.getByText('1 of 1 checked on the issue')).toBeVisible();
+    await expect(checklist.getByText('FIRST שלום')).toBeVisible();
+    await expect(checklist.getAllByRole('listitem')).toHaveLength(1);
+  },
+};
+
+export const TheReaderSeesNoChecklistWhenAllItsEntriesAreBlank: Story = {
+  ...TheReaderSeesWhenNoChecklistWasPublished,
+  args: { plan: detailsPlan({ checklist: [{ text: ' \u0007\u202e\u2067 ', checked: true }] }) },
+};
+
+export const TheReaderSeesNoReasonOnAnItemInProgress: Story = {
+  args: { plan: detailsPlan({ reason: 'The tracker status is Blocked' }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('In progress', { exact: true })).toBeVisible();
+    await expect(panel.queryByRole('region', { name: 'Reason' })).toBeNull();
+    await expect(panel.queryByText('The tracker status is Blocked')).toBeNull();
+  },
+};
+
+export const TheReaderKeepsAKnownSessionWithIncompleteMatches: Story = {
+  args: { plan: detailsPlan({ sessionsReason: 'cannot-match' }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    const sessions = within(panel.getByRole('region', { name: 'Sessions' }));
+    await expect(
+      sessions.getByRole('link', { name: `Open session ${frame}, Working` }),
+    ).toBeVisible();
+    await expect(
+      sessions.getByText('Compass can\x27t tell which sessions work on this.'),
+    ).toBeVisible();
+    await expect(sessions.queryByText('Compass found no session for this.')).toBeNull();
+  },
+};
+
+export const TheReaderSeesNoPlanFileLinkWhenTheAddressHasAQuery: Story = {
+  ...TheReaderSeesWhenNoPlanFileLinkWasPublished,
+  args: { plan: detailsPlan({ planFile: { href: `${file}?plain=1` } }) },
+};
+
+export const TheReaderSeesNoPlanFileLinkWhenTheAddressIsAnIssue: Story = {
+  ...TheReaderSeesWhenNoPlanFileLinkWasPublished,
+  args: { plan: detailsPlan({ planFile: { href: 'https://github.com/example/arcade/issues/7' } }) },
+};

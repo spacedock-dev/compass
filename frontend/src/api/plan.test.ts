@@ -377,3 +377,54 @@ describe('Work map contract', () => {
     expect(expirePlanReadings(input, 20_000).lanes).toContainEqual(lane);
   });
 });
+
+it('keeps readable checklist text and drops entries left blank by cleaning', () => {
+  const plan = usablePlan({
+    ...readyPlan,
+    lanes: [
+      {
+        ...readyPlan.lanes[0],
+        checklist: [
+          { text: '   ', checked: true },
+          { text: '\u0000\u0007\u001B\u007F\u0085', checked: true },
+          {
+            text: 'FIRST\u202ASECOND\u202B\u202C\u202D\u202E \u2066\u2067שלום\u2068\u2069',
+            checked: true,
+          },
+          { text: 'العربية', checked: false },
+        ],
+      },
+    ],
+  });
+  expect(plan?.state === 'ready' && plan.lanes[0]?.checklist).toEqual([
+    { text: 'FIRSTSECOND שלום', checked: true },
+    { text: 'العربية', checked: false },
+  ]);
+});
+
+it('keeps a canonical GitHub file address for the reader', () => {
+  const href = 'https://github.com/paper-kite/atlas/blob/main/docs/plan.md';
+  const plan = usablePlan({
+    ...readyPlan,
+    lanes: [{ ...readyPlan.lanes[0], planFile: { href } }],
+  });
+  expect(plan?.state === 'ready' && plan.lanes[0]?.planFile).toEqual({ href });
+});
+
+it.each([
+  ['a query', 'https://github.com/paper-kite/atlas/blob/main/docs/plan.md?plain=1'],
+  ['a fragment', 'https://github.com/paper-kite/atlas/blob/main/docs/plan.md#plan'],
+  ['excessive length', `https://github.com/paper-kite/atlas/blob/main/${'x'.repeat(512)}.md`],
+  ['a GitHub issue', 'https://github.com/paper-kite/atlas/issues/12'],
+  ['a Linear URL', 'https://linear.app/paper-kite/issue/ATLAS-12'],
+])('keeps the item without a plan-file link when its address has %s', (_, href) => {
+  const plan = usablePlan({
+    ...readyPlan,
+    lanes: [{ ...readyPlan.lanes[0], planFile: { href } }],
+  });
+  expect(plan?.state).toBe('ready');
+  expect(plan?.state === 'ready' && plan.lanes[0]).toMatchObject({
+    title: readyPlan.lanes[0].title,
+  });
+  expect(plan?.state === 'ready' && plan.lanes[0]?.planFile).toBeUndefined();
+});

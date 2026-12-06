@@ -377,6 +377,13 @@ function withLaneFields(item: unknown) {
   optionalField(lane, 'checklist', (value) =>
     completeList(value, (entry) => text(entry['text']) && typeof entry['checked'] === 'boolean'),
   );
+  if (Array.isArray(lane['checklist'])) {
+    const entries = lane['checklist'] as NonNullable<ReadyPlan['lanes'][number]['checklist']>;
+    lane['checklist'] = entries.flatMap((entry) => {
+      const readable = entry.text.replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, '');
+      return readable.trim() ? [{ ...entry, text: readable }] : [];
+    });
+  }
   optionalField(lane, 'reason', textOrNull);
   optionalField(lane, 'step', stepNumber);
   return lane;
