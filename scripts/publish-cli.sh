@@ -48,20 +48,24 @@ for found in "$dir"/*; do
 	esac
 done
 
-if command -v shasum >/dev/null 2>&1; then
-	(cd "$dir" && shasum -a 256 "$@" >checksums.txt)
-else
-	(cd "$dir" && sha256sum "$@" >checksums.txt)
-fi
+sha256() {
+	if command -v shasum >/dev/null 2>&1; then
+		shasum -a 256 "$@"
+	else
+		sha256sum "$@"
+	fi
+}
+(cd "$dir" && sha256 "$@" >checksums.txt)
 
 case "$mode" in
 --dry-run)
 	echo "would run: gh release upload $tag $* checksums.txt --clobber"
 	exit 0 ;;
 --attested-checksums)
-	digest=$(sha256sum <"$dir/checksums.txt")
+	digest=$(sha256 <"$dir/checksums.txt")
 	if [ "${digest%% *}" != "$expected_digest" ]; then
 		echo "publish-cli.sh: checksums.txt does not match the attested digest" >&2
+		echo "Use Re-run all jobs on the release run. If an older target rejects --attested-checksums, contact the release owner." >&2
 		exit 1
 	fi ;;
 esac
