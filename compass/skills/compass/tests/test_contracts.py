@@ -1404,6 +1404,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.project_context",
             "compass_runtime.project_scripts",
             "compass_runtime.reader_checks",
+            "compass_runtime.plan.tracker_refresh",
             "compass_runtime.records",
             "compass_runtime.tripwires",
             "compass_runtime.aggregate",
@@ -2538,6 +2539,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.model",
             "compass_runtime.plan.tracker_cli",
             "compass_runtime.plan.tracker_source",
+            "compass_runtime.plan.tracker_statuses",
         },
         "compass_runtime.plan.tracker_linear": {
             "compass_runtime.plan.grammar",
@@ -2547,6 +2549,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.tracker_cli",
             "compass_runtime.plan.tracker_source",
             "compass_runtime.records",
+            "compass_runtime.plan.tracker_statuses",
         },
         "compass_runtime.plan.links": {
             "compass_runtime.plan.model",
@@ -2563,6 +2566,15 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.plan.tracker_linear",
             "compass_runtime.plan.tracker_source",
             "compass_runtime.supervise",
+            "compass_runtime.plan.tracker_statuses",
+        },
+        "compass_runtime.plan.tracker_statuses": {
+            "compass_runtime.io",
+            "compass_runtime.plan.markdown",
+            "compass_runtime.plan.model",
+            "compass_runtime.records",
+            "compass_runtime.plan.settings",
+            "compass_runtime.plan.tracker_source",
         },
         "compass_runtime.plan.tracker_source": {
             "compass_runtime.plan.grammar",

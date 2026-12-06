@@ -815,12 +815,28 @@ def _make_settings(
     )
 
 
+def _settings_path(home: str) -> str:
+    return os.path.join(os.path.abspath(home), FILENAME)
+
+
+def _read_settings(path: str) -> bytes:
+    return io.read_plan_settings(path, MAX_SETTINGS_BYTES)
+
+
+def digest_on_disk(home: str) -> str | None:
+    """Identify the current settings bytes without admitting or reading any configured source."""
+    try:
+        return hashlib.sha256(_read_settings(_settings_path(home))).hexdigest()
+    except io.PlanReadError:
+        return None
+
+
 def load(home: str, *, enabled: bool = True, git_enabled: bool = True) -> Loaded:
-    path = os.path.join(os.path.abspath(home), FILENAME)
+    path = _settings_path(home)
     if not enabled:
         return Loaded(path, reason=DISABLED)
     try:
-        data = io.read_plan_settings(path, MAX_SETTINGS_BYTES)
+        data = _read_settings(path)
     except io.PlanReadError as exc:
         return Loaded(
             path, reason=NOT_CONFIGURED if exc.reason == io.PlanRefusal.MISSING else exc.reason

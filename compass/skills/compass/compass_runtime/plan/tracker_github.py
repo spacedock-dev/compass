@@ -9,7 +9,7 @@ from hashlib import sha256
 from itertools import batched
 from typing import TYPE_CHECKING, Literal
 
-from . import grammar, links, model, tracker_source
+from . import grammar, links, model, tracker_source, tracker_statuses
 from .markdown import STATUS_UNKNOWN, description_done_when, issue_text
 from .tracker_cli import GITHUB_API, GITHUB_GRAPHQL, Reason, TrackerError
 
@@ -846,7 +846,7 @@ def _project_field(project: Record, wanted: str) -> str:
 
 
 def _project_status(
-    item: Record, source: tracker_source.ProjectDeclaration
+    item: Record, source: tracker_source.ProjectDeclaration, words: tracker_statuses.UnmappedWords
 ) -> ProjectStatus | None:
     raw = item["status"]
     if raw is None:
@@ -861,7 +861,10 @@ def _project_status(
     if name is None:
         return None
     name = grammar.string(name, 256)
-    state = source.words.get(grammar.folded(name), STATUS_UNKNOWN)
+    state = source.words.get(grammar.folded(name))
+    if state is None:
+        words.add(name)
+        state = STATUS_UNKNOWN
     return state, f"The tracker's status is {name}." if state in (
         "blocked",
         "waiting",
@@ -1034,6 +1037,7 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
 
     issues: list[IssueRow] = []
     expected: dict[str, str] = {}
+    words = tracker_statuses.UnmappedWords()
     for item in _members(page, identity):
         raw = item["content"]
         # A redacted item could be an issue and must count against membership coverage.
@@ -1042,7 +1046,7 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
         content = grammar.dictionary(raw)
         kind = content["__typename"]
         if kind == "Issue":
-            issues.append((content, _project_status(item, source)))
+            issues.append((content, _project_status(item, source, words)))
             expected[tracker_source.node_id(item["id"])] = tracker_source.node_id(content["id"])
         elif kind not in ("DraftIssue", "PullRequest"):
             raise grammar.SettingsError
@@ -1057,7 +1061,9 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
         replace(step, done_when=_milestone_done_when(child, *key)) if key is not None else step
         for step, key in placements
     )
-    return replace(result, goals=(replace(result.goals[0], steps=steps),))
+    return replace(
+        result, goals=(replace(result.goals[0], steps=steps),), status_words=words.snapshot()
+    )
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:

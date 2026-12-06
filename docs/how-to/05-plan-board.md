@@ -302,7 +302,10 @@ sentence from the entry listed first.
 A blocked item can still have an open tracker ask in Waiting on you. An unfinished dependency
 appears under Waits on and leaves the item state alone. Use your own status names in `words` for
 a GitHub project or Linear source, including the name you use for work built and waiting to be
-shown. Use Sources on the board to check whether Compass read the tracker.
+shown. Open Work map to let Compass read the trackers, then run `--diagnose` and look under
+Plan settings for status words missing from your map. Diagnosis names unmapped words from plan
+files too. If it says tracker statuses were not checked, check Sources on the board to see
+whether the read finished.
 
 ### Files to read
 

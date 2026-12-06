@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat as stat_module
 import sys
+import time
 from typing import TYPE_CHECKING, Any
 
 from compass_runtime import config as runtime_config
@@ -13,7 +14,8 @@ from compass_runtime import project_context, project_scripts, reader_checks, rec
 from compass_runtime.plan import markdown as plan_markdown
 from compass_runtime.plan import readers as plan_readers
 from compass_runtime.plan import settings as plan_settings
-from compass_runtime.plan import tracker_cli
+from compass_runtime.plan import tracker_cli, tracker_statuses
+from compass_runtime.plan.tracker_refresh import FRESH_SECONDS
 from compass_runtime.terminal_sessions import printable_text
 
 if TYPE_CHECKING:
@@ -104,19 +106,25 @@ def _plan_report(state: RuntimeState) -> dict[str, Any]:
     if loaded.settings is None:
         return report
     environment = tracker_cli.environment(os.environ)
-    for source in loaded.settings.trackers:
+    now = time.time()
+    for index, source in enumerate(loaded.settings.trackers, 1):
         resolves = tracker_cli.resolve(source, environment) is not None
         reason = None if resolves else tracker_cli.Reason.CLI_MISSING
-        report["trackers"].append(
-            {
-                "provider": source.provider,
-                "kind": source.kind,
-                "executable": source.executable,
-                "resolves": resolves,
-                "reason": reason if config.plan_trackers_enabled else tracker_cli.Reason.DISABLED,
-                "measurement": None,
-            }
-        )
+        tracker = {
+            "provider": source.provider,
+            "kind": source.kind,
+            "executable": source.executable,
+            "resolves": resolves,
+            "reason": reason if config.plan_trackers_enabled else tracker_cli.Reason.DISABLED,
+            "measurement": None,
+        }
+        if source.provider == "linear" or source.kind == "project":
+            tracker["statuses"] = (
+                _tracker_status_report(config.state_home, index, loaded.settings.digest, now)
+                if config.plan_trackers_enabled
+                else None
+            )
+        report["trackers"].append(tracker)
     result = plan_readers.read_plan(
         loaded.settings, git_timeout_sec=config.git_probe_timeout_sec, state=state
     )
@@ -159,6 +167,22 @@ def _plan_status_word(text: str) -> str:
     ):
         return printable_text(text)
     return plan_markdown.STATUS_UNKNOWN
+
+
+def _tracker_status_report(
+    home: str, index: int, settings: str, now: float
+) -> dict[str, Any] | None:
+    saved = tracker_statuses.load(home, index, settings, now=now)
+    if saved is None:
+        return None
+    age = max(0.0, now - saved.read_at)
+    return {
+        "read_at": saved.read_at,
+        "age_seconds": int(age),
+        "stale": age >= FRESH_SECONDS,
+        "unmapped": list(saved.words.unmapped),
+        "truncated": saved.words.truncated,
+    }
 
 
 def _ssl_report() -> dict[str, Any]:
@@ -330,13 +354,7 @@ def _plan_lines(report: dict[str, Any] | None) -> list[str]:
         detail = source["reason"] or "read"
         lines.append(f"  {index}. {source['kind']}: {detail}")
     for index, tracker in enumerate(report.get("trackers", ()), start=1):
-        detail = "resolves" if tracker["resolves"] else "missing"
-        if tracker["reason"] == tracker_cli.Reason.DISABLED:
-            detail += ", disabled"
-        lines.append(
-            f"  Tracker {index}. {tracker['provider']} {tracker['kind']} "
-            f"({tracker['executable']}): {detail}, not measured"
-        )
+        lines.extend(_tracker_lines(index, tracker))
     if report.get("log_rejected") is not None:
         lines.append(f"  rejected event log lines: {report['log_rejected']}")
     if report.get("goal_lane_mismatches") is not None:
@@ -346,6 +364,41 @@ def _plan_lines(report: dict[str, Any] | None) -> list[str]:
         if status["line"] is not None:
             location += f", line {status['line']}"
         lines.append(f"  Status not recognised ({location}): {status['word']}")
+    return lines
+
+
+def _tracker_lines(index: int, tracker: dict[str, Any]) -> list[str]:
+    detail = "resolves" if tracker["resolves"] else "missing"
+    if tracker["reason"] == tracker_cli.Reason.DISABLED:
+        detail += ", disabled"
+    heading = (
+        f"  Tracker {index}. {tracker['provider']} {tracker['kind']} "
+        f"({tracker['executable']}): {detail}, not measured"
+    )
+    lines = [heading]
+    if "statuses" in tracker:
+        lines.extend(_tracker_status_lines(index, tracker["statuses"]))
+    return lines
+
+
+def _tracker_status_lines(index: int, statuses: dict[str, Any] | None) -> list[str]:
+    if statuses is None:
+        return ["    Tracker statuses were not checked"]
+    lines = []
+    if statuses["stale"]:
+        lines.append(f"    Tracker statuses are stale ({statuses['age_seconds']} seconds old)")
+    if not statuses["unmapped"]:
+        lines.append("    No unmapped tracker statuses in the last read")
+    lines.extend(
+        f"    {plan_markdown.STATUS_UNKNOWN} (tracker {index})"
+        if word == plan_markdown.STATUS_UNKNOWN
+        else f"    Status not in your words map (tracker {index}): {word}"
+        for word in statuses["unmapped"]
+    )
+    if statuses["truncated"]:
+        lines.append(
+            f"    Unmapped tracker status list was capped at {tracker_statuses.MAX_WORDS} words"
+        )
     return lines
 
 

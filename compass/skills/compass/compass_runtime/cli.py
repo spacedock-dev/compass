@@ -1051,13 +1051,20 @@ def _forget_stores(config: RuntimeConfig) -> int:
     )
     # The lane states the board saved for the SessionStart summary: published state words and
     # lane IDs only, and the board's to write again on its next plan read.
-    from compass_runtime.plan import summary_states  # noqa: PLC0415 - plan modules load on demand
+    from compass_runtime.plan import summary_states, tracker_statuses  # noqa: PLC0415
 
     states_path = summary_states.path(config.state_home)
     runtime_io.diag(
         f"Compass: deleted {runtime_io.value(states_path)}"
         if summary_states.forget(config.state_home)
         else f"Compass: no saved plan lane states at {runtime_io.value(states_path)}",
+        print,
+    )
+    statuses_forgotten = tracker_statuses.forget(config.state_home)
+    runtime_io.diag(
+        "Compass: cleared saved tracker statuses"
+        if statuses_forgotten
+        else "Compass: could not clear every saved tracker status file",
         print,
     )
     summary_outcome = summary_store.forget(config)
@@ -1087,7 +1094,9 @@ def _forget_stores(config: RuntimeConfig) -> int:
         print,
     )
     return int(
-        not (permission_forgotten and parents_forgotten and context_forgotten)
+        not (
+            permission_forgotten and parents_forgotten and context_forgotten and statuses_forgotten
+        )
         or summary_outcome == "unwritable"
     )
 

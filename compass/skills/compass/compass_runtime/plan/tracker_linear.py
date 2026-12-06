@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 from compass_runtime import records
 
-from . import grammar, links, markdown, model, tracker_source
+from . import grammar, links, markdown, model, tracker_source, tracker_statuses
 from .tracker_cli import (
     ISSUE_TEXT_BATCH_SIZE,
     LINEAR_ISSUE_TEXT_QUERY,
@@ -262,6 +262,7 @@ def _lane(
     project_id: str,
     milestone_id: str | None,
     goal_id: str,
+    words: tracker_statuses.UnmappedWords,
 ) -> model.Lane:
     row = _object(value, "id title url state project updatedAt")
     url_key = _entity_slug(row["url"], source.workspace, "issue")
@@ -276,6 +277,8 @@ def _lane(
     workflow = _object(row["state"], "name type")
     name = grammar.string(workflow["name"], 128)
     mapped = source.words.get(grammar.folded(name))
+    if mapped is None:
+        words.add(name)
     group = grammar.string(workflow["type"], 64)
     state = mapped or _STATE_TYPES.get(group, markdown.STATUS_UNKNOWN)
     reason = None
@@ -498,7 +501,8 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         )
     )
     rows = _rows(result)
-    lanes = tuple(_lane(row, source, project_id, milestone_id, goal_id) for row in rows)
+    words = tracker_statuses.UnmappedWords()
+    lanes = tuple(_lane(row, source, project_id, milestone_id, goal_id, words) for row in rows)
     slugs = tuple(lane.slug for lane in lanes)
     if len(set(slugs)) != len(slugs):
         raise TrackerError(Reason.PARTIAL)
@@ -529,6 +533,7 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         lanes,
         ask_read=ask_read,
         source_address=_project_address(project, source.workspace),
+        status_words=words.snapshot(),
     )
 
 

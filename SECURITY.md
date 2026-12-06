@@ -1224,8 +1224,24 @@ Platforms without the guarded traversal refuse the read.
 each source by kind and position, and its refusal reason if any. It reports counts for private
 roots and markers, rejected log lines when the log was read, and goal and lane link mismatches
 when both inputs were available, including brief references to missing goals. Diagnostics
-can show up to 32 characters of ordinary unknown tracker and inventory status words. For
+can show up to 32 characters of ordinary unknown status words from tracker and inventory files. For
 other unknown values it shows `Status not recognised`.
+
+For a GitHub project or Linear source, the board saves the status names absent from the source's
+`words` map in `compass-plan-tracker-status-N.json` in the Compass state home, where `N` is the
+source's position in `trackers`. The record holds up to 20 distinct screened words, whether the
+list was capped, the read time and the settings file's SHA-256 digest. A label may have up to
+64 characters and must contain a letter. It may use combining marks, spaces, commas, apostrophes,
+hyphens and up to three consecutive digits. The screen refuses credentials, token-shaped strings,
+URLs, controls and invisible formatting. A refused name is stored as `Status not recognised`.
+The file contains no other tracker fields. After a complete read, the board takes the state
+home's `compass-plan-tracker-status.lock` and checks the current settings digest before atomically
+replacing the owner-only file (`0600`, at most 64 KiB). Failed or incomplete reads leave it in
+place. Diagnosis reads the file locally when its digest matches the current settings. At 30
+seconds the report shows the read as stale with its age. The file stays on disk until replaced
+or removed. `--forget` clears all 32 numbered slots, including files from removed sources. The
+lock file holds no tracker data and stays in place.
+
 A refused tracker entry is named by its position. An unknown settings key in it is named only when
 it is plain lower-case letters and underscores, up to 24 characters (at most three keys, then a
 count), never a value. Digits are refused because a lower-case hex key would otherwise pass.
@@ -1772,9 +1788,10 @@ folder, a file in place of a folder or a link.
 
 Plan text and its source diagnostics stay out of the board's session rows, event stream and
 [local history](#local-history-the-session-history-store). Fetching the plan does not collect
-session rows. Tracker CLIs use [temporary capture files](#plan-reads-from-github). The only
-file Compass keeps from a plan read is the [saved lane states](#saved-lane-states-for-the-session-summary),
-written when the session summary and Git reads are both on.
+session rows. Tracker CLIs use [temporary capture files](#plan-reads-from-github). Compass keeps
+the [saved lane states](#saved-lane-states-for-the-session-summary) when the session summary and Git
+reads are both on. It also keeps [screened tracker status names](#plan-settings-and-source-admission)
+from complete tracker reads for diagnosis. `--forget` clears both.
 
 ### Saved lane states for the session summary
 

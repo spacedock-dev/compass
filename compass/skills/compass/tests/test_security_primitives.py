@@ -314,7 +314,7 @@ NON_STATE_READ_GAPS = frozenset(
 
 # These calls admit settings and source bytes only through plan's validated declarations.
 PLAN_FILE_CALLS: dict[tuple[str, str, str], tuple[int, str]] = {
-    ("compass_runtime/plan/settings.py", "load", "read_plan_settings"): (
+    ("compass_runtime/plan/settings.py", "_read_settings", "read_plan_settings"): (
         1,
         "Reads the fixed Compass-home settings leaf through the checkout and link guards.",
     ),
@@ -631,10 +631,12 @@ class SecurityPrimitivesTest(unittest.TestCase):
     def test_a_second_plan_call_from_a_reviewed_owner_requires_review(self) -> None:
         source = (
             "from compass_runtime import io\n"
-            "def load():\n io.read_plan_settings('/a', 1)\n io.read_plan_settings('/b', 1)"
+            "def _read_settings():\n io.read_plan_settings('/a', 1)\n io.read_plan_settings('/b', 1)"
         )
         found = violations(source, "compass_runtime/plan/settings.py")
-        self.assertTrue(any("load: unreviewed plan file operation" in e for e in found), found)
+        self.assertTrue(
+            any("_read_settings: unreviewed plan file operation" in e for e in found), found
+        )
         self.assertFalse(any("stale" in e for e in found), found)
 
     def test_a_stale_plan_inventory_entry_is_refused(self) -> None:

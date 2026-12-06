@@ -233,6 +233,12 @@ class TrackerAskRead:
 
 
 @dataclass(frozen=True)
+class StatusWords:
+    unmapped: tuple[str, ...]
+    truncated: bool
+
+
+@dataclass(frozen=True)
 class TrackerData:
     """An adapter returns these rows only after proving complete membership."""
 
@@ -244,6 +250,8 @@ class TrackerData:
     ask_read: TrackerAskRead | None = field(default=None, repr=False)
     # The page the source read, when its parts were validated.
     source_address: Address | None = None
+    # None for a source without configurable status words.
+    status_words: StatusWords | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
