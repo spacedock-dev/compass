@@ -292,3 +292,9 @@ code the rebuild introduced, and one fix round took them all:
   re-arm in the same turn, before replying. The watcher prints a re-arm line as it exits, and
   touches its cursor every poll, so `checkpoint.py status` prints `WATCHER NOT ARMED` when jobs are
   live and no watcher has polled for 30 minutes.
+
+## [Checkpoint keys](cards/reconcile.md#closeout), 2026-12-05
+
+- `checkpoint.py render --key owner-correction:c1` stored the key without its `event:` prefix, so
+  the announced `event:owner-correction:c1` stayed due and was rendered a second time to clear it.
+  `render` now accepts either form and stores the announced one, and older records still match.

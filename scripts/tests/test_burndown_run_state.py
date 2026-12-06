@@ -411,6 +411,28 @@ class ResumeFieldsTest(TempDirTest):
         )
         self.assertEqual(run_state.due_unrendered(bdlib.read_state(self.run_dir)), [])
 
+    def test_the_announced_key_clears_with_or_without_its_kind_prefix(self) -> None:
+        for _ in range(3):
+            run("correction", self.path, "a correction")
+        with bdlib.update_state(self.run_dir) as fresh:
+            fresh["checkpoints"]["announced"] = [f"event:owner-correction:c{n}" for n in (1, 2, 3)]
+        # c1 verbatim; c2 as announced without `event:`, the 2026-12-05 shape, through the CLI.
+        checkpoint.render(self.run_dir, "event", "", key="event:owner-correction:c1")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = checkpoint.main(["render", self.path, "event", "--key", "owner-correction:c2"])
+        self.assertEqual(code, 0, err.getvalue())
+        state = bdlib.read_state(self.run_dir)
+        self.assertEqual(run_state.due_unrendered(state), ["event:owner-correction:c3"])
+        status = checkpoint.status_text(state, self.run_dir, time.time())
+        self.assertIn("Checkpoints due: event:owner-correction:c3\n", status)
+        rendered = state["checkpoints"]["rendered"]
+        self.assertEqual(rendered[-1]["key"], "event:owner-correction:c2")
+        # A record written before the fix, with the bare key, still clears its announcement.
+        with bdlib.update_state(self.run_dir) as fresh:
+            fresh["checkpoints"]["rendered"].append({"kind": "event", "key": "owner-correction:c3"})
+        self.assertEqual(run_state.due_unrendered(bdlib.read_state(self.run_dir)), [])
+
     def test_the_handoff_names_the_watcher_the_skill_uses(self) -> None:
         run("report", self.path)
         handoff = (self.run_dir / "HANDOFF.md").read_text(encoding="utf-8")

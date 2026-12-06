@@ -16,7 +16,6 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import bdlib
-import run_state
 from bdlib import BurndownError
 
 if TYPE_CHECKING:
@@ -153,10 +152,12 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
     live = [j for j, job in jobs.items() if job.get("state") in bdlib.LIVE_JOB_STATES]
     silence = watcher_silence(run_dir, now)
     if live and (silence is None or silence > WATCHER_STALE_S):
-        since = "no watcher has run" if silence is None else f"no watcher for {silence / 60:.0f} min"
+        since = (
+            "no watcher has run" if silence is None else f"no watcher for {silence / 60:.0f} min"
+        )
         lines.append(
             f"WATCHER NOT ARMED: {since} while jobs are live; re-arm it now: "
-            f"python3 $S/run_state.py watch {run_dir} --name {run_state.WATCH_NAME}"
+            f"python3 $S/run_state.py watch {run_dir} --name {bdlib.WATCH_NAME}"
         )
     lines.append("Stop checklist:")
     for name, fires, evidence in stop_checklist(state, now):
@@ -189,7 +190,7 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
         f"Frozen for review (no rebase, restack or stack on top): {', '.join(in_review) or 'none'}"
     )
     checkpoints = state.get("checkpoints", {})
-    rendered = {str(r.get("key") or r.get("kind")) for r in checkpoints.get("rendered", [])}
+    rendered = rendered_keys(checkpoints)
     # Announced but not rendered stays due: a compaction can lose the event, never the duty.
     pending = [k for k in checkpoints.get("announced", []) if k not in rendered]
     pending += [k for k in due(state, now) if k not in pending]
@@ -218,10 +219,31 @@ def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
     return "\n".join(lines)
 
 
+def announced_key(kind: str, key: str | None) -> str:
+    """The announced form of `key`: every event key carries the `event:` prefix in `due`.
+
+    2026-12-05: `--key owner-correction:c1` was stored as given, never matched
+    `event:owner-correction:c1`, and the checkpoint stayed due until it was rendered again.
+    """
+    if not key:
+        return kind
+    if kind == "event" and not key.startswith("event:"):
+        return f"event:{key}"
+    return key
+
+
+def rendered_keys(checkpoints: dict[str, Any]) -> set[str]:
+    # Through announced_key, so a record written before the prefix was added still clears its key.
+    return {
+        announced_key(str(r.get("kind")), r.get("key")) for r in checkpoints.get("rendered", [])
+    }
+
+
 def render(run_dir: Path, kind: str, reason: str, key: str | None = None) -> Path:
     """Write the checkpoint prompt; `key` is the announced key it answers (default the kind)."""
     if kind not in CHECKPOINT_KINDS:
         raise BurndownError(f"kind must be one of {CHECKPOINT_KINDS}")
+    key = announced_key(kind, key)
     template = run_dir / "templates" / "checkpoint.md"
     if not template.is_file():
         template = bdlib.SKILL_DIR / "templates" / "checkpoint.md"
@@ -240,7 +262,7 @@ def render(run_dir: Path, kind: str, reason: str, key: str | None = None) -> Pat
         done.append(
             {
                 "kind": kind,
-                "key": key or kind,
+                "key": key,
                 "path": str(path),
                 "t": round(time.time(), 3),
                 "reason": reason,

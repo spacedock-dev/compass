@@ -22,10 +22,11 @@ from pathlib import Path
 from typing import Any
 
 import bdlib
+import checkpoint
 from bdlib import BurndownError
 
 SCHEMA_VERSION = 1
-WATCH_NAME = "coord"
+WATCH_NAME = bdlib.WATCH_NAME
 GROUP_COLUMNS: tuple[str, ...] = ("Group", "Issues", "Tier", "Stack", "Stage", "Branch")
 GROUP_COLUMNS += ("Worktree", "Base", "Head", "PR", "Fix", "Next", "Blocked on")
 GROUP_FIELDS: tuple[str, ...] = ("issues", "tier", "order", "surfaces", "stack", "estimate")
@@ -259,7 +260,7 @@ def unread_handbacks(state: dict[str, Any]) -> list[str]:
 def due_unrendered(state: dict[str, Any]) -> list[str]:
     """Checkpoints announced and not yet rendered: they stay due across a compaction."""
     checkpoints = state.get("checkpoints", {})
-    rendered = {str(r.get("key") or r.get("kind")) for r in checkpoints.get("rendered", [])}
+    rendered = checkpoint.rendered_keys(checkpoints)
     return [k for k in checkpoints.get("announced", []) if k not in rendered]
 
 
