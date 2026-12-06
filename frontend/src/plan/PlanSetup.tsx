@@ -12,7 +12,16 @@ const COPY_CUE = 'plan-setup-copy';
    reader's coding agent write the file. It never reports on a plan, so it carries no count and no
    word that reads as "your plan is empty". The "Copied" cue lives with the other copy cues, so a
    refresh that repaints the page does not take it back. */
-export function PlanSetup() {
+/* The Work map prototype passes its own words; the Plan page keeps today's. */
+export function PlanSetup({
+  heading = SHOWN.plan,
+  intro = 'The plan board shows your goals, the lanes of work serving each one, and the questions waiting on you. It reads plan files, GitHub through gh and Linear through linear.',
+  setUp = PLAN_WORDS.setUpPlanBoard,
+}: {
+  readonly heading?: string;
+  readonly intro?: string;
+  readonly setUp?: string;
+} = {}) {
   const headingId = useId();
   const setupId = useId();
   const controls = useControls();
@@ -43,14 +52,11 @@ export function PlanSetup() {
       )}
     >
       <h1 id={headingId} className="m-0 text-hero leading-tight font-extrabold">
-        {SHOWN.plan}
+        {heading}
       </h1>
-      <p className="m-0 max-w-[var(--measure)] text-muted-foreground">
-        The plan board shows your goals, the lanes of work serving each one, and the questions
-        waiting on you. It reads plan files, GitHub through gh and Linear through linear.
-      </p>
+      <p className="m-0 max-w-[var(--measure)] text-muted-foreground">{intro}</p>
       <h2 id={setupId} className="m-0 mt-2 text-title font-bold">
-        {PLAN_WORDS.setUpPlanBoard}
+        {setUp}
       </h2>
       <p className="m-0 max-w-[var(--measure)] text-muted-foreground">
         Paste this into a Claude Code or Codex session and your agent will write the settings file

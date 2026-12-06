@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { type ReactNode, useEffect, useState } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { ControlsProvider } from '../src/controls/ControlsProvider';
 import { createRouter } from '../src/router/router';
 import { fakeRouterEnvironment } from '../src/router/testing';
 import { ShellContext } from '../src/shell/context';
@@ -8,7 +9,16 @@ import { createShell } from '../src/shell/createShell';
 import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
 import { WorkMapPage } from '../src/workmap/WorkMapPage';
 import { fakeBackend } from '../test/storage_backends';
-import { quietWorkMap, workMap } from '../test/workmap-fixtures';
+import {
+  goalWithNoSteps,
+  incompleteRead,
+  longStep,
+  quietWorkMap,
+  sessionsUnreadable,
+  sourcesNotRead,
+  workMap,
+} from '../test/workmap-fixtures';
+import { PlanSetup } from '../src/plan/PlanSetup';
 import { overflowReport } from './a11y.audit';
 import { atPageWidth } from './PageFit';
 
@@ -33,7 +43,11 @@ function Shell({ children }: { readonly children: ReactNode }) {
     },
     [shell],
   );
-  return <ShellContext.Provider value={shell}>{children}</ShellContext.Provider>;
+  return (
+    <ShellContext.Provider value={shell}>
+      <ControlsProvider controls={shell.controls}>{children}</ControlsProvider>
+    </ShellContext.Provider>
+  );
 }
 
 const meta = {
@@ -297,4 +311,138 @@ export const Phone: Story = {
       await expect(report.wide).toEqual([]);
       await expect(report.page).toBeLessThanOrEqual(report.client);
     }),
+};
+
+/* The states #1316 asks for, before they are built (owner sign-off). Each says what Compass can't
+   see on the first layer, with a next step where there is one. */
+
+export const NoSettingsFile: Story = {
+  render: () => (
+    <PlanSetup
+      heading="Work map"
+      intro="The Work map shows your goals, the steps toward each one, the work in each step, and the questions waiting on you. It reads plan files, GitHub through gh and Linear through linear."
+      setUp="Set up the Work map"
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('heading', { level: 1, name: 'Work map' })).toBeVisible();
+    await expect(
+      canvas.getByRole('heading', { level: 2, name: 'Set up the Work map' }),
+    ).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Copy' })).toBeVisible();
+    await expect(canvas.queryByText(/of \d+ done/)).toBeNull();
+    // The copied prompt still says "plan board" and "Open Plan"; renaming it is #1315's.
+    await expect(canvas.queryByText(/^The plan board shows/)).toBeNull();
+  },
+};
+
+export const SourcesNotRead: Story = {
+  args: { model: sourcesNotRead, initialExpanded: [] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notice = within(canvas.getByRole('region', { name: 'Not everything is on this map' }));
+    await expect(notice.getAllByRole('listitem')).toHaveLength(3);
+    await expect(
+      notice.getByText(
+        'Hosting is still being read. Its goals appear here when the read finishes.',
+      ),
+    ).toBeVisible();
+    await expect(
+      notice.getByText(/^Compass couldn't read Boardwalk, so its work is not shown or counted\./),
+    ).toBeVisible();
+    await expect(notice.getByText(/Sign in to linear again, then refresh\.$/)).toBeVisible();
+    await expect(notice.getByText(/^Compass didn't read Plan files/)).toBeVisible();
+    await expect(canvas.getByText(/Counts cover only the work Compass read\./)).toBeVisible();
+    const sources = within(canvas.getByRole('region', { name: 'Sources' }));
+    await expect(sources.getByText('Reading…')).toBeVisible();
+    await expect(sources.getByText(/^Couldn't read · Linear said/)).toBeVisible();
+    await expect(sources.getByText(/^Refused · The goals file/)).toBeVisible();
+  },
+};
+
+export const IncompleteRead: Story = {
+  args: { model: incompleteRead, initialExpanded: [] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notice = within(canvas.getByRole('region', { name: 'Not everything is on this map' }));
+    await expect(
+      notice.getByText(
+        'Prize counter has more than 200 items. Compass read the first 200; the rest are not shown or counted.',
+      ),
+    ).toBeVisible();
+    const prizes = goalCard(canvasElement, 'Prize counter');
+    await expect(
+      prizes.getByText('Counts cover the first 200 items. Compass stopped reading there.'),
+    ).toBeVisible();
+    await expect(
+      goalCard(canvasElement, 'Arcade foundation').queryByText(/Counts cover the first/),
+    ).toBeNull();
+    const sources = within(canvas.getByRole('region', { name: 'Sources' }));
+    await expect(sources.getByText('Read · stopped at 200 items')).toBeVisible();
+  },
+};
+
+export const GoalWithNoSteps: Story = {
+  args: { model: goalWithNoSteps, initialExpanded: ['boardwalk'] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const card = goalCard(canvasElement, 'Boardwalk lights');
+    await expect(
+      card.getByText('This goal has no steps, so its items are listed directly.'),
+    ).toBeVisible();
+    await expect(card.queryByRole('heading', { name: 'Steps' })).toBeNull();
+    await expect(card.queryByText('Across all steps')).toBeNull();
+    await expect(
+      within(card.getByRole('list', { name: 'Boardwalk lights items' })).getAllByRole('listitem'),
+    ).toHaveLength(5);
+    await expect(card.getByText('1 of 4 done')).toBeVisible();
+    await userEvent.click(card.getByRole('button', { name: 'Details for Light the sign at dusk' }));
+    const panel = within(canvas.getByRole('complementary', { name: 'Light the sign at dusk' }));
+    await expect(panel.getByText('Boardwalk lights')).toBeVisible();
+  },
+};
+
+export const LongStep: Story = {
+  args: { model: longStep, initialExpanded: ['tickets'] },
+  play: async ({ canvasElement }) => {
+    const card = goalCard(canvasElement, 'Ticket machine');
+    const rows = () =>
+      within(card.getByRole('list', { name: 'Step 1 · Ticket rules items' })).getAllByRole(
+        'listitem',
+      );
+    await expect(rows()).toHaveLength(25);
+    await expect(
+      card.getByText('Showing 25 of 40 items. Find or a filter narrows the list.'),
+    ).toBeVisible();
+    await expect(
+      card.getByRole('button', { name: /Ticket rules/, pressed: false }),
+    ).toHaveTextContent(/14 of 40 done/);
+    await userEvent.click(card.getByRole('button', { name: 'Show all 40 items' }));
+    await expect(rows()).toHaveLength(40);
+    await expect(card.queryByText(/^Showing 25 of/)).toBeNull();
+  },
+};
+
+export const SessionsUnreadable: Story = {
+  args: { model: sessionsUnreadable, initialExpanded: ['foundation'] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notice = within(canvas.getByRole('region', { name: 'Not everything is on this map' }));
+    await expect(notice.getByText(/^Compass couldn't read Codex's session files/)).toBeVisible();
+    await expect(canvas.queryByText('No session found')).toBeNull();
+    const card = goalCard(canvasElement, 'Arcade foundation');
+    await expect(card.getAllByText("Can't tell which sessions").length).toBeGreaterThan(0);
+    await expect(card.getAllByText("Maybe others Compass can't see").length).toBeGreaterThan(0);
+    await userEvent.click(
+      card.getByRole('button', { name: 'Details for Remember sound and motion settings' }),
+    );
+    const panel = within(
+      canvas.getByRole('complementary', { name: 'Remember sound and motion settings' }),
+    );
+    await expect(
+      panel.getByText(/^Compass can't tell which sessions work on this\. Compass couldn't read/),
+    ).toBeVisible();
+    await expect(panel.queryByText(/Compass found no session/)).toBeNull();
+  },
 };

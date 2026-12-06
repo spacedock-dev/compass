@@ -282,3 +282,156 @@ export const workMap: WorkMapModel = {
 };
 
 export const quietWorkMap: WorkMapModel = { ...workMap, asks: [], goals: [hosting] };
+
+/* States #1316 asks for, for the owner's sign-off. All synthetic. */
+
+function bulk(start: number, count: number, title: string, states: readonly ItemState[]) {
+  return Array.from({ length: count }, (_, index) =>
+    item(start + index, `${title} ${index + 1}`, states[index % states.length] ?? 'not_started'),
+  );
+}
+
+function sourceOf(goal: WorkMapGoal) {
+  return {
+    href: goal.source.href,
+    name: goal.source.name,
+    label: goal.title,
+    count: goal.steps.reduce((sum, step) => sum + step.items.length, 0),
+  };
+}
+
+export const sourcesNotRead: WorkMapModel = {
+  ...workMap,
+  readFrom: '5 sources in example/arcade · Read 2 minutes ago',
+  goals: [foundation, crab],
+  asks: [],
+  sources: [
+    sourceOf(foundation),
+    sourceOf(crab),
+    {
+      href: `${repo}/milestone/2`,
+      name: 'Open the Hosting project on GitHub',
+      label: 'Hosting',
+      count: 0,
+      state: 'reading',
+    },
+    {
+      href: 'https://tracker.example/arcade/boardwalk',
+      name: 'Open the Boardwalk project in Linear',
+      label: 'Boardwalk',
+      count: 0,
+      state: 'failed',
+      detail: 'Linear said the sign-in has expired. Sign in to linear again, then refresh.',
+    },
+    {
+      href: `${repo}/blob/main/docs/goals.md`,
+      name: 'Open the goals file',
+      label: 'Plan files',
+      count: 0,
+      state: 'refused',
+      detail: "The goals file is over 256 KB, which Compass doesn't read. Split it, then refresh.",
+    },
+  ],
+};
+
+const prizes: WorkMapGoal = {
+  id: 'prizes',
+  title: 'Prize counter',
+  doneWhen: 'Every game pays out tickets and players can swap them for prizes.',
+  source: { href: `${repo}/milestone/5`, name: 'Open the Prize counter project on GitHub' },
+  capped: 200,
+  steps: [
+    {
+      n: 1,
+      name: 'Prize catalogue',
+      doneWhen: 'Every prize has a picture, a price and a shelf.',
+      items: bulk(100, 140, 'Stock prize shelf', ['done', 'done', 'running', 'not_started']),
+    },
+    {
+      n: 2,
+      name: 'Ticket swaps',
+      doneWhen: 'Players can swap tickets for prizes.',
+      items: bulk(240, 60, 'Swap rule', ['not_started']),
+    },
+  ],
+};
+
+export const incompleteRead: WorkMapModel = {
+  ...workMap,
+  goals: [prizes, foundation],
+  asks: [],
+  sources: [{ ...sourceOf(prizes), count: 200, capped: 200 }, sourceOf(foundation)],
+};
+
+const boardwalk: WorkMapGoal = {
+  id: 'boardwalk',
+  title: 'Boardwalk lights',
+  doneWhen: 'The arcade sign and the boardwalk lights follow the time of day.',
+  source: { href: `${repo}/milestone/6`, name: 'Open the Boardwalk lights milestone on GitHub' },
+  steps: [
+    {
+      n: 0,
+      name: 'Across all steps',
+      doneWhen: null,
+      items: [
+        item(60, 'Draw the arcade sign', 'done'),
+        item(61, 'Light the sign at dusk', 'running', { sessions: [theme] }),
+        item(62, 'Dim the lights after closing', 'not_started', { waitsOn: ['#61'] }),
+        item(63, 'Add a lights switch to settings', 'not_started'),
+        item(64, 'Flash the sign on a high score', 'dropped', { why: 'Dropped: too distracting.' }),
+      ],
+    },
+  ],
+};
+
+export const goalWithNoSteps: WorkMapModel = {
+  ...workMap,
+  goals: [boardwalk, foundation],
+  asks: [],
+  sources: [sourceOf(boardwalk), sourceOf(foundation)],
+};
+
+const tickets: WorkMapGoal = {
+  id: 'tickets',
+  title: 'Ticket machine',
+  doneWhen: 'Every game prints tickets the prize counter accepts.',
+  source: { href: `${repo}/milestone/7`, name: 'Open the Ticket machine project on GitHub' },
+  steps: [
+    {
+      n: 1,
+      name: 'Ticket rules',
+      doneWhen: 'Each game says how many tickets a score earns.',
+      items: bulk(300, 40, 'Ticket rule for level', ['done', 'running', 'not_started']),
+    },
+    {
+      n: 2,
+      name: 'Printing',
+      doneWhen: 'The machine prints and counts tickets.',
+      items: bulk(340, 3, 'Print step', ['not_started']),
+    },
+  ],
+};
+
+export const longStep: WorkMapModel = {
+  ...workMap,
+  goals: [tickets],
+  asks: [],
+  sources: [sourceOf(tickets)],
+};
+
+function unreadable(goal: WorkMapGoal): WorkMapGoal {
+  return {
+    ...goal,
+    steps: goal.steps.map((step) => ({
+      ...step,
+      items: step.items.map((entry) => ({ ...entry, sessionsReason: 'cannot-match' as const })),
+    })),
+  };
+}
+
+export const sessionsUnreadable: WorkMapModel = {
+  ...workMap,
+  goals: workMap.goals.map(unreadable),
+  sessionGap:
+    "Compass couldn't read Codex's session files, so it can't tell which Codex sessions work on these items. Check that the Codex sessions folder is readable, then refresh.",
+};

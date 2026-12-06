@@ -15,8 +15,10 @@ import { titleLink } from '../ui/link';
 import {
   COUNTED,
   STATE_WORDS,
+  STEP_ROWS,
   goalItems,
   stepLabel,
+  stepless,
   tally,
   type ItemState,
   type Tally,
@@ -25,6 +27,8 @@ import {
   type WorkMapItem,
   type WorkMapLink,
   type WorkMapModel,
+  type WorkMapSource,
+  type SessionsReason,
 } from './model';
 
 export type WorkMapView = 'goal' | 'status';
@@ -54,6 +58,12 @@ const sessionStates = {
   ended: { word: SESSION_ROW_WORDS.ended, ink: 'text-[var(--status-ended-ink)]' },
   unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
 } as const;
+
+const noSession: Readonly<Record<SessionsReason, string>> = {
+  'none-found': 'No session found',
+  'cannot-match': "Can't tell which sessions",
+  'not-checked': 'Sessions not checked yet',
+};
 
 const askKinds: Readonly<Record<WorkMapAsk['kind'], { word: string; tone: string }>> = {
   decision: { word: 'Decision', tone: badge.waiting },
@@ -239,7 +249,12 @@ function ItemRow({
           </span>
         )}
         {item.sessions.length === 0 && open && (
-          <span className="text-label text-muted-foreground">No session found</span>
+          <span className="text-label text-muted-foreground">
+            {noSession[item.sessionsReason ?? 'none-found']}
+          </span>
+        )}
+        {item.sessions.length > 0 && item.sessionsReason === 'cannot-match' && open && (
+          <span className="text-label text-muted-foreground">Maybe others Compass can't see</span>
         )}
       </div>
       {item.issue ? (
@@ -254,6 +269,60 @@ function ItemRow({
         )
       )}
     </li>
+  );
+}
+
+/* A step longer than STEP_ROWS shows its first rows and says how many more there are; the counts
+   above it always cover every item. */
+function ItemList({
+  items,
+  label,
+  empty,
+  filters,
+  byId,
+  openId,
+  onOpen,
+}: {
+  readonly items: readonly WorkMapItem[];
+  readonly label: string;
+  readonly empty: string;
+  readonly filters: Filters;
+  readonly byId: ReadonlyMap<string, WorkMapItem>;
+  readonly openId: string | null;
+  readonly onOpen: (id: string) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const rows = items.filter((item) => matches(item, filters));
+  if (rows.length === 0) return <p className="m-0 text-body text-muted-foreground">{empty}</p>;
+  const shown = all ? rows : rows.slice(0, STEP_ROWS);
+  return (
+    <>
+      <ul
+        role="list"
+        aria-label={label}
+        className="m-0 list-none overflow-hidden rounded-card border border-solid border-[var(--rule)] bg-card p-0"
+      >
+        {shown.map((item) => (
+          <ItemRow
+            key={item.id}
+            item={item}
+            byId={byId}
+            selected={openId === item.id}
+            onOpen={onOpen}
+          />
+        ))}
+      </ul>
+      {shown.length < rows.length && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+          <span className="text-label text-muted-foreground">
+            Showing {shown.length} of {rows.length} items. Find or a filter narrows the list.
+          </span>
+          <Button variant="quiet" onClick={() => setAll(true)}>
+            Show all {rows.length} items
+          </Button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -331,6 +400,11 @@ function GoalCard({
             </span>
             <span className="text-muted-foreground"> · {counts.rest}</span>
           </p>
+          {goal.capped !== undefined && (
+            <p className="m-0 text-label text-[var(--clay)]">
+              Counts cover the first {goal.capped} items. Compass stopped reading there.
+            </p>
+          )}
         </div>
         <div className="grid flex-[0_1_14rem] justify-items-start gap-1">
           <span
@@ -353,108 +427,121 @@ function GoalCard({
           id={panelId}
           className="grid gap-4 border-0 border-t border-solid border-[var(--rule)] bg-[var(--raise)] px-5 pt-4 pb-5"
         >
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 className="m-0 text-label font-bold text-muted-foreground">Steps</h4>
-            <button
-              type="button"
-              aria-pressed={step === null}
-              onClick={() => setStep(null)}
-              className={cn(
-                chip,
-                step === null
-                  ? 'border-foreground bg-foreground text-[var(--panel)]'
-                  : 'border-[var(--line)] bg-card',
-              )}
-            >
-              All steps
-            </button>
-            <span className="text-label text-muted-foreground">
-              {filtering(filters)
-                ? `${shown.length} of ${items.length} items match the filters`
-                : 'Choose a step to show only its work'}
-            </span>
-          </div>
-          <ul
-            role="list"
-            aria-label={`${goal.title} steps`}
-            className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3 p-0"
-          >
-            {goal.steps.map((s) => {
-              const stepCounts = tally(s.items);
-              const on = step === s.n;
-              return (
-                <li key={s.n} className="grid">
-                  <button
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setStep(on ? null : s.n)}
-                    className={cn(
-                      'grid content-start gap-2 rounded-card border border-solid bg-card px-3.5 py-3 text-left hover:border-foreground',
-                      on
-                        ? 'border-[var(--accent)] shadow-[0_0_0_3px_var(--status-ended-bg)]'
-                        : 'border-[var(--line)]',
-                    )}
-                  >
-                    <span className="flex items-center gap-2 font-bold">
-                      <span className="grid size-6 place-items-center rounded-pill bg-[var(--sunk)] text-label">
-                        {s.n === 0 ? 'All' : s.n}
-                      </span>
-                      <span data-authored>{s.n === 0 ? 'Across all steps' : s.name}</span>
-                    </span>
-                    <span
-                      className="text-label text-muted-foreground"
-                      data-authored={s.doneWhen !== null || undefined}
-                    >
-                      {s.n === 0
-                        ? 'Work that serves the whole goal. Counted once, in the goal bar only.'
-                        : (s.doneWhen ?? 'No completion condition is listed.')}
-                    </span>
-                    <ProgressBar counts={stepCounts} thin />
-                    <span className="text-label">
-                      <span className="font-bold">
-                        {stepCounts.done} of {stepCounts.counted} done
-                      </span>
-                      <span className="text-muted-foreground"> · {stepCounts.rest}</span>
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          {goal.steps
-            .filter((s) => step === null || s.n === step)
-            .map((s) => {
-              const rows = s.items.filter((item) => matches(item, filters));
-              return (
-                <section key={s.n} aria-label={stepLabel(s)} className="grid gap-1">
-                  <h4 className="m-0 text-body font-bold" data-authored>
-                    {stepLabel(s)}
-                  </h4>
-                  {rows.length === 0 ? (
-                    <p className="m-0 text-body text-muted-foreground">
-                      {s.items.length
-                        ? 'No work in this step matches the filters.'
-                        : 'No work is listed for this step yet.'}
-                    </p>
-                  ) : (
-                    <ul
-                      role="list"
-                      className="m-0 list-none overflow-hidden rounded-card border border-solid border-[var(--rule)] bg-card p-0"
-                    >
-                      {rows.map((item) => (
-                        <ItemRow
-                          key={item.id}
-                          item={item}
-                          byId={byId}
-                          selected={openId === item.id}
-                          onOpen={onOpen}
-                        />
-                      ))}
-                    </ul>
+          {stepless(goal) ? (
+            <section aria-label={`${goal.title} items`} className="grid gap-1">
+              <p className="m-0 text-label text-muted-foreground">
+                {filtering(filters)
+                  ? `${shown.length} of ${items.length} items match the filters`
+                  : 'This goal has no steps, so its items are listed directly.'}
+              </p>
+              <ItemList
+                items={items}
+                label={`${goal.title} items`}
+                empty={
+                  items.length
+                    ? 'No work in this goal matches the filters.'
+                    : 'No work is listed for this goal yet.'
+                }
+                filters={filters}
+                byId={byId}
+                openId={openId}
+                onOpen={onOpen}
+              />
+            </section>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="m-0 text-label font-bold text-muted-foreground">Steps</h4>
+                <button
+                  type="button"
+                  aria-pressed={step === null}
+                  onClick={() => setStep(null)}
+                  className={cn(
+                    chip,
+                    step === null
+                      ? 'border-foreground bg-foreground text-[var(--panel)]'
+                      : 'border-[var(--line)] bg-card',
                   )}
-                </section>
-              );
-            })}
+                >
+                  All steps
+                </button>
+                <span className="text-label text-muted-foreground">
+                  {filtering(filters)
+                    ? `${shown.length} of ${items.length} items match the filters`
+                    : 'Choose a step to show only its work'}
+                </span>
+              </div>
+              <ul
+                role="list"
+                aria-label={`${goal.title} steps`}
+                className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] gap-3 p-0"
+              >
+                {goal.steps.map((s) => {
+                  const stepCounts = tally(s.items);
+                  const on = step === s.n;
+                  return (
+                    <li key={s.n} className="grid">
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => setStep(on ? null : s.n)}
+                        className={cn(
+                          'grid content-start gap-2 rounded-card border border-solid bg-card px-3.5 py-3 text-left hover:border-foreground',
+                          on
+                            ? 'border-[var(--accent)] shadow-[0_0_0_3px_var(--status-ended-bg)]'
+                            : 'border-[var(--line)]',
+                        )}
+                      >
+                        <span className="flex items-center gap-2 font-bold">
+                          <span className="grid size-6 place-items-center rounded-pill bg-[var(--sunk)] text-label">
+                            {s.n === 0 ? 'All' : s.n}
+                          </span>
+                          <span data-authored>{s.n === 0 ? 'Across all steps' : s.name}</span>
+                        </span>
+                        <span
+                          className="text-label text-muted-foreground"
+                          data-authored={s.doneWhen !== null || undefined}
+                        >
+                          {s.n === 0
+                            ? 'Work that serves the whole goal. Counted once, in the goal bar only.'
+                            : (s.doneWhen ?? 'No completion condition is listed.')}
+                        </span>
+                        <ProgressBar counts={stepCounts} thin />
+                        <span className="text-label">
+                          <span className="font-bold">
+                            {stepCounts.done} of {stepCounts.counted} done
+                          </span>
+                          <span className="text-muted-foreground"> · {stepCounts.rest}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {goal.steps
+                .filter((s) => step === null || s.n === step)
+                .map((s) => (
+                  <section key={s.n} aria-label={stepLabel(s)} className="grid gap-1">
+                    <h4 className="m-0 text-body font-bold" data-authored>
+                      {stepLabel(s)}
+                    </h4>
+                    <ItemList
+                      items={s.items}
+                      label={`${stepLabel(s)} items`}
+                      empty={
+                        s.items.length
+                          ? 'No work in this step matches the filters.'
+                          : 'No work is listed for this step yet.'
+                      }
+                      filters={filters}
+                      byId={byId}
+                      openId={openId}
+                      onOpen={onOpen}
+                    />
+                  </section>
+                ))}
+            </>
+          )}
         </div>
       )}
     </Card>
@@ -474,7 +561,9 @@ function StatusColumns({
     goal.steps.flatMap((step) =>
       step.items.map((item) => ({
         item,
-        where: `${goal.title} › ${step.n === 0 ? 'Across all steps' : step.name}`,
+        where: stepless(goal)
+          ? goal.title
+          : `${goal.title} › ${step.n === 0 ? 'Across all steps' : step.name}`,
       })),
     ),
   );
@@ -541,9 +630,11 @@ function DetailsPanel({
   byId,
   onOpen,
   onClose,
+  sessionGap,
 }: {
   readonly item: WorkMapItem;
   readonly where: string;
+  readonly sessionGap?: string | undefined;
   readonly byId: ReadonlyMap<string, WorkMapItem>;
   readonly onOpen: (id: string) => void;
   readonly onClose: () => void;
@@ -617,11 +708,23 @@ function DetailsPanel({
         </div>
         <section aria-label="Sessions" className="grid gap-2">
           <h3 className="m-0 text-body font-bold">Sessions</h3>
-          {item.sessions.length === 0 ? (
+          {item.sessionsReason === 'cannot-match' && (
             <p className="m-0 text-body text-muted-foreground">
-              Compass found no session for this. A session joins an item when its branch names the
-              issue.
+              Compass can't tell which sessions work on this.{sessionGap ? ` ${sessionGap}` : ''}
             </p>
+          )}
+          {item.sessionsReason === 'not-checked' && item.sessions.length === 0 && (
+            <p className="m-0 text-body text-muted-foreground">
+              Sessions not checked yet. Compass joins sessions to items after the first full read.
+            </p>
+          )}
+          {item.sessions.length === 0 ? (
+            (item.sessionsReason ?? 'none-found') === 'none-found' && (
+              <p className="m-0 text-body text-muted-foreground">
+                Compass found no session for this. A session joins an item when its branch names the
+                issue.
+              </p>
+            )
           ) : (
             <ul role="list" className="m-0 grid list-none gap-2 p-0">
               {item.sessions.map((session) => (
@@ -700,6 +803,54 @@ function DetailsPanel({
           ))}
       </div>
     </aside>
+  );
+}
+
+function sourceGap(source: WorkMapSource): string | null {
+  const name = source.label;
+  switch (source.state) {
+    case 'reading':
+      return `${name} is still being read. Its goals appear here when the read finishes.`;
+    case 'failed':
+      return `Compass couldn't read ${name}, so its work is not shown or counted. ${source.detail ?? ''}`.trim();
+    case 'refused':
+      return `Compass didn't read ${name}, so its work is not shown or counted. ${source.detail ?? ''}`.trim();
+    default:
+      return source.capped === undefined
+        ? null
+        : `${name} has more than ${source.capped} items. Compass read the first ${source.capped}; the rest are not shown or counted.`;
+  }
+}
+
+/* Every absence the map has, on the first layer: a source not read, a read that stopped at its cap,
+   a session store Compass could not read. Silence here means everything was read. */
+function NotOnTheMap({ model }: { readonly model: WorkMapModel }) {
+  const gaps = model.sources.flatMap((source) => {
+    const text = sourceGap(source);
+    return text ? [{ key: source.href, text }] : [];
+  });
+  if (model.sessionGap) gaps.push({ key: 'sessions', text: model.sessionGap });
+  if (gaps.length === 0) return null;
+  return (
+    <Card
+      as="section"
+      aria-label="Not everything is on this map"
+      className="grid gap-2 border-l-4 border-solid border-l-[var(--amber)] px-5 py-4"
+    >
+      <h2 className="m-0 flex items-center gap-2 text-value font-bold">
+        <span className="grid text-[var(--amber)]">
+          <Icon name="help" aria-hidden="true" />
+        </span>
+        Not everything is on this map
+      </h2>
+      <ul role="list" className="m-0 grid list-disc gap-1 ps-5">
+        {gaps.map((gap) => (
+          <li key={gap.key} className="text-body">
+            {gap.text}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -816,7 +967,10 @@ export function WorkMapPage({
     for (const step of goal.steps) {
       for (const item of step.items) {
         byId.set(item.id, item);
-        whereOf.set(item.id, { goal, where: `${goal.title} › ${stepLabel(step)}` });
+        whereOf.set(item.id, {
+          goal,
+          where: stepless(goal) ? goal.title : `${goal.title} › ${stepLabel(step)}`,
+        });
       }
     }
   }
@@ -878,6 +1032,8 @@ export function WorkMapPage({
         </div>
       </div>
 
+      <NotOnTheMap model={model} />
+
       <WaitingOnYou asks={model.asks} byId={byId} onShow={showOnMap} />
 
       <Card as="section" aria-label="All work" className="grid gap-4 p-5">
@@ -888,6 +1044,8 @@ export function WorkMapPage({
           </p>
           <p className="m-0 text-label text-muted-foreground">
             {counts.counts.dropped > 0 && `${counts.counts.dropped} dropped, not counted. `}
+            {model.sources.some((source) => sourceGap(source)) &&
+              'Counts cover only the work Compass read. '}
             No dates are predicted: progress is what the tracker and your sessions show today.
           </p>
         </div>
@@ -1018,7 +1176,15 @@ export function WorkMapPage({
                   {source.label}
                 </ExternalLink>
                 <span className="text-label text-muted-foreground">
-                  Read · {source.count} items
+                  {source.state === 'reading'
+                    ? 'Reading…'
+                    : source.state === 'failed'
+                      ? `Couldn't read · ${source.detail ?? ''}`
+                      : source.state === 'refused'
+                        ? `Refused · ${source.detail ?? ''}`
+                        : source.capped !== undefined
+                          ? `Read · stopped at ${source.capped} items`
+                          : `Read · ${source.count} items`}
                 </span>
               </li>
             ))}
@@ -1037,6 +1203,7 @@ export function WorkMapPage({
           byId={byId}
           onOpen={setOpenId}
           onClose={() => setOpenId(null)}
+          sessionGap={model.sessionGap}
         />
       )}
     </div>

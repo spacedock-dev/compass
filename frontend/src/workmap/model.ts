@@ -27,7 +27,13 @@ export interface WorkMapItem {
   readonly sessions: readonly (PlanSessionReference & { readonly linkedBy: string })[];
   /** The tracker's own sentence for a blocked, waiting or dropped item. */
   readonly why: string | null;
+  /** Why no session is listed. Absent means Compass looked and found none. */
+  readonly sessionsReason?: SessionsReason;
 }
+
+/* none-found: Compass read every session store and none names this item. cannot-match: a store
+   could not be read, so "No session found" would be wrong. not-checked: the join has not run yet. */
+export type SessionsReason = 'none-found' | 'cannot-match' | 'not-checked';
 
 export interface WorkMapStep {
   /** 0 is the "Across all steps" group: work that serves the whole goal. */
@@ -43,6 +49,8 @@ export interface WorkMapGoal {
   readonly doneWhen: string | null;
   readonly source: WorkMapLink;
   readonly steps: readonly WorkMapStep[];
+  /** The source stopped at this many items, so the goal's counts cover only those. */
+  readonly capped?: number;
 }
 
 export interface WorkMapAsk {
@@ -58,9 +66,27 @@ export interface WorkMapModel {
   readonly readFrom: string;
   readonly goals: readonly WorkMapGoal[];
   readonly asks: readonly WorkMapAsk[];
-  readonly sources: readonly (WorkMapLink & { readonly label: string; readonly count: number })[];
+  readonly sources: readonly WorkMapSource[];
+  /** A session store Compass could not read, with the next step, or absent when all were read. */
+  readonly sessionGap?: string;
   readonly limits: string;
 }
+
+export type SourceState = 'read' | 'reading' | 'failed' | 'refused';
+
+export interface WorkMapSource extends WorkMapLink {
+  readonly label: string;
+  readonly count: number;
+  /** Absent means read. */
+  readonly state?: SourceState;
+  /** Why a source was not read, and what the reader can do about it. */
+  readonly detail?: string;
+  /** The read stopped at this many items. */
+  readonly capped?: number;
+}
+
+/* A step shows this many rows before "Show all"; counts always cover every item. */
+export const STEP_ROWS = 25;
 
 /* Counted states in bar order. Dropped work is shown but never counted. */
 export const COUNTED: readonly Exclude<ItemState, 'dropped'>[] = [
@@ -107,6 +133,12 @@ export function tally(items: readonly WorkMapItem[]): Tally {
 
 export function goalItems(goal: WorkMapGoal): readonly WorkMapItem[] {
   return goal.steps.flatMap((step) => step.items);
+}
+
+/* Ruling 1 and 2 (owner, 2026-12-06): a goal whose only group is Across all steps has no steps,
+   and lists its items directly. */
+export function stepless(goal: WorkMapGoal): boolean {
+  return goal.steps.every((step) => step.n === 0);
 }
 
 export function stepLabel(step: Pick<WorkMapStep, 'n' | 'name'>): string {
