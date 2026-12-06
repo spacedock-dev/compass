@@ -403,8 +403,12 @@ class Supervisor:
             with contextlib.suppress(ValueError):
                 record = json.loads(exit_file.read_text(encoding="utf-8"))
         reason = str(record.get("reason")) if record else "pid_reused" if pid_present else "unknown"
-        output = Path(job["output"])
-        handback = "present" if output.is_file() and output.stat().st_size > 0 else "missing"
+        # The CLI's final message, or the hand-back the templates name: a builder that wrote
+        # out/<label>.handback.md and ended on an empty message still handed back.
+        written = (Path(job["output"]), self.run_dir / "out" / f"{job_id}.handback.md")
+        handback = (
+            "present" if any(p.is_file() and p.stat().st_size > 0 for p in written) else "missing"
+        )
         failed = record.get("status") not in (0, None) or reason != "exit" or handback == "missing"
         # A refusal is the CLI's last words: the end of its log, and of its stdout for AGY. A job
         # that finished well may have quoted a needle, so only its own error lines count.
