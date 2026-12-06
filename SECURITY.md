@@ -7165,9 +7165,13 @@ attested digest before it uploads any of the five files. The Homebrew job fetche
 manifest over HTTPS and requires the digest reported by the uploader before it writes the formula.
 
 To verify a downloaded archive, run `gh attestation verify <archive> --repo spacedock-dev/compass`,
-with the archive's filename in place of `<archive>`. Use `checksums.txt` to verify the manifest itself.
+with the archive's filename in place of `<archive>`. To verify the manifest, run
+`gh attestation verify checksums.txt --repo spacedock-dev/compass`.
 Check that the result names `.github/workflows/release.yml` as the signer workflow, or require that
 workflow with `--signer-workflow spacedock-dev/compass/.github/workflows/release.yml`.
+The default provenance predicate names the commit of the event that triggered the run. To find
+the commit used to build the archives, open the matching run attempt and look for `target=` in
+the **Resolve the release target** job log. The CLI build jobs check out that commit.
 
 The SHA-256 manifest on its own detects download corruption. The attestation ties the same bytes
 to a specific GitHub Actions run in this repository. A compromised workflow or build dependency
