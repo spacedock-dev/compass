@@ -60,6 +60,11 @@ class Step:
     done_when: str | None
     items: tuple[str, ...]
     due: str | None = None
+    milestone_number: int | None = None
+
+    @classmethod
+    def across_all(cls, items: tuple[str, ...]) -> Step:
+        return cls(0, "Across all steps", None, items)
 
 
 @dataclass(frozen=True)
@@ -74,7 +79,14 @@ class Goal:
     def ordered_steps(self) -> list[Step]:
         if self.origin.source.kind == "github project":
             return sorted(
-                self.steps, key=lambda step: (step.n == 0, step.due is None, step.due or "", step.n)
+                self.steps,
+                key=lambda step: (
+                    step.n == 0,
+                    step.due is None,
+                    step.due or "",
+                    step.milestone_number or step.n,
+                    step.n,
+                ),
             )
         return sorted(self.steps, key=lambda step: step.n == 0)
 
@@ -152,6 +164,8 @@ class Lane:
     # Set when sources named different issues for this lane, so no issue is kept. The lane's
     # sessions cannot be known, which is not the same as a lane that names no issue.
     issue_conflict: bool = False
+    # A local brief's declared step name. Trackers place items through source membership.
+    step: str | None = None
 
 
 @dataclass(frozen=True)

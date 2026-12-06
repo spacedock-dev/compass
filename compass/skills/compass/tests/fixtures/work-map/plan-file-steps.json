@@ -1,7 +1,7 @@
 {
   "source": {
     "kind": "goals",
-    "text": "| Goal | Done when |\n| --- | --- |\n| First show | Visitors can follow the show. |\n"
+    "text": "## Goals\n- G1: First show\nDone when: Visitors can follow the show.\n### Step: Sky chart | Done when: Orbits are labelled.\n### Step: Star cards | Done when: Every card names a star.\n"
   },
   "stepLines": [
     {
@@ -17,21 +17,21 @@
     {
       "id": "draw-orbits",
       "serves": [
-        "first-show"
+        "G1"
       ],
       "step": "Sky chart"
     },
     {
       "id": "make-cards",
       "serves": [
-        "first-show"
+        "G1"
       ],
       "step": "Star cards"
     },
     {
       "id": "large-print",
       "serves": [
-        "first-show"
+        "G1"
       ]
     }
   ],

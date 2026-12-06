@@ -243,7 +243,8 @@ def _briefs(value: object) -> Briefs:
     if any(isinstance(part, str) and not sources.local_name(part) for part in filename.tokens):
         raise SettingsError
     labels = {
-        role: _brief_label(item) for role, item in keys(raw["labels"], "goal done serves").items()
+        role: _brief_label(item)
+        for role, item in keys(raw["labels"], "goal done serves", optional="step").items()
     }
     if len({grammar.folded(label.label) for label in labels.values()}) != len(labels):
         raise SettingsError
@@ -457,6 +458,26 @@ def _diagrams(value: object) -> Diagrams:
 
 
 @dataclass(frozen=True)
+class StepHeading:
+    level: int
+    template: grammar.Template
+
+
+def _step_heading(value: object, *, above: int, reserved: int | None) -> StepHeading:
+    raw = keys(value, "heading_level template")
+    level = integer(raw["heading_level"], 6)
+    template = grammar.template(raw["template"], allow_inner_text=True)
+    if level <= above or level == reserved:
+        raise SettingsError
+    if [(field.name, field.kind) for field in template.fields] != [
+        ("name", "text"),
+        ("done_when", "text"),
+    ] or any(field.max_chars > cap for field, cap in zip(template.fields, (200, 300), strict=True)):
+        raise SettingsError
+    return StepHeading(level, template)
+
+
+@dataclass(frozen=True)
 class Goals:
     section: str
     section_level: int
@@ -471,6 +492,7 @@ class Goals:
     done_heading_level: int | None
     lanes_label: str | None
     numbered_id_prefix: str
+    step: StepHeading | None = None
 
 
 def _goals(value: object) -> Goals:
@@ -478,7 +500,7 @@ def _goals(value: object) -> Goals:
         value,
         "section section_level form templates done_label emphasis max_done_chars "
         "done_form done_continuation",
-        optional="heading_level done_heading_level lanes_label numbered_id_prefix",
+        optional="heading_level done_heading_level lanes_label numbered_id_prefix step",
     )
     form = choice(raw["form"], ("heading", "list"))
     done = choice(raw["done_form"], LABEL_FORMS)
@@ -504,20 +526,28 @@ def _goals(value: object) -> Goals:
     lanes_label = string(raw["lanes_label"], 80) if "lanes_label" in raw else None
     if lanes_label is not None and grammar.folded(lanes_label) == grammar.folded(done_label):
         raise SettingsError
+    section_level = integer(raw["section_level"], 6)
+    heading_level = _heading_level(raw, "heading_level", accepts_heading=form == "heading")
+    done_heading_level = _heading_level(raw, "done_heading_level", accepts_heading=done != "label")
     return Goals(
         string(raw["section"], 80),
-        integer(raw["section_level"], 6),
+        section_level,
         form,
-        _heading_level(raw, "heading_level", accepts_heading=form == "heading"),
+        heading_level,
         templates,
         done_label,
         _options(raw["emphasis"], EMPHASIS),
         integer(raw["max_done_chars"], 300),
         done,
         choice(raw["done_continuation"], CONTINUATIONS),
-        _heading_level(raw, "done_heading_level", accepts_heading=done != "label"),
+        done_heading_level,
         lanes_label,
         prefix,
+        _step_heading(
+            raw["step"], above=max(section_level, heading_level or 0), reserved=done_heading_level
+        )
+        if "step" in raw
+        else None,
     )
 
 

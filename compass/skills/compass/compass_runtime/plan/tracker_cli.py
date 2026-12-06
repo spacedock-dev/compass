@@ -22,9 +22,11 @@ if TYPE_CHECKING:
 GITHUB_API = "https://api.github.com"
 GITHUB_GRAPHQL = f"{GITHUB_API}/graphql"
 LINEAR_VIEWER_QUERY = "query { viewer { id } }"
-_LINEAR_READ_COMMANDS = frozenset({("project", "view"), ("milestone", "list"), ("issue", "query")})
-# Leave time to clean up an optional viewer timeout and publish the completed membership.
-_LINEAR_VIEWER_RESERVE_SECONDS = 0.25
+_LINEAR_READ_COMMANDS = frozenset(
+    {("project", "view"), ("milestone", "list"), ("milestone", "view"), ("issue", "query")}
+)
+# Leave time to clean up an optional read timeout and publish the completed membership.
+_OPTIONAL_RESERVE_SECONDS = 0.25
 
 STDOUT_LIMIT = 256 * 1024
 STDERR_LIMIT = 8 * 1024
@@ -186,7 +188,9 @@ class TrackerCLI:
             raise TrackerError(Reason.TIMEOUT)
         return remaining
 
-    def _capture(self, arguments: tuple[str, ...], deadline: float) -> tuple[int, bytes, bytes]:
+    def _capture(
+        self, arguments: tuple[str, ...], deadline: float, *, cleanup_deadline: float | None
+    ) -> tuple[int, bytes, bytes]:
         def before_spawn() -> None:
             self._remaining(deadline)
 
@@ -209,6 +213,7 @@ class TrackerCLI:
                     "env": self._env,
                     "timeout": self._remaining(deadline),
                     "deadline": deadline,
+                    "cleanup_deadline": cleanup_deadline,
                     "before_spawn": before_spawn,
                     "on_spawn": self._on_spawn,
                     "check": False,
@@ -223,24 +228,30 @@ class TrackerCLI:
             err = io.read_prefix_bytes(stderr.name, max_bytes=STDERR_LIMIT + 1, root=output_dir)
         return result.returncode, out, err
 
-    def read_json(self, arguments: tuple[str, ...]) -> object:
+    def _linear_viewer(self, arguments: tuple[str, ...]) -> bool:
+        if self._linear_workspace is None:
+            return False
+        scope = ("--workspace", self._linear_workspace)
+        if arguments == (*scope, "api", LINEAR_VIEWER_QUERY):
+            return True
+        if arguments[:3] != (*scope, "--no-input") or arguments[3:5] not in _LINEAR_READ_COMMANDS:
+            raise TrackerError(Reason.UNREADABLE_OUTPUT)
+        return False
+
+    def read_json(self, arguments: tuple[str, ...], *, optional: bool = False) -> object:
         """Read a fixed adapter command with validated operands. Any refusal discards its output."""
-        deadline = self._deadline
-        if self._linear_workspace is not None:
-            scope = ("--workspace", self._linear_workspace)
-            if arguments == (*scope, "api", LINEAR_VIEWER_QUERY):
-                deadline -= _LINEAR_VIEWER_RESERVE_SECONDS
-            elif (
-                arguments[:3] != (*scope, "--no-input")
-                or arguments[3:5] not in _LINEAR_READ_COMMANDS
-            ):
-                raise TrackerError(Reason.UNREADABLE_OUTPUT)
+        viewer = self._linear_viewer(arguments)
+        reserve = _OPTIONAL_RESERVE_SECONDS if optional or viewer else 0
+        deadline = self._deadline - reserve
+        cleanup_deadline = deadline + reserve / 2 if reserve else None
         self._remaining(deadline)
         if self._calls >= REFRESH_CALLS or self._bytes >= REFRESH_BYTES:
             raise TrackerError(Reason.LIMIT_EXCEEDED)
         self._calls += 1
         try:
-            code, stdout, stderr = self._capture(arguments, deadline)
+            code, stdout, stderr = self._capture(
+                arguments, deadline, cleanup_deadline=cleanup_deadline
+            )
         except subprocess.TimeoutExpired:
             raise TrackerError(Reason.TIMEOUT) from None
         except supervise.OversizedError:

@@ -42,8 +42,8 @@ When you're done, tell me what you set up and anything Compass refused.
 4. On the Compass computer, choose Plan from the page links or from Menu on a narrow screen.
    Check Sources for the read state and wait for the next refresh if Compass is still reading GitHub.
 
-A milestone uses the number in its URL. Its issues become lanes and its due date appears on
-the goal when set.
+A milestone uses the number in its URL. Its issues appear directly under the goal, which shows
+the milestone's due date when set.
 
 ```json
 {
@@ -56,7 +56,10 @@ the goal when set.
 }
 ```
 
-A parent issue uses its issue number. Its direct sub-issues become lanes.
+A parent issue uses its issue number. A direct sub-issue with children becomes a step, and its
+children appear under that step. A direct sub-issue without children goes in Across all steps
+when the goal has steps. If Compass cannot verify the child lists, it shows the direct sub-issues
+under the goal.
 
 ```json
 {
@@ -65,7 +68,9 @@ A parent issue uses its issue number. Its direct sub-issues become lanes.
 }
 ```
 
-A Projects v2 source uses its project number. Only issues become lanes. Run
+A Projects v2 source uses its project number. Only issues become lanes. Milestones with project
+issues become steps, with dated milestones first in due date order and undated milestones in
+milestone number order. Issues without a milestone go in Across all steps when the goal has steps. Run
 `gh project field-list <n> --owner <owner> --format json` and copy the `id` for the **Status**
 field into `status_field`. Match the option names your project uses in `words`.
 
@@ -111,7 +116,9 @@ project name. Run `spacedock-compass --diagnose` and check Sources on the Plan p
 ```
 
 To read one milestone within the project, set `"kind": "milestone"` and add `"milestone"`
-with its name. Issues become lanes, with status and dates from Linear.
+with its name. Issues appear directly under that milestone's goal, with status and dates from
+Linear. When you read the whole project, milestones with issues become steps in Linear's manual
+order. Issues without a milestone go in Across all steps when the goal has steps.
 [How Linear reads work](../../SECURITY.md#plan-reads-from-linear).
 
 <a name="limit-linear-branch-keys"></a>
@@ -197,6 +204,58 @@ Use these steps if you keep your plan in files.
 To find the launcher for step 5, see
 [Find the copy your commands will run](../../HOW_TO_USE.md#find-the-copy-your-commands-will-run).
 With the standalone program it is `spacedock-compass --diagnose`.
+
+### Add steps to a file-based goal
+
+Put the step headings under their goal in the order you want them listed. For example, with the
+list-style goals in the example settings, use a level-three heading for each step.
+
+```markdown
+## Goals
+- G1: Open the paper planetarium
+### Step: Sky chart | Done when: Every orbit is labelled.
+### Step: Star cards | Done when: Every card names a star.
+```
+
+Add this `step` entry under `goals` in `compass-plan.json`.
+
+```json
+{
+  "step": {
+    "heading_level": 3,
+    "template": [
+      "Step: ",
+      {"name": "name", "kind": "text", "max_chars": 200},
+      " | Done when: ",
+      {"name": "done_when", "kind": "text", "max_chars": 300}
+    ]
+  }
+}
+```
+
+Add this `step` entry under `briefs.labels`.
+
+```json
+{
+  "step": {
+    "label": "Step",
+    "max_chars": 200,
+    "required": false,
+    "continuation": "line",
+    "form": "label"
+  }
+}
+```
+
+In a lane brief, keep `Serves: G1` and add `Step: Sky chart` on its own line. Use the exact step
+name. If a lane serves several goals, each goal must list that step name. Leave out `Step` when
+the lane serves the whole goal. It goes in Across all steps if the goal has steps.
+
+Use a step heading level deeper than the goals section and any goal headings, and distinct from
+the goal's Done when heading level. Compass treats each heading at that level in the goals
+section as a step. Each goals file can list up to 1,000 steps. If Sources refuses the goals file,
+check the step heading format and check for duplicate step names within a goal. If it refuses a
+lane brief, check the step name against each goal listed in `Serves`.
 
 ## Settings reference
 
@@ -472,6 +531,8 @@ missing or unreadable draft sources and refused lane folders.
 | `Tracker N: Compass does not know the key "..."` | Fix the spelling of that key or remove it. Up to three keys are named, then "and N more". A key that is not plain lower-case letters and underscores, up to 24 characters, is not named: the line says `Compass does not know a key in this entry`. |
 | `Tracker N: not a valid source` | Check that entry against the source examples above. |
 | A file entry or label breaks a rule above | Fix the entry in `files`. |
+| A goals file with step headings is malformed | Check each heading against the [step template](#add-steps-to-a-file-based-goal). Put it under its goal and use each step name once per goal. |
+| A lane brief with a step is malformed | Match the `Step` value to the heading name in every goal named by `Serves`. Remove the field if the lane serves the whole goal. |
 | A tracker table lacks your declared lane, title or status column, or misspells one, such as `Statuz` | Fix the header so the table has all three. |
 | Adjacent tracker tables Compass cannot tell apart | Add a blank line and check both headers. |
 | A repository whose Git config includes another file | Remove the include. |

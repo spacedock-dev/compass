@@ -232,6 +232,246 @@ class GitHubAdapterTest(TrackerTestCase):
         self.assertIsNone(observation.data)
         self.assertIsNone(observation.observed_at)
 
+    def work_map_payload(self, data: model.TrackerData) -> dict[str, Any]:
+        return publish._project(
+            model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
+        )
+
+    def work_map_project(self) -> dict[str, Any]:
+        return json.loads((REPLAY / "work-map-project.json").read_bytes())  # type: ignore[no-any-return]
+
+    def test_a_reader_gets_github_project_steps_in_due_order_and_one_whole_goal_item(self) -> None:
+        fixture = self.work_map_project()
+        payload = self.work_map_payload(
+            self.measured(
+                self.read({**PROJECT, "owner": "example"}, fixture["project"], fixture["items"])
+            )
+        )
+        (goal,) = payload["goals"]
+        self.assertEqual("Paper planetarium", goal["title"])
+        titles = {lane["id"]: lane["title"] for lane in payload["lanes"]}
+        self.assertEqual(
+            [
+                (7, "Sky chart", "Visitors can read planetarium.example", ["Draw orbits"]),
+                (8, "Dome", None, ["Build the dome"]),
+                (2, "Star cards", "Every card names a star.", ["Make star cards"]),
+                (0, "Across all steps", None, ["Print large text"]),
+            ],
+            [
+                (
+                    step["n"],
+                    step["name"],
+                    step["doneWhen"],
+                    [titles[item] for item in step["items"]],
+                )
+                for step in goal["steps"]
+            ],
+        )
+        self.assertCountEqual(goal["lanes"], titles.keys())
+        self.assertIn(
+            "milestone { number title url dueOn description }",
+            " ".join(self.calls[1]).replace("\n", " "),
+        )
+        recorded = Path(__file__).with_name("fixtures") / "work-map/published-github-steps.json"
+        self.assertEqual(json.loads(recorded.read_bytes()), payload)
+
+    def test_a_reader_gets_distinct_steps_when_repositories_reuse_milestone_numbers(self) -> None:
+        fixture = self.work_map_project()
+        membership = fixture["items"]["data"]["node"]["items"]
+        repo = "example/travelling-planetarium"
+        first = membership["nodes"][0]["content"]["milestone"]
+        membership["nodes"].append(
+            project_item(
+                dict(
+                    issue(5, repo=repo),
+                    milestone={
+                        **first,
+                        "title": "Travel cards",
+                        "url": f"https://github.com/{repo}/milestone/2",
+                    },
+                )
+            )
+        )
+        membership["totalCount"] += 1
+        payload = self.work_map_payload(
+            self.measured(
+                self.read({**PROJECT, "owner": "example"}, fixture["project"], fixture["items"])
+            )
+        )
+        self.assertEqual(
+            [
+                (7, "Sky chart"),
+                (8, "Dome"),
+                (2, "Star cards"),
+                (9, "Travel cards"),
+                (0, "Across all steps"),
+            ],
+            [(step["n"], step["name"]) for step in payload["goals"][0]["steps"]],
+        )
+
+    def test_a_reader_sees_capped_step_text_with_links_reduced_to_hosts(self) -> None:
+        fixture = self.work_map_project()
+        milestone = fixture["items"]["data"]["node"]["items"]["nodes"][0]["content"]["milestone"]
+        contract = Path(__file__).with_name("fixtures") / "work-map/step-done-when.json"
+        cap = json.loads(contract.read_bytes())["expected"]["maximumCharacters"]
+        milestone["title"] = "https://planetarium.example/private " + "T" * (cap + 25)
+        milestone["description"] = "Done when: https://planetarium.example/private " + "D" * (
+            cap + 25
+        )
+        payload = self.work_map_payload(
+            self.measured(
+                self.read({**PROJECT, "owner": "example"}, fixture["project"], fixture["items"])
+            )
+        )
+        step = next(row for row in payload["goals"][0]["steps"] if row["n"] == 2)
+        for key in ("name", "doneWhen"):
+            self.assertEqual(cap, len(step[key]))
+            self.assertTrue(step[key].startswith("planetarium.example "))
+            self.assertNotIn("private", step[key])
+
+    def test_a_reader_keeps_github_project_items_when_milestone_placement_is_unproved(self) -> None:
+        for field, value in (
+            ("milestone", None),
+            ("url", "https://github.com/example/elsewhere/milestone/2"),
+            ("url", "https://elsewhere.test/example/paper-planetarium/milestone/2"),
+            ("dueOn", "later"),
+            ("title", "Conflicting title"),
+        ):
+            with self.subTest(field=field, value=value):
+                fixture = self.work_map_project()
+                membership = fixture["items"]["data"]["node"]["items"]
+                item = membership["nodes"][0]["content"]
+                if field == "milestone":
+                    del item["milestone"]
+                elif field == "title":
+                    milestone = {**item["milestone"], "title": value}
+                    membership["nodes"].append(
+                        project_item(
+                            dict(issue(5, repo="example/paper-planetarium"), milestone=milestone)
+                        )
+                    )
+                    membership["totalCount"] += 1
+                else:
+                    item["milestone"][field] = value
+                payload = self.work_map_payload(
+                    self.measured(
+                        self.read(
+                            {**PROJECT, "owner": "example"}, fixture["project"], fixture["items"]
+                        )
+                    )
+                )
+                self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertEqual(membership["totalCount"], len(payload["lanes"]))
+
+    def test_a_reader_gets_sub_issue_steps_and_one_direct_leaf(self) -> None:
+        branch = dict(
+            issue(10, title="Sky chart"),
+            body="Draft.\nDone when: Orbits are labelled.",
+            subIssues={"totalCount": 2},
+        )
+        other = dict(issue(11, title="Star cards"), body="", subIssues={"totalCount": 1})
+        leaf = dict(issue(12, title="Large print"), subIssues={"totalCount": 0})
+        orbit = dict(
+            issue(20, title="Draw orbits"), subIssues=connection(issue(80, title="Deeper issue"))
+        )
+        label = issue(21, title="Label orbits")
+        cards = issue(22, title="Make cards")
+
+        def page(parent: dict[str, Any], members: dict[str, Any]) -> dict[str, Any]:
+            return {"data": {"node": {**parent, "subIssues": members}}}
+
+        responses = (
+            parent_page(branch, other, leaf),
+            page(branch, connection(orbit, total=2, next_cursor="more")),
+            page(branch, connection(label, total=2)),
+            page(other, connection(cards)),
+        )
+        payload = self.work_map_payload(self.measured(self.read(PARENT, *responses)))
+        titles = {lane["id"]: lane["title"] for lane in payload["lanes"]}
+        self.assertEqual(
+            [
+                (1, "Sky chart", "Orbits are labelled.", ["Draw orbits", "Label orbits"]),
+                (2, "Star cards", None, ["Make cards"]),
+                (0, "Across all steps", None, ["Large print"]),
+            ],
+            [
+                (
+                    step["n"],
+                    step["name"],
+                    step["doneWhen"],
+                    [titles[item] for item in step["items"]],
+                )
+                for step in payload["goals"][0]["steps"]
+            ],
+        )
+        self.assertCountEqual(payload["goals"][0]["lanes"], titles.keys())
+        self.assertEqual(4, len(titles))
+        self.assertIn("variables[cursor]=more", self.calls[2])
+        self.assertTrue(
+            all(
+                call[:4] == ("api", "https://api.github.com/graphql", "--hostname", "github.com")
+                for call in self.calls
+            )
+        )
+
+    def test_a_reader_keeps_direct_sub_issues_when_child_membership_cannot_be_proved(self) -> None:
+        for declared, children in (
+            (None, connection()),
+            (True, connection()),
+            (200, connection(issue(20), total=200)),
+            (2, connection(issue(20))),
+            (1, connection(issue(12))),
+            (1, connection(dict(issue(20), id=issue(10)["id"]))),
+            (1, connection(dict(issue(10), id="I_other_node_same_issue"))),
+        ):
+            with self.subTest(declared=declared):
+                branch = dict(issue(10, title="Sky chart"), subIssues={"totalCount": declared})
+                leaf = dict(issue(12, title="Large print"), subIssues={"totalCount": 0})
+                reply = {"data": {"node": {**branch, "subIssues": children}}}
+                payload = self.work_map_payload(
+                    self.measured(self.read(PARENT, parent_page(branch, leaf), reply))
+                )
+                self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertCountEqual(
+                    ["Sky chart", "Large print"], [item["title"] for item in payload["lanes"]]
+                )
+                self.assertEqual(
+                    1 if declared is None or declared is True or declared == 200 else 2,
+                    len(self.calls),
+                )
+
+    def test_a_reader_gets_a_flat_github_milestone_or_project_without_milestones(self) -> None:
+        cases = Path(__file__).with_name("fixtures") / "work-map"
+        milestone = json.loads((cases / "github-milestone.json").read_bytes())
+        project = json.loads((cases / "github-project-without-milestones.json").read_bytes())
+        milestone_row = dict(
+            issue(1, title=milestone["issues"][0]["id"]),
+            milestone={
+                "number": 7,
+                "title": "First show",
+                "dueOn": None,
+                "description": "Ready.",
+                "url": MILESTONE_INFO["html_url"],
+            },
+        )
+        project_row = dict(
+            issue(1, title=project["issues"][0]["id"]), milestone=project["issues"][0]["milestone"]
+        )
+        for case, observation in (
+            (milestone, self.read(MILESTONE, MILESTONE_INFO, milestone_page(milestone_row))),
+            (
+                project,
+                self.read(
+                    PROJECT, project_fields(STATUS_FIELD), project_page(project_item(project_row))
+                ),
+            ),
+        ):
+            payload = self.work_map_payload(self.measured(observation))
+            self.assertEqual(case["expected"]["steps"], payload["goals"][0]["steps"])
+            self.assertEqual(
+                case["expected"]["items"], [lane["title"] for lane in payload["lanes"]]
+            )
+
     def read_asks(self, page: dict[str, Any], *, same_settings: bool = False) -> model.TrackerData:
         return self.measured(
             self.read(

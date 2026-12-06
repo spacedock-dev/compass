@@ -1,0 +1,123 @@
+{
+  "state": "ready",
+  "goals": [
+    {
+      "id": "github-project-777fa26145d03e354b54b199d3ad5a66",
+      "title": "Paper planetarium",
+      "doneWhen": null,
+      "lanes": [
+        "github-issue-8d82ad8a8f08d20391c7d72b3e6888b9",
+        "github-issue-a35c57aa7b4ec70143dcdf4732c62d38",
+        "github-issue-edba40e1002e1b18a833a5a2072221a4",
+        "github-issue-c9dab52ff580861efa2b3d39bc02735b"
+      ],
+      "steps": [
+        {
+          "n": 7,
+          "name": "Sky chart",
+          "doneWhen": "Visitors can read planetarium.example",
+          "items": [
+            "github-issue-edba40e1002e1b18a833a5a2072221a4"
+          ]
+        },
+        {
+          "n": 8,
+          "name": "Dome",
+          "doneWhen": null,
+          "items": [
+            "github-issue-a35c57aa7b4ec70143dcdf4732c62d38"
+          ]
+        },
+        {
+          "n": 2,
+          "name": "Star cards",
+          "doneWhen": "Every card names a star.",
+          "items": [
+            "github-issue-8d82ad8a8f08d20391c7d72b3e6888b9"
+          ]
+        },
+        {
+          "n": 0,
+          "name": "Across all steps",
+          "doneWhen": null,
+          "items": [
+            "github-issue-c9dab52ff580861efa2b3d39bc02735b"
+          ]
+        }
+      ],
+      "proposal": null,
+      "date": null,
+      "additionalDates": []
+    }
+  ],
+  "lanes": [
+    {
+      "id": "github-issue-8d82ad8a8f08d20391c7d72b3e6888b9",
+      "title": "Make star cards",
+      "doneWhen": null,
+      "state": "not_started",
+      "date": {
+        "label": "Updated",
+        "at": "2026-11-25T19:26:00Z"
+      },
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": "https://github.com/example/paper-planetarium/issues/1"
+    },
+    {
+      "id": "github-issue-a35c57aa7b4ec70143dcdf4732c62d38",
+      "title": "Build the dome",
+      "doneWhen": null,
+      "state": "not_started",
+      "date": {
+        "label": "Updated",
+        "at": "2026-11-25T19:26:00Z"
+      },
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": "https://github.com/example/paper-planetarium/issues/2"
+    },
+    {
+      "id": "github-issue-edba40e1002e1b18a833a5a2072221a4",
+      "title": "Draw orbits",
+      "doneWhen": null,
+      "state": "not_started",
+      "date": {
+        "label": "Updated",
+        "at": "2026-11-25T19:26:00Z"
+      },
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": "https://github.com/example/paper-planetarium/issues/3"
+    },
+    {
+      "id": "github-issue-c9dab52ff580861efa2b3d39bc02735b",
+      "title": "Print large text",
+      "doneWhen": null,
+      "state": "not_started",
+      "date": {
+        "label": "Updated",
+        "at": "2026-11-25T19:26:00Z"
+      },
+      "additionalDates": [],
+      "sessions": null,
+      "sessionsReason": "cannot-match",
+      "link": "https://github.com/example/paper-planetarium/issues/4"
+    }
+  ],
+  "asks": [],
+  "trackerAsks": null,
+  "trackerAsksEnabled": false,
+  "trackerAsksFreshForMs": null,
+  "design": [],
+  "tracker": [],
+  "inventory": [],
+  "diagrams": [],
+  "sources": [],
+  "logRejected": null,
+  "trackerRead": null,
+  "limits": "Compass cannot detect health information or confidential text typed into these sources."
+}

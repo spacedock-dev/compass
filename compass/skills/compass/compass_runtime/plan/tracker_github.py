@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
 from . import grammar, links, model, tracker_source
-from .markdown import STATUS_UNKNOWN
+from .markdown import STATUS_UNKNOWN, description_done_when
 from .tracker_cli import GITHUB_API, GITHUB_GRAPHQL, Reason, TrackerError
 
 if TYPE_CHECKING:
@@ -32,6 +32,7 @@ _CLOSED_STATES = {"COMPLETED": "done", "NOT_PLANNED": "dropped", "DUPLICATE": "d
 _CONNECTION = "totalCount pageInfo { hasNextPage endCursor }"
 _READ_ASKS = "$readAsks: Boolean!"
 _VIEWER = "viewer @include(if: $readAsks) { login }"
+_ISSUE_MILESTONE = "milestone { number title url dueOn description }"
 _ISSUE = f"""
   id number title url state stateReason updatedAt
   labels(first: {_MAX_ASK_MEMBERS + 1}) @include(if: $readAsks) {{
@@ -66,7 +67,23 @@ query SubIssues($owner: String!, $repo: String!, $number: Int!, $cursor: String,
     issue(number: $number) {{
       id number title url
       subIssues(first: {_PAGE_SIZE}, after: $cursor) {{
-        {_CONNECTION} nodes {{ {_ISSUE} }}
+        {_CONNECTION} nodes {{
+          {_ISSUE} {_ISSUE_MILESTONE} body subIssues(first: 1) {{ totalCount }}
+        }}
+      }}
+    }}
+  }}
+}}
+"""
+
+STEP_CHILDREN_QUERY = f"""
+query StepChildren($id: ID!, $cursor: String, {_READ_ASKS}) {{
+  {_VIEWER}
+  node(id: $id) {{
+    ... on Issue {{
+      id
+      subIssues(first: {_PAGE_SIZE}, after: $cursor) {{
+        {_CONNECTION} nodes {{ {_ISSUE} {_ISSUE_MILESTONE} }}
       }}
     }}
   }}
@@ -101,7 +118,7 @@ query ProjectIssues($id: ID!, $status: String!, $cursor: String, {_READ_ASKS}) {
         {_CONNECTION}
         nodes {{
           id
-          content {{ __typename ... on Issue {{ {_ISSUE} }} }}
+          content {{ __typename ... on Issue {{ {_ISSUE} {_ISSUE_MILESTONE} }} }}
           status: fieldValueByName(name: $status) {{
             __typename
             ... on ProjectV2ItemFieldSingleSelectValue {{
@@ -137,12 +154,18 @@ def _has_graphql_target_data(data: object) -> bool:
     return False
 
 
-def _graphql(child: TrackerCLI, query: str, *variables: str, cursor: str | None = None) -> Record:
+def _graphql(
+    child: TrackerCLI,
+    query: str,
+    *variables: str,
+    cursor: str | None = None,
+    optional: bool = False,
+) -> Record:
     args = ("api", GITHUB_GRAPHQL, "--hostname", _HOST, "-f", f"query={query}", *variables)
     if cursor is not None:
         # Raw fields carry opaque cursors without gh's typed-field or file expansion.
         args += ("-f", f"variables[cursor]={cursor}")
-    envelope = grammar.dictionary(child.read_json(args))
+    envelope = grammar.dictionary(child.read_json(args, optional=optional))
     if "errors" in envelope:
         errors = envelope["errors"]
         if not isinstance(errors, list):
@@ -252,6 +275,11 @@ def _repo_url(raw: object, kind: str, number: int) -> str:
     return tracker_source.repository(url[len(prefix) : -len(suffix)])
 
 
+def _issue_ref(issue: Record) -> model.IssueRef:
+    number = grammar.integer(issue["number"], _MAX_GRAPHQL_INT)
+    return model.IssueRef("github", _repo_url(issue["url"], "issues", number), str(number))
+
+
 def _issue_status(issue: Record) -> tuple[str | None, str | None]:
     raw_state = issue.get("state")
     raw_reason = issue.get("stateReason")
@@ -356,14 +384,16 @@ def _rows(
     viewers: set[str | None],
 ) -> model.TrackerData:
     lanes: dict[str, model.Lane] = {}
-    coordinates: set[tuple[str, int]] = set()
+    coordinates: set[model.IssueRef] = set()
     project_status_lanes: set[str] = set()
     for issue, project_status in issues:
-        number = grammar.integer(issue["number"], _MAX_GRAPHQL_INT)
-        issue_repo = _repo_url(issue["url"], "issues", number)
+        coordinate = _issue_ref(issue)
         slug = _slug("issue", tracker_source.node_id(issue["id"]))
-        coordinate = (issue_repo, number)
-        if slug in lanes or coordinate in coordinates or (repo is not None and issue_repo != repo):
+        if (
+            slug in lanes
+            or coordinate in coordinates
+            or (repo is not None and coordinate.scope != repo)
+        ):
             raise TrackerError(Reason.PARTIAL)
         coordinates.add(coordinate)
         ordinary_state = _issue_state(issue)
@@ -378,7 +408,7 @@ def _rows(
             date=_item_date(issue.get("updatedAt"), "Updated"),
             state=project_status if project_status is not None else ordinary_state,
             # The issue's own URL was validated above; only its repository and number are kept.
-            issue=model.IssueRef("github", issue_repo, str(number)),
+            issue=coordinate,
         )
     return model.TrackerData(
         (replace(goal, lanes=tuple(lanes)),),
@@ -478,10 +508,101 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
         parent = first if cursor is None else get_parent(cursor)
         return tracker_source.node_id(parent["id"]), grammar.dictionary(parent["subIssues"])
 
-    return _rows(
+    direct = _members(page, identity)
+    flat = _rows(
         goal,
-        [(issue, None) for issue in _members(page, identity)],
+        [(issue, None) for issue in direct],
         address=links.github_repository(source.repo, "issues", source.number),
+        ask_labels=source.ask_labels,
+        viewers=viewers,
+    )
+    try:
+        return _parent_steps(source, child, goal, identity, direct, flat, set(viewers))
+    except (KeyError, ValueError, TrackerError):
+        return flat
+
+
+def _step_children(
+    source: tracker_source.RepositoryDeclaration,
+    child: TrackerCLI,
+    issue: Record,
+    expected: int,
+    viewers: set[str | None],
+) -> tuple[Record, ...]:
+    identity = tracker_source.node_id(issue["id"])
+
+    def page(cursor: str | None) -> tuple[str, Record]:
+        data = _graphql(
+            child,
+            STEP_CHILDREN_QUERY,
+            "-f",
+            f"variables[id]={identity}",
+            *_ask_variables(source),
+            cursor=cursor,
+            optional=True,
+        )
+        viewers.add(_viewer(data))
+        node = _lookup(data, "node")
+        connection = grammar.dictionary(node["subIssues"])
+        if connection["totalCount"] != expected:
+            raise TrackerError(Reason.PARTIAL)
+        return tracker_source.node_id(node["id"]), connection
+
+    return _members(page, identity)
+
+
+def _parent_steps(
+    source: tracker_source.RepositoryDeclaration,
+    child: TrackerCLI,
+    goal: model.Goal,
+    identity: str,
+    direct: tuple[Record, ...],
+    flat: model.TrackerData,
+    viewers: set[str | None],
+) -> model.TrackerData:
+    counts = []
+    for issue in direct:
+        count = grammar.dictionary(issue["subIssues"])["totalCount"]
+        if type(count) is not int or count < 0:
+            return flat
+        counts.append(count)
+    if not any(counts) or sum(count or 1 for count in counts) > _MAX_ITEMS:
+        return flat
+
+    issues: list[tuple[Record, str | None]] = []
+    steps: list[model.Step] = []
+    shared = []
+    # A child copied from the parent or its direct items cannot prove a second placement.
+    reserved_ids = {lane.slug for lane in flat.lanes} | {_slug("issue", identity)}
+    reserved_coordinates = {lane.issue for lane in flat.lanes} | {
+        model.IssueRef("github", source.repo, str(source.number))
+    }
+    for issue, lane, count in zip(direct, flat.lanes, counts, strict=True):
+        if count == 0:
+            shared.append(lane.slug)
+            issues.append((issue, None))
+            continue
+        children = _step_children(source, child, issue, count, viewers)
+        items = tuple(_slug("issue", tracker_source.node_id(row["id"])) for row in children)
+        if reserved_ids.intersection(items):
+            return flat
+        if any(_issue_ref(row) in reserved_coordinates for row in children):
+            return flat
+        steps.append(
+            model.Step(
+                len(steps) + 1,
+                _title(issue["title"]),
+                description_done_when(issue.get("body")),
+                items,
+            )
+        )
+        issues.extend((row, None) for row in children)
+    if shared:
+        steps.append(model.Step.across_all(tuple(shared)))
+    return _rows(
+        replace(goal, steps=tuple(steps)),
+        issues,
+        address=flat.source_address,
         ask_labels=source.ask_labels,
         viewers=viewers,
     )
@@ -522,6 +643,64 @@ def _project_status(item: Record, source: tracker_source.ProjectDeclaration) -> 
         return None
     word = grammar.folded(grammar.string(name, 256))
     return source.words.get(word, STATUS_UNKNOWN)
+
+
+def _project_milestone(value: object, lane: model.Lane) -> tuple[tuple[str, int], model.Step]:
+    milestone = grammar.dictionary(value)
+    number = grammar.integer(milestone["number"], _MAX_GRAPHQL_INT)
+    repo = _repo_url(milestone["url"], "milestone", number)
+    if lane.issue is None or repo != lane.issue.scope:
+        raise grammar.SettingsError
+    due = milestone["dueOn"]
+    if due is not None and (not isinstance(due, str) or not grammar.is_timestamp(due)):
+        raise grammar.SettingsError
+    return (repo, number), model.Step(
+        number,
+        _title(milestone["title"]),
+        description_done_when(milestone.get("description")),
+        (),
+        datetime.fromisoformat(due).astimezone(UTC).isoformat(timespec="microseconds")
+        if due is not None
+        else None,
+        number,
+    )
+
+
+def _project_steps(
+    issues: list[tuple[Record, str | None]], lanes: tuple[model.Lane, ...]
+) -> tuple[model.Step, ...]:
+    milestones: dict[tuple[str, int], model.Step] = {}
+    placements: dict[tuple[str, int], list[str]] = {}
+    shared = []
+    try:
+        for (issue, _), lane in zip(issues, lanes, strict=True):
+            value = issue["milestone"]
+            if value is None:
+                shared.append(lane.slug)
+                continue
+            key, step = _project_milestone(value, lane)
+            if milestones.setdefault(key, step) != step:
+                return ()
+            placements.setdefault(key, []).append(lane.slug)
+    except (KeyError, ValueError, OverflowError):
+        return ()
+    if not milestones:
+        return ()
+
+    # Milestone numbers are repository-local. Keep native numbers where possible.
+    numbers: set[int] = set()
+    next_number = max(step.n for step in milestones.values()) + 1
+    steps = []
+    for key in sorted(milestones):
+        step = milestones[key]
+        if step.n in numbers:
+            step = replace(step, n=next_number)
+            next_number += 1
+        numbers.add(step.n)
+        steps.append(replace(step, items=tuple(placements[key])))
+    if shared:
+        steps.append(model.Step.across_all(tuple(shared)))
+    return tuple(steps)
 
 
 def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> model.TrackerData:
@@ -577,13 +756,15 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
             issues.append((content, _project_status(item, source)))
         elif kind not in ("DraftIssue", "PullRequest"):
             raise grammar.SettingsError
-    return _rows(
+    result = _rows(
         goal,
         issues,
         address=links.github_project(source.owner, form, number),
         ask_labels=source.ask_labels,
         viewers=viewers,
     )
+    steps = _project_steps(issues, result.lanes)
+    return replace(result, goals=(replace(result.goals[0], steps=steps),))
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:
