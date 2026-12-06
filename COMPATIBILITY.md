@@ -127,7 +127,7 @@ To link a session to an item by its branch, Work map reads a checkout in either 
 storages: the default `files` format, or the reftable format that `git init --ref-format=reftable`
 writes (Git 2.45 or newer), SHA-1 or SHA-256. It reads the files itself and runs no Git, so the Git
 installed does not change the result. A reftable checkout's limits are under
-[Linking sessions to lanes](docs/how-to/05-plan-board.md#linking-sessions-to-lanes).
+[Branch matching limits](docs/how-to/05-work-map-reference.md#branch-matching-limits).
 
 Verified by hand: on macOS, a `--daemon` server delivers the native notification with no browser tab
 open at all, since the double-fork keeps the daemon in the user's own login session rather than
