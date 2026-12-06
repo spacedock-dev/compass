@@ -1,0 +1,20 @@
+{
+  "source": {
+    "kind": "github milestone",
+    "repo": "example/paper-planetarium",
+    "number": 3,
+    "title": "First show"
+  },
+  "issues": [
+    {
+      "id": "sky-chart",
+      "milestone": 3
+    }
+  ],
+  "expected": {
+    "steps": [],
+    "items": [
+      "sky-chart"
+    ]
+  }
+}

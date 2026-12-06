@@ -56,12 +56,13 @@ PLAN_FIELDS: Final = (
     "trackerRead",
     "limits",
 )
-# Published plan fields in SECURITY.md own these wire shapes.
+# Published plan fields in SECURITY.md and the Work map design record own these wire shapes.
 PLAN_ITEM_FIELDS: Final = MappingProxyType(
     {
         "goals": frozenset(
-            {"id", "title", "doneWhen", "lanes", "proposal", "date", "additionalDates"}
+            {"id", "title", "doneWhen", "lanes", "steps", "proposal", "date", "additionalDates"}
         ),
+        "goals.steps": frozenset({"n", "name", "doneWhen", "items"}),
         "lanes": frozenset(
             {
                 "id",
@@ -299,21 +300,47 @@ def _lane_sessions(
     return joins | _settled(matched, evidence, unsure, incomplete)
 
 
+def _steps(goal: model.Goal, lanes: list[str], text: _TextProjection) -> list[dict[str, Any]]:
+    if not goal.steps:
+        return []
+    unplaced = set(lanes)
+    rows = []
+    for step in goal.ordered_steps():
+        items = []
+        for slug in step.items:
+            if slug in unplaced:
+                items.append(slug)
+                unplaced.remove(slug)
+        rows.append(
+            {
+                "n": step.n,
+                "name": text(step.name),
+                "doneWhen": text(step.done_when),
+                "items": items,
+            }
+        )
+    return rows
+
+
 def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list[dict[str, Any]]:
-    return [
-        {
-            "id": text(goal.id),
-            "title": text(goal.title),
-            "doneWhen": text(goal.done),
-            "lanes": [slug for slug in goal.lanes if grammar.is_safe_lane_id(slug)],
-            "proposal": "Proposed, not merged" if goal.origin.source.draft else None,
-            "date": _date(goal.origin.date, text)
-            if goal.origin.date and goal.origin.date.label in ("Due", "Target")
-            else None,
-            "additionalDates": [_date(date, text) for date in goal.origin.additional_dates],
-        }
-        for goal in goals
-    ]
+    rows = []
+    for goal in goals:
+        lanes = [slug for slug in goal.lanes if grammar.is_safe_lane_id(slug)]
+        rows.append(
+            {
+                "id": text(goal.id),
+                "title": text(goal.title),
+                "doneWhen": text(goal.done),
+                "lanes": lanes,
+                "steps": _steps(goal, lanes, text),
+                "proposal": "Proposed, not merged" if goal.origin.source.draft else None,
+                "date": _date(goal.origin.date, text)
+                if goal.origin.date and goal.origin.date.label in ("Due", "Target")
+                else None,
+                "additionalDates": [_date(date, text) for date in goal.origin.additional_dates],
+            }
+        )
+    return rows
 
 
 type _Marked = Callable[[str], bool] | None

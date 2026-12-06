@@ -1,5 +1,6 @@
+import publishedPlan from '../../../compass/skills/compass/tests/fixtures/work-map/published-plan.json';
 import { describe, expect, it } from 'vitest';
-import { linearAsksPlan, linearPlan, mixedTrackerPlan } from '../../test/plan-fixtures';
+import { linearAsksPlan, linearPlan, mixedTrackerPlan, readyPlan } from '../../test/plan-fixtures';
 import { expirePlanReadings, type ReadyPlan, usablePlan } from './plan';
 
 it('keeps the ask and drops its expired project goal while the milestone is fresh', () => {
@@ -142,5 +143,171 @@ describe('tracker links', () => {
     expect(read?.localSources?.[0]?.link).toBeNull();
     expect(read?.updates?.[0]?.lanes.upsert[0]?.link).toBeNull();
     expect(read?.updates?.[0]?.sources.every((row) => row.link === null)).toBe(true);
+  });
+});
+
+describe('Work map contract', () => {
+  it('lets the reader keep three ordered steps, whole-goal work and a goal with no steps', () => {
+    const parsed = usablePlan(JSON.parse(JSON.stringify(publishedPlan)));
+    expect(parsed).toEqual(publishedPlan);
+    expect(usablePlan(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed);
+  });
+
+  it('lets the reader use the same Plan without any Work map fields', () => {
+    const parsed = usablePlan(readyPlan) as ReadyPlan;
+    const [goal] = parsed.goals;
+    const [lane] = parsed.lanes;
+    expect(goal).not.toHaveProperty('steps');
+    expect(lane).not.toHaveProperty('step');
+    expect(parsed.goals.map((row) => row.lanes)).toEqual(readyPlan.goals.map((row) => row.lanes));
+  });
+
+  it('keeps the published item, ask and session details for the reader', () => {
+    const details = {
+      waitsOn: ['draw-orbits'],
+      summary: null,
+      checklist: [{ text: 'Label Mars', checked: false }],
+      reason: 'Waiting for the paper model',
+      step: 0,
+      sessions: ['codex:sky', { key: 'codex:chart', linkedBy: 'Its branch names the issue.' }],
+    };
+    const logAsk = { ...readyPlan.asks[0], kind: 'reply', itemId: 'large-print' };
+    const trackerAsk = {
+      ...linearAsksPlan.trackerAsks[0],
+      kind: 'decision',
+      itemId: 'large-print',
+    };
+    const parsed = usablePlan({
+      ...linearAsksPlan,
+      lanes: [{ ...linearAsksPlan.lanes[0], ...details }],
+      asks: [logAsk],
+      trackerAsks: [trackerAsk],
+    }) as ReadyPlan;
+    expect(parsed.lanes[0]).toMatchObject(details);
+    expect(parsed.asks).toEqual([logAsk]);
+    expect(parsed.trackerAsks).toEqual([trackerAsk]);
+  });
+
+  it.each([
+    ['steps', {}],
+    [
+      'steps',
+      [
+        { n: 1, name: 'Sky chart', doneWhen: null, items: ['draw-orbits'] },
+        { n: 1, name: 'Star cards', doneWhen: null, items: ['make-cards'] },
+      ],
+    ],
+    ['steps', [{ n: -1, name: 'Sky chart', doneWhen: null, items: [] }]],
+    ['steps', [{ n: 1, name: 3, doneWhen: null, items: [] }]],
+    ['steps', [{ n: 1, name: 'Sky chart', doneWhen: false, items: [] }]],
+    ['steps', [{ n: 1, name: 'Sky chart', doneWhen: null, items: [1] }]],
+    ['steps', [{ n: 1, name: 'Sky chart', doneWhen: null, items: ['unlisted'] }]],
+    [
+      'steps',
+      [
+        { n: 1, name: 'Sky chart', doneWhen: null, items: ['draw-orbits'] },
+        { n: 0, name: 'Across all steps', doneWhen: null, items: ['draw-orbits'] },
+      ],
+    ],
+  ])('lets the reader keep the flat goal when %s is malformed (%j)', (field, value) => {
+    const [goal, ...rest] = publishedPlan.goals;
+    if (!goal) throw new Error('Expected the first show goal');
+    const { steps: _steps, ...flat } = goal;
+    const base = { ...publishedPlan, goals: [flat, ...rest] };
+    expect(usablePlan({ ...base, goals: [{ ...flat, [field]: value }, ...rest] })).toEqual(
+      usablePlan(base),
+    );
+  });
+
+  it.each([
+    ['waitsOn', ['draw-orbits', 1]],
+    ['summary', {}],
+    ['checklist', [{ text: 'Label Mars', checked: 'no' }]],
+    ['checklist', [{ text: 1, checked: false }]],
+    ['reason', []],
+    ['step', 1.5],
+  ])('lets the reader keep the item when %s is malformed (%j)', (field, value) => {
+    const [lane, ...rest] = publishedPlan.lanes;
+    expect(usablePlan({ ...publishedPlan, lanes: [{ ...lane, [field]: value }, ...rest] })).toEqual(
+      usablePlan(publishedPlan),
+    );
+  });
+
+  it.each([
+    ['kind', 'approval'],
+    ['itemId', 3],
+  ])('lets the reader keep either kind of ask when %s is malformed', (field, value) => {
+    const logAsk = readyPlan.asks[0];
+    const trackerAsk = linearAsksPlan.trackerAsks[0];
+    const base = { ...linearAsksPlan, asks: [logAsk] };
+    expect(
+      usablePlan({
+        ...base,
+        asks: [{ ...logAsk, [field]: value }],
+        trackerAsks: [{ ...trackerAsk, [field]: value }],
+      }),
+    ).toEqual(usablePlan(base));
+  });
+
+  it('lets the reader keep session keys when a link explanation is malformed', () => {
+    const [lane, ...rest] = publishedPlan.lanes;
+    const base = {
+      ...publishedPlan,
+      lanes: [{ ...lane, sessions: [{ key: 'codex:chart' }, 'codex:sky'] }, ...rest],
+    };
+    const input = {
+      ...publishedPlan,
+      lanes: [
+        { ...lane, sessions: [{ key: 'codex:chart', linkedBy: ['a branch'] }, 'codex:sky'] },
+        ...rest,
+      ],
+    };
+    expect(usablePlan(input)).toEqual(usablePlan(base));
+    expect((usablePlan(input) as ReadyPlan).lanes[0]?.sessions).toEqual(base.lanes[0]?.sessions);
+  });
+
+  it('lets the reader keep local and refreshed tracker rows with malformed Work map fields', () => {
+    const [goal] = publishedPlan.goals;
+    const [lane] = publishedPlan.lanes;
+    const base = {
+      ...linearPlan,
+      trackerRead: {
+        ...linearPlan.trackerRead,
+        localGoals: [goal],
+        localLanes: [lane],
+        updates: [
+          {
+            freshForMs: 30_000,
+            goals: { remove: [], upsert: [goal] },
+            lanes: { remove: [], upsert: [lane] },
+            sources: [],
+          },
+        ],
+      },
+    };
+    if (!goal) throw new Error('Expected the first show goal');
+    const { steps: _steps, ...flat } = goal;
+    const brokenGoal = { ...flat, steps: {} };
+    const brokenLane = { ...lane, reason: false };
+    const input = usablePlan({
+      ...base,
+      trackerRead: {
+        ...base.trackerRead,
+        localGoals: [brokenGoal],
+        localLanes: [brokenLane],
+        updates: [
+          {
+            freshForMs: 30_000,
+            goals: { remove: [], upsert: [brokenGoal] },
+            lanes: { remove: [], upsert: [brokenLane] },
+            sources: [],
+          },
+        ],
+      },
+    }) as ReadyPlan;
+    expect(input.trackerRead?.localGoals).toEqual([flat]);
+    expect(input.trackerRead?.localLanes).toEqual([lane]);
+    expect(expirePlanReadings(input, 20_000).goals).toContainEqual(flat);
+    expect(expirePlanReadings(input, 20_000).lanes).toContainEqual(lane);
   });
 });

@@ -1,0 +1,19 @@
+{
+  "source": {
+    "kind": "linear milestone",
+    "project": "Paper planetarium",
+    "milestone": "First show"
+  },
+  "issues": [
+    {
+      "id": "star-cards",
+      "milestone": "First show"
+    }
+  ],
+  "expected": {
+    "steps": [],
+    "items": [
+      "star-cards"
+    ]
+  }
+}

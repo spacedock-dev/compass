@@ -7,6 +7,7 @@ import errno
 import io
 import json
 import os
+import re
 import subprocess
 import time
 import unittest
@@ -166,6 +167,27 @@ class PlanAdmissionTest(unittest.TestCase):
             load.assert_not_called()
 
 
+WORK_MAP_FIXTURES = Path(__file__).with_name("fixtures") / "work-map"
+
+
+def work_map_fixture(name: str) -> dict[str, Any]:
+    return json.loads((WORK_MAP_FIXTURES / name).read_bytes())  # type: ignore[no-any-return]
+
+
+class WorkMapFixtureTest(unittest.TestCase):
+    def test_a_reader_can_load_every_case_named_in_the_work_map_ruling(self) -> None:
+        record = Path(__file__).resolve().parents[4] / "docs/design-work-map.md"
+        names = re.findall(
+            r"^\| `([^ `]+\.json)` \|", record.read_text(encoding="utf-8"), re.MULTILINE
+        )
+        self.assertEqual(len(names), 14)
+        self.assertCountEqual(names, [file.name for file in WORK_MAP_FIXTURES.glob("*.json")])
+        for name in names:
+            with self.subTest(fixture=name):
+                case = work_map_fixture(name)
+                self.assertIn("goals" if name == "published-plan.json" else "expected", case)
+
+
 @unittest.skipIf(GIT is None or os.name == "nt", "Needs Git and POSIX directory descriptors")
 class PlanPublicationTest(PlanRepoTestCase):
     def application(self, rows: list[dict[str, Any]] | None = None, **changes: Any) -> Any:
@@ -178,6 +200,118 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertIn(b"Cache-Control: no-store", headers)
         self.assertIn(b"Content-Type: application/json", headers)
         return json.loads(body), body
+
+    def test_a_reader_gets_three_ordered_steps_and_a_goal_with_no_steps(self) -> None:
+        expected = work_map_fixture("published-plan.json")
+        source = model.Source("github project", "Paper planetarium", "")
+        origin = model.Origin(source)
+        goal, flat = expected["goals"]
+        steps = (
+            model.Step(0, "Across all steps", None, ("large-print",)),
+            model.Step(2, "Rehearsal", None, ("rehearse",)),
+            model.Step(
+                3,
+                "Star cards",
+                "Read the https://planetarium.example/private guide.",
+                ("make-cards",),
+                due="2026-12-15",
+            ),
+            model.Step(
+                1,
+                "Sky chart",
+                "Orbits are labelled.",
+                ("draw-orbits", "label-orbits"),
+                due="2026-12-10",
+            ),
+        )
+        goals = (
+            model.Goal(goal["id"], goal["title"], None, origin, tuple(goal["lanes"]), steps),
+            model.Goal(flat["id"], flat["title"], None, origin, tuple(flat["lanes"])),
+        )
+        lanes = tuple(
+            model.Lane(lane["id"], lane["title"], None, (), source, state=lane["state"])
+            for lane in expected["lanes"]
+        )
+        self.only_goals()
+        plan = model.PlanModel(goals, (), (), (), (), lanes, (), (), None)
+        result = model.PlanResult(plan, model.PlanDiagnostics((), None))
+        with mock.patch.object(readers, "read_plan", return_value=result):
+            actual, _ = self.payload()
+        self.assertEqual(actual, expected)
+
+    def test_a_reader_sees_github_milestone_steps_in_due_date_then_number_order(self) -> None:
+        case = work_map_fixture("github-milestone-order.json")
+        source = model.Source("github project", "Paper planetarium", "")
+        steps = tuple(
+            model.Step(row["number"], "Milestone", None, (), due=row.get("due"))
+            for row in case["milestones"]
+        )
+        goal = model.Goal("first-show", "First show", None, model.Origin(source), steps=steps)
+        plan = model.PlanModel((goal,), (), (), (), (), (), (), (), None)
+        published = publish._project(plan, {})["goals"][0]["steps"]
+        self.assertEqual([step["n"] for step in published], case["expected"]["order"])
+
+    def test_a_reader_counts_shared_work_once_per_goal_from_the_items_in_each_bar(self) -> None:
+        source = model.Source("linear project", "Paper planetarium", "")
+        origin = model.Origin(source)
+        steps = (
+            model.Step(2, "Star cards", None, ("make-cards", "make-cards"), due="2026-12-15"),
+            model.Step(1, "Sky chart", None, ("draw-orbits",), due="2026-12-10"),
+            model.Step(0, "Across all steps", None, ("make-cards", "large-print", "unlisted")),
+        )
+        goals = (
+            model.Goal(
+                "first-show",
+                "First show",
+                None,
+                origin,
+                ("make-cards", "draw-orbits", "large-print"),
+                steps,
+            ),
+            model.Goal("second-show", "Second show", None, origin, ("large-print",)),
+        )
+        lanes = tuple(
+            model.Lane(slug, slug, None, (), source, state=status)
+            for slug, status in (
+                ("make-cards", "running"),
+                ("draw-orbits", "done"),
+                ("large-print", "done"),
+            )
+        )
+        self.only_goals()
+        plan = model.PlanModel(goals, (), (), (), (), lanes, (), (), None)
+        result = model.PlanResult(plan, model.PlanDiagnostics((), None))
+        with mock.patch.object(readers, "read_plan", return_value=result):
+            payload, _ = self.payload()
+        states = {lane["id"]: lane["state"] for lane in payload["lanes"]}
+        first, second = payload["goals"]
+
+        def bar(ids: list[str]) -> tuple[int, int]:
+            return (sum(states[slug] == "done" for slug in ids), len(ids))
+
+        self.assertEqual(bar(first["lanes"]), (2, 3))
+        self.assertEqual(bar(second["lanes"]), (1, 1))
+        self.assertEqual([step["n"] for step in first["steps"]], [2, 1, 0])
+        self.assertEqual([bar(step["items"]) for step in first["steps"]], [(0, 1), (1, 1), (1, 1)])
+        for goal in (first, second):
+            self.assertEqual(
+                set(goal),
+                {
+                    "id",
+                    "title",
+                    "doneWhen",
+                    "lanes",
+                    "steps",
+                    "proposal",
+                    "date",
+                    "additionalDates",
+                },
+            )
+            for step in goal["steps"]:
+                self.assertEqual(set(step), {"n", "name", "doneWhen", "items"})
+        self.assertCountEqual(
+            [slug for step in first["steps"] for slug in step["items"]], first["lanes"]
+        )
 
     def tracker_plan(
         self, *, mixed: bool = False, count: int = 1, asks: int = 0, **extra: Any
@@ -231,6 +365,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(payload["sources"][0]["state"], "ok")
         for key in ("goals", "lanes", "sources"):
             self.assertEqual(set(payload[key][0]), publish.PLAN_ITEM_FIELDS[key])
+        self.assertEqual(payload["goals"][0]["steps"], [])
         self.assertEqual(set(payload["trackerRead"]), publish.PLAN_ITEM_FIELDS["trackerRead"])
         self.assertNotIn(os.fsencode(self.hull), body)
 
@@ -1386,6 +1521,9 @@ class PlanPublicationTest(PlanRepoTestCase):
                 payload, body = self.payload()
                 self.assertEqual(set(payload), set(PLAN_FIELDS))
                 self.assertEqual(payload["state"], "ready")
+                self.assertTrue(payload["goals"], payload["sources"])
+                for goal in payload["goals"]:
+                    self.assertEqual(goal["steps"], [])
                 self.assertEqual(payload["limits"], LIMITS)
                 self.assertTrue(
                     all(
@@ -1409,7 +1547,17 @@ class PlanPublicationTest(PlanRepoTestCase):
 
     def test_every_published_row_has_exactly_its_documented_keys(self) -> None:
         expected = {
-            "goals": {"id", "title", "doneWhen", "lanes", "proposal", "date", "additionalDates"},
+            "goals": {
+                "id",
+                "title",
+                "doneWhen",
+                "lanes",
+                "steps",
+                "proposal",
+                "date",
+                "additionalDates",
+            },
+            "goals.steps": {"n", "name", "doneWhen", "items"},
             "lanes": {
                 "id",
                 "title",
@@ -1454,7 +1602,13 @@ class PlanPublicationTest(PlanRepoTestCase):
                 rows = {
                     name: plan[name]
                     for name in expected.keys()
-                    - {"asks.lane", "date", "trackerRead.update", "trackerRead.changes"}
+                    - {
+                        "goals.steps",
+                        "asks.lane",
+                        "date",
+                        "trackerRead.update",
+                        "trackerRead.changes",
+                    }
                 }
                 rows["asks.lane"] = [ask["lane"] for ask in plan["asks"]]
                 rows["date"] = [
@@ -1465,6 +1619,9 @@ class PlanPublicationTest(PlanRepoTestCase):
                 ]
                 for name, fields in expected.items():
                     with self.subTest(row=name):
+                        if name == "goals.steps":
+                            self.assertTrue(all(goal["steps"] == [] for goal in plan["goals"]))
+                            continue
                         if name in ("trackerRead.update", "trackerRead.changes"):
                             continue
                         if name in ("trackerRead", "trackerAsks"):

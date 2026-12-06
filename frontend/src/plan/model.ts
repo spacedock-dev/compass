@@ -413,7 +413,9 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
     const sessions =
       lane.sessions === null
         ? null
-        : [...new Set(lane.sessions)].flatMap((key) => bySession.get(key) ?? []);
+        : [
+            ...new Set(lane.sessions.map((ref) => (typeof ref === 'string' ? ref : ref.key))),
+          ].flatMap((key) => bySession.get(key) ?? []);
     lanes.set(lane.id, {
       id: lane.id,
       title: lane.title,

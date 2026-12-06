@@ -1,0 +1,18 @@
+{
+  "source": {
+    "kind": "linear project",
+    "title": "Paper planetarium"
+  },
+  "issues": [
+    {
+      "id": "large-print",
+      "milestone": null
+    }
+  ],
+  "expected": {
+    "steps": [],
+    "items": [
+      "large-print"
+    ]
+  }
+}

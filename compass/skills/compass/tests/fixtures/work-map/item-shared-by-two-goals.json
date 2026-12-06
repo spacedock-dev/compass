@@ -1,0 +1,33 @@
+{
+  "goals": [
+    "first-show",
+    "second-show"
+  ],
+  "observations": [
+    {
+      "kind": "github project",
+      "goal": "first-show",
+      "item": "github-issue-b86fb6e8fe692aca206f138a8966cbaf",
+      "state": "running",
+      "explicit": true
+    },
+    {
+      "kind": "github milestone",
+      "goal": "second-show",
+      "item": "github-issue-b86fb6e8fe692aca206f138a8966cbaf",
+      "state": "done",
+      "explicit": false
+    }
+  ],
+  "expected": {
+    "state": "running",
+    "itemsByGoal": {
+      "first-show": [
+        "github-issue-b86fb6e8fe692aca206f138a8966cbaf"
+      ],
+      "second-show": [
+        "github-issue-b86fb6e8fe692aca206f138a8966cbaf"
+      ]
+    }
+  }
+}
