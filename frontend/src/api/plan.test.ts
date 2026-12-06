@@ -162,19 +162,22 @@ describe('Work map contract', () => {
     expect(parsed.goals.map((row) => row.lanes)).toEqual(readyPlan.goals.map((row) => row.lanes));
   });
 
-  it('keeps the published item, ask and session details for the reader', () => {
+  it.each([
+    ['decision', null, 'Waiting for the paper model'],
+    ['review', 'Label Mars on the paper model', null],
+  ])('keeps the reader’s published item, session and %s ask details', (kind, summary, reason) => {
     const details = {
       waitsOn: ['draw-orbits'],
-      summary: null,
+      summary,
       checklist: [{ text: 'Label Mars', checked: false }],
-      reason: 'Waiting for the paper model',
+      reason,
       step: 0,
       sessions: ['codex:sky', { key: 'codex:chart', linkedBy: 'Its branch names the issue.' }],
     };
     const logAsk = { ...readyPlan.asks[0], kind: 'reply', itemId: 'large-print' };
     const trackerAsk = {
       ...linearAsksPlan.trackerAsks[0],
-      kind: 'decision',
+      kind,
       itemId: 'large-print',
     };
     const parsed = usablePlan({
@@ -188,35 +191,74 @@ describe('Work map contract', () => {
     expect(parsed.trackerAsks).toEqual([trackerAsk]);
   });
 
+  const [firstShow, secondShow] = publishedPlan.goals;
+  if (!firstShow || !secondShow) throw new Error('Expected two goals');
+  const [chart, cards, rehearsal, across] = firstShow.steps;
+  if (!chart || !cards || !rehearsal || !across) throw new Error('Expected four groups');
+  const whole = { ...chart, items: firstShow.lanes };
+
   it.each([
-    ['steps', {}],
-    [
-      'steps',
-      [
-        { n: 1, name: 'Sky chart', doneWhen: null, items: ['draw-orbits'] },
-        { n: 1, name: 'Star cards', doneWhen: null, items: ['make-cards'] },
-      ],
-    ],
-    ['steps', [{ n: -1, name: 'Sky chart', doneWhen: null, items: [] }]],
-    ['steps', [{ n: 1, name: 3, doneWhen: null, items: [] }]],
-    ['steps', [{ n: 1, name: 'Sky chart', doneWhen: false, items: [] }]],
-    ['steps', [{ n: 1, name: 'Sky chart', doneWhen: null, items: [1] }]],
-    ['steps', [{ n: 1, name: 'Sky chart', doneWhen: null, items: ['unlisted'] }]],
-    [
-      'steps',
-      [
-        { n: 1, name: 'Sky chart', doneWhen: null, items: ['draw-orbits'] },
-        { n: 0, name: 'Across all steps', doneWhen: null, items: ['draw-orbits'] },
-      ],
-    ],
-  ])('lets the reader keep the flat goal when %s is malformed (%j)', (field, value) => {
-    const [goal, ...rest] = publishedPlan.goals;
-    if (!goal) throw new Error('Expected the first show goal');
-    const { steps: _steps, ...flat } = goal;
-    const base = { ...publishedPlan, goals: [flat, ...rest] };
-    expect(usablePlan({ ...base, goals: [{ ...flat, [field]: value }, ...rest] })).toEqual(
+    ['non-array steps', {}],
+    ['non-object step', [null]],
+    ['non-array items', [{ ...whole, items: {} }]],
+    ['missing name', [{ ...whole, name: 3 }]],
+    ['invalid completion condition', [{ ...whole, doneWhen: false }]],
+    ['invalid item ID', [{ ...whole, items: [...whole.items, 1] }]],
+    ['unlisted item', [{ ...whole, items: [...whole.items, 'unlisted'] }]],
+    ['repeated placement', [chart, cards, rehearsal, { ...across, items: whole.items }]],
+    ['partial placement', [chart]],
+    ['only step 0', [{ ...whole, n: 0 }]],
+    ['step 0 first', [across, chart, cards, rehearsal]],
+    ['step 0 in the middle', [chart, across, cards, rehearsal]],
+    ['duplicate number', [chart, { ...cards, n: chart.n }, rehearsal, across]],
+    ['negative number', [{ ...whole, n: -1 }]],
+    ['unsafe number', [{ ...whole, n: Number.MAX_SAFE_INTEGER + 1 }]],
+  ])('lets the reader keep the flat goal with %s', (_case, steps) => {
+    const flat = { ...firstShow, steps: [] };
+    const base = { ...publishedPlan, goals: [flat, secondShow] };
+    expect(usablePlan({ ...base, goals: [{ ...firstShow, steps }, secondShow] })).toEqual(
       usablePlan(base),
     );
+  });
+
+  it('keeps the reader’s other items when a placed item has no published row', () => {
+    const lanes = publishedPlan.lanes.filter((lane) => lane.id !== 'large-print');
+    const parsed = usablePlan({ ...publishedPlan, lanes }) as ReadyPlan;
+    expect(parsed.goals).toEqual([{ ...firstShow, steps: [] }, secondShow]);
+    expect(parsed.lanes).toEqual(lanes);
+  });
+
+  it('lets the reader keep a valid upsert until a later deadline removes a placed item', () => {
+    const localLanes = publishedPlan.lanes.filter((lane) => lane.id !== 'large-print');
+    const renamed = { ...firstShow, title: 'Rehearsal show' };
+    const flat = { ...firstShow, steps: [] };
+    const delta = { remove: [], upsert: [] };
+    const parsed = usablePlan({
+      ...publishedPlan,
+      trackerRead: {
+        freshForMs: 1,
+        localGoals: [firstShow, secondShow],
+        localLanes,
+        updates: [
+          { freshForMs: 2, goals: { ...delta, upsert: [renamed] }, lanes: delta, sources: [] },
+          {
+            freshForMs: 3,
+            goals: delta,
+            lanes: { ...delta, remove: ['large-print'] },
+            sources: [],
+          },
+        ],
+      },
+    }) as ReadyPlan;
+    expect(parsed.goals).toEqual([firstShow, secondShow]);
+    expect(parsed.trackerRead?.localGoals).toEqual([flat, secondShow]);
+    expect(expirePlanReadings(parsed, 1).goals).toEqual([renamed, secondShow]);
+    const partial = expirePlanReadings(parsed, 2);
+    expect(partial.goals).toEqual([{ ...renamed, steps: [] }, secondShow]);
+    expect(partial.lanes).toEqual(localLanes);
+    const local = expirePlanReadings(parsed, 3);
+    expect(local.goals).toEqual([flat, secondShow]);
+    expect(local.lanes).toEqual(localLanes);
   });
 
   it.each([
@@ -224,6 +266,8 @@ describe('Work map contract', () => {
     ['summary', {}],
     ['checklist', [{ text: 'Label Mars', checked: 'no' }]],
     ['checklist', [{ text: 1, checked: false }]],
+    ['checklist', { text: 'Label Mars', checked: false }],
+    ['checklist', [null]],
     ['reason', []],
     ['step', 1.5],
   ])('lets the reader keep the item when %s is malformed (%j)', (field, value) => {
@@ -247,6 +291,28 @@ describe('Work map contract', () => {
         trackerAsks: [{ ...trackerAsk, [field]: value }],
       }),
     ).toEqual(usablePlan(base));
+  });
+
+  it('keeps the reader’s other goal when one goal has non-array membership', () => {
+    const parsed = usablePlan({
+      ...publishedPlan,
+      goals: [{ ...firstShow, lanes: {} }, secondShow],
+    }) as ReadyPlan;
+    expect(parsed.goals).toEqual([secondShow]);
+    expect(parsed.lanes).toEqual(publishedPlan.lanes);
+  });
+
+  it('keeps the reader’s valid lane when a different session reference has a non-string key', () => {
+    const [lane, ...rest] = publishedPlan.lanes;
+    const parsed = usablePlan({
+      ...publishedPlan,
+      lanes: [
+        { ...lane, sessions: [{ key: 17, linkedBy: 'Its branch names the issue.' }] },
+        ...rest,
+      ],
+    }) as ReadyPlan;
+    expect(parsed.lanes).toEqual(rest);
+    expect(parsed.goals).toEqual([{ ...firstShow, steps: [] }, secondShow]);
   });
 
   it('lets the reader keep session keys when a link explanation is malformed', () => {
@@ -286,7 +352,7 @@ describe('Work map contract', () => {
       },
     };
     if (!goal) throw new Error('Expected the first show goal');
-    const { steps: _steps, ...flat } = goal;
+    const flat = { ...goal, steps: [] };
     const brokenGoal = { ...flat, steps: {} };
     const brokenLane = { ...lane, reason: false };
     const input = usablePlan({

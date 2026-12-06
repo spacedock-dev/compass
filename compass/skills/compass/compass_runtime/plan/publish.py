@@ -98,6 +98,7 @@ LIMITS: Final = (
     "Compass cannot detect health information or confidential text typed into these sources."
 )
 _TEXT_CHARS = 512
+_MAX_STEP_NUMBER = (1 << 53) - 1
 _DIAGRAM_CHARS = 8192
 _DIAGRAM_HOSTS = 32
 
@@ -300,29 +301,44 @@ def _lane_sessions(
     return joins | _settled(matched, evidence, unsure, incomplete)
 
 
-def _steps(goal: model.Goal, lanes: list[str], text: _TextProjection) -> list[dict[str, Any]]:
-    if not goal.steps:
+def _steps(
+    goal: model.Goal, lanes: list[str], published_ids: set[str], text: _TextProjection
+) -> list[dict[str, Any]]:
+    if not goal.steps or any(
+        type(step.n) is not int or not 0 <= step.n <= _MAX_STEP_NUMBER for step in goal.steps
+    ):
+        return []
+    numbers = {step.n for step in goal.steps}
+    if numbers == {0} or len(numbers) != len(goal.steps):
         return []
     unplaced = set(lanes)
-    rows = []
-    for step in goal.ordered_steps():
-        items = []
-        for slug in step.items:
-            if slug in unplaced:
-                items.append(slug)
-                unplaced.remove(slug)
-        rows.append(
-            {
-                "n": step.n,
-                "name": text(step.name),
-                "doneWhen": text(step.done_when),
-                "items": items,
-            }
-        )
-    return rows
+    if not unplaced <= published_ids:
+        return []
+    # Incomplete or conflicting evidence leaves the entire goal flat.
+    for step in goal.steps:
+        for item in step.items:
+            if item not in unplaced:
+                return []
+            unplaced.remove(item)
+    if unplaced:
+        return []
+    return [
+        {
+            "n": step.n,
+            "name": text(step.name),
+            "doneWhen": text(step.done_when),
+            "items": list(step.items),
+        }
+        for step in goal.ordered_steps()
+    ]
 
 
-def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list[dict[str, Any]]:
+def _goals(
+    goals: tuple[model.Goal, ...],
+    published_lanes: list[dict[str, Any]],
+    text: _TextProjection = _text,
+) -> list[dict[str, Any]]:
+    published_ids = {lane["id"] for lane in published_lanes}
     rows = []
     for goal in goals:
         lanes = [slug for slug in goal.lanes if grammar.is_safe_lane_id(slug)]
@@ -332,7 +348,7 @@ def _goals(goals: tuple[model.Goal, ...], text: _TextProjection = _text) -> list
                 "title": text(goal.title),
                 "doneWhen": text(goal.done),
                 "lanes": lanes,
-                "steps": _steps(goal, lanes, text),
+                "steps": _steps(goal, lanes, published_ids, text),
                 "proposal": "Proposed, not merged" if goal.origin.source.draft else None,
                 "date": _date(goal.origin.date, text)
                 if goal.origin.date and goal.origin.date.label in ("Due", "Target")
@@ -383,7 +399,7 @@ def _project(
     lane_titles = {row["id"]: row["title"] for row in lanes}
     return {
         "state": "ready",
-        "goals": _goals(plan.goals),
+        "goals": _goals(plan.goals, lanes),
         "lanes": lanes,
         "asks": [
             {
@@ -840,10 +856,11 @@ def _with_tracker_reads(
             plan, _freshest_goals(reads).values(), lane_folders, admitted_folder
         )
         joins = _lane_sessions(merged.lanes, published, ancestry, checkout)
+        lanes = _lanes(merged.lanes, joins, text, marked)
         return (
             merged,
-            _goals(merged.goals, text),
-            _lanes(merged.lanes, joins, text, marked),
+            _goals(merged.goals, lanes, text),
+            lanes,
             [_source(source) for source in merged.sources[len(plan.sources) :]],
         )
 

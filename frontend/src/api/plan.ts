@@ -305,20 +305,27 @@ function validSteps(steps: unknown, lanes: unknown) {
   if (!texts(lanes)) return false;
   const unplaced = new Set(lanes);
   const numbers = new Set<number>();
-  return completeList(steps, (step) => {
+  const placed = completeList(steps, (step) => {
     const { n, name, doneWhen, items } = step;
-    if (!stepNumber(n) || numbers.has(n) || !text(name) || !textOrNull(doneWhen) || !texts(items))
+    if (
+      !stepNumber(n) ||
+      numbers.has(n) ||
+      numbers.has(0) ||
+      (n === 0 && numbers.size === 0) ||
+      !text(name) ||
+      !textOrNull(doneWhen) ||
+      !texts(items)
+    )
       return false;
     numbers.add(n);
     return items.every((id) => unplaced.delete(id));
   });
+  return placed && (numbers.size === 0 || unplaced.size === 0);
 }
 
 function withGoalFields(item: unknown) {
   if (!isRecord(item) || !('steps' in item)) return item;
-  const goal = { ...item };
-  optionalField(goal, 'steps', (steps) => validSteps(steps, goal['lanes']));
-  return goal;
+  return validSteps(item['steps'], item['lanes']) ? item : { ...item, steps: [] };
 }
 
 function withSessionFields(item: unknown) {
@@ -432,6 +439,16 @@ function applyRowChanges<Row extends { readonly id: string }>(
   return [...kept, ...[...replacements.values()].flat()];
 }
 
+function withPublishedStepItems(goals: ReadyPlan['goals'], lanes: ReadyPlan['lanes']) {
+  if (!goals.some((goal) => goal.steps?.length)) return goals;
+  const published = new Set(lanes.map((lane) => lane.id));
+  return goals.map((goal) =>
+    goal.steps?.length && !goal.lanes.every((id) => published.has(id))
+      ? { ...goal, steps: [] }
+      : goal,
+  );
+}
+
 function expireTrackerRead(plan: ReadyPlan, elapsed: number): ReadyPlan {
   let current = plan;
   while (current.trackerRead && current.trackerRead.freshForMs <= elapsed) {
@@ -440,7 +457,7 @@ function expireTrackerRead(plan: ReadyPlan, elapsed: number): ReadyPlan {
     if (!update) {
       return {
         ...current,
-        goals: read.localGoals,
+        goals: withPublishedStepItems(read.localGoals, read.localLanes),
         lanes: read.localLanes,
         sources:
           read.localSources ??
@@ -452,10 +469,11 @@ function expireTrackerRead(plan: ReadyPlan, elapsed: number): ReadyPlan {
         trackerRead: null,
       };
     }
+    const lanes = applyRowChanges(current.lanes, update.lanes);
     current = {
       ...current,
-      goals: applyRowChanges(current.goals, update.goals),
-      lanes: applyRowChanges(current.lanes, update.lanes),
+      goals: withPublishedStepItems(applyRowChanges(current.goals, update.goals), lanes),
+      lanes,
       sources: update.sources,
       trackerRead: { ...read, freshForMs: update.freshForMs, updates },
     };
@@ -571,11 +589,20 @@ export function usablePlan(reply: unknown): ConfiguredPlan | null {
     completeList(body['trackerAsks'], trackerAsk)
       ? body['trackerAsks']
       : null;
-  return {
+  const plan = {
     ...body,
     ...Object.fromEntries(kept),
     trackerAsksEnabled,
     trackerAsks,
     trackerAsksFreshForMs: trackerAsks === null ? null : askFreshness,
   } as unknown as ReadyPlan;
+  const read = plan.trackerRead;
+  return {
+    ...plan,
+    goals: withPublishedStepItems(plan.goals, plan.lanes),
+    trackerRead: read && {
+      ...read,
+      localGoals: withPublishedStepItems(read.localGoals, read.localLanes),
+    },
+  };
 }

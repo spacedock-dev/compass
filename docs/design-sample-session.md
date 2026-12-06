@@ -513,6 +513,9 @@ On 2026-12-06, accepting ordered goal steps and optional Work map details in the
 adds 1,352 bytes. The package measures 2,587,159 bytes on Node 26.12.1 and pnpm 12.21.0.
 The page bound follows that measurement.
 
+On 2026-12-06, validating step membership against the item rows at each Plan deadline adds
+532 bytes. The package measures 2,587,691 bytes on the same toolchain and sets the page bound.
+
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
 

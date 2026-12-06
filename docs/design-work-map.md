@@ -76,8 +76,13 @@ stable when membership changes because `lane_folders` uses those IDs.
 ## Published plan
 
 A goal keeps its existing `lanes` list and gains ordered `steps`. Each step has `n`, `name`,
-`doneWhen` (text or null) and `items` (IDs from that goal's `lanes` list). The Across all steps
-group uses `n: 0` and follows the numbered steps. A goal with no steps publishes `steps: []`.
+`doneWhen` (text or null) and `items` (IDs from that goal's `lanes` list). Step numbers are
+unique, non-negative JavaScript-safe integers. A nonempty step list has at least one numbered
+step. The Across all steps group uses `n: 0` and follows every numbered step.
+
+Each distinct goal item must appear in one step and have a published item row at the time
+the steps are shown. Missing or conflicting placement, a missing row or an invalid step list
+leaves the goal flat with `steps: []`. The goal and its available items stay on the page.
 The page derives each count from the items listed at that level and uses each item once
 per goal. The API carries the rows and their membership.
 
