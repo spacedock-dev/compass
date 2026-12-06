@@ -306,3 +306,13 @@ code the rebuild introduced, and one fix round took them all:
   required check was green, and the coordinator had to log it as a correction. Only a check the
   branch rules require now goes red, each failing run counts once per head, and any other failure
   is a `nonblocking_failed` note that never holds the merge. Unreadable rules count every failure.
+
+## [Dispatch paths](cards/delegate.md#dispatch), 2026-12-05
+
+- `dispatch.py` defaulted Codex's `-o` to `out/<label>.md`, the hand-back path the prompts named,
+  and the final message overwrote three builders' hand-backs at exit. The CLI's own output is now
+  `out/<label>.final.md`, and the builder and fix-round templates name `out/<label>.handback.md`.
+- fix-g4a's relative worktree path, typed in a shell sitting in `/tmp/...`, resolved against the
+  physical `/private/tmp/...` to `/private/Users/...`, and the launch failed with `ENOENT` after
+  taking a slot. Relative paths are now read from the shell's `$PWD`, and a worktree that is not a
+  directory is refused before admission.

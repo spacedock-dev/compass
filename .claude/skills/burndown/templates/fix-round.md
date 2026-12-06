@@ -33,6 +33,6 @@ Regenerate generated files last, as the original task says.
 
 ## Hand-back
 
-Write it to `{{OUTPUT}}`: **Commits** (SHA and subject, the last being the head), **Fixed** (each
-finding, its test, its reproduction before and after), **Not fixed** (with the reason), **Suites**
-(exact counts), and **Unexplained failures** (or `None`).
+Write it to `{{RUN_DIR}}/out/{{LABEL}}.handback.md`: **Commits** (SHA and subject, the last being
+the head), **Fixed** (each finding, its test, its reproduction before and after), **Not fixed**
+(with the reason), **Suites** (exact counts), and **Unexplained failures** (or `None`).

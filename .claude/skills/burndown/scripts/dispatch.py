@@ -244,11 +244,40 @@ def check_fresh_base(worktree: str, base_ref: str) -> None:
         )
 
 
+def _same_dir(first: str, second: str) -> bool:
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
+
+
+def absolute(raw: str, *, cwd: str | None = None, pwd: str | None = None) -> str:
+    """`raw` as an absolute path, a relative one read from the shell's own directory.
+
+    `Path.resolve()` reads `..` against the physical cwd. On 2026-12-05 a relative worktree path
+    typed in the shell's `/tmp/...`, which is `/private/tmp/...` on macOS, resolved to
+    `/private/Users/...` and the launch failed. `$PWD` is used when it names the same directory,
+    so `..` means what it meant to whoever typed it.
+    """
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        here = cwd or os.getcwd()
+        logical = os.environ.get("PWD", "") if pwd is None else pwd
+        base = logical if os.path.isabs(logical) and _same_dir(logical, here) else here
+        path = Path(os.path.normpath(Path(base) / path))
+    return str(path.resolve())
+
+
 def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> dict[str, Any]:
     if args.kind not in KINDS or args.cli not in CLIS:
         raise BurndownError(f"kind must be one of {KINDS} and cli one of {CLIS}")
-    worktree = str(Path(args.worktree).resolve())
-    prompt = str(Path(args.prompt).resolve()) if args.prompt else None
+    worktree = absolute(args.worktree)
+    # Refused before a slot is reserved, so a bad path costs no admission and no launch_failed.
+    if not Path(worktree).is_dir():
+        raise BurndownError(
+            f"--worktree {worktree} is not a directory; pass the path `git worktree list` prints"
+        )
+    prompt = absolute(args.prompt) if args.prompt else None
     if args.cli != "cmd" and (prompt is None or not Path(prompt).is_file()):
         raise BurndownError("a delegate needs --prompt naming an existing prompt file")
     if args.kind == "lens" and not args.stale_ok:
@@ -328,11 +357,13 @@ def _start(
     )
     cap_s = int(typical * 60 * 2)
     log = str(run_dir / "logs" / f"{args.label}.log")
+    # The CLI's own output (Codex's -o, or stdout) never shares a path with the hand-back the
+    # templates name, out/<label>.handback.md: `codex -o` at out/<label>.md overwrote three
+    # builders' hand-backs on 2026-12-05.
     output = (
-        str(Path(args.output).resolve())
-        if args.output
-        else str(run_dir / "out" / f"{args.label}.md")
+        absolute(args.output) if args.output else str(run_dir / "out" / f"{args.label}.final.md")
     )
+    probe = absolute(args.probe) if args.probe else None
     plan = build_command(
         args.cli,
         kind=args.kind,
@@ -346,7 +377,7 @@ def _start(
         profile=profile,
         resume_session=resume_session,
         extra=args.extra,
-        probes=[str(Path(args.probe).resolve())] if args.probe else None,
+        probes=[probe] if probe else None,
     )
     capped = str(Path(__file__).resolve().parent / "capped.sh")
     argv = [capped, str(cap_s), *plan.argv]
@@ -398,8 +429,8 @@ def _start(
         "weight": decision.weight,
         "started_at": round(time.time(), 3),
         "state": "running",
-        "watch": [p for p in [args.probe] if p],
-        "refs": [str(Path(r).resolve()) for r in args.ref],
+        "watch": [probe] if probe else [],
+        "refs": [absolute(r) for r in args.ref],
         "remote_before": before,
         "hooks_digest": digest,
         "argv": [*argv[:3], "..."] if args.cli != "cmd" else argv,
@@ -524,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
                 profile,
                 args.kind,
                 args.cli,
-                args.worktree,
+                absolute(args.worktree) if args.worktree else None,
                 last_swap(run_dir, now),
             )
             word = "ADMIT" if decision.ok else "REFUSE"

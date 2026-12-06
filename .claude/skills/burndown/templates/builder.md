@@ -37,7 +37,7 @@ code that calls it, and write your analysis to `{{RUN_DIR}}/out/{{LABEL}}-analys
 
 ## Hand-back
 
-Write it to `{{OUTPUT}}` (your final message) with these sections:
+Write it to `{{RUN_DIR}}/out/{{LABEL}}.handback.md` with these sections:
 
 - **Commits**: SHA and subject of each, the last one being the branch head.
 - **What changed for the reader**, in plain words.

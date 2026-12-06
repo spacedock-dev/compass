@@ -40,7 +40,7 @@ the same file.
 ## Check the hand-back
 
 ```bash
-python3 $S/check_handback.py <run-dir>/out/<job>.md --worktree <wt> --run-dir <run-dir> --job <job>
+python3 $S/check_handback.py <run-dir>/out/<job>.handback.md --worktree <wt> --run-dir <run-dir> --job <job>
 ```
 
 For an upper stack layer add `--base <lower head>`, so only this layer's commits are checked. Record
