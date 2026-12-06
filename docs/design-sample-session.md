@@ -531,7 +531,11 @@ On 2026-12-06, resolving older Work map asks, disclosing incomplete reads, clean
 text, and restoring panel focus packages at 2,629,191 bytes on Node 26.12.1 and pnpm 12.21.0.
 The page adds 2,904 bytes.
 
-The packaged page may be at most **2,629,191 bytes**.
+On 2026-12-06, the Work map name in navigation, Help, setup and source notices packages at
+2,629,967 bytes on Node 26.12.1 and pnpm 12.21.0. The page adds 776 bytes. The large Work map
+story generates its own data and stays outside the package. The fixture bound stays at 250,000 bytes.
+
+The packaged page may be at most **2,629,967 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

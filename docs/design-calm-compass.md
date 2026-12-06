@@ -270,7 +270,6 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Sessions | Keeps current label | Session list and filters | A single Session page | The sessions slug stays |
 | Projects | Keeps current label | Projects list and grouping evidence | A single Project page | The projects slug stays |
 | Settings | Keeps current label | Saved choices and their owners | A session's own controls | The settings slug stays |
-| Plan | New destination | Goals, lanes and notes from declared files and trackers | A project's plan on its Project page | Listed once a plan is set up or refused, and before a settings file exists, when it opens setup; hidden by --no-plan; the plan slug |
 | Session | Keeps current label | Session identity | A reported session title | Crumb when the session cannot be found. The document title may use its ID |
 | Project views | Project cockpit views | Accessible group name for the project tab strip | Primary navigation | Accessible tab list label |
 | Overview | Now | The project's current evidence | Session activity on the board | Default project tab |
@@ -379,17 +378,22 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Not measured | New label | A lane with no usable state, or an incomplete tracker read | Planned, a lane not started | Plan lane group and tracker source state |
 | Planned | New label | A lane whose tracker row is not started | Not measured | Plan lane and tracker group |
 | Product decisions | New label | Decisions from the plan design notes | Decisions, the Project tab | Design section on Plan |
-| Read the full guide | New label | The link from Plan setup to the public setup guide | Set up the plan board, the setup heading | Plan setup, before a settings file exists, and Plan when its settings are refused |
+| Read the full guide | New label | The link from Plan setup to the public setup guide | Set up Work map, the setup heading | Plan setup, before a settings file exists, and Plan when its settings are refused |
 | Reading GitHub… | New label | A GitHub read is queued or running | A complete empty read | Tracker source on Plan |
 | Reading Linear… | New label | A Linear read is queued or running | A complete empty read | Tracker source on Plan |
 | Sessions not checked yet | New label | The board has not listed sessions yet, or the board does not list a matched session yet | Compass found no session for this | Plan lane |
-| Set up the plan board | New label | The heading over the prompt that has a coding agent write the Plan settings | Read the full guide, the link to the manual steps | Plan setup, before a settings file exists |
+| Set up Work map | New label | The heading over the prompt that has a coding agent write the Plan settings | Read the full guide, the link to the manual steps | Plan setup, before a settings file exists |
 | Status not recognised | New label | A tracker status word the settings do not list, never echoed | Not measured | Plan lane group and tracker row |
 | Target | New label | The tracker’s planned date for a goal | Completed, a recorded outcome | Plan goal dates |
 | Tracker asks | New label | Open issues with a declared label assigned to the signed-in account | Log asks and sessions waiting for a reply | Waiting on you on Plan |
 | Tracker asks are not measured. | New label | An opted-in source lacks a complete ask read | No tracker asks. | Waiting on you on Plan |
 | Updated | New label | When the tracker last changed a goal | Completed, a recorded outcome | Plan goal dates |
 | Waiting | New label | An entry paused on something outside it | Waiting on you on a Work map item or session | Tracker table on Work map |
+| Work map | Plan page | Goals, steps and items from declared files and trackers | A project's plan on its Project page | The plan slug and --no-plan flag stay |
+| goal | Keeps current label | The outcome the items work toward | A session goal | Work map |
+| step | Keeps current label | A named group of items within a goal | Across all steps | Work map |
+| item | Lane on Work map | A tracker issue or a line of work from files | A session linked to it | Lane stays in setup |
+| Across all steps | New group | Items that serve the whole goal | Items in a numbered step | Counts once in the goal bar only |
 
 Check means a Compass progress check on the first layer. Use "tests and builds" for the
 agent's own runs. Allowance belongs to the plan quota. The

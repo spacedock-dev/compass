@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2629191,
+    "bytes": 2629967,
     "file": "react.html",
-    "sha256": "fea989e18774f9c6077a9776b907d8920b5fa572d19e0450d95f6c132f0315a7"
+    "sha256": "82891ba638f2bb708e4b4e0555b4127acc0f46e791d5a426b226e567fb270ddc"
   },
   "format": 1,
   "frontend": "react",
@@ -787,7 +787,7 @@
       },
       {
         "file": "frontend/src/help/Help.tsx",
-        "sha256": "4b33d2b84a117346a9a34203bf0e3b7b9d5be6eaf62a5308de8020f7b4eb8c33"
+        "sha256": "bdbf3e920c1d7658371baf6c43c7b7fcf8cd5f8503ea76a9b18733e621d3a852"
       },
       {
         "file": "frontend/src/help/agents.ts",
@@ -943,7 +943,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "5be97211167f52ca391764dde2460719db0c299b3cf9bf875c23cfc1383fffc7"
+        "sha256": "dcea27c00799ca544832e8afeff1272be97134d8a7e8afa97d4206fad4da8964"
       },
       {
         "file": "frontend/src/lib/utils.ts",
@@ -1023,11 +1023,11 @@
       },
       {
         "file": "frontend/src/plan/PlanNotice.tsx",
-        "sha256": "622f072a5d0ab5e71f71858bfbb86b6a17a82e937cb4f74c5b4340cc5af0bd87"
+        "sha256": "f3124b79fef4d441666e8105fd980473579d85dabc7033ea1718388d45f0432b"
       },
       {
         "file": "frontend/src/plan/PlanSetup.tsx",
-        "sha256": "065a3c2f746cc81aeb2a0bc89e8e56ac078d31822f50dce6efa89a0474d1d1f5"
+        "sha256": "295a6574b39d272129433b453ef578b5c0334f574efc4deb34eaf38f1aafc617"
       },
       {
         "file": "frontend/src/plan/PlanView.tsx",
@@ -1035,7 +1035,7 @@
       },
       {
         "file": "frontend/src/plan/model.ts",
-        "sha256": "51fbe938c4eb8e340eaacd4135c7d6dc01b5f3958675bc8320ff598b2c508a1b"
+        "sha256": "13988849b2cd24061f4a7bcef676563a68f779c6c8c48be933c87bf5c7f48722"
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",
@@ -1887,7 +1887,7 @@
       },
       {
         "file": "frontend/src/workmap/WorkMapPage.tsx",
-        "sha256": "4996397f0abda236c58e107664e242fa4417159e0b5e51c0b555423e029b7ee3"
+        "sha256": "2bac69c0aaecad9f453cffce8b76b3d58433bd723ff6a7736f72245e6217fb8a"
       },
       {
         "file": "frontend/src/workmap/WorkMapSections.tsx",

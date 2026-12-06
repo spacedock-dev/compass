@@ -113,11 +113,11 @@ checks; Windows cannot pass those checks. The registration client reports this p
 restriction. Shutdown can still remove its own registration file on every platform: a separate
 bounded regular-file read compares the server generation without trusting any capabilities.
 
-The plan board is unsupported on native Windows too. Its reads walk held POSIX directory
+Work map is unsupported on native Windows too. Its reads walk held POSIX directory
 descriptors and refuse symlinks and hard links, and Windows has no equivalent in this build. A
 `compass-plan.json` there is refused with the reason "guarded plan reads are unavailable on this
-platform", which `--diagnose` reports. Without a settings file the Plan page is still listed
-there and says it cannot read Plan settings on this platform, rather than offering setup.
+platform", which `--diagnose` reports. Without a settings file Work map is still listed
+there and says it cannot read Work map settings on this platform.
 Settings admission comes before any file or tracker CLI
 read.
 [Plan settings and source admission](SECURITY.md#plan-settings-and-source-admission) owns the
@@ -315,9 +315,9 @@ agy plugin validate ./compass
 <!-- Reconciled 1e3bf696..42773b2f: the previous docs pass, two releases, board actions for readers
      signed in through a login proxy, the recorded SessionStart hook payloads, and the plan board
      build (settings, source readers, dates, the loopback-only /api/plan route, lane state, privacy
-     edges, tracker headers, link forms, the Plan page and its Sources list). This pass added the
+     edges, tracker headers, link forms, the plan view and its Sources list). This pass added the
      plan board's Windows refusal to the platform matrix, the Plan route and API row to the bundled
-     references, and the Plan page to the README, the terminal guide, the walkthrough and the
+     references, and the plan view to the README, the terminal guide, the walkthrough and the
      promise map, and recorded which parts of the plan board plan remain. The harness matrix still
      applies. -->
 

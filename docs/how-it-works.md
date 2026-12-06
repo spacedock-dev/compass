@@ -143,18 +143,18 @@ flowchart LR
     S -. "quota reading" .-> V["Your vendor<br/>(login token only)"]
     S -. "model calls" .-> M["Claude Code or Codex CLI<br/>(session content)"]
     S -. "CI checks" .-> G["GitHub or GitLab<br/>(repository and PR number)"]
-    S -. "Plan tracker reads" .-> T["Declared tracker<br/>(through its installed CLI)"]
+    S -. "Work map tracker reads" .-> T["Declared tracker<br/>(through its installed CLI)"]
     S -. "release lookup" .-> U["spacedock.md<br/>(release URL and User-Agent)"]
     S -. "reach nudges" .-> E["An endpoint you configure<br/>(counts only)"]
 ```
 
 The server reads your agents' session records (transcripts, task files and SQLite databases)
 without changing them. It serves the dashboard and its bundled assets to your browser. If you set
-up the plan board, the server uses local Git for declared committed files and the installed CLI
+up Work map, the server uses local Git for declared committed files and the installed CLI
 for each declared tracker. For tracker lanes it also reads the `HEAD` file, the branch's own ref
 and the repository `config` in each session's checkout (in a reftable checkout, its ref tables), so it can match a session
 to the lane its branch names; it runs no program for that, and the branch and remote never leave the machine. `--no-git` stops
-those reads. The dashboard can refresh those sources even while you view another tab. Only a browser on the Compass computer can open Plan. The server listens only on `127.0.0.1`.
+those reads. The dashboard can refresh those sources even while you view another tab. Only a browser on the Compass computer can open Work map. The server listens only on `127.0.0.1`.
 `--host 0.0.0.0` exposes it on every network interface with no password; read
 [SECURITY.md](../SECURITY.md#scope) first, and prefer an SSH tunnel.
 
@@ -166,7 +166,7 @@ configure or use.
 | Quota reading | On by default | Your login token to your vendor, so the page can show quota windows. No session content. The Anthropic login covers any harness signed in to the same Claude subscription; Cursor is read on macOS only. | The switch in the page, or `--no-usage` |
 | Model calls | When you press a button that needs one, open a finished Claude Code session, or turn on the Live monitor | Session content, through the Claude Code or Codex CLI already on your machine, signed in as you | Pause all AI use, or `--no-observer-model` |
 | CI checks | When you press Check progress on a session tied to a pull request (or a GitLab merge request your goal names by its URL, on a host `glab` already knows), in a session whose folder is known | The repository and the pull request number, or the branch name, through your own `gh` or `glab`. The checks it reads go on to the reading model. Where GitHub names the required checks, only those count. | Switch off Read pull request status in Settings, run with `--no-ci-read`, or stop model calls |
-| Plan tracker reads | When Compass refreshes a declared tracker source | The installed tracker CLI reads the selected source using its stored login. [What the reads send](../SECURITY.md#outbound-requests-and-program-launches). | `--no-plan-trackers`, `--no-plan`, or remove the declaration |
+| Work map tracker reads | When Compass refreshes a declared tracker source | The installed tracker CLI reads the selected source using its stored login. [What the reads send](../SECURITY.md#outbound-requests-and-program-launches). | `--no-plan-trackers`, `--no-plan`, or remove the declaration |
 | Release lookup | On by default; after server start and at most once per UTC day per Compass home | Only a `compass/<version> (<os>; <arch>[; ci][; internal])` User-Agent beyond urllib's standard headers to spacedock.md, with no query string. The route counts the lookup itself from its headers. The site counts checks in PostHog without an IP and in Plausible with the caller's IP and user agent; CI-marked checks are not counted. Plausible stores neither and derives approximate location from the address. No identifier or session content. | Switch off Look for new versions once a day in Settings, or run with `--no-update-check` |
 | Reach nudges | Only after you set an endpoint URL | Counts only, such as how many sessions are waiting on you, to the endpoint you set | Leave the URL unset, or `--no-reach` |
 
@@ -175,8 +175,8 @@ configure or use.
 how much.
 
 GitHub milestones can show a due date. Compass reads Linear projects and their milestones
-through the `linear` CLI. Plan shows target, update and completion dates when Linear supplies
-them. Plan can show a fresh tracker result while the next read runs. Check Sources for the
+through the `linear` CLI. Work map shows target, update and completion dates when Linear supplies
+them. Work map can show a fresh tracker result while the next read runs. Check Sources for the
 read state. When an incomplete read has no fresh result to fall back on, progress from that
 source is unmeasured. Local file rows stay on the page. A tracker source's name and a tracker
 item's title open that milestone, issue or project on github.com or in Linear in a new tab. That is
@@ -232,9 +232,9 @@ even on a project page.
 | Projects | `p` | Sessions grouped by project. Each project has a page with a briefing and the views Overview, Timeline, Decisions and Usage and alerts. |
 | Needs you | `n` | Waiting on you comes first, followed by Worth a look and Ready to wrap up. The badge counts the first two queues. Open What Compass can't see for coverage and its limits. |
 | Goal history | none | Search current and older goals by their text or by session title where available. Each goal shows its source and time. Open How long goals are kept for the limits. |
-| Plan | none | Work map shows goals and their items from declared files and trackers. Open a goal to see its work, or choose By status to see items in five columns from Waiting on you to Done. Use the state filters, Has a session or Find in either view. Select an item title to see its details and what it waits on. Waiting on you puts labelled decisions and reviews ahead of session replies. Show on the map opens the linked item when it is on the map. Available on the Compass computer. Before [plan setup](how-to/05-plan-board.md), it shows the setup prompt. |
+| Work map | none | Shows goals and their items from declared files and trackers. Open a goal to see its work, or choose By status to see items in five columns from Waiting on you to Done. Use the state filters, Has a session or Find in either view. Select an item title to see its details and what it waits on. Waiting on you puts labelled decisions and reviews ahead of session replies. Show on the map opens the linked item when it is on the map. Available on the Compass computer. Before [setting up Work map](how-to/05-plan-board.md), it shows the setup prompt. |
 | Settings | none | AI use controls, browser notifications, progress check limits, and what Forget everything deletes and keeps. Changes save as you make them. |
-| Help | none | How Compass works, See an example, the icon legend, progress check terms and common questions, including what the Plan page is. |
+| Help | none | How Compass works, See an example, the icon legend, progress check terms and common questions, including what Work map shows. |
 
 `Escape` goes back to where you opened a session from. The example opened from Help returns to
 Help, and a session opened from a pasted link goes back to Sessions. Below 1100 pixels, Menu opens

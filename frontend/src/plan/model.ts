@@ -129,14 +129,14 @@ export const SOURCE_REFUSALS = {
   private: 'Marked private.',
   'over the byte cap': 'The file is larger than Compass reads.',
   'over the row cap': 'The file has more rows than Compass reads.',
-  'over the brief folder entry cap': 'The lane-brief folder has more entries than Compass reads.',
+  'over the brief folder entry cap': 'The item brief folder has more entries than Compass reads.',
   'guarded plan reads are unavailable on this platform':
     'Compass cannot read plan files on this platform.',
   'file changed before it could be read': 'The file changed while Compass read it.',
   malformed: 'The source did not have the expected format.',
   'Status not recognised': 'Compass did not recognise a status the source needs.',
-  'not named in settings': 'The Plan settings do not name this file.',
-  'outside declared root': 'The file is outside the folder the Plan settings declare.',
+  'not named in settings': 'The Work map settings do not name this file.',
+  'outside declared root': 'The file is outside the folder the Work map settings declare.',
   'git reads are off': 'Git reads are off.',
   'git timed out': 'Git did not answer in time.',
   'git unavailable': 'Git is not available.',
@@ -156,9 +156,9 @@ export const SOURCE_REFUSALS = {
   'unknown-workspace': 'Sign in to the declared workspace with your tracker CLI.',
   'missing-team-scope': 'Set a default team in your tracker CLI.',
   expired: 'The last read is out of date.',
-  'plan-read-unavailable': 'Compass could not refresh the plan.',
+  'plan-read-unavailable': 'Compass could not refresh Work map.',
   refreshing: PLAN_WORDS.readingGitHub,
-  'unsafe lane identifier': 'The lane name has characters Compass does not accept.',
+  'unsafe lane identifier': 'The item name has characters Compass does not accept.',
 } as const;
 
 export type PlanRefusalReason = keyof typeof SOURCE_REFUSALS;
@@ -331,13 +331,13 @@ function planSources(published: readonly PublishedSource[]): PlanSource[] {
       const status = sourceStatus(source);
       if (status.status === 'ok') return;
       if (label) {
-        rows.push({ id, name: `Lane brief · ${label}`, ...status });
+        rows.push({ id, name: `Item brief · ${label}`, ...status });
         return;
       }
       const count = unnamedBriefs.get(status.reason);
       if (count === undefined) return;
       unnamedBriefs.delete(status.reason);
-      rows.push({ id, name: count === 1 ? 'Lane brief' : `${count} lane briefs`, ...status });
+      rows.push({ id, name: count === 1 ? 'Item brief' : `${count} item briefs`, ...status });
       return;
     }
     if (!repositoryKinds.includes(fileKind)) {
@@ -345,7 +345,17 @@ function planSources(published: readonly PublishedSource[]): PlanSource[] {
       const counted = kind === 'lane briefs' && source.state === 'ok' && briefs.length > 0;
       rows.push({
         id,
-        name: named(label, kind),
+        name:
+          kind === 'lane briefs' && label === 'Lane briefs'
+            ? 'Item briefs'
+            : named(
+                label,
+                kind === 'lane briefs'
+                  ? 'item briefs'
+                  : kind === 'lane folder'
+                    ? 'item folder'
+                    : kind,
+              ),
         ...sourceStatus(source),
         ...(counted ? { read: briefsRead } : {}),
       });

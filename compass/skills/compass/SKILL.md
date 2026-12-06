@@ -94,7 +94,7 @@ Compass is a local dashboard for this machine's coding-agent sessions. It reads 
 and writes its own state and logs under `~/.compass`, relocatable with `COMPASS_HOME`.
 The [dashboard reference](reference/dashboard.md) describes the data sources, session states,
 views, Needs you and usage. Read its usage disclosure before enabling vendor quota fetching.
-The Plan page can read configured files, GitHub sources and Linear projects or project milestones.
+Work map can read configured files, GitHub sources and Linear projects or project milestones.
 
 Compass reads harness data and skips broken stores. A model call can send session content through an installed Claude Code or Codex CLI. Check progress runs on your press. For a Codex goal summary, use `Summarize this session` in the project's technical details. A Claude Code session summary can run when you open an ended session, press `Summarize` or `Update summary`, or invoke a spending `summary` action. Each tells you what is sent and where, and repeats the notice if the destination or content tier changes. Pause all AI use or `--no-observer-model` stops these calls. `Turn off summaries` stops session summaries alone. The Live monitor, with its switch on, adds a Claude Code call to Haiku about once a minute while you view a session or a terminal holder keeps it on. It tells you once what it sends and stops under the same two controls. Unasked progress checks require a separate opt-in. See the data sources in the [dashboard reference](reference/dashboard.md#about-compass).
 

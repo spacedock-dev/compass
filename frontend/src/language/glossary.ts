@@ -57,7 +57,7 @@ export const SHOWN = {
   breadcrumb: 'Breadcrumb',
   sessions: 'Sessions',
   projects: 'Projects',
-  plan: 'Plan',
+  plan: 'Work map',
   settings: 'Settings',
   help: 'Help',
   session: 'Session',
@@ -159,7 +159,7 @@ export const PLAN_WORDS = {
   readingGitHub: 'Reading GitHub…',
   readingLinear: 'Reading Linear…',
   sessionsNotChecked: 'Sessions not checked yet',
-  setUpPlanBoard: 'Set up the plan board',
+  setUpPlanBoard: 'Set up Work map',
   statusNotRecognised: 'Status not recognised',
   target: 'Target',
   trackerAsks: 'Tracker asks',
@@ -216,13 +216,6 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Saved choices and their owners',
       "A session's own controls",
       'The settings slug stays',
-    ]),
-    plan: kept([
-      SHOWN.plan,
-      'New destination',
-      'Goals, lanes and notes from declared files and trackers',
-      "A project's plan on its Project page",
-      'Listed once a plan is set up or refused, and before a settings file exists, when it opens setup; hidden by --no-plan; the plan slug',
     ]),
     session: kept([
       SHOWN.session,
@@ -1229,7 +1222,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       PLAN_WORDS.readTheGuide,
       'New label',
       'The link from Plan setup to the public setup guide',
-      'Set up the plan board, the setup heading',
+      'Set up Work map, the setup heading',
       'Plan setup, before a settings file exists, and Plan when its settings are refused',
     ]),
     planReadingGitHub: kept([
@@ -1301,6 +1294,46 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'An entry paused on something outside it',
       'Waiting on you on a Work map item or session',
       'Tracker table on Work map',
+    ]),
+
+    // Work map.
+    workMap: kept(
+      [
+        SHOWN.plan,
+        'Plan page',
+        'Goals, steps and items from declared files and trackers',
+        "A project's plan on its Project page",
+        'The plan slug and --no-plan flag stay',
+      ],
+      'phrase',
+    ),
+    workMapGoal: kept([
+      'goal',
+      'Keeps current label',
+      'The outcome the items work toward',
+      'A session goal',
+      'Work map',
+    ]),
+    workMapStep: kept([
+      'step',
+      'Keeps current label',
+      'A named group of items within a goal',
+      'Across all steps',
+      'Work map',
+    ]),
+    workMapItem: kept([
+      'item',
+      'Lane on Work map',
+      'A tracker issue or a line of work from files',
+      'A session linked to it',
+      'Lane stays in setup',
+    ]),
+    workMapAcrossAllSteps: kept([
+      'Across all steps',
+      'New group',
+      'Items that serve the whole goal',
+      'Items in a numbered step',
+      'Counts once in the goal bar only',
     ]),
   }) as const)();
 

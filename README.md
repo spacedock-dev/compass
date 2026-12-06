@@ -187,8 +187,8 @@ already write, never changes them, and serves one dashboard at `http://127.0.0.1
 
 Six kinds of traffic can leave your machine, and you can switch off each one. The quota reading
 is on by default: it sends your login token to your vendor, and no session content. Model calls, CI
-check reads and counts-only reach nudges start from something you do. Declaring a Plan tracker
-source enables automatic reads through its installed CLI, such as `gh` for GitHub. Run with
+check reads and counts-only reach nudges start from something you do. Declaring a tracker source for Work map
+enables automatic reads through its installed CLI, such as `gh` for GitHub. Run with
 `--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off **Look for new versions once a day** in Settings or run with
 `--no-update-check` to stop it. It requests the plain release URL with no query string and sends only a
 `compass/<version> (<os>; <arch>[; ci][; internal])` User-Agent beyond urllib's standard headers,
@@ -203,15 +203,15 @@ exposes it to your network with no password, so read that section before you use
 what can leave your machine and how to stop it, and explains the dashboard's tabs. To see a
 completed check on the board, choose See an example above the Sessions list or in Help.
 
-Open Plan to see Work map. It puts goals and items from your files and configured trackers
+Work map puts goals and items from your files and configured trackers
 beside the sessions doing the work. Compass reads GitHub and Linear through their own CLIs. Linear can supply
 projects and their milestones. Waiting on you can also show open issues from
 configured tracker sources that are assigned to you and have a label you chose. Until you set
-it up, Plan offers a prompt your coding agent can follow to write the settings file. Plan links
+it up, Work map offers a prompt your coding agent can follow to write the settings file. Work map links
 to the GitHub or Linear sources and issues it can identify and shows the sessions it can match
-to each item. Links written in your plan text show only their host name. Plan opens only in a
+to each item. Links written in your plan text show only their host name. Work map opens only in a
 browser on the Compass computer.
-[Set up the plan board](docs/how-to/05-plan-board.md).
+[Set up Work map](docs/how-to/05-plan-board.md).
 
 The [skill body](compass/skills/compass/SKILL.md) holds terminal actions and start, status and stop.
 Its bundled references cover [data sources and session states](compass/skills/compass/reference/dashboard.md),

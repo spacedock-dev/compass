@@ -251,7 +251,7 @@ Answer options have equal weight.
 With no outcome line, Compass reads your goal's end state. A goal too vague to read is refused. The refusal reads "This goal is too vague to analyze against. Rewrite it with what should be true when the work is done, then try again." under the Goal field, shows no level, departures or Steer back for that run, clears when you edit the goal, and counts against the daily cap like any press. A link to a session
 the board no longer holds names that session and says it is not in the current payload.
 
-Open Plan to see Work map. Open a goal to see its items from configured files, GitHub and Linear.
+On Work map, open a goal to see its items from configured files, GitHub and Linear.
 Linear reads use the `linear` CLI for projects and project milestones. Tracker sources and items
 link to the GitHub or Linear pages Compass can identify and publish. A session joins an item
 through a declared lane folder, or through its checkout's branch when the session has not ended
@@ -272,7 +272,7 @@ return, focus goes back to that session link. Press Escape to close the panel an
 opener. A reload starts closed. If the item leaves the map, the panel closes and says so.
 
 The route lives in the URL fragment: `#n=sessions`, `#n=projects`, `#n=attention` (Needs you),
-`#n=intent` (Goal history), `#n=plan` (Plan; with no settings file it opens setup, and it opens
+`#n=intent` (Goal history), `#n=plan` (Work map; with no settings file it opens setup, and it opens
 Sessions under `--no-plan` or in a browser off the Compass computer), `#n=settings`, `#n=help`,
 `#n=project:<encoded-project>` with an optional tab suffix, or a session route containing the
 project, harness and session ID. The project part is empty for a session that published no project
