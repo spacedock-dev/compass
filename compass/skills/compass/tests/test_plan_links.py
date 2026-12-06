@@ -4506,6 +4506,22 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertIn(b"Its branch jared/1180-links names this issue.", self.body)
         self.assertNotIn(b"paper-kite/atlas.git", self.body)
 
+    def test_a_reader_sees_a_safe_matched_branch_or_the_bare_session_key(self) -> None:
+        for branch, explanation in (
+            ("feature/1180-lens", "Its branch feature/1180-lens names this issue."),
+            ("1180/Users/mock/Private/work", None),
+        ):
+            with self.subTest(branch=branch):
+                checkout = self.worktree(branch)
+                payload = self.payload((("one", checkout),))
+                item = next(row for row in payload["lanes"] if row["id"] == GH_LANE)
+                expected = (
+                    {"key": key("one"), "linkedBy": explanation} if explanation else key("one")
+                )
+                self.assertEqual([expected], item["sessions"])
+                self.assertIsNone(item["sessionsReason"])
+                self.assertNotIn(b"/Users/mock/Private/work", self.body)
+
     def test_a_branch_naming_two_lanes_or_none_joins_neither(self) -> None:
         both = self.worktree("1180-and-orc-3")
         lanes = self.lanes((("s1", both), ("s2", self.repo)))

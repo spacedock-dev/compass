@@ -216,6 +216,24 @@ class PlanSummaryHookTest(SummaryHarness):
             "Progress: 1 of 2 lanes are done\nLane state: In progress\n",
         )
 
+    def test_a_readers_next_summary_keeps_the_file_state_after_a_transient_board_wait(self) -> None:
+        self.setup_measured(hull="driving", paint="fixed")
+        config = make_config(state_home=str(self.home), state_dir=self.home)
+        app = stub_application(config, [], [])
+        app.snapshot.publish(
+            (config.window_hours, False),
+            b"{}",
+            now=app.clock(),
+            folders=(("claude", "one", str(self.hull), False),),
+            waiting=(("claude", "one", "Claude"),),
+        )
+        status, _, body = request(app)
+        self.assertEqual(200, status)
+        item = next(lane for lane in json.loads(body)["lanes"] if lane["id"] == "hull")
+        self.assertEqual("waiting", item["state"])
+        app.snapshot.clear()
+        self.assertIn("Lane state: In progress", self.context())
+
     def test_zero_done_lanes_read_as_the_plan_page_does(self) -> None:
         self.setup_measured(hull="stuck", paint="parked")
         self.board()

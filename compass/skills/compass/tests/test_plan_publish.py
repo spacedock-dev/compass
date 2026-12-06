@@ -1330,6 +1330,247 @@ class PlanPublicationTest(PlanRepoTestCase):
         ):
             return self.payload(app)[0]
 
+    def work_map_reads(
+        self,
+        *reads: model.TrackerData,
+        trackers: list[dict[str, Any]] | None = None,
+        wait: bool = False,
+    ) -> dict[str, Any]:
+        options: dict[str, Any] = {"trackers": trackers} if trackers is not None else {}
+        if wait:
+            options["lane_folders"] = {reads[0].lanes[0].slug: str(self.hull)}
+        self.tracker_plan(count=len(reads), asks=len(reads), **options)
+        app = self.application()
+        if wait:
+            app.snapshot.publish(
+                (app.config.window_hours, False),
+                b"{}",
+                now=app.clock(),
+                folders=(("claude", "one", str(self.hull), False),),
+                waiting=(("claude", "one", "Claude"),),
+            )
+        observations = tuple(
+            tracker_refresh.Observation(data, observed_at=time.monotonic()) for data in reads
+        )
+        with mock.patch.object(app.state.plan_trackers, "observe", return_value=observations):
+            return self.payload(app)[0]
+
+    def test_a_reader_keeps_unresolved_tracker_states_unmeasured_beside_an_ask(self) -> None:
+        ask = self.measured_tracker_data()
+        for source_state, other in (
+            (None, None),
+            ("Status not recognised", None),
+            ("done", "dropped"),
+            ("done", "running"),
+        ):
+            for live_signals in (False, True):
+                with self.subTest(state=source_state, other=other, live_signals=live_signals):
+                    lane = replace(
+                        ask.lanes[0],
+                        state=source_state,
+                        issue=model.IssueRef("github", "owner/repo", "7"),
+                        blocked_labels=model.BlockedLabels(frozenset({"Hold"}))
+                        if live_signals
+                        else None,
+                    )
+                    copies = [replace(ask, lanes=(lane,))]
+                    if other is not None:
+                        copies.append(
+                            replace(
+                                self.measured_tracker_data("other"),
+                                lanes=(replace(lane, state=other),),
+                            )
+                        )
+                    payload = self.work_map_reads(*copies, wait=live_signals)
+                    (row,) = payload["lanes"]
+                    self.assertEqual(
+                        "Status not recognised"
+                        if source_state == "Status not recognised"
+                        else None,
+                        row["state"],
+                    )
+                    self.assertNotIn("reason", row)
+                    self.assertEqual(row["id"], payload["trackerAsks"][0]["itemId"])
+                    if live_signals:
+                        self.assertEqual(1, len(row["sessions"]))
+
+    def test_a_reader_keeps_done_or_dropped_when_the_item_has_an_ask_and_a_session_wait(
+        self,
+    ) -> None:
+        ask = self.measured_tracker_data()
+        for source_state in ("done", "dropped"):
+            with self.subTest(state=source_state):
+                lane = replace(ask.lanes[0], state=source_state)
+                payload = self.work_map_reads(replace(ask, lanes=(lane,)), wait=True)
+                (row,) = payload["lanes"]
+                self.assertEqual(source_state, row["state"])
+                self.assertEqual(row["id"], payload["trackerAsks"][0]["itemId"])
+                self.assertEqual(
+                    ['session:["claude","one"]'], session_reference_keys(row["sessions"])
+                )
+
+    def test_a_reader_sees_an_assignment_only_while_current_shared_evidence_supports_it(
+        self,
+    ) -> None:
+        label = linear.ASK_LABEL
+        project = {**linear.DECLARATION, "ask_labels": [label]}
+        milestone = {**project, "kind": "milestone", "milestone": linear.MILESTONE}
+        positive = linear.ask_issue(kind="started")
+        first = self.read_linear_plan(project, [positive])
+        membership_only = {key: value for key, value in milestone.items() if key != "ask_labels"}
+        over_cap = [*positive["labels"], *({"name": f"label-{n}"} for n in range(49))]
+        for kind, declaration, row, viewer in (
+            (
+                "newer without a rule",
+                membership_only,
+                {**linear.issue(kind="started"), "updatedAt": "2024-05-09T13:37:42.451Z"},
+                linear.VIEWER_ID,
+            ),
+            ("viewer changed", milestone, positive, linear.OTHER_ID),
+            (
+                "viewers each see their own assignment",
+                milestone,
+                linear.ask_issue(kind="started", assignee=linear.OTHER_ID),
+                linear.OTHER_ID,
+            ),
+            ("labels unavailable", milestone, {**positive, "labels": None}, linear.VIEWER_ID),
+            ("labels capped", milestone, {**positive, "labels": over_cap}, linear.VIEWER_ID),
+            (
+                "issue identity conflicts",
+                milestone,
+                {**positive, "identifier": "ORC-4", "url": linear.issue(4)["url"]},
+                linear.VIEWER_ID,
+            ),
+        ):
+            second = self.read_linear_plan(declaration, [row], viewer=viewer)
+            reads = ((project, first, 110), (declaration, second, 120))
+            for order in (reads, reads[::-1]):
+                with self.subTest(kind=kind, first=order[0][0]["kind"]):
+                    (item,) = self.linear_ask_payload(*order)["lanes"]
+                    self.assertEqual(first.lanes[0].slug, item["id"])
+                    self.assertEqual(("running", None), (item["state"], item.get("reason")))
+
+        absent_ask = replace(first, ask_read=model.TrackerAskRead(linear.VIEWER_ID, ()))
+        copies = (
+            (project, first, 110),
+            (
+                milestone,
+                replace(self.read_linear_plan(milestone, [positive]), ask_read=absent_ask.ask_read),
+                120,
+            ),
+        )
+        for order in (copies, copies[::-1]):
+            (item,) = self.linear_ask_payload(*order)["lanes"]
+            self.assertEqual(("running", None), (item["state"], item.get("reason")))
+
+        unrelated = self.read_linear_plan(milestone, [{**linear.ask_issue(4), "labels": None}])
+        for order in (
+            ((project, first, 110), (milestone, unrelated, 120)),
+            ((milestone, unrelated, 120), (project, first, 110)),
+        ):
+            payload = self.linear_ask_payload(*order)
+            item = next(row for row in payload["lanes"] if row["id"] == first.lanes[0].slug)
+            self.assertEqual(
+                ("waiting", f"Labelled {label} and assigned to you."),
+                (item["state"], item.get("reason")),
+            )
+            self.assertIsNone(payload["trackerAsks"])
+
+    def test_a_reader_sees_an_assigned_ask_when_copies_match_different_allowed_labels(self) -> None:
+        labels = [linear.ASK_LABEL, "needs-choice"]
+        project = {**linear.DECLARATION, "ask_labels": labels}
+        milestone = {**project, "kind": "milestone", "milestone": linear.MILESTONE}
+        first = self.read_linear_plan(project, [linear.ask_issue(kind="started")])
+        second = self.read_linear_plan(
+            milestone, [linear.ask_issue(kind="started", label="needs-choice")]
+        )
+        reads = ((project, first, 110), (milestone, second, 120))
+        for order in (reads, reads[::-1]):
+            with self.subTest(first=order[0][0]["kind"]):
+                payload = self.linear_ask_payload(*order)
+                (row,) = payload["lanes"]
+                (ask,) = payload["trackerAsks"]
+                self.assertEqual(
+                    ("waiting", "An open tracker ask is assigned to you.", row["id"]),
+                    (row["state"], row.get("reason"), ask["itemId"]),
+                )
+
+    def test_a_reader_keeps_an_item_state_when_shared_blocked_label_evidence_disagrees(
+        self,
+    ) -> None:
+        label = "Equipment hold"
+        project = {**linear.DECLARATION, "blocked_labels": [label]}
+        milestone = {**project, "kind": "milestone", "milestone": linear.MILESTONE}
+        positive_row = linear.ask_issue(kind="started", label=label)
+        first = self.read_linear_plan(project, [positive_row])
+        slug = first.lanes[0].slug
+        capped = [*positive_row["labels"], *({"name": f"label-{i}"} for i in range(49))]
+        for declaration, row, expected in (
+            (milestone, {**positive_row, "labels": []}, "running"),
+            (milestone, {**positive_row, "labels": None}, "running"),
+            (milestone, {**positive_row, "labels": capped}, "running"),
+            (milestone, linear.ask_issue(kind="started", label=label.upper()), "running"),
+            (
+                milestone,
+                {**positive_row, "identifier": "ORC-4", "url": linear.issue(4)["url"]},
+                "running",
+            ),
+            (milestone, positive_row, "blocked"),
+            (
+                {key: value for key, value in milestone.items() if key != "blocked_labels"},
+                positive_row,
+                "blocked",
+            ),
+        ):
+            second = self.read_linear_plan(declaration, [row])
+            copies = ((project, first, 110), (declaration, second, 120))
+            for order in (copies, copies[::-1]):
+                with self.subTest(
+                    expected=expected, labels=row["labels"], first=order[0][0]["kind"]
+                ):
+                    (item,) = self.linear_ask_payload(*order)["lanes"]
+                    self.assertEqual((slug, expected), (item["id"], item["state"]))
+                    self.assertEqual(
+                        f"Labelled {label}." if expected == "blocked" else None, item.get("reason")
+                    )
+
+    def test_a_reader_keeps_the_state_when_two_current_selectors_disagree_on_a_blocked_label(
+        self,
+    ) -> None:
+        project = {**linear.DECLARATION, "blocked_labels": ["Equipment hold"]}
+        alias = {**project, "project": linear.PROJECT}
+        first = self.read_linear_plan(project, [linear.issue(kind="started")])
+        second = self.read_linear_plan(
+            alias, [linear.ask_issue(kind="started", label="Equipment hold")]
+        )
+        copies = ((project, first, 110), (alias, second, 120))
+        for order in (copies, copies[::-1]):
+            with self.subTest(first=order[0][0]["project"]):
+                payload = self.linear_ask_payload(*order)
+                (item,) = payload["lanes"]
+                self.assertEqual(1, len(payload["goals"]))
+                self.assertEqual(
+                    (first.lanes[0].slug, "running", None),
+                    (item["id"], item["state"], item.get("reason")),
+                )
+
+    def test_a_reader_keeps_the_item_when_github_labels_name_a_different_node(self) -> None:
+        payload, measured = self.assert_planetarium_state("blocked")
+        self.assertEqual("ok", payload["sources"][0]["state"])
+        for label_node in (
+            {"id": "I_other"},
+            {"url": "https://github.com/paper-kite/atlas/issues/99", "number": 99},
+        ):
+            with self.subTest(label_node=label_node):
+                payload, row = self.assert_planetarium_state(
+                    "blocked",
+                    label_node=label_node,
+                    expected="waiting",
+                    reason="Labelled needs-me and assigned to you.",
+                )
+                self.assertEqual(measured["id"], row["id"])
+                self.assertEqual("ok", payload["sources"][0]["state"])
+
     def planetarium_state(self, name: str, **changes: Any) -> dict[str, Any]:
         from . import test_plan_github as github  # noqa: PLC0415
 
@@ -1354,8 +1595,6 @@ class PlanPublicationTest(PlanRepoTestCase):
             "assignees": github.connection({"login": fixture.get("assignee", github.VIEWER)}),
             "blockedBy": github.connection(*fixture.get("dependencies", [])),
         }
-        self.tracker_plan(trackers=[declaration])
-        app = self.application()
         child = mock.Mock()
 
         def reply(args: tuple[str, ...], *, optional: bool = False) -> Any:
@@ -1371,6 +1610,8 @@ class PlanPublicationTest(PlanRepoTestCase):
             if "query ProjectPlacement" in query:
                 return {}
             detail = dict(details)
+            if "query IssueLabels" in query:
+                detail.update(fixture.get("label_node", {}))
             if fixture.get("returned_labels") is not None:
                 detail["labels"] = github.connection(
                     *({"name": name} for name in fixture["returned_labels"])
@@ -1379,12 +1620,7 @@ class PlanPublicationTest(PlanRepoTestCase):
 
         child.read_json.side_effect = reply
         data = tracker_github.read(tracker_source.declaration(declaration), child)
-        with mock.patch.object(
-            app.state.plan_trackers,
-            "observe",
-            return_value=(tracker_refresh.Observation(data, observed_at=time.monotonic()),),
-        ):
-            return self.payload(app)[0]
+        return self.work_map_reads(data, trackers=[declaration], wait=bool(fixture.get("wait")))
 
     def assert_planetarium_state(
         self, name: str, **changes: Any
@@ -1395,6 +1631,70 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(case["expected"], row["state"])
         self.assertEqual(case.get("reason"), row.get("reason"))
         return payload, row
+
+    def test_a_reader_sees_the_strongest_measured_reason_and_no_disputed_explanation(self) -> None:
+        self.assert_planetarium_state(
+            "blocked",
+            status="Equipment unavailable",
+            group="blocked",
+            reason="The tracker's status is Equipment unavailable.",
+            wait=True,
+        )
+        _, item = self.assert_planetarium_state("waiting", wait=True)
+        self.assertEqual(1, len(item["sessions"]))
+        _, item = self.assert_planetarium_state(
+            "waiting",
+            status="Waiting for lens",
+            group="waiting",
+            wait=True,
+            reason="The tracker's status is Waiting for lens.",
+        )
+        self.assertEqual(1, len(item["sessions"]))
+
+        project = {**linear.DECLARATION, "words": {"Equipment unavailable": "blocked"}}
+        milestone = {
+            **project,
+            "kind": "milestone",
+            "milestone": linear.MILESTONE,
+            "words": {"Needs new lens": "blocked"},
+        }
+        first = self.read_linear_plan(project, [linear.issue(name="Equipment unavailable")])
+        second = self.read_linear_plan(milestone, [linear.issue(name="Needs new lens")])
+        for order in (
+            ((project, first, 110), (milestone, second, 120)),
+            ((milestone, second, 120), (project, first, 110)),
+        ):
+            (item,) = self.linear_ask_payload(*order)["lanes"]
+            self.assertEqual("blocked", item["state"])
+            self.assertNotIn("reason", item)
+
+    def test_a_reader_gets_a_bounded_reason_after_publication_adds_punctuation(self) -> None:
+        data = self.tracker_data(state="blocked")
+        lane = replace(data.lanes[0], state_reason="The status is " + "x" * 520 + ".")
+        (published,) = self.work_map_reads(replace(data, lanes=(lane,)))["lanes"]
+        self.assertEqual("blocked", published["state"])
+        self.assertEqual(512, len(published["reason"]))
+        self.assertTrue(published["reason"].endswith(records.CUT_MARK))
+
+    def test_a_reader_sees_closed_duplicate_and_canceled_reasons_from_structured_states(
+        self,
+    ) -> None:
+        row = work_map_fixture("state-dropped.json")["issue"]
+        self.assert_planetarium_state(
+            "dropped",
+            issue={**row, "stateReason": "DUPLICATE", "comments": "Tracker comment canary"},
+            reason="Closed as a duplicate.",
+        )
+        for kind, reason in (
+            ("duplicate", "Marked as a duplicate."),
+            ("canceled", "Canceled in the tracker."),
+        ):
+            with self.subTest(kind=kind):
+                row = linear.issue(kind=kind, name="Tracker status canary")
+                row.update(title="Tracker title canary", description="Tracker description canary")
+                data = self.read_linear_plan(linear.DECLARATION, [row])
+                (item,) = self.linear_ask_payload((linear.DECLARATION, data, 110))["lanes"]
+                self.assertEqual(("dropped", reason), (item["state"], item.get("reason")))
 
     def test_a_reader_counts_built_work_as_done_when_their_mapping_says_so(self) -> None:
         self.assert_planetarium_state("done")
@@ -1513,30 +1813,95 @@ class PlanPublicationTest(PlanRepoTestCase):
             row["sessions"],
         )
 
+    def test_a_reader_reopening_only_work_map_loses_an_expired_or_invalidated_wait(self) -> None:
+        self.tracker_plan(lane_folders={"hull": str(self.hull)})
+        app = self.application(collect_memo_sec=10.0)
+        clock = mock.Mock(return_value=5_000.0)
+        monotonic = mock.Mock(return_value=40.0)
+        app.clock, app.monotonic = clock, monotonic
+        observation = tracker_refresh.Observation(
+            self.tracker_data(state="running"), observed_at=time.monotonic()
+        )
+        folders = (("claude", "one", str(self.hull), False),)
+        waiting = (("claude", "one", "Claude"),)
+
+        def board(show_all: bool, *, wait: bool, valid: bool = True) -> None:
+            app.snapshot.publish(
+                (app.config.window_hours, show_all),
+                b"{}",
+                now=clock(),
+                monotonic_now=monotonic(),
+                validate=lambda: valid,
+                folders=folders,
+                waiting=waiting if wait else (),
+            )
+
+        with mock.patch.object(app.state.plan_trackers, "observe", return_value=(observation,)):
+            for show_all in (False, True):
+                with self.subTest(show_all=show_all):
+                    board(not show_all, wait=False)
+                    board(show_all, wait=True)
+                    self.assertEqual("waiting", self.payload(app)[0]["lanes"][0]["state"])
+                    board(not show_all, wait=False)
+                    self.assertEqual("running", self.payload(app)[0]["lanes"][0]["state"])
+                    board(show_all, wait=True)
+                    clock.return_value += 10
+                    (stale,) = self.payload(app)[0]["lanes"]
+                    self.assertEqual(("running", None), (stale["state"], stale.get("reason")))
+                    self.assertEqual(
+                        ['session:["claude","one"]'], session_reference_keys(stale["sessions"])
+                    )
+
+                    board(show_all, wait=True)
+                    monotonic.return_value += 10
+                    self.assertEqual("running", self.payload(app)[0]["lanes"][0]["state"])
+                    board(not show_all, wait=True)
+                    board(show_all, wait=True, valid=False)
+                    self.assertEqual("running", self.payload(app)[0]["lanes"][0]["state"])
+
+                    def publish_without_wait(show_all: bool = show_all) -> bool:
+                        board(not show_all, wait=False)
+                        return True
+
+                    app.snapshot.publish(
+                        (app.config.window_hours, show_all),
+                        b"{}",
+                        now=clock(),
+                        monotonic_now=monotonic(),
+                        validate=publish_without_wait,
+                        folders=folders,
+                        waiting=waiting,
+                    )
+                    self.assertEqual("running", self.payload(app)[0]["lanes"][0]["state"])
+                    app.snapshot.clear()
+                    self.assertEqual("running", self.payload(app)[0]["lanes"][0]["state"])
+
     def test_a_reader_sees_a_board_request_as_waiting_until_the_session_ends(self) -> None:
         self.configure()
         (self.briefs / "hull.md").write_text("## Goal\nFit the projector.\n", encoding="utf-8")
         app = self.application([{"sid": "one", "state": "working", "last_activity": 4_900.0}])
         collect = app.collect
-        for ended in (False, True):
-            with self.subTest(ended=ended):
+        for ended, question in ((False, "Choose a lens."), (True, "Choose a lens."), (False, " ")):
+            with self.subTest(ended=ended, question=question):
 
-                def collect_with_request(*, show_all: bool, ended: bool = ended) -> Any:
+                def collect_with_request(
+                    *, show_all: bool, ended: bool = ended, question: str = question
+                ) -> Any:
                     board = collect(show_all=show_all)
                     row = board["sessions"][0]
                     sessions.apply_project_identity(app.config, row, str(self.hull))
                     if ended:
                         row["ended_at"] = 4_950.0
-                    board.update(
-                        ask=True, asks=[{"session_id": "one", "question": "Choose a lens."}]
-                    )
+                    board.update(ask=True, asks=[{"session_id": "one", "question": question}])
                     return board
 
                 app.snapshot.clear()
                 with mock.patch.object(app, "collect", side_effect=collect_with_request):
                     app.collect_json(show_all=False)
                 (row,) = self.payload(app)[0]["lanes"]
-                self.assertEqual(None if ended else "waiting", row["state"])
+                self.assertEqual(
+                    "waiting" if not ended and question.strip() else None, row["state"]
+                )
                 self.assertEqual(
                     ["session:" + json.dumps(["claude", "one"], separators=(",", ":"))],
                     session_reference_keys(row["sessions"]),
@@ -1577,6 +1942,53 @@ class PlanPublicationTest(PlanRepoTestCase):
             row["sessions"],
         )
         checkout.assert_not_called()
+
+    def test_a_reader_can_see_states_and_joins_without_private_paths_in_explanations(self) -> None:
+        path = "/Users/mock/Private/work"
+        for changes in (
+            {"status": f"Hold {path}", "group": "blocked"},
+            {"blocked": f"Hold {path}"},
+            {"blocked": f"Hold:{path}"},
+            {"blocked": r"Hold C:\Users\mock\Private"},
+        ):
+            with self.subTest(changes=changes):
+                (row,) = self.planetarium_state("blocked", **changes)["lanes"]
+                self.assertEqual("blocked", row["state"])
+                self.assertNotIn("reason", row)
+
+        data = self.tracker_data(state="running")
+        lane = replace(data.lanes[0], issue=model.IssueRef("github", "owner/repo", "7"))
+        self.tracker_plan()
+        app = self.application()
+        key = 'session:["claude","one"]'
+        app.snapshot.publish(
+            (app.config.window_hours, False),
+            b"{}",
+            folders=(("claude", "one", str(self.hull), False),),
+        )
+        observation = tracker_refresh.Observation(
+            replace(data, lanes=(lane,)), observed_at=time.monotonic()
+        )
+        for branch, expected in (
+            (f"7{path}", key),
+            (
+                "feature/7-fold-the-dome",
+                {"key": key, "linkedBy": "Its branch feature/7-fold-the-dome names this issue."},
+            ),
+        ):
+            with (
+                self.subTest(branch=branch),
+                mock.patch.object(app.state.plan_trackers, "observe", return_value=(observation,)),
+                mock.patch.object(
+                    runtime_io,
+                    "plan_session_checkout",
+                    return_value=runtime_io.PlanCheckout(branch, ("github.com", "owner/repo")),
+                ),
+            ):
+                (row,) = self.payload(app)[0]["lanes"]
+                self.assertEqual("running", row["state"])
+                self.assertEqual([expected], row["sessions"])
+                self.assertIsNone(row["sessionsReason"])
 
     def test_a_reader_sees_the_matched_branch_with_its_text_bounded_and_masked(self) -> None:
         data = self.tracker_data(state="running")

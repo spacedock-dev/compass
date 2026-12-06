@@ -338,14 +338,14 @@ def _labels(row: dict[str, object]) -> frozenset[str]:
     return frozenset(_name(_object(label, "name")["name"]) for label in label_rows)
 
 
-def _blocked_label(value: object, configured: tuple[str, ...]) -> str | None:
+def _blocked_labels(value: object, configured: tuple[str, ...]) -> model.BlockedLabels | None:
     if not configured:
         return None
     try:
         labels = _labels(_object(value, "labels"))
     except (ValueError, TrackerError):
-        return None
-    return next((label for label in configured if label in labels), None)
+        return model.BlockedLabels(None)
+    return model.BlockedLabels(labels.intersection(configured))
 
 
 def _ask_issue(value: object, lane: model.Lane, viewer: str) -> model.TrackerAskIssue:
@@ -431,7 +431,7 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         replace(
             lane,
             blockers=_blockers(row, source.workspace, lane),
-            blocked_label=_blocked_label(row, source.blocked_labels),
+            blocked_labels=_blocked_labels(row, source.blocked_labels),
         )
         for row, lane in zip(rows, lanes, strict=True)
     )

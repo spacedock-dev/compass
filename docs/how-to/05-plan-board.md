@@ -387,8 +387,9 @@ session working in a checkout whose branch names exactly one lane's issue appear
 
 Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), the branch's
 own ref, to follow it when it is a symbolic ref, its `origin` setting and any `insteadOf` rewrite
-in its own Git config for this, and only for folders your privacy settings allow. It never shows
-or sends the branch or the remote. `--no-git` stops these reads. An open tracker lane says
+in its own Git config for this, and only for folders your privacy settings allow. The session
+explanation can show a matched branch after Compass checks it for private paths, masks links
+and credentials, and caps its length. The remote stays in memory. `--no-git` stops these reads. An open tracker lane says
 Compass can't tell if it has no usable lane folder or if a running session outside the lane
 folders could be on its branch. Compass still lists sessions it matched by folder.
 

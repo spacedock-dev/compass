@@ -474,7 +474,7 @@ def _blocker_read(row: Record, identity: str, lane: model.Lane) -> model.Blocker
 
 def _blocked_labels(
     child: TrackerCLI, batches: tuple[IssueBatch, ...], configured: tuple[str, ...]
-) -> dict[str, str]:
+) -> dict[str, frozenset[str]]:
     matches = {}
     for batch in batches:
         try:
@@ -485,8 +485,7 @@ def _blocked_labels(
             try:
                 if _same_issue(row, identity, lane):
                     names = _ask_values(row, "labels", "name")
-                    if label := next((label for label in configured if label in names), None):
-                        matches[lane.slug] = label
+                    matches[lane.slug] = frozenset(names.intersection(configured))
             except (KeyError, ValueError, TrackerError):
                 continue
     return matches
@@ -521,7 +520,13 @@ def _enrich(
         result,
         ask_read=ask_read,
         lanes=tuple(
-            replace(lane, blockers=blockers.get(lane.slug), blocked_label=labels.get(lane.slug))
+            replace(
+                lane,
+                blockers=blockers.get(lane.slug),
+                blocked_labels=model.BlockedLabels(labels.get(lane.slug))
+                if source.blocked_labels
+                else None,
+            )
             for lane in result.lanes
         ),
     )

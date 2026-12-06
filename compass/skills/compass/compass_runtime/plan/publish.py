@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
@@ -126,6 +127,25 @@ def _text(value: str | None) -> str | None:
 
 
 type _TextProjection = Callable[[str | None], str | None]
+
+
+# A slash inside an ordinary branch can separate names. These rooted directory
+# prefixes distinguish paths pasted after an issue segment from ordinary slashes.
+_BRANCH_PATH = re.compile(
+    r"/(?:Users|home|root|private|tmp|var|etc|opt|mnt|srv|run|media|Volumes|"
+    r"Library|Applications|System|dev|proc|sys|usr|bin|sbin|data)/",
+    re.IGNORECASE,
+)
+_ABSOLUTE_PATH = re.compile(
+    r"""(?<![\w/])/(?!/)[^\s/]|(?<![\w:/])//[^\s/]|(?<!\w)(?:[a-z]:[/\\]|\\\\|file:/)""",
+    re.IGNORECASE,
+)
+
+
+def _explanation(value: str | None, text: _TextProjection = _text) -> str | None:
+    if value is None or _ABSOLUTE_PATH.search(value):
+        return None
+    return text(value)
 
 
 def _date(
@@ -336,7 +356,7 @@ def _lane_sessions(  # noqa: C901 - the join keeps the order and the absence pro
             reason = (
                 f"Its branch {branch} names this issue." if branch else folder_reasons.get(slug)
             )
-            linked_by = _text(reason)
+            linked_by = None if branch and _BRANCH_PATH.search(branch) else _explanation(reason)
             matched[slug].append({"key": key, "linkedBy": linked_by} if linked_by else key)
             if not ended and (harness_label := session_waits.get((harness, sid))):
                 lane_waits.setdefault(slug, harness_label)
@@ -450,20 +470,20 @@ def _waits_on(
 
 
 def _item_state(
-    lane: model.Lane, joined: _Join, ask_label: str | None
+    lane: model.Lane, joined: _Join, ask_reason: str | None
 ) -> tuple[str | None, str | None]:
     state = lane.state if lane.state in LANE_STATES else None
+    if state == markdown.STATUS_UNKNOWN or (state is None and lane.tracker_item):
+        return state, None
     if state in ("done", "dropped", "blocked"):
         return state, lane.state_reason if state != "done" else None
-    if lane.blocked_label is not None:
-        return "blocked", f"Labelled {lane.blocked_label}."
+    if lane.blocked_labels is not None and lane.blocked_labels.matches:
+        return "blocked", f"Labelled {min(lane.blocked_labels.matches)}."
     if state == "waiting" and lane.state_reason:
         return state, lane.state_reason
-    if ask_label is not None:
-        return "waiting", f"Labelled {ask_label} and assigned to you."
-    if joined.waiting_harness is not None:
-        return "waiting", f"{joined.waiting_harness} session is waiting on you."
-    return state, None
+    if ask_reason is None and joined.waiting_harness is not None:
+        ask_reason = f"{joined.waiting_harness} session is waiting on you."
+    return ("waiting", ask_reason) if ask_reason is not None else (state, None)
 
 
 def _lanes(
@@ -472,7 +492,7 @@ def _lanes(
     text: _TextProjection = _text,
     marked: _Marked = None,
     *,
-    ask_labels: dict[str, str] | None = None,
+    ask_reasons: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     published = _published_lanes(lanes)
     items: dict[_IssueCoordinate, list[str]] = defaultdict(list)
@@ -486,7 +506,7 @@ def _lanes(
         state, reason = _item_state(
             lane,
             joined,
-            ask_labels.get(lane.slug) if ask_labels and not lane.issue_conflict else None,
+            ask_reasons.get(lane.slug) if ask_reasons and not lane.issue_conflict else None,
         )
         row = {
             "id": lane.slug,
@@ -502,7 +522,7 @@ def _lanes(
             else None,
             **_waits_on(lane.blockers, items, published_ids, text, marked),
         }
-        if reason and (sentence := text(reason.removesuffix("."))):
+        if reason and (sentence := _explanation(reason.removesuffix("."), text)):
             row["reason"] = _cap(f"{sentence}.", _TEXT_CHARS)
         rows.append(row)
     return rows
@@ -587,11 +607,25 @@ def _issue_dates(
     return primary, dates
 
 
+def _agreed_blocked_labels(copies: list[model.Lane]) -> model.BlockedLabels | None:
+    measured = [copy.blocked_labels.matches for copy in copies if copy.blocked_labels is not None]
+    if not measured:
+        return None
+    first, *rest = measured
+    if first is None or any(matches is None for matches in rest):
+        return model.BlockedLabels(None)
+    return model.BlockedLabels(
+        first.intersection(*(matches for matches in rest if matches is not None))
+    )
+
+
 def _merge_tracker_rows(
     local: model.PlanModel,
     data: Iterable[model.TrackerData],
     lane_folders: dict[str, str],
     lane_folder: Callable[[str], tuple[model.FolderIdentity | None, str | None]],
+    *,
+    current_copies: dict[str, list[tuple[int, model.Lane]]] | None = None,
 ) -> model.PlanModel:
     goals = list(local.goals)
     lanes = {lane.slug: lane for lane in local.lanes}
@@ -640,17 +674,27 @@ def _merge_tracker_rows(
         merged = _merged_issue(copies)
         # An incomplete copy of the current revision cannot corroborate an older measurement.
         blockers = {copy.blockers for copy in latest}
+        label_copies = (
+            [copy for _, copy in current_copies.get(slug, ())]
+            if current_copies is not None
+            else latest
+        )
+        labels = (
+            _agreed_blocked_labels(label_copies)
+            if merged is not None
+            and all(
+                copy.issue is not None and _coordinate(copy.issue) == _coordinate(merged)
+                for copy in label_copies
+            )
+            else None
+        )
         lane = replace(
             lane,
             issue=merged,
+            tracker_item=True,
             issue_conflict=merged is None and any(copies),
             blockers=next(iter(blockers)) if len(blockers) == 1 and merged is not None else None,
-            blocked_label=min(
-                (copy.blocked_label for copy in latest if copy.blocked_label is not None),
-                default=None,
-            )
-            if merged is not None
-            else None,
+            blocked_labels=labels,
         )
         folder = lane_folders.get(slug)
         if folder is not None and lane.folder is None and lane.folder_reason is None:
@@ -848,34 +892,80 @@ type _AskCandidate = tuple[model.TrackerAskIssue, tuple[str, ...], tuple[str, ..
 type _AskKind = Literal["decision", "review"]
 
 
-def _item_ask_labels(
+def _confirmed_ask_reason(
+    evidence: list[tuple[str, model.TrackerAskIssue | None, tuple[str, ...]]],
+) -> str | None:
+    if len({viewer for viewer, _, _ in evidence}) != 1:
+        return None
+    known = [issue for _, issue, _ in evidence if issue is not None]
+    if len(known) != len(evidence):
+        return None
+    matching_rules = [
+        rule for _, _, rule in evidence if all(issue.matches(rule) for issue in known)
+    ]
+    if not matching_rules:
+        return None
+    common = set.intersection(*(set(issue.labels) for issue in known))
+    label = min(
+        (label for rule in matching_rules for label in rule if label in common), default=None
+    )
+    if label is not None:
+        return f"Labelled {label} and assigned to you."
+    return "An open tracker ask is assigned to you."
+
+
+def _current_item_copies(
+    reads: dict[int, _FreshTrackerRead],
+    freshest: dict[str, model.TrackerData],
+) -> dict[str, list[tuple[int, model.Lane]]]:
+    # An older alias cannot add membership to a goal, but it can contradict
+    # another observation of an item at the same current tracker revision.
+    by_goal = {goal: {lane.slug: lane for lane in data.lanes} for goal, data in freshest.items()}
+    revisions: dict[str, tuple[datetime, str]] = {}
+    for lanes in by_goal.values():
+        for slug, lane in lanes.items():
+            revision = _issue_revision(lane)
+            revisions[slug] = max(revision, revisions.get(slug, revision))
+    copies: dict[str, list[tuple[int, model.Lane]]] = defaultdict(list)
+    for index, fresh in reads.items():
+        (goal,) = fresh.data.goals
+        for lane in fresh.data.lanes:
+            if lane.slug in by_goal[goal.id] and _issue_revision(lane) == revisions[lane.slug]:
+                copies[lane.slug].append((index, lane))
+    return copies
+
+
+def _item_ask_reasons(
     declarations: tuple[Declaration, ...],
     reads: dict[int, _FreshTrackerRead],
     freshest: dict[str, model.TrackerData],
+    copies: dict[str, list[tuple[int, model.Lane]]],
 ) -> dict[str, str]:
-    candidates = []
-    copies: dict[tuple[str, str], list[model.TrackerAskIssue]] = defaultdict(list)
+    # A newer issue revision can displace an earlier ask even when its
+    # declaration did not opt into asks. Unrelated unread asks do not vote.
+    measured: dict[int, tuple[str, dict[str, model.TrackerAskIssue]]] = {}
     for index, fresh in reads.items():
-        declaration = declarations[index]
-        read = fresh.data.ask_read
-        if not declaration.ask_labels or read is None:
+        if not declarations[index].ask_labels:
             continue
-        for issue in read.issues:
-            copies[read.viewer, issue.lane.slug].append(issue)
         (goal,) = fresh.data.goals
+        read = fresh.data.ask_read
         current = freshest[goal.id].ask_read
-        if current is not None and current.viewer == read.viewer:
-            candidates.append((current, declaration.ask_labels))
-
-    labels: dict[str, str] = {}
-    for read, configured in candidates:
-        for issue in read.issues:
-            if not issue.matches(configured):
-                continue
-            label = next(label for label in configured if label in issue.labels)
-            if all(copy.matches((label,)) for copy in copies[read.viewer, issue.lane.slug]):
-                labels.setdefault(issue.lane.slug, label)
-    return labels
+        if read is not None and current is not None and read.viewer == current.viewer:
+            measured[index] = read.viewer, {issue.lane.slug: issue for issue in read.issues}
+    reasons = {}
+    for slug, lanes in copies.items():
+        identities = {_coordinate(lane.issue) if lane.issue else None for _, lane in lanes}
+        if len(identities) != 1:
+            continue
+        evidence = [
+            (viewer, issues.get(slug), declarations[index].ask_labels)
+            for index, _ in lanes
+            if declarations[index].ask_labels
+            for viewer, issues in (measured.get(index, ("", {})),)
+        ]
+        if reason := _confirmed_ask_reason(evidence):
+            reasons[slug] = reason
+    return reasons
 
 
 def _tracker_asks(
@@ -972,7 +1062,13 @@ def _publish_tracker_asks(
     return published
 
 
-def payload(config: RuntimeConfig, state: RuntimeState) -> dict[str, Any]:
+def payload(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    *,
+    clock: Callable[[], float] = time.time,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> dict[str, Any]:
     trackers = state.plan_trackers
     with trackers.settings_lock:
         loaded = settings.load(
@@ -997,7 +1093,9 @@ def payload(config: RuntimeConfig, state: RuntimeState) -> dict[str, Any]:
         git_deadline=time.monotonic() + timeout,
     ).model
     policy = loaded.settings.sources.policy
-    published = state.snapshot.plan_sessions(config.window_hours)
+    published = state.snapshot.plan_sessions(
+        config.window_hours, now=clock(), max_age=config.collect_memo_sec, monotonic_now=monotonic()
+    )
     ancestry = cache(lambda cwd: io.plan_session_ancestry(cwd, policy))
     # Read once per folder per reply, and only for a folder whose ancestry was admitted.
     # `--no-git` leaves unmatched live sessions with no branch evidence.
@@ -1054,10 +1152,13 @@ def _with_tracker_reads(
         reads: dict[int, _FreshTrackerRead],
     ) -> tuple[model.PlanModel, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
         freshest = _freshest_goals(reads)
-        merged = _merge_tracker_rows(plan, freshest.values(), lane_folders, admitted_folder)
+        copies = _current_item_copies(reads, freshest)
+        merged = _merge_tracker_rows(
+            plan, freshest.values(), lane_folders, admitted_folder, current_copies=copies
+        )
         joins = _lane_sessions(merged.lanes, published, ancestry, checkout)
-        labels = _item_ask_labels(settings.trackers, reads, freshest)
-        lanes = _lanes(merged.lanes, joins, text, marked, ask_labels=labels)
+        reasons = _item_ask_reasons(settings.trackers, reads, freshest, copies)
+        lanes = _lanes(merged.lanes, joins, text, marked, ask_reasons=reasons)
         return (
             merged,
             _goals(merged.goals, lanes, text),

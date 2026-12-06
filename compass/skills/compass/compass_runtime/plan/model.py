@@ -163,6 +163,12 @@ class Blockers:
 
 
 @dataclass(frozen=True)
+class BlockedLabels:
+    # None is an unavailable read. An empty set is a complete nonmatch.
+    matches: frozenset[str] | None = field(repr=False)
+
+
+@dataclass(frozen=True)
 class Lane:
     slug: str
     goal: str | None
@@ -184,8 +190,9 @@ class Lane:
     step: str | None = None
     blockers: Blockers | None = None
     state_reason: str | None = field(default=None, repr=False)
-    blocked_label: str | None = field(default=None, repr=False)
+    blocked_labels: BlockedLabels | None = field(default=None, repr=False)
     tracker_folder: bool = False
+    tracker_item: bool = False
 
 
 def file_state_reason(state: str | None) -> str | None:

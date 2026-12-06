@@ -1,8 +1,8 @@
 """What a session checkout's branch names, for the lane session join.
 
 The owner ruled (2026-12-01) that a session with no lane folder joins the one tracker lane its
-branch names. The branch and remote come from `io.plan_session_checkout` and stay in this
-process: only the matched session keys are published.
+branch names. `io.plan_session_checkout` supplies the branch and remote. The remote stays
+in process. A matched branch may appear in the publisher's session explanation.
 """
 
 from __future__ import annotations

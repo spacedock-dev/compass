@@ -87,10 +87,13 @@ Compass first settles the source state. A single file tracker row or a configure
 project status takes precedence over ordinary issue state. Disagreeing states at the same
 authority leave the source state unmeasured. A blank project status falls back to ordinary
 GitHub issue state. A named status with no mapping has the existing unrecognised marker.
-Other missing evidence leaves the state null. Neither contributes to progress.
+Other missing evidence leaves the state null. Neither contributes to progress. An unmeasured
+tracker item retains that state when a label, ask or session wait is present. A file-only item
+with no tracker state can become Waiting on you from a joined session.
 
-Read the rules from top to bottom. The first measured rule applies. A tracker ask keeps its
-place in Waiting on you even when the item is Blocked. An unfinished dependency supplies
+Read the rules from top to bottom. The first measured rule applies. This run puts Done and
+Dropped ahead of open asks and joined session waits. A tracker ask keeps its place in Waiting
+on you when the item is Done, Dropped, Blocked or unmeasured. An unfinished dependency supplies
 Waits on and leaves the state alone.
 
 | State | GitHub project | GitHub milestone and parent issue | Linear project and milestone | Plan files | Fixture |
@@ -103,18 +106,23 @@ Waits on and leaves the state alone.
 | Planned | Status maps to `not_started`, or the issue is open when project status is blank. | The issue is open. | Name maps to `not_started`, or an unmapped name has type `backlog`, `triage` or `unstarted`. | The lane's tracker word maps to `not_started`. | `state-planned.json` |
 
 There is no built-in status-name mapping. Add your own name for work that is built and waiting
-to be shown. Label matches use the exact names the tracker returned within the read limits.
-An item can have a measured ask even when another source leaves the combined asks list
-unmeasured. A reason uses the mapped status, matching configured label, waiting session's
+to be shown. Label matches use the exact names the tracker returned within the read limits. For the current
+issue revision, a blocked label must agree across the copies with a blocked-label rule. An
+assigned ask needs agreement about the viewer and a matching rule. If copies use different
+labels under that rule, the reason omits the label name. An unrelated source can leave the
+combined asks list unmeasured while an item still has a measured ask. A reason uses the mapped status, matching configured label, waiting session's
 harness, file state, or a known close reason. If several facts establish the same state, a
 mapped state takes precedence over a label and an assigned ask takes precedence over a
-session wait. The issue link stays in the item's `link` field.
+session wait. The issue link stays in the item's `link` field. Diagnosis names unmapped status
+words from plan files. Remote status words are unavailable to the standalone diagnostic.
 
 A session joined by folder publishes the matched folder's final name. A tracker folder
 also names the matching `lane_folders` entry. A folder match wins over a branch because the
 reader explicitly placed the lane there. A branch join names the branch that names the issue.
 The join uses the same published session state as the board, including an open request
-with a single matching session. A session whose end was recorded cannot make an item wait.
+with a single matching session. The newest snapshot must still be usable for the board to
+supply a wait. An ended session cannot make an item wait. Explanations that carry private
+absolute paths are omitted while Compass keeps the measured state or session key.
 
 ## Published plan
 
