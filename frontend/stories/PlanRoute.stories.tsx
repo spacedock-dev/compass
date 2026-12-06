@@ -261,7 +261,7 @@ export const NotConfigured: Story = {
     ).toBeVisible();
     await expect(canvas.queryByRole('heading', { name: 'All sessions' })).toBeNull();
     await expect(canvas.getByRole('heading', { name: 'Set up Work map' })).toBeVisible();
-    const prompt = canvas.getByText(/^Please set up the Compass plan board for me\./);
+    const prompt = canvas.getByText(/^Please set up Work map in Compass for me\./);
     await expect(prompt).toBeVisible();
     await expect(prompt.textContent).toBe(PLAN_SETUP_PROMPT);
     const guide = canvas.getByRole('link', { name: 'Read the full guide' });
@@ -325,7 +325,7 @@ export const RefusedSettings: Story = {
     await expect(
       canvas.queryByText('The Work map settings could not be read.', { exact: true }),
     ).toBeNull();
-    await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
+    await expect(canvas.queryByText(/^Please set up Work map in Compass/)).toBeNull();
     await expect(
       canvas.getByText(
         'Compass reads compass-plan.json from your Compass home, which is ~/.compass unless you set COMPASS_HOME. Work map updates once the file is fixed.',
@@ -353,7 +353,7 @@ export const UnsupportedPlatform: Story = {
     await expect(
       canvas.getByText('Compass cannot read Work map settings on this platform.', { exact: true }),
     ).toBeVisible();
-    await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
+    await expect(canvas.queryByText(/^Please set up Work map in Compass/)).toBeNull();
     await expect(canvas.queryByText(/Compass reads compass-plan.json/)).toBeNull();
     await expect(canvas.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
   },
@@ -375,6 +375,6 @@ async function expectNoPlan(canvasElement: HTMLElement) {
   await expect(nav.queryByRole('link', { name: 'Work map' })).toBeNull();
   await expect(canvas.queryByRole('heading', { name: 'Work map', level: 1 })).toBeNull();
   await expect(canvas.queryByText(/The Work map settings/)).toBeNull();
-  await expect(canvas.queryByText(/^Please set up the Compass plan board/)).toBeNull();
+  await expect(canvas.queryByText(/^Please set up Work map in Compass/)).toBeNull();
   await expect(canvas.queryByRole('link', { name: 'Read the full guide' })).toBeNull();
 }

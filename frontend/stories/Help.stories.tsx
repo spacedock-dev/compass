@@ -125,7 +125,7 @@ export const PlanQuestion: Story = {
         }),
       ).toBeVisible(),
     );
-    await userEvent.click(canvas.getByRole('button', { name: 'What is Work map?' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'What is the Work map?' }));
     const answer = await waitFor(() => {
       const found = canvas.getByText(PLAN_ANSWER, { exact: false });
       expect(found).toBeVisible();
@@ -145,7 +145,7 @@ export const PlanQuestion: Story = {
 export const PlanQuestionWithoutPlan: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: 'What is Work map?' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'What is the Work map?' }));
     const answer = await waitFor(() => {
       const found = canvas.getByText(PLAN_ANSWER, { exact: false });
       expect(found).toBeVisible();

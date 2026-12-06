@@ -19,7 +19,7 @@ This page owns none of the following, and links to it instead:
 | What works on which harness and which platform, and what was measured | [COMPATIBILITY.md](COMPATIBILITY.md) |
 | What is read, what is sent, and what granting a permission means | [SECURITY.md](SECURITY.md) |
 | Using Compass from a terminal day to day, and how it differs from the board | [HOW_TO_USE_TERMINAL.md](HOW_TO_USE_TERMINAL.md) |
-| Step-by-step guides in order, including the plan board | [docs/how-to](docs/how-to/README.md) |
+| Step-by-step guides in order, including Work map | [docs/how-to](docs/how-to/README.md) |
 | Working on Compass itself | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ## Find the copy your commands will run
@@ -897,9 +897,11 @@ Use `--no-ci-read` or switch off **Read pull request status** in **Settings** to
 [SECURITY.md](SECURITY.md#pull-request-ci-reads) lists
 every bound the read keeps, the 60 second deadline over the whole GitLab read among them.
 
-## Set up the plan board
+<a name="set-up-the-plan-board"></a>
 
-[Set up the plan board](docs/how-to/05-plan-board.md) for local files, GitHub or Linear.
+## Set up Work map
+
+[Set up Work map](docs/how-to/05-plan-board.md) for local files, GitHub or Linear.
 
 ### Give a new session its lane summary
 
@@ -917,10 +919,10 @@ Each flag belongs to the dashboard process, so changing one means restarting.
 | `--no-events` | The event coordinator. State comes from scanning stores rather than from pushed events, and the session-end store is neither read nor written |
 | `--no-spacedock` | Reading Spacedock workflow state out of a project; saved stage conditions remain readable but suspended |
 | `--no-tripwires` | Workflow stage conditions and every read or write of their saved store |
-| `--no-git` | The end-of-session git probe, project check-script reads, plan reads from Git, and the session branch reads that match sessions to Plan tracker lanes |
-| `--no-plan` | Reading plan settings and sources, and capturing working folders for the plan. `/api/plan` answers 404 |
-| `--no-plan-trackers` | Tracker CLI reads for Plan, including the reads that supply tracker asks. Plan can still read local files |
-| `--no-ci-read` | Reading a pull request's or merge request's CI checks from GitHub or GitLab when you press Check progress. Read pull request status in Settings is held off. Declared Plan tracker reads have their own switch |
+| `--no-git` | The end-of-session git probe, project check-script reads, Work map reads from Git and the branch reads that match sessions to tracker items |
+| `--no-plan` | Reading Work map settings and sources, and capturing working folders for Work map. `/api/plan` answers 404 |
+| `--no-plan-trackers` | Tracker CLI reads for Work map, including the reads that supply tracker asks. Work map can still read local files |
+| `--no-ci-read` | Reading a pull request's or merge request's CI checks from GitHub or GitLab when you press Check progress. Read pull request status in Settings is held off. Tracker reads for Work map have their own switch |
 | `--no-history` | The local history of what the server observed. Nothing is written, and an existing store is not read back |
 | `--no-annotations` | Saved goals, expected outcome lines, readings and local group labels. Nothing is shown or saved, and the page offers no field |
 | `--no-focus` | Raising a session's terminal. No focus command runs, no terminal identity is recorded, and the page is offered no raise control. `--no-events` turns it off as well |

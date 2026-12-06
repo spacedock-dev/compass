@@ -561,7 +561,7 @@ async function painted() {
 }
 
 // Measured in Storybook Chromium. See docs/design-work-map.md#large-work-maps.
-const largePlanBudget = { render: 500, find: 150 };
+const largePlanBudget = { render: 345, find: 110 };
 
 export const LargeWorkMap: Story = {
   args: { plan: largePlan(1317), board: quietBoard },
@@ -607,31 +607,47 @@ export const LargeWorkMap: Story = {
       await expect(report.page).toBe(report.client);
 
       const find = canvas.getByRole('searchbox', { name: 'Find' });
-      await userEvent.type(find, '#879');
-      const name = 'Open issue #8799 on GitHub';
-      await expect(closed.queryByRole('link', { name })).toBeNull();
-      let inputStarted = 0;
-      find.addEventListener(
-        'input',
-        () => {
-          inputStarted = performance.now();
-        },
-        { once: true },
-      );
-      await userEvent.keyboard('9');
-      const result = await closed.findByRole('link', { name });
-      await painted();
-      const findMs = performance.now() - inputStarted;
+      await expect(find).toHaveValue('');
+      await userEvent.click(find);
+      const fourth = canvas.getByRole('article', { name: 'Observatory 4' });
+      const findPaint = new Promise<{ findMs: number; match: Element | null }>((resolve) => {
+        find.addEventListener(
+          'input',
+          async () => {
+            const inputStarted = performance.now();
+            await painted();
+            const findMs = performance.now() - inputStarted;
+            const match = fourth.querySelector('a[href$="/issues/8799"]');
+            resolve({ findMs, match });
+          },
+          { once: true },
+        );
+      });
+      await userEvent.keyboard('y');
+      const { findMs, match } = await findPaint;
       console.info('Large Work map Find keystroke (ms)', findMs.toFixed(1));
       await expect(findMs).toBeLessThan(largePlanBudget.find);
-      await expect(result).toBeVisible();
+      await expect(match).toBeVisible();
+      await expect(longTitle).not.toBeInTheDocument();
+
+      const clear = canvas.getByRole('button', { name: 'Clear' });
+      const toggle = () => closed.getByRole('button', { name: /Observatory 4/ });
+      await userEvent.click(clear);
+      await expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+
+      const name = 'Open issue #8799 on GitHub';
+      await expect(closed.queryByRole('link', { name })).toBeNull();
+      await userEvent.type(find, '#8799');
+      await expect(await closed.findByRole('link', { name })).toBeVisible();
       await expect(find).toHaveValue('#8799');
       await expect(
         closed.getByRole('button', { name: /Observatory 4/, expanded: true }),
       ).toBeVisible();
 
       await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+      await expect(toggle()).toHaveAttribute('aria-expanded', 'false');
       await userEvent.click(canvas.getByRole('button', { name: /Blocked/, pressed: false }));
+      await expect(toggle()).toHaveAttribute('aria-expanded', 'true');
       await expect(closed.getByRole('link', { name: 'Open issue #8600 on GitHub' })).toBeVisible();
     }),
 };
@@ -1165,7 +1181,7 @@ export const WaitsOnShowsUnfinishedDependenciesForOpenItems: Story = {
     board: quietBoard,
     plan: {
       ...contractPlan,
-      goals: [reviewGoal(['active', 'done', 'dropped', 'before', 'finished'])],
+      goals: [reviewGoal(['active', 'done', 'dropped', 'before', 'finished', 'proof', 'ink'])],
       lanes: [
         reviewItem('active', 'Print the chart', 'running', { waitsOn: ['before', 'finished'] }),
         reviewItem('done', 'Store the old chart', 'done', { waitsOn: ['before'] }),
@@ -1173,6 +1189,8 @@ export const WaitsOnShowsUnfinishedDependenciesForOpenItems: Story = {
         reviewItem('before', 'Choose paper', 'not_started', {
           link: 'https://github.com/example/arcade/issues/6',
         }),
+        reviewItem('proof', 'Check the proof', 'blocked', { waitsOn: ['ink'] }),
+        reviewItem('ink', 'Mix the ink', 'not_started'),
         reviewItem('finished', 'Prepare the press', 'done', {
           link: 'https://github.com/example/arcade/issues/7',
         }),
@@ -1184,6 +1202,7 @@ export const WaitsOnShowsUnfinishedDependenciesForOpenItems: Story = {
     const goal = goalCard(canvasElement, 'Orbit chart');
     const row = (name: string) => within(goal.getByText(name).closest('li') as HTMLElement);
     await expect(row('Print the chart').getByText('Waits on #6')).toBeVisible();
+    await expect(row('Check the proof').getByText('Waits on an item on the map')).toBeVisible();
     for (const title of ['Store the old chart', 'Retire the draft']) {
       const closed = row(title);
       await expect(closed.getByText(title)).toBeVisible();

@@ -1,7 +1,7 @@
-/* The prompt a reader pastes into their coding agent to set up the plan board. It is the fence under
+/* The prompt a reader pastes into their coding agent to set up Work map. It is the fence under
    "Let your agent set it up" in docs/how-to/05-plan-board.md, held equal by setupPrompt.test.ts, so
    the guide stays the prose and the page never drifts from it. */
-export const PLAN_SETUP_PROMPT = `Please set up the Compass plan board for me.
+export const PLAN_SETUP_PROMPT = `Please set up Work map in Compass for me.
 
 1. Read https://raw.githubusercontent.com/spacedock-dev/compass/main/docs/how-to/05-plan-board.md
    and follow the steps for plan files, GitHub or Linear.
@@ -12,8 +12,8 @@ export const PLAN_SETUP_PROMPT = `Please set up the Compass plan board for me.
 3. Show me the compass-plan.json you plan to write before saving it. It is the only file you may
    create or change. Don't edit, move or commit my plan files or anything in my repositories.
 4. Run --diagnose to check the declarations and whether Compass can find the CLI.
-   Open Plan and check Sources to see whether the tracker read succeeded.
-5. Ask me to open Plan on the dashboard and tell you whether it looks right.
+   Open Work map and check Sources to see whether the tracker read succeeded.
+5. Ask me to open Work map on the dashboard and tell you whether it looks right.
 6. Explain the optional session summary, including what it sends. Turn it on only if I say yes.
 
 When you're done, tell me what you set up and anything Compass refused.`;

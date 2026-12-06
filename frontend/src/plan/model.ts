@@ -158,7 +158,7 @@ export const SOURCE_REFUSALS = {
   expired: 'The last read is out of date.',
   'plan-read-unavailable': 'Compass could not refresh Work map.',
   refreshing: PLAN_WORDS.readingGitHub,
-  'unsafe lane identifier': 'The item name has characters Compass does not accept.',
+  'unsafe lane identifier': 'Compass could not use this brief’s file name.',
 } as const;
 
 export type PlanRefusalReason = keyof typeof SOURCE_REFUSALS;

@@ -1174,7 +1174,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'New label',
       'A line of work serving a plan goal',
       'Working, a session state',
-      'Plan goals and lane counts',
+      'Lane stays in setup',
     ]),
     planNoLanesFound: kept([
       PLAN_WORDS.noItemsFound,

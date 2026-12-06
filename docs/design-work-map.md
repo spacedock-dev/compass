@@ -199,17 +199,19 @@ numbered steps per goal, whole-goal and shared items, unmeasured states, and lon
 
 | Run | First render | Find keystroke |
 |---|---:|---:|
-| 1 | 196.4 ms | 46.0 ms |
-| 2 | 212.9 ms | 44.2 ms |
-| 3 | 214.8 ms | 39.1 ms |
-| Story budget | 500 ms | 150 ms |
+| 1 | 201.0 ms | 59.7 ms |
+| 2 | 197.5 ms | 59.7 ms |
+| 3 | 199.1 ms | 61.3 ms |
+| Story budget | 345 ms | 110 ms |
 
 First render starts when the synthetic API receives the request. It includes the
-response, parsing and the React update. Find starts at the input event for the last
-digit of `#8799`. Both measurements end after the relevant content appears and
-Chromium has a frame to paint it. Each row comes from a fresh browser run.
-The budgets leave more than twice the slowest first render and three times the
-slowest Find keystroke for variation across test machines.
+response, parsing and the React update. Find starts at the input event for the first
+letter, `y`, from the unfiltered map. This removes the nonmatching long titles and opens
+the fourth goal with its matches. Both measurements end after the relevant content appears
+and Chromium has a frame to paint it. Each row comes from a fresh browser run.
+The budgets leave about 72% headroom for the first render and 79% for Find over the slowest
+standalone runs. Three runs of the whole story file peaked at 67.4 ms for Find. The exact-number search
+for `#8799` runs separately after Clear.
 
 The existing opening rule was enough. Up to three goals with Waiting on you or
 Blocked items open at first. If none need attention, the first goal with work in

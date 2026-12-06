@@ -64,7 +64,7 @@ describe('the Plan destination follows the published plan', () => {
     );
     expect(screen.getByRole('heading', { name: 'Work map', level: 1 })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'All sessions' })).toBeNull();
-    expect(screen.getByText(/^Please set up the Compass plan board for me\./)).toBeVisible();
+    expect(screen.getByText(/^Please set up Work map in Compass for me\./)).toBeVisible();
     expect(screen.getByText(/^Please set up/).textContent).toBe(PLAN_SETUP_PROMPT);
     expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
     const guide = screen.getByRole('link', { name: 'Read the full guide' });
@@ -322,7 +322,7 @@ describe('the Plan destination follows the published plan', () => {
     ['branch missing', 'The branch is missing.'],
     ['not in branch', 'The file is not on the branch.'],
     ['not a regular file in branch', 'The file on the branch is not a regular file.'],
-    ['unsafe lane identifier', 'The item name has characters Compass does not accept.'],
+    ['unsafe lane identifier', 'Compass could not use this brief’s file name.'],
     ['a reason from a newer server', 'The source could not be read.'],
   ])('says why a source was refused: %s', async (reason, sentence) => {
     const page = mountPlan({
@@ -454,7 +454,7 @@ describe('the Plan destination follows the published plan', () => {
       ],
       [
         'Item briefs1 read',
-        'Item briefRefusedThe item name has characters Compass does not accept.',
+        'Item briefRefusedCompass could not use this brief’s file name.',
         '2 item briefsRefusedThe source did not have the expected format.',
       ],
     ],

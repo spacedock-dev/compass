@@ -20,7 +20,9 @@ describe('the Plan setup prompt', () => {
   });
 
   it('opens with the request the guide opens with', () => {
-    expect(PLAN_SETUP_PROMPT.split('\n')[0]).toBe('Please set up the Compass plan board for me.');
+    expect(PLAN_SETUP_PROMPT).toContain('Open Work map and check Sources');
+    expect(PLAN_SETUP_PROMPT).toContain('Ask me to open Work map on the dashboard');
+    expect(PLAN_SETUP_PROMPT.split('\n')[0]).toBe('Please set up Work map in Compass for me.');
   });
 
   it('links to the public guide', () => {

@@ -1399,9 +1399,9 @@ labels. The separate `blocked_labels` response carries issue coordinates and lab
 are removed when capture finishes, including on handled errors. Complete measurements are fresh for
 30 seconds. A Plan fetch in the last 15 seconds of that time queues
 the next read while the current measurement stays published, so the page can take the new one
-before the old one expires. While Plan is open, a source can refresh about every 18 to 20
+before the old one expires. While Work map is open, a source can refresh about every 18 to 20
 seconds, roughly twice the earlier rate. Each GitHub read can make several requests that count
-against the signed-in account's API allowance. After a failed early read, Plan keeps the
+against the signed-in account's API allowance. After a failed early read, Work map keeps the
 measurement until it expires and then shows the failure. A later fetch can retry 30 seconds
 after the failure. The last failure reason remains visible through the retry, with the
 source unmeasured. Expired measurements may remain in memory until evicted on
@@ -5775,7 +5775,7 @@ What is never written to it, under any circumstances and with no exception avail
 
 - Tool input, in whole or in part, including any substring of a command.
 - Paths. Neither a session's working directory nor any path a tool touched.
-- File contents, of any file. This includes all text and source records from the [Plan board](#published-plan-fields).
+- File contents, of any file. This includes all text and source records from the [Work map](#published-plan-fields).
 
 **Prompt-derived text is avoided by default and allowlisted per field when a feature needs it.**
 Until 2026-09-04 this was a fourth outright prohibition, and DEC-13 replaced it with the allowlist

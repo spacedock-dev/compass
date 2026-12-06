@@ -211,7 +211,7 @@ export function Help() {
             a <RouteLink route={{ view: 'projects' }}>project page</RouteLink>.
           </p>
         </Disclosure>
-        <Disclosure className="px-6" disclosureKey="help:plan" summary="What is Work map?">
+        <Disclosure className="px-6" disclosureKey="help:plan" summary="What is the Work map?">
           <p>
             Work map shows your goals, the items that serve each one, and what is waiting on you.{' '}
             {plan ? (
