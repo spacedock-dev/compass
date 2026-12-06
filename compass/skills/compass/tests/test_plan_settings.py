@@ -71,6 +71,40 @@ class PlanSettingsTest(unittest.TestCase):
         self.assertEqual(disabled.reason, "plan is off")
         self.assertIsNone(disabled.settings)
 
+    def test_step_templates_require_text_fields_and_a_level_below_heading_goals(self) -> None:
+        for level, kind, expected in (
+            (4, "text", None),
+            (3, "text", settings.MALFORMED),
+            (4, "slug", settings.MALFORMED),
+        ):
+            with self.subTest(level=level, kind=kind):
+                doc = self.fixture("variant")
+                doc["goals"].update(done_form="label")
+                doc["goals"].pop("done_heading_level", None)
+                doc["goals"]["step"] = {
+                    "heading_level": level,
+                    "template": [
+                        "Step: ",
+                        {"name": "name", "kind": kind, "max_chars": 40},
+                        " | Done when: ",
+                        {"name": "done_when", "kind": "text", "max_chars": 80},
+                    ],
+                }
+                self.assertEqual(expected, self.load(doc).reason)
+
+    def test_non_step_templates_still_refuse_interior_text_fields(self) -> None:
+        doc = self.fixture()
+        doc["goals"]["templates"] = [
+            [
+                "- ",
+                {"name": "id", "kind": "goal_id", "max_chars": 8},
+                ": ",
+                {"name": "title", "kind": "text", "max_chars": 20},
+                " suffix",
+            ]
+        ]
+        self.assertEqual(settings.MALFORMED, self.load(doc).reason)
+
     def test_sparse_tracker_settings_leave_local_sources_undeclared(self) -> None:
         declaration = {"provider": "github", "kind": "milestone", "repo": "Owner/Repo", "number": 7}
         sparse = self.loaded({"version": 1, "trackers": [declaration]})

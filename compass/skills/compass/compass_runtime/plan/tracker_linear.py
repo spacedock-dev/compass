@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from datetime import date
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -166,7 +167,7 @@ def _milestone_done_when(
             tracker_source.linear_id(parent["id"]) != project_id
         ):
             return None
-        return markdown.description_done_when(row["description"])
+        return markdown.description_done_when(row["description"], maximum=2048)
     except (ValueError, TrackerError):
         return None
 
@@ -195,7 +196,11 @@ def _project_steps(
         for identity in placements:
             row = milestones[identity]
             order = row.get("sortOrder")
-            if type(order) is not int:
+            if (
+                isinstance(order, bool)
+                or not isinstance(order, (int, float))
+                or (isinstance(order, float) and not math.isfinite(order))
+            ):
                 return ()
             ordered.append((order, identity, _name(row["name"])))
     except (KeyError, ValueError, TrackerError):

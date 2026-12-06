@@ -271,6 +271,22 @@ class PlanPublicationTest(PlanRepoTestCase):
                     ],
                 )
 
+    def test_a_reader_gets_a_file_refusal_for_an_empty_step_heading(self) -> None:
+        for heading in ("###", "  ###   "):
+            with self.subTest(heading=heading):
+                self.write_sources(
+                    {
+                        "goals": f"## Goals\n- G1: First show\n{heading}\n### Step: Sky | Done when: Ready.\n"
+                    }
+                )
+                self.file_step_settings()
+                payload, _ = self.payload()
+                self.assertEqual([], payload["goals"])
+                self.assertIn(
+                    "malformed",
+                    [row["reason"] for row in payload["sources"] if row["kind"] == "goals"],
+                )
+
     def test_a_reader_gets_a_settings_refusal_for_an_invalid_step_template(self) -> None:
         self.file_step_settings()
         path = self.home / settings.FILENAME
@@ -293,8 +309,15 @@ class PlanPublicationTest(PlanRepoTestCase):
                 )
 
     def test_a_reader_gets_a_file_refusal_when_steps_exceed_the_row_cap(self) -> None:
-        headings = "".join(f"### Step: Chart {i} | Done when: Ready.\n" for i in range(3))
-        self.write_sources({"goals": f"## Goals\n- G1: First show\n{headings}"})
+        self.write_sources(
+            {
+                "goals": (
+                    "## Goals\n- G1: First show\n### Step: Chart | Done when: Ready.\n"
+                    "### Step: Dome | Done when: Ready.\n- G2: Second show\n"
+                    "### Step: Moon | Done when: Ready.\n"
+                )
+            }
+        )
         self.file_step_settings()
         with mock.patch("compass_runtime.plan.markdown.MAX_ROWS", 2):
             payload, _ = self.payload()
@@ -321,6 +344,36 @@ class PlanPublicationTest(PlanRepoTestCase):
                 (row["label"], row["state"], row["reason"])
                 for row in payload["sources"]
                 if row["kind"] == "lane brief"
+            ],
+        )
+
+    def test_a_reader_gets_a_brief_refusal_without_serves_or_with_ambiguous_goals(self) -> None:
+        self.write_sources(
+            {
+                "goals": "## Goals\n- G1: First show\n### Step: Sky | Done when: Ready.\n",
+                "other": "## Goals\n- G1: Repeat show\n### Step: Sky | Done when: Ready.\n",
+            }
+        )
+        self.file_step_settings()
+        path = self.home / settings.FILENAME
+        doc = json.loads(path.read_bytes())
+        doc["repos"][0]["files"]["goals"].append("plan/other.md")
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        (self.briefs / "unserved.md").write_text("Goal: A lane\nStep: Sky\n", encoding="utf-8")
+        (self.briefs / "ambiguous.md").write_text(
+            "Goal: A lane\nServes: G1\nStep: Sky\n", encoding="utf-8"
+        )
+        payload, _ = self.payload()
+        self.assertEqual([], payload["lanes"])
+        self.assertCountEqual(
+            ["First show", "Repeat show"], [goal["title"] for goal in payload["goals"]]
+        )
+        self.assertCountEqual(
+            ["ambiguous", "unserved"],
+            [
+                row["label"]
+                for row in payload["sources"]
+                if row["kind"] == "lane brief" and row["reason"] == "malformed"
             ],
         )
 

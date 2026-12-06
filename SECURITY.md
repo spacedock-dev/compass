@@ -1364,14 +1364,19 @@ tracker credentials and removes inherited GitHub token variables from the child'
 
 The queries read the declaration's source and its issue membership. They use IDs, numbers,
 titles and URLs, issue state and close reason, issue update times, milestone due dates, project
-field IDs and names, selected status values, and pagination totals and cursors. A project read
-also uses issue milestone descriptions and checks that the milestone URL names the issue's
-repository. A parent issue read requests direct sub-issue bodies for step completion text and
+field IDs and names, selected status values, and pagination totals and cursors. After reading
+project membership, Compass uses an optional paginated query for each issue's milestone number,
+title, URL and due date. The issue identities must match the membership read, and a milestone URL
+must name its issue's repository. A parent issue read requests direct sub-issue child counts and
 pages one level of children. It can show up to 200 items, including direct sub-issues with no
-children. If Compass cannot verify child membership within the read budgets, the original
-direct sub-issue list stays available. The milestone REST endpoint returns its standard
-response, including a description if one exists. Compass does not use that description and
-does not query issue comments.
+children. If Compass cannot verify milestone or child membership within the read budgets, the
+original flat list stays available.
+
+After step membership is verified, Compass can read each project's used milestone through the
+milestone REST endpoint or each parent step's body through a separate issue query. The REST
+endpoint returns its standard response, including a description if one exists. These optional
+reads share the source's command, time and byte budgets. Failed or oversized completion reads leave
+their step's completion text empty. Compass does not query issue comments.
 
 A source with `ask_labels` also reads each member issue's label names and assignee logins, along
 with the signed-in account's login from each issue page. The sets must be complete and contain at
@@ -1457,8 +1462,9 @@ and caps the step name and Done when text. A missing item row, incomplete or con
 membership, or an invalid step list yields `steps: []` and leaves the goal and its available
 items in the flat list. Steps can carry names and completion text from the goals file, from
 project milestones, or from GitHub direct sub-issues with children. A tracker step uses a
-`Done when` line or the first sentence of its description or issue body. The API publishes
-only that selected text through the filter above. See the
+`Done when` line or the first sentence of its description or issue body. Compass masks links
+and credentials in the complete text before choosing that line or sentence. It leaves the
+condition empty when it cannot safely publish the excerpt as a single line. See the
 [Work map contract](docs/design-work-map.md#published-plan) for membership and order.
 
 A configured reply has `state: ready` and the following fields.

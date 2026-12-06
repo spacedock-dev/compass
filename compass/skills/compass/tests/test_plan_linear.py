@@ -213,6 +213,47 @@ class LinearTrackerTest(unittest.TestCase):
             model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
         )
 
+    def test_a_reader_gets_safe_completion_text_without_losing_tracker_steps(self) -> None:
+        cases = (
+            (
+                '[Guide](./private/guide.md "A title\nDone when: CANARY_LINK_TITLE.\nMore words.")',
+                "[Guide]",
+            ),
+            ('password="CANARY. Quoted remainder" ready. Next sentence.', "redacted"),
+            ('Done when: password="CANARY\nquoted remainder" ready.', None),
+            ('Done when: password="CANARY\n' + "Q" * 600 + '" ready.', None),
+            ("Done when: Unsafe \x1b control", None),
+            ("Done when: Unsafe \x1f control", None),
+            ("Unsafe \x80 control. Next sentence.", None),
+            ("Done when: Unsafe \u202e control", None),
+            ("Done when: " + "A" * 600, "capped"),
+            ("Done when: " + "A" * 4100, None),
+        )
+        for index, (description, expected) in enumerate(cases):
+            with self.subTest(case=index):
+                fixture = self.work_map_replay()
+                milestone = fixture["milestones"][0]
+                view = fixture["views"][milestone["id"]]
+                view["description"] = description
+                self.responses["milestone", "view", milestone["id"]] = (0, view, b"")
+                payload = self.work_map_payload()
+                step = next(
+                    row for row in payload["goals"][0]["steps"] if row["name"] == "Star cards"
+                )
+                self.assertEqual(4, len(payload["goals"][0]["lanes"]))
+                self.assertCountEqual(
+                    payload["goals"][0]["lanes"],
+                    [item for row in payload["goals"][0]["steps"] for item in row["items"]],
+                )
+                self.assertEqual(1, len(step["items"]))
+                if expected == "redacted":
+                    self.assertFalse("CANARY" in (step["doneWhen"] or ""))
+                    self.assertTrue((step["doneWhen"] or "").endswith(" ready."))
+                elif expected == "capped":
+                    self.assertEqual(512, len(step["doneWhen"]))
+                else:
+                    self.assertEqual(expected, step["doneWhen"])
+
     def test_a_reader_gets_linear_steps_in_manual_order_and_one_whole_goal_item(self) -> None:
         fixture = self.work_map_replay()
         chart = fixture["issues"][2]
@@ -341,6 +382,26 @@ class LinearTrackerTest(unittest.TestCase):
             sum(call.args[0][4:6] == ["milestone", "view"] for call in self.runner.call_args_list),
         )
 
+    def test_a_reader_gets_fractional_manual_order_and_stable_ties(self) -> None:
+        fixture = self.work_map_replay()
+        milestones = fixture["milestones"]
+        milestones[0]["sortOrder"] = 10.5
+        milestones[1]["sortOrder"] = 10.25
+        milestones[2]["sortOrder"] = 10.5
+        payload = self.work_map_payload()
+        tied = sorted((milestones[0], milestones[2]), key=lambda row: row["id"])
+        self.assertEqual(
+            [milestones[1]["name"], *(row["name"] for row in tied), "Across all steps"],
+            [step["name"] for step in payload["goals"][0]["steps"]],
+        )
+
+    def test_a_reader_gets_flat_linear_items_when_manual_order_is_boolean(self) -> None:
+        fixture = self.work_map_replay()
+        fixture["milestones"][0]["sortOrder"] = True
+        payload = self.work_map_payload()
+        self.assertEqual([], payload["goals"][0]["steps"])
+        self.assertEqual(4, len(payload["lanes"]))
+
     def test_a_reader_keeps_linear_project_items_when_milestone_placement_is_unproved(self) -> None:
         for field in ("foreign", "missing", "order"):
             with self.subTest(field=field):
@@ -354,6 +415,146 @@ class LinearTrackerTest(unittest.TestCase):
                 payload = self.work_map_payload()
                 self.assertEqual([], payload["goals"][0]["steps"])
                 self.assertEqual(4, len(payload["lanes"]))
+
+    def test_a_reader_gets_flat_items_when_linear_milestone_list_cannot_prove_placement(
+        self,
+    ) -> None:
+        for mode in ("absent reference", "duplicate", "oversized", "nonfinite"):
+            with self.subTest(mode=mode):
+                fixture = self.work_map_replay()
+                milestones = fixture["milestones"]
+                if mode == "absent reference":
+                    fixture["issues"][0]["projectMilestone"]["id"] = str(UUID(int=999))
+                elif mode == "duplicate":
+                    milestones.append(milestones[0].copy())
+                elif mode == "oversized":
+                    milestones.extend(
+                        dict(milestones[0], id=str(UUID(int=1000 + i)))
+                        for i in range(200 - len(milestones))
+                    )
+                else:
+                    milestones[0]["sortOrder"] = float("inf")
+                    encoded = json.dumps(milestones).replace("Infinity", "1e400").encode()
+                    self.responses["milestone", "list"] = (0, encoded, b"")
+                self.runner.reset_mock()
+                payload = self.work_map_payload()
+                self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertEqual(4, len(payload["lanes"]))
+                self.assertFalse(
+                    any(
+                        call.args[0][4:6] == ["milestone", "view"]
+                        for call in self.runner.call_args_list
+                    )
+                )
+
+    def test_a_reader_keeps_flat_linear_items_when_the_optional_list_times_out(self) -> None:
+        self.work_map_replay()
+        current_time = 100.0
+
+        def clock() -> float:
+            return current_time
+
+        def slow_list(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+            nonlocal current_time
+            if argv[4:6] == ["milestone", "list"]:
+                current_time = options["deadline"] + 0.01
+                raise subprocess.TimeoutExpired(argv, options["timeout"])
+            return self.run_cli(argv, **options)
+
+        self.clock = clock
+        self.runner.side_effect = slow_list
+        payload = self.work_map_payload()
+        self.assertEqual([], payload["goals"][0]["steps"])
+        self.assertEqual(4, len(payload["lanes"]))
+        self.assertEqual(3, self.runner.call_count)
+
+    def test_a_reader_loses_only_the_linear_condition_when_a_view_is_unusable(self) -> None:
+        for mode in ("foreign project", "missing description", "wrong description type"):
+            with self.subTest(mode=mode):
+                fixture = self.work_map_replay()
+                identity = fixture["milestones"][0]["id"]
+                view = fixture["views"][identity]
+                if mode == "foreign project":
+                    view["project"] = {"id": PROJECT}
+                elif mode == "missing description":
+                    del view["description"]
+                else:
+                    view["description"] = [view["description"]]
+                self.responses["milestone", "view", identity] = (0, view, b"")
+                self.runner.reset_mock()
+                payload = self.work_map_payload()
+                steps = payload["goals"][0]["steps"]
+                self.assertEqual(
+                    ["Dome", "Sky chart", "Star cards", "Across all steps"],
+                    [step["name"] for step in steps],
+                )
+                self.assertEqual(
+                    [None, "Visitors can read planetarium.example", None, None],
+                    [step["doneWhen"] for step in steps],
+                )
+                self.assertEqual(
+                    3,
+                    sum(
+                        call.args[0][4:6] == ["milestone", "view"]
+                        for call in self.runner.call_args_list
+                    ),
+                )
+
+    def test_a_reader_keeps_linear_steps_when_the_refresh_command_or_byte_budget_is_spent(
+        self,
+    ) -> None:
+        for count, byte_cap, descriptions, views in (
+            (31, tracker_cli.REFRESH_BYTES, 29, 29),
+            (3, 13_000, 1, 2),
+        ):
+            with self.subTest(count=count):
+                project = {"id": PROJECT}
+                milestones = [
+                    {
+                        "id": str(UUID(int=1000 + i)),
+                        "name": f"Step {i}",
+                        "targetDate": None,
+                        "sortOrder": i,
+                        "project": project,
+                    }
+                    for i in range(count)
+                ]
+                self.responses["milestone", "list"] = (0, milestones, b"")
+                self.responses["issue", "query"] = (
+                    0,
+                    [
+                        dict(issue(i + 1), projectMilestone={"id": milestone["id"]})
+                        for i, milestone in enumerate(milestones)
+                    ],
+                    b"",
+                )
+                description = "Ready." if count == 31 else "Ready. " + "D" * 5500
+                for milestone in milestones:
+                    self.responses["milestone", "view", str(milestone["id"])] = (
+                        0,
+                        dict(milestone, description=description),
+                        b"",
+                    )
+                self.runner.reset_mock()
+                with mock.patch.object(tracker_cli, "REFRESH_BYTES", byte_cap):
+                    data = self.measurement()
+                payload = publish._project(
+                    model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
+                )
+                self.assertEqual(count, len(payload["lanes"]))
+                steps = payload["goals"][0]["steps"]
+                self.assertEqual(count, len(steps))
+                self.assertEqual(
+                    ["Ready."] * descriptions + [None] * (count - descriptions),
+                    [step["doneWhen"] for step in steps],
+                )
+                self.assertEqual(
+                    views,
+                    sum(
+                        call.args[0][4:6] == ["milestone", "view"]
+                        for call in self.runner.call_args_list
+                    ),
+                )
 
     def test_a_reader_gets_a_flat_linear_milestone_or_project_without_milestones(self) -> None:
         cases = Path(__file__).with_name("fixtures") / "work-map"

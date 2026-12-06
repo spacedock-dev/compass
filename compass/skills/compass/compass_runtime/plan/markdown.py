@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import TYPE_CHECKING, NamedTuple
 
+from compass_runtime import records
+
 from . import grammar, model
 from .settings import BriefLabel
 
@@ -24,6 +26,7 @@ MAX_ROWS = 1000
 MAX_TEXT_CHARS = 512
 
 _HEADING = re.compile(r" {0,3}(#{1,6}) +(\S.*)")
+_EMPTY_HEADING = re.compile(r" {0,3}(#{1,6}) *")
 _LIST_ITEM = re.compile(r" {0,3}(?:[-*+]|[0-9]{1,9}[.)]) +(.+)")
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
 _TABLE_DIVIDER = re.compile(r":?-{3,}:?")
@@ -40,6 +43,9 @@ _FLOW = re.compile(r"(flowchart|graph) +(?:LR|RL|TB|TD|BT)")
 _TRAILING_DATE = re.compile(r" +[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _DONE_WHEN = re.compile(r"Done when(?: *: *| +|$)(.*)")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+_MULTILINE_VALUE = re.compile(
+    r"""[=:] *(?:"(?:[^"\\\n]|\\[^\n])*+\\?\n|'(?:[^'\\\n]|\\[^\n])*+\\?\n)"""
+)
 
 
 class ParseError(ValueError):
@@ -115,16 +121,31 @@ def _text(value: str, maximum: int = MAX_TEXT_CHARS) -> str:
     return value
 
 
-def description_done_when(description: object) -> str | None:
+def description_done_when(description: object, *, maximum: int = 4096) -> str | None:
     if not isinstance(description, str):
         return None
-    for line in description.splitlines():
+    text, _ = records.hosts_only(records.redact_secrets(description))
+    lines = text.replace("\r\n", "\n").split("\n")
+    if not all(grammar.is_line(line) for line in lines):
+        return None
+    joined = " ".join(lines)
+    # The whole-field redactor deliberately stops a quoted value at a newline.
+    # A match revealed only by joining those lines cannot safely supply an excerpt.
+    if len(lines) > 1 and (
+        _MULTILINE_VALUE.search(text) or records.redact_secrets(joined) != joined
+    ):
+        return None
+    chosen = None
+    for line in lines:
         match = _DONE_WHEN.fullmatch(line.strip())
         if match is not None:
-            return " ".join(match[1].split()) or None
-    text = " ".join(description.split())
-    end = _SENTENCE_END.search(text)
-    return (text if end is None else text[: end.start()]) or None
+            chosen = " ".join(match[1].split())
+            break
+    if chosen is None:
+        text = " ".join(joined.split())
+        end = _SENTENCE_END.search(text)
+        chosen = text if end is None else text[: end.start()]
+    return chosen if 0 < len(chosen) <= maximum and grammar.is_line(chosen) else None
 
 
 def _label(line: Line, spec: settings.BriefLabel, emphasis: tuple[str, ...]) -> str | None:
@@ -256,8 +277,15 @@ def _goal_match(line: Line, spec: settings.Goals) -> dict[str, str] | None:
 
 
 def _step_match(line: Line, spec: settings.StepHeading | None) -> tuple[str, str] | None:
+    if spec is None:
+        return None
     heading = line.heading()
-    if spec is None or heading is None or heading[0] != spec.level:
+    if heading is None:
+        empty = _EMPTY_HEADING.fullmatch(line.text)
+        if empty is not None and len(empty[1]) == spec.level:
+            raise ParseError
+        return None
+    if heading[0] != spec.level:
         return None
     fields = spec.template.match(heading[1])
     if fields is None:
