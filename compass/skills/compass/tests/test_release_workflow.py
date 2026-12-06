@@ -1763,8 +1763,10 @@ class AttestCliJobTest(unittest.TestCase):
                 'scripts/publish-cli.sh "$TAG" "$RUNNER_TEMP/cli" --dry-run',
                 'manifest="$RUNNER_TEMP/cli/checksums.txt"',
                 """digest=$(sha256sum < "$manifest" | cut -d ' ' -f 1)""",
-                r"""{ cat "$manifest"; printf '%s  checksums.txt\n' "$digest"; }"""
-                ' > "$RUNNER_TEMP/cli-attestation-subjects.txt"',
+                (
+                    r"""{ cat "$manifest"; printf '%s  checksums.txt\n' "$digest"; }"""
+                    ' > "$RUNNER_TEMP/cli-attestation-subjects.txt"'
+                ),
                 'printf \'checksums_sha256=%s\\n\' "$digest" >> "$GITHUB_OUTPUT"',
             ],
             code(prepare["run"]).splitlines(),

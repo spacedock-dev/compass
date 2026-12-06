@@ -677,11 +677,15 @@ class WriteCredentialRestoresNoCacheTest(unittest.TestCase):
             ({"uses": "pnpm/setup@sha", "with": {"cache": False}}, True),
             ({"uses": "pnpm/action-setup@unread", "with": {"cache": False}}, True),
             (
-                {"uses": "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"},
+                {
+                    "uses": "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+                },
                 False,
             ),
             (
-                {"uses": "actions/attest-build-provenance@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                {
+                    "uses": "actions/attest-build-provenance@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
                 True,
             ),
             ({"uses": "someone/unread-action@sha"}, True),
