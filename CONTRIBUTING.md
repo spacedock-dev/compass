@@ -744,8 +744,11 @@ and publishes a GitHub Release with generated notes. `stable` is what the shared
 release that did not move it would leave the marketplace serving an older Compass.
 Beside that, four jobs with no credentials build the standalone `compass` binary with PyInstaller,
 one on each OS and architecture, and the release waits for all four, so a failed build stops it
-before anything is published. After the release is created, a separate job that holds the write
-token but not the key attaches the four archives and `checksums.txt` to it, and another job with a
+before anything is published. Another job with no secret and no write token signs the four archives
+and their `checksums.txt` with a GitHub build-provenance attestation, and the release waits for it
+too. After the release is created, a separate job that holds the write token but not the key
+attaches the four archives and `checksums.txt` to it, but only when the checksum file it generates
+matches the one that was signed, and another job with a
 read-only token and a key to the marketplace repository alone stamps the new version onto Compass's
 marketplace listing. A last job, once the archives are attached, holds a read-only token and a key to
 the Homebrew tap alone, and writes `Formula/compass.rb` there from the release's published
