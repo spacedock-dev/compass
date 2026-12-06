@@ -29,11 +29,13 @@ Revision = tuple[float, int]
 # recorded the session's end, in board order. An empty directory field means the live row
 # supplied no usable path. Only the plan's lane join reads these.
 SessionFolders = tuple[tuple[str, str, str, bool], ...]
+SessionWaits = tuple[tuple[str, str, str], ...]
 
 
 class PlanSessions(NamedTuple):
     folders: SessionFolders
     complete: bool
+    waiting: SessionWaits = ()
 
 
 class PlanCoverage(NamedTuple):
@@ -55,6 +57,7 @@ class Entry(NamedTuple):
     validate: Callable[[], bool] | None
     folders: SessionFolders
     coverage: PlanCoverage
+    waiting: SessionWaits
 
 
 def format_revision(revision: Revision) -> str:
@@ -83,7 +86,7 @@ class Snapshot:
         with self._lock:
             return self._generation
 
-    def publish(
+    def publish(  # noqa: PLR0913 - body and private metadata share a revision fence
         self,
         key: SnapshotKey,
         body: bytes,
@@ -94,6 +97,7 @@ class Snapshot:
         validate: Callable[[], bool] | None = None,
         folders: SessionFolders = (),
         coverage: PlanCoverage = _COMPLETE_COVERAGE,
+        waiting: SessionWaits = (),
     ) -> tuple[Revision, bool]:
         """Mint a revision for `body`, and keep it unless a `clear` came after `generation`.
 
@@ -114,7 +118,7 @@ class Snapshot:
             kept = generation is None or generation == self._generation
             if kept:
                 self._entries[key] = Entry(
-                    revision, body, now, monotonic_now, validate, folders, coverage
+                    revision, body, now, monotonic_now, validate, folders, coverage, waiting
                 )
             return revision, kept
 
@@ -139,7 +143,9 @@ class Snapshot:
             only = default or all_sessions
             if only is None:
                 return None
-            return PlanSessions(only.folders, only.coverage.complete(show_all=default is None))
+            return PlanSessions(
+                only.folders, only.coverage.complete(show_all=default is None), only.waiting
+            )
         newer, older = default, all_sessions
         if all_sessions.revision > default.revision:
             newer, older = all_sessions, default
@@ -150,7 +156,7 @@ class Snapshot:
         complete = newer.coverage.complete(show_all=newer is all_sessions) and all(
             (harness, sid) in keys for harness, sid, _, _ in older.folders
         )
-        return PlanSessions(newer.folders, complete)
+        return PlanSessions(newer.folders, complete, newer.waiting)
 
     def fresh(
         self, key: SnapshotKey, *, now: float, max_age: float, monotonic_now: float | None = None

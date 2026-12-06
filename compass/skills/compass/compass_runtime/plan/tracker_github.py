@@ -157,6 +157,17 @@ query IssueAsks($ids: [ID!]!) {{
 }}
 """
 
+ISSUE_LABELS_QUERY = f"""
+query IssueLabels($ids: [ID!]!) {{
+  nodes(ids: $ids) {{
+    ... on Issue {{
+      id number url
+      labels(first: {_MAX_ASK_MEMBERS + 1}) {{ {_CONNECTION} nodes {{ name }} }}
+    }}
+  }}
+}}
+"""
+
 ISSUE_BLOCKERS_QUERY = f"""
 query IssueBlockers($ids: [ID!]!) {{
   nodes(ids: $ids) {{
@@ -171,6 +182,8 @@ query IssueBlockers($ids: [ID!]!) {{
 """
 
 type Record = dict[str, object]
+type ProjectStatus = tuple[str, str | None]
+type IssueRow = tuple[Record, ProjectStatus | None]
 type PageReader = Callable[[str | None], tuple[str, Record]]
 
 
@@ -459,11 +472,31 @@ def _blocker_read(row: Record, identity: str, lane: model.Lane) -> model.Blocker
         return None
 
 
+def _blocked_labels(
+    child: TrackerCLI, batches: tuple[IssueBatch, ...], configured: tuple[str, ...]
+) -> dict[str, str]:
+    matches = {}
+    for batch in batches:
+        try:
+            _, rows = _issue_details(child, ISSUE_LABELS_QUERY, batch)
+        except (KeyError, ValueError, TrackerError):
+            continue
+        for (identity, lane), row in zip(batch, rows, strict=True):
+            try:
+                if _same_issue(row, identity, lane):
+                    names = _ask_values(row, "labels", "name")
+                    if label := next((label for label in configured if label in names), None):
+                        matches[lane.slug] = label
+            except (KeyError, ValueError, TrackerError):
+                continue
+    return matches
+
+
 def _enrich(
     source: tracker_source.GitHubDeclaration,
     child: TrackerCLI,
     result: model.TrackerData,
-    issues: Sequence[tuple[Record, str | None]],
+    issues: Sequence[IssueRow],
 ) -> model.TrackerData:
     batches = tuple(
         batched(
@@ -475,6 +508,7 @@ def _enrich(
         )
     )
     ask_read = _ask_read(child, batches) if source.ask_labels else None
+    labels = _blocked_labels(child, batches, source.blocked_labels) if source.blocked_labels else {}
     blockers = {}
     for batch in batches:
         try:
@@ -486,13 +520,16 @@ def _enrich(
     return replace(
         result,
         ask_read=ask_read,
-        lanes=tuple(replace(lane, blockers=blockers.get(lane.slug)) for lane in result.lanes),
+        lanes=tuple(
+            replace(lane, blockers=blockers.get(lane.slug), blocked_label=labels.get(lane.slug))
+            for lane in result.lanes
+        ),
     )
 
 
 def _rows(
     goal: model.Goal,
-    issues: Sequence[tuple[Record, str | None]],
+    issues: Sequence[IssueRow],
     *,
     address: model.Address | None = None,
     repo: str | None = None,
@@ -510,9 +547,21 @@ def _rows(
         ):
             raise TrackerError(Reason.PARTIAL)
         coordinates.add(coordinate)
-        ordinary_state = _issue_state(issue)
+        state: str | None
         if project_status is not None:
             project_status_lanes.add(slug)
+            state, reason = project_status
+        else:
+            state = _issue_state(issue)
+            _, close_reason = _issue_status(issue)
+            reason = (
+                {
+                    "NOT_PLANNED": "Closed as not planned.",
+                    "DUPLICATE": "Closed as a duplicate.",
+                }.get(close_reason or "")
+                if state == "dropped"
+                else None
+            )
         lanes[slug] = model.Lane(
             slug,
             _title(issue["title"]),
@@ -520,7 +569,8 @@ def _rows(
             (goal.id,),
             goal.origin.source,
             date=_item_date(issue.get("updatedAt"), "Updated"),
-            state=project_status if project_status is not None else ordinary_state,
+            state=state,
+            state_reason=reason,
             # The issue's own URL was validated above; only its repository and number are kept.
             issue=coordinate,
         )
@@ -685,7 +735,7 @@ def _parent_steps(
     if not any(counts) or sum(count or 1 for count in counts) > _MAX_ITEMS:
         return None
 
-    issues: list[tuple[Record, str | None]] = []
+    issues: list[IssueRow] = []
     steps: list[model.Step] = []
     branches: list[Record] = []
     shared = []
@@ -747,7 +797,9 @@ def _project_field(project: Record, wanted: str) -> str:
     return name
 
 
-def _project_status(item: Record, source: tracker_source.ProjectDeclaration) -> str | None:
+def _project_status(
+    item: Record, source: tracker_source.ProjectDeclaration
+) -> ProjectStatus | None:
     raw = item["status"]
     if raw is None:
         return None
@@ -760,8 +812,13 @@ def _project_status(item: Record, source: tracker_source.ProjectDeclaration) -> 
     name = value["name"]
     if name is None:
         return None
-    word = grammar.folded(grammar.string(name, 256))
-    return source.words.get(word, STATUS_UNKNOWN)
+    name = grammar.string(name, 256)
+    state = source.words.get(grammar.folded(name), STATUS_UNKNOWN)
+    return state, f"The tracker's status is {name}." if state in (
+        "blocked",
+        "waiting",
+        "dropped",
+    ) else None
 
 
 def _milestone_due_key(due: object) -> str | None:
@@ -927,7 +984,7 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
             raise TrackerError(Reason.PARTIAL)
         return tracker_source.node_id(node["id"]), grammar.dictionary(node["items"])
 
-    issues: list[tuple[Record, str | None]] = []
+    issues: list[IssueRow] = []
     expected: dict[str, str] = {}
     for item in _members(page, identity):
         raw = item["content"]

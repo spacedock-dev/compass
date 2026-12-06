@@ -216,6 +216,28 @@ class PlanSettingsTest(unittest.TestCase):
                 )
                 self.assertNotIn(canary, repr(loaded))
 
+    def test_a_reader_gets_a_settings_refusal_for_invalid_blocked_labels(self) -> None:
+        source = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}
+        for value in (
+            "Stopped",
+            [],
+            [23],
+            [" "],
+            ["a" * 129],
+            ["same", "same"],
+            list(map(str, range(33))),
+        ):
+            with self.subTest(value=value):
+                result = self.load(
+                    {"version": 1, "trackers": [{**source, "blocked_labels": value}]}
+                )
+                self.assertIsNone(result.settings)
+                self.assertEqual(
+                    "Tracker 1: invalid blocked_labels (a list of 1 to 32 different labels, each "
+                    "not blank and at most 128 characters)",
+                    result.detail,
+                )
+
     def test_diagnosis_names_the_tracker_entry_and_what_is_wrong_with_it(self) -> None:
         canary = "synthetic-private-value"
         good = {"provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7}

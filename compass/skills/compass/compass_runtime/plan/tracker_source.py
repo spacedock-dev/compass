@@ -150,6 +150,7 @@ class RepositoryDeclaration:
     ask_labels: tuple[str, ...] = ()
     done_when: str | None = None
     review_labels: tuple[str, ...] = ()
+    blocked_labels: tuple[str, ...] = ()
 
     @property
     def key(self) -> SourceKey:
@@ -171,6 +172,7 @@ class ProjectDeclaration:
     ask_labels: tuple[str, ...] = ()
     done_when: str | None = None
     review_labels: tuple[str, ...] = ()
+    blocked_labels: tuple[str, ...] = ()
 
     @property
     def key(self) -> SourceKey:
@@ -240,7 +242,7 @@ def declaration(value: object) -> Declaration:
         raw = _github_keys(
             raw,
             "provider kind owner number status_field words",
-            "ask_labels review_labels done_when",
+            "ask_labels review_labels blocked_labels done_when",
         )
         owner = grammar.string(raw["owner"], 39)
         if not _OWNER.fullmatch(owner):
@@ -257,9 +259,12 @@ def declaration(value: object) -> Declaration:
             ask_labels,
             _done_when(raw),
             _review_labels(raw, ask_labels),
+            _labels(raw, "blocked_labels"),
         )
     if kind in ("milestone", "parent-issue"):
-        raw = _github_keys(raw, "provider kind repo number", "ask_labels review_labels done_when")
+        raw = _github_keys(
+            raw, "provider kind repo number", "ask_labels review_labels blocked_labels done_when"
+        )
         ask_labels = _labels(raw, "ask_labels")
         return RepositoryDeclaration(
             "github",
@@ -269,6 +274,7 @@ def declaration(value: object) -> Declaration:
             ask_labels,
             _done_when(raw),
             _review_labels(raw, ask_labels),
+            _labels(raw, "blocked_labels"),
         )
     raise grammar.SettingsError
 
@@ -301,6 +307,7 @@ class LinearDeclaration:
     branch_repos: tuple[str, ...] | None = None
     done_when: str | None = None
     review_labels: tuple[str, ...] = ()
+    blocked_labels: tuple[str, ...] = ()
 
     @property
     def key(self) -> SourceKey:
@@ -351,7 +358,9 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         raw = grammar.keys(
             value,
             "provider kind workspace project",
-            optional="milestone words ask_labels review_labels branch_repos done_when",
+            optional=(
+                "milestone words ask_labels review_labels blocked_labels branch_repos done_when"
+            ),
         )
     except grammar.UnknownKeyError as exc:
         _other_provider_key(exc, _GITHUB_KEYS, "GitHub")
@@ -378,4 +387,5 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         _branch_repos(raw),
         _done_when(raw),
         _review_labels(raw, ask_labels),
+        _labels(raw, "blocked_labels"),
     )

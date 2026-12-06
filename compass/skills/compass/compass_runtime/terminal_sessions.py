@@ -487,6 +487,21 @@ def _owner(rows: list[Any], ask: Row) -> Row | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def waiting_session_keys(payload: Mapping[str, Any]) -> frozenset[tuple[str, str]]:
+    """The board's Waiting on you session state, including a uniquely owned open ask."""
+    rows = _records(payload.get("sessions"))
+    asked = {
+        _key(owner)
+        for ask in (_records(payload.get("asks")) if payload.get("ask") is True else ())
+        if _trimmed(ask.get("question")) and (owner := _owner(rows, ask)) is not None
+    }
+    return frozenset(
+        _key(row)
+        for row in rows
+        if _ended_at(row) is None and (row.get("state") == "needs_input" or _key(row) in asked)
+    )
+
+
 def _ask_age(ask: Row) -> float | None:
     age = _num(ask.get("age_sec"))
     return age if age is not None and age >= 0 else None

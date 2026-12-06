@@ -243,8 +243,15 @@ def _lane(
             raise TrackerError(Reason.PARTIAL)
     identity = tracker_source.linear_id(row["id"])
     workflow = _object(row["state"], "name type")
-    word = grammar.folded(grammar.string(workflow["name"], 128))
+    name = grammar.string(workflow["name"], 128)
+    mapped = source.words.get(grammar.folded(name))
     group = grammar.string(workflow["type"], 64)
+    state = mapped or _STATE_TYPES.get(group, markdown.STATUS_UNKNOWN)
+    reason = None
+    if mapped in ("blocked", "waiting", "dropped"):
+        reason = f"The tracker's status is {name}."
+    elif state == "dropped":
+        reason = "Marked as a duplicate." if group == "duplicate" else "Canceled in the tracker."
     return model.Lane(
         _slug("issue", source.workspace, identity),
         _title(_name(row["title"])),
@@ -252,7 +259,8 @@ def _lane(
         (goal_id,),
         model.Source("linear issue", "Linear issue", _WEB),
         date=_date("Updated", row["updatedAt"], required=True),
-        state=source.words.get(word, _STATE_TYPES.get(group, markdown.STATUS_UNKNOWN)),
+        state=state,
+        state_reason=reason,
         issue=_issue(row.get("identifier"), url_key, source.workspace, source.branch_repos),
         additional_dates=tuple(
             stamp
@@ -323,16 +331,30 @@ def _blockers(value: object, workspace: str, lane: model.Lane) -> model.Blockers
     )
 
 
+def _labels(row: dict[str, object]) -> frozenset[str]:
+    label_rows = _rows(row["labels"])
+    if len(label_rows) >= _LABEL_PAGE_SIZE:
+        raise TrackerError(Reason.PARTIAL)
+    return frozenset(_name(_object(label, "name")["name"]) for label in label_rows)
+
+
+def _blocked_label(value: object, configured: tuple[str, ...]) -> str | None:
+    if not configured:
+        return None
+    try:
+        labels = _labels(_object(value, "labels"))
+    except (ValueError, TrackerError):
+        return None
+    return next((label for label in configured if label in labels), None)
+
+
 def _ask_issue(value: object, lane: model.Lane, viewer: str) -> model.TrackerAskIssue:
     row = _object(value, "assignee labels state")
     assignee = row["assignee"]
     assigned_id = (
         tracker_source.linear_id(_object(assignee, "id")["id"]) if assignee is not None else None
     )
-    label_rows = _rows(row["labels"])
-    if len(label_rows) >= _LABEL_PAGE_SIZE:
-        raise TrackerError(Reason.PARTIAL)
-    labels = frozenset(_name(_object(label, "name")["name"]) for label in label_rows)
+    labels = _labels(row)
     state = grammar.string(_object(row["state"], "type")["type"], 64)
     if state not in _STATE_TYPES:
         raise TrackerError(Reason.PARTIAL)
@@ -406,7 +428,11 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
     ask_read = _ask_read(source, child, rows, lanes)
     steps = _project_steps(child, root, project_id, rows, lanes) if milestone_id is None else ()
     lanes = tuple(
-        replace(lane, blockers=_blockers(row, source.workspace, lane))
+        replace(
+            lane,
+            blockers=_blockers(row, source.workspace, lane),
+            blocked_label=_blocked_label(row, source.blocked_labels),
+        )
         for row, lane in zip(rows, lanes, strict=True)
     )
     goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs, steps)

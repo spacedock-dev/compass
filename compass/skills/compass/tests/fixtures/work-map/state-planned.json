@@ -1,0 +1,15 @@
+{
+  "status": null,
+  "group": null,
+  "expected": "not_started",
+  "issue": {
+    "id": "I_planetarium_25",
+    "number": 25,
+    "title": "Tracker title canary for the paper planetarium",
+    "body": "Tracker body canary",
+    "url": "https://github.com/paper-kite/atlas/issues/25",
+    "state": "OPEN",
+    "stateReason": null,
+    "updatedAt": "2026-11-25T19:26:00Z"
+  }
+}

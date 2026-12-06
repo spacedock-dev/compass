@@ -1097,6 +1097,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.declared_sessions",
             "compass_runtime.update_check",
             "compass_runtime.board_explanations",
+            # The Plan join uses the board's wait state and exact ask ownership.
+            "compass_runtime.terminal_sessions",
             # Each row's small summary state; no blocks and no transcript read.
             "compass_runtime.summary_store",
             # The summary grant on the board and each row's `summary.job` metadata.

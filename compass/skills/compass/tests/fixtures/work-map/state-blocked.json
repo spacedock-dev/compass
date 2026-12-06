@@ -1,0 +1,18 @@
+{
+  "status": "In workshop",
+  "group": "running",
+  "label": "needs-me",
+  "blocked": "Equipment hold",
+  "expected": "blocked",
+  "reason": "Labelled Equipment hold.",
+  "issue": {
+    "id": "I_planetarium_24",
+    "number": 24,
+    "title": "Tracker title canary for the paper planetarium",
+    "body": "Tracker body canary",
+    "url": "https://github.com/paper-kite/atlas/issues/24",
+    "state": "OPEN",
+    "stateReason": null,
+    "updatedAt": "2026-11-25T19:26:00Z"
+  }
+}

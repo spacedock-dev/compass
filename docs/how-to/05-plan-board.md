@@ -52,6 +52,7 @@ the milestone's due date when set.
     "provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7,
     "ask_labels": ["needs-me", "needs-review"],
     "review_labels": ["needs-review"],
+    "blocked_labels": ["blocked"],
     "done_when": "Readers can collect reserved books during weekend hours."
   }]
 }
@@ -84,7 +85,12 @@ field into `status_field`. Match the option names your project uses in `words`.
     "owner": "owner",
     "number": 3,
     "status_field": "PVTSSF_example",
-    "words": {"Todo": "not_started", "In Progress": "running", "Done": "done"}
+    "words": {
+      "Todo": "not_started",
+      "In Progress": "running",
+      "Built, not shown": "done",
+      "Done": "done"
+    }
   }]
 }
 ```
@@ -281,10 +287,16 @@ lane brief, check the step name against each goal listed in `Serves`.
 | `done_when` | Shows your sentence under **Done when** on the goal. You can add it to any GitHub or Linear source. Use a nonblank string on one line, up to 128 characters, with no control characters. Omit it if you have no completion condition to list. |
 | `ask_labels` | Selects labeled issues for **Waiting on you**. See [Show tracker asks](#show-tracker-asks). |
 | `review_labels` | Marks matching asks as reviews. Use labels also listed in `ask_labels` on the same source. |
+| `blocked_labels` | Marks an item Blocked when a label matches exactly, including case. Use the same list format as `ask_labels`. |
 | `branch_repos` | Limits where a Linear issue key counts as a branch match. See [Limit branch keys to your repositories](#limit-branch-keys-to-your-repositories). |
 
 If two entries with current reads for the same goal give different sentences, Plan shows the
 sentence from the entry listed first.
+
+A blocked item can still have an open tracker ask in Waiting on you. An unfinished dependency
+appears under Waits on and leaves the item state alone. Use your own status names in `words` for
+a GitHub project or Linear source, including the name you use for work built and waiting to be
+shown. Use Sources on the board to check whether Compass read the tracker.
 
 ### Files to read
 
@@ -534,6 +546,7 @@ missing or unreadable draft sources and refused lane folders.
 | Refusal | Fix |
 |---|---|
 | `Tracker N: invalid ask_labels (a list of 1 to 32 different labels, each not blank and at most 128 characters)` | Use 1 to 32 distinct, nonblank labels of up to 128 characters each, or omit the setting. |
+| `Tracker N: invalid blocked_labels (a list of 1 to 32 different labels, each not blank and at most 128 characters)` | Use the same list format as `ask_labels`. |
 | `Tracker N: invalid review_labels (a list of 1 to 32 different labels, each not blank and at most 128 characters)` | Use the same list format as `ask_labels`. |
 | `Tracker N: add each review label to ask_labels or remove it from review_labels` | Check the spelling and case in both lists on that source. |
 | `Tracker N: invalid branch_repos (a list of 1 to 32 different owner/repo names)` | Use 1 to 32 distinct `owner/repo` names, or omit the setting. |

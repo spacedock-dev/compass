@@ -33,7 +33,7 @@ from compass_runtime.plan import links, model, session_join, settings, sources, 
 
 from .support import make_config
 from .test_history import seed_claude_transcript, stub_application
-from .test_plan_publish import EndsSource, request
+from .test_plan_publish import EndsSource, request, session_reference_keys
 from .test_project_script_checks import GIT, git
 
 if TYPE_CHECKING:
@@ -3777,7 +3777,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self, app: Application, lane: str
     ) -> tuple[list[str] | None, str | None]:
         (row,) = (row for row in self.read_plan(app)["lanes"] if row["id"] == lane)
-        return row["sessions"], row["sessionsReason"]
+        return session_reference_keys(row["sessions"]), row["sessionsReason"]
 
     def lanes(
         self,
@@ -3788,7 +3788,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         **extra: Any,
     ) -> dict[str, Any]:
         return {
-            row["id"]: (row["sessions"], row["sessionsReason"])
+            row["id"]: (session_reference_keys(row["sessions"]), row["sessionsReason"])
             for row in self.payload(
                 folders, ended=ended, git_probe_enabled=git_probe_enabled, **extra
             )["lanes"]
@@ -4503,7 +4503,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual(([key("s1")], None), lanes[GH_LANE])
         self.assertEqual(([key("s2")], None), lanes[ORC_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[LOCAL_LANE])
-        self.assertNotIn(b"jared/1180-links", self.body)
+        self.assertIn(b"Its branch jared/1180-links names this issue.", self.body)
         self.assertNotIn(b"paper-kite/atlas.git", self.body)
 
     def test_a_branch_naming_two_lanes_or_none_joins_neither(self) -> None:
@@ -4931,7 +4931,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual(([key("s1")], None), lanes[GH_LANE])
         # The branch names no Linear issue, and Compass read it, so that lane is measured.
         self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
-        self.assertNotIn(b"1180-links", self.body)
+        self.assertIn(b"Its branch 1180-links names this issue.", self.body)
         signal = self.reftable("table-signal", "https://github.com/other-harbor/signal")
         lanes = self.lanes((("s1", signal), ("s2", self.repo)))
         self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
@@ -5006,7 +5006,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                     status, _, body = request(app)
                 self.assertEqual(200, status)
                 lanes = {
-                    row["id"]: (row["sessions"], row["sessionsReason"])
+                    row["id"]: (session_reference_keys(row["sessions"]), row["sessionsReason"])
                     for row in json.loads(body)["lanes"]
                 }
                 self.assertEqual(([key("b2c3d4e5")], "cannot-match"), lanes[GH_LANE])
@@ -6310,7 +6310,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 github, local = lanes[GH_LANE], lanes[LOCAL_LANE]
                 self.assertEqual(
                     ([key("current")], "cannot-match"),
-                    (github["sessions"], github["sessionsReason"]),
+                    (session_reference_keys(github["sessions"]), github["sessionsReason"]),
                 )
                 self.assertEqual(
                     (None, "cannot-match"), (local["sessions"], local["sessionsReason"])
@@ -6659,7 +6659,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         )
         self.assertEqual("https://linear.app/orchard-labs/issue/ORC-3", lanes[ORC_LANE]["link"])
         # The marker names no folder, so the session in the atlas checkout still joins.
-        self.assertEqual([key("s1")], lanes[GH_LANE]["sessions"])
+        self.assertEqual([key("s1")], session_reference_keys(lanes[GH_LANE]["sessions"]))
 
 
 if __name__ == "__main__":

@@ -183,6 +183,16 @@ class Lane:
     # A local brief's declared step name. Trackers place items through source membership.
     step: str | None = None
     blockers: Blockers | None = None
+    state_reason: str | None = field(default=None, repr=False)
+    blocked_label: str | None = field(default=None, repr=False)
+    tracker_folder: bool = False
+
+
+def file_state_reason(state: str | None) -> str | None:
+    word = {"blocked": "Blocked", "waiting": "Waiting on you", "dropped": "Dropped"}.get(
+        state or ""
+    )
+    return f"The plan file maps this item to {word}." if word is not None else None
 
 
 @dataclass(frozen=True)

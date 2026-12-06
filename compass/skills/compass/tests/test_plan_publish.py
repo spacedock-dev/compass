@@ -96,6 +96,12 @@ def request(
     return int(head.split()[1]), head, body
 
 
+def session_reference_keys(references: list[Any] | None) -> list[str] | None:
+    if references is None:
+        return None
+    return [ref["key"] if isinstance(ref, dict) else ref for ref in references]
+
+
 class EndsSource:
     """An overlay source that knows one session's end, and its overlays."""
 
@@ -180,7 +186,7 @@ class WorkMapFixtureTest(unittest.TestCase):
         names = re.findall(
             r"^\| `([^ `]+\.json)` \|", record.read_text(encoding="utf-8"), re.MULTILINE
         )
-        self.assertEqual(len(names), 15)
+        self.assertEqual(len(names), 21)
         self.assertCountEqual(names, [file.name for file in WORK_MAP_FIXTURES.glob("*.json")])
         for name in names:
             with self.subTest(fixture=name):
@@ -639,11 +645,13 @@ class PlanPublicationTest(PlanRepoTestCase):
             )
             payload, body = self.payload(app)
         self.assertEqual(payload["goals"][0]["date"], {"label": "Due", "at": "2026-12-08"})
-        self.assertEqual(payload["lanes"][0]["sessions"], ['session:["claude","public"]'])
+        self.assertEqual(
+            session_reference_keys(payload["lanes"][0]["sessions"]), ['session:["claude","public"]']
+        )
         self.assertEqual(payload["sources"][0]["label"], "GitHub milestone")
         self.assertEqual(payload["sources"][0]["state"], "ok")
         for key in ("goals", "lanes", "sources"):
-            optional = {"waitsOn", "waitsOnOmitted"} if key == "lanes" else set()
+            optional = {"waitsOn", "waitsOnOmitted", "reason"} if key == "lanes" else set()
             self.assertEqual(set(payload[key][0]), publish.PLAN_ITEM_FIELDS[key] - optional)
         self.assertEqual(payload["goals"][0]["steps"], [])
         self.assertEqual(set(payload["trackerRead"]), publish.PLAN_ITEM_FIELDS["trackerRead"])
@@ -896,7 +904,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual("done", lane["state"])
         self.assertEqual({"label": "Updated", "at": linear.UPDATED}, lane["date"])
         self.assertEqual([{"label": "Completed", "at": linear.COMPLETED}], lane["additionalDates"])
-        self.assertEqual(['session:["claude","public"]'], lane["sessions"])
+        self.assertEqual(['session:["claude","public"]'], session_reference_keys(lane["sessions"]))
         self.assertEqual(
             {
                 "freshForMs": 29_000,
@@ -1039,7 +1047,9 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(
             ["Orchard Inventory", "Finish the model"], [g["title"] for g in fresh["goals"]]
         )
-        self.assertEqual(['session:["claude","public"]'], fresh["lanes"][0]["sessions"])
+        self.assertEqual(
+            ['session:["claude","public"]'], session_reference_keys(fresh["lanes"][0]["sessions"])
+        )
         self.assertEqual(1_000, fresh["trackerRead"]["freshForMs"])
         (update,) = fresh["trackerRead"]["updates"]
         self.assertEqual(set(update), publish.PLAN_ITEM_FIELDS["trackerRead.update"])
@@ -1141,7 +1151,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             with self.subTest(fallback=key):
                 self.assertTrue(rows)
                 for row in rows:
-                    optional = {"waitsOn", "waitsOnOmitted"} if key == "lanes" else set()
+                    optional = {"waitsOn", "waitsOnOmitted", "reason"} if key == "lanes" else set()
                     self.assertEqual(set(row), publish.PLAN_ITEM_FIELDS[key] - optional)
                     if row["date"] is not None:
                         self.assertEqual(set(row["date"]), publish.PLAN_ITEM_FIELDS["date"])
@@ -1155,7 +1165,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         document["tracker"]["lane_column"] = "Lane"
         config_file.write_text(json.dumps(document), encoding="utf-8")
         goal = tracker_github._goal("project", "PVT_example_board", "Project goal")
-        project = tracker_github._rows(goal, [(issue(1), "done")])
+        project = tracker_github._rows(goal, [(issue(1), ("done", None))])
         slug = project.lanes[0].slug
         table = f"| Item | Lane | Status |\n| --- | --- | --- |\n| Prepare | {slug} | driving |\n"
         self.write_sources({"tracker": table})
@@ -1319,6 +1329,293 @@ class PlanPublicationTest(PlanRepoTestCase):
             mock.patch.object(app.state.plan_trackers, "_clock", return_value=120),
         ):
             return self.payload(app)[0]
+
+    def planetarium_state(self, name: str, **changes: Any) -> dict[str, Any]:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        fixture = work_map_fixture(f"state-{name}.json") | changes
+        row = fixture["issue"]
+        labels = [fixture[key] for key in ("label", "blocked") if key in fixture]
+        declaration = {
+            **github.PROJECT,
+            "words": {fixture["status"]: fixture["group"]}
+            if fixture["group"]
+            else {"Other": "running"},
+        }
+        if "label" in fixture:
+            declaration["ask_labels"] = [fixture["label"]]
+        if "blocked" in fixture:
+            declaration["blocked_labels"] = [fixture["blocked"]]
+        details = {
+            **row,
+            "labels": fixture.get(
+                "label_page", github.connection(*({"name": label} for label in labels))
+            ),
+            "assignees": github.connection({"login": fixture.get("assignee", github.VIEWER)}),
+            "blockedBy": github.connection(*fixture.get("dependencies", [])),
+        }
+        self.tracker_plan(trackers=[declaration])
+        app = self.application()
+        child = mock.Mock()
+
+        def reply(args: tuple[str, ...], *, optional: bool = False) -> Any:
+            query = " ".join(args)
+            if "query ProjectFields" in query:
+                return github.project_fields(github.STATUS_FIELD)
+            if not optional:
+                self.assertNotIn("labels(", query)
+                self.assertNotIn("assignees(", query)
+                return github.project_page(github.project_item(row, fixture["status"]))
+            if fixture.get("fail_optional"):
+                raise tracker_cli.TrackerError(tracker_cli.Reason.PARTIAL)
+            if "query ProjectPlacement" in query:
+                return {}
+            detail = dict(details)
+            if fixture.get("returned_labels") is not None:
+                detail["labels"] = github.connection(
+                    *({"name": name} for name in fixture["returned_labels"])
+                )
+            return {"data": {"viewer": {"login": github.VIEWER}, "nodes": [detail]}}
+
+        child.read_json.side_effect = reply
+        data = tracker_github.read(tracker_source.declaration(declaration), child)
+        with mock.patch.object(
+            app.state.plan_trackers,
+            "observe",
+            return_value=(tracker_refresh.Observation(data, observed_at=time.monotonic()),),
+        ):
+            return self.payload(app)[0]
+
+    def assert_planetarium_state(
+        self, name: str, **changes: Any
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        case = work_map_fixture(f"state-{name}.json") | changes
+        payload = self.planetarium_state(name, **changes)
+        (row,) = payload["lanes"]
+        self.assertEqual(case["expected"], row["state"])
+        self.assertEqual(case.get("reason"), row.get("reason"))
+        return payload, row
+
+    def test_a_reader_counts_built_work_as_done_when_their_mapping_says_so(self) -> None:
+        self.assert_planetarium_state("done")
+        self.assert_planetarium_state("done", group=None, expected="Status not recognised")
+
+    def test_a_reader_sees_their_in_progress_mapping(self) -> None:
+        self.assert_planetarium_state("in-progress")
+
+    def test_a_reader_sees_an_open_assigned_ask_override_in_progress(self) -> None:
+        payload, row = self.assert_planetarium_state("waiting")
+        self.assertEqual(payload["trackerAsks"][0]["itemId"], row["id"])
+        self.assert_planetarium_state(
+            "waiting", assignee="someone-else", expected="running", reason=None
+        )
+
+    def test_a_reader_sees_blocked_and_can_still_find_the_ask(self) -> None:
+        payload, row = self.assert_planetarium_state("blocked")
+        self.assertEqual(payload["trackerAsks"][0]["itemId"], row["id"])
+        self.assert_planetarium_state(
+            "blocked",
+            returned_labels=["equipment hold", "needs-me"],
+            expected="waiting",
+            reason="Labelled needs-me and assigned to you.",
+        )
+
+    def test_a_reader_keeps_planned_state_when_an_open_issue_blocks_it(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        _, row = self.assert_planetarium_state(
+            "planned", dependencies=[github.dependency(github.issue(7))]
+        )
+        self.assertEqual(1, len(row["waitsOn"]))
+
+    def test_a_reader_sees_why_an_issue_was_dropped_without_its_free_text(self) -> None:
+        _, row = self.assert_planetarium_state("dropped")
+        self.assertTrue(row["link"].endswith("/issues/26"))
+        self.assertNotIn("canary", row["reason"])
+
+    def test_a_reader_keeps_unknown_state_when_the_close_reason_is_unavailable(self) -> None:
+        fixture = work_map_fixture("state-dropped.json")
+        self.assert_planetarium_state(
+            "dropped", issue={**fixture["issue"], "stateReason": None}, expected=None, reason=None
+        )
+
+    def test_a_reader_keeps_the_item_when_optional_labels_fail_or_reach_the_cap(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        _, measured = self.assert_planetarium_state("blocked")
+        over_cap = [{"name": "Equipment hold"}, *({"name": f"label-{i}"} for i in range(20))]
+        for options in (
+            {"fail_optional": True},
+            {"label_page": github.connection(*over_cap)},
+        ):
+            with self.subTest(options=options):
+                payload, row = self.assert_planetarium_state(
+                    "blocked", expected="running", reason=None, **options
+                )
+                self.assertEqual("ok", payload["sources"][0]["state"])
+                self.assertEqual(measured["id"], row["id"])
+
+    def test_a_reader_sees_linear_mapped_reasons_and_a_bounded_label_read(self) -> None:
+        project = {
+            **linear.DECLARATION,
+            "kind": "milestone",
+            "milestone": linear.MILESTONE,
+            "words": {"Hold at https://d.test/private": "waiting"},
+            "blocked_labels": ["Equipment hold"],
+        }
+        row = linear.issue(kind="started", name="Hold at https://d.test/private")
+        for labels, expected in (
+            ([{"name": "Equipment hold"}], ("blocked", "Labelled Equipment hold.")),
+            (
+                [{"name": "Equipment hold"}] * 50,
+                ("waiting", "The tracker's status is Hold at d.test."),
+            ),
+        ):
+            with self.subTest(labels=len(labels)):
+                data = self.read_linear_plan(project, [{**row, "labels": labels}])
+                (lane,) = self.linear_ask_payload((project, data, 110))["lanes"]
+                self.assertEqual(expected, (lane["state"], lane.get("reason")))
+
+    def test_a_reader_sees_a_plan_file_state_and_its_reason(self) -> None:
+        self.write_sources({"tracker": LANE_TRACKER.replace("fixed", "HOLD")})
+        self.configure(tracker={"lane_column": "Lane", "words": {"HOLD": "blocked"}})
+        (self.briefs / "hull.md").write_text("## Goal\nBuild the star dome.\n", encoding="utf-8")
+        (row,) = self.payload()[0]["lanes"]
+        self.assertEqual(
+            ("blocked", "The plan file maps this item to Blocked."),
+            (row["state"], row.get("reason")),
+        )
+
+    def test_a_reader_sees_the_plan_file_folder_and_the_board_wait_on_the_item(self) -> None:
+        self.write_sources(STAND_IN)
+        self.configure()
+        (self.briefs / "hull.md").write_text("## Goal\nFold the dome.\n", encoding="utf-8")
+        app = self.application([{"sid": "one", "state": "needs_input", "last_activity": 4_900.0}])
+        collect = app.collect
+
+        def collect_with_folder(*, show_all: bool) -> Any:
+            board = collect(show_all=show_all)
+            sessions.apply_project_identity(app.config, board["sessions"][0], str(self.hull))
+            return board
+
+        with mock.patch.object(app, "collect", side_effect=collect_with_folder):
+            app.collect_json(show_all=False)
+        (row,) = self.payload(app)[0]["lanes"]
+        self.assertEqual("waiting", row["state"])
+        self.assertTrue(row["reason"].endswith(" session is waiting on you."))
+        self.assertEqual(
+            [
+                {
+                    "key": 'session:["claude","one"]',
+                    "linkedBy": f"Its folder matches the plan file folder {self.hull.name}.",
+                }
+            ],
+            row["sessions"],
+        )
+
+    def test_a_reader_sees_a_board_request_as_waiting_until_the_session_ends(self) -> None:
+        self.configure()
+        (self.briefs / "hull.md").write_text("## Goal\nFit the projector.\n", encoding="utf-8")
+        app = self.application([{"sid": "one", "state": "working", "last_activity": 4_900.0}])
+        collect = app.collect
+        for ended in (False, True):
+            with self.subTest(ended=ended):
+
+                def collect_with_request(*, show_all: bool, ended: bool = ended) -> Any:
+                    board = collect(show_all=show_all)
+                    row = board["sessions"][0]
+                    sessions.apply_project_identity(app.config, row, str(self.hull))
+                    if ended:
+                        row["ended_at"] = 4_950.0
+                    board.update(
+                        ask=True, asks=[{"session_id": "one", "question": "Choose a lens."}]
+                    )
+                    return board
+
+                app.snapshot.clear()
+                with mock.patch.object(app, "collect", side_effect=collect_with_request):
+                    app.collect_json(show_all=False)
+                (row,) = self.payload(app)[0]["lanes"]
+                self.assertEqual(None if ended else "waiting", row["state"])
+                self.assertEqual(
+                    ["session:" + json.dumps(["claude", "one"], separators=(",", ":"))],
+                    session_reference_keys(row["sessions"]),
+                )
+                self.assertNotIn("Choose a lens.", row.get("reason", ""))
+
+    def test_a_reader_sees_the_lane_folder_before_a_matching_branch(self) -> None:
+        self.tracker_plan(lane_folders={"hull": str(self.hull)})
+        app = self.application()
+        data = self.tracker_data()
+        lane = replace(data.lanes[0], issue=model.IssueRef("github", "owner/repo", "7"))
+        observation = tracker_refresh.Observation(
+            replace(data, lanes=(lane,)), observed_at=time.monotonic()
+        )
+        app.snapshot.publish(
+            (app.config.window_hours, False),
+            b"{}",
+            folders=(("claude", "one", str(self.hull), False),),
+        )
+        with (
+            mock.patch.object(app.state.plan_trackers, "observe", return_value=(observation,)),
+            mock.patch.object(
+                runtime_io,
+                "plan_session_checkout",
+                return_value=runtime_io.PlanCheckout(
+                    "7-fold-the-dome", ("github.com", "owner/repo")
+                ),
+            ) as checkout,
+        ):
+            (row,) = self.payload(app)[0]["lanes"]
+        self.assertEqual(
+            [
+                {
+                    "key": 'session:["claude","one"]',
+                    "linkedBy": f"Its folder matches the lane_folders entry hull ({self.hull.name}).",
+                }
+            ],
+            row["sessions"],
+        )
+        checkout.assert_not_called()
+
+    def test_a_reader_sees_the_matched_branch_with_its_text_bounded_and_masked(self) -> None:
+        data = self.tracker_data(state="running")
+        data = replace(
+            data, lanes=(replace(data.lanes[0], issue=model.IssueRef("github", "owner/repo", "7")),)
+        )
+        self.tracker_plan()
+        app = self.application()
+        app.snapshot.publish(
+            (app.config.window_hours, False),
+            b"{}",
+            folders=(("claude", "one", str(self.hull), False),),
+        )
+        observation = tracker_refresh.Observation(data, observed_at=time.monotonic())
+        with mock.patch.object(app.state.plan_trackers, "observe", return_value=(observation,)):
+            for branch in (
+                "7-fold-the-dome",
+                "7-fold/xoxb-123456789012-secret/" + "x" * 20,
+                "7-fold/" + "x" * 550,
+            ):
+                with (
+                    self.subTest(branch=branch[:30]),
+                    mock.patch.object(
+                        runtime_io,
+                        "plan_session_checkout",
+                        return_value=runtime_io.PlanCheckout(branch, ("github.com", "owner/repo")),
+                    ),
+                ):
+                    (row,) = self.payload(app)[0]["lanes"]
+                    (reference,) = row["sessions"]
+                    self.assertIsInstance(reference, dict)
+                    self.assertEqual('session:["claude","one"]', reference["key"])
+                    self.assertLessEqual(len(reference["linkedBy"]), 512)
+                    self.assertNotIn("123456789012", reference["linkedBy"])
+                    if branch == "7-fold-the-dome":
+                        self.assertEqual(
+                            "Its branch 7-fold-the-dome names this issue.", reference["linkedBy"]
+                        )
+                    self.assertIsNone(row["sessionsReason"])
 
     def test_saturated_label_pages_abstain_with_or_without_visible_match(self) -> None:
         project = {**linear.DECLARATION, "ask_labels": [linear.ASK_LABEL]}
@@ -1574,7 +1871,16 @@ class PlanPublicationTest(PlanRepoTestCase):
                 payload, body = self.payload(app)
                 self.assertTrue(payload["trackerAsksEnabled"])
                 self.assertNotIn(linear.VIEWER_ID.encode(), body)
-                self.assertNotIn(linear.ASK_LABEL.encode(), body)
+                (item,) = payload["lanes"]
+                if right is matching and (left is right or now >= 130.0):
+                    self.assertEqual("waiting", item["state"])
+                    self.assertEqual(
+                        f"Labelled {linear.ASK_LABEL} and assigned to you.", item["reason"]
+                    )
+                else:
+                    self.assertEqual("not_started", item["state"])
+                    self.assertNotIn("reason", item)
+                self.assertNotIn(linear.ASK_LABEL, json.dumps(payload["trackerAsks"]))
                 # The one Linear path published is the issue link rebuilt from its key.
                 self.assertNotIn(
                     b"/orchard-labs/",
@@ -1940,6 +2246,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "title",
                 "doneWhen",
                 "state",
+                "reason",
                 "date",
                 "additionalDates",
                 "sessions",
@@ -1948,6 +2255,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "waitsOn",
                 "waitsOnOmitted",
             },
+            "lanes.sessions": {"key", "linkedBy"},
             "asks": {"id", "text", "at", "timeLabel", "source", "lane"},
             "asks.lane": {"id", "title"},
             "trackerAsks": {
@@ -1992,6 +2300,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                     for name in expected.keys()
                     - {
                         "goals.steps",
+                        "lanes.sessions",
                         "asks.lane",
                         "date",
                         "trackerRead.update",
@@ -2010,14 +2319,18 @@ class PlanPublicationTest(PlanRepoTestCase):
                         if name == "goals.steps":
                             self.assertTrue(all(goal["steps"] == [] for goal in plan["goals"]))
                             continue
-                        if name in ("trackerRead.update", "trackerRead.changes"):
+                        if name in ("lanes.sessions", "trackerRead.update", "trackerRead.changes"):
                             continue
                         if name in ("trackerRead", "trackerAsks"):
                             self.assertIsNone(rows[name])
                             continue
                         self.assertTrue(rows[name])
                         for row in rows[name]:
-                            optional = {"waitsOn", "waitsOnOmitted"} if name == "lanes" else set()
+                            optional = (
+                                {"waitsOn", "waitsOnOmitted", "reason"}
+                                if name == "lanes"
+                                else set()
+                            )
                             self.assertEqual(set(row), fields - optional)
 
     def test_tracker_goal_and_lane_dates_publish_only_the_documented_keys(self) -> None:
@@ -2402,7 +2715,9 @@ class PlanPublicationTest(PlanRepoTestCase):
             lanes=(*plan.lanes, model.Lane(credential, None, None, (), plan.lanes[0].source)),
             asks=(replace(plan.asks[0], lane=credential),),
         )
-        projected = publish._project(unsafe, {credential: (["Synthetic session"], None)})
+        projected = publish._project(
+            unsafe, {credential: publish._Join(["Synthetic session"], None)}
+        )
         self.assertEqual([lane["id"] for lane in projected["lanes"]], ["hull"])
         self.assertEqual(projected["goals"][0]["lanes"], ["hull"])
         self.assertIsNone(projected["asks"][0]["lane"])
@@ -2451,7 +2766,8 @@ class PlanPublicationTest(PlanRepoTestCase):
                     ),
                 )
                 self.assertEqual(
-                    self.payload(app)[0]["lanes"][0]["sessions"], ['session:["claude","public"]']
+                    session_reference_keys(self.payload(app)[0]["lanes"][0]["sessions"]),
+                    ['session:["claude","public"]'],
                 )
 
     def test_unmeasured_join_differs_from_warm_zero(self) -> None:
@@ -2505,7 +2821,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             )
             row = self.payload(app)[0]["lanes"][0]
             reasons.append(row["sessionsReason"])
-            return row["sessions"]
+            return session_reference_keys(row["sessions"])
 
         public = ['session:["claude","public"]']
         self.assertEqual(lanes(locked / "inner", self.root / "gone"), public)
@@ -2561,7 +2877,9 @@ class PlanPublicationTest(PlanRepoTestCase):
             ),
         )
         lanes = self.payload(app)[0]["lanes"]
-        self.assertEqual(lanes[0]["sessions"], ['session:["claude","public"]'])
+        self.assertEqual(
+            session_reference_keys(lanes[0]["sessions"]), ['session:["claude","public"]']
+        )
         for folder in ("/", "/tmp"):
             self.assertIsNotNone(runtime_io.plan_session_ancestry(folder, policy))
         # The root folder is examined, not merely excluded.
@@ -2939,8 +3257,12 @@ class PlanPublicationTest(PlanRepoTestCase):
         payload, body = self.payload(app)
         lanes = {row["id"]: row for row in payload["lanes"]}
         self.assertEqual(set(payload["goals"][0]["lanes"]), set(lanes))
-        self.assertEqual(lanes["hull"]["sessions"], ['session:["claude","one"]'])
-        self.assertEqual(lanes["paint"]["sessions"], ['session:["goose","three"]'])
+        self.assertEqual(
+            session_reference_keys(lanes["hull"]["sessions"]), ['session:["claude","one"]']
+        )
+        self.assertEqual(
+            session_reference_keys(lanes["paint"]["sessions"]), ['session:["goose","three"]']
+        )
         # Session two sits in both the hull and nested folders, so it may be working on
         # either: hull keeps session one, and nested cannot say none was found.
         self.assertIsNone(lanes["nested"]["sessions"])
