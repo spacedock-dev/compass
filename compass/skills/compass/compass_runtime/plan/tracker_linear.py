@@ -435,12 +435,8 @@ def _with_issue_text(
         ids = dict(batch)
         try:
             entries = _text_rows(child, source.workspace, ids)
-        except TrackerError as exc:
-            if exc.reason == Reason.LIMIT_EXCEEDED:
-                return lanes
-            continue
-        except ValueError:
-            continue
+        except (ValueError, TrackerError):
+            return lanes
         for identity, row in entries.items():
             lane = ids[identity]
             if lane.date and lane.date.value == row["updatedAt"]:

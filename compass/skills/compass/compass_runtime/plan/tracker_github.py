@@ -565,12 +565,8 @@ def _with_issue_text(
     for batch in batched(requested, _OPTIONAL_BATCH_SIZE):
         try:
             _, rows = _issue_details(child, ISSUE_TEXT_QUERY, batch)
-        except TrackerError as exc:
-            if exc.reason == Reason.LIMIT_EXCEEDED:
-                return result
-            continue
-        except (KeyError, ValueError):
-            continue
+        except (KeyError, ValueError, TrackerError):
+            return result
         for (identity, lane), row in zip(batch, rows, strict=True):
             if item_text := _item_text(row, identity, lane):
                 texts[lane.slug] = item_text

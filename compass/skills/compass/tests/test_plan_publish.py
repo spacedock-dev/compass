@@ -662,6 +662,50 @@ class PlanPublicationTest(PlanRepoTestCase):
                 else:
                     self.assertEqual("An issue paragraph.", published["summary"])
 
+    def test_a_reader_gets_no_hidden_issue_text_in_the_same_reply_after_source_expiry(self) -> None:
+        project = linear.DECLARATION
+        milestone = {**project, "kind": "milestone", "milestone": linear.MILESTONE}
+        self.tracker_plan(trackers=[project, {**milestone, "issue_text": False}])
+        app = self.application()
+        enabled = self.read_linear_plan(project)
+        disabled = self.read_linear_plan(milestone)
+        disabled = replace(disabled, lanes=(replace(disabled.lanes[0], state="running"),))
+        (item,) = enabled.lanes
+        summary, task = "Synthetic issue paragraph.", "Synthetic task description."
+        enabled = replace(
+            enabled,
+            lanes=(
+                replace(
+                    item, issue_text=model.IssueText(summary, (model.ChecklistLine(task, True),))
+                ),
+            ),
+        )
+        observations = tuple(
+            tracker_refresh.Observation(read, observed_at=at)
+            for read, at in ((enabled, 105.0), (disabled, 100.0))
+        )
+        with (
+            mock.patch.object(app.state.plan_trackers, "observe", return_value=observations),
+            mock.patch.object(app.state.plan_trackers, "_clock", return_value=120.0) as clock,
+        ):
+            payload, body = self.payload(app)
+            (current,) = payload["lanes"]
+            (update,) = payload["trackerRead"]["updates"]
+            (remaining,) = update["lanes"]["upsert"]
+            for row in (current, remaining):
+                self.assertEqual(item.slug, row["id"])
+                self.assertNotIn("summary", row)
+                self.assertNotIn("checklist", row)
+            self.assertNotIn(summary.encode(), body)
+            self.assertNotIn(task.encode(), body)
+            self.assertIsNone(current["state"])
+            self.assertEqual("done", remaining["state"])
+            self.assertEqual([disabled.goals[0].id], update["goals"]["remove"])
+            clock.return_value = 131.0
+            (fresh,) = self.payload(app)[0]["lanes"]
+        self.assertEqual(summary, fresh["summary"])
+        self.assertEqual([{"text": task, "checked": True}], fresh["checklist"])
+
     def test_tracker_only_plan_publishes_due_dates_and_joins_declared_folders(self) -> None:
         self.tracker_plan(lane_folders={"hull": str(self.hull)})
         app = self.application()

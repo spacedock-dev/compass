@@ -1173,12 +1173,6 @@ def _with_tracker_reads(
         )
         joins = _lane_sessions(merged.lanes, published, ancestry, checkout)
         reasons = _item_ask_reasons(settings.trackers, reads, freshest, copies)
-        hidden_issue_text = frozenset(
-            lane.slug
-            for index, fresh in reads.items()
-            if not settings.trackers[index].issue_text
-            for lane in freshest[fresh.data.goals[0].id].lanes
-        )
         lanes = _lanes(
             merged.lanes,
             joins,
@@ -1199,6 +1193,14 @@ def _with_tracker_reads(
     tracker_sources, reads, _ = _tracker_projection(observations, settings, trackers)
     local_sources = projected["sources"]
     while reads:
+        freshest = _freshest_goals(reads)
+        # Expiry updates travel in this reply, before the disabled source expires.
+        hidden_issue_text = frozenset(
+            lane.slug
+            for index, fresh in reads.items()
+            if not settings.trackers[index].issue_text
+            for lane in freshest[fresh.data.goals[0].id].lanes
+        )
         merged, goals, lanes, folder_sources = render(reads)
         updates = _tracker_updates(reads, render, goals, lanes, local_sources, tracker_sources)
         # Folder admission and the session join can finish after a read's deadline.

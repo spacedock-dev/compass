@@ -304,35 +304,107 @@ class LinearTrackerTest(unittest.TestCase):
         self.assertNotIn("summary", incomplete)
         self.assertNotIn("checklist", incomplete)
 
-    def test_a_reader_keeps_every_linear_item_when_a_later_text_batch_exceeds_the_cap(self) -> None:
+    def test_a_reader_keeps_the_linear_item_without_a_stale_description(self) -> None:
+        self.text_reply = (
+            0,
+            {
+                "data": {
+                    "issues": {
+                        "nodes": [
+                            {
+                                "id": issue()["id"],
+                                "updatedAt": "2024-04-08T00:00:00Z",
+                                "description": "Stale prose.\n\n- [ ] Old task",
+                            },
+                        ],
+                        "pageInfo": {"hasNextPage": False},
+                    }
+                }
+            },
+            b"",
+        )
+        item = self.issue_text_payload()
+        self.assertEqual("https://linear.app/orchard-labs/issue/ORC-3", item["link"])
+        self.assertNotIn("summary", item)
+        self.assertNotIn("checklist", item)
+
+    def test_a_reader_keeps_linear_items_when_returned_issue_ids_are_unverified(self) -> None:
+        first, second, outside = (issue(i) for i in (3, 4, 5))
+        self.responses["issue", "query"] = (0, [first, second], b"")
+        without_text = publish._lanes(self.measurement(issue_text=False).lanes, {})
+        for returned in (outside, first):
+            with self.subTest(returned=returned["id"]):
+                nodes = [
+                    {
+                        "id": row["id"],
+                        "updatedAt": UPDATED,
+                        "description": "Unverified prose.\n\n- [ ] Unverified task",
+                    }
+                    for row in (first, returned)
+                ]
+                self.text_reply = (
+                    0,
+                    {"data": {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}}},
+                    b"",
+                )
+                published = publish._lanes(self.measurement().lanes, {})
+                self.assertEqual(without_text, published)
+                for item in published:
+                    self.assertNotIn("summary", item)
+                    self.assertNotIn("checklist", item)
+
+    def test_a_reader_keeps_every_linear_item_when_a_later_linear_text_batch_fails(self) -> None:
         self.responses["issue", "query"] = (0, [issue(i) for i in range(1, 22)], b"")
 
-        def capped(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
-            if tracker_cli.LINEAR_ISSUE_TEXT_QUERY in argv:
-                ids = json.loads(argv[-1])["ids"]
-                if self.text_calls:
-                    self.text_reply = (0, b" " * (tracker_cli.STDOUT_LIMIT + 1), b"")
-                else:
-                    nodes = [
-                        {"id": iid, "updatedAt": UPDATED, "description": "Normal paragraph."}
-                        for iid in ids
-                    ]
-                    self.text_reply = (
-                        0,
-                        {"data": {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False}}}},
-                        b"",
-                    )
-            return self.run_cli(argv, **options)
+        for command_failure in (False, True):
+            with self.subTest(command_failure=command_failure):
 
-        self.runner.side_effect = capped
-        data = self.measurement()
-        self.assertEqual(2, len(self.text_calls))
-        published = publish._lanes(data.lanes, {})
-        self.assertEqual(21, len(published))
-        self.assertTrue(
-            all("summary" not in item and "checklist" not in item for item in published)
-        )
-        self.assertEqual(publish._lanes(self.measurement(issue_text=False).lanes, {}), published)
+                def capped(
+                    argv: list[str], command_failure: bool = command_failure, **options: Any
+                ) -> subprocess.CompletedProcess[bytes]:
+                    if tracker_cli.LINEAR_ISSUE_TEXT_QUERY in argv:
+                        ids = json.loads(argv[-1])["ids"]
+                        if self.text_calls:
+                            self.text_reply = (
+                                (1, b"", b"")
+                                if command_failure
+                                else (0, b" " * (tracker_cli.STDOUT_LIMIT + 1), b"")
+                            )
+                        else:
+                            nodes = [
+                                {
+                                    "id": iid,
+                                    "updatedAt": UPDATED,
+                                    "description": "Normal paragraph.",
+                                }
+                                for iid in ids
+                            ]
+                            self.text_reply = (
+                                0,
+                                {
+                                    "data": {
+                                        "issues": {
+                                            "nodes": nodes,
+                                            "pageInfo": {"hasNextPage": False},
+                                        }
+                                    }
+                                },
+                                b"",
+                            )
+                    return self.run_cli(argv, **options)
+
+                self.text_calls.clear()
+                self.runner.side_effect = capped
+                data = self.measurement()
+                self.assertEqual(2, len(self.text_calls))
+                published = publish._lanes(data.lanes, {})
+                self.assertEqual(21, len(published))
+                self.assertTrue(
+                    all("summary" not in item and "checklist" not in item for item in published)
+                )
+                self.assertEqual(
+                    publish._lanes(self.measurement(issue_text=False).lanes, {}), published
+                )
 
     def test_a_reader_gets_only_complete_linear_dependency_pages(self) -> None:
         for length, kind, expected in (

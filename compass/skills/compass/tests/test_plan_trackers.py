@@ -346,6 +346,7 @@ class TrackerLauncherTest(TrackerTestCase):
         identity = "00000000-0000-0000-0000-000000000001"
         many = [f"00000000-0000-0000-0000-{i:012d}" for i in range(21)]
         for workspace, operation, variables in (
+            ("empty IDs", query, {"ids": []}),
             ("duplicate IDs", query, {"ids": [identity, identity]}),
             ("invalid ID", query, {"ids": ["other"]}),
             ("extra variable", query, {"ids": [identity], "other": True}),

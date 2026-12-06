@@ -437,6 +437,164 @@ class GitHubAdapterTest(TrackerTestCase):
             ],
         )
 
+    def test_a_reader_gets_prose_and_tasks_between_dividers_or_after_metadata(self) -> None:
+        prose = "Fix the login timeout.\n\n## Done when\n- [x] Retry once\n- [ ] Add test"
+        for start in (
+            "---\n\n",
+            "<!-- Template banner -->\n---\n\n",
+            "\ufeff---\ntitle: Template directions\nowner: Example team\n---\n\n",
+            "---\ntitle: Template directions\nowner: Example team\n...\n\n",
+        ):
+            with self.subTest(start=start):
+                item = self.item_with_text(start + prose + "\n\n---\n*Filed via template*")
+                self.assertEqual("Fix the login timeout.", item["summary"])
+                self.assertEqual(
+                    [
+                        {"text": "Retry once", "checked": True},
+                        {"text": "Add test", "checked": False},
+                    ],
+                    item["checklist"],
+                )
+
+    def test_a_reader_gets_the_paragraph_after_the_whole_setext_heading(self) -> None:
+        item = self.item_with_text(
+            "Deployment complete\n(archived target)\n=================\n\n"
+            "Deployment is still blocked.\nThe staging report is pending."
+        )
+        self.assertEqual(
+            "Deployment is still blocked. The staging report is pending.", item["summary"]
+        )
+
+    def test_a_reader_keeps_literal_comment_markers_in_code_and_the_following_tasks(self) -> None:
+        tasks = "\n\n## Done when\n- [x] Task 1\n- [ ] Task 2"
+        summary = "Strip `<!--` through `-->` comments before parsing."
+        for start, expected in (
+            (summary, summary),
+            ("Fix parser.\n\n```html\n<!-- Unclosed example\n```", "Fix parser."),
+            ("Handle `<!--` comments in templates.", "Handle `<!--` comments in templates."),
+        ):
+            with self.subTest(start=start):
+                item = self.item_with_text(start + tasks)
+                self.assertEqual(expected, item["summary"])
+                self.assertEqual(
+                    [{"text": "Task 1", "checked": True}, {"text": "Task 2", "checked": False}],
+                    item["checklist"],
+                )
+        item = self.item_with_text("Summary.\n\n- [x] Keep `<!--`\n- [ ] Check the next row")
+        self.assertEqual(
+            [
+                {"text": "Keep `<!--`", "checked": True},
+                {"text": "Check the next row", "checked": False},
+            ],
+            item["checklist"],
+        )
+
+    def test_a_reader_gets_prose_after_tables_and_disclosures_and_keeps_bracketed_tags(
+        self,
+    ) -> None:
+        for body, expected in (
+            (
+                "|Key|Value|\n|---|---|\n|Env|Prod|\n\nReal summary after table.",
+                "Real summary after table.",
+            ),
+            (
+                "[API] [v2]: Fix crash on empty response.",
+                "[API] [v2]: Fix crash on empty response.",
+            ),
+            (
+                (
+                    "<details>\n<summary>Outer</summary>\n<details><summary>Inner</summary>inner</details>"
+                    "\nStill inside outer!\n</details>\n\nReal summary."
+                ),
+                "Real summary.",
+            ),
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(expected, self.item_with_text(body)["summary"])
+
+    def test_a_reader_counts_every_nested_checkbox_in_the_selected_list(self) -> None:
+        for nested in ("  * Check GitHub", "  + Check Linear", "  1. Check deployment"):
+            with self.subTest(nested=nested):
+                item = self.item_with_text(
+                    f"## Done when\n- [x] Verify API\n{nested}\n- [ ] Verify UI"
+                )
+                self.assertEqual(
+                    [
+                        {"text": "Verify API", "checked": True},
+                        {"text": "Verify UI", "checked": False},
+                    ],
+                    item["checklist"],
+                )
+        item = self.item_with_text(
+            "## Done when\n- [x] Parent 1\n  - [x] Two-space sub\n    - [ ] Four-space sub\n"
+            "    ```md\n    - [x] Example only\n    ```\n- [ ] Parent 2"
+        )
+        self.assertEqual(
+            [
+                {"text": "Parent 1", "checked": True},
+                {"text": "Two-space sub", "checked": True},
+                {"text": "Four-space sub", "checked": False},
+                {"text": "Parent 2", "checked": False},
+            ],
+            item["checklist"],
+        )
+
+    def test_a_reader_counts_only_visible_checklist_rows_before_the_cap(self) -> None:
+        blank = "- [ ] \u200b\n"
+        tasks = "".join(f"- [x] Task {i}\n" for i in range(20))
+        capped = self.item_with_text("Summary.\n\n" + tasks + blank)
+        self.assertEqual("Summary.", capped["summary"])
+        self.assertEqual(20, len(capped["checklist"]))
+        for length in (1, 20):
+            with self.subTest(length=length):
+                item = self.item_with_text(blank * length + "- [ ] Real task")
+                self.assertIsNone(item["summary"])
+                self.assertEqual([{"text": "Real task", "checked": False}], item["checklist"])
+
+    def test_a_reader_gets_wrapped_quotes_and_checklists_outside_code(self) -> None:
+        tasks = "\n\n## Done when\n- [x] Parser\n- [ ] Tests"
+        for body, expected in (
+            (
+                'Owner ruling: "Publish the first paragraph\nas the summary."' + tasks,
+                'Owner ruling: "Publish the first paragraph as the summary."',
+            ),
+            (
+                "Fix the deploy script." + tasks + '\n\n```bash\nMSG="line one\nline two"\n```',
+                "Fix the deploy script.",
+            ),
+        ):
+            with self.subTest(body=body):
+                item = self.item_with_text(body)
+                self.assertEqual(expected, item["summary"])
+                self.assertEqual(
+                    [{"text": "Parser", "checked": True}, {"text": "Tests", "checked": False}],
+                    item["checklist"],
+                )
+
+    def test_a_reader_gets_no_fields_when_a_multiline_value_is_withheld(self) -> None:
+        for cue in ("password:", "FIXTURE="):
+            with self.subTest(cue=cue):
+                item = self.item_with_text(
+                    f'{cue} "invented first fragment\ninvented second fragment."\n\n'
+                    "- [x] Follow-up task"
+                )
+                self.assertNotIn("summary", item)
+                self.assertNotIn("checklist", item)
+                self.assertNotIn("invented", json.dumps(item))
+        empty = self.item_with_text("")
+        self.assertIsNone(empty["summary"])
+        self.assertNotIn("checklist", empty)
+
+    def test_a_reader_keeps_words_separated_by_tabs_before_links_are_masked(self) -> None:
+        item = self.item_with_text(
+            "See\thttps://example.org/private/path here.\n\n"
+            "- [ ] Check\thttps://example.net/private/path again."
+        )
+        self.assertEqual("See example.org here.", item["summary"])
+        self.assertEqual(
+            [{"text": "Check example.net again.", "checked": False}], item["checklist"]
+        )
+
     def test_a_reader_gets_hostnames_and_redacted_credentials_in_issue_text(self) -> None:
         fake = "ghp_" + "0123456789abcdefghij" * 2
         item = self.item_with_text(
@@ -455,7 +613,7 @@ class GitHubAdapterTest(TrackerTestCase):
         item = self.item_with_text(
             "A\u202e\u2067\x07\x85\tB שלום.\n\n- [x] F\u2069\x7f\u202aIRST שלום"
         )
-        self.assertEqual("AB שלום.", item["summary"])
+        self.assertEqual("A B שלום.", item["summary"])
         self.assertEqual([{"text": "FIRST שלום", "checked": True}], item["checklist"])
 
     def test_a_reader_sees_an_ellipsis_when_the_summary_hits_its_cap(self) -> None:
@@ -505,33 +663,45 @@ class GitHubAdapterTest(TrackerTestCase):
         self.assertNotIn("checklist", item)
         self.assertEqual(self.item_with_text("Prose.")["id"], item["id"])
 
-    def test_a_reader_keeps_every_item_when_a_later_github_body_batch_exceeds_the_cap(self) -> None:
+    def test_a_reader_keeps_every_item_when_a_later_github_body_batch_fails(self) -> None:
         rows = [issue(i) for i in range(1, 22)]
         expected = {row["id"]: row for row in rows}
 
-        def reply(args: tuple[str, ...]) -> Any:
-            nodes = [
-                {**expected[arg.partition("=")[2]], "body": "Normal paragraph."}
-                for arg in args
-                if arg.startswith("variables[ids][]=")
-            ]
-            if len(nodes) == 1:
-                nodes[0]["body"] = "B" * tracker_cli.STDOUT_LIMIT
-            return {"data": {"nodes": nodes}}
+        for command_failure in (False, True):
+            with self.subTest(command_failure=command_failure):
 
-        first = self.measured(
-            self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows), issue_text=reply)
-        )
-        capped = self.work_map_payload(first)["lanes"]
-        self.assertEqual(2, len(self.text_calls))
-        self.assertEqual(21, len(capped))
-        self.assertTrue(all("summary" not in item and "checklist" not in item for item in capped))
-        no_text = self.measured(self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows)))
-        self.assertEqual(capped, self.work_map_payload(no_text)["lanes"])
+                def reply(args: tuple[str, ...], command_failure: bool = command_failure) -> Any:
+                    nodes = [
+                        {**expected[arg.partition("=")[2]], "body": "Normal paragraph."}
+                        for arg in args
+                        if arg.startswith("variables[ids][]=")
+                    ]
+                    if len(nodes) == 1:
+                        if command_failure:
+                            return 1, b"", b""
+                        nodes[0]["body"] = "B" * tracker_cli.STDOUT_LIMIT
+                    return {"data": {"nodes": nodes}}
+
+                first = self.measured(
+                    self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows), issue_text=reply)
+                )
+                capped = self.work_map_payload(first)["lanes"]
+                self.assertEqual(2, len(self.text_calls))
+                self.assertEqual(21, len(capped))
+                self.assertTrue(
+                    all("summary" not in item and "checklist" not in item for item in capped)
+                )
+                no_text = self.measured(self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows)))
+                self.assertEqual(capped, self.work_map_payload(no_text)["lanes"])
 
     def test_a_reader_never_sees_text_returned_for_the_wrong_github_issue(self) -> None:
         original = issue(3)
-        for row in (issue(4), {**original, "updatedAt": "2026-12-06T08:00:00Z"}):
+        for row in (
+            {**original, "id": issue(4)["id"]},
+            {**issue(3, repo="paper-kite/other"), "id": original["id"]},
+            {**issue(4), "id": original["id"]},
+            {**original, "updatedAt": "2026-12-06T08:00:00Z"},
+        ):
             with self.subTest(row=row):
 
                 def reply(_: tuple[str, ...], row: dict[str, Any] = row) -> object:
@@ -548,6 +718,36 @@ class GitHubAdapterTest(TrackerTestCase):
                 (item,) = self.work_map_payload(data)["lanes"]
                 self.assertEqual(original["url"], item["link"])
                 self.assertNotIn("summary", item)
+                self.assertNotIn("checklist", item)
+
+    def test_a_reader_can_enable_or_disable_issue_text_for_a_github_project(self) -> None:
+        row = issue(3)
+        enabled_id = None
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                data = self.measured(
+                    self.read(
+                        {**PROJECT, "issue_text": enabled},
+                        project_fields(STATUS_FIELD),
+                        project_page(project_item(row)),
+                        issue_text=lambda _: {
+                            "data": {
+                                "nodes": [{**row, "body": "Project issue.\n\n- [ ] Verify it"}]
+                            }
+                        },
+                    )
+                )
+                (item,) = self.work_map_payload(data)["lanes"]
+                self.assertEqual(row["url"], item["link"])
+                self.assertEqual(int(enabled), len(self.text_calls))
+                if enabled:
+                    enabled_id = item["id"]
+                    self.assertEqual("Project issue.", item["summary"])
+                    self.assertEqual([{"text": "Verify it", "checked": False}], item["checklist"])
+                else:
+                    self.assertEqual(enabled_id, item["id"])
+                    self.assertNotIn("summary", item)
+                    self.assertNotIn("checklist", item)
 
     def test_a_reader_sees_both_github_blockers_and_can_derive_three_reverse_edges(self) -> None:
         rows = [issue(number) for number in range(1, 7)]

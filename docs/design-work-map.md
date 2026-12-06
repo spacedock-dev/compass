@@ -175,9 +175,13 @@ its text stays hidden even if another source also lists the item.
 The summary uses the first prose block. Compass skips headings, HTML comments, fenced and
 indented code, image-led lines, HTML disclosure blocks, list items and template placeholders
 such as `_No response_`.
-It skips closed YAML or TOML front matter at the beginning. Compass uses the first task list
+It skips a closed YAML or TOML metadata block only at the start of the body, after any byte
+order mark. Compass uses the first task list
 under a heading starting with Done when, ignoring letter case, or the first task list in the
 body if that section supplies none. Only `- [ ]` and `- [x]` entries with readable text count.
+An indented sublist stays in its parent list even when it uses a different bullet marker.
+Checkboxes count at every nesting depth outside code. Compass checks whether each line
+still has readable text after sanitizing it, before counting it toward the 20-line cap.
 
 Compass redacts credentials, reduces links to hostnames and removes control characters and
 Unicode direction overrides and isolates. Ordinary right-to-left words stay readable. A long
@@ -188,7 +192,7 @@ An unread body omits both fields. A body with no checklist omits `checklist`.
 
 The adapters ask for up to 20 issue bodies or descriptions per optional query, after membership
 and the other tracker reads. Identity and update time must match the membership read. If a text
-query hits a byte or command cap, the source keeps its items and drops its text for that refresh.
+query fails or hits a cap, the source keeps its items and drops its text for that refresh.
 A replay with 100 issues and a 335-byte description per issue added 49,181 CLI stdout bytes
 across five GitHub calls or 45,145 across five Linear calls. The published item fields added
 40,800 bytes of compact UTF-8 JSON per provider. The existing ceilings are 256 KiB per stdout
