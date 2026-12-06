@@ -42,6 +42,14 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 SCRIPT = Path(__file__).resolve().parents[1] / "release_transition.py"
 
 
+def cli_release_step(job: str, step_id: str) -> str:
+    release = SCRIPT.parents[1] / ".github/workflows/release.yml"
+    workflow = yaml.safe_load(release.read_text(encoding="utf-8"))
+    return str(
+        next(step["run"] for step in workflow["jobs"][job]["steps"] if step.get("id") == step_id)
+    )
+
+
 class TagFormTest(unittest.TestCase):
     def test_strict_semver_with_either_prefix_is_accepted(self) -> None:
         self.assertEqual("1.2.3", rt.parse_tag("v1.2.3")[0])
@@ -1531,50 +1539,48 @@ cat "$FAKE_ASSETS/checksums.txt"
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn("release create v0.2.0", self.gh_calls.read_text(encoding="utf-8"))
 
-    def run_attach(
-        self, *, attested_digest: str | None = None, change_archive: bool = False
-    ) -> tuple[subprocess.CompletedProcess[str], dict[str, bytes], Path]:
-        release = SCRIPT.parents[1] / ".github/workflows/release.yml"
-        workflow = yaml.safe_load(release.read_text(encoding="utf-8"))
-        step = next(
-            step for step in workflow["jobs"]["attach-cli"]["steps"] if step.get("id") == "attach"
-        )
+    def run_prepare(
+        self, env: dict[str, str], output: Path
+    ) -> tuple[subprocess.CompletedProcess[str], dict[str, bytes]]:
         scratch = self.fx.root / "cli"
         scratch.mkdir(exist_ok=True)
         archives = {name: f"new build: {name}\n".encode() for name in self.ARCHIVES}
         for name, content in archives.items():
             (scratch / name).write_bytes(content)
         shutil.copy2(SCRIPT.with_name("publish-cli.sh"), self.fx.work / "scripts")
+        result = subprocess.run(
+            [shutil.which("bash") or "bash", "-c", cli_release_step("attest-cli", "prepare")],
+            cwd=self.fx.work,
+            env={**env, "GITHUB_OUTPUT": str(output)},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        return result, archives
+
+    def run_attach(
+        self, *, attested_digest: str | None = None, change_archive: bool = False
+    ) -> tuple[subprocess.CompletedProcess[str], dict[str, bytes], Path]:
         env = {
             **os.environ,
             "TAG": "v0.2.0",
             "TARGET": git(self.fx.work, "rev-parse", "HEAD"),
             "RUNNER_TEMP": str(self.fx.root),
         }
-        prepare = next(
-            step for step in workflow["jobs"]["attest-cli"]["steps"] if step.get("id") == "prepare"
-        )
         step_outputs = Path(tempfile.mkdtemp(dir=self.fx.root))
         prepared = step_outputs / "attestation-output"
-        result = subprocess.run(
-            [shutil.which("bash") or "bash", "-c", prepare["run"]],
-            cwd=self.fx.work,
-            env={**env, "GITHUB_OUTPUT": str(prepared)},
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=60,
-        )
+        result, archives = self.run_prepare(env, prepared)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertFalse(self.gh_calls.exists(), "preparing the attestation cannot call gh")
         attestation_output = prepared.read_text(encoding="utf-8")
         self.assertRegex(attestation_output, r"\Achecksums_sha256=[0-9a-f]{64}\n\Z")
         digest = attestation_output.removeprefix("checksums_sha256=").rstrip("\n")
         if change_archive:
-            (scratch / self.ARCHIVES[0]).write_bytes(b"different build")
+            (self.fx.root / "cli" / self.ARCHIVES[0]).write_bytes(b"different build")
         output = step_outputs / "github-output"
         result = subprocess.run(
-            [shutil.which("bash") or "bash", "-c", step["run"]],
+            [shutil.which("bash") or "bash", "-c", cli_release_step("attach-cli", "attach")],
             cwd=self.fx.work,
             env={
                 **env,
@@ -1605,6 +1611,24 @@ cat "$FAKE_ASSETS/checksums.txt"
         (call,) = calls
         self.assertTrue(call.startswith("release upload v0.2.0 "), call)
         self.assertTrue(call.endswith("/checksums.txt --clobber"), call)
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "the attestation job uses sha256sum")
+    def test_preparation_rejects_the_wrong_checkout_before_producing_signing_inputs(self) -> None:
+        output = self.fx.root / "attestation-output"
+        target = "0" * 40
+        result, _ = self.run_prepare(
+            {**os.environ, "TAG": "v0.2.0", "TARGET": target, "RUNNER_TEMP": str(self.fx.root)},
+            output,
+        )
+
+        feedback = result.stdout + result.stderr
+        self.assertIn(f"but the release target is {target}", feedback)
+        subjects = self.fx.root / "cli-attestation-subjects.txt"
+        self.assertEqual(
+            (False, False, False),
+            (result.returncode == 0, subjects.exists(), output.exists()),
+            feedback,
+        )
 
     @unittest.skipUnless(shutil.which("sha256sum"), "the attestation job uses sha256sum")
     def test_a_reader_can_verify_every_published_asset_against_the_signed_subjects(self) -> None:
