@@ -32,7 +32,7 @@ export type WorkMapView = 'goal' | 'status';
 const segment: Readonly<Record<Exclude<ItemState, 'dropped'>, string>> = {
   done: 'bg-[var(--accent)]',
   running: 'bg-[var(--status-working-ink)]',
-  waiting: 'bg-[var(--progress-slightly-off-course)]',
+  waiting: 'bg-[var(--status-waiting-bar)]',
   blocked:
     '[background:repeating-linear-gradient(135deg,var(--clay)_0_4px,var(--destructive-solid)_4px_8px)]',
   not_started: 'bg-[var(--sunk)] shadow-[inset_0_0_0_1px_var(--line)]',

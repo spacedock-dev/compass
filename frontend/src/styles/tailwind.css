@@ -111,6 +111,8 @@
   --status-working-ink: #1d4ed8;
   --status-waiting-bg: #fef3e2;
   --status-waiting-ink: #92400e;
+  /* the Decision pill's amber at bar strength: 3:1 on panel, and well apart from Blocked's clay */
+  --status-waiting-bar: #d97706;
   --status-quiet-bg: #eef1f4;
   --status-quiet-ink: #3e4c59;
   --status-ended-bg: #e6f2ec;
