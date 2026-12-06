@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2636539,
+    "bytes": 2637471,
     "file": "react.html",
-    "sha256": "b803af81fbfedce3ed6f10914ff960152b937d079c55d4264ecf7d1adf37cc40"
+    "sha256": "06fec75e5677f3f0550638902be48a4b06cb5ab5dc25dfb6662fe0770fa2767e"
   },
   "format": 1,
   "frontend": "react",
@@ -1039,7 +1039,7 @@
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",
-        "sha256": "a3dd2936ddd4c93b2e0aa441d8143ec4928f6bdf8fd6fa4ffd24be8aed9b6fe0"
+        "sha256": "1b1d5aa4abedf609285f096c9744829bf73c13388de817008d2a322497c5eebd"
       },
       {
         "file": "frontend/src/project/ActivityViews.tsx",

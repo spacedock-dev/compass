@@ -537,9 +537,11 @@ story generates its own data and stays outside the package. The fixture bound st
 
 On 2026-12-07, the Work map source and session notices, the direct item list and Show all
 package at 2,636,539 bytes on Node 26.12.1 and pnpm 12.21.0. The page adds 6,576 bytes to the
-parent build. The fixture bound stays at 250,000 bytes.
+parent build. The fixture bound stays at 250,000 bytes. The same day, the rewritten Work map setup
+prompt, which reads the guide for the installed version and orders the setup checks, packages at
+2,637,471 bytes, 932 more.
 
-The packaged page may be at most **2,636,539 bytes**.
+The packaged page may be at most **2,637,471 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
