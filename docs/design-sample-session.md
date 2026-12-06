@@ -516,11 +516,11 @@ The page bound follows that measurement.
 On 2026-12-06, validating step membership against the item rows at each Plan deadline adds
 532 bytes. The package measures 2,587,691 bytes on the same toolchain and sets the page bound.
 
-On 2026-12-06, replacing the configured Plan body with Work map packages at 2,602,451 bytes
+On 2026-12-06, replacing the configured Plan body with Work map packages at 2,602,487 bytes
 on Node 26.12.1 and pnpm 12.21.0. The goal bars, step tiles, filters and reader state add
-14,760 bytes after removing the old goal, design, tracker and diagram sections.
+14,796 bytes after removing the old goal, design, tracker and diagram sections.
 
-The packaged page may be at most **2,602,451 bytes**.
+The packaged page may be at most **2,602,487 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

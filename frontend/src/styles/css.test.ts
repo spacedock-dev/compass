@@ -60,6 +60,7 @@ const PALETTE = {
   'status-working-ink': '#1d4ed8',
   'status-waiting-bg': '#fef3e2',
   'status-waiting-ink': '#92400e',
+  'status-waiting-bar': '#d97706',
   'status-quiet-bg': '#eef1f4',
   'status-quiet-ink': '#3e4c59',
   'status-ended-bg': '#e6f2ec',
