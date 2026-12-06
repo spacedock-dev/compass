@@ -9,6 +9,7 @@ The real build is proved by `scripts/smoke-cli.sh` in the release and `cli-packa
 
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import shutil
@@ -317,6 +318,22 @@ done""",
         self.assertEqual(0, result.returncode)
         self.assertIn("would run: gh release upload", result.stdout)
         self.assertFalse(self.calls.exists())
+
+    def test_mixing_dry_run_and_attested_modes_never_uploads(self) -> None:
+        self.fill()
+        args = ("v1.2.3", str(self.archives))
+        dry_run = self.publish(*args, "--dry-run")
+        self.assertEqual(0, dry_run.returncode, dry_run.stderr)
+        digest = hashlib.sha256((self.archives / "checksums.txt").read_bytes()).hexdigest()
+
+        for flags in (
+            ("--attested-checksums", digest, "--dry-run"),
+            ("--dry-run", "--attested-checksums", digest),
+        ):
+            with self.subTest(flags=flags):
+                self.calls.unlink(missing_ok=True)
+                result = self.publish(*args, *flags)
+                self.assertEqual((False, False), (result.returncode == 0, self.calls.exists()))
 
     def test_it_refuses_when_a_target_is_missing(self) -> None:
         self.fill(targets=TARGETS[:3])

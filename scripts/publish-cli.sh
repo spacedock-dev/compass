@@ -18,6 +18,14 @@ mode="${3:-}"
 expected_digest="${4:-}"
 version="${tag#v}"
 
+case "$mode" in
+"") expected_args=2 ;;
+--dry-run) expected_args=3 ;;
+--attested-checksums) expected_args=4 ;;
+*) echo "publish-cli.sh: unknown option $mode" >&2; exit 1 ;;
+esac
+[ "$#" -eq "$expected_args" ] || { echo "$usage" >&2; exit 1; }
+
 case "$version" in
 *[!0-9.]* | .* | *. | *..* | "") echo "publish-cli.sh: $tag is not a plain X.Y.Z tag" >&2; exit 1 ;;
 esac
@@ -56,8 +64,6 @@ case "$mode" in
 		echo "publish-cli.sh: checksums.txt does not match the attested digest" >&2
 		exit 1
 	fi ;;
-"") ;;
-*) echo "publish-cli.sh: unknown option $mode" >&2; exit 1 ;;
 esac
 # gh finds the repository from the working directory, so the upload runs where this script was
 # started, which is the checkout, and not inside $dir, which is not a repository: the first release
