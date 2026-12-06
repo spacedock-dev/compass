@@ -643,7 +643,8 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(payload["sources"][0]["label"], "GitHub milestone")
         self.assertEqual(payload["sources"][0]["state"], "ok")
         for key in ("goals", "lanes", "sources"):
-            self.assertEqual(set(payload[key][0]), publish.PLAN_ITEM_FIELDS[key])
+            optional = {"waitsOn", "waitsOnOmitted"} if key == "lanes" else set()
+            self.assertEqual(set(payload[key][0]), publish.PLAN_ITEM_FIELDS[key] - optional)
         self.assertEqual(payload["goals"][0]["steps"], [])
         self.assertEqual(set(payload["trackerRead"]), publish.PLAN_ITEM_FIELDS["trackerRead"])
         self.assertNotIn(os.fsencode(self.hull), body)
@@ -1111,7 +1112,8 @@ class PlanPublicationTest(PlanRepoTestCase):
             with self.subTest(fallback=key):
                 self.assertTrue(rows)
                 for row in rows:
-                    self.assertEqual(set(row), publish.PLAN_ITEM_FIELDS[key])
+                    optional = {"waitsOn", "waitsOnOmitted"} if key == "lanes" else set()
+                    self.assertEqual(set(row), publish.PLAN_ITEM_FIELDS[key] - optional)
                     if row["date"] is not None:
                         self.assertEqual(set(row["date"]), publish.PLAN_ITEM_FIELDS["date"])
 
@@ -1124,7 +1126,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         document["tracker"]["lane_column"] = "Lane"
         config_file.write_text(json.dumps(document), encoding="utf-8")
         goal = tracker_github._goal("project", "PVT_example_board", "Project goal")
-        project = tracker_github._rows(goal, [(issue(1), "done")], ask_labels=(), viewers=set())
+        project = tracker_github._rows(goal, [(issue(1), "done")])
         slug = project.lanes[0].slug
         table = f"| Item | Lane | Status |\n| --- | --- | --- |\n| Prepare | {slug} | driving |\n"
         self.write_sources({"tracker": table})
@@ -1152,8 +1154,6 @@ class PlanPublicationTest(PlanRepoTestCase):
         milestone = tracker_github._rows(
             goal,
             [(issue(1, state="CLOSED", reason="COMPLETED"), None)],
-            ask_labels=(),
-            viewers=set(),
         )
         slug = milestone.lanes[0].slug
         table = f"| Item | Lane | Status |\n| --- | --- | --- |\n| Prepare | {slug} | driving |\n"
@@ -1174,14 +1174,10 @@ class PlanPublicationTest(PlanRepoTestCase):
         closed = tracker_github._rows(
             tracker_github._goal("milestone", "MI_example_7", "Milestone goal"),
             [(issue(1, state="CLOSED"), None)],
-            ask_labels=(),
-            viewers=set(),
         )
         opened = tracker_github._rows(
             tracker_github._goal("parent-issue", "I_example_parent", "Parent goal"),
             [(issue(1), None)],
-            ask_labels=(),
-            viewers=set(),
         )
         now = time.monotonic()
         observations = tuple(
@@ -1262,6 +1258,8 @@ class PlanPublicationTest(PlanRepoTestCase):
         *reads: tuple[dict[str, Any], tuple[dict[str, Any], ...]],
         private: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], bytes]:
+        from . import test_plan_github as github  # noqa: PLC0415
+
         document: dict[str, Any] = {
             "version": 1,
             "trackers": [declaration for declaration, _ in reads],
@@ -1273,7 +1271,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         results = []
         for declaration, responses in reads:
             child = mock.Mock()
-            child.read_json.side_effect = responses
+            child.read_json.side_effect = github.AskReplay().child_reply(responses)
             data = tracker_github.read(tracker_source.declaration(declaration), child)
             results.append(tracker_refresh.Observation(data, observed_at=time.monotonic()))
         with mock.patch.object(app.state.plan_trackers, "observe", return_value=tuple(results)):
@@ -1352,6 +1350,22 @@ class PlanPublicationTest(PlanRepoTestCase):
                     payload["sources"][0]["label"], payload["trackerAsks"][0]["source"]
                 )
 
+    def test_a_reader_can_tell_a_tracker_review_from_a_decision_and_find_both_items(self) -> None:
+        source = {
+            **linear.DECLARATION,
+            "ask_labels": [linear.ASK_LABEL, "needs-decision"],
+            "review_labels": [linear.ASK_LABEL],
+        }
+        rows = [linear.ask_issue(3), linear.ask_issue(4, label="needs-decision")]
+        payload = self.linear_ask_payload((source, self.read_linear_plan(source, rows), 110))
+        self.assertEqual(
+            {
+                lane["id"]: kind
+                for lane, kind in zip(payload["lanes"], ("review", "decision"), strict=True)
+            },
+            {ask.get("itemId"): ask.get("kind") for ask in payload["trackerAsks"]},
+        )
+
     def test_a_github_ask_links_the_issue_its_lane_links(self) -> None:
         from . import test_plan_github as github  # noqa: PLC0415
 
@@ -1409,7 +1423,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         issue = model.TrackerAskIssue(lane, True, frozenset({"needs-material-review"}))
         rule = ("needs-material-review",)
         asks = publish._publish_tracker_asks(
-            {lane.slug: [(issue, rule, "Source")]},
+            {lane.slug: [(issue, rule, (), "Source")]},
             {lane.slug: [issue]},
             (lane,),
             "github.com",
@@ -1511,12 +1525,14 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.log.write_text("ask hull:1 Check the test hull?\n", encoding="utf-8")
         app = self.application()
         child = mock.Mock()
-        child.read_json.side_effect = (
-            github.MILESTONE_INFO,
-            github.with_viewer(
-                github.milestone_page(github.ask_issue(assignee=linear.VIEWER_ID)),
-                linear.VIEWER_ID,
-            ),
+        child.read_json.side_effect = github.AskReplay().child_reply(
+            (
+                github.MILESTONE_INFO,
+                github.with_viewer(
+                    github.milestone_page(github.ask_issue(assignee=linear.VIEWER_ID)),
+                    linear.VIEWER_ID,
+                ),
+            )
         )
         github_data = tracker_github.read(tracker_source.declaration(github_source), child)
         linear_data = self.read_linear_plan(linear_source, [linear.ask_issue()])
@@ -1683,6 +1699,8 @@ class PlanPublicationTest(PlanRepoTestCase):
                     "linkHost": "github.com",
                     "source": "GitHub milestone",
                     "lane": "hull",
+                    "itemId": "hull",
+                    "kind": "decision",
                     "goals": ["remote-a", "remote-b"],
                     "link": None,
                 }
@@ -1849,10 +1867,21 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "sessions",
                 "sessionsReason",
                 "link",
+                "waitsOn",
+                "waitsOnOmitted",
             },
             "asks": {"id", "text", "at", "timeLabel", "source", "lane"},
             "asks.lane": {"id", "title"},
-            "trackerAsks": {"title", "linkHost", "source", "lane", "goals", "link"},
+            "trackerAsks": {
+                "title",
+                "linkHost",
+                "source",
+                "lane",
+                "goals",
+                "link",
+                "kind",
+                "itemId",
+            },
             "design": {"title", "summary", "decided", "source", "date"},
             "tracker": {"title", "group", "source", "date"},
             "inventory": {"title", "group", "source", "date"},
@@ -1910,7 +1939,8 @@ class PlanPublicationTest(PlanRepoTestCase):
                             continue
                         self.assertTrue(rows[name])
                         for row in rows[name]:
-                            self.assertEqual(set(row), fields)
+                            optional = {"waitsOn", "waitsOnOmitted"} if name == "lanes" else set()
+                            self.assertEqual(set(row), fields - optional)
 
     def test_tracker_goal_and_lane_dates_publish_only_the_documented_keys(self) -> None:
         project = linear.DECLARATION
@@ -2914,6 +2944,23 @@ class PlanPublicationTest(PlanRepoTestCase):
 
 
 class TrackerAskLaneTest(unittest.TestCase):
+    def test_a_reader_can_see_an_ask_whose_item_is_absent_from_the_map(self) -> None:
+        source = model.Source("github milestone", "GitHub milestone", "")
+        lane = model.Lane("hull", "Approve the hull", None, ("old-goal",), source)
+        issue = model.TrackerAskIssue(lane, True, frozenset({"needs-me"}))
+        asks = publish._publish_tracker_asks(
+            {"hull": [(issue, ("needs-me",), (), "GitHub milestone")]},
+            {"hull": [issue]},
+            (),
+            "github.com",
+        )
+        self.assertIsNotNone(asks)
+        assert asks is not None
+        (ask,) = asks
+        self.assertEqual("Approve the hull", ask["title"])
+        self.assertEqual("decision", ask.get("kind"))
+        self.assertNotIn("itemId", ask)
+
     def test_a_tracker_ask_is_never_published_for_a_lane_the_page_did_not_receive(self) -> None:
         source = model.Source("github milestone", "GitHub milestone", "https://example.invalid")
 
@@ -2926,7 +2973,9 @@ class TrackerAskLaneTest(unittest.TestCase):
             for slug in (safe, unsafe)
         }
         rule: tuple[str, ...] = ("needs-me",)
-        candidates = {slug: [(issue, rule, "GitHub milestone")] for slug, issue in issues.items()}
+        candidates: dict[str, list[publish._AskCandidate]] = {
+            slug: [(issue, rule, (), "GitHub milestone")] for slug, issue in issues.items()
+        }
         copies = {slug: [issue] for slug, issue in issues.items()}
         rows = publish._lanes((safe, unsafe), {})
         asks = publish._publish_tracker_asks(candidates, copies, (safe, unsafe), "github.com")

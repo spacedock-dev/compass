@@ -213,6 +213,41 @@ class LinearTrackerTest(unittest.TestCase):
             model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
         )
 
+    def test_a_reader_sees_both_linear_blockers_and_can_derive_three_reverse_edges(self) -> None:
+        def relation(number: int, kind: str = "blocks") -> dict[str, Any]:
+            row = issue(number)
+            return {
+                "id": str(UUID(int=number + 100)),
+                "type": kind,
+                "issue": {key: row[key] for key in ("id", "identifier", "state")},
+            }
+
+        rows = [
+            issue(1),
+            issue(2),
+            dict(
+                issue(3),
+                inverseRelations=[relation(1), relation(2), relation(30, "related"), relation(40)],
+            ),
+            *(dict(issue(number), inverseRelations=[relation(3)]) for number in range(4, 7)),
+            dict(issue(7), inverseRelations=[{"type": "blocks", "issue": None}]),
+            dict(issue(8), inverseRelations=[relation(number) for number in range(100, 121)]),
+        ]
+        self.responses["issue", "query"] = (0, rows, b"")
+        data = self.measurement()
+        payload = publish._project(
+            model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
+        )
+        lanes = payload["lanes"]
+        a, b, c, *_ = [row["id"] for row in lanes]
+        self.assertEqual(
+            [[], [], [a, b, "ORC-40"], [c], [c], [c]], [row.get("waitsOn") for row in lanes[:6]]
+        )
+        self.assertNotIn("waitsOn", lanes[6])
+        self.assertEqual([f"ORC-{number}" for number in range(100, 120)], lanes[7].get("waitsOn"))
+        self.assertEqual(1, lanes[7].get("waitsOnOmitted"))
+        self.assertTrue(all("unblocks" not in row for row in lanes))
+
     def test_a_reader_gets_safe_completion_text_without_losing_tracker_steps(self) -> None:
         cases = (
             (

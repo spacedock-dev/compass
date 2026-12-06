@@ -99,6 +99,22 @@ numbers, and optional ask kinds and item IDs. A session reference can still be a
 string, or it can be an object with that string as `key` and an optional `linkedBy` explanation.
 Goal membership and step membership come from the goal's lists.
 
+### Dependencies and asks
+
+A tracker item publishes `waitsOn` when Compass can verify the list. It contains published item
+IDs for blockers on the map and plain tracker references for blockers elsewhere. A measured empty
+list is `[]`. A failed or incomplete read leaves the field absent. The cap is 20 blockers per
+item. `waitsOnOmitted` reports how many more the tracker returned or counted. On-map items have
+their usual state and link. Outside references carry neither field. The page derives Unblocks
+from the published edges. GitHub reads `blockedBy` only after establishing membership. Linear
+uses `blocks` entries from `inverseRelations` in the existing issue query.
+
+The owner ruled on 2026-12-06 that a tracker ask is a Decision unless a matching ask label is also
+in that source's `review_labels`, which makes it a Review. A session waiting on the reader is a
+Reply. The page orders decisions, then reviews, then replies. Tracker asks have `kind` and carry
+`itemId` only when their item is on the map. Sessions remain in the session data the page already
+uses. A matching review rule takes precedence when several sources name the same ask.
+
 ## Named fixtures
 
 The fixtures describe an invented paper planetarium. Each file is in the

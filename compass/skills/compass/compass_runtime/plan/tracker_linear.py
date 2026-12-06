@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -284,6 +285,33 @@ def _project_address(row: dict[str, object], workspace: str) -> model.Address | 
     return links.linear_project(workspace, slug_id)
 
 
+def _blockers(value: object, workspace: str) -> model.Blockers | None:
+    try:
+        relations = _object(value, "inverseRelations")["inverseRelations"]
+        if not isinstance(relations, list):
+            return None
+        entries: dict[str, model.Blocker] = {}
+        for relation in relations:
+            row = _object(relation, "type")
+            if grammar.string(row["type"], 64) != "blocks":
+                continue
+            blocker = _object(row.get("issue"), "id identifier")
+            identity = tracker_source.linear_id(blocker["id"])
+            key = grammar.string(blocker["identifier"], 20)
+            if links.LINEAR_KEY.fullmatch(key) is None:
+                return None
+            entry = model.Blocker(
+                model.IssueRef("linear", workspace, key), _slug("issue", workspace, identity)
+            )
+            if entries.setdefault(identity, entry) != entry:
+                return None
+    except (ValueError, TrackerError):
+        return None
+    return model.Blockers(
+        tuple(entries.values())[: model.MAX_BLOCKERS], max(0, len(entries) - model.MAX_BLOCKERS)
+    )
+
+
 def _ask_issue(value: object, lane: model.Lane, viewer: str) -> model.TrackerAskIssue:
     row = _object(value, "assignee labels state")
     assignee = row["assignee"]
@@ -366,6 +394,10 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
     )
     ask_read = _ask_read(source, child, rows, lanes)
     steps = _project_steps(child, root, project_id, rows, lanes) if milestone_id is None else ()
+    lanes = tuple(
+        replace(lane, blockers=_blockers(row, source.workspace))
+        for row, lane in zip(rows, lanes, strict=True)
+    )
     goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs, steps)
     return model.TrackerData(
         (goal,),

@@ -39,6 +39,20 @@ type Declaration = GitHubDeclaration | LinearDeclaration
 class InvalidAskLabels(grammar.SettingsError):
     """Report the refused field without exposing its values."""
 
+    def __init__(self, field: str, *, outside_ask_labels: bool = False) -> None:
+        super().__init__()
+        self.field = field
+        self.outside_ask_labels = outside_ask_labels
+
+    @property
+    def problem(self) -> str:
+        if self.outside_ask_labels:
+            return "add each review label to ask_labels or remove it from review_labels"
+        return (
+            f"invalid {self.field} (a list of 1 to {MAX_ASK_LABELS} different labels, each not "
+            f"blank and at most {MAX_ASK_LABEL_CHARS} characters)"
+        )
+
 
 class InvalidBranchRepos(grammar.SettingsError):
     """Report the refused field without exposing its values."""
@@ -110,10 +124,7 @@ def _unknown_key_problem(names: tuple[str, ...]) -> str:
 
 def _problem(exc: grammar.SettingsError) -> str:
     if isinstance(exc, InvalidAskLabels):
-        return (
-            f"invalid ask_labels (a list of 1 to {MAX_ASK_LABELS} different labels, each not "
-            f"blank and at most {MAX_ASK_LABEL_CHARS} characters)"
-        )
+        return exc.problem
     if isinstance(exc, InvalidBranchRepos):
         return (
             f"invalid branch_repos (a list of 1 to {MAX_BRANCH_REPOS} different owner/repo names)"
@@ -138,6 +149,7 @@ class RepositoryDeclaration:
     number: int
     ask_labels: tuple[str, ...] = ()
     done_when: str | None = None
+    review_labels: tuple[str, ...] = ()
 
     @property
     def key(self) -> SourceKey:
@@ -158,6 +170,7 @@ class ProjectDeclaration:
     words: Mapping[str, str]
     ask_labels: tuple[str, ...] = ()
     done_when: str | None = None
+    review_labels: tuple[str, ...] = ()
 
     @property
     def key(self) -> SourceKey:
@@ -184,18 +197,23 @@ def node_id(value: object) -> str:
     return identity
 
 
-def _ask_labels(raw: dict[str, object]) -> tuple[str, ...]:
-    if "ask_labels" not in raw:
+def _labels(raw: dict[str, object], field: str) -> tuple[str, ...]:
+    if field not in raw:
         return ()
     try:
-        labels = grammar.strings(
-            raw["ask_labels"], MAX_ASK_LABELS, MAX_ASK_LABEL_CHARS, min_items=1
-        )
+        labels = grammar.strings(raw[field], MAX_ASK_LABELS, MAX_ASK_LABEL_CHARS, min_items=1)
     except grammar.SettingsError:
-        raise InvalidAskLabels from None
+        raise InvalidAskLabels(field) from None
     if any(not label.strip() for label in labels):
-        raise InvalidAskLabels
+        raise InvalidAskLabels(field)
     return labels
+
+
+def _review_labels(raw: dict[str, object], ask_labels: tuple[str, ...]) -> tuple[str, ...]:
+    reviews = _labels(raw, "review_labels")
+    if not set(reviews).issubset(ask_labels):
+        raise InvalidAskLabels("review_labels", outside_ask_labels=True)
+    return reviews
 
 
 def _done_when(raw: dict[str, object]) -> str | None:
@@ -220,12 +238,15 @@ def declaration(value: object) -> Declaration:
     kind = raw.get("kind")
     if kind == "project":
         raw = _github_keys(
-            raw, "provider kind owner number status_field words", "ask_labels done_when"
+            raw,
+            "provider kind owner number status_field words",
+            "ask_labels review_labels done_when",
         )
         owner = grammar.string(raw["owner"], 39)
         if not _OWNER.fullmatch(owner):
             raise grammar.SettingsError
         words = grammar.word_map(raw["words"], model.BOARD_GROUPS, grammar.folded)
+        ask_labels = _labels(raw, "ask_labels")
         return ProjectDeclaration(
             "github",
             "project",
@@ -233,13 +254,21 @@ def declaration(value: object) -> Declaration:
             number,
             node_id(raw["status_field"]),
             MappingProxyType(words),
-            _ask_labels(raw),
+            ask_labels,
             _done_when(raw),
+            _review_labels(raw, ask_labels),
         )
     if kind in ("milestone", "parent-issue"):
-        raw = _github_keys(raw, "provider kind repo number", "ask_labels done_when")
+        raw = _github_keys(raw, "provider kind repo number", "ask_labels review_labels done_when")
+        ask_labels = _labels(raw, "ask_labels")
         return RepositoryDeclaration(
-            "github", kind, repository(raw["repo"]), number, _ask_labels(raw), _done_when(raw)
+            "github",
+            kind,
+            repository(raw["repo"]),
+            number,
+            ask_labels,
+            _done_when(raw),
+            _review_labels(raw, ask_labels),
         )
     raise grammar.SettingsError
 
@@ -271,6 +300,7 @@ class LinearDeclaration:
     ask_labels: tuple[str, ...] = ()
     branch_repos: tuple[str, ...] | None = None
     done_when: str | None = None
+    review_labels: tuple[str, ...] = ()
 
     @property
     def key(self) -> SourceKey:
@@ -321,7 +351,7 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         raw = grammar.keys(
             value,
             "provider kind workspace project",
-            optional="milestone words ask_labels branch_repos done_when",
+            optional="milestone words ask_labels review_labels branch_repos done_when",
         )
     except grammar.UnknownKeyError as exc:
         _other_provider_key(exc, _GITHUB_KEYS, "GitHub")
@@ -336,6 +366,7 @@ def _linear_declaration(value: object) -> LinearDeclaration:
     words = (
         grammar.word_map(raw["words"], model.BOARD_GROUPS, grammar.folded) if "words" in raw else {}
     )
+    ask_labels = _labels(raw, "ask_labels")
     return LinearDeclaration(
         "linear",
         kind,
@@ -343,7 +374,8 @@ def _linear_declaration(value: object) -> LinearDeclaration:
         _linear_selector(raw["project"]),
         milestone,
         MappingProxyType(words),
-        _ask_labels(raw),
+        ask_labels,
         _branch_repos(raw),
         _done_when(raw),
+        _review_labels(raw, ask_labels),
     )

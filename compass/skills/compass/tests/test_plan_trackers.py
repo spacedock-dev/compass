@@ -1290,6 +1290,46 @@ class TrackerEntryPointTest(TrackerTestCase):
             )
         launch.assert_not_called()
 
+    def test_a_reader_gets_a_next_step_for_review_labels_outside_the_ask_list(self) -> None:
+        for declaration in (
+            DECLARATION,
+            {
+                "provider": "linear",
+                "kind": "project",
+                "workspace": "orchard",
+                "project": "Orchard plan",
+            },
+        ):
+            for value, message in (
+                (["needs-review"], "add each review label to ask_labels"),
+                ("needs-review", "invalid review_labels (a list of 1 to 32"),
+                ([], "invalid review_labels (a list of 1 to 32"),
+                ([" "], "invalid review_labels (a list of 1 to 32"),
+                (["x" * 129], "invalid review_labels (a list of 1 to 32"),
+                ([str(n) for n in range(33)], "invalid review_labels (a list of 1 to 32"),
+                (["needs-review"] * 2, "invalid review_labels (a list of 1 to 32"),
+            ):
+                with self.subTest(provider=declaration["provider"], value=value):
+                    path = self.root / settings.FILENAME
+                    path.write_text(
+                        json.dumps(
+                            {
+                                "version": 1,
+                                "trackers": [
+                                    {
+                                        **declaration,
+                                        "ask_labels": ["needs-me"],
+                                        "review_labels": value,
+                                    }
+                                ],
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    loaded = settings.load(str(self.root), git_enabled=False)
+                    self.assertIsNone(loaded.settings)
+                    self.assertIn(message, settings.report(loaded)["reason"])
+
     def test_diagnose_names_invalid_ask_labels_without_echoing_them_or_reading_github(self) -> None:
         canary = "synthetic-privately-named-label"
         for invalid in (

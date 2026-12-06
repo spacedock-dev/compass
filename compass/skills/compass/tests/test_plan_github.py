@@ -188,13 +188,60 @@ def optional_field_replay(args: tuple[str, ...], mode: str, sizes: list[int], la
     return reply
 
 
+class AskReplay:
+    """Record the ask fields from synthetic issue fixtures and serve them on optional reads."""
+
+    def __init__(self) -> None:
+        self.viewers: dict[str, dict[str, str]] = {}
+        self.rows: dict[str, dict[str, Any]] = {}
+
+    def capture(self, response: Any) -> None:
+        if not isinstance(response, dict) or "data" not in response:
+            return
+        data = response["data"]
+        if not isinstance(data, dict) or not (viewer := data.get("viewer")):
+            return
+        self.viewers[viewer["login"].lower()] = viewer
+        pending: list[object] = [data]
+        while pending:
+            current = pending.pop()
+            if isinstance(current, dict):
+                if {"id", "number", "url", "state"} <= current.keys():
+                    self.rows[current["id"]] = current
+                pending.extend(current.values())
+            elif isinstance(current, list):
+                pending.extend(current)
+
+    def response(self, args: tuple[str, ...]) -> dict[str, Any]:
+        ids = [
+            operand.partition("=")[2] for operand in args if operand.startswith("variables[ids][]=")
+        ]
+        viewer = next(iter(self.viewers.values())) if len(self.viewers) == 1 else None
+        return {"data": {"viewer": viewer, "nodes": [self.rows.get(identity) for identity in ids]}}
+
+    def child_reply(self, responses: tuple[Any, ...]) -> Callable[..., Any]:
+        pending = iter(responses)
+
+        def reply(args: tuple[str, ...], *, optional: bool = False) -> Any:
+            query = " ".join(args)
+            if "query IssueAsks" in query:
+                return self.response(args)
+            if optional:
+                return {}
+            response = next(pending)
+            self.capture(response)
+            return response
+
+        return reply
+
+
 def missing_graphql_variable(argv: list[str]) -> dict[str, Any] | None:
     if argv[1:3] != ["api", "https://api.github.com/graphql"]:
         return None
     signature = argv[6].partition("{")[0]
     fields = {operand.partition("=")[0] for operand in argv[8::2]}
     for name, type_name in re.findall(r"\$(\w+):\s*([\w\[\]!]+!)", signature):
-        if f"variables[{name}]" not in fields:
+        if not {f"variables[{name}]", f"variables[{name}][]"} & fields:
             # GitHub rejected omitted non-null variables even with a query default.
             return {
                 "errors": [
@@ -221,6 +268,7 @@ class GitHubAdapterTest(TrackerTestCase):
         )
         self.calls: list[tuple[str, ...]] = []
         self.enrichment_calls: list[tuple[str, ...]] = []
+        self.fact_calls: list[tuple[str, ...]] = []
         self.attempt = 0
 
     def read(
@@ -236,7 +284,9 @@ class GitHubAdapterTest(TrackerTestCase):
         declaration = tracker_source.declaration(source)
         self.calls.clear()
         self.enrichment_calls.clear()
+        self.fact_calls.clear()
         pending = iter(responses)
+        asks = AskReplay()
 
         def replay(argv: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
             self.assertEqual(str(self.binary), argv[0])
@@ -246,17 +296,31 @@ class GitHubAdapterTest(TrackerTestCase):
             enrichment = options.get(
                 "cleanup_deadline"
             ) is not None and "query StepChildren" not in " ".join(args)
-            (self.enrichment_calls if enrichment else self.calls).append(args)
+            ask_query = "query IssueAsks" in " ".join(args)
+            blockers_query = "query IssueBlockers" in " ".join(args)
+            facts = ask_query or blockers_query
+            calls = (
+                self.fact_calls if facts else self.enrichment_calls if enrichment else self.calls
+            )
+            calls.append(args)
             missing = missing_graphql_variable(argv)
             response: Any
             if missing is not None:
                 response = 1, missing, b""
+            elif facts:
+                self.assertTrue(enrichment)
+                if enrich is not None:
+                    response = enrich(args)
+                else:
+                    response = asks.response(args) if ask_query else (1, b"", b"not found")
             elif wire is not None:
                 response = wire(args, options)
             elif enrichment:
                 response = enrich(args) if enrich is not None else (1, b"", b"not found")
             else:
                 response = next(pending)
+            if not enrichment:
+                asks.capture(response)
             code, output, error = response if isinstance(response, tuple) else (0, response, b"")
             options["stdout"].write(
                 output if isinstance(output, bytes) else json.dumps(output).encode()
@@ -282,6 +346,149 @@ class GitHubAdapterTest(TrackerTestCase):
         return publish._project(
             model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
         )
+
+    def test_a_reader_sees_both_github_blockers_and_can_derive_three_reverse_edges(self) -> None:
+        rows = [issue(number) for number in range(1, 7)]
+        by_number = {3: (1, 2), 4: (3,), 5: (3,), 6: (3,)}
+
+        def enrich(args: tuple[str, ...]) -> Any:
+            self.assertEqual(
+                ("api", "https://api.github.com/graphql", "--hostname", "github.com"), args[:4]
+            )
+            self.assertIn("blockedBy(first: 20)", args[5])
+            self.assertNotIn("blocking(", args[5])
+            return {
+                "data": {
+                    "nodes": [
+                        {
+                            **row,
+                            "blockedBy": connection(
+                                *(
+                                    {
+                                        **rows[number - 1],
+                                        "repository": {"nameWithOwner": "paper-kite/atlas"},
+                                    }
+                                    for number in by_number.get(row["number"], ())
+                                )
+                            ),
+                        }
+                        for row in rows
+                    ]
+                }
+            }
+
+        payload = self.work_map_payload(
+            self.measured(
+                self.read(MILESTONE, MILESTONE_INFO, milestone_page(*rows), enrich=enrich)
+            )
+        )
+        lanes = payload["lanes"]
+        a, b, c, *_ = [row["id"] for row in lanes]
+        self.assertEqual([[], [], [a, b], [c], [c], [c]], [row.get("waitsOn") for row in lanes])
+        self.assertTrue(all("unblocks" not in row for row in lanes))
+
+    def test_a_reader_sees_outside_github_blockers_as_words_with_a_bounded_list(self) -> None:
+        row = issue(1)
+        peer = issue(2)
+        blockers = [
+            {
+                **issue(number, repo="other-harbor/signal"),
+                "repository": {"nameWithOwner": "Other-Harbor/Signal"},
+            }
+            for number in range(1, 22)
+        ]
+        blockers[0] = {
+            **peer,
+            "url": "https://wrong-host.invalid/paper-kite/atlas/issues/2",
+            "repository": {"nameWithOwner": "paper-kite/atlas"},
+        }
+
+        def enrich(_: tuple[str, ...]) -> Any:
+            return {
+                "data": {
+                    "nodes": [
+                        {**row, "blockedBy": connection(*blockers[:20], total=21)},
+                        {**peer, "blockedBy": connection()},
+                    ]
+                }
+            }
+
+        data = self.measured(
+            self.read(MILESTONE, MILESTONE_INFO, milestone_page(row, peer), enrich=enrich)
+        )
+        lane, _ = self.work_map_payload(data)["lanes"]
+        self.assertEqual(
+            ["paper-kite/atlas#2", *(f"other-harbor/signal#{n}" for n in range(2, 21))],
+            lane.get("waitsOn"),
+        )
+        self.assertEqual(1, lane.get("waitsOnOmitted"))
+        self.assertNotIn("wrong-host.invalid", json.dumps(lane))
+        masked, _ = publish._lanes(data.lanes, {}, marked=lambda scope: scope == "other-harbor")
+        self.assertNotIn("waitsOn", masked)
+        self.assertNotIn("other-harbor", json.dumps(masked))
+
+    def test_a_reader_can_distinguish_unread_github_blockers_from_no_blockers(self) -> None:
+        first, second = issue(1), issue(2)
+        primary = milestone_page(first, second)
+        baseline = self.work_map_payload(
+            self.measured(self.read(MILESTONE, MILESTONE_INFO, primary))
+        )
+        good = {**first, "blockedBy": connection()}
+        bad = {**second, "blockedBy": connection(total=1)}
+        for label, response, measured in (
+            ("missing row", {"data": {"nodes": [good]}}, False),
+            ("partial connection", {"data": {"nodes": [good, bad]}}, True),
+            (
+                "GraphQL errors",
+                {"data": {"nodes": [good, bad]}, "errors": [{"type": "FORBIDDEN"}]},
+                False,
+            ),
+            ("command failure", (1, b"", b"forbidden"), False),
+            ("byte cap", {"large": "x" * 262_144}, False),
+        ):
+            with self.subTest(label=label):
+
+                def enrich(_: tuple[str, ...], answer: Any = response) -> Any:
+                    return answer
+
+                lanes = self.work_map_payload(
+                    self.measured(
+                        self.read(
+                            MILESTONE,
+                            MILESTONE_INFO,
+                            primary,
+                            enrich=enrich,
+                        )
+                    )
+                )["lanes"]
+                self.assertEqual(
+                    [row["id"] for row in baseline["lanes"]], [row["id"] for row in lanes]
+                )
+                self.assertNotIn("waitsOn", lanes[1])
+                if measured:
+                    self.assertEqual([], lanes[0].get("waitsOn"))
+                else:
+                    self.assertNotIn("waitsOn", lanes[0])
+
+    def test_a_reader_keeps_github_items_when_optional_ask_labels_exceed_the_budget(self) -> None:
+        candidate = ask_issue()
+        primary = milestone_page(issue(21, title=candidate["title"]))
+        data = self.measured(
+            self.read(
+                {**MILESTONE, "ask_labels": [ASK_LABEL]},
+                MILESTONE_INFO,
+                primary,
+                enrich=lambda _: {"large": "x" * 262_144},
+            )
+        )
+        payload = self.work_map_payload(data)
+        self.assertEqual(1, len(payload["lanes"]))
+        self.assertIsNone(payload["trackerAsks"])
+        self.assertIn("query IssueAsks", self.fact_calls[0][5])
+        self.assertIsNone(data.ask_read)
+        for args in self.calls:
+            self.assertNotIn("labels(", " ".join(args))
+            self.assertNotIn("blockedBy(", " ".join(args))
 
     def work_map_project(self) -> dict[str, Any]:
         return json.loads((REPLAY / "work-map-project.json").read_bytes())  # type: ignore[no-any-return]
@@ -751,11 +958,13 @@ class GitHubAdapterTest(TrackerTestCase):
     def test_an_open_labelled_issue_assigned_to_the_viewer_is_an_ask(self) -> None:
         data = self.read_asks(with_viewer(milestone_page(ask_issue())))
         self.assertEqual({data.lanes[0].slug}, ask_lanes(data))
-        query = self.assert_graphql(
-            1,
-            "MilestoneIssues",
-            ("-f", "variables[id]=MI_example_7", "-F", "variables[readAsks]=true"),
-        )
+        membership = self.assert_graphql(1, "MilestoneIssues", ("-f", "variables[id]=MI_example_7"))
+        self.assertNotIn("labels(", membership)
+        self.assertNotIn("assignees(", membership)
+        self.assertNotIn("viewer", membership)
+        query = self.fact_calls[0][5]
+        self.assertIn("query IssueAsks", query)
+        self.assertEqual(("-f", "variables[ids][]=I_synthetic_atlas_21"), self.fact_calls[0][6:])
         for field in (
             "viewer",
             "labels(first: 21)",
@@ -877,8 +1086,6 @@ class GitHubAdapterTest(TrackerTestCase):
             (
                 "-f",
                 "variables[id]=MI_example_7",
-                "-F",
-                "variables[readAsks]=true",
                 "-f",
                 "variables[cursor]=more-issues",
             ),
@@ -973,7 +1180,7 @@ class GitHubAdapterTest(TrackerTestCase):
         self.assert_graphql(
             1,
             "MilestoneIssues",
-            ("-f", "variables[id]=MI_example_7", "-F", "variables[readAsks]=false"),
+            ("-f", "variables[id]=MI_example_7"),
         )
 
     def assert_graphql(self, index: int, operation: str, operands: tuple[str, ...]) -> str:
@@ -984,8 +1191,6 @@ class GitHubAdapterTest(TrackerTestCase):
         self.assertTrue(call[5].startswith(f"query=\nquery {operation}("))
         self.assertNotIn("mutation", call[5])
         self.assertEqual(operands, call[6:])
-        if operation != "ProjectFields":
-            self.assertRegex(call[5], r"\$readAsks: Boolean!\s*[,)]")
         return call[5]
 
     def test_parent_paginates_and_uses_provider_identity_across_sources_and_renames(self) -> None:
@@ -1014,8 +1219,6 @@ class GitHubAdapterTest(TrackerTestCase):
             "variables[repo]=atlas",
             "-F",
             "variables[number]=18",
-            "-F",
-            "variables[readAsks]=false",
         )
         self.assertEqual(
             self.assert_graphql(0, "SubIssues", operands),
@@ -1062,8 +1265,6 @@ class GitHubAdapterTest(TrackerTestCase):
                 "variables[id]=PVT_example_board",
                 "-f",
                 "variables[status]=Workshop Stage",
-                "-F",
-                "variables[readAsks]=false",
             ),
         )
         self.assertIn("archivedStates: [ARCHIVED, NOT_ARCHIVED]", query)
@@ -1086,8 +1287,6 @@ class GitHubAdapterTest(TrackerTestCase):
                 "variables[id]=PVT_example_board",
                 "-f",
                 "variables[status]=Workshop Stage",
-                "-F",
-                "variables[readAsks]=false",
                 "-f",
                 "variables[cursor]=board/next==",
             ),
