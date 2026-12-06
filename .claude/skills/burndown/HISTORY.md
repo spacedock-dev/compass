@@ -284,3 +284,11 @@ code the rebuild introduced, and one fix round took them all:
 - Run state had no command that wrote a group's branch, PR, head or next action, nor owner waits and
   corrections, so a resumed coordinator saw empty columns and wall-clock time counted overnight
   waits against the estimate.
+
+## [Re-arm the watcher](SKILL.md#start-or-resume), 2026-12-05
+
+- The watcher exited at 12:52 and was not re-armed. fix-g2 and build-g3 hit their caps at 13:12 and
+  13:41 and nobody saw it: about 19.5 hours idle in a run estimated at 5. The rule now says to
+  re-arm in the same turn, before replying. The watcher prints a re-arm line as it exits, and
+  touches its cursor every poll, so `checkpoint.py status` prints `WATCHER NOT ARMED` when jobs are
+  live and no watcher has polled for 30 minutes.

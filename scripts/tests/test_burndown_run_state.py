@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import sys
 import time
 from pathlib import Path
@@ -196,7 +197,33 @@ class WatchTest(TempDirTest):
         _, out, _ = run(
             "watch", str(run_dir), "--name", "t", "--max-seconds", "0", "--poll", "0.01"
         )
-        self.assertEqual(out, "")
+        self.assertEqual(out.splitlines(), [out.splitlines()[0]])
+        self.assertIn("[watch] exited; re-arm now, before replying", out)
+        self.assertIn(f"watch {run_dir} --name t", out)
+
+    def test_status_says_so_when_no_watcher_has_polled_while_jobs_are_live(self) -> None:
+        run_dir = make_run(self.root)
+        now = time.time()
+        with bdlib.update_state(run_dir) as state:
+            state["jobs"]["build-g1"] = {"state": "running", "weight": 1}
+
+        def status(at: float) -> str:
+            return checkpoint.status_text(bdlib.read_state(run_dir), run_dir, at)
+
+        self.assertIn("WATCHER NOT ARMED: no watcher has run", status(now))
+        run("watch", str(run_dir), "--max-seconds", "0")
+        self.assertNotIn("WATCHER NOT ARMED", status(now))
+        # The 2026-12-05 shape: the watcher exited and nobody re-armed it.
+        later = now + checkpoint.WATCHER_STALE_S + 120
+        self.assertIn("WATCHER NOT ARMED: no watcher for 32 min", status(later))
+        self.assertIn(f"watch {run_dir} --name {run_state.WATCH_NAME}", status(later))
+        # Re-arming clears it, and a run with nothing live does not nag.
+        cursor = run_dir / f"watch-{run_state.WATCH_NAME}.cursor"
+        os.utime(cursor, (later, later))
+        self.assertNotIn("WATCHER NOT ARMED", status(later))
+        with bdlib.update_state(run_dir) as state:
+            state["jobs"]["build-g1"]["state"] = "exited"
+        self.assertNotIn("WATCHER NOT ARMED", status(later + 7200))
 
     def test_a_half_written_event_waits_for_its_newline(self) -> None:
         run_dir = make_run(self.root)

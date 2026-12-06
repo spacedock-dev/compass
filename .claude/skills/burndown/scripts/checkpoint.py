@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 import bdlib
+import run_state
 from bdlib import BurndownError
 
 if TYPE_CHECKING:
@@ -31,6 +32,9 @@ BUDGETS = {
 }
 CHECKPOINT_KINDS = ("plan-critic", "midpoint", "closeout", "event")
 SCOPE_WINDOW = 3
+# Longer than the watcher's default 1,700 s life, so a watcher re-armed when it exits never trips
+# this; on 2026-12-05 a missed re-arm left two capped jobs unseen for 19 h.
+WATCHER_STALE_S = 1800
 
 
 def budget_for(relative: str) -> int | None:
@@ -137,12 +141,26 @@ def stop_checklist(state: dict[str, Any], now: float) -> list[tuple[str, bool, s
     return rows
 
 
+def watcher_silence(run_dir: Path, now: float) -> float | None:
+    """Seconds since any watcher last polled (its cursor's mtime), or None if none ever ran."""
+    beats = [path.stat().st_mtime for path in run_dir.glob("watch-*.cursor")]
+    return now - max(beats) if beats else None
+
+
 def status_text(state: dict[str, Any], run_dir: Path, now: float) -> str:
-    lines = ["Stop checklist:"]
-    for name, fires, evidence in stop_checklist(state, now):
-        lines.append(f"  [{'STOP' if fires else ' ok '}] {name}: {evidence}")
+    lines = []
     jobs = state.get("jobs", {})
     live = [j for j, job in jobs.items() if job.get("state") in bdlib.LIVE_JOB_STATES]
+    silence = watcher_silence(run_dir, now)
+    if live and (silence is None or silence > WATCHER_STALE_S):
+        since = "no watcher has run" if silence is None else f"no watcher for {silence / 60:.0f} min"
+        lines.append(
+            f"WATCHER NOT ARMED: {since} while jobs are live; re-arm it now: "
+            f"python3 $S/run_state.py watch {run_dir} --name {run_state.WATCH_NAME}"
+        )
+    lines.append("Stop checklist:")
+    for name, fires, evidence in stop_checklist(state, now):
+        lines.append(f"  [{'STOP' if fires else ' ok '}] {name}: {evidence}")
     used = sum(float(jobs[j].get("weight", 0)) for j in live)
     lines.append(f"Heavy slots in use: {used:g} ({', '.join(live) or 'none'})")
     samples = bdlib.read_jsonl(run_dir / bdlib.SAMPLES)
