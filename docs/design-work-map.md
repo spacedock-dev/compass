@@ -99,6 +99,10 @@ numbers, and optional ask kinds and item IDs. A session reference can still be a
 string, or it can be an object with that string as `key` and an optional `linkedBy` explanation.
 Goal membership and step membership come from the goal's lists.
 
+Work map details accepts an optional `waitsOnOmitted` count and a `planFile` object with
+a validated GitHub file URL in `href`. A missing dependency list leaves the read unknown
+even when an omitted count was published.
+
 ### Dependencies and asks
 
 A tracker item publishes `waitsOn` when Compass can verify the list. It contains published item

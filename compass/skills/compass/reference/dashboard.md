@@ -259,6 +259,18 @@ and that branch names exactly one item's issue. An open item with no session say
 was found, Compass can't tell, or sessions are not checked yet. When Compass can't tell, an open
 item or its linked open ask still shows any known session matches.
 
+Choose By status to see items under Waiting on you, Blocked, In progress, Planned and Done. Use
+the state filters, Has a session or Find in either view. Select an item title to open its details.
+The panel shows its place on the map, state, change date, summary, Done when checklist and links
+when Compass has them. It shows a reason from Compass when one was published, and explains how
+each session was linked when that explanation is available. Waits on opens other items on the
+map and shows outside references as text. Unblocks shows items on the map that wait on this one.
+
+Waiting on you puts decisions first, then reviews and replies. Show on the map opens a linked
+item's details. The panel stays open across refreshes and a visit to a linked session. When you
+return, focus goes back to that session link. Press Escape to close the panel and return to its
+opener. A reload starts closed. If the item leaves the map, the panel closes and says so.
+
 The route lives in the URL fragment: `#n=sessions`, `#n=projects`, `#n=attention` (Needs you),
 `#n=intent` (Goal history), `#n=plan` (Plan; with no settings file it opens setup, and it opens
 Sessions under `--no-plan` or in a browser off the Compass computer), `#n=settings`, `#n=help`,

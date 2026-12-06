@@ -76,6 +76,20 @@ export function stepLabel(step: Pick<WorkMapStep, 'n' | 'name'>): string {
   return step.n === 0 ? 'Across all steps' : `Step ${step.n} · ${step.name}`;
 }
 
+export interface ItemPlacement {
+  readonly goal: WorkMapGoal;
+  readonly step: WorkMapStep | null;
+  readonly item: WorkMapItem;
+}
+
+export function itemPlacements(goals: readonly WorkMapGoal[]): ItemPlacement[] {
+  return goals.flatMap<ItemPlacement>((goal) =>
+    goal.steps.length
+      ? goal.steps.flatMap((step) => step.items.map((item) => ({ goal, step, item })))
+      : goal.items.map((item) => ({ goal, step: null, item })),
+  );
+}
+
 export function initiallyOpen(goals: readonly WorkMapGoal[]): ReadonlySet<string> {
   const attention = goals.filter((goal) =>
     goal.items.some((item) => item.state === 'waiting' || item.state === 'blocked'),
@@ -101,6 +115,13 @@ export interface WorkMapState {
   readonly closedWhileFiltering: ReadonlySet<string>;
   readonly steps: ReadonlyMap<string, number>;
   readonly filters: Filters;
+  readonly details: {
+    readonly itemId: string;
+    readonly goalKey: string;
+    readonly opener: string;
+    readonly returningSession?: string;
+  } | null;
+  readonly itemLeftMap: boolean;
 }
 
 export const initialWorkMapState: WorkMapState = {
@@ -109,6 +130,8 @@ export const initialWorkMapState: WorkMapState = {
   closedWhileFiltering: new Set(),
   steps: new Map(),
   filters: noFilters,
+  details: null,
+  itemLeftMap: false,
 };
 
 export const laneAbsences = {
@@ -120,4 +143,8 @@ export const laneAbsences = {
 /* A session opened from Plan names Plan as its origin, so its crumb and Escape come back here. */
 export function fromPlan(key: SessionRoute): SessionRoute {
   return { ...key, from: 'plan' };
+}
+
+export function openerId(...parts: readonly string[]) {
+  return `work-map-${encodeURIComponent(JSON.stringify(parts))}`;
 }

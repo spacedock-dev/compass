@@ -524,7 +524,10 @@ On 2026-12-06, restoring configured file sections and correcting Work map's prog
 notices, and filters packages at 2,609,299 bytes on Node 26.12.1 and pnpm 12.21.0. The page is
 6,812 bytes larger than the first Work map build.
 
-The packaged page may be at most **2,609,299 bytes**.
+On 2026-12-06, adding the Work map details panel, By status columns and ask navigation
+packages at 2,626,287 bytes on Node 26.12.1 and pnpm 12.21.0. The page adds 16,988 bytes.
+
+The packaged page may be at most **2,626,287 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

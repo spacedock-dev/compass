@@ -96,6 +96,8 @@ export interface ReadyPlan {
     readonly additionalDates?: readonly PublishedPlanDate[];
     readonly sessions: readonly (string | PublishedPlanSessionReference)[] | null;
     readonly waitsOn?: readonly string[];
+    readonly waitsOnOmitted?: number;
+    readonly planFile?: { readonly href: string };
     readonly summary?: string | null;
     readonly checklist?: readonly { readonly text: string; readonly checked: boolean }[];
     readonly reason?: string | null;
@@ -361,6 +363,16 @@ function withLaneFields(item: unknown) {
     sessions: mapList(item['sessions'], withSessionFields),
   };
   optionalField(lane, 'waitsOn', texts);
+  optionalField(lane, 'waitsOnOmitted', stepNumber);
+  optionalField(
+    lane,
+    'planFile',
+    (value) =>
+      isRecord(value) &&
+      typeof value['href'] === 'string' &&
+      trackerLink(value['href']) !== null &&
+      /^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[^/]+\/.+/.test(value['href']),
+  );
   optionalField(lane, 'summary', textOrNull);
   optionalField(lane, 'checklist', (value) =>
     completeList(value, (entry) => text(entry['text']) && typeof entry['checked'] === 'boolean'),

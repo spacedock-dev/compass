@@ -170,3 +170,57 @@ it.each([
   expect(value).toBeVisible();
   if (at) expect(value).toHaveAttribute('datetime', at);
 });
+
+it('keeps the reader’s panel and returns focus to the session link after a visit', async () => {
+  const getResponses: Record<string, unknown> = { '/api/plan': arcadePlan };
+  const page = mountShell({ hash: '#n=plan', data: arcadeBoard, getResponses });
+  await page.settle();
+  const frame = 'Build the shared game frame';
+  fireEvent.click(screen.getByRole('button', { name: 'By status' }));
+  fireEvent.click(screen.getByRole('button', { name: `Details for ${frame}` }));
+  const title = 'Finish the shared game frame';
+  getResponses['/api/plan'] = {
+    ...arcadePlan,
+    lanes: arcadePlan.lanes.map((item) => (item.id === 'arcade:7' ? { ...item, title } : item)),
+  };
+  await act(async () => page.clock.advance(FALLBACK_POLL_MS));
+  const panel = () => within(screen.getByRole('complementary', { name: title }));
+  const session = () => panel().getByRole('link', { name: `Open session ${frame}, Working` });
+  expect(panel().getByRole('heading', { name: title })).toBeVisible();
+  fireEvent.click(session());
+  await page.settle();
+  expect(screen.getByRole('heading', { level: 1, name: frame })).toBeVisible();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  await page.settle();
+  expect(session()).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'By status', pressed: true })).toBeVisible();
+  fireEvent.keyDown(session(), { key: 'Escape' });
+  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(screen.getByRole('button', { name: `Details for ${title}` })).toHaveFocus();
+
+  fireEvent.click(screen.getByRole('button', { name: `Details for ${title}` }));
+  expect(panel().getByRole('heading', { name: title })).toBeVisible();
+  page.unmount();
+  const reloaded = mountShell({ hash: '#n=plan', data: arcadeBoard, getResponses });
+  await reloaded.settle();
+  expect(screen.getByRole('heading', { name: 'Work map' })).toBeVisible();
+  expect(screen.queryByRole('complementary')).toBeNull();
+});
+
+it('tells the reader when the open item leaves the Work map', async () => {
+  const getResponses: Record<string, unknown> = { '/api/plan': arcadePlan };
+  const page = mountShell({ hash: '#n=plan', data: arcadeBoard, getResponses });
+  await page.settle();
+  fireEvent.click(screen.getByRole('button', { name: 'By status' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Details for Build the shared game frame' }));
+  getResponses['/api/plan'] = { ...arcadePlan, goals: arcadePlan.goals.slice(1) };
+  await act(async () => page.clock.advance(FALLBACK_POLL_MS));
+  expect(screen.getByText('This item is no longer on the Work map.')).toBeVisible();
+  expect(screen.queryByRole('complementary')).toBeNull();
+  getResponses['/api/plan'] = arcadePlan;
+  await act(async () => page.clock.advance(FALLBACK_POLL_MS));
+  expect(
+    screen.getByRole('button', { name: 'Details for Build the shared game frame' }),
+  ).toBeVisible();
+  expect(screen.queryByRole('complementary')).toBeNull();
+});

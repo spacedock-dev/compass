@@ -209,7 +209,9 @@ describe('the Plan destination follows the published plan', () => {
     await page.settle();
     const list = screen.getByRole('list', { name: 'Sessions waiting for a reply' });
     const rows = within(list).getAllByRole('listitem');
-    expect(rows.map((row) => row.textContent)).toEqual(planWaiting.map((parts) => parts.join('')));
+    expect(rows.map((row) => row.textContent)).toEqual(
+      planWaiting.map((parts) => `Reply${parts.join('')}`),
+    );
     for (const [title, descriptor, request] of planWaiting) {
       expect(within(list).getByRole('link', { name: title })).toHaveAccessibleDescription(
         `${descriptor} ${request}`,

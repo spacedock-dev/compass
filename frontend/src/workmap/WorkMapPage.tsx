@@ -1,23 +1,24 @@
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { cn } from '@/lib/utils';
-import { SESSION_ROW_WORDS } from '../language/glossary';
-import type { PlanModel, PlanSessionReference } from '../plan/model';
+import type { PlanModel } from '../plan/model';
 import { fragmentForRoute } from '../router/grammar';
 import { useControls, useValueStore } from '../controls/kit';
 import { PlanFileSections, PlanSources, RepoDate, WaitingOnYou } from './WorkMapSections';
-import { RouteAnchor } from '../sessions/RouteAnchor';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
-import { Icon, SESSION_TILE_ICONS } from '../ui/icons';
+import { Icon } from '../ui/icons';
 import { Input } from '../ui/input';
-import { titleLink } from '../ui/link';
+import { IssueLink, ItemTitle, SessionChip, StateBadge } from './WorkMapItem';
+import { DetailsPanel } from './DetailsPanel';
+import { StatusColumns } from './StatusColumns';
 import {
   COUNTED,
   STATE_WORDS,
   initiallyOpen,
-  fromPlan,
+  itemPlacements,
   laneAbsences,
   noFilters,
+  openerId,
   type Filters,
   type CountedState,
   stepLabel,
@@ -36,25 +37,6 @@ const segment: Readonly<Record<CountedState, string>> = {
     '[background:repeating-linear-gradient(135deg,var(--clay)_0_4px,var(--destructive-solid)_4px_8px)]',
   not_started: 'bg-[var(--sunk)] shadow-[inset_0_0_0_1px_var(--line)]',
 };
-
-const badge: Readonly<Record<ItemState, string>> = {
-  done: 'bg-[var(--status-ended-bg)] text-[var(--status-ended-ink)]',
-  running: 'bg-[var(--status-working-bg)] text-[var(--status-working-ink)]',
-  waiting: 'bg-[var(--status-waiting-bg)] text-[var(--status-waiting-ink)]',
-  blocked: 'bg-[var(--color-danger-tint)] text-[var(--clay)]',
-  not_started: 'bg-[var(--status-quiet-bg)] text-[var(--status-quiet-ink)]',
-  dropped: 'border border-dashed border-[var(--line)] text-muted-foreground line-through',
-  unmeasured: 'bg-[var(--sunk)] text-muted-foreground',
-  unrecognised: 'bg-[var(--sunk)] text-muted-foreground',
-};
-
-const sessionStates = {
-  working: { word: SESSION_ROW_WORDS.working, ink: 'text-[var(--status-working-ink)]' },
-  waiting: { word: SESSION_ROW_WORDS.waitingOnYou, ink: 'text-[var(--status-waiting-ink)]' },
-  quiet: { word: SESSION_ROW_WORDS.quiet, ink: 'text-[var(--status-quiet-ink)]' },
-  ended: { word: SESSION_ROW_WORDS.ended, ink: 'text-[var(--status-ended-ink)]' },
-  unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
-} as const;
 
 /* Attention first: what waits on the reader, then what cannot move, then the rest. */
 const COLUMN_ORDER: readonly CountedState[] = [
@@ -126,47 +108,20 @@ function ProgressBar({
   );
 }
 
-function StateBadge({ state }: { readonly state: ItemState }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex min-w-28 flex-none items-center justify-center rounded-pill px-2.5 py-0.5 text-label font-bold',
-        badge[state],
-      )}
-    >
-      {STATE_WORDS[state]}
-    </span>
-  );
-}
-
-function SessionChip({ session }: { readonly session: PlanSessionReference }) {
-  const { word, ink } = sessionStates[session.state];
-  return (
-    <RouteAnchor
-      route={fromPlan(session.key)}
-      label={`Open session ${session.name}, ${word}`}
-      className="inline-flex min-h-8 items-center gap-1.5 rounded-pill border border-solid border-[var(--line)] bg-card px-2.5 text-label font-semibold text-foreground no-underline hover:border-foreground"
-    >
-      <span role="img" aria-label={word} className={cn('grid place-items-center', ink)}>
-        <Icon name={SESSION_TILE_ICONS[word]} size={14} />
-      </span>
-      <span className="max-w-[22ch] truncate" data-authored>
-        {session.name}
-      </span>
-    </RouteAnchor>
-  );
-}
-
 const inlineItemSessions = 3;
 
 function ItemRow({
   item,
   byId,
+  goalKey,
+  onOpen,
 }: {
   readonly item: WorkMapItem;
   readonly byId: ReadonlyMap<string, WorkMapItem>;
+  readonly goalKey: string;
+  readonly onOpen: (id: string, goalKey: string, opener: string) => void;
 }) {
-  const waiting = item.waitsOn.filter((id) => byId.get(id)?.state !== 'done');
+  const waiting = (item.waitsOn ?? []).filter((id) => byId.get(id)?.state !== 'done');
   const open = item.state !== 'done' && item.state !== 'dropped';
   const sessions = item.sessions ?? [];
   const reason = item.sessionsReason;
@@ -174,27 +129,20 @@ function ItemRow({
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-0 border-t border-solid border-[var(--rule)] px-3.5 py-3 first:border-t-0">
       <StateBadge state={item.state} />
       <div className="grid min-w-0 flex-[1_1_18rem] gap-0.5">
-        {item.link ? (
-          <a
-            href={item.link.href}
-            target="_blank"
-            rel="noreferrer"
-            data-authored
-            className={cn(titleLink, 'w-fit font-semibold')}
-          >
-            {item.title}
-          </a>
-        ) : (
-          <span className="font-semibold" data-authored>
-            {item.title}
-          </span>
-        )}
+        <ItemTitle
+          item={item}
+          id={openerId('goal', goalKey, item.id)}
+          onOpen={(id) => onOpen(item.id, goalKey, id)}
+        />
         {item.additionalDates?.map((date) => (
           <RepoDate key={date.kind} date={date} />
         ))}
         {waiting.length > 0 && open && (
           <span className="text-label text-[var(--clay)]">
-            Waits on {waiting.map((id) => byId.get(id)?.ref ?? 'a plan item').join(', ')}
+            Waits on{' '}
+            {waiting
+              .map((id) => (byId.has(id) ? (byId.get(id)?.ref ?? 'a plan item') : id))
+              .join(', ')}
           </span>
         )}
       </div>
@@ -213,25 +161,7 @@ function ItemRow({
           )}
         </div>
       )}
-      {item.link && item.ref && (
-        <a
-          href={item.link.href}
-          target="_blank"
-          rel="noreferrer"
-          data-authored
-          aria-label={
-            item.link.href.startsWith('https://github.com/')
-              ? `Open issue ${item.ref} on GitHub`
-              : `Open issue ${item.ref} in Linear`
-          }
-          className={cn(
-            titleLink,
-            'inline-flex items-center gap-1 text-label text-muted-foreground',
-          )}
-        >
-          {item.ref} <Icon name="go-to-page" aria-hidden="true" />
-        </a>
-      )}
+      {item.ref && <IssueLink item={item} />}
     </li>
   );
 }
@@ -239,10 +169,14 @@ function ItemRow({
 function ItemList({
   rows,
   byId,
+  goalKey,
+  onOpen,
   empty,
 }: {
   readonly rows: readonly WorkMapItem[];
   readonly byId: ReadonlyMap<string, WorkMapItem>;
+  readonly goalKey: string;
+  readonly onOpen: (id: string, goalKey: string, opener: string) => void;
   readonly empty: string;
 }) {
   return rows.length ? (
@@ -251,7 +185,7 @@ function ItemList({
       className="m-0 list-none overflow-hidden rounded-card border border-solid border-[var(--rule)] bg-card p-0"
     >
       {rows.map((item) => (
-        <ItemRow key={item.id} item={item} byId={byId} />
+        <ItemRow key={item.id} item={item} byId={byId} goalKey={goalKey} onOpen={onOpen} />
       ))}
     </ul>
   ) : (
@@ -265,6 +199,7 @@ function GoalCard({
   open,
   onToggle,
   byId,
+  onOpen,
   step,
   setStep,
 }: {
@@ -273,6 +208,7 @@ function GoalCard({
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly byId: ReadonlyMap<string, WorkMapItem>;
+  readonly onOpen: (id: string, goalKey: string, opener: string) => void;
   readonly step: number | null;
   readonly setStep: (step: number | null) => void;
 }) {
@@ -453,7 +389,13 @@ function GoalCard({
                   <h4 className="m-0 text-body font-bold" data-authored>
                     {stepLabel(group)}
                   </h4>
-                  <ItemList rows={rows} byId={byId} empty="No work is listed for this step yet." />
+                  <ItemList
+                    rows={rows}
+                    byId={byId}
+                    goalKey={goal.key}
+                    onOpen={onOpen}
+                    empty="No work is listed for this step yet."
+                  />
                 </section>
               ))}
             </>
@@ -461,6 +403,8 @@ function GoalCard({
             <ItemList
               rows={shown}
               byId={byId}
+              goalKey={goal.key}
+              onOpen={onOpen}
               empty={
                 items.length
                   ? 'No work in this goal matches the filters.'
@@ -479,7 +423,8 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
   const findId = useId();
   const { workMap: store } = useControls();
   const state = useValueStore(store);
-  const { filters, steps, view } = state;
+  const { details, filters, steps, view } = state;
+  const heading = useRef<HTMLHeadingElement>(null);
   const expanded = state.expanded ?? initiallyOpen(model.goals);
   useEffect(() => {
     // Wait until a goal is available so the first tracker result can supply the defaults.
@@ -521,9 +466,41 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
     else next.set(key, selected);
     store.set({ ...state, steps: next });
   };
-  const byId = new Map(
-    model.goals.flatMap((goal) => goal.items.map((item) => [item.id, item] as const)),
-  );
+  const placed = itemPlacements(model.goals);
+  const byId = new Map(placed.map(({ item }) => [item.id, item]));
+  const opened =
+    placed.find(({ item, goal }) => item.id === details?.itemId && goal.key === details.goalKey) ??
+    placed.find(({ item }) => item.id === details?.itemId);
+  const itemLeft = details !== null && opened === undefined;
+  useEffect(() => {
+    if (itemLeft && store.get().details === details) {
+      store.set({ ...store.get(), details: null, itemLeftMap: true });
+    }
+  }, [details, itemLeft, store]);
+
+  const openDetails = (itemId: string, goalKey: string, opener: string) =>
+    store.set({ ...store.get(), details: { itemId, goalKey, opener }, itemLeftMap: false });
+  const closeDetails = () => {
+    store.set({ ...store.get(), details: null });
+    const opener = details && document.getElementById(details.opener);
+    (opener ?? heading.current)?.focus();
+  };
+  const showOnMap = (id: string, opener: string) => {
+    const placement = placed.find(({ item }) => item.id === id);
+    if (!placement) return;
+    const { goal, step } = placement;
+    const nextSteps = new Map(steps);
+    if (step && nextSteps.has(goal.key)) nextSteps.set(goal.key, step.n);
+    else nextSteps.delete(goal.key);
+    store.set({
+      ...store.get(),
+      view: 'goal',
+      expanded: new Set([...expanded, goal.key]),
+      steps: nextSteps,
+      details: { itemId: id, goalKey: goal.key, opener },
+      itemLeftMap: false,
+    });
+  };
   const counts = tally([...byId.values()]);
   const unmeasured = counts.counts.unmeasured + counts.counts.unrecognised;
   const coverage = [
@@ -543,12 +520,17 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
   };
   return (
     <div
-      className="mx-auto grid max-w-7xl gap-7 px-4 py-6 leading-relaxed [overflow-wrap:anywhere] sm:px-6 sm:py-8"
+      className="mx-auto grid min-w-0 max-w-7xl gap-7 px-4 py-6 leading-relaxed [overflow-wrap:anywhere] sm:px-6 sm:py-8"
       data-next-view-body="plan"
     >
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="grid gap-1.5">
-          <h1 id={headingId} className="m-0 text-hero leading-tight font-extrabold">
+          <h1
+            id={headingId}
+            ref={heading}
+            tabIndex={-1}
+            className="m-0 text-hero leading-tight font-extrabold"
+          >
             Work map
           </h1>
         </div>
@@ -567,7 +549,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
               key={key}
               type="button"
               aria-pressed={view === key}
-              disabled={key === 'status'}
+              onClick={() => store.set({ ...store.get(), view: key })}
               className={cn(
                 'min-h-10 rounded-control border-0 px-4 font-semibold',
                 view === key
@@ -585,6 +567,8 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
         asks={model.asks}
         trackerAsks={model.trackerAsks}
         waitingSessions={model.waitingSessions}
+        items={byId}
+        onShow={showOnMap}
       />
 
       <Card as="section" aria-label="All work" className="grid gap-4 p-5">
@@ -657,42 +641,80 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
         </div>
       </Card>
 
-      <section aria-labelledby={`${headingId}-goals`} className="grid gap-3.5">
-        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
-          <h2 id={`${headingId}-goals`} className="m-0 text-head font-bold">
-            Goals
-          </h2>
-          <p className="m-0 text-body text-muted-foreground">Open a goal to see its work.</p>
-          <div className="ms-auto flex gap-2">
-            <Button variant="quiet" onClick={() => setAllOpen(true)}>
-              Open all
-            </Button>
-            <Button variant="quiet" onClick={() => setAllOpen(false)}>
-              Close all
-            </Button>
+      {(itemLeft || state.itemLeftMap) && (
+        <p role="status" className="m-0 text-muted-foreground">
+          This item is no longer on the Work map.
+        </p>
+      )}
+      {view === 'goal' ? (
+        <section aria-labelledby={`${headingId}-goals`} className="grid gap-3.5">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+            <h2 id={`${headingId}-goals`} className="m-0 text-head font-bold">
+              Goals
+            </h2>
+            <p className="m-0 text-body text-muted-foreground">Open a goal to see its work.</p>
+            <div className="ms-auto flex gap-2">
+              <Button variant="quiet" onClick={() => setAllOpen(true)}>
+                Open all
+              </Button>
+              <Button variant="quiet" onClick={() => setAllOpen(false)}>
+                Close all
+              </Button>
+            </div>
           </div>
-        </div>
-        {model.goals.length === 0 ? (
-          <p className="m-0 text-muted-foreground">
-            {coverage ? 'Item progress is not measured.' : 'No goals are listed.'}
-          </p>
-        ) : (
-          model.goals.map((goal) => (
-            <GoalCard
-              key={goal.key}
-              goal={goal}
-              filters={filters}
-              open={isOpen(goal)}
-              onToggle={() => toggleGoal(goal)}
-              byId={byId}
-              step={steps.get(goal.key) ?? null}
-              setStep={(selected) => setStep(goal.key, selected)}
-            />
-          ))
-        )}
-      </section>
+          {model.goals.length === 0 ? (
+            <p className="m-0 text-muted-foreground">
+              {coverage ? 'Item progress is not measured.' : 'No goals are listed.'}
+            </p>
+          ) : (
+            model.goals.map((goal) => (
+              <GoalCard
+                key={goal.key}
+                goal={goal}
+                filters={filters}
+                open={isOpen(goal)}
+                onToggle={() => toggleGoal(goal)}
+                byId={byId}
+                onOpen={openDetails}
+                step={steps.get(goal.key) ?? null}
+                setStep={(selected) => setStep(goal.key, selected)}
+              />
+            ))
+          )}
+        </section>
+      ) : (
+        <section aria-labelledby={`${headingId}-status`} className="grid min-w-0 gap-3.5">
+          <h2 id={`${headingId}-status`} className="m-0 text-head font-bold">
+            By status
+          </h2>
+          <StatusColumns
+            placed={placed.filter(({ item }) => matches(item, filters))}
+            order={COLUMN_ORDER}
+            segment={segment}
+            onOpen={openDetails}
+          />
+        </section>
+      )}
       <PlanFileSections {...model.fileSections} />
       <PlanSources sources={model.sources} limits={model.limits} />
+      {details && opened && (
+        <DetailsPanel
+          key={opened.item.id}
+          placement={opened}
+          byId={byId}
+          returningSession={details.returningSession}
+          onSession={(key) =>
+            store.set({ ...store.get(), details: { ...details, returningSession: key } })
+          }
+          onOpen={(id) => {
+            const placement =
+              placed.find(({ item, goal }) => item.id === id && goal.key === opened.goal.key) ??
+              placed.find(({ item }) => item.id === id);
+            if (placement) openDetails(id, placement.goal.key, details.opener);
+          }}
+          onClose={closeDetails}
+        />
+      )}
     </div>
   );
 }

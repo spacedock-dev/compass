@@ -39,6 +39,7 @@ export interface PlanSessionReference {
   readonly key: SessionRoute;
   readonly name: string;
   readonly state: 'working' | 'waiting' | 'quiet' | 'ended' | 'unknown';
+  readonly linkedBy?: string;
 }
 
 export interface PlanGoal {
@@ -58,7 +59,13 @@ export interface PlanGoal {
     readonly id: string;
     readonly title: string;
     readonly ref: string | null;
-    readonly waitsOn: readonly string[];
+    readonly waitsOn: readonly string[] | undefined;
+    readonly waitsOnOmitted: number;
+    readonly summary: string | null | undefined;
+    readonly checklist: ReadyPlan['lanes'][number]['checklist'];
+    readonly reason: string | null | undefined;
+    readonly changed: PlanRepoDate | undefined;
+    readonly planFile: PlanLink | null;
     readonly state: ItemState;
     readonly additionalDates?: readonly PlanRepoDate[];
     readonly sessions: readonly PlanSessionReference[] | null;
@@ -73,7 +80,7 @@ export interface PlanLink {
   readonly name: string;
 }
 
-export interface PlanAsk {
+export interface PlanAsk extends Pick<ReadyPlan['asks'][number], 'kind' | 'itemId'> {
   readonly id: string;
   readonly text: string | null;
   readonly at: string | null;
@@ -406,19 +413,34 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
 
   const lanes = new Map<string, PlanGoal['items'][number]>();
   for (const lane of plan.lanes) {
+    const sessionRefs = new Map<string, string | undefined>();
+    for (const ref of lane.sessions ?? []) {
+      const key = typeof ref === 'string' ? ref : ref.key;
+      const linkedBy = typeof ref === 'string' ? undefined : ref.linkedBy;
+      sessionRefs.set(key, sessionRefs.get(key) ?? linkedBy);
+    }
     const sessions =
-      lane.sessions === null
-        ? null
-        : [
-            ...new Set(lane.sessions.map((ref) => (typeof ref === 'string' ? ref : ref.key))),
-          ].flatMap((key) => bySession.get(key) ?? []);
+      lane.sessions &&
+      [...sessionRefs].flatMap(([key, linkedBy]) => {
+        const session = bySession.get(key);
+        return session ? [linkedBy ? { ...session, linkedBy } : session] : [];
+      });
+    const additionalDates = repoDates(lane.additionalDates);
     lanes.set(lane.id, {
       id: lane.id,
       title: lane.title,
       state: itemState(lane.state),
       ref: issueReference(lane.link),
-      waitsOn: lane.waitsOn ?? [],
-      additionalDates: repoDates(lane.additionalDates),
+      waitsOn: lane.waitsOn,
+      waitsOnOmitted: lane.waitsOnOmitted ?? 0,
+      summary: lane.summary,
+      checklist: lane.checklist,
+      reason: lane.reason,
+      changed:
+        additionalDates.find((date) => date.kind === 'changed') ??
+        (lane.date?.label === 'Changed' ? repoDate(lane.date) : undefined),
+      planFile: lane.planFile ? { href: lane.planFile.href, name: 'Open the plan file' } : null,
+      additionalDates,
       sessions,
       // The board can lag the lane's keys. Keep any uncertainty the server already reported.
       sessionsReason:

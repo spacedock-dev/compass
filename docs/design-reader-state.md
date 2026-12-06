@@ -134,6 +134,7 @@ the existing Goal explanation. Help keeps no second copy of the explanation.
 | Work map state and session filters | Starts without filters. The selected states and Has a session survive refreshes and navigation. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
 | Work map Find text | Starts empty. The typed text survives refreshes and navigation. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
 | Work map view | Starts By goal. The view is held through refreshes and navigation. | `frontend/src/controls/kit.ts`: `workMap` holds the choice on the tab's controls instance. |
+| Open Work map details | Starts closed. Keeps the item through refreshes and navigation for the life of the tab. Returning from a linked session focuses its link. Escape closes the panel and focuses its opener if it is still visible. If the item leaves the Work map, the panel closes and says so. | `frontend/src/controls/kit.ts`: `workMap` holds the item and the focus targets on the tab's controls instance. `frontend/src/workmap/DetailsPanel.tsx` restores focus on mount. |
 
 Two rules follow from the table rather than from any one row.
 

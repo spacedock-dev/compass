@@ -808,6 +808,16 @@
       "disposition": "store-held"
     },
     {
+      "name": "Open Work map details",
+      "owner": "DRC-4823",
+      "oracles": [
+        "frontend/src/plan/WorkMapRoute.test.tsx",
+        "frontend/stories/WorkMapPage.stories.tsx"
+      ],
+      "contract": "Keep the open item through refreshes and session visits for the life of the tab. Restore focus to the session link on return and to the opener on Escape. Close with a note when the item leaves the map.",
+      "disposition": "store-held"
+    },
+    {
       "name": "Projects search text",
       "owner": "DRC-4823",
       "oracles": ["frontend/stories/Projects.stories.tsx"],
