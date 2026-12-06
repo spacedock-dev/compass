@@ -148,7 +148,8 @@ class TrackerPlanGuideTest(unittest.TestCase):
         self.assertIn("gh project field-list <n> --owner <owner> --format json", tracker_setup)
         milestone = tracker_source.declarations(examples[0]["trackers"])[0]
         assert milestone.provider == "github"
-        self.assertEqual(("needs-me",), milestone.ask_labels)
+        self.assertEqual(("needs-me", "needs-review"), milestone.ask_labels)
+        self.assertEqual(("needs-review",), milestone.review_labels)
         security = (root / "SECURITY.md").read_text(encoding="utf-8")
         disclosure = next(
             line for line in security.splitlines() if line.startswith("| Plan tracker reads |")

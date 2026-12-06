@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 BOARD_GROUPS = ("not_started", "running", "waiting", "blocked", "done", "dropped")
+# Keep dependency details readable and bound GitHub response size and plan updates.
+MAX_BLOCKERS = 20
 
 
 @dataclass(frozen=True)
@@ -147,6 +149,20 @@ class IssueRef:
 
 
 @dataclass(frozen=True)
+class Blocker:
+    issue: IssueRef
+    # An ID derived from the provider's node ID or UUID is checked against published membership.
+    item_id: str
+    public_repository: bool = False
+
+
+@dataclass(frozen=True)
+class Blockers:
+    entries: tuple[Blocker, ...]
+    omitted: int = 0
+
+
+@dataclass(frozen=True)
 class Lane:
     slug: str
     goal: str | None
@@ -166,6 +182,7 @@ class Lane:
     issue_conflict: bool = False
     # A local brief's declared step name. Trackers place items through source membership.
     step: str | None = None
+    blockers: Blockers | None = None
 
 
 @dataclass(frozen=True)

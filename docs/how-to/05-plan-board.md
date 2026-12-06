@@ -50,7 +50,8 @@ the milestone's due date when set.
   "version": 1,
   "trackers": [{
     "provider": "github", "kind": "milestone", "repo": "owner/repo", "number": 7,
-    "ask_labels": ["needs-me"],
+    "ask_labels": ["needs-me", "needs-review"],
+    "review_labels": ["needs-review"],
     "done_when": "Readers can collect reserved books during weekend hours."
   }]
 }
@@ -166,6 +167,11 @@ signed-in account for that source. Use the exact spelling and case of each label
 sources include it. The title opens the issue when Compass has a validated address for it, and
 the tracker's home page otherwise, for example when a privacy marker matches the repository.
 
+Tracker asks are decisions by default. Add `"review_labels": ["needs-review"]` to mark
+asks with that label as reviews. Copy each review label into `ask_labels` on the same source.
+Compass refuses the settings if a review label is missing from that source's ask list.
+Each list takes 1 to 32 distinct, nonblank labels of up to 128 characters each.
+
 Every source with `ask_labels` needs a complete read and must identify the same signed-in account.
 Compass cannot establish that account match across providers. When a read is incomplete or
 account agreement is unknown, Waiting on you says "Tracker asks are not measured." Log asks
@@ -274,6 +280,7 @@ lane brief, check the step name against each goal listed in `Serves`.
 |---|---|
 | `done_when` | Shows your sentence under **Done when** on the goal. You can add it to any GitHub or Linear source. Use a nonblank string on one line, up to 128 characters, with no control characters. Omit it if you have no completion condition to list. |
 | `ask_labels` | Selects labeled issues for **Waiting on you**. See [Show tracker asks](#show-tracker-asks). |
+| `review_labels` | Marks matching asks as reviews. Use labels also listed in `ask_labels` on the same source. |
 | `branch_repos` | Limits where a Linear issue key counts as a branch match. See [Limit branch keys to your repositories](#limit-branch-keys-to-your-repositories). |
 
 If two entries with current reads for the same goal give different sentences, Plan shows the
@@ -527,6 +534,8 @@ missing or unreadable draft sources and refused lane folders.
 | Refusal | Fix |
 |---|---|
 | `Tracker N: invalid ask_labels (a list of 1 to 32 different labels, each not blank and at most 128 characters)` | Use 1 to 32 distinct, nonblank labels of up to 128 characters each, or omit the setting. |
+| `Tracker N: invalid review_labels (a list of 1 to 32 different labels, each not blank and at most 128 characters)` | Use the same list format as `ask_labels`. |
+| `Tracker N: add each review label to ask_labels or remove it from review_labels` | Check the spelling and case in both lists on that source. |
 | `Tracker N: invalid branch_repos (a list of 1 to 32 different owner/repo names)` | Use 1 to 32 distinct `owner/repo` names, or omit the setting. |
 | `Tracker N: invalid done_when (a nonblank string of at most 128 characters on one line without control characters)` | Write the goal's completion condition on one line, or omit the setting. |
 | `Tracker N: branch_repos is only for Linear sources` | Remove `branch_repos` from that GitHub source. The same wording covers `workspace`, `project` and `milestone` on a GitHub source, and `repo`, `owner` and `status_field` on a Linear one ("only for GitHub sources"). |

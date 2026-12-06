@@ -213,6 +213,136 @@ class LinearTrackerTest(unittest.TestCase):
             model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
         )
 
+    def test_a_reader_gets_only_complete_linear_dependency_pages(self) -> None:
+        for length, kind, expected in (
+            (0, "blocks", 0),
+            (50, "related", 0),
+            (50, "blocks", 20),
+            (99, "blocks", 20),
+            (100, "related", None),
+            (100, "blocks", None),
+            (101, "blocks", None),
+            (1, "BLOCKS", None),
+        ):
+            with self.subTest(length=length, kind=kind):
+                relations = [{"type": kind, "issue": issue(n)} for n in range(200, 200 + length)]
+                self.responses["issue", "query"] = (
+                    0,
+                    [dict(issue(), inverseRelations=relations)],
+                    b"",
+                )
+                (lane,) = publish._lanes(self.measurement().lanes, {})
+                if expected is None:
+                    self.assertNotIn("waitsOn", lane)
+                    self.assertNotIn("waitsOnOmitted", lane)
+                else:
+                    self.assertEqual(expected, len(lane["waitsOn"]))
+                    omitted = length - expected if kind == "blocks" else 0
+                    self.assertEqual(omitted or None, lane.get("waitsOnOmitted"))
+
+    def test_a_reader_gets_no_list_from_malformed_linear_relations_or_keys(self) -> None:
+        malformed: tuple[object, ...] = (
+            None,
+            {},
+            "",
+            [{"type": "blocks", "issue": dict(issue(8), identifier="wrong")}],
+        )
+        for relations in malformed:
+            with self.subTest(relations=relations):
+                self.responses["issue", "query"] = (
+                    0,
+                    [dict(issue(), inverseRelations=relations)],
+                    b"",
+                )
+                (lane,) = publish._lanes(self.measurement().lanes, {})
+                self.assertNotIn("waitsOn", lane)
+                self.assertNotIn("waitsOnOmitted", lane)
+
+    def test_a_reader_gets_linear_dependency_cycles_without_self_edges(self) -> None:
+        first, second = issue(1), issue(2)
+        for blocker, valid in (
+            (first, False),
+            (dict(first, id=issue(30)["id"]), False),
+            (dict(second, id=first["id"]), False),
+            (second, True),
+        ):
+            with self.subTest(blocker=blocker["identifier"], identity=blocker["id"]):
+                lanes = self.dependency_lanes(first, second, [blocker], self_edge=not valid)
+                self.assertEqual([lanes[1]["id"]] if valid else None, lanes[0].get("waitsOn"))
+                self.assertEqual([lanes[0]["id"]], lanes[1].get("waitsOn"))
+                self.assertNotIn("waitsOnOmitted", lanes[0])
+
+    def test_a_reader_gets_no_linear_list_when_blocker_uuid_or_key_disagrees(self) -> None:
+        first, second, outside = issue(1), issue(2), issue(40)
+        for blockers in (
+            [dict(second, id=outside["id"])],
+            [dict(outside, id=second["id"])],
+            [outside, dict(outside, id=issue(41)["id"])],
+            [outside, dict(outside, identifier="ORC-41")],
+        ):
+            with self.subTest(keys=[(r["identifier"], r["id"]) for r in blockers]):
+                lane, _ = self.dependency_lanes(first, second, blockers)
+                self.assertNotIn("waitsOn", lane)
+                self.assertNotIn("waitsOnOmitted", lane)
+
+    def dependency_lanes(
+        self,
+        first: dict[str, Any],
+        second: dict[str, Any],
+        blockers: list[dict[str, Any]],
+        *,
+        self_edge: bool = False,
+    ) -> list[dict[str, Any]]:
+        self.responses["issue", "query"] = (
+            0,
+            [
+                dict(
+                    first, inverseRelations=[{"type": "blocks", "issue": row} for row in blockers]
+                ),
+                dict(second, inverseRelations=[{"type": "blocks", "issue": first}]),
+            ],
+            b"",
+        )
+        data = self.measurement()
+        if self_edge:
+            self.assertIsNone(data.lanes[0].blockers)
+        return publish._lanes(data.lanes, {})
+
+    def test_a_reader_sees_both_linear_blockers_and_can_derive_three_reverse_edges(self) -> None:
+        def relation(number: int, kind: str = "blocks") -> dict[str, Any]:
+            row = issue(number)
+            return {
+                "id": str(UUID(int=number + 100)),
+                "type": kind,
+                "issue": {key: row[key] for key in ("id", "identifier", "state")},
+            }
+
+        rows = [
+            issue(1),
+            issue(2),
+            dict(
+                issue(3),
+                inverseRelations=[relation(1), relation(2), relation(30, "related"), relation(40)],
+            ),
+            *(dict(issue(number), inverseRelations=[relation(3)]) for number in range(4, 7)),
+            dict(issue(7), inverseRelations=[{"type": "blocks", "issue": None}]),
+            dict(issue(8), inverseRelations=[relation(number) for number in range(100, 121)]),
+        ]
+        self.responses["issue", "query"] = (0, rows, b"")
+        data = self.measurement()
+        payload = publish._project(
+            model.PlanModel(data.goals, (), (), (), (), data.lanes, (), (), None), {}
+        )
+        lanes = payload["lanes"]
+        a, b, c, *_ = [row["id"] for row in lanes]
+        self.assertEqual(
+            [[], [], [a, b, "ORC-40"], [c], [c], [c]], [row.get("waitsOn") for row in lanes[:6]]
+        )
+        self.assertNotIn("waitsOn", lanes[6])
+        self.assertEqual([f"ORC-{number}" for number in range(100, 120)], lanes[7].get("waitsOn"))
+        self.assertEqual(1, lanes[7].get("waitsOnOmitted"))
+        self.assertTrue(all("unblocks" not in row for row in lanes))
+
     def test_a_reader_gets_safe_completion_text_without_losing_tracker_steps(self) -> None:
         cases = (
             (

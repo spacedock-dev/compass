@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -21,6 +22,8 @@ _ROW_LIMIT = 200
 _DESCRIPTION_LIMIT = 50
 # The CLI flattens the default label page without reporting whether another page exists.
 _LABEL_PAGE_SIZE = 50
+# The pinned CLI flattens this first page without reporting whether another page exists.
+_RELATION_PAGE_SIZE = 100
 _WEB = "https://linear.app"
 _STATE_TYPES = {
     "backlog": "not_started",
@@ -284,6 +287,42 @@ def _project_address(row: dict[str, object], workspace: str) -> model.Address | 
     return links.linear_project(workspace, slug_id)
 
 
+def _blockers(value: object, workspace: str, lane: model.Lane) -> model.Blockers | None:
+    try:
+        issue_row = _object(value, "inverseRelations")
+        relations = issue_row["inverseRelations"]
+        if not isinstance(relations, list) or len(relations) >= _RELATION_PAGE_SIZE:
+            raise grammar.SettingsError
+        entries: dict[str, model.Blocker] = {}
+        identities: dict[str, str] = {}
+        for relation in relations:
+            row = _object(relation, "type")
+            kind = row["type"]
+            if kind == "related":
+                continue
+            if kind != "blocks":
+                raise grammar.SettingsError
+            blocker = _object(row.get("issue"), "id identifier")
+            identity = tracker_source.linear_id(blocker["id"])
+            key = grammar.string(blocker["identifier"], 20)
+            if links.LINEAR_KEY.fullmatch(key) is None:
+                raise grammar.SettingsError
+            entry = model.Blocker(
+                model.IssueRef("linear", workspace, key), _slug("issue", workspace, identity)
+            )
+            if entry.item_id == lane.slug or key == issue_row.get("identifier"):
+                raise grammar.SettingsError
+            if entries.setdefault(identity, entry) != entry:
+                raise grammar.SettingsError
+            if identities.setdefault(key, identity) != identity:
+                raise grammar.SettingsError
+    except (ValueError, TrackerError):
+        return None
+    return model.Blockers(
+        tuple(entries.values())[: model.MAX_BLOCKERS], max(0, len(entries) - model.MAX_BLOCKERS)
+    )
+
+
 def _ask_issue(value: object, lane: model.Lane, viewer: str) -> model.TrackerAskIssue:
     row = _object(value, "assignee labels state")
     assignee = row["assignee"]
@@ -366,6 +405,10 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
     )
     ask_read = _ask_read(source, child, rows, lanes)
     steps = _project_steps(child, root, project_id, rows, lanes) if milestone_id is None else ()
+    lanes = tuple(
+        replace(lane, blockers=_blockers(row, source.workspace, lane))
+        for row, lane in zip(rows, lanes, strict=True)
+    )
     goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs, steps)
     return model.TrackerData(
         (goal,),
