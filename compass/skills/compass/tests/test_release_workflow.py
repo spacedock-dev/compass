@@ -31,6 +31,7 @@ from .test_workflow_caches import (
     BOOTSTRAP_RUN,
     assert_locked_pnpm,
     holds_write_credential,
+    names_a_secret,
     restores_a_cache,
     workflow_documents,
     workflow_nodes,
@@ -83,7 +84,7 @@ class JobGraphTest(unittest.TestCase):
                     "needs.resolve.outputs.mode == 'fresh' || needs.resolve.outputs.mode == 'resume'",
                     jobs()[name].get("if"),
                 )
-        for name in ("release", "attach-cli", "marketplace", "homebrew"):
+        for name in ("attest-cli", "release", "attach-cli", "marketplace", "homebrew"):
             with self.subTest(job=name):
                 self.assertNotIn("if", jobs()[name])
 
@@ -94,6 +95,7 @@ class JobGraphTest(unittest.TestCase):
                 "verify-frontend",
                 "verify-tree",
                 "build-cli",
+                "attest-cli",
                 "release",
                 "attach-cli",
                 "marketplace",
@@ -111,10 +113,13 @@ class JobGraphTest(unittest.TestCase):
         self.assertEqual("resolve", jobs()["verify-tree"]["needs"])
         self.assertEqual("resolve", jobs()["build-cli"]["needs"])
         self.assertEqual(
-            {"resolve", "verify-frontend", "verify-tree", "build-cli"},
+            {"resolve", "verify-frontend", "verify-tree", "build-cli", "attest-cli"},
             set(jobs()["release"]["needs"]),
         )
-        self.assertEqual({"resolve", "build-cli", "release"}, set(jobs()["attach-cli"]["needs"]))
+        self.assertEqual(
+            {"resolve", "build-cli", "attest-cli", "release"}, set(jobs()["attach-cli"]["needs"])
+        )
+        self.assertEqual({"resolve", "build-cli"}, set(jobs()["attest-cli"]["needs"]))
         self.assertNotIn("needs", jobs()["resolve"])
 
     def test_only_a_tag_push_triggers_it_and_it_never_cancels_a_running_release(self) -> None:
@@ -910,6 +915,8 @@ class CredentialBoundaryTest(unittest.TestCase):
             with self.subTest(job=name):
                 if name in {"release", "attach-cli"}:
                     self.assertEqual({"contents": "write"}, job["permissions"])
+                elif name == "attest-cli":
+                    self.assertEqual("read", job["permissions"]["contents"])
                 elif name == "resolve":
                     self.assertEqual({"contents": "read"}, job["permissions"])
                 elif name in {"marketplace", "homebrew"}:
@@ -938,6 +945,7 @@ class CredentialBoundaryTest(unittest.TestCase):
             "verify-frontend",
             "verify-tree",
             "build-cli",
+            "attest-cli",
             "attach-cli",
             "marketplace",
             "homebrew",
@@ -1628,7 +1636,7 @@ class BuildCliJobTest(unittest.TestCase):
 
     def test_attaching_takes_the_archives_as_data_and_never_runs_one(self) -> None:
         (download,) = uses("attach-cli", "actions/download-artifact")
-        self.assertEqual("compass-cli-*", download["with"]["pattern"])
+        self.assertEqual(AttestCliJobTest.ARTIFACT_PATTERN, download["with"]["pattern"])
         self.assertIs(True, download["with"]["merge-multiple"])
         attach = [c for c in commands("attach-cli") if "publish-cli.sh" in c]
         self.assertEqual(1, len(attach))
@@ -1661,7 +1669,13 @@ class BuildCliJobTest(unittest.TestCase):
     def test_the_attaching_job_has_no_key_and_binds_the_token_at_its_one_step(self) -> None:
         self.assertNotIn("RELEASE_DEPLOY_KEY", serialized(jobs()["attach-cli"]))
         step = next(s for s in steps("attach-cli") if "publish-cli.sh" in s.get("run", ""))
-        self.assertEqual({"GH_TOKEN": "${{ github.token }}"}, step["env"])
+        self.assertEqual(
+            {
+                "GH_TOKEN": "${{ github.token }}",
+                "ATTESTED_CHECKSUMS_SHA256": "${{ needs.attest-cli.outputs.checksums_sha256 }}",
+            },
+            step["env"],
+        )
 
     def test_the_pull_request_workflow_builds_the_same_targets_read_only(self) -> None:
         workflow = load(ROOT / ".github/workflows/cli-package.yml")
@@ -1679,6 +1693,107 @@ class BuildCliJobTest(unittest.TestCase):
                 self.assertRegex(step["uses"].split("@", 1)[1], SHA)
         (checkout,) = [s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout@")]
         self.assertIs(False, checkout["with"]["persist-credentials"])
+
+
+class AttestCliJobTest(unittest.TestCase):
+    ARTIFACT_PATTERN = "compass-cli-{darwin_arm64,darwin_amd64,linux_arm64,linux_amd64}"
+    ACTION = "actions/attest-build-provenance"
+
+    def test_a_reader_gets_provenance_from_the_only_job_with_signing_permissions(self) -> None:
+        workflow = load(RELEASE)
+        self.assertEqual({"contents": "read"}, workflow["permissions"])
+        self.assertIn("attest-cli", workflow["jobs"])
+        for name, job in workflow["jobs"].items():
+            with self.subTest(job=name):
+                permissions = job["permissions"]
+                if name == "attest-cli":
+                    self.assertEqual(
+                        {"contents": "read", "id-token": "write", "attestations": "write"},
+                        permissions,
+                    )
+                    self.assertFalse(names_a_secret({"env": workflow.get("env"), "job": job}))
+                else:
+                    self.assertNotIn("id-token", permissions)
+                    self.assertNotIn("attestations", permissions)
+                    self.assertFalse(uses(name, self.ACTION))
+
+    def test_a_reader_gets_the_five_release_subjects_from_a_pinned_signer(self) -> None:
+        self.assertIn("attest-cli", jobs())
+        (sign,) = uses("attest-cli", self.ACTION)
+        self.assertRegex(sign["uses"].split("@", 1)[1], SHA)
+        self.assertEqual(
+            {"subject-checksums": "${{ runner.temp }}/cli-attestation-subjects.txt"}, sign["with"]
+        )
+        self.assertEqual(
+            {"checksums_sha256": "${{ steps.prepare.outputs.checksums_sha256 }}"},
+            jobs()["attest-cli"]["outputs"],
+        )
+
+    def test_a_reader_gets_provenance_from_this_runs_archives_only(self) -> None:
+        self.assertIn("attest-cli", jobs())
+        (checkout,) = uses("attest-cli", "actions/checkout")
+        (download,) = uses("attest-cli", "actions/download-artifact")
+        (prepare,) = [step for step in steps("attest-cli") if step.get("id") == "prepare"]
+        (sign,) = uses("attest-cli", self.ACTION)
+        self.assertEqual([checkout, download, prepare, sign], steps("attest-cli"))
+        self.assertEqual(
+            {"ref": "${{ needs.resolve.outputs.target }}", "persist-credentials": False},
+            checkout["with"],
+        )
+        self.assertEqual(
+            {"TAG": "${{ github.ref_name }}", "TARGET": "${{ needs.resolve.outputs.target }}"},
+            jobs()["attest-cli"]["env"],
+        )
+        self.assertEqual(
+            {
+                "pattern": self.ARTIFACT_PATTERN,
+                "merge-multiple": True,
+                "path": "${{ runner.temp }}/cli",
+            },
+            download["with"],
+        )
+
+    def test_signing_preparation_only_checks_the_checkout_and_hashes_the_assets(self) -> None:
+        (prepare,) = [step for step in steps("attest-cli") if step.get("id") == "prepare"]
+        self.assertNotIn("env", prepare)
+        self.assertEqual(
+            [
+                "set -euo pipefail",
+                'python3 scripts/release_transition.py assert-head --expected "$TARGET"',
+                'scripts/publish-cli.sh "$TAG" "$RUNNER_TEMP/cli" --dry-run',
+                'manifest="$RUNNER_TEMP/cli/checksums.txt"',
+                """digest=$(sha256sum < "$manifest" | cut -d ' ' -f 1)""",
+                (
+                    r"""{ cat "$manifest"; printf '%s  checksums.txt\n' "$digest"; }"""
+                    ' > "$RUNNER_TEMP/cli-attestation-subjects.txt"'
+                ),
+                'printf \'checksums_sha256=%s\\n\' "$digest" >> "$GITHUB_OUTPUT"',
+            ],
+            code(prepare["run"]).splitlines(),
+        )
+
+    def test_a_reader_waits_for_successful_attestation_before_publication(self) -> None:
+        self.assertIn("attest-cli", jobs())
+        self.assertIn("attest-cli", jobs()["release"]["needs"])
+        for job in ("attest-cli", "release", "attach-cli", "homebrew"):
+            self.assertNotIn("if", jobs()[job], job)
+            self.assertNotIn("continue-on-error", jobs()[job], job)
+        for step in steps("attest-cli"):
+            self.assertNotIn("if", step)
+            self.assertNotIn("continue-on-error", step)
+
+    def test_a_homebrew_reader_gets_the_digest_of_the_same_attested_checksum_file(self) -> None:
+        self.assertIn("attest-cli", jobs()["attach-cli"]["needs"])
+        self.assertIn("attach-cli", jobs()["homebrew"]["needs"])
+        (attach,) = [step for step in steps("attach-cli") if step.get("id") == "attach"]
+        self.assertEqual(
+            "${{ needs.attest-cli.outputs.checksums_sha256 }}",
+            attach["env"]["ATTESTED_CHECKSUMS_SHA256"],
+        )
+        self.assertEqual(
+            "${{ needs.attach-cli.outputs.checksums_sha256 }}",
+            jobs()["homebrew"]["env"]["CHECKSUMS_SHA256"],
+        )
 
 
 def assert_host_key_lookup_boundary(test: unittest.TestCase, publisher: str) -> None:

@@ -9,6 +9,7 @@ The real build is proved by `scripts/smoke-cli.sh` in the release and `cli-packa
 
 from __future__ import annotations
 
+import hashlib
 import os
 import platform
 import shutil
@@ -317,6 +318,54 @@ done""",
         self.assertEqual(0, result.returncode)
         self.assertIn("would run: gh release upload", result.stdout)
         self.assertFalse(self.calls.exists())
+
+    def test_mixing_dry_run_and_attested_modes_never_uploads(self) -> None:
+        self.fill()
+        args = ("v1.2.3", str(self.archives))
+        dry_run = self.publish(*args, "--dry-run")
+        self.assertEqual(0, dry_run.returncode, dry_run.stderr)
+        digest = hashlib.sha256((self.archives / "checksums.txt").read_bytes()).hexdigest()
+
+        for flags in (
+            ("--attested-checksums", digest, "--dry-run"),
+            ("--dry-run", "--attested-checksums", digest),
+        ):
+            with self.subTest(flags=flags):
+                self.calls.unlink(missing_ok=True)
+                result = self.publish(*args, *flags)
+                self.assertEqual((False, False), (result.returncode == 0, self.calls.exists()))
+
+    def test_an_attested_upload_uses_the_available_checksum_tool(self) -> None:
+        self.fill()
+        available_tools = {
+            tool: path for tool in ("shasum", "sha256sum") if (path := shutil.which(tool))
+        }
+        self.assertTrue(available_tools, "the publisher needs a SHA-256 tool")
+        for tool, path in available_tools.items():
+            with self.subTest(tool=tool):
+                bin_dir = self.root / tool
+                bin_dir.mkdir()
+                (bin_dir / "gh").symlink_to(self.root / "bin" / "gh")
+                (bin_dir / tool).symlink_to(path)
+                for command in ("tr", "wc", "basename"):
+                    executable = shutil.which(command)
+                    self.assertIsNotNone(executable, command)
+                    (bin_dir / command).symlink_to(str(executable))
+                self.env["PATH"] = str(bin_dir)
+                args = ("v1.2.3", str(self.archives))
+                dry_run = self.publish(*args, "--dry-run")
+                self.assertEqual(0, dry_run.returncode, dry_run.stderr)
+                digest = hashlib.sha256((self.archives / "checksums.txt").read_bytes()).hexdigest()
+
+                mismatch = self.publish(*args, "--attested-checksums", "0" * 64)
+                self.assertNotEqual(0, mismatch.returncode)
+                self.assertIn("checksums.txt does not match the attested digest", mismatch.stderr)
+                self.assertIn("Re-run all jobs on the release run", mismatch.stderr)
+                self.assertFalse(self.calls.exists())
+                uploaded = self.publish(*args, "--attested-checksums", digest)
+                self.assertEqual(0, uploaded.returncode, uploaded.stderr)
+                self.assertEqual(1, len(self.calls.read_text(encoding="utf-8").splitlines()))
+                self.calls.unlink()
 
     def test_it_refuses_when_a_target_is_missing(self) -> None:
         self.fill(targets=TARGETS[:3])

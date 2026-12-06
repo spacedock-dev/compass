@@ -5,7 +5,7 @@ name: Release
 #
 #     git tag v0.2.0 && git push origin v0.2.0
 #
-# Eight jobs, split by what each may hold:
+# Nine jobs, split by what each may hold:
 #
 #   resolve          read-only token, no Node, no key. Fixes ONE commit (the target)
 #                    before anything runs: for a fresh release the main tip, captured
@@ -33,6 +33,9 @@ name: Release
 #                    architecture (it cannot cross-compile), proves the packed archive
 #                    runs, and hands it on as a build artifact. It runs third-party build
 #                    dependencies, so what it produces is data to every later job.
+#   attest-cli       OIDC and attestation permissions, read-only repository token, no key.
+#                    Signs the digests of the four same-run archives and checksums.txt
+#                    before release can publish. Reports the manifest digest for attach-cli.
 #   release          holds the deploy key and runs NO Node, pnpm, npm, corepack or
 #                    frontend dependency code. Refuses to continue unless its own
 #                    checkout IS the target both verifiers saw, then writes the bump
@@ -57,12 +60,11 @@ name: Release
 #
 # The binary embeds the interpreter and the runtime package and carries no manifest, so
 # building the target (before the bump) and building the bump commit produce the same
-# program; the archive name takes the version from the tag. `release` needs build-cli only
-# as a gate: a build that fails stops the release before anything is pushed, tagged or
-# published. attach-cli then runs after `release`, holds the write token but not the deploy
-# key, and attaches the four archives and `checksums.txt` by running scripts/publish-cli.sh,
-# which refuses anything but exactly those four. It is a separate job so that no artifact,
-# which a third-party build dependency could have shaped, reaches the job that holds the key.
+# program; the archive name takes the version from the tag. A failed build or attestation
+# stops `release` before anything is pushed, tagged or published. `attach-cli` follows
+# `release` and uses scripts/publish-cli.sh to confirm that the four archives and their
+# manifest match the attested digests before it uploads them. It is a separate job so that no
+# artifact a third-party build dependency could have shaped reaches the job that holds the key.
 # The marketplace listing tracks `stable`, so a release reaches installs without `marketplace`;
 # that job keeps the displayed version, which an installed copy compares against to notice an
 # update, in step. It follows `release` only, so a failed archive attach does not hold the
@@ -101,7 +103,8 @@ name: Release
 #
 # Security model:
 #   - The release key exists in one job, and the write token in two: `release`, and
-#     `attach-cli`, which has no key and runs no dependency code. The marketplace key
+#     `attach-cli`, which has no key and runs no dependency code. OIDC and attestation
+#     permissions stay in `attest-cli`, away from both write tokens. The marketplace key
 #     exists in one other job, `marketplace`, and the tap key in `homebrew`; each has
 #     `contents: read` and cannot touch this repository. Every job that runs dependency code has `contents: read` and a
 #     checkout with persist-credentials: false; tests pin that boundary
@@ -415,9 +418,56 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  attest-cli:
+    name: Attest the CLI archives and checksums
+    needs: [resolve, build-cli]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      checksums_sha256: ${{ steps.prepare.outputs.checksums_sha256 }}
+    env:
+      TAG: ${{ github.ref_name }}
+      TARGET: ${{ needs.resolve.outputs.target }}
+    steps:
+      - name: Checkout exactly the target, without credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.resolve.outputs.target }}
+          persist-credentials: false
+
+      - name: Fetch the four archives from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: compass-cli-{darwin_arm64,darwin_amd64,linux_arm64,linux_amd64}
+          merge-multiple: true
+          path: ${{ runner.temp }}/cli
+
+      - name: Prepare the five release subject digests
+        id: prepare
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          python3 scripts/release_transition.py assert-head --expected "$TARGET"
+          scripts/publish-cli.sh "$TAG" "$RUNNER_TEMP/cli" --dry-run
+          manifest="$RUNNER_TEMP/cli/checksums.txt"
+          digest=$(sha256sum < "$manifest" | cut -d ' ' -f 1)
+          # Keep the signer input separate from the four-line manifest readers download.
+          { cat "$manifest"; printf '%s  checksums.txt\n' "$digest"; } > "$RUNNER_TEMP/cli-attestation-subjects.txt"
+          printf 'checksums_sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Publish build provenance for the five CLI release assets
+        timeout-minutes: 3
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/cli-attestation-subjects.txt
+
   release:
     name: Publish the release
-    needs: [resolve, verify-frontend, verify-tree, build-cli]
+    needs: [resolve, verify-frontend, verify-tree, build-cli, attest-cli]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -629,7 +679,7 @@ jobs:
 
   attach-cli:
     name: Attach the CLI archives
-    needs: [resolve, build-cli, release]
+    needs: [resolve, build-cli, attest-cli, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The repository write token and nothing else: no deploy key, so no push to main and
@@ -659,10 +709,9 @@ jobs:
           python3 scripts/release_transition.py assert-head --expected "$TARGET"
 
       - name: Fetch the CLI archives the build jobs made
-        # actions/download-artifact@v8.0.1, pinned to an immutable SHA.
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: compass-cli-*
+          pattern: compass-cli-{darwin_arm64,darwin_amd64,linux_arm64,linux_amd64}
           merge-multiple: true
           path: ${{ runner.temp }}/cli
 
@@ -671,10 +720,11 @@ jobs:
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
+          ATTESTED_CHECKSUMS_SHA256: ${{ needs.attest-cli.outputs.checksums_sha256 }}
         run: |
           set -euo pipefail
           # --clobber inside the script makes a re-run of an interrupted release safe.
-          scripts/publish-cli.sh "$TAG" "$RUNNER_TEMP/cli"
+          scripts/publish-cli.sh "$TAG" "$RUNNER_TEMP/cli" --attested-checksums "$ATTESTED_CHECKSUMS_SHA256"
           # The digest of the file just uploaded, for homebrew to hold its download to.
           DIGEST=$(sha256sum "$RUNNER_TEMP/cli/checksums.txt" | cut -d ' ' -f 1)
           if ! [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]; then

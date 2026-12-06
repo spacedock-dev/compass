@@ -111,7 +111,10 @@ def restores_a_cache(step: dict[str, Any]) -> bool:
         # `package-manager-cache` defaults to true (v7.0.0 action.yml), and an explicit `cache` is
         # read before it, so only both held off restores nothing.
         return bool(options.get("cache")) or options.get("package-manager-cache") is not False
-    return action not in RESTORES_NOTHING
+    # This composite invokes only the pinned actions/attest v4.2.1 bundle. It reads the
+    # subjects and uploads provenance, without fetching build artifacts or restoring a cache.
+    reviewed_signer = "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+    return action not in RESTORES_NOTHING and step["uses"] != reviewed_signer
 
 
 BOOTSTRAP_RUN = (
@@ -673,6 +676,18 @@ class WriteCredentialRestoresNoCacheTest(unittest.TestCase):
             ),
             ({"uses": "pnpm/setup@sha", "with": {"cache": False}}, True),
             ({"uses": "pnpm/action-setup@unread", "with": {"cache": False}}, True),
+            (
+                {
+                    "uses": "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8"
+                },
+                False,
+            ),
+            (
+                {
+                    "uses": "actions/attest-build-provenance@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+                },
+                True,
+            ),
             ({"uses": "someone/unread-action@sha"}, True),
         )
         for step, expected in cases:
