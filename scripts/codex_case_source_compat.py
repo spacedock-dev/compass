@@ -184,4 +184,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "8817472b33be1c76c538a8fa396c70c4632b7bb59e21993d3f943d1f182494cb": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # claude_data.session_title's fallback skips harness text (#1355); only Claude Code's
+    # analyze_transcript calls it, never a Codex derivation path
+    "0459e73588092c1e500b5ceef2107ac80702ff05e2c91fb676944cd03bb64958": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "2e73ff766c3e2590acbc398d1b7c2ded500e2b4edbd166920ec7fb2e9fa516c4": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "00a9d38bac827f5804f1b26c3c0d99354bd18fe665003a486cd893e19f2d80c2": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }

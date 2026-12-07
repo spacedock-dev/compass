@@ -3154,6 +3154,68 @@ class ClaudeTitleBoundTest(unittest.TestCase):
         self.assertNotIn("\x07", title)
 
 
+class ClaudeTitleFallbackTest(unittest.TestCase):
+    """The prompt fallback names a session by what the reader typed, never by harness text.
+
+    Measured on Claude Code 2.1.337: a session whose task arrived as a cross-session message (an
+    `isMeta` record) had a background task's completion notice as its first non-meta user record,
+    and its title read `a8873d1f977576f7d`, the notice's task ID.
+    """
+
+    @staticmethod
+    def notification(task_id: str) -> dict[str, Any]:
+        # The shape of a finished background task's notice: a plain user record, no `isMeta`.
+        body = (
+            f"<task-notification>\n<task-id>{task_id}</task-id>\n"
+            "<tool-use-id>toolu_0</tool-use-id>\n<output-file>/tmp/out</output-file>\n"
+            "<status>completed</status>\n</task-notification>"
+        )
+        return {
+            "type": "user",
+            "origin": {"kind": "task-notification", "producer": "session-task", "runId": "r"},
+            "message": {"role": "user", "content": body},
+        }
+
+    @staticmethod
+    def typed(text: str) -> dict[str, Any]:
+        return {"type": "user", "message": {"role": "user", "content": text}}
+
+    def title(self, rows: list[dict[str, Any]]) -> str | None:
+        config, state = make_runtime()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "abcdef12-0000-0000-0000-000000000000.jsonl"
+            path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            return claude_data.session_title(config, state, str(path))
+
+    def test_a_task_notification_does_not_name_the_session(self) -> None:
+        peer = {
+            "type": "user",
+            "isMeta": True,
+            "origin": {"kind": "peer"},
+            "message": {
+                "content": "Another Claude session sent a message:\n<cross-session-message>"
+            },
+        }
+        self.assertIsNone(
+            self.title([peer, self.notification("a8873d1f977576f7d")]),
+        )
+
+    def test_the_reader_s_next_prompt_names_the_session(self) -> None:
+        rows = [self.notification("a8873d1f977576f7d"), self.typed("Fix the flaky upload test")]
+        self.assertEqual("Fix the flaky upload test", self.title(rows))
+
+    def test_other_harness_text_does_not_name_the_session_either(self) -> None:
+        # The same rule the first-prompt and instruction readers apply (`records.injected_prompt`).
+        rows = [self.typed("Stop hook feedback:\nkeep going"), self.typed("Ship the release notes")]
+        self.assertEqual("Ship the release notes", self.title(rows))
+
+    def test_a_teammate_s_instruction_still_names_the_worker(self) -> None:
+        # Not the reader's intent, but it is what the worker was dispatched to do, and
+        # `transcripts.prompt_title` strips the envelope to name a worker by it.
+        opener = '<teammate-message teammate_id="lead">Review the auth module</teammate-message>'
+        self.assertEqual("Review the auth module", self.title([self.typed(opener)]))
+
+
 class TeamRosterTest(RuntimeTestCase):
     """A member registered in the teams registry that never wrote a transcript.
 
