@@ -197,13 +197,13 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     ),
     # records.peer_prompt and the peer branch of transcripts.first_prompt (#1354); the Codex case
     # derivation never calls first_prompt or peer_prompt, only the board collector does
-    "04df5ff18b3eb9181d5ea0245e1ef50d01eb0f9d4150cff89589f8b0f577ba52": (
+    "6da5008628daa9dd324c08676d9a3afdc5d62f62066e5700259a16f9e3319e09": (
         "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
     ),
-    "afa32d223afeddc64f585ec5e361f60867b53cf17f75e7b5ca6cb1502c67ca3d": (
+    "f66183b4c03358b63d8ca6e18ee15567e6f7c64aa8df5afaa2a6ca4bf69b5451": (
         "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
     ),
-    "04556d28572459050aa65b99ee0397ec375389230c0eecc135ecd1bc68409709": (
+    "1a4fdc0c0a5ddf0669fd8b889ee0e77fa2e99fc20af3c1ec3be52bbe3179783b": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
 }
