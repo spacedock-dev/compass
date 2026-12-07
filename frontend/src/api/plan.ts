@@ -98,6 +98,7 @@ export interface ReadyPlan {
     readonly doneWhen: string | null;
     readonly lanes: readonly string[];
     readonly steps?: readonly PublishedPlanStep[];
+    readonly stepsReason?: 'no-steps' | 'unverified';
     readonly itemCap?: number;
     readonly proposal: 'Proposed, not merged' | null;
     readonly date: PublishedPlanDate | null;
@@ -349,7 +350,18 @@ function withGoalFields(item: unknown) {
   if (!isRecord(item)) return item;
   const goal = { ...item };
   optionalField(goal, 'itemCap', itemCap);
-  if ('steps' in goal && !validSteps(goal['steps'], goal['lanes'])) goal['steps'] = [];
+  const steps = goal['steps'];
+  optionalField(
+    goal,
+    'stepsReason',
+    (value) =>
+      value === 'unverified' ||
+      (value === 'no-steps' && Array.isArray(steps) && steps.length === 0),
+  );
+  if ('steps' in goal && !validSteps(steps, goal['lanes'])) {
+    goal['steps'] = [];
+    goal['stepsReason'] = 'unverified';
+  }
   return goal;
 }
 
@@ -503,12 +515,15 @@ function applyRowChanges<Row extends { readonly id: string }>(
   return [...kept, ...[...replacements.values()].flat()];
 }
 
-function withPublishedStepItems(goals: ReadyPlan['goals'], lanes: ReadyPlan['lanes']) {
+function withPublishedStepItems(
+  goals: ReadyPlan['goals'],
+  lanes: ReadyPlan['lanes'],
+): ReadyPlan['goals'] {
   if (!goals.some((goal) => goal.steps?.length)) return goals;
   const published = new Set(lanes.map((lane) => lane.id));
   return goals.map((goal) =>
     goal.steps?.length && !goal.lanes.every((id) => published.has(id))
-      ? { ...goal, steps: [] }
+      ? { ...goal, steps: [], stepsReason: 'unverified' }
       : goal,
   );
 }

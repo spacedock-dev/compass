@@ -1688,8 +1688,33 @@ class LinearTrackerTest(unittest.TestCase):
             with self.subTest(count=count):
                 self.responses["issue", "query"] = (0, [issue(i) for i in range(1, count + 1)], b"")
                 result = self.measurement()
-                self.assertEqual(min(200, count), len(result.lanes))
+                self.assertEqual(
+                    [str(UUID(int=n)) for n in range(1, min(200, count) + 1)],
+                    [lane.tracker_issue_id for lane in result.lanes],
+                )
                 self.assertEqual(200 if count > 200 else None, result.goals[0].item_cap)
+
+    def test_capped_issues_leave_tracker_asks_unmeasured(self) -> None:
+        rows = [ask_issue(1), *(issue(n) for n in range(2, 202))]
+        self.responses["issue", "query"] = (0, rows, b"")
+        data = self.measurement(ask_labels=[ASK_LABEL])
+        self.assertEqual(200, data.goals[0].item_cap)
+        self.assertIsNone(data.ask_read)
+        self.assertFalse(any(VIEWER_QUERY in call.args[0] for call in self.runner.call_args_list))
+
+    def test_an_invalid_overflow_witness_leaves_the_source_unmeasured(self) -> None:
+        prefix = [issue(n) for n in range(1, 201)]
+        for rows, reason in (
+            ([None], "unreadable-output"),
+            ([{}], "partial-result"),
+            ([issue(1)], "partial-result"),
+            ([{**issue(201), "project": {"id": str(UUID(int=999))}}], "partial-result"),
+            ([{**issue(201), "projectMilestone": {"id": NEXT_MILESTONE}}], "partial-result"),
+            ([issue(201), issue(202)], "limit-exceeded"),
+        ):
+            with self.subTest(rows=rows):
+                self.responses["issue", "query"] = (0, [*prefix, *rows], b"")
+                self.assert_unmeasured(reason, kind="milestone", milestone=MILESTONE)
 
     def test_complete_empty_membership_is_measured_and_absent_milestone_is_not(self) -> None:
         self.responses["issue", "query"] = (0, [], b"")

@@ -214,7 +214,7 @@ def _project_steps(
     project_id: str,
     rows: list[object],
     lanes: tuple[model.Lane, ...],
-) -> tuple[model.Step, ...]:
+) -> tuple[model.Step, ...] | None:
     placements: dict[str, list[str]] = {}
     shared = []
     try:
@@ -237,10 +237,10 @@ def _project_steps(
                 or not isinstance(order, (int, float))
                 or (isinstance(order, float) and not math.isfinite(order))
             ):
-                return ()
+                return None
             ordered.append((order, identity, _name(row["name"])))
     except (KeyError, ValueError, TrackerError):
-        return ()
+        return None
     descriptions = _milestone_descriptions(child, workspace, project_id)
     steps = [
         model.Step(
@@ -501,13 +501,27 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         )
     )
     members = _rows(result, issue_members=True)
+    if len(members) > _ROW_LIMIT + 1:
+        raise TrackerError(Reason.LIMIT_EXCEEDED)
     cap = _ROW_LIMIT if len(members) > _ROW_LIMIT else None
     rows = members[:_ROW_LIMIT]
     words = tracker_statuses.UnmappedWords()
     lanes = tuple(_lane(row, source, project_id, milestone_id, goal_id, words) for row in rows)
     slugs = tuple(lane.slug for lane in lanes)
-    if len(set(slugs)) != len(slugs):
+    identities = set(slugs)
+    if len(identities) != len(slugs):
         raise TrackerError(Reason.PARTIAL)
+    if cap is not None:
+        witness = _lane(
+            members[cap],
+            source,
+            project_id,
+            milestone_id,
+            goal_id,
+            tracker_statuses.UnmappedWords(),
+        )
+        if witness.slug in identities:
+            raise TrackerError(Reason.PARTIAL)
     origin = model.Origin(
         model.Source(
             f"linear {source.kind}", tracker_source.LINEAR_SOURCE_LABELS[source.kind], _WEB
@@ -529,7 +543,17 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         )
         for row, lane in zip(rows, lanes, strict=True)
     )
-    goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs, steps, item_cap=cap)
+    goal = model.Goal(
+        goal_id,
+        _title(name),
+        source.done_when,
+        origin,
+        slugs,
+        steps or (),
+        item_cap=cap,
+        steps_measured=milestone_id is not None
+        or (steps is not None and (bool(steps) or cap is None)),
+    )
     return model.TrackerData(
         (goal,),
         lanes,

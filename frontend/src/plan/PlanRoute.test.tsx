@@ -1076,7 +1076,8 @@ describe('tracker links and lane absences', () => {
     fireEvent.click(goal.getByRole('button', { name: 'Details for Put up the welcome sign' }));
     const panel = within(screen.getByRole('complementary', { name: 'Put up the welcome sign' }));
     expect(panel.getByText(/Codex's session files.*read access/)).toBeVisible();
-    expect(panel.queryByText('No session found')).toBeNull();
+    expect(panel.getByText("Compass can't tell which sessions work on this.")).toBeVisible();
+    expect(panel.queryByText(/Compass found no session|No session found/)).toBeNull();
   });
 
   it.each(['done', 'dropped'] as const)('says no absence on a %s lane', async (state) => {

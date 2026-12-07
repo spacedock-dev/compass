@@ -1584,27 +1584,21 @@ class GitHubAdapterTest(TrackerTestCase):
             )
         )
 
-    def test_a_reader_keeps_direct_items_when_the_parent_appears_in_its_own_membership(
-        self,
-    ) -> None:
-        branch = dict(issue(10), subIssues={"totalCount": 1})
-        child = {"data": {"node": {**branch, "subIssues": connection(issue(20))}}}
-        for echo in (
-            {**issue(12), "id": PARENT_INFO["id"]},
-            issue(18),
-        ):
-            with self.subTest(echo_coordinate=echo["number"]):
-                flat = self.measured(self.read(PARENT, parent_page(branch, echo)))
-                repeated = dict(echo, subIssues={"totalCount": 0})
-                payload = self.work_map_payload(
-                    self.measured(self.read(PARENT, parent_page(branch, repeated), child))
-                )
-                self.assertEqual(
-                    [lane.slug for lane in flat.lanes], [lane["id"] for lane in payload["lanes"]]
-                )
-                self.assertEqual([], payload["goals"][0]["steps"])
-                self.assertEqual(1, len(self.calls))
-                self.assertEqual([], self.enrichment_calls)
+    def test_a_reader_refuses_a_parent_that_appears_in_its_own_membership(self) -> None:
+        for echo in ({**issue(12), "id": PARENT_INFO["id"]}, issue(18)):
+            for capped in (False, True):
+                with self.subTest(echo=echo["number"], capped=capped):
+                    members = [echo, *(issue(n) for n in range(101, 300 if capped else 102))]
+                    pages = [
+                        parent_page(
+                            *members[start : start + 50],
+                            total=201 if capped else len(members),
+                            next_cursor=f"page-{start}" if capped else None,
+                        )
+                        for start in range(0, len(members), 50)
+                    ]
+                    self.abstains("partial-result", self.read(PARENT, *pages))
+                    self.assertEqual([], self.enrichment_calls)
 
     def test_a_reader_keeps_direct_items_when_optional_child_read_runs_out_of_time(self) -> None:
         branch = dict(issue(10), subIssues={"totalCount": 1})
@@ -1657,6 +1651,7 @@ class GitHubAdapterTest(TrackerTestCase):
                     self.measured(self.read(PARENT, parent_page(branch, leaf), reply))
                 )
                 self.assertEqual([], payload["goals"][0]["steps"])
+                self.assertEqual("unverified", payload["goals"][0]["stepsReason"])
                 self.assertCountEqual(
                     ["Sky chart", "Large print"], [item["title"] for item in payload["lanes"]]
                 )
@@ -1687,12 +1682,16 @@ class GitHubAdapterTest(TrackerTestCase):
             (
                 project,
                 self.read(
-                    PROJECT, project_fields(STATUS_FIELD), project_page(project_item(project_row))
+                    PROJECT,
+                    project_fields(STATUS_FIELD),
+                    project_page(project_item(project_row)),
+                    enrich=lambda _: project_page(project_item(project_row)),
                 ),
             ),
         ):
             payload = self.work_map_payload(self.measured(observation))
             self.assertEqual(case["expected"]["steps"], payload["goals"][0]["steps"])
+            self.assertEqual("no-steps", payload["goals"][0]["stepsReason"])
             self.assertEqual(
                 case["expected"]["items"], [lane["title"] for lane in payload["lanes"]]
             )
@@ -2173,6 +2172,24 @@ class GitHubAdapterTest(TrackerTestCase):
             [str(n) for n in range(1, 201)], [lane.issue.key for lane in result.lanes if lane.issue]
         )
         self.assertEqual(5, len(self.calls))
+
+    def test_a_capped_parent_keeps_direct_items_and_leaves_asks_unmeasured(self) -> None:
+        branch = {**ask_issue(), "subIssues": {"totalCount": 1}}
+        members = [branch, *(dict(issue(n), subIssues={"totalCount": 0}) for n in range(101, 300))]
+        pages = [
+            with_viewer(
+                parent_page(*members[start : start + 50], total=201, next_cursor=f"page-{start}")
+            )
+            for start in range(0, 200, 50)
+        ]
+        child = {"data": {"node": {**branch, "subIssues": connection(issue(20))}}}
+        data = self.measured(self.read({**PARENT, "ask_labels": [ASK_LABEL]}, *pages, child))
+        self.assertEqual(200, data.goals[0].item_cap)
+        self.assertEqual((), data.goals[0].steps)
+        self.assertEqual(200, len(data.lanes))
+        self.assertEqual(4, len(self.calls))
+        self.assertIsNone(data.ask_read)
+        self.assertFalse(any("query IssueAsks" in " ".join(call) for call in self.fact_calls))
 
     def test_provider_totals_and_page_limits_are_closed_overflow(self) -> None:
         pages = [parent_page(issue(i), total=9, next_cursor=f"page-{i}") for i in range(1, 9)]

@@ -44,9 +44,11 @@ Each entry in `trackers` is one source. You can list up to 32.
 - If two entries with current reads for the same goal, such as one project declared by name and
   by ID, give different `done_when` sentences, Work map shows the one listed first.
 - An unfinished dependency appears under Waits on and leaves the item state alone.
-- A source with more than 200 issues: Compass reads the first 200, and Work map says its counts
-  cover only those. Tracker asks for that source are not measured, and a parent issue shows no
-  steps. Pick a milestone or a smaller project to see everything.
+- A verified capped read covers the first 200 source items. GitHub projects count drafts and pull
+  requests toward the limit. Work map shows only issues. Linear checks the extra issue to confirm
+  the source is over the limit. A failed check leaves the source unread.
+- Tracker asks stay unmeasured for a capped source. A capped parent shows its direct items and says
+  Compass couldn't tell how they fit into steps. Pick a smaller source to see all its work.
 
 ### Status words
 
@@ -81,13 +83,19 @@ Each entry in `trackers` is one source. You can list up to 32.
 
 Sources sits at the bottom of Work map, one row per source. When a source is still being read,
 fails, or stops at 200 items, a card at the top, Not everything is on this map, names it with a
-next step, and the All work counts say they cover only the work Compass read. The same card names
-session files Compass couldn't read: check that Compass has read access to them, then refresh.
-Until then, items with no known session say Compass can't tell which sessions work on them.
+next step. All work says its counts cover the work Compass read. The same card names session
+files Compass couldn't read. Check that Compass has read access, then refresh. For incomplete
+matches, items without a known session say Can't tell which sessions.
+
+If a repository label looks like a path, Sources uses the repository's position in the settings.
+A file label that looks like a path falls back to the file kind and position.
+
+A goal whose step placement could not be verified keeps its available items in a direct list.
+Its explanation says Compass couldn't tell how the items fit into steps.
 
 | Sources says | What to do |
 |---|---|
-| Reading GitHub, or Reading Linear | Wait for the next refresh. |
+| Reading… | Wait for the next refresh. |
 | The GitHub CLI is unavailable. (or the Linear CLI) | Install it, then run `--diagnose` to check that Compass can find it. |
 | Sign in to GitHub with your GitHub CLI. (or Linear) | Run `gh auth login --hostname github.com`, or sign in with the `linear` CLI. |
 | Sign in to the declared workspace with your tracker CLI. | Sign in to the workspace named in `workspace`, or fix the slug. |
@@ -95,7 +103,7 @@ Until then, items with no known session say Compass can't tell which sessions wo
 | The source is missing or unavailable to your account. | Check the number or name, and that your login can see it. For a GitHub project, check the scope in `gh project --help`. |
 | GitHub is limiting reads, did not answer in time, returned an incomplete read, or its reply could not be read (or the same for Linear) | Wait for a later refresh. If it stays, run the CLI yourself to see its error. |
 | The GitHub CLI could not read the source. (or the Linear CLI) | Run the CLI yourself to see its error. |
-| Read · stopped at 200 items | The source has more than 200 issues. Compass read the first 200, so its counts cover only those and its tracker asks are not measured. Pick a milestone or a smaller project. |
+| Read · stopped at 200 items | Counts cover the first 200 source items. The goal says whether that part of a project yielded no issues. Open the source for the rest. |
 | Tracker reads are off. | Compass was started with `--no-plan-trackers`. |
 | The last read is out of date. | Wait for the next refresh, or check the CLI if it stays. |
 | The file is missing, the branch is missing, or the file is not on the branch | Commit the file to the branch named in `ref`, or fix the path. |

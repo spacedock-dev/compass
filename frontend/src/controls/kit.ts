@@ -125,6 +125,7 @@ export function createControls(deps: ControlsDeps) {
     cues,
     briefing,
     disclosures: createDisclosureStore(),
+    // Expanded item lists belong to the tab, like the details panel and its opener.
     workMap: createValueStore<WorkMapState>(initialWorkMapState),
     technicalTabs: createKeyedState<string>({ clock: deps.clock, ttlMs: null, limit: null }),
     activityLogFilters: createKeyedState<string>({ clock: deps.clock, ttlMs: null, limit: null }),

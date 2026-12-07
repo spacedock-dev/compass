@@ -778,6 +778,13 @@
       "disposition": "store-held"
     },
     {
+      "name": "Expanded Work map item lists",
+      "owner": "DRC-4823",
+      "oracles": ["frontend/stories/WorkMapPage.stories.tsx"],
+      "contract": "Show up to 25 items in each list. Keep Show all per list through refreshes and navigation within the tab. Find and filters reach every item.",
+      "disposition": "store-held"
+    },
+    {
       "name": "Work map state and session filters",
       "owner": "DRC-4823",
       "oracles": [

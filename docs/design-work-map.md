@@ -135,7 +135,10 @@ step. The Across all steps group uses `n: 0` and follows every numbered step.
 
 Each distinct goal item must appear in one step and have a published item row at the time
 the steps are shown. Missing or conflicting placement, a missing row or an invalid step list
-leaves the goal flat with `steps: []`. The goal and its available items stay on the page.
+leaves the goal flat with `steps: []` and `stepsReason: "unverified"`. The goal and its
+available items stay on the page. Only a measured absence publishes `stepsReason: "no-steps"`.
+The client keeps older payloads usable and treats an absent reason or discarded placement as
+unverified.
 The page derives each count from the items listed at that level and uses each item once
 per goal. The API carries the rows and their membership.
 
@@ -211,9 +214,11 @@ The [published fields boundary](../SECURITY.md#published-plan-fields) owns the e
 |---|---|
 | Set up the Work map | The response has `state: "not-configured"`. |
 | A source Compass is still reading or couldn't read | Each source's `state` and closed `reason` identify a tracker read in progress, a failed or expired tracker read, or a refused file. |
-| Counts cover the first 200 items | A verified tracker prefix publishes `itemCap` on its source and its goal. A failed read with no verified prefix keeps its refusal reason. The cap travels with the tracker read and expires with it. |
-| This goal has no steps | The goal's checked `steps` is empty. Its `lanes` still supply the direct item list. |
-| Showing 25 of N | A step's checked `items` list supplies its rows. The page applies Find and filters before limiting the displayed rows. Show all expands the list, and the bars count the full membership throughout. |
+| Counts cover the first 200 items | A verified tracker prefix publishes `itemCap` on its source and its goal. Linear checks the extra issue against the selected scope and the prefix identities. A GitHub parent read refuses a direct item that repeats the parent by node ID or issue address. A failed read with no verified prefix keeps its refusal reason. The cap travels with the tracker read and expires with it. |
+| This goal has no steps | The goal has `stepsReason: "no-steps"`. Its `lanes` supply the direct list. |
+| Compass couldn't tell how these items fit into steps | The available items are listed directly when placement is unverified. |
+| No issues were found in the first 200 project items | The capped project prefix has no issue lanes. |
+| Showing 25 of N | A step uses its checked `items` list. A flat goal uses `lanes`. The page applies Find and filters before limiting either list. Show all expands the list, and the bars count the full membership throughout. |
 | Can't tell which sessions | A lane's `sessionsReason: "cannot-match"` says its matches are incomplete. An empty row says No session found only for `none-found`. `not-checked` keeps its own wording. The named unreadable stores come from `unreadSessionStores`, a list of harness keys from the same board snapshot that supplies the private completeness check and known matches. |
 
 The absence card lists the source gaps and the unreadable session stores with a next step for

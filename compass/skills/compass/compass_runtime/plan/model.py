@@ -78,6 +78,7 @@ class Goal:
     lanes: tuple[str, ...] = ()
     steps: tuple[Step, ...] = ()
     item_cap: int | None = None
+    steps_measured: bool = True
 
     def ordered_steps(self) -> list[Step]:
         if self.origin.source.kind == "github project":

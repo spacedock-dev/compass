@@ -44,6 +44,8 @@ export interface PlanSessionReference {
 
 export interface PlanGoal {
   readonly itemCap?: number;
+  readonly noStepsMeasured: boolean;
+  readonly emptyProjectPrefix: boolean;
   readonly key: string;
   readonly title: string;
   readonly doneWhen: string | null;
@@ -334,13 +336,35 @@ function sourceStatus(source: PublishedSource) {
     : ({ status: 'refused', reason: sourceRefusal(source.reason) } as const);
 }
 
+const pathShapedLabel = /(?:^|\s)(?:[A-Za-z][A-Za-z0-9+.-]*:[/\\]|(?:~|\.\.?)?[/\\])(?=\S|$)/;
+
 /* One row per source, with three exceptions that kept a long plan's list unreadable: a draft branch
    that does not exist yet is one row for its repository, the briefs that were read are counted on
    the lane-brief folder's row (a refused brief keeps its own, and refused briefs with no lane name
    share one per reason), and a repository file is named by the
    label its settings give it, or by its kind and its place among that repository's files of the
    kind. A label shown once on the list is enough on its own. */
-function planSources(published: readonly PublishedSource[]): PlanSource[] {
+function planSources(sources: readonly PublishedSource[]): PlanSource[] {
+  // Older servers can still put a path in an authored label.
+  const replacements = new Map<string, string>();
+  const reserved = new Set(sources.map(({ label }) => label.trim().toLowerCase()));
+  const published = sources.map((source, index) => {
+    const { label, fileLabel } = source;
+    if (pathShapedLabel.test(label) && !replacements.has(label)) {
+      const base = `Repository ${index + 1}`;
+      let safeLabel = base;
+      for (let suffix = 2; reserved.has(safeLabel.toLowerCase()); suffix++) {
+        safeLabel = `${base} (${suffix})`;
+      }
+      reserved.add(safeLabel.toLowerCase());
+      replacements.set(label, safeLabel);
+    }
+    return {
+      ...source,
+      label: replacements.get(label) ?? label,
+      fileLabel: fileLabel && pathShapedLabel.test(fileLabel) ? null : fileLabel,
+    };
+  });
   const labels = new Map<string, number>();
   for (const { label } of published) labels.set(label, (labels.get(label) ?? 0) + 1);
   const named = (label: string, ...parts: readonly (string | null)[]) =>
@@ -582,6 +606,8 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         additionalDates: repoDates(goal.additionalDates),
         ...(goal.proposal ? { proposal: goal.proposal } : {}),
         items: items(goal.lanes),
+        emptyProjectPrefix: goal.itemCap !== undefined && goal.lanes.length === 0,
+        noStepsMeasured: goal.stepsReason === 'no-steps',
         steps: (goal.steps ?? []).map((step) => ({ ...step, items: items(step.items) })),
       };
     }),

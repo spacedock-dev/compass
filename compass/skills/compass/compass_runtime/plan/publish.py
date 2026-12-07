@@ -72,6 +72,7 @@ PLAN_ITEM_FIELDS: Final = MappingProxyType(
                 "date",
                 "additionalDates",
                 "itemCap",
+                "stepsReason",
             }
         ),
         "goals.steps": frozenset({"n", "name", "doneWhen", "items"}),
@@ -174,9 +175,11 @@ def _date(
 
 def _source(source: model.Source) -> dict[str, str | int | None]:
     return {
-        "label": _text(source.label),
+        "label": "Source" if grammar.is_path_shaped_label(source.label) else _text(source.label),
         "kind": source.display_kind,
-        "fileLabel": _text(source.file_label),
+        "fileLabel": _text(source.file_label)
+        if source.file_label is not None and not grammar.is_path_shaped_label(source.file_label)
+        else None,
         "position": source.position,
         "state": "ok" if source.reason is None else "refused",
         "reason": source.reason,
@@ -420,13 +423,16 @@ def _goals(
     rows = []
     for goal in goals:
         lanes = [slug for slug in goal.lanes if grammar.is_safe_lane_id(slug)]
+        steps = _steps(goal, lanes, published_ids, text)
+        steps_reason = "no-steps" if goal.steps_measured and not goal.steps else "unverified"
         rows.append(
             {
                 "id": text(goal.id),
                 "title": text(goal.title),
                 "doneWhen": text(goal.done),
                 "lanes": lanes,
-                "steps": _steps(goal, lanes, published_ids, text),
+                "steps": steps,
+                **({"stepsReason": steps_reason} if not steps else {}),
                 "proposal": "Proposed, not merged" if goal.origin.source.draft else None,
                 "date": _date(goal.origin.date, text)
                 if goal.origin.date and goal.origin.date.label in ("Due", "Target")

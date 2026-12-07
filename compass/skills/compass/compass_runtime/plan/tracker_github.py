@@ -732,12 +732,17 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
         issues,
         address=links.github_repository(source.repo, "issues", source.number),
     )
+    root_id = _slug("issue", identity)
+    root_coordinate = model.IssueRef("github", source.repo, str(source.number))
+    if any(lane.slug == root_id or lane.issue == root_coordinate for lane in flat.lanes):
+        raise TrackerError(Reason.PARTIAL)
     try:
         placed = None if cap else _parent_steps(source, child, goal, identity, direct, flat)
     except (KeyError, ValueError, TrackerError):
         placed = None
     if placed is not None:
         return placed
+    flat = replace(flat, goals=(replace(flat.goals[0], steps_measured=False),))
     return _enrich(source, child, flat, issues)
 
 
@@ -795,7 +800,9 @@ def _parent_steps(
         if type(count) is not int or count < 0:
             return None
         counts.append(count)
-    if not any(counts) or sum(count or 1 for count in counts) > _MAX_ITEMS:
+    if not any(counts):
+        return _enrich(source, child, flat, [(issue, None) for issue in direct])
+    if sum(count or 1 for count in counts) > _MAX_ITEMS:
         return None
 
     issues: list[IssueRow] = []
@@ -807,8 +814,6 @@ def _parent_steps(
     direct_coordinates = {lane.issue for lane in flat.lanes}
     root_id = _slug("issue", identity)
     root_coordinate = model.IssueRef("github", source.repo, str(source.number))
-    if root_id in direct_ids or root_coordinate in direct_coordinates:
-        return None
     reserved_ids = direct_ids | {root_id}
     reserved_coordinates = direct_coordinates | {root_coordinate}
     for issue, lane, count in zip(direct, flat.lanes, counts, strict=True):
@@ -981,7 +986,7 @@ def _project_steps(
     expected: dict[str, str],
     lanes: tuple[model.Lane, ...],
     cap: int | None,
-) -> tuple[tuple[model.Step, tuple[str, int] | None], ...]:
+) -> tuple[tuple[model.Step, tuple[str, int] | None], ...] | None:
     if not lanes:
         return ()
     milestones: dict[tuple[str, int], model.Step] = {}
@@ -996,10 +1001,10 @@ def _project_steps(
                 continue
             key, step = _project_milestone(value, lane)
             if milestones.setdefault(key, step) != step:
-                return ()
+                return None
             placements.setdefault(key, []).append(lane.slug)
     except (KeyError, ValueError, OverflowError, TrackerError):
-        return ()
+        return None
     if not milestones:
         return ()
 
@@ -1083,11 +1088,14 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
     result = _enrich(source, child, result, issues)
     steps = tuple(
         replace(step, done_when=_milestone_done_when(child, *key)) if key is not None else step
-        for step, key in placements
+        for step, key in placements or ()
     )
-    return replace(
-        result, goals=(replace(result.goals[0], steps=steps),), status_words=words.snapshot()
+    goal = replace(
+        result.goals[0],
+        steps=steps,
+        steps_measured=placements is not None and (bool(steps) or cap is None),
     )
+    return replace(result, goals=(goal,), status_words=words.snapshot())
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:

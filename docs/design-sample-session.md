@@ -541,7 +541,9 @@ parent build. The fixture bound stays at 250,000 bytes. The same day, the rewrit
 prompt, which reads the guide for the installed version and orders the setup checks, packages at
 2,637,471 bytes, 932 more.
 
-The packaged page may be at most **2,637,471 bytes**.
+On 2026-12-07, the Work map read and navigation fixes packaged at 2,639,019 bytes, 1,548 bytes above the parent build.
+
+The packaged page may be at most **2,639,019 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

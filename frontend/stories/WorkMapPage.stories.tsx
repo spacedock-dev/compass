@@ -8,6 +8,7 @@ import { fakeRouterEnvironment } from '../src/router/testing';
 import { createShell } from '../src/shell/createShell';
 import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
 import { arcadeBoard, arcadePlan, contractPlan } from '../test/workmap-fixtures';
+import cappedProjectPayload from '../test/workmap-capped-project.json';
 import { githubPlan } from '../test/plan-fixtures';
 import { fakeBackend } from '../test/storage_backends';
 import { overflowReport } from './a11y.audit';
@@ -2034,7 +2035,9 @@ export const GoalWithNoSteps: Story = {
   args: {
     plan: {
       ...arcadePlan,
-      goals: [{ ...longGoal, steps: [], lanes: longGoal.lanes.slice(0, 5) }],
+      goals: [
+        { ...longGoal, steps: [], stepsReason: 'no-steps', lanes: longGoal.lanes.slice(0, 5) },
+      ],
       lanes: longRows.slice(0, 5),
     },
   },
@@ -2062,6 +2065,18 @@ export const GoalWithNoSteps: Story = {
   },
 };
 
+async function revisitTicketDetails(canvas: ReturnType<typeof within>) {
+  await userEvent.click(canvas.getByRole('button', { name: 'Details for Ticket rule 26' }));
+  const nav = within(canvas.getByRole('navigation', { name: 'Primary' }));
+  await userEvent.click(nav.getByRole('link', { name: 'Settings' }));
+  await canvas.findByRole('heading', { level: 1, name: 'Settings' });
+  await userEvent.click(nav.getByRole('link', { name: 'Work map' }));
+  await canvas.findByRole('complementary', { name: 'Ticket rule 26' });
+  await userEvent.keyboard('{Escape}');
+  await expect(canvas.queryByRole('complementary', { name: 'Ticket rule 26' })).toBeNull();
+  await expect(canvas.getByRole('button', { name: 'Details for Ticket rule 26' })).toHaveFocus();
+}
+
 export const LongStep: Story = {
   args: { plan: { ...arcadePlan, goals: [longGoal], lanes: longRows } },
   play: async ({ canvasElement }) => {
@@ -2086,6 +2101,41 @@ export const LongStep: Story = {
     await expect(step().getAllByRole('listitem')).toHaveLength(40);
     await expect(step().getByRole('button', { name: 'Details for Ticket rule 26' })).toHaveFocus();
     await expect(step().queryByText(/^Showing 25 of/)).toBeNull();
+    await revisitTicketDetails(canvas);
+    await expect(step().getAllByRole('listitem')).toHaveLength(40);
+  },
+};
+
+export const LongDirectList: Story = {
+  args: {
+    plan: {
+      ...arcadePlan,
+      goals: [{ ...longGoal, steps: [], stepsReason: 'no-steps' }],
+      lanes: longRows,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('list', { name: 'Ticket machine items' });
+    const card = goalCard(canvasElement, 'Ticket machine');
+    const rows = () =>
+      within(card.getByRole('list', { name: 'Ticket machine items' })).getAllByRole('listitem');
+    await expect(rows()).toHaveLength(25);
+    await expect(card.getByText('Showing 25 of 40')).toBeVisible();
+    await expect(card.getByText('14 of 40 done')).toBeVisible();
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), '#140');
+    await expect(card.getByRole('button', { name: 'Details for Ticket rule 40' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(card.getByRole('button', { name: 'Show all 40' }));
+    await expect(rows()).toHaveLength(40);
+    await revisitTicketDetails(canvas);
+    await expect(
+      within(
+        goalCard(canvasElement, 'Ticket machine').getByRole('list', {
+          name: 'Ticket machine items',
+        }),
+      ).getAllByRole('listitem'),
+    ).toHaveLength(40);
   },
 };
 
@@ -2120,6 +2170,123 @@ export const SessionsUnreadable: Story = {
     await expect(
       panel.getByText(/Compass couldn't read Codex's session files.*Check.*read access.*refresh/),
     ).toBeVisible();
-    await expect(panel.queryByText(/No session found/)).toBeNull();
+    await expect(panel.getByText("Compass can't tell which sessions work on this.")).toBeVisible();
+    await expect(panel.queryByText(/Compass found no session|No session found/)).toBeNull();
+  },
+};
+
+export const UnverifiedStepPlacement: Story = {
+  args: {
+    plan: {
+      ...arcadePlan,
+      goals: [
+        { ...longGoal, steps: [], stepsReason: 'unverified', lanes: longGoal.lanes.slice(0, 5) },
+      ],
+      lanes: longRows.slice(0, 5),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('article', { name: 'Ticket machine' });
+    const card = goalCard(canvasElement, 'Ticket machine');
+    await userEvent.click(card.getByRole('button', { name: /Ticket machine/, expanded: false }));
+    await expect(
+      card.getByText("Compass couldn't tell how these items fit into steps."),
+    ).toBeVisible();
+    await expect(card.queryByText(/This goal has no steps/)).toBeNull();
+    await expect(card.getByRole('button', { name: 'Details for Ticket rule 1' })).toBeVisible();
+  },
+};
+
+const completeEmptyGoal = {
+  ...cappedProjectPayload.goals[0],
+  id: 'complete-empty',
+  title: 'Complete empty goal',
+  itemCap: undefined,
+  stepsReason: 'no-steps',
+};
+
+export const CappedProjectWithoutIssues: Story = {
+  args: {
+    plan: {
+      ...cappedProjectPayload,
+      goals: [...cappedProjectPayload.goals, completeEmptyGoal],
+      trackerRead: { ...cappedProjectPayload.trackerRead, localGoals: [completeEmptyGoal] },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findByRole('article', { name: 'Expedition planning' });
+    const card = goalCard(canvasElement, 'Expedition planning');
+    const empty = 'No issues were found in the first 200 project items.';
+    await expect(card.getByText(empty)).toBeVisible();
+    await expect(card.getByRole('img', { name: `Expedition planning: ${empty}` })).toBeVisible();
+    await expect(card.queryByText('No session is working on this')).toBeNull();
+    await userEvent.click(
+      card.getByRole('button', { name: /Expedition planning/, expanded: false }),
+    );
+    await expect(card.getAllByText(empty)).toHaveLength(2);
+    await expect(card.queryByText('No items serve this goal yet.')).toBeNull();
+    await expect(card.queryByText('No work is listed yet')).toBeNull();
+    const complete = goalCard(canvasElement, 'Complete empty goal');
+    await expect(complete.getByText('No work is listed yet')).toBeVisible();
+    await userEvent.click(
+      complete.getByRole('button', { name: /Complete empty goal/, expanded: false }),
+    );
+    await expect(complete.getByText('No items serve this goal yet.')).toBeVisible();
+  },
+};
+
+export const RefusedSourcesWithPathLabels: Story = {
+  args: {
+    plan: {
+      ...contractPlan,
+      sources: [
+        {
+          ...storySource,
+          kind: 'goals',
+          label: '/tmp/work-map-label-canary',
+          fileLabel: 'C:\\Work\\private-file-canary',
+          position: 1,
+          state: 'refused',
+          reason: 'missing',
+        },
+        {
+          ...storySource,
+          kind: 'goals',
+          label: '/tmp/work-map-label-canary',
+          position: 2,
+          state: 'refused',
+          reason: 'missing',
+        },
+        {
+          ...storySource,
+          kind: 'goals',
+          label: 'Repository 1',
+          state: 'refused',
+          reason: 'missing',
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const notice = within(await canvas.findByRole('region', { name: absenceRegion }));
+    const sources = within(canvas.getByRole('region', { name: 'Sources' }));
+    await expect(notice.getAllByRole('listitem')).toHaveLength(3);
+    await expect(sources.getAllByRole('listitem')).toHaveLength(3);
+    await expect(canvas.queryByText(/label-canary|private-file-canary/)).toBeNull();
+    for (const name of [
+      'Repository 1 (2) · goals 1',
+      'Repository 1 (2) · goals 2',
+      'Repository 1',
+    ]) {
+      await expect(sources.getByText(name)).toBeVisible();
+      await expect(
+        notice.getByText(
+          `Compass didn't read ${name}. The file is missing. Check the source in Work map settings, then refresh.`,
+        ),
+      ).toBeVisible();
+    }
   },
 };

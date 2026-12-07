@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2637471,
+    "bytes": 2639019,
     "file": "react.html",
-    "sha256": "06fec75e5677f3f0550638902be48a4b06cb5ab5dc25dfb6662fe0770fa2767e"
+    "sha256": "60353e1d316038c2281ec459b524d90eec81e01a7c991460ecc06e7339618b91"
   },
   "format": 1,
   "frontend": "react",
@@ -247,7 +247,7 @@
       },
       {
         "file": "frontend/src/api/plan.ts",
-        "sha256": "6ecb36156ccbc15c90a70f8e5c9a1c8dd6da060bb54a30e8ae3650ee6cf2dab2"
+        "sha256": "1f0a76769a806b90aa0da07e9922d870384616a9e3b78353dea4ac89173cce32"
       },
       {
         "file": "frontend/src/api/promptCapacity.ts",
@@ -431,7 +431,7 @@
       },
       {
         "file": "frontend/src/controls/kit.ts",
-        "sha256": "d5046a13247abb5fd916ba1875644625d6a78eca477a712693d3255d4170f9ce"
+        "sha256": "601cc1a06b2b671489d7841c3771b797ca97a97b9a5c8804716111a9ef1c27b4"
       },
       {
         "file": "frontend/src/controls/popoverEscape.ts",
@@ -1035,7 +1035,7 @@
       },
       {
         "file": "frontend/src/plan/model.ts",
-        "sha256": "550aa2248483a93393e7358d5a5a4c1a35d98cd8c15915645b1b53784af3b255"
+        "sha256": "d3c7c2929c0a620f4cae7e3199cdcf8c774707322f06016a03d87c00d9ba59a1"
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",
@@ -1887,7 +1887,7 @@
       },
       {
         "file": "frontend/src/workmap/WorkMapPage.tsx",
-        "sha256": "3df71fe57a44c8ec6b536b9f8248eb5dcd8d4b9c3b973faa2bc939b49fa2bc43"
+        "sha256": "9e8acb4312f8ef731d34acb7d474100489018c7f854e2322eada17bb07e1d9d3"
       },
       {
         "file": "frontend/src/workmap/WorkMapSections.tsx",
@@ -1895,7 +1895,7 @@
       },
       {
         "file": "frontend/src/workmap/model.ts",
-        "sha256": "76b115e1660ff0cddfd1f5b3dcc3396638be7152dd399a9b73df2034a7842642"
+        "sha256": "14c2046e337d1ffa1b7c3c8bc578391cc7f7212b6248aa85473b004400038058"
       },
       {
         "file": "frontend/src/workstream/ChangesPanel.tsx",

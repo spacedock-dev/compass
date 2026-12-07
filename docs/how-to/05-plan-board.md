@@ -148,11 +148,11 @@ yet as `done`. Case does not matter.
   `gh project --help`. See [what the tracker read sends](../../SECURITY.md#plan-reads-from-github).
 - Each item shows its issue's first paragraph and Done when checklist. Add `"issue_text": false`
   to a source to skip them.
-- A complete read with no issues shows No items found. An incomplete read adds no goals or item
+- A complete read with no issues shows No items found. A failed read adds no goals or item
   progress.
-- A source with more than 200 issues: Compass reads the first 200, and Work map says its counts
-  cover only those. Tracker asks for that source are not measured, and a parent issue shows no
-  steps. Pick a milestone or a smaller project to see everything.
+- When a source exceeds 200 items, Work map keeps the first 200 it could verify. For a GitHub
+  project, drafts and pull requests count toward the read limit. Only issues appear as work.
+  See [What Sources can say](05-work-map-reference.md#what-sources-can-say).
 
 <a name="read-a-workspace-project"></a>
 

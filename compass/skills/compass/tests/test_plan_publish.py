@@ -591,13 +591,16 @@ class PlanPublicationTest(PlanRepoTestCase):
                     "proposal",
                     "date",
                     "additionalDates",
-                },
+                }
+                | ({"stepsReason"} if goal is second else set()),
             )
             for step in goal["steps"]:
                 self.assertEqual(set(step), {"n", "name", "doneWhen", "items"})
         self.assertCountEqual(
             [slug for step in first["steps"] for slug in step["items"]], first["lanes"]
         )
+
+        self.assertEqual("no-steps", second["stepsReason"])
 
     def tracker_plan(
         self, *, mixed: bool = False, count: int = 1, asks: int = 0, **extra: Any
@@ -2763,6 +2766,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "date",
                 "additionalDates",
                 "itemCap",
+                "stepsReason",
             },
             "goals.steps": {"n", "name", "doneWhen", "items"},
             "lanes": {
@@ -2910,6 +2914,20 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertCountEqual(extra, [date["label"] for date in additional])
                 for date in [*dates, *additional]:
                     self.assertEqual({"label", "at"}, set(date))
+
+    def test_a_path_shaped_repository_label_stays_out_of_published_sources(self) -> None:
+        self.configure()
+        file = self.home / settings.FILENAME
+        doc = json.loads(file.read_bytes())
+        doc["repos"][0]["label"] = "/tmp/work-map-label-canary"
+        doc["repos"].append({**doc["repos"][0], "label": "Repository 1"})
+        file.write_text(json.dumps(doc), encoding="utf-8")
+        plan, body = self.payload(self.application(git_probe_enabled=False))
+        self.assertEqual("ready", plan["state"])
+        self.assertNotIn(b"work-map-label-canary", body)
+        files = [row for row in plan["sources"] if row["kind"] in ("goals", "inventory")]
+        self.assertEqual({"goals", "inventory"}, {row["kind"] for row in files})
+        self.assertEqual({"Repository 1", "Repository 1 (2)"}, {row["label"] for row in files})
 
     def test_sources_tell_files_of_one_kind_apart_without_paths(self) -> None:
         self.write_sources(STAND_IN)

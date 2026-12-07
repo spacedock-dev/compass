@@ -149,6 +149,7 @@ export interface WorkMapState {
   readonly expanded: ReadonlySet<string> | null;
   readonly closedWhileFiltering: ReadonlySet<string>;
   readonly steps: ReadonlyMap<string, number>;
+  readonly expandedLists: ReadonlySet<string>;
   readonly filters: Filters;
   readonly details: {
     readonly itemId: string;
@@ -165,6 +166,7 @@ export const initialWorkMapState: WorkMapState = {
   expanded: null,
   closedWhileFiltering: new Set(),
   steps: new Map(),
+  expandedLists: new Set(),
   filters: noFilters,
   details: null,
   itemLeftMap: false,

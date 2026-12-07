@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { SHOWN } from '../language/glossary';
 import { type PlanModel, sourceGap } from '../plan/model';
@@ -180,7 +180,8 @@ function ItemList({
   onOpen,
   empty,
   label,
-  cap = false,
+  listKey,
+  expandedLists,
 }: {
   readonly rows: readonly WorkMapItem[];
   readonly byId: ReadonlyMap<string, WorkMapItem>;
@@ -188,16 +189,27 @@ function ItemList({
   readonly onOpen: (id: string, goalKey: string, opener: string) => void;
   readonly empty: string;
   readonly label: string;
-  readonly cap?: boolean;
+  readonly listKey: string;
+  readonly expandedLists: ReadonlySet<string>;
 }) {
-  const [showAll, setShowAll] = useState(false);
+  const { workMap: store } = useControls();
+  const showAll = expandedLists.has(listKey);
+  const focusRevealedRow = useRef(false);
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
-    if (showAll) list.current?.children[STEP_ROWS]?.querySelector('button')?.focus();
+    if (showAll && focusRevealedRow.current) {
+      focusRevealedRow.current = false;
+      list.current?.children[STEP_ROWS]?.querySelector('button')?.focus();
+    }
   }, [showAll]);
+  const expandList = () => {
+    focusRevealedRow.current = true;
+    const current = store.get();
+    store.set({ ...current, expandedLists: new Set([...current.expandedLists, listKey]) });
+  };
   if (!rows.length) return <p className="m-0 text-body text-muted-foreground">{empty}</p>;
 
-  const limited = cap && !showAll && rows.length > STEP_ROWS;
+  const limited = !showAll && rows.length > STEP_ROWS;
   const shown = limited ? rows.slice(0, STEP_ROWS) : rows;
   return (
     <>
@@ -216,7 +228,7 @@ function ItemList({
           <span className="text-label text-muted-foreground">
             Showing {STEP_ROWS} of {rows.length}
           </span>
-          <Button variant="quiet" onClick={() => setShowAll(true)}>
+          <Button variant="quiet" onClick={expandList}>
             Show all {rows.length}
           </Button>
         </div>
@@ -230,6 +242,7 @@ function GoalCard({
   filters,
   open,
   onToggle,
+  expandedLists,
   byId,
   onOpen,
   step,
@@ -239,6 +252,7 @@ function GoalCard({
   readonly filters: Filters;
   readonly open: boolean;
   readonly onToggle: () => void;
+  readonly expandedLists: ReadonlySet<string>;
   readonly byId: ReadonlyMap<string, WorkMapItem>;
   readonly onOpen: (id: string, goalKey: string, opener: string) => void;
   readonly step: number | null;
@@ -248,6 +262,9 @@ function GoalCard({
   const panelId = useId();
   const items = goal.items;
   const counts = tally(items);
+  const emptyPrefix = goal.emptyProjectPrefix
+    ? `No issues were found in the first ${goal.itemCap} project items.`
+    : null;
   const shown = items.filter((item) => matches(item, filters));
   const sessions = new Map(
     items.flatMap((item) =>
@@ -304,9 +321,9 @@ function GoalCard({
           </button>
         </h3>
         <div className="grid min-w-0 flex-[1_1_18rem] gap-2">
-          <ProgressBar counts={counts} label={`${goal.title}: ${counts.label}`} />
+          <ProgressBar counts={counts} label={`${goal.title}: ${emptyPrefix ?? counts.label}`} />
           <p className="m-0 text-body">
-            <span className="font-bold">{counts.progress}</span>
+            <span className="font-bold">{emptyPrefix ?? counts.progress}</span>
             {counts.rest && <span className="text-muted-foreground"> · {counts.rest}</span>}
           </p>
           {goal.itemCap !== undefined && (
@@ -329,7 +346,7 @@ function GoalCard({
               Some session states are not known
             </span>
           )}
-          {!liveText && !incomplete && !unknownState && (
+          {goal.itemCap === undefined && !liveText && !incomplete && !unknownState && (
             <span className="text-label text-muted-foreground">No session is working on this</span>
           )}
           {goal.date && <RepoDate date={goal.date} />}
@@ -424,7 +441,8 @@ function GoalCard({
                   <ItemList
                     rows={rows}
                     label={`${stepLabel(group)} items`}
-                    cap
+                    listKey={openerId('step-list', goal.key, String(group.n))}
+                    expandedLists={expandedLists}
                     byId={byId}
                     goalKey={goal.key}
                     onOpen={onOpen}
@@ -435,19 +453,25 @@ function GoalCard({
             </>
           ) : (
             <>
-              <p className="m-0 text-body text-muted-foreground">
-                This goal has no steps, so its items are listed directly.
-              </p>
+              {!emptyPrefix && (
+                <p className="m-0 text-body text-muted-foreground">
+                  {goal.noStepsMeasured
+                    ? 'This goal has no steps, so its items are listed directly.'
+                    : "Compass couldn't tell how these items fit into steps."}
+                </p>
+              )}
               <ItemList
                 rows={shown}
                 label={`${goal.title} items`}
+                listKey={openerId('goal-list', goal.key)}
+                expandedLists={expandedLists}
                 byId={byId}
                 goalKey={goal.key}
                 onOpen={onOpen}
                 empty={
                   items.length
                     ? 'No work in this goal matches the filters.'
-                    : 'No items serve this goal yet.'
+                    : (emptyPrefix ?? 'No items serve this goal yet.')
                 }
               />
             </>
@@ -743,6 +767,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
                 filters={filters}
                 open={isOpen(goal)}
                 onToggle={() => toggleGoal(goal)}
+                expandedLists={state.expandedLists}
                 byId={byId}
                 onOpen={openDetails}
                 step={steps.get(goal.key) ?? null}

@@ -40,6 +40,15 @@ _NOT_A_LINE = re.compile(
 )
 
 
+_PATH_LABEL = re.compile(
+    r"(?:^|\s)(?:(?:[a-z]|file):[/\\]|(?:~|\.\.?)?[/\\])(?=\S|$)", re.IGNORECASE
+)
+
+
+def is_path_shaped_label(label: str) -> bool:
+    return _PATH_LABEL.search(label) is not None
+
+
 def is_line(text: str) -> bool:
     return _NOT_A_LINE.search(text) is None
 
