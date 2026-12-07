@@ -288,7 +288,8 @@ serving them. Open a goal to see its items. When the goal has steps, choose a st
 Linear CLIs. Waiting on you can include open issues from configured tracker sources that are
 assigned to you and match a label you chose. Before a settings file exists, Work map opens a setup
 prompt to give your coding agent. Only a browser on the Compass computer can open Work map.
-With complete reads, Work map counts how many of a goal's measured items are done. Dates come
+With complete reads, Work map counts how many of a goal's measured items are done. A tracker
+source with more than 200 items is counted over its first 200, and Work map says so. Dates come
 from the source. [Set up Work map](how-to/05-plan-board.md).
 
 If you already run a Claude Code status line, `spacedock-compass --footer` can add how many other

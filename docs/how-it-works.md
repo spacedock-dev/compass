@@ -151,9 +151,9 @@ flowchart LR
 The server reads your agents' session records (transcripts, task files and SQLite databases)
 without changing them. It serves the dashboard and its bundled assets to your browser. If you set
 up Work map, the server uses local Git for declared committed files and the installed CLI
-for each declared tracker. For tracker lanes it also reads the `HEAD` file, the branch's own ref
+for each declared tracker. For tracker items it also reads the `HEAD` file, the branch's own ref
 and the repository `config` in each session's checkout (in a reftable checkout, its ref tables), so it can match a session
-to the lane its branch names; it runs no program for that, and the branch and remote never leave the machine. `--no-git` stops
+to the item its branch names; it runs no program for that, and the branch and remote never leave the machine. `--no-git` stops
 those reads. The dashboard can refresh those sources even while you view another tab. Only a browser on the Compass computer can open Work map. The server listens only on `127.0.0.1`.
 `--host 0.0.0.0` exposes it on every network interface with no password; read
 [SECURITY.md](../SECURITY.md#scope) first, and prefer an SSH tunnel.
@@ -182,7 +182,7 @@ source is unmeasured. Local file rows stay on the page. A tracker source's name 
 item's title open that milestone, issue or project on github.com or in Linear in a new tab. That is
 your own visit to the tracker; Compass sends nothing when you open one.
 
-If you enable the lane summary in `compass-plan.json`, Claude Code or Codex adds the file-based
+If you turn on the session summary in `compass-plan.json`, Claude Code or Codex adds the file-based
 summary to a new session's context. The harness sends it to its model provider and stores it
 with the session. Turn off `summary.enabled` to stop delivery on the next session start.
 [What the summary contains](../SECURITY.md#what-can-reach-into-a-session).

@@ -752,7 +752,8 @@ session, any reading made against them, and that session's summary, go when you 
 session's words on its session page. The one thing it takes out of that store is the record of a discard, which holds when the act
 happened and no text, and is the machine's memory of something it did rather than anything you
 wrote. It also deletes `compass-copied-corrections.json`, the digests of corrections you copied
-from Compass, which hold no text either. Codex hold windows are kept so earlier messages stay
+from Compass, which hold no text either. It deletes the item states Work map saved for the session summary and the saved tracker status
+records. Codex hold windows are kept so earlier messages stay
 ineligible for adoption. Received launcher parent declarations go too, but the group labels
 you typed stay. The declarations' stable lock file remains.
 
@@ -903,7 +904,7 @@ every bound the read keeps, the 60 second deadline over the whole GitLab read am
 
 [Set up Work map](docs/how-to/05-plan-board.md) for local files, GitHub or Linear.
 
-### Give a new session its lane summary
+### Give a new session its summary
 
 See [the optional session summary](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary).
 
