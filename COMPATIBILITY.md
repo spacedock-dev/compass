@@ -330,4 +330,14 @@ agy plugin validate ./compass
      refresh, Codex corrections and hold windows, fork inventory and Activity paging, qualification
      accounting, marking and redaction, and the flaky-test ledger. -->
 
-<!-- docs-synced-through: dccbbdfd8 (2026-12-06) -->
+<!-- Reconciled dccbbdfd8..41b22a8b1: the previous docs pass, burndown watcher and required-check
+     stops, and the Work map build (steps from milestones, parent issues and plan files, item
+     states and reasons, details and the By status view, the rename to Work map, reads capped at
+     the first 200 items, issue summaries and Done when checklists, unmapped tracker statuses in
+     --diagnose, and the unreadable sources, items and session stores). This pass renamed the
+     remaining old page and lane wording in the walkthrough, the configuration guide and the
+     module map, listed the saved tracker status records under --forget, added the 200-item limit
+     to the promise map, and gave the bundled options reference the --diagnose status check and
+     the --forget records. The harness and platform matrices still apply. -->
+
+<!-- docs-synced-through: 41b22a8b1 (2026-12-07) -->
