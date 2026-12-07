@@ -7308,6 +7308,12 @@ re-queued. When that command fails, the job passes on only one of three fixed fa
 GitHub's reply, and a third job holding the workflow's own token corrects the pull request's
 comment.
 
+Since 2026-12-02 GitHub blocks `pull_request_target` in public repositories unless an Actions
+policy allows it. This repository has one policy for it, under Settings, Actions, Policies. It
+allows only `pull_request_target`, and only for `.github/workflows/requeue-after-ejection.yml`.
+Every other workflow stays under GitHub's default. A new workflow on that event needs its own
+reviewed entry in the policy, not a wider path.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue for security problems. Instead:

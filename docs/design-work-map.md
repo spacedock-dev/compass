@@ -277,6 +277,16 @@ The budgets leave about 72% headroom for the first render and 79% for Find over 
 standalone runs. Three runs of the whole story file peaked at 67.4 ms for Find. The exact-number search
 for `#8799` runs separately after Clear.
 
+On 2026-12-07 the story stopped judging one Find keystroke. It now types the same `y` five
+times from the unfiltered map, clearing between attempts, and holds the fastest to the 110 ms
+budget. Shared CI runners had read one keystroke at 79, 93, 117.9, 165.9 and 337 ms for code
+that takes about 60 ms on a desk, and two of those readings failed pull requests that never
+touched Work map. A slower filter slows every attempt, so the budget still catches it: with
+0.15 ms added to each item's match, all five attempts read 197 to 261 ms and the story failed.
+Three runs of the whole story file on macOS arm64 put the fastest attempt at 28.2 to 29.4 ms;
+later attempts run on a warmed page, so this figure is lower than the first-keystroke column
+above. The first-render budget is unchanged.
+
 The existing opening rule was enough. Up to three goals with Waiting on you or
 Blocked items open at first. If none need attention, the first goal with work in
 progress opens. Closed goals keep their progress bars. The story finds an issue by
