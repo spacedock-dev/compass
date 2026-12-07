@@ -45,9 +45,20 @@ corrected one absence rule:
   the person typed stays true after the session ends. A prompt naming two items' issues, or one
   that disagrees with the branch, joins neither and leaves both unsure. A bare `#2` or `ORC-3`
   is not a link: it could be another repository's issue, a version or a list item.
-- **The checkout of an edited file joins.** A session joins through the branch of the checkout
-  that holds a file it or its subagents wrote or edited, read from the harness's structured
-  write and edit records. Not built yet.
+- **The checkout of an edited file joins.** A running session joins through the branch of the
+  checkout that holds a file it or its subagents wrote or edited, read from the harness's
+  structured write and edit records. For Claude Code that is the `file_path` or `notebook_path`
+  of a `Write`, `Edit`, `MultiEdit` or `NotebookEdit` call in the transcript tail the collector
+  already reads, its own and those of subagents active within the rate window. Each edited folder
+  is read under the same rules as the session's own folder, at most four per session, newest
+  edit first, which bounds the checkout reads each refresh (about 4 ms each, measured cold). A
+  call whose result is marked as an error, which is how Claude Code records a refused edit, is
+  not counted. An edited checkout joins its lane but is not evidence about any other: the edits
+  read are a sample, the transcript's tail and recently active subagents, so a session on `main`
+  that edits in one item's worktree leaves the other items unsure rather than none found.
+  An ended session does not join this way, for the reason a branch does not join it:
+  the checkout may have moved on. Edits in two items' checkouts, or an edit that disagrees with
+  the branch or a prompt, join neither and leave both unsure. Other harnesses are not read yet.
 - **A branch naming no issue is not evidence of absence.** A checkout on `main` says nothing about
   which issue its session works on, so it no longer lets an item say Compass found no session.
 - **Rejected:** the working folders of subagents, because Claude Code records the parent's

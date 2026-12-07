@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 
 # Tools that mean Claude is blocked on the human, not just running long.
 INPUT_TOOLS = {"AskUserQuestion", "ExitPlanMode"}
+# The tools whose input names a file the session wrote, by `file_path` or `notebook_path`. Only
+# the Work map join reads what they name (owner ruling, 2026-12-07): a structured record of where
+# the session worked, unlike a path in a shell command.
+WRITE_TOOLS: Final = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 
 
 def transcript_started_at(
@@ -1103,7 +1107,9 @@ class _PendingForeground:
                     self.calls.pop(call_id, None)
 
 
-def analyze_transcript(config: RuntimeConfig, state: RuntimeState, path: str) -> dict[str, Any]:
+def analyze_transcript(  # noqa: PLR0915 - one pass over the tail feeds every reading
+    config: RuntimeConfig, state: RuntimeState, path: str
+) -> dict[str, Any]:
     """Claude Code transcript tail.
 
     `model` and `model_sidechain` are the two halves of one reading, split on the
@@ -1149,6 +1155,9 @@ def analyze_transcript(config: RuntimeConfig, state: RuntimeState, path: str) ->
         "turn_stop_ts": 0,
         "turn_stop_sid": None,
         "last_user_event": last_user_event(config, state, path),
+        # (time, absolute path) for each write or edit call in the tail that did not fail,
+        # oldest first. Kept in memory for the Work map join and never published.
+        "edited_files": [],
     }
     pending: dict[str, dict[str, Any]] = {}
     foreground = _PendingForeground(path)
@@ -1156,6 +1165,7 @@ def analyze_transcript(config: RuntimeConfig, state: RuntimeState, path: str) ->
     # context `is_turn_stop_record` reads a summary in.
     conversation: str | None = None
     last_prompt = _LastPrompt()
+    edits = _Edits()
     for line in runtime_io.read_tail(config, path):
         if not line or line[0] != "{":
             continue
@@ -1194,6 +1204,7 @@ def analyze_transcript(config: RuntimeConfig, state: RuntimeState, path: str) ->
                 if isinstance(c, dict) and c.get("type") == "tool_use":
                     info["last_tool"] = c.get("name")
                     call_id, name = c.get("id"), c.get("name")
+                    edits.call(c, ep)
                     if isinstance(call_id, str) and isinstance(name, str) and name in INPUT_TOOLS:
                         pending[call_id] = {
                             "name": name,
@@ -1206,11 +1217,48 @@ def analyze_transcript(config: RuntimeConfig, state: RuntimeState, path: str) ->
                     call_id = c.get("tool_use_id")
                     if isinstance(call_id, str):
                         pending.pop(call_id, None)
+                        edits.result(call_id, c)
     if pending:
         info["pending_input_tool"] = max(pending.values(), key=lambda p: p["ts"] or 0)
     info["pending_tool"] = max(foreground.calls.values(), key=lambda p: p["ts"] or 0, default=None)
     info["last_prompt"] = last_prompt.value(path)
+    info["edited_files"] = edits.files()
     return info
+
+
+class _Edits:
+    """The write and edit calls a transcript tail makes, less those whose result says they failed.
+
+    A refused or errored edit changed nothing, so it places the session in no checkout.
+    """
+
+    def __init__(self) -> None:
+        self._calls: dict[object, tuple[float, str]] = {}
+
+    def call(self, block: Mapping[str, Any], ts: float | None) -> None:
+        call_id = block.get("id")
+        for path in _written_files(block):
+            # A call without an id cannot be matched to its result; it still counts.
+            self._calls[call_id if isinstance(call_id, str) else object()] = (ts or 0, path)
+
+    def result(self, call_id: str, block: Mapping[str, Any]) -> None:
+        if block.get("is_error") is True:
+            self._calls.pop(call_id, None)
+
+    def files(self) -> list[tuple[float, str]]:
+        return list(self._calls.values())
+
+
+def _written_files(block: Mapping[str, Any]) -> tuple[str, ...]:
+    """The file a write or edit call names, if it is one: none for any other tool."""
+    tool_input = block.get("input")
+    if block.get("name") not in WRITE_TOOLS or not isinstance(tool_input, dict):
+        return ()
+    path = tool_input.get("file_path") or tool_input.get("notebook_path")
+    # Claude Code requires an absolute path. A relative one has no folder to resolve it against.
+    if isinstance(path, str) and os.path.isabs(path) and "\0" not in path:
+        return (path,)
+    return ()
 
 
 _UNSET: Any = object()

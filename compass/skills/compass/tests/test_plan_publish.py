@@ -3685,6 +3685,37 @@ class PlanPublicationTest(PlanRepoTestCase):
             captured(True), (("claude", "one", "Pick up paper-kite/atlas#1180", "Keep going"),)
         )
 
+    def test_a_running_session_s_edited_folders_reach_the_lane_join_only_while_the_plan_is_on(
+        self,
+    ) -> None:
+        from compass_runtime import aggregate  # noqa: PLC0415
+
+        def collect(*_: Any) -> list[dict[str, Any]]:
+            rows = []
+            for sid, ended in (("live", None), ("done", 4_950.0)):
+                row = sessions.base_session("claude", sid, "recce/compass")
+                row.update({"state": "idle", "last_activity": 4_900.0, "ended_at": ended})
+                sessions.record_edits(row, [(4_900.0, "/w/wt-2-lint/a.ts")])
+                rows.append(row)
+            return rows
+
+        def captured(enabled: bool) -> Any:
+            app = self.application(plan_enabled=enabled)
+            app.harnesses = (
+                aggregate.HarnessSpec(
+                    key="claude", label="Claude", discover=lambda *_: True, collect=collect
+                ),
+            )
+            app.collect_json(show_all=False)
+            found = app.snapshot.plan_sessions(
+                app.config.window_hours, now=0.0, max_age=1.0, monotonic_now=0.0
+            )
+            return None if found is None else found.edits
+
+        self.assertEqual(captured(False), ())
+        # An ended session's edits say nothing about what it works on now.
+        self.assertEqual(captured(True), (("claude", "live", ("/w/wt-2-lint",)),))
+
     def test_disabled_collection_captures_no_folders(self) -> None:
         def captured_folders(enabled: bool, ended_at: float | None = None) -> Any:
             app = self.application(

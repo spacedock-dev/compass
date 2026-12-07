@@ -2947,7 +2947,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "analyze_capacity.py": 1,
                 # The third reads the stored measurement a press after a context limit is sized from.
                 "analyze_diagnostics.py": 3,
-                "claude_data.py": 1,
+                # The second is the path a write or edit call names, for the Work map join.
+                "claude_data.py": 2,
                 "codex.py": 1,
                 "compass_turns.py": 2,
                 "project_context.py": 6,
@@ -2959,7 +2960,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             },
             self.counted(self.INPUT_READS),
         )
-        self.assertIn("fifteen expressions in `compass_runtime` reach an input payload", self.FLAT)
+        self.assertIn("sixteen expressions in `compass_runtime` reach an input payload", self.FLAT)
         self.assertIn(
             "Long coordinator, worker, reconciliation and diagnostic `input` fields are closed "
             "call measurements, not tool payloads.",
@@ -2967,6 +2968,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         )
         for named in (
             "`claude_data.input_summary`",
+            "`claude_data._written_files`",
             "`compass_turns._launcher_ids`",
             "`compass_turns.launcher_calls`",
             "`transcripts.codex_plan`",

@@ -256,7 +256,8 @@ Linear reads use the `linear` CLI for projects and project milestones. Tracker s
 link to the GitHub or Linear pages Compass can identify and publish. A session joins an item
 through a declared lane folder, through its checkout's branch when the session has not ended
 and that branch names exactly one item's issue, or through a prompt that links exactly one item's
-issue by its address or as `owner/repo#number`. An open item with no session says whether none
+issue by its address or as `owner/repo#number`. A running Claude Code session also joins the item
+whose issue the branch names in a checkout where it or its subagents edited files. An open item with no session says whether none
 was found, Compass can't tell, or sessions are not checked yet. When Compass can't tell, an open
 item or its linked open ask still shows any known session matches.
 

@@ -33,6 +33,9 @@ SessionWaits = tuple[tuple[str, str, str], ...]
 # Harness, published session ID, and the person's first and latest prompts as the board row
 # publishes them. Only the plan's lane join reads these, for an issue the person named.
 SessionPrompts = tuple[tuple[str, str, str, str], ...]
+# Harness, published session ID, and the private folders of files the running session or its
+# subagents wrote, newest first. Only the plan's lane join reads these.
+SessionEdits = tuple[tuple[str, str, tuple[str, ...]], ...]
 
 
 class PlanSessions(NamedTuple):
@@ -41,6 +44,7 @@ class PlanSessions(NamedTuple):
     waiting: SessionWaits = ()
     unread_stores: tuple[str, ...] = ()
     prompts: SessionPrompts = ()
+    edits: SessionEdits = ()
 
 
 class PlanCoverage(NamedTuple):
@@ -65,6 +69,7 @@ class Entry(NamedTuple):
     coverage: PlanCoverage
     waiting: SessionWaits
     prompts: SessionPrompts = ()
+    edits: SessionEdits = ()
 
 
 def format_revision(revision: Revision) -> str:
@@ -106,6 +111,7 @@ class Snapshot:
         coverage: PlanCoverage = _COMPLETE_COVERAGE,
         waiting: SessionWaits = (),
         prompts: SessionPrompts = (),
+        edits: SessionEdits = (),
     ) -> tuple[Revision, bool]:
         """Mint a revision for `body`, and keep it unless a `clear` came after `generation`.
 
@@ -135,6 +141,7 @@ class Snapshot:
                     coverage,
                     waiting,
                     prompts,
+                    edits,
                 )
             return revision, kept
 
@@ -192,7 +199,12 @@ class Snapshot:
                 ):
                     waiting = ()
         return PlanSessions(
-            newest.folders, complete, waiting, newest.coverage.unread_stores, newest.prompts
+            newest.folders,
+            complete,
+            waiting,
+            newest.coverage.unread_stores,
+            newest.prompts,
+            newest.edits,
         )
 
     def _entry_is_fresh(

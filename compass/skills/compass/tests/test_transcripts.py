@@ -972,6 +972,80 @@ class ReviewFixTest(unittest.TestCase):
         self.assertLess(work[1], work[0] * 8, f"non-linear byte work: {work}")
 
 
+class EditedFilesTest(unittest.TestCase):
+    def test_the_tail_names_the_files_write_and_edit_calls_wrote(self) -> None:
+        calls = [
+            ("Write", {"file_path": "/w/a/new.py"}),
+            ("Edit", {"file_path": "/w/b/old.py"}),
+            ("MultiEdit", {"file_path": "/w/c/many.py"}),
+            ("NotebookEdit", {"notebook_path": "/w/d/book.ipynb"}),
+            ("Bash", {"command": "cd /w/e && touch x"}),
+            ("Read", {"file_path": "/w/f/read.py"}),
+            ("Edit", {"file_path": "relative/g.py"}),
+            ("Edit", "not a mapping"),
+        ]
+        lines = [
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [{"type": "tool_use", "id": str(n), "name": name, "input": data}]
+                    },
+                }
+            )
+            for n, (name, data) in enumerate(calls)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.jsonl"
+            path.write_text("\n".join(lines) + "\n")
+            info = claude_data.analyze_transcript(CONFIG, STATE, str(path))
+        self.assertEqual(
+            ["/w/a/new.py", "/w/b/old.py", "/w/c/many.py", "/w/d/book.ipynb"],
+            [path for _, path in info["edited_files"]],
+        )
+
+    def test_an_edit_that_was_refused_or_failed_is_not_counted(self) -> None:
+        def call(call_id: str, path: str, at: str) -> dict[str, Any]:
+            return {
+                "type": "assistant",
+                "timestamp": at,
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": call_id,
+                            "name": "Edit",
+                            "input": {"file_path": path},
+                        }
+                    ]
+                },
+            }
+
+        def result(call_id: str, *, error: bool) -> dict[str, Any]:
+            block = {"type": "tool_result", "tool_use_id": call_id, "content": "x"}
+            return {
+                "type": "user",
+                "message": {"content": [{**block, "is_error": True} if error else block]},
+            }
+
+        lines = [
+            call("ok", "/w/kept/a.py", "2026-12-07T10:00:00Z"),
+            result("ok", error=False),
+            call("refused", "/w/refused/b.py", "2026-12-07T10:01:00Z"),
+            result("refused", error=True),
+            call("waiting", "/w/waiting/c.py", "2026-12-07T10:02:00Z"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.jsonl"
+            path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+            info = claude_data.analyze_transcript(CONFIG, STATE, str(path))
+        # An edit still waiting on its result may yet land, so it counts.
+        self.assertEqual(
+            ["/w/kept/a.py", "/w/waiting/c.py"], [path for _, path in info["edited_files"]]
+        )
+        self.assertLess(info["edited_files"][0][0], info["edited_files"][1][0])
+
+
 class CodexInstructionTest(unittest.TestCase):
     """The backward walk that finds Codex's prompt, and the line beneath it.
 

@@ -3760,6 +3760,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         ended: frozenset[str] = frozenset(),
         git_probe_enabled: bool = True,
         prompts: dict[str, tuple[str, str]] | None = None,
+        edits: dict[str, tuple[Path, ...]] | None = None,
         **extra: Any,
     ) -> dict[str, Any]:
         self.settings(**extra)
@@ -3775,6 +3776,10 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 prompts=tuple(
                     ("claude", sid, first, latest)
                     for sid, (first, latest) in (prompts or {}).items()
+                ),
+                edits=tuple(
+                    ("claude", sid, tuple(str(path) for path in paths))
+                    for sid, paths in (edits or {}).items()
                 ),
             )
         return self.read_plan(app)
@@ -3800,6 +3805,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         ended: frozenset[str] = frozenset(),
         git_probe_enabled: bool = True,
         prompts: dict[str, tuple[str, str]] | None = None,
+        edits: dict[str, tuple[Path, ...]] | None = None,
         **extra: Any,
     ) -> dict[str, Any]:
         return {
@@ -3809,6 +3815,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 ended=ended,
                 git_probe_enabled=git_probe_enabled,
                 prompts=prompts,
+                edits=edits,
                 **extra,
             )["lanes"]
         }
@@ -4699,6 +4706,69 @@ class LaneJoinPublicationTest(unittest.TestCase):
         lanes = self.lanes((("s2", self.witness()),), prompts=prompts)
         self.assertEqual(([key("s1")], None), lanes[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_a_session_on_main_joins_the_item_whose_worktree_its_subagents_edit(self) -> None:
+        # A coordinating session sits on main while its subagents write in an issue worktree.
+        github = self.worktree("1180-links")
+        (github / "src").mkdir()
+        lanes = self.lanes((("s1", self.repo),), edits={"s1": (github / "src",)})
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+        self.assertIn(b"It edited files on branch 1180-links, which names this issue.", self.body)
+        # Its edits are only a sample, and main names no issue, so nothing settles the Linear lane.
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        self.assertNotIn(str(github).encode(), self.body)
+
+    def test_an_ended_session_does_not_join_by_the_checkout_of_a_file_it_edited(self) -> None:
+        github = self.worktree("1180-links")
+        lanes = self.lanes((("s1", self.repo),), ended=frozenset({"s1"}), edits={"s1": (github,)})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+
+    def test_edits_in_two_items_worktrees_join_neither(self) -> None:
+        github = self.worktree("1180-links")
+        orc = self.worktree("ORC-3-catalogue")
+        lanes = self.lanes((("s1", self.repo),), edits={"s1": (github, orc)})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        # So do an edit and a branch that disagree.
+        lanes = self.lanes((("s1", orc),), edits={"s1": (github,)})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_an_edit_outside_any_checkout_or_in_a_gone_folder_names_nothing(self) -> None:
+        loose = self.root / "loose"
+        loose.mkdir()
+        for folder in (loose, self.root / "gone"):
+            with self.subTest(folder=folder.name):
+                lanes = self.lanes((("s1", self.witness()),), edits={"s1": (folder,)})
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_an_edited_folder_compass_cannot_look_up_cannot_tell(self) -> None:
+        lanes = self.lanes((("s1", self.witness()),), edits={"s1": (Path("relative/folder"),)})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_an_edited_checkout_on_another_issue_settles_no_item(self) -> None:
+        # The edits Compass reads are a sample: the transcript's tail, recent subagents, a few
+        # folders. A checkout among them is no evidence the session works on nothing else.
+        lanes = self.lanes((("s1", self.repo),), edits={"s1": (self.witness(),)})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_lane_folder_wins_over_an_edited_checkout(self) -> None:
+        github = self.worktree("1180-links")
+        lanes = self.lanes(
+            (("s1", self.repo),),
+            lane_folders={ORC_LANE: str(self.repo)},
+            edits={"s1": (github,)},
+        )
+        self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+        self.assertNotIn(b"It edited files", self.body)
+
+    def test_without_git_reads_an_edited_checkout_cannot_tell(self) -> None:
+        github = self.worktree("1180-links")
+        lanes = self.lanes((("s1", self.repo),), git_probe_enabled=False, edits={"s1": (github,)})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
 
     def test_a_lane_folder_wins_over_a_prompt(self) -> None:
         lanes = self.lanes(

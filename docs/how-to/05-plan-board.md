@@ -328,6 +328,12 @@ whose prompt names exactly one item's issue appears under that item, even after 
 `#1180` or `ORC-3` does not count, because it could be something else. Compass keeps the first
 140 characters of a prompt, so put the link near the start.
 
+A running Claude Code session also appears under an item when it, or a subagent it started, edits
+files in a checkout whose branch names the item's issue. A session on `main` that has subagents
+work in `1180-links` appears under #1180 while they work. Edits only add a session to an item.
+Compass reads only a session's recent edits, so they never let another item say no session is on
+it.
+
 The other way works for every item: map a folder to it with `lane_folders`. Sessions in that
 folder then appear under the item.
 

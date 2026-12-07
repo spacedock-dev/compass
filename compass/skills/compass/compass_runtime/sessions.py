@@ -37,6 +37,51 @@ def capture_folders(*, enabled: bool) -> Iterator[CapturedFolders]:
         _collected_folders.reset(token)
 
 
+# Each collected row's folders holding files it or its subagents wrote, newest first.
+type CapturedEdits = dict[int, tuple[Session, tuple[str, ...]]]
+
+_collected_edits: ContextVar[CapturedEdits | None] = ContextVar(
+    "compass_collected_edits", default=None
+)
+# A session that edits in many folders is capped here, newest kept: each one costs a checkout
+# read on every Work map refresh, measured at about 4 ms cold, so 30 running sessions at eight
+# folders each would add about a second.
+EDITED_FOLDERS_MAX: Final = 4
+
+
+@contextmanager
+def capture_edits(*, enabled: bool) -> Iterator[CapturedEdits]:
+    """Keep the folders each collected row edited files in, for the Work map join only.
+
+    Like the working folder, they stay in memory and are never published
+    (SECURITY.md#plan-session-join).
+    """
+    edits: CapturedEdits = {}
+    token = _collected_edits.set(edits if enabled else None)
+    try:
+        yield edits
+    finally:
+        _collected_edits.reset(token)
+
+
+def record_edits(session: Session, edits: Iterable[tuple[float, str]]) -> None:
+    """Note the folders of files a session wrote, newest edit first, when a capture is open."""
+    captured = _collected_edits.get()
+    if captured is None:
+        return
+    folders: list[str] = []
+    # Of edits sharing a time, such as several with none recorded, the later given ranks first.
+    ranked = sorted(enumerate(edits), key=lambda edit: (edit[1][0], edit[0]), reverse=True)
+    for _, (_, path) in ranked:
+        folder = os.path.dirname(path)
+        if os.path.isabs(folder) and folder not in folders:
+            folders.append(folder)
+            if len(folders) == EDITED_FOLDERS_MAX:
+                break
+    if folders:
+        captured[id(session)] = (session, tuple(folders))
+
+
 def encoded_home_prefix(home: str) -> str:
     """Reproduce how Claude encodes ``home`` into a ``projects/`` directory name.
 

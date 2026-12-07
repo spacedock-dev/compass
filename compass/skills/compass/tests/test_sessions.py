@@ -1581,6 +1581,96 @@ class ClockSkewTest(unittest.TestCase):
         self.assertEqual("idle", sessions[0]["state"])
 
 
+class EditedFoldersTest(unittest.TestCase):
+    """The folders of files a session and its subagents wrote, kept for the Work map join only."""
+
+    def test_a_session_s_edited_folders_are_kept_newest_first_and_capped(self) -> None:
+        row = runtime_sessions.base_session("claude", "one", "p")
+        # Given out of time order, as a parent's edits arrive after its subagents'.
+        paths = [(float(n), f"/w/f{n}/a.py") for n in range(12)]
+        paths += [(100.0, "/w/f3/b.py"), (200.0, "relative/c.py"), (-1.0, "/w/old/d.py")]
+        with runtime_sessions.capture_edits(enabled=True) as edits:
+            runtime_sessions.record_edits(row, paths)
+        folders = edits[id(row)][1]
+        self.assertEqual(("/w/f3", "/w/f11", "/w/f10", "/w/f9"), folders)
+        self.assertEqual(runtime_sessions.EDITED_FOLDERS_MAX, len(folders))
+        # Outside a capture, and with the plan off, nothing is kept.
+        runtime_sessions.record_edits(row, paths)
+        with runtime_sessions.capture_edits(enabled=False) as off:
+            runtime_sessions.record_edits(row, paths)
+        self.assertEqual({}, off)
+
+    def test_a_running_session_keeps_the_folders_it_and_its_subagent_wrote_in(self) -> None:
+        session_id = "edit5e55-1111-2222-3333-444455556666"
+        now = time.time()
+
+        def edit(name: str, path: str, age: float) -> str:
+            return json.dumps(
+                {
+                    "type": "assistant",
+                    "timestamp": datetime.fromtimestamp(now - age, UTC).isoformat(),
+                    "cwd": "/w/main",
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": name,
+                                "name": name,
+                                "input": {"file_path": path},
+                            }
+                        ],
+                    },
+                }
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            projects = Path(tmp) / "projects"
+            project = projects / "-w-main"
+            agents = project / session_id / "subagents"
+            agents.mkdir(parents=True)
+            (project / f"{session_id}.jsonl").write_text(
+                json.dumps(
+                    {"type": "user", "cwd": "/w/main", "message": {"role": "user", "content": "Go"}}
+                )
+                + "\n"
+                + edit("Edit", "/w/main/notes.md", 60)
+                + "\n"
+            )
+            (agents / "agent-a1.jsonl").write_text(
+                edit("Write", "/w/wt-2-lint/src/app.ts", 5)
+                + "\n"
+                + json.dumps(
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "content": [
+                                {
+                                    "type": "tool_use",
+                                    "id": "b",
+                                    "name": "Bash",
+                                    "input": {"command": "cd /w/other"},
+                                }
+                            ]
+                        },
+                    }
+                )
+                + "\n"
+            )
+            with (
+                store_patch(PROJECTS_DIR=str(projects)),
+                store_patch(TASKS_DIR=str(Path(tmp) / "tasks")),
+                runtime_sessions.capture_edits(enabled=True) as edits,
+            ):
+                sessions = collect_claude(now, 24, True)
+
+        (row,) = sessions
+        # The subagent wrote last, so its folder ranks first though the parent's edits are read last.
+        self.assertEqual(("/w/wt-2-lint/src", "/w/main"), edits[id(row)][1])
+        # The folders are private: no row field carries them.
+        self.assertNotIn("wt-2-lint", json.dumps(row, default=str))
+
+
 class ReviewFixTest(unittest.TestCase):
     """Regressions found by the adversarial review passes on PR #7."""
 
