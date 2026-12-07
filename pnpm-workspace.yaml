@@ -20,6 +20,6 @@ sideEffectsCache: false
 # plugin, whose own range (^13) has no patched release. Exact, and at least two weeks old when
 # chosen, as the direct pins are (docs/design-shadcn-adoption.md, "Component stories"). Drop it
 # once its parent's own range resolves to a patched release, as undici (through jsdom 31's
-# ^8.12.3) and minimatch (through glob 14.0.4's ^11.0.5) were.
+# ^8.12.3) and minimatch (through glob's own ^11.0.5) were.
 overrides:
-  glob: "14.0.4"
+  glob: "14.0.6"

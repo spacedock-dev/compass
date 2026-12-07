@@ -545,7 +545,11 @@ On 2026-12-07, the Work map read and navigation fixes packaged at 2,639,019 byte
 
 On 2026-12-07, reusing unchanged Work map lists and rows during Find raised the packaged page by 244 bytes to 2,639,263 bytes.
 
-The packaged page may be at most **2,639,263 bytes**.
+On 2026-12-07, the dependency upgrade to Base UI 1.9.0, tailwind-merge 3.7.1 and Vite 8.3.8
+packages at 2,643,915 bytes on Node 26.12.1 and pnpm 12.23.0, 4,652 bytes above the parent build.
+No page source changed.
+
+The packaged page may be at most **2,643,915 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

@@ -508,6 +508,12 @@ proof reaches text in a closed panel through same-document and fresh-load fragme
 polls and remounts. The browser's own find bar cannot be driven by this tooling, so that bar remains
 unverified.
 
+Base UI 1.9.0 (2026-12-07 upgrade) changed two things this layer relies on. A `beforematch` now opens
+the panel at once, and the panel then plays its usual opening fade, so revealed text is fully shown
+one `--disclose-dur` later rather than immediately. A disabled Accordion or Collapsible trigger now gets
+the native `disabled` attribute instead of `aria-disabled`, so it leaves the tab order. No Compass
+surface disables either; only their component stories do.
+
 The fresh-load proof mounts after the document's load event and waits for the first payload. A
 same-hash assignment after load does nothing, so replay replaces the current history entry while
 keeping the public URL and history length. Replay is remembered per disclosure key and hash: the

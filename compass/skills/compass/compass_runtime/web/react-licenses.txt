@@ -3,7 +3,7 @@ Optional xterm assets are local installed resources, not part of this core bundl
 
 ========================================================================
 
-@base-ui/react@1.8.0 (MIT)
+@base-ui/react@1.9.0 (MIT)
 
 MIT License
 
@@ -30,7 +30,7 @@ SOFTWARE.
 
 ========================================================================
 
-@base-ui/utils@0.4.0 (MIT)
+@base-ui/utils@0.5.0 (MIT)
 
 MIT License
 
@@ -563,7 +563,7 @@ SOFTWARE.
 
 ========================================================================
 
-tailwind-merge@3.7.0 (MIT)
+tailwind-merge@3.7.1 (MIT)
 
 MIT License
 

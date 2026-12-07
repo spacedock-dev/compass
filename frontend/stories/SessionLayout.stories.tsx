@@ -779,7 +779,8 @@ export const TechnicalDetailsRevealsRecordFragment: Story = {
       if (runner) closed?.dispatchEvent(new Event('beforematch'));
       else window.location.hash = encodeURIComponent(target.id);
       await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'true'));
-      await expect(target).toBeVisible();
+      // Base UI 1.9 opens on `beforematch` at once and then plays the panel's opening fade.
+      await waitFor(() => expect(target).toBeVisible());
     } finally {
       if (!runner) window.history.replaceState(window.history.state, '', previousUrl);
     }

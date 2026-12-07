@@ -1,15 +1,15 @@
 {
   "document": {
-    "bytes": 2639263,
+    "bytes": 2643915,
     "file": "react.html",
-    "sha256": "d6dba8cc94aa8c0bdb2a0f6cedcb9f4bb02f60539d41afd86cb1fff5e579aa03"
+    "sha256": "0783d1ae334968846dbf53ccef4127544737434d00a1d19201d2eb85474b265a"
   },
   "format": 1,
   "frontend": "react",
   "licenses": {
     "bytes": 37269,
     "file": "react-licenses.txt",
-    "sha256": "467a15b53bc63c1830e5e0a0efba9c2d2b5f24b86a1950b96b3d2026292fef5a"
+    "sha256": "d0c59d2d797ba2f12e312fb90d741293fc12b0202dc33bd07517818b2b4b392a"
   },
   "optionalTerminal": {
     "javascript": {
@@ -50,14 +50,14 @@
         "licenseFile": "LICENSE",
         "name": "@base-ui/react",
         "sha256": "07fc1b39d69d14bc7d40482a628f47226258eb01265db68ae684944b916beb2a",
-        "version": "1.8.0"
+        "version": "1.9.0"
       },
       {
         "license": "MIT",
         "licenseFile": "LICENSE",
         "name": "@base-ui/utils",
         "sha256": "07fc1b39d69d14bc7d40482a628f47226258eb01265db68ae684944b916beb2a",
-        "version": "0.4.0"
+        "version": "0.5.0"
       },
       {
         "license": "MIT",
@@ -134,7 +134,7 @@
         "licenseFile": "LICENSE",
         "name": "tailwind-merge",
         "sha256": "d4c70c7ce38cea8778f0aed3fc0bef0a9dbd27f13bd8b6773cbd6d37941971e5",
-        "version": "3.7.0"
+        "version": "3.7.1"
       },
       {
         "license": "MIT",
@@ -151,7 +151,7 @@
       },
       {
         "file": ".node-version",
-        "sha256": "10e4e07fe7b63d3da1d899ea0f9a7a3d78c116051fae44b9f245a53d6f665a41"
+        "sha256": "5c293036fc0a61ad76e15d85f454c3c7cec157e181e035b69f95058a2c239144"
       },
       {
         "file": "compass/skills/compass/compass_runtime/web/fonts/Inter-OFL.txt",
@@ -1927,11 +1927,11 @@
       },
       {
         "file": "package.json",
-        "sha256": "1a65ea2aaadbd11571de58002e1c39f17a132f9911f94499fa6c18f8ff9e6778"
+        "sha256": "0b1e8bb3a7f5ecf1f722b3c0e44c9aea6717c824bb5fab0257d82cd22168df3f"
       },
       {
         "file": "pnpm-lock.yaml",
-        "sha256": "eb7f915edae0cd98159182212e0f7b5484403181c368d9570ea7231e8c7bbf6b"
+        "sha256": "3d319f6330cc8256da46252db91ea1d6b004e4e474a38700c7ff1cbd13df93b0"
       }
     ]
   }
