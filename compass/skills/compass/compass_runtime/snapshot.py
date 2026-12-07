@@ -30,8 +30,9 @@ Revision = tuple[float, int]
 # supplied no usable path. Only the plan's lane join reads these.
 SessionFolders = tuple[tuple[str, str, str, bool], ...]
 SessionWaits = tuple[tuple[str, str, str], ...]
-# Harness, published session ID, and the person's first and latest prompts as the board row
-# publishes them. Only the plan's lane join reads these, for an issue the person named.
+# Harness, published session ID, and the session's first and latest prompts as the board row
+# publishes them: the person's, or for the first a message another local session sent it
+# (`first_prompt_sender`). Only the plan's lane join reads these, for an issue a prompt named.
 SessionPrompts = tuple[tuple[str, str, str, str], ...]
 # Harness, published session ID, and the private folders of files the running session or its
 # subagents wrote, newest first. Only the plan's lane join reads these.

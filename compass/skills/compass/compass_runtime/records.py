@@ -4183,6 +4183,41 @@ def person_prompt_record(record: Any) -> bool:
     return bool(body) and not injected_prompt(body, "claude") and not compass_command(body)
 
 
+def peer_prompt(record: Any) -> tuple[str, str] | None:
+    """A message another local Claude Code session sent this one, as (text, sender), or None.
+
+    Only the captured shape of a verified local peer: a main-thread `user` record marked
+    `isMeta` whose `origin` has kind `peer`, `verifiedLocal` true, and a string `body` and
+    `name` (docs/captures/claude/peer-message-shapes-2.1.337-macos.jsonl). `body` is the text
+    the sending session wrote, without the envelope or the harness lines around it, and `name`
+    is that session's name. The reader typed none of it, so this is never a person's prompt:
+    `_turn_signal` still refuses the record, and only the first-prompt read takes it, under
+    a sender
+    ([DEC-22](docs/design-reading-a-session.md#amended-2026-12-07-owner-a-message-another-session-sent-may-draft-the-goal)).
+    """
+    if (
+        not isinstance(record, dict)
+        or record.get("type") != "user"
+        or record.get("isMeta") is not True
+        or record.get("isSidechain")
+    ):
+        return None
+    origin = record.get("origin")
+    if (
+        not isinstance(origin, dict)
+        or origin.get("kind") != "peer"
+        or origin.get("verifiedLocal") is not True
+    ):
+        return None
+    body, name = origin.get("body"), origin.get("name")
+    if not isinstance(body, str) or not isinstance(name, str):
+        return None
+    body, name = body.strip(), " ".join(name.split())
+    if not body or not name:
+        return None
+    return body, name
+
+
 def injected_prompt(text: str, harness: str) -> bool:
     """Is this user-record text the harness talking, rather than the operator?
 

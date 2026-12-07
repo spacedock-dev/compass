@@ -359,10 +359,12 @@ _PROMPT_CAP: Final = min(records.LAST_PROMPT_CAP_CHARS, records.INSTRUCTION_CAP_
 def _prompt_reasons(
     prompts: Sequence[str], issues: dict[str, model.IssueRef], joinable: set[str]
 ) -> dict[str, str]:
-    """The lanes whose issue the person named in a prompt, each with the prompt that named it.
+    """The lanes whose issue a prompt named, each with the prompt that named it.
 
     A typed issue link joins as a branch would (owner ruling, 2026-12-07), ended or not: what the
-    person typed stays true of the session after it ends.
+    person typed stays true of the session after it ends. So does a link in the message another
+    local session started this one with, which is its first prompt (#1354); the reason says the
+    session's prompt named the issue and never that the reader typed it.
     """
     reasons: dict[str, str] = {}
     for label, text in zip(("first", "latest"), prompts, strict=False):

@@ -282,6 +282,7 @@
           "first_prompt": "Synthetic task for Claude side of the shared sid.",
           "first_prompt_at": 1899999370.0,
           "first_prompt_control": false,
+          "first_prompt_sender": null,
           "focusable": false,
           "group": null,
           "group_source": null,
@@ -454,6 +455,7 @@
           "first_prompt": "Synthetic task for Codex side of the shared sid.",
           "first_prompt_at": 1899999370.0,
           "first_prompt_control": false,
+          "first_prompt_sender": null,
           "focusable": false,
           "group": null,
           "group_source": null,
@@ -620,6 +622,7 @@
           "first_prompt": "Synthetic task for Same label, other repository.",
           "first_prompt_at": 1899999370.0,
           "first_prompt_control": false,
+          "first_prompt_sender": null,
           "focusable": false,
           "group": null,
           "group_source": null,
@@ -723,7 +726,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "24476",
+      "Content-Length": "24563",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

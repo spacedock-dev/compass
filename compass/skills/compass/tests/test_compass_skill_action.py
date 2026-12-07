@@ -567,7 +567,7 @@ class AnOpeningCommandIsSkippedNotAControlTest(_Case):
         self.session.compass()
         at = self.session.asked(FIRST)
         found = transcripts.first_prompt(self.config, self.state, self.save(), "claude")
-        self.assertEqual((FIRST, at, False), tuple(found.values()))
+        self.assertEqual((FIRST, at, False, None), tuple(found.values()))
 
     def test_a_clear_that_opens_the_session_still_stops_the_scan(self) -> None:
         self.session._text(CAVEAT, isMeta=True)

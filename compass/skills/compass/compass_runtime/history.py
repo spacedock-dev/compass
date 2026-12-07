@@ -303,8 +303,9 @@ def observation(row: Mapping[str, Any]) -> Observation | None:
         "annotation_goal": _annotation_text(row.get("annotation_goal")),
         **_line_fields(row),
         "annotation_revision": _finite(row.get("annotation_revision")),
-        "first_prompt": _first_prompt_text(row.get("first_prompt")),
-        "first_prompt_at": _finite(row.get("first_prompt_at")),
+        # A first prompt another session sent is not kept: the allowlist admits the reader's own
+        # first prompt, and a record without the sender would draft it as theirs (#1354).
+        **_first_prompt_fields(row),
         "annotation_goal_source": _goal_source(row.get("annotation_goal_source")),
         "annotation_goal_source_at": _finite(row.get("annotation_goal_source_at")),
     }
@@ -843,6 +844,15 @@ class Lane:
 
 def _goal_source(value: Any) -> str | None:
     return value if isinstance(value, str) and value in {"typed", *records.PROMPT_SOURCES} else None
+
+
+def _first_prompt_fields(row: Mapping[str, Any]) -> dict[str, Any]:
+    if row.get("first_prompt_sender"):
+        return {"first_prompt": "", "first_prompt_at": None}
+    return {
+        "first_prompt": _first_prompt_text(row.get("first_prompt")),
+        "first_prompt_at": _finite(row.get("first_prompt_at")),
+    }
 
 
 def _first_prompt_text(value: Any) -> str:
