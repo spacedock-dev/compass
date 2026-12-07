@@ -3,7 +3,7 @@ import { unmeasuredLocationNote, measuredLocation } from '../observed/location';
 import { nextNumber } from '../api/bootstrap';
 import { SHOWN } from '../language/glossary';
 import { isRecord, promptCopied, trimmed, type Row } from '../observed';
-import { assignmentOf, sessionInstruction } from './intent';
+import { assignmentOf, firstPromptSource, PROMPT_SENT, sessionInstruction } from './intent';
 import { SESSION_LIST_WORDS, SESSION_ROW_WORDS } from '../language/glossary';
 import {
   checkedAgainstCurrentWords,
@@ -210,6 +210,7 @@ const field = (name: string, value: unknown): Field | null => {
 /* What a reader would have to open the session to see, named the way the hint says it. */
 const HIDDEN = {
   first: 'your first prompt',
+  sent: 'the message another session sent',
   latest: 'your latest prompt',
   slashGoal: 'its /goal',
   outcome: 'your expected outcome',
@@ -273,7 +274,10 @@ export function indexRow(row: SessionRow, context: SessionsContext): IndexedRow 
   ].filter((one): one is Field => one !== null);
   const first =
     source && source['first_prompt_control'] !== true && !promptCopied(source, 'first_prompt')
-      ? field(HIDDEN.first, source['first_prompt'])
+      ? field(
+          firstPromptSource(source) === PROMPT_SENT ? HIDDEN.sent : HIDDEN.first,
+          source['first_prompt'],
+        )
       : null;
   const latest =
     source && session.titleKnown && !promptCopied(source, 'last_prompt')

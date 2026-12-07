@@ -1,7 +1,7 @@
 import { nextNumber } from '../api/bootstrap';
 import { compatSessKey } from '../api/identity';
 import { isRecord, records, type Row } from '../observed';
-import { SESSION_GOAL } from '../sessions/intent';
+import { PROMPT_SENT, SESSION_GOAL } from '../sessions/intent';
 import { formatTimestamp } from '../shell/format';
 import {
   annotationDiscarded,
@@ -59,6 +59,8 @@ function savedSource(kind: unknown): string {
       return 'Taken from your latest prompt';
     case 'chosen-prompt':
       return 'Taken from a prompt you chose';
+    case PROMPT_SENT:
+      return 'Taken from a message another session sent';
     default:
       return 'You wrote this';
   }

@@ -17,12 +17,31 @@ export const PROMPT_CHOSEN = 'chosen-prompt';
 export const SESSION_GOAL = 'session-goal';
 /* The harnesses whose rows publish `session_goal`, as the server's `records.SESSION_GOAL_HARNESSES`. */
 export const SESSION_GOAL_HARNESSES: readonly string[] = ['claude', 'codex', 'antigravity'];
+/* A first prompt another local Claude Code session sent (`first_prompt_sender`): the server's
+   `records.PROMPT_SENT`. It drafts and saves under its own token, so it never reads as the reader's words. */
+export const PROMPT_SENT = 'sent-prompt';
 export const PROMPT_SOURCES: readonly string[] = [
   'latest-prompt',
   'first-prompt',
   PROMPT_CHOSEN,
   SESSION_GOAL,
+  PROMPT_SENT,
 ];
+
+/* The token a row's first prompt drafts under: `sent-prompt` when another session sent it, as the server's
+   `records.first_prompt_source` decides. */
+export function firstPromptSource(session: Row | null | undefined): string {
+  const sender = session?.['first_prompt_sender'];
+  return typeof sender === 'string' && sender.trim() ? PROMPT_SENT : 'first-prompt';
+}
+
+/* Who sent a `sent-prompt` goal, as its label names them: "session <name>", or "another session" once the row
+   no longer says. The server's `records.sent_by`. */
+export function sentBy(session: Row | null | undefined): string {
+  const sender = session?.['first_prompt_sender'];
+  const name = typeof sender === 'string' ? sender.replace(/\s+/g, ' ').trim() : '';
+  return name ? `session ${name}` : 'another session';
+}
 
 /* `reading.CONSTRAINT_CLAIMS`: what the agent claimed about the work. A contradicted claim is not drift
    from the intent, so it never makes a row say Drift. */
@@ -156,7 +175,8 @@ export function promptCandidate(
     at = nextNumber(ref['at']);
     if (!at) return null;
   }
-  return text ? { text, at: at !== null && at > 0 ? at : null, source } : null;
+  const named = source === 'first-prompt' ? firstPromptSource(session) : source;
+  return text ? { text, at: at !== null && at > 0 ? at : null, source: named } : null;
 }
 
 export interface SessionGoalCandidate extends PromptCandidate {

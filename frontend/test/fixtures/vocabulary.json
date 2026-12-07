@@ -285,7 +285,8 @@
     "latest-prompt",
     "first-prompt",
     "chosen-prompt",
-    "session-goal"
+    "session-goal",
+    "sent-prompt"
   ],
   "resultSubjects": [
     "check",

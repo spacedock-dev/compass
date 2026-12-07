@@ -36,7 +36,7 @@ import {
   type Draft,
   type DraftInput,
 } from './derive';
-import { sessionGoalCandidate } from '../sessions/intent';
+import { PROMPT_SENT, sessionGoalCandidate } from '../sessions/intent';
 import { requestFocus } from '../drift/focus';
 import { driftCtxFor } from '../drift/state';
 import { intentLogFor } from './logContext';
@@ -128,9 +128,13 @@ function candidateFor(ctx: Ctx, input: DraftInput, source: string): Draft | null
       sessionGoalCandidate(input.session)
     );
   }
-  if (source === 'first-prompt' || source === 'latest-prompt') {
-    return draftPrompt(input, source);
+  /* The first prompt drafts under one token: a message another session sent is never saved as the reader's
+     first prompt, nor a typed one as sent. */
+  if (source === 'first-prompt' || source === PROMPT_SENT) {
+    const first = draftPrompt(input, 'first-prompt');
+    return first?.source === source ? first : null;
   }
+  if (source === 'latest-prompt') return draftPrompt(input, source);
   return null;
 }
 

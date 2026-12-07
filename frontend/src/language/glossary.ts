@@ -459,6 +459,17 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Editing the goal directly',
       'Stays visible in read mode',
     ]),
+    /* The label's `{name}` is the sending session's, so no one string is shown (#1354). */
+    sentByAnotherSession: ruled(
+      [
+        'Goal · sent by session {name}',
+        'No goal yet, on a session another session started',
+        "A goal drafted or saved from a verified local peer's message, source `sent-prompt`",
+        'Your first prompt, or any words the reader typed',
+        'Reads "another session" once the row no longer names the sender',
+      ],
+      null,
+    ),
     ambiguousPrompts: ruled(
       [
         'Compass could not tell some of your prompts apart',

@@ -79,6 +79,7 @@ from compass_runtime import project_context as runtime_project_context
 from compass_runtime import reading as runtime_reading
 from compass_runtime import reading_jobs as runtime_reading_jobs
 from compass_runtime import reading_route as runtime_reading_route
+from compass_runtime import records as runtime_records
 from compass_runtime import snapshot as runtime_snapshot
 from compass_runtime import (
     state as runtime_state,
@@ -4481,7 +4482,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
             source = next(
                 (
                     source
-                    for source in ("session-goal", "first-prompt", "latest-prompt")
+                    for source in (
+                        "session-goal",
+                        runtime_records.first_prompt_source(row),
+                        "latest-prompt",
+                    )
                     if annotation_store.prompt_candidate(row, source)
                     == (draft["text"], draft["at"])
                 ),

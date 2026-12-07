@@ -1064,3 +1064,40 @@ export const SearchToolbar: Story = {
     );
   },
 };
+
+/* A session another local Claude Code session started has no prompt the reader typed. Its goal is drafted
+   from the message it was sent, and the row names the sender rather than calling it the reader's first
+   prompt (#1354). */
+const SENT_GOAL = 'Burn down issue 3 in this checkout and open a pull request';
+export const GoalSentByAnotherSession: Story = {
+  render: () => (
+    <Board
+      sessions={[
+        {
+          harness: 'claude',
+          sid: 'acme-peer',
+          project: 'acme/api',
+          project_key: '/acme/api',
+          title: 'Burn down issue 3',
+          state: 'working',
+          active: true,
+          started_at: G - 600,
+          last_activity: G - 20,
+          first_prompt: SENT_GOAL,
+          first_prompt_at: G - 600,
+          first_prompt_control: false,
+          first_prompt_sender: 'acme-47',
+        },
+      ]}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('article.next-operation-row')).toHaveLength(1),
+    );
+    const goal = part(rowOf(canvasElement, 'acme-peer'), '[data-next-operation-fact="goal"]');
+    await expect(part(goal, 'small').textContent).toBe('Goal · sent by session acme-47');
+    await expect(part(goal, '[data-next-goal-focus]').textContent).toBe(SENT_GOAL);
+    await expect(goal).not.toHaveTextContent(/your first prompt|No goal yet/);
+  },
+};

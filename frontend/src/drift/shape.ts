@@ -3,7 +3,7 @@ import { claimMessage } from './claimWords';
 import { annotationLines, OUTCOME_LINES_MAX, type Annotation } from '../intent/annotation';
 import { conflictCandidates, type WorkEntry } from '../intent/work';
 import { isRecord, type Row } from '../observed';
-import { PROMPT_SOURCES, SESSION_GOAL } from '../sessions/intent';
+import { PROMPT_SENT, PROMPT_SOURCES, SESSION_GOAL } from '../sessions/intent';
 import { ciEntries } from './ciRead';
 import {
   ASSISTANT_ONLY,
@@ -853,7 +853,11 @@ export function windowPartial(shape: {
 /* The goal line's heading by where the adopted words came from: a /goal the session set is named for it,
    not for the reader's prompt. */
 function promptGoalLabel(source: Row): string {
-  return source['goal_source'] === SESSION_GOAL ? 'GOAL FROM /GOAL' : 'GOAL FROM YOUR PROMPT';
+  return source['goal_source'] === SESSION_GOAL
+    ? 'GOAL FROM /GOAL'
+    : source['goal_source'] === PROMPT_SENT
+      ? 'GOAL SENT BY ANOTHER SESSION'
+      : 'GOAL FROM YOUR PROMPT';
 }
 
 function lineLabel(

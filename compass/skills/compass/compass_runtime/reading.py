@@ -8539,7 +8539,11 @@ def adopted_prompt(
     The ruling:
     [DEC-22](docs/design-reading-a-session.md#amended-2026-10-04-owner-an-adopted-goal-is-read-whole)
     """
-    if revision.get("goal_source") not in PROMPT_SOURCES:
+    # A message another session sent is no message of the reader's, so none is looked for: one the
+    # reader typed near the same moment must never stand in for it (#1354).
+    if revision.get("goal_source") not in PROMPT_SOURCES or revision.get("goal_source") == (
+        records.PROMPT_SENT
+    ):
         return None
     at = valid_prompt_time(revision.get("goal_source_at"))
     if at is None:

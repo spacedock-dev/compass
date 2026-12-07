@@ -140,6 +140,7 @@ def _report_start(answer: Mapping[str, Any], *, repeat: bool = False, sid: str =
             "first-prompt": "your first prompt",
             "latest-prompt": "your latest prompt",
             "session-goal": "your /goal",
+            "sent-prompt": "a message another session sent",
         }.get(str(goal.get("source")), "your prompt")
         at = goal.get("at")
         if goal.get("source") == "session-goal" and isinstance(at, int | float) and at > 0:

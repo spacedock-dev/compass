@@ -21,7 +21,7 @@ import { ActionButton } from '../intent/ActionButton';
 import { goalCap, storeUnreadable } from '../intent/annotation';
 import { entryWindow, olderEntriesRemain, type WorkEntry } from '../intent/work';
 import { markNotAccurate } from './actions';
-import { SESSION_GOAL } from '../sessions/intent';
+import { PROMPT_SENT, SESSION_GOAL } from '../sessions/intent';
 import { DepartureSummaryLine } from '../sessions/SummaryParts';
 import { useDrift } from './context';
 import { citedIdsOf, citesOf } from './citations';
@@ -701,9 +701,11 @@ function Baseline({
             : `${shape.promptSource ? 'save time' : 'time'} not recorded`,
           raw['goal_source'] === SESSION_GOAL
             ? 'from /goal'
-            : shape.promptSource
-              ? 'drafted from your prompt'
-              : '',
+            : raw['goal_source'] === PROMPT_SENT
+              ? 'drafted from a message another session sent'
+              : shape.promptSource
+                ? 'drafted from your prompt'
+                : '',
           /* Both times where they differ: typed words read work from the reader's latest message before the
              save. Adopted words already name their prompt. */
           !shape.promptSource &&

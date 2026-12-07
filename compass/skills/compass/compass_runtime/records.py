@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 from urllib.parse import unquote, urlsplit
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
 # Private goal-source metadata; never part of the Analyze words or their cache.
 GOAL_SOURCE_CUT_FIELD: Final = "goal_source_cut"
@@ -34,7 +34,27 @@ SESSION_GOAL: Final = "session-goal"
 # The harnesses whose rows publish `session_goal`: Claude Code, Codex and Antigravity record a
 # `/goal` the reader set; no other harness writes one Compass reads. The page holds the same three.
 SESSION_GOAL_HARNESSES: Final = ("claude", "codex", "antigravity")
-PROMPT_SOURCES: Final = ("latest-prompt", "first-prompt", PROMPT_CHOSEN, SESSION_GOAL)
+# A first prompt another local Claude Code session sent (`first_prompt_sender`, #1354). It drafts
+# and saves under its own token so no reader mistakes the words for the reader's own.
+PROMPT_SENT: Final = "sent-prompt"
+PROMPT_SOURCES: Final = ("latest-prompt", "first-prompt", PROMPT_CHOSEN, SESSION_GOAL, PROMPT_SENT)
+
+
+def first_prompt_source(row: Mapping[str, Any]) -> str:
+    """The goal source a row's first prompt drafts under: `sent-prompt` when another local session
+    sent it (`first_prompt_sender`), else `first-prompt`. The page's `firstPromptSource`."""
+    sender = row.get("first_prompt_sender")
+    return PROMPT_SENT if isinstance(sender, str) and sender.strip() else "first-prompt"
+
+
+def sent_by(row: Mapping[str, Any]) -> str:
+    """Who sent a `sent-prompt` goal, as the goal's label names them: "session <name>", or
+    "another session" once the row no longer says. The page's `sentBy`."""
+    sender = row.get("first_prompt_sender")
+    name = " ".join(sender.split()) if isinstance(sender, str) else ""
+    return f"session {name}" if name else "another session"
+
+
 # Present, and True, beside a stored reading's other-command counts when the scan that counted them
 # began after the start of the session, so both are lower bounds. Spelt here because
 # `project_context` sets it and may not import `reading`.

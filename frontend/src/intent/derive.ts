@@ -8,9 +8,11 @@ import {
   openedWithControl,
   promptCandidate,
   PROMPT_CHOSEN,
+  PROMPT_SENT,
   PROMPT_SOURCES,
   SESSION_GOAL,
   SESSION_GOAL_HARNESSES,
+  sentBy,
   sessionGoalCandidate,
   type PromptCandidate,
 } from '../sessions/intent';
@@ -816,6 +818,7 @@ export function intentStatus(
     const drafted = intentDraft(input);
     if (
       drafted?.source === 'first-prompt' ||
+      drafted?.source === PROMPT_SENT ||
       drafted?.source === 'latest-prompt' ||
       drafted?.source === SESSION_GOAL
     ) {
@@ -847,13 +850,16 @@ function sharesWords(text: string, origin: string): boolean {
 }
 
 /* How a source line names the prompt a goal began from. The time a prompt was chosen is no longer shown: the
-   line says "the prompt you chose", and the picker beside the box lists the prompts with their times. */
-function promptName(source: string): string {
+   line says "the prompt you chose", and the picker beside the box lists the prompts with their times. A message
+   another session sent is named for its sender, never as the reader's prompt. */
+function promptName(source: string, session: Row): string {
   return source === 'first-prompt'
     ? 'your first prompt'
-    : source === 'latest-prompt'
-      ? 'your latest prompt'
-      : 'the prompt you chose';
+    : source === PROMPT_SENT
+      ? `the message ${sentBy(session)} sent`
+      : source === 'latest-prompt'
+        ? 'your latest prompt'
+        : 'the prompt you chose';
 }
 
 /* Goal source line above the textarea, under any ended note: one honest state derived from the annotation and held draft. */
@@ -878,7 +884,7 @@ export function goalSourceLine(input: DraftInput): string {
     }
     const clipped = drafted.cut === true || drafted.text.endsWith('…');
     // The prompt-length sentence is under "What is sent", where a reader looks for what Analyze reads.
-    return `Drafted from ${promptName(drafted.source)} · not saved${clipped ? EXCERPT_READ_WHOLE : ''}`;
+    return `Drafted from ${promptName(drafted.source, session)} · not saved${clipped ? EXCERPT_READ_WHOLE : ''}`;
   }
   const savedFromPrompt =
     !discarded && PROMPT_SOURCES.includes(String(annotation?.['goal_source'] || ''));
@@ -905,7 +911,7 @@ export function goalSourceLine(input: DraftInput): string {
       ? 'your /goal'
       : originSource === FOUND_FROM_PROMPTS
         ? 'the goal found in your prompts'
-        : promptName(originSource);
+        : promptName(originSource, session);
   /* By overlap and not by history alone: words typed over a selected-all prompt replace it in one change
      event, never pass through an empty box, and are the reader's own. */
   const startedFromPrompt = !held.cleared.has(key) && sharesWords(text, origin);
@@ -926,7 +932,7 @@ export function goalSourceLine(input: DraftInput): string {
       /* No time: the store publishes `goal_saved_at` only for typed words, and the revision's `at` moves on a
          lines-only save, so it would restamp an adoption that did not change. */
       const clipped = stored.endsWith('…') ? EXCERPT_READ_WHOLE : '';
-      return `From ${promptName(String(source))} · saved${clipped}`;
+      return `From ${promptName(String(source), session)} · saved${clipped}`;
     }
     const savedAt = nextNumber(annotation?.['goal_saved_at']) ?? nextNumber(annotation?.['at']);
     return `You typed this · ${savedAt !== null && savedAt > 0 ? `saved at ${clockText(savedAt)}` : 'saved'}`;

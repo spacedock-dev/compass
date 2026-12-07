@@ -239,6 +239,7 @@ class ListProjectionTest(unittest.TestCase):
             "instruction",
             "first_prompt",
             "first_prompt_at",
+            "first_prompt_sender",
             "prompt_states_work",
             "prompt_at",
             "session_goal",

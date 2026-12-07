@@ -3501,7 +3501,7 @@ def direction_floor(
     # A control-first session drafts nothing, so it has no draft time either (DRC-4766).
     if row.get("first_prompt_control") is True:
         return None
-    for source in ("first-prompt", "latest-prompt"):
+    for source in (records.first_prompt_source(row), "latest-prompt"):
         text, at = prompt_candidate(dict(row), source)
         if text and at is not None:
             return at
@@ -4198,6 +4198,19 @@ def _opened(provenance: Mapping[str, Any], typed: Any, stamp: float) -> Window:
     return {"window_start": at if at is not None and at <= saved else saved}
 
 
+def _first_prompt_words(row: dict[str, Any], source: str) -> tuple[Any, Any]:
+    """The first prompt's words and time for `prompt_candidate`, or `("", None)`."""
+    # The first prompt resolves under one source only: a message another session sent is never
+    # adopted as the reader's own first prompt, nor a typed one as sent (#1354).
+    if source != records.first_prompt_source(row):
+        return "", None
+    # A correction the reader copied from Compass is not their goal (DRC-4678), nor is a
+    # harness control the session opened with (DRC-4766).
+    if reading.prompt_copied(row, "first_prompt") or row.get("first_prompt_control") is True:
+        return "", None
+    return row.get("first_prompt"), row.get("first_prompt_at")
+
+
 def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | None]:
     """Resolve the producer's source, never a client-authored goal or observer text."""
     harness = row.get("harness")
@@ -4207,14 +4220,8 @@ def prompt_candidate(row: dict[str, Any], source: str) -> tuple[str, float | Non
         and not (source == reading.SESSION_GOAL and harness in records.SESSION_GOAL_HARNESSES)
     ) or codex_holds.prompt_held(row, source):
         return "", None
-    if source == "first-prompt":
-        # A correction the reader copied from Compass is not their goal (DRC-4678).
-        if reading.prompt_copied(row, "first_prompt"):
-            return "", None
-        # Nor is a harness control it opened with (DRC-4766).
-        if row.get("first_prompt_control") is True:
-            return "", None
-        text, at = row.get("first_prompt"), row.get("first_prompt_at")
+    if source in {"first-prompt", records.PROMPT_SENT}:
+        text, at = _first_prompt_words(row, source)
     elif source == "latest-prompt" and harness == "claude":
         instruction = records.as_dict(row.get("instruction"))
         if instruction.get("label") != "asked" or reading.prompt_copied(row, "instruction"):

@@ -5961,7 +5961,9 @@ redaction and bound. The sending session's name is published beside them as `fir
 redacted and bounded to 80 characters, and is None for a typed prompt. A peer's text that would be
 a harness control if typed is passed over, since the harness does not run it. Neither is kept in this
 store: a row that carries a sender keeps no first prompt here. A peer's message is never a latest
-prompt, an instruction, a typed press or consent.
+prompt, an instruction, a typed press or consent. Its draft and an adoption of it carry the closed
+source token `sent-prompt`, never `first-prompt`, and the server refuses either token on the other
+kind of row, so the store never records a peer's message as words the reader typed.
 
 A Claude Code session that states a goal with `/goal` has it read from the transcript's own
 records, not from the prompt: the `goal_status` attachment that carries the condition, and the

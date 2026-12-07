@@ -19,7 +19,15 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import history, records, transcripts
+from compass_runtime import annotations as annotation_store
+from compass_runtime import (
+    history,
+    reading,
+    records,
+    terminal_drift,
+    terminal_sessions,
+    transcripts,
+)
 from compass_runtime import sessions as runtime_sessions
 
 from .fixtures import _iso
@@ -187,3 +195,78 @@ class APeerMessageIsStillNotATypedPromptTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SENT_ROW: dict[str, Any] = {
+    "harness": "claude",
+    "sid": "s",
+    "first_prompt": ASKED,
+    "first_prompt_at": WHEN,
+    "first_prompt_control": False,
+    "first_prompt_sender": "board-47",
+}
+TYPED_ROW: dict[str, Any] = {**SENT_ROW, "first_prompt": TYPED, "first_prompt_sender": None}
+
+
+class ASentGoalKeepsItsOwnSourceTest(unittest.TestCase):
+    """Drafted or saved, a peer's message is `sent-prompt` and named for its sender (#1354)."""
+
+    def test_the_first_prompt_drafts_under_one_source_or_the_other(self) -> None:
+        self.assertEqual(records.PROMPT_SENT, records.first_prompt_source(SENT_ROW))
+        self.assertEqual("first-prompt", records.first_prompt_source(TYPED_ROW))
+        self.assertIn(records.PROMPT_SENT, records.PROMPT_SOURCES)
+
+    def test_the_server_adopts_a_peer_s_message_only_as_sent(self) -> None:
+        self.assertEqual(
+            (ASKED, WHEN), annotation_store.prompt_candidate(dict(SENT_ROW), records.PROMPT_SENT)
+        )
+        self.assertEqual(
+            ("", None), annotation_store.prompt_candidate(dict(SENT_ROW), "first-prompt")
+        )
+        self.assertEqual(
+            ("", None), annotation_store.prompt_candidate(dict(TYPED_ROW), records.PROMPT_SENT)
+        )
+        self.assertEqual(
+            (TYPED, WHEN), annotation_store.prompt_candidate(dict(TYPED_ROW), "first-prompt")
+        )
+
+    def test_the_terminal_names_the_sender_drafted_and_saved(self) -> None:
+        drafted = terminal_sessions._goal(dict(SENT_ROW), annotate=True, unreadable=False)
+        self.assertEqual(("Goal · sent by session board-47", ASKED), drafted)
+        saved = {**SENT_ROW, "annotation_goal": ASKED, "annotation_goal_source": "sent-prompt"}
+        self.assertEqual(
+            "Goal · sent by session board-47",
+            terminal_sessions._goal(saved, annotate=True, unreadable=False)[0],
+        )
+        gone = {**saved, "first_prompt_sender": None}
+        self.assertEqual(
+            "Goal · sent by another session",
+            terminal_sessions._goal(gone, annotate=True, unreadable=False)[0],
+        )
+
+    def test_the_source_line_never_calls_it_the_reader_s_prompt(self) -> None:
+        payload = {"annotate": True}
+        self.assertEqual(
+            "Drafted from the message session board-47 sent · not saved",
+            terminal_drift.goal_source_line(SENT_ROW, payload),
+        )
+        saved = {**SENT_ROW, "annotation_goal": ASKED, "annotation_goal_source": "sent-prompt"}
+        line = terminal_drift.goal_source_line(saved, payload)
+        self.assertEqual("From the message session board-47 sent · saved", line)
+        self.assertNotIn("your", line)
+
+    def test_a_reading_never_looks_for_the_reader_s_message_behind_a_sent_goal(self) -> None:
+        fact = {
+            "type": "user_message",
+            "fact_id": "f1",
+            "at": WHEN,
+            "source_session": {"harness": "claude", "sid": "s"},
+            reading.WORDS_FIELD: ASKED,
+        }
+        revision = {"goal": ASKED, "goal_source": "first-prompt", "goal_source_at": WHEN}
+        self.assertEqual(("f1", ASKED), reading.adopted_prompt(revision, [fact], "claude", "s"))
+        sent = {**revision, "goal_source": records.PROMPT_SENT}
+        self.assertIsNone(reading.adopted_prompt(sent, [fact], "claude", "s"))
+
+    def test_history_keeps_the_saved_source(self) -> None:
+        self.assertEqual(records.PROMPT_SENT, history._goal_source(records.PROMPT_SENT))
