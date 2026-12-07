@@ -3283,6 +3283,17 @@ as words the reader typed.
   prompts only. A peer's message never authorizes anything a typed prompt does not.
 - Work map's prompt join counts the drafted words as it counts a first prompt, so a session a
   peer asked to work on an item joins it by the link in that message.
+- The draft and an adoption of it carry their own closed source token, `sent-prompt`
+  (`records.PROMPT_SENT`), never `first-prompt`. The server resolves each token only on its own
+  kind of row: a peer's message is refused as `first-prompt`, and a typed first prompt as
+  `sent-prompt`. Every label names the sender: the goal reads "Goal · sent by session
+  boardwalk-47", drafted or saved, and "Goal · sent by another session" once the row no longer
+  names it. The source line reads "Drafted from the message session boardwalk-47 sent", and the
+  reading's heading reads "Goal sent by another session".
+- A saved `sent-prompt` goal is adopted words in every other way: its source time keys the
+  later-direction floor and the evidence window, and it never makes a session eligible for the
+  unasked lane. A reading reads its clip and never looks for a message of the reader's behind it,
+  so one the reader typed at nearly the same moment cannot stand in for it.
 
 Authorship here is stated rather than inferred: Claude Code marked the record as another session's
 and verified that session was local.

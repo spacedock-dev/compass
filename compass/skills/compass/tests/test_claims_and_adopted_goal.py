@@ -25,7 +25,7 @@ from typing import Any, cast
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, levels, observer, reading
+from compass_runtime import correction, levels, observer, reading, records
 from compass_runtime.config import build_runtime_config
 
 REPO = Path(__file__).resolve().parents[4]
@@ -277,12 +277,23 @@ class AnAdoptedGoalIsReadWholeTest(_Producer):
 
     def test_each_adopted_source_reads_whole(self) -> None:
         for source in reading.PROMPT_SOURCES:
+            if source == records.PROMPT_SENT:
+                continue
             with self.subTest(source=source):
                 self.prompts.clear()
                 self.produce(
                     [_person("p1", 60.0, WHOLE)], revision={**ADOPTED, "goal_source": source}
                 )
                 self.assertIn(POINT, self.goal_block())
+
+    def test_a_goal_another_session_sent_reads_its_clip_never_the_reader_s_message(self) -> None:
+        # The reader's own message at the same moment is not the message another session sent
+        # (#1354), so the reading keeps the saved words rather than reading it whole.
+        self.produce(
+            [_person("p1", 60.0, WHOLE)],
+            revision={**ADOPTED, "goal_source": records.PROMPT_SENT},
+        )
+        self.assertEqual(CLIP, self.goal_block())
 
     def test_with_no_room_the_clip_is_read_and_the_cutoff_says_so(self) -> None:
         facts = [_person("p1", 60.0, WHOLE), _agent("a1", 90.0, "I wired it.")]

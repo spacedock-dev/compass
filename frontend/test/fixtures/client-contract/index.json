@@ -897,14 +897,14 @@
       "method": "GET",
       "name": "sessions-terminal-project",
       "route": "/api/sessions",
-      "sha256": "1391d25cf82e2fae09a975ed0a75a64bc0690e667234491fe87f503190b6ca87",
+      "sha256": "ba3c77191f475c32fb92e4151b4818b04240ba701345e622493160c4b76e1450",
       "status": 200
     },
     {
       "method": "GET",
       "name": "sessions-terminal-project-fo",
       "route": "/api/sessions",
-      "sha256": "6228a185e0e46461218924be2bd89aea8b9e42100cf98eff95dfe5d6cea2b6db",
+      "sha256": "3468743639d338d3144b1ffe312268ec7b1eca960fc9ad51ffac92970b7443d1",
       "status": 200
     },
     {

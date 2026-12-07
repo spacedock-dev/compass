@@ -25,7 +25,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, http_api
+from compass_runtime import correction, http_api, records
 
 from .support import make_config, make_server, serve_until_closed
 from .test_claims_and_adopted_goal import _agent
@@ -236,6 +236,22 @@ class TemplateTest(unittest.TestCase):
             "Please continue from here.",
             rendered(answer["parts"]),
         )
+
+    def test_a_goal_another_session_sent_keeps_its_words_as_saved(self) -> None:
+        # An adopted prompt with no message of the reader's behind it is marked cut, since only
+        # its clip was saved. A goal another session sent has no such message by design (#1354),
+        # so its saved words stand, "…" only where the first prompt was itself cut.
+        def head(source: str, goal: str = GOAL) -> str:
+            row = session_row(
+                annotation_goal=goal,
+                annotation_goal_source=source,
+                annotation_goal_source_at=100.0,
+            )
+            return rendered(compose(row)["parts"]).split("\n", 1)[0]
+
+        self.assertEqual(f"Back to my goal: {GOAL}", head(records.PROMPT_SENT))
+        self.assertEqual(f"Back to my goal: {GOAL}…", head(records.PROMPT_SENT, GOAL + "…"))
+        self.assertEqual(f"Back to my goal: {GOAL}…", head("latest-prompt"))
 
     def test_the_board_starter_names_the_goal_and_asks_the_agent_to_return_to_it(self) -> None:
         self.assertEqual(

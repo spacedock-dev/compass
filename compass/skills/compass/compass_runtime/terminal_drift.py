@@ -537,7 +537,14 @@ _ALLOWANCE_CONSERVATIVE: Final = (
 )
 
 _SESSION_GOAL: Final = "session-goal"
-_PROMPT_SOURCES: Final = ("latest-prompt", "first-prompt", "chosen-prompt", _SESSION_GOAL)
+_PROMPT_SENT: Final = "sent-prompt"
+_PROMPT_SOURCES: Final = (
+    "latest-prompt",
+    "first-prompt",
+    "chosen-prompt",
+    _SESSION_GOAL,
+    _PROMPT_SENT,
+)
 _GOAL_HARNESSES: Final = ("claude", "codex", "antigravity")
 _PROMPT_HARNESSES: Final = ("claude", "codex")
 _EXCERPT_READ_WHOLE: Final = " · Shortened here; Analyze reads the whole prompt"
@@ -775,7 +782,8 @@ def prompt_candidate(row: Mapping[str, Any], source: str) -> Draft | None:
         at = _native_prompt_at(row, source)
         if at is None:
             text = ""
-    return Draft(text, at if at is not None and at > 0 else None, source) if text else None
+    named = terminal_sessions.first_source(row) if source == "first-prompt" else source
+    return Draft(text, at if at is not None and at > 0 else None, named) if text else None
 
 
 def _native_prompt_at(row: Mapping[str, Any], source: str) -> float | None:
@@ -840,7 +848,9 @@ def _focused_latest_prompt(row: Mapping[str, Any], latest: Any) -> Draft | None:
     return None
 
 
-def _prompt_name(source: str) -> str:
+def _prompt_name(source: str, row: Mapping[str, Any]) -> str:
+    if source == _PROMPT_SENT:
+        return f"the message {terminal_sessions.sent_by(row)} sent"
     return {
         "first-prompt": "your first prompt",
         "latest-prompt": "your latest prompt",
@@ -879,7 +889,7 @@ def goal_source_line(  # noqa: PLR0911 - one return per provenance the page name
             when = f" at {clock_text(drafted.at)}" if drafted.at else ""
             return f"From your /goal{when} · not saved{_goal_cut(payload) if drafted.cut else ''}"
         clipped = drafted.cut or drafted.text.endswith("…")
-        name = _prompt_name(drafted.source)
+        name = _prompt_name(drafted.source, row)
         return f"Drafted from {name} · not saved{_EXCERPT_READ_WHOLE if clipped else ''}"
     if not stored.strip():
         return ""
@@ -893,7 +903,7 @@ def goal_source_line(  # noqa: PLR0911 - one return per provenance the page name
             when = f" at {clock_text(at)}" if at is not None and at > 0 else ""
             return f"From your /goal{when} · saved{_goal_cut(payload) if still_cut else ''}"
         excerpt = _EXCERPT_READ_WHOLE if stored.endswith("…") else ""
-        return f"From {_prompt_name(source)} · saved{excerpt}"
+        return f"From {_prompt_name(source, row)} · saved{excerpt}"
     saved_at = _number(row.get("annotation_goal_saved_at"))
     if saved_at is None:
         saved_at = _number(row.get("annotation_at"))
@@ -1367,7 +1377,7 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
         source = goal_source_line(row, payload)
         lines.append(f"Goal ({source}): {goal}" if source else f"Goal: {goal}")
     if adopted:
-        name = _prompt_name(adopted)
+        name = _prompt_name(adopted, row)
         lines.append(f"Saved the goal drafted from {name}, so this reading reads against it.")
     assessment = row.get("annotation_assessment")
     read_at = _number(assessment.get("read_at")) if _rec(assessment) else None

@@ -19,11 +19,13 @@ import {
   intentDraft,
   openedWithControl,
   PROMPT_CHOSEN,
+  PROMPT_SENT,
   SESSION_GOAL,
   PROMPT_SOURCES,
   READING_ASSESSMENT_KEYS,
   READING_CLAIMS,
   readingNamesConstraint,
+  sentBy,
   sessionInstruction,
   type PromptCandidate,
 } from './intent';
@@ -266,18 +268,22 @@ export function goalCell(
   const label = typed
     ? String(source?.['annotation_goal_source']) === SESSION_GOAL
       ? 'Goal · from /goal'
-      : PROMPT_SOURCES.includes(String(source?.['annotation_goal_source']))
-        ? 'Goal · from your prompt'
-        : 'Goal · your words'
+      : String(source?.['annotation_goal_source']) === PROMPT_SENT
+        ? `Goal · sent by ${sentBy(source)}`
+        : PROMPT_SOURCES.includes(String(source?.['annotation_goal_source']))
+          ? 'Goal · from your prompt'
+          : 'Goal · your words'
     : draft && draft.source === 'first-prompt'
       ? 'Goal · your first prompt'
-      : draft && draft.source === SESSION_GOAL
-        ? 'Goal · your /goal'
-        : draft && draft.source === PROMPT_CHOSEN
-          ? 'Goal · your chosen prompt'
-          : text
-            ? 'Goal · your latest prompt'
-            : 'Goal';
+      : draft && draft.source === PROMPT_SENT
+        ? `Goal · sent by ${sentBy(source)}`
+        : draft && draft.source === SESSION_GOAL
+          ? 'Goal · your /goal'
+          : draft && draft.source === PROMPT_CHOSEN
+            ? 'Goal · your chosen prompt'
+            : text
+              ? 'Goal · your latest prompt'
+              : 'Goal';
   if (typed || text) return { label, kind: 'link', text, known: true };
   /* Saved outcome lines and no goal: the cell names what the reader wrote rather than "No goal yet", which
      would contradict words that exist. The session page reads such a row as having words to check. */

@@ -298,6 +298,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Mark as read | No standalone control | Server dismissal record | Dismiss | Survives Forget |
 | Steer back | Keeps current label | Editable correction and its evidence | Editing the goal | Compass never sends the correction |
 | Use your prompt | Keeps current label | Saved prompts in this session | Editing the goal directly | Stays visible in read mode |
+| Goal · sent by session {name} | No goal yet, on a session another session started | A goal drafted or saved from a verified local peer's message, source `sent-prompt` | Your first prompt, or any words the reader typed | Reads "another session" once the row no longer names the sender |
 | Compass could not tell some of your prompts apart | No standalone control | Prompts that share a recorded identity | A prompt search that reached its limit | Appears beside any available choices in Use your prompt |
 | Edit goal | Direct editing in the goal field | Goal draft and revision | Adopting a saved prompt | Beside Use your prompt |
 | Your data | No dedicated Settings section | Data kept and settings reset by Forget | AI use settings | The Forget explanation opens here in Settings |

@@ -2743,11 +2743,43 @@ def generate_terminal_goals() -> list[dict[str, Any]]:
                     }
                 )
                 capture("adopted-harness-goal")
+                _sent_goal_cases(rig, row, save, capture)
             finally:
                 rig.close()
     finally:
         scratch.close()
     return cases
+
+
+def _sent_goal_cases(
+    rig: Rig,
+    row: dict[str, Any],
+    save: Callable[[dict[str, Any]], None],
+    capture: Callable[[str], None],
+) -> None:
+    """A session another session started (#1354), after the cases saved before it.
+
+    The first prompt is that session's message: drafted and saved as sent by it, then read once
+    the row no longer names the sender. The record shapes are in
+    docs/captures/claude/peer-message-shapes-2.1.337-macos.jsonl.
+    """
+    row["session_goal"] = None
+    row["first_prompt_sender"] = "boardwalk-47"
+    rig.republish()
+    save({"goal": "", "expected_revision": 3})
+    capture("sent-prompt-draft")
+    save(
+        {
+            "adopt": "sent-prompt",
+            "expected_prompt": row["first_prompt"],
+            "expected_prompt_at": row["first_prompt_at"],
+            "expected_revision": 4,
+        }
+    )
+    capture("adopted-sent-prompt")
+    row["first_prompt_sender"] = None
+    rig.republish()
+    capture("adopted-sent-prompt-without-its-sender")
 
 
 def _code_point_ranges(pattern: Any) -> list[list[int]]:

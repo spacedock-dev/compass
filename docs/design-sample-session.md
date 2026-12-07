@@ -549,7 +549,11 @@ On 2026-12-07, the dependency upgrade to Base UI 1.9.0, tailwind-merge 3.7.1 and
 packages at 2,643,915 bytes on Node 26.12.1 and pnpm 12.23.0, 4,652 bytes above the parent build.
 No page source changed.
 
-The packaged page may be at most **2,643,915 bytes**.
+On 2026-12-07, naming a goal another session sent for its sender (#1354) packages at 2,645,607 bytes
+on Node 26.12.1 and pnpm 12.23.0, 1,692 bytes above the parent build. The bytes are the new labels,
+source lines and the sent-prompt source token. The fixture bound stays at 250,000 bytes.
+
+The packaged page may be at most **2,645,607 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

@@ -6,7 +6,11 @@ import { annotationOf } from '../intent/annotation';
 import { intentLogView } from '../intent/logModel';
 import { projectGoal } from '../project/goal';
 import { goalCell, sessionsContext } from './rows';
-import { PROMPT_SOURCES, SESSION_GOAL } from './intent';
+import { firstPromptSource, PROMPT_SENT, PROMPT_SOURCES, SESSION_GOAL } from './intent';
+import { goalSourceLine } from '../intent/derive';
+import { createHeld } from '../intent/held';
+import { createAnnouncer } from '../shell/announcer';
+import { createFakeClock } from '../transport/testing';
 
 /* A goal the session states itself with `/goal` is adopted words keyed on the moment the command ran,
    like a prompt the reader picked: the places that branch on the closed list must treat it as that. */
@@ -97,5 +101,98 @@ describe('the session-goal source', () => {
       expect(shape.readClauses.map(([label]) => label)).toContain('GOAL FROM /GOAL');
       expect(shape.criteria[0]?.label).toBe('GOAL FROM /GOAL');
     });
+  });
+});
+
+/* A session another local Claude Code session started drafts its goal from that message, and every place that
+   names the goal's source names the sender, never "your prompt" (#1354). */
+describe('the sent-prompt source', () => {
+  const ASKED = 'Burn down issue 3 in this checkout and open a pull request';
+  const sent = {
+    harness: 'claude',
+    sid: 's',
+    first_prompt: ASKED,
+    first_prompt_at: 100,
+    first_prompt_control: false,
+    first_prompt_sender: 'board-47',
+  };
+  const context = sessionsContext({ annotate: true } as never);
+
+  it('is one of the closed goal sources, picked only where the row names a sender', () => {
+    expect(PROMPT_SOURCES).toContain(PROMPT_SENT);
+    expect(firstPromptSource(sent as never)).toBe(PROMPT_SENT);
+    expect(firstPromptSource({ ...sent, first_prompt_sender: null } as never)).toBe('first-prompt');
+    expect(firstPromptSource({ ...sent, first_prompt_sender: '  ' } as never)).toBe('first-prompt');
+  });
+
+  it('drafts under its own source in the Sessions list row', () => {
+    const cell = goalCell(sent as never, context);
+    expect(cell.label).toBe('Goal · sent by session board-47');
+    expect(cell.text).toBe(ASKED);
+    expect(goalCell({ ...sent, first_prompt_sender: null } as never, context).label).toBe(
+      'Goal · your first prompt',
+    );
+  });
+
+  it('keeps the sender once saved, and says another session once the row no longer does', () => {
+    const saved = { ...sent, annotation_goal: ASKED, annotation_goal_source: PROMPT_SENT };
+    expect(goalCell(saved as never, context).label).toBe('Goal · sent by session board-47');
+    expect(goalCell({ ...saved, first_prompt_sender: null } as never, context).label).toBe(
+      'Goal · sent by another session',
+    );
+  });
+
+  it('names the message in the goal source line, drafted and saved', () => {
+    const line = (session: Record<string, unknown>) => {
+      const held = createHeld({ clock: createFakeClock(), announcer: createAnnouncer() });
+      return goalSourceLine({
+        held,
+        payload: { annotate: true },
+        session: session as never,
+        annotation: annotationOf(session as never),
+        contexts: new Map(),
+      });
+    };
+    expect(line(sent)).toBe('Drafted from the message session board-47 sent · not saved');
+    const saved = line({ ...sent, annotation_goal: ASKED, annotation_goal_source: PROMPT_SENT });
+    expect(saved).toBe('From the message session board-47 sent · saved');
+    expect(saved).not.toContain('your');
+  });
+
+  it('in the project goal tag, the intent log and the reading heading', () => {
+    expect(
+      projectGoal(
+        { sessions: [], goalKnown: false, goalText: '', goalSrcText: '' } as never,
+        { goal: ASKED, goal_source: PROMPT_SENT } as never,
+        null,
+        null,
+      ).typed[0]?.tag,
+    ).toBe('Your saved words · sent by another session');
+    const log = intentLogView({
+      payload: { annotate: true },
+      board: [],
+      rows: [{ harness: 'claude', sid: 's', at: 10, goal: ASKED, goal_source: PROMPT_SENT }],
+      load: 'read',
+    } as never);
+    expect(JSON.stringify(log)).toContain('Taken from a message another session sent');
+    const raw = {
+      revision_read: 2,
+      scope: 'last-turn',
+      read_at: 400,
+      goal_source: PROMPT_SENT,
+      goal_source_at: 100,
+      criteria: {
+        goal: { result: 'consistent with the evidence read', cites: [], detail: '', clause: 'x' },
+      },
+    };
+    const annotation = annotationOf({
+      harness: 'claude',
+      sid: 's',
+      annotation_goal: 'x',
+      annotation_revision: 2,
+      annotation_assessment: raw,
+    } as never);
+    const shape = readingShape(raw, annotation, [] as never, '', false, () => 'typed');
+    expect(shape.criteria[0]?.label).toBe('GOAL SENT BY ANOTHER SESSION');
   });
 });

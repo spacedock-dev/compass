@@ -81,6 +81,7 @@ _SESSION_FIELDS: Final = (
     "instruction",
     "first_prompt",
     "first_prompt_at",
+    "first_prompt_sender",
     "prompt_states_work",
     "prompt_at",
     "session_goal",
@@ -224,7 +225,14 @@ READING_CLAIMS: Final = "claims"
 _OUTCOME_LINE = re.compile(r"line_([1-9][0-9]*)")
 _OUTCOME_LINES_MAX = 6
 _SESSION_GOAL: Final = "session-goal"
-_PROMPT_SOURCES: Final = ("latest-prompt", "first-prompt", "chosen-prompt", _SESSION_GOAL)
+_PROMPT_SENT: Final = "sent-prompt"
+_PROMPT_SOURCES: Final = (
+    "latest-prompt",
+    "first-prompt",
+    "chosen-prompt",
+    _SESSION_GOAL,
+    _PROMPT_SENT,
+)
 _GOAL_HARNESSES: Final = ("claude", "codex", "antigravity")
 _STOP_HARNESSES: Final = ("claude", "codex")
 _QUIET_LAUNCH_SEC: Final = 1800
@@ -743,6 +751,8 @@ def _goal(source: Row, *, annotate: bool, unreadable: bool) -> tuple[str, str]:
         label = (
             "Goal · from /goal"
             if origin == _SESSION_GOAL
+            else f"Goal · sent by {sent_by(source)}"
+            if origin == _PROMPT_SENT
             else "Goal · from your prompt"
             if origin in _PROMPT_SOURCES
             else "Goal · your words"
@@ -751,6 +761,7 @@ def _goal(source: Row, *, annotate: bool, unreadable: bool) -> tuple[str, str]:
     if draft is not None:
         label = {
             "first-prompt": "Goal · your first prompt",
+            _PROMPT_SENT: f"Goal · sent by {sent_by(source)}",
             _SESSION_GOAL: "Goal · your /goal",
         }.get(draft[1], "Goal · your latest prompt")
         return label, draft[0]
@@ -833,6 +844,19 @@ def _asked(source: Row) -> str:
     return _text(instruction.get("text")).strip()
 
 
+def sent_by(source: Row) -> str:
+    """`records.sent_by`, printable: "session <name>", or "another session"."""
+    sender = source.get("first_prompt_sender")
+    name = printable(" ".join(sender.split())) if isinstance(sender, str) else ""
+    return f"session {name}" if name else "another session"
+
+
+def first_source(source: Row) -> str:
+    """`records.first_prompt_source`: the token a row's first prompt drafts under."""
+    sender = source.get("first_prompt_sender")
+    return _PROMPT_SENT if isinstance(sender, str) and sender.strip() else "first-prompt"
+
+
 def _prompt_held(source: Row, field: str) -> bool:
     fields = source.get("codex_held_prompt_fields", [])
     return fields is None or (isinstance(fields, list) and field in fields)
@@ -862,7 +886,8 @@ def _prompt_candidate(source: Row, which: str) -> tuple[str, str] | None:
             else None
         )
         at = _num(ref.get("at")) if isinstance(ref, dict) and ref.get("fact_id") else None
-    return (text, which) if text and at is not None and at > 0 else None
+    named = first_source(source) if which == "first-prompt" else which
+    return (text, named) if text and at is not None and at > 0 else None
 
 
 def _draft(source: Row) -> tuple[str, str] | None:
