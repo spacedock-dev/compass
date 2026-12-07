@@ -529,6 +529,17 @@ the job summary and as a `FLAKY-RETRY-PASSED: <test id>` line. A test that skips
 retry still fails the run. More than five failures retry nothing, because that many at once is a
 real break.
 
+The Release workflow's tree verifier runs the dashboard suite through the same runner, so a release
+gets the verdict every pull request got. Until 2026-12-07 it ran plain `unittest discover`, and
+v3.6.0 stopped twice on a flake every gate run had passed on its retry. Keep the two the same:
+`test_release_workflow.py` fails when they differ.
+
+A flake that passes alone and fails in a full run is usually state one test left behind for the
+next in the same process. The test package installs guards against the known kinds at import
+(`tests/__init__.py`). One of them refuses an unpatched `supervise.kill_all`, which shuts the
+subprocess runner for the whole process: `lifecycle.serve` and `cli.main` call it on the way
+out, so a test that runs either patches `supervise._SHUTDOWN` with its own `threading.Event`.
+
 A test class that measures real time sets `REAL_TIME_TESTS = True` as a class attribute, with a
 one-line comment naming what it measures; a module whose classes nearly all do may set it at module
 level instead, and release a class with `REAL_TIME_TESTS = False`. A class's own value wins. The

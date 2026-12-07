@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -25,6 +26,7 @@ from compass_runtime import (
     http_api,
     lifecycle,
     observer,
+    supervise,
     terminal_client,
     terminal_monitor,
     update_check,
@@ -42,6 +44,13 @@ REMOTE = {**LOCAL, "network": "net-b", "process": "pid-b"}
 
 
 class FailedPublicationTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # lifecycle.serve calls supervise.kill_all on the way out, which shuts the runner for the
+        # whole process; give each test its own so later modules stay open.
+        patcher = mock.patch.object(supervise, "_SHUTDOWN", threading.Event())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     # Refusing the primary write must happen before bind, recovery or observation.
     def test_an_unrecorded_dashboard_refuses_before_binding_or_changing_stores(self) -> None:
         for switches in ([], ["--no-events"]):
@@ -274,6 +283,11 @@ raise SystemExit(cli.main(sys.argv[3:]))
 
 class StateOwnershipTest(unittest.TestCase):
     def setUp(self) -> None:
+        # lifecycle.serve calls supervise.kill_all on the way out, which shuts the runner for the
+        # whole process; give each test its own so later modules stay open.
+        patcher = mock.patch.object(supervise, "_SHUTDOWN", threading.Event())
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.home = self.tmp.name

@@ -693,6 +693,41 @@ def short_circuit_native_notifications(case: unittest.TestCase) -> None:
     case.addCleanup(patcher.stop)
 
 
+class _RefusedRunnerShutdown(threading.Event):
+    """The process-wide runner switch, as a test process holds it: it cannot be turned on."""
+
+    def set(self) -> None:
+        raise AssertionError(
+            "A test shut the process-wide subprocess runner (supervise.kill_all, which "
+            "lifecycle.serve and cli.main call on the way out). Every later test in this "
+            "process would then read no git and run no subprocess. Patch "
+            "supervise._SHUTDOWN with a fresh threading.Event() in the test's setUp."
+        )
+
+
+def forbid_runner_shutdown() -> bool:
+    """Make the real `supervise._SHUTDOWN` impossible to set for the life of this process.
+
+    Returns whether this call was the one that installed it.
+
+    The switch is set once and never cleared, by design, for a daemon on its way out. A test
+    that reached it unpatched shut the runner for every later test in its process: v3.6.0's
+    release stopped twice because `test_state_ownership` ran `lifecycle.serve` before
+    `test_summary_source`, whose git reads then returned nothing. The quality gate's workers
+    and their isolated retry hid it for weeks. A test that patches `_SHUTDOWN` with its own
+    Event is unaffected. Where the caller swallows the refusal, as `lifecycle.serve` does,
+    the runner simply stays open; elsewhere the test fails with the fix in the message.
+    """
+    from compass_runtime import supervise  # noqa: PLC0415
+
+    if isinstance(supervise._SHUTDOWN, _RefusedRunnerShutdown):
+        return False
+    if supervise._SHUTDOWN.is_set():
+        raise AssertionError("the subprocess runner was already shut before the guard")
+    supervise._SHUTDOWN = _RefusedRunnerShutdown()
+    return True
+
+
 def forbid_native_notifications() -> bool:
     """Refuse every native-notification spawn for the life of this process.
 
