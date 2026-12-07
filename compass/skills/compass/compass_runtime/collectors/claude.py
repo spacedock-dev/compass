@@ -1334,6 +1334,18 @@ def collect(
         published_roster, subagents_omitted = runtime_sessions.cap_subagents_roster(roster)
         s = runtime_sessions.base_session("claude", prefix, project)
         runtime_sessions.apply_project_identity(config, s, cwd)
+        # The files it and its running subagents wrote place it in their checkouts for the Work
+        # map join (owner ruling, 2026-12-07). Subagents write into worktrees through their own
+        # tool calls while recording the parent's folder as theirs. Only a running session's
+        # tail is read, as for the branch of its own folder.
+        if info:
+            runtime_sessions.record_edits(
+                s,
+                (
+                    *(edit for analysis in analyses.values() for edit in analysis["edited_files"]),
+                    *info["edited_files"],
+                ),
+            )
         s.update(
             {
                 # The transcript's own stem is the session id `claude --resume`

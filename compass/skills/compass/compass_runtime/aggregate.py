@@ -1849,6 +1849,7 @@ class Application:
             stamp = row_progress.annotation_stamp(self.config) if self.state.row_progress else None
             with (
                 sessions.capture_folders(enabled=self.config.plan_enabled) as captured,
+                sessions.capture_edits(enabled=self.config.plan_enabled) as edited,
                 store_coverage.capture(
                     enabled=self.config.plan_enabled,
                     end_observed=self._omitted_end_probe()
@@ -1899,6 +1900,11 @@ class Application:
                     )
                     for row in (collection.get("sessions", ()) if self.config.plan_enabled else ())
                     if id(row) in captured or row.get("ended_at") is None
+                ),
+                edits=tuple(
+                    (row["harness"], row["sid"], edited[id(row)][1])
+                    for row in (collection.get("sessions", ()) if self.config.plan_enabled else ())
+                    if id(row) in edited and row.get("ended_at") is None
                 ),
                 prompts=tuple(
                     (

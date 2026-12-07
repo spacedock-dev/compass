@@ -1750,7 +1750,16 @@ recorded or cannot be looked up. A row keeps 140 characters of a prompt, so a li
 prompt that long is ignored: its number may have been cut short. Two such issues in the plan, or one
 that differs from the branch's, link nowhere and leave both lanes with `cannot-match`. The
 prompts stay in memory. A prompt join publishes only `Its first prompt names this issue.` or
-`Its latest prompt names this issue.` in `linkedBy`. A session whose end the board recorded joins by folder
+`Its latest prompt names this issue.` in `linkedBy`. A running Claude Code session no folder
+links also joins the lane the branch of an edited file's checkout names, under the same rules
+as its own folder's checkout: the folders of files it or its recently active subagents wrote,
+read from the `file_path` of their write and edit calls (see
+[the input allowlist](#irreversible-actions-hook-side-destructive-shape-matching)), at most
+four per session, newest edit first. A call whose result is marked as an error, which is how a
+refused edit is recorded, is not counted. They stay in memory. Such a join publishes `It edited
+files on branch <branch>, which names this issue.` in `linkedBy`, unless the branch looks like a
+path. An edited checkout only adds a session to its lane: the edits read are a sample, so they
+never let another lane say none was found. A session whose end the board recorded joins by folder
 or prompt, never by branch, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
 Linear key counts as a separate word in the branch, in any case: `orc-3-fix` names ORC-3 and
@@ -6132,8 +6141,15 @@ tool Compass owns rather than one it observed, and The ask lane states its bound
   and what is kept is its first usable line, which is the plan's own title in practice.
   `AskUserQuestion` carries `questions`, and what is kept is each item's `question`. Both go through
   `records.safe_text` and are bounded at `config.input_summary_cap_chars`, 160 characters. The pair
-  of tool names is `claude_data.INPUT_TOOLS`, and a tool absent from it has its input read by
-  nothing.
+  of tool names is `claude_data.INPUT_TOOLS`, and a tool absent from it and from
+  `claude_data.WRITE_TOOLS` below has its input read by nothing.
+- `claude_data._written_files` reads one field of the four Claude write tools in
+  `claude_data.WRITE_TOOLS` (`Write`, `Edit`, `MultiEdit` and `NotebookEdit`): the `file_path` or
+  `notebook_path` the call names, kept only when it is an absolute path. Nothing else of the input
+  is read, including what was written. The only other field read for the join is the
+  `is_error` flag of the call's result, so a refused or failed edit is dropped. Each path becomes
+  its folder, at most four per session, held in memory for the Work map's [session join](#plan-session-join) and never published,
+  logged or sent.
 - `transcripts._valid_codex_shell_body` reads Codex call `input` and `arguments` to validate
   pending shell work. Custom `exec` needs nonblank string JavaScript; direct function calls need
   JSON-object arguments with a nonblank string `cmd` or `command`, or an integer `session_id`
@@ -6191,7 +6207,7 @@ The operator-cockpit prototype also reads dispatch evidence:
   output is kept. [Tool output in a Codex reading](#tool-output-in-a-codex-reading) states the
   bounds of the rest.
 
-These are evidence reads, not command execution. In total, fifteen expressions in `compass_runtime`
+These are evidence reads, not command execution. In total, sixteen expressions in `compass_runtime`
 reach an input payload. The counts and module names are checked by `test_documentation`.
 DEC-23's named read for the checks a Claude Code session ran is the eighth, and
 [its entry](#tool-output-in-a-claude-code-reading) states its bounds. The ninth is the same

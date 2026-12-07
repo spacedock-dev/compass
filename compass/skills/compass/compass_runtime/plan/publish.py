@@ -302,6 +302,56 @@ def _folder_reasons(lanes: tuple[model.Lane, ...]) -> dict[str, str]:
     return reasons
 
 
+def _linked_by(branch: str | None, edited: str | None, other: str | None) -> str | None:
+    """The explanation a join publishes: the branch that named the issue, else `other`.
+
+    A branch that looks like a path publishes none, since it may name a private folder.
+    """
+    shown = branch or edited
+    if shown and _BRANCH_PATH.search(shown):
+        return None
+    if branch:
+        return _explanation(f"Its branch {branch} names this issue.")
+    if edited:
+        return _explanation(f"It edited files on branch {edited}, which names this issue.")
+    return _explanation(other)
+
+
+def _edited_lanes(
+    edited: tuple[str, ...],
+    issues: dict[str, model.IssueRef],
+    evidence: dict[str, bool],
+    incomplete: set[str],
+    ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
+    checkout: _Checkout | None,
+) -> dict[str, str]:
+    """The lanes the checkouts of a running session's edited files name, each with its branch.
+
+    A file the session or its subagents wrote places the session in that file's checkout as its
+    own folder does (owner ruling, 2026-12-07). Each checkout is read under the same rules: a
+    private or gone folder names nothing, and one Compass cannot look up or read might name any
+    tracker lane. The edits are a sample, the transcript's tail and its recent subagents, so a
+    checkout they reach joins its lane but is no evidence that the session works on no other.
+    """
+    if checkout is None:
+        if edited:
+            incomplete.update(issues)
+        return {}
+    named: dict[str, str] = {}
+    for folder in edited:
+        reach = ancestry(folder)
+        if reach is None:
+            incomplete.update(issues)
+            continue
+        if not reach:
+            continue
+        found = checkout(folder)
+        for slug in _checkout_lanes(found, issues, dict(evidence), incomplete):
+            if found is not None and found.branch is not None:
+                named.setdefault(slug, found.branch)
+    return named
+
+
 # A board row keeps a prompt cut at this many characters, with no mark where it was cut.
 _PROMPT_CAP: Final = min(records.LAST_PROMPT_CAP_CHARS, records.INSTRUCTION_CAP_CHARS)
 
@@ -367,6 +417,7 @@ def _lane_sessions(  # noqa: C901, PLR0912 - the join keeps the order and the ab
     }
     incomplete = set() if published.complete else set(joinable)
     prompted = {(harness, sid): texts for harness, sid, *texts in published.prompts}
+    edits = {(harness, sid): folders for harness, sid, folders in published.edits}
     # An ended session whose folder the board did not record has no folder entry, but a link in
     # its prompts still joins it, so it is read with no folder.
     recorded = {(harness, sid) for harness, sid, _, _ in published.folders}
@@ -394,21 +445,28 @@ def _lane_sessions(  # noqa: C901, PLR0912 - the join keeps the order and the ab
                 by_branch = _checkout_lanes(found, issues, evidence, incomplete)
                 if found is not None and by_branch:
                     branch = found.branch
+        edited = (
+            _edited_lanes(
+                edits.get((harness, sid), ()), issues, evidence, incomplete, ancestry, checkout
+            )
+            if not named and issues and not ended
+            else {}
+        )
         by_prompt = (
             _prompt_reasons(prompted.get((harness, sid), ()), issues, joinable) if not named else {}
         )
         if not named:
-            named = by_branch | by_prompt.keys()
+            named = by_branch | edited.keys() | by_prompt.keys()
         if len(named) > 1:
             # The session may be working on any of them.
             incomplete.update(named)
         elif named and key is not None:
             slug = named.pop()
-            if branch and slug in by_branch:
-                reason: str | None = f"Its branch {branch} names this issue."
-            else:
-                reason = by_prompt.get(slug) or folder_reasons.get(slug)
-            linked_by = None if branch and _BRANCH_PATH.search(branch) else _explanation(reason)
+            linked_by = _linked_by(
+                branch if slug in by_branch else None,
+                edited.get(slug),
+                by_prompt.get(slug) or folder_reasons.get(slug),
+            )
             matched[slug].append({"key": key, "linkedBy": linked_by} if linked_by else key)
             if not ended and (harness_label := session_waits.get((harness, sid))):
                 lane_waits.setdefault(slug, harness_label)
