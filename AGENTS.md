@@ -487,7 +487,10 @@ is required.
   leaves the queue: fix it on its branch and enqueue it again. An entry removed for a failed or
   timed-out check goes back in once per head commit on its own (`requeue-after-ejection.yml`), and a
   comment on the PR names the failed jobs. A second failure of the same commit, a conflict, a manual
-  removal, or a missing `MERGE_QUEUE_TOKEN` secret leaves it out for you to queue again. The queue
+  removal, or a missing `MERGE_QUEUE_TOKEN` secret leaves it out for you to queue again. It runs on
+  `pull_request_target`, which GitHub refuses to start in a public repository without an Actions
+  policy allowing it: a `startup_failure` on every run means that policy is gone
+  ([SECURITY.md](SECURITY.md#merge-queue-re-queue-the-queue-token)). The queue
   runs no macOS leg ([Quality Gate](#quality-gate) says why), so a macOS runner shortage cannot hold
   it. If you queue it again yourself first, the workflow leaves it alone. If putting it back fails, that comment
   changes to say it is not in the queue and why. When GitHub refused the token, as it did once, the

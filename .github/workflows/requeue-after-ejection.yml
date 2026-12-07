@@ -14,6 +14,11 @@ name: Re-queue After Ejection
 # be in this queue anyway), and so is any base other than the default branch,
 # which keeps `github.sha` the default branch's tip.
 #
+# Why a repository Actions policy: since 2026-12-02 GitHub refuses to start a
+# `pull_request_target` run in a public repository unless a policy allows the
+# event. The repository's policy allows it for this file alone. Every run of
+# this workflow ending in `startup_failure` means the policy is missing.
+#
 # Why a second credential: an enqueue made with GITHUB_TOKEN starts no
 # `merge_group` runs ("events triggered by the GITHUB_TOKEN will not create a
 # new workflow run"), so the entry would wait for checks until the queue times

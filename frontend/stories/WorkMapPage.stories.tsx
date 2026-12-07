@@ -565,7 +565,7 @@ async function painted() {
 }
 
 // Measured in Storybook Chromium. See docs/design-work-map.md#large-work-maps.
-const largePlanBudget = { render: 345, find: 110 };
+const largePlanBudget = { render: 345, find: 110, findAttempts: 5 };
 
 export const LargeWorkMap: Story = {
   args: { plan: largePlan(1317), board: quietBoard },
@@ -614,28 +614,49 @@ export const LargeWorkMap: Story = {
       await expect(find).toHaveValue('');
       await userEvent.click(find);
       const fourth = canvas.getByRole('article', { name: 'Observatory 4' });
-      const findPaint = new Promise<{ findMs: number; match: Element | null }>((resolve) => {
-        find.addEventListener(
-          'input',
-          async () => {
-            const inputStarted = performance.now();
-            await painted();
-            const findMs = performance.now() - inputStarted;
-            const match = fourth.querySelector('a[href$="/issues/8799"]');
-            resolve({ findMs, match });
-          },
-          { once: true },
-        );
-      });
-      await userEvent.keyboard('y');
-      const { findMs, match } = await findPaint;
-      console.info('Large Work map Find keystroke (ms)', findMs.toFixed(1));
-      await expect(findMs).toBeLessThan(largePlanBudget.find);
-      await expect(match).toBeVisible();
-      await expect(longTitle).not.toBeInTheDocument();
+      const toggle = () => closed.getByRole('button', { name: /Observatory 4/ });
+      const findKeystroke = async () => {
+        const painting = new Promise<{ ms: number; match: Element | null }>((resolve) => {
+          find.addEventListener(
+            'input',
+            async () => {
+              const inputStarted = performance.now();
+              await painted();
+              const ms = performance.now() - inputStarted;
+              resolve({ ms, match: fourth.querySelector('a[href$="/issues/8799"]') });
+            },
+            { once: true },
+          );
+        });
+        await userEvent.keyboard('y');
+        return painting;
+      };
+      // The fastest of several identical keystrokes, each from the unfiltered map. A slower
+      // filter slows every one; a shared CI runner's stall slows one. A single keystroke read
+      // 79 to 337 ms on CI for code that takes about 60 ms locally. See
+      // docs/design-work-map.md#large-work-maps.
+      const findMs: number[] = [];
+      for (let attempt = 0; attempt < largePlanBudget.findAttempts; attempt += 1) {
+        if (attempt > 0) {
+          await userEvent.click(canvas.getByRole('button', { name: 'Clear' }));
+          await expect(toggle()).toHaveAttribute('aria-expanded', 'false');
+          await expect(find).toHaveValue('');
+          await userEvent.click(find);
+        }
+        const { ms, match } = await findKeystroke();
+        findMs.push(ms);
+        await expect(match).toBeVisible();
+        await expect(
+          first.queryByRole('button', { name: /^Details for Calibrate Interferometer/ }),
+        ).toBeNull();
+      }
+      console.info(
+        'Large Work map Find keystrokes (ms)',
+        findMs.map((ms) => ms.toFixed(1)),
+      );
+      await expect(Math.min(...findMs)).toBeLessThan(largePlanBudget.find);
 
       const clear = canvas.getByRole('button', { name: 'Clear' });
-      const toggle = () => closed.getByRole('button', { name: /Observatory 4/ });
       await userEvent.click(clear);
       await expect(toggle()).toHaveAttribute('aria-expanded', 'false');
 
