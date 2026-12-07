@@ -233,44 +233,51 @@ def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
         if goal is not None:
             title = transcripts.prompt_title(config, goal["text"])
     if title is None:
-        try:
-            with runtime_io.open_harness_text(path, errors="replace") as source:
-                for line in source:
-                    if not line.startswith("{"):
-                        continue
-                    try:
-                        record = json.loads(line)
-                    except ValueError:
-                        continue
-                    if not isinstance(record, dict):
-                        continue
-                    signal = records._turn_signal(record, "claude")  # noqa: SLF001
-                    if not signal or signal[0] != "prompt":
-                        continue
-                    prompt = records.extract_text(
-                        records.message_dict(record).get("content")
-                    ).strip()
-                    candidate = transcripts.prompt_title(config, prompt)
-                    # The opener of a goal no longer held names nothing; the next prompt does.
-                    # Only when no held goal is authoritative: a read that started mid-file and saw
-                    # no goal event may have missed a set, so the opener stays as the last resort.
-                    # Compass's own command names nothing either: the reader asked Compass.
-                    if records.compass_command(prompt) or (
-                        candidate
-                        and candidate.split()[0] == "/goal"
-                        and goal_history_known(state, path)
-                    ):
-                        continue
-                    title = candidate
-                    break
-        except OSError:
-            pass
+        title = _prompt_title(config, state, path)
 
     with state.cache_lock:
         runtime_state.bounded_put(
             state.claude_title_cache, path, (*cache_key, title), limit=config.max_cache_entries
         )
     return title
+
+
+def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str | None:
+    """The last-resort title: the first prompt the reader typed, or None."""
+    try:
+        with runtime_io.open_harness_text(path, errors="replace") as source:
+            for line in source:
+                if not line.startswith("{"):
+                    continue
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict):
+                    continue
+                signal = records._turn_signal(record, "claude")  # noqa: SLF001
+                if not signal or signal[0] != "prompt":
+                    continue
+                prompt = records.extract_text(records.message_dict(record).get("content")).strip()
+                # Harness text names nothing, as for the first prompt and the instruction: a
+                # finished task's notice is a plain user record, and its task ID became a title.
+                if records.injected_prompt(prompt, "claude"):
+                    continue
+                candidate = transcripts.prompt_title(config, prompt)
+                # The opener of a goal no longer held names nothing; the next prompt does.
+                # Only when no held goal is authoritative: a read that started mid-file and saw
+                # no goal event may have missed a set, so the opener stays as the last resort.
+                # Compass's own command names nothing either: the reader asked Compass.
+                if records.compass_command(prompt) or (
+                    candidate
+                    and candidate.split()[0] == "/goal"
+                    and goal_history_known(state, path)
+                ):
+                    continue
+                return candidate
+    except OSError:
+        return None
+    return None
 
 
 def session_instruction(
