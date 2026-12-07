@@ -242,6 +242,20 @@ def session_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
     return title
 
 
+def _prompt_names_session(prompt: str) -> bool:
+    """Whether a prompt record's text may name the session.
+
+    Harness text names nothing, as for the first prompt and the instruction: a finished task's
+    notice is a plain user record, and its task ID became a title. A `<teammate-message>` is
+    harness text for intent, but it is what a worker was dispatched to do, and
+    `transcripts.prompt_title` strips its envelope to name the worker by it.
+    """
+    if not records.injected_prompt(prompt, "claude"):
+        return True
+    tag = records._PROMPT_LEADING_TAG_RE.match(records.strip_prompt_wrappers(prompt))  # noqa: SLF001
+    return tag is not None and tag.group(1).casefold() == "teammate-message"
+
+
 def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str | None:
     """The last-resort title: the first prompt the reader typed, or None."""
     try:
@@ -259,9 +273,7 @@ def _prompt_title(config: RuntimeConfig, state: RuntimeState, path: str) -> str 
                 if not signal or signal[0] != "prompt":
                     continue
                 prompt = records.extract_text(records.message_dict(record).get("content")).strip()
-                # Harness text names nothing, as for the first prompt and the instruction: a
-                # finished task's notice is a plain user record, and its task ID became a title.
-                if records.injected_prompt(prompt, "claude"):
+                if not _prompt_names_session(prompt):
                     continue
                 candidate = transcripts.prompt_title(config, prompt)
                 # The opener of a goal no longer held names nothing; the next prompt does.

@@ -3209,6 +3209,12 @@ class ClaudeTitleFallbackTest(unittest.TestCase):
         rows = [self.typed("Stop hook feedback:\nkeep going"), self.typed("Ship the release notes")]
         self.assertEqual("Ship the release notes", self.title(rows))
 
+    def test_a_teammate_s_instruction_still_names_the_worker(self) -> None:
+        # Not the reader's intent, but it is what the worker was dispatched to do, and
+        # `transcripts.prompt_title` strips the envelope to name a worker by it.
+        opener = '<teammate-message teammate_id="lead">Review the auth module</teammate-message>'
+        self.assertEqual("Review the auth module", self.title([self.typed(opener)]))
+
 
 class TeamRosterTest(RuntimeTestCase):
     """A member registered in the teams registry that never wrote a transcript.
