@@ -150,9 +150,10 @@ yet as `done`. Case does not matter.
   to a source to skip them.
 - A complete read with no issues shows No items found. A failed read adds no goals or item
   progress.
-- When a source exceeds 200 items, Work map keeps the first 200 it could verify. For a GitHub
-  project, drafts and pull requests count toward the read limit. Only issues appear as work.
-  See [What Sources can say](05-work-map-reference.md#what-sources-can-say).
+- A source with more than 200 items: Compass reads the first 200, and Work map says its counts
+  cover only those. A GitHub project counts drafts and pull requests toward the 200 but shows only
+  issues. Pick a milestone or a smaller project to see everything. See
+  [what Sources can say](05-work-map-reference.md#what-sources-can-say).
 
 <a name="read-a-workspace-project"></a>
 
