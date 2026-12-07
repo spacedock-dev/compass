@@ -1628,7 +1628,9 @@ older one, records a collector failure or finds a session store it cannot read, 
 `cannot-match` alongside any confirmed matches from the newest folders. This includes a store that
 disappears after discovery, a worker store or session transcript that cannot be scanned, and an
 existing Goose, OpenCode or Cursor database when Python lacks SQLite support. A store absent at
-discovery or a readable empty store leaves coverage complete.
+discovery or a readable empty store leaves coverage complete. An OpenCode 2 database whose
+sessions table is empty counts as a readable empty store. One that holds sessions is a store
+Compass cannot read yet.
 
 The default view also leaves coverage incomplete when its time window excludes a session without
 an observed end. For Antigravity and Cursor, Compass checks an old worker's parent before
@@ -1740,8 +1742,16 @@ as an SSH host alias. A rewrite in the user's global or system Git config is not
 source refusal reads the same grammar more widely: it still declines on a NUL byte, a lone carriage
 return inside a header and every dotted include spelling, because there declining on doubt is the
 intent. A branch that names exactly one lane's issue links the session to that lane; one that names
-none or two links nowhere. A session whose end the board recorded joins by folder
-only, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
+none or two links nowhere. A session no folder or branch links joins a lane when its first or
+latest prompt, as its board row holds it, names exactly that lane's issue by its web address
+(`https://github.com/owner/repo/issues/N`, or a Linear issue address in the source's workspace)
+or as `owner/repo#N`. This applies to ended sessions too, including one whose folder was not
+recorded or cannot be looked up. A row keeps 140 characters of a prompt, so a link that ends a
+prompt that long is ignored: its number may have been cut short. Two such issues in the plan, or one
+that differs from the branch's, link nowhere and leave both lanes with `cannot-match`. The
+prompts stay in memory. A prompt join publishes only `Its first prompt names this issue.` or
+`Its latest prompt names this issue.` in `linkedBy`. A session whose end the board recorded joins by folder
+or prompt, never by branch, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
 Linear key counts as a separate word in the branch, in any case: `orc-3-fix` names ORC-3 and
 `orc-3x` names nothing. A Linear source may list `branch_repos`, `owner/repo` names (one to 32,
@@ -1759,7 +1769,9 @@ in memory. The session's working directory stays private. `sessions` is a list o
 any session matched. Otherwise it is `[]` with
 `sessionsReason` `none-found` when Compass could have matched the lane and no unresolved session
 could belong to it. The evidence comes from an admitted lane folder or a checkout with a branch
-that could have named its issue (for GitHub, a checkout of that issue's repository). With no
+that could have named its issue (for GitHub, a checkout of that issue's repository) and names
+some issue. A branch that names none, such as `main`, is no evidence, since a session there may
+drive any lane's work from another checkout. With no
 matched sessions, the list is null with `cannot-match` when the lane has neither source of
 evidence; when its declared lane folder was refused; when a session sat in two lane folders, or
 on a branch naming two lanes' issues, one of them this lane's;

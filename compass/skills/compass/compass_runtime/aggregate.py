@@ -1900,6 +1900,17 @@ class Application:
                     for row in (collection.get("sessions", ()) if self.config.plan_enabled else ())
                     if id(row) in captured or row.get("ended_at") is None
                 ),
+                prompts=tuple(
+                    (
+                        row["harness"],
+                        row["sid"],
+                        row.get("first_prompt") or "",
+                        row.get("last_prompt") or "",
+                    )
+                    for row in (collection.get("sessions", ()) if self.config.plan_enabled else ())
+                    if isinstance(row.get("first_prompt") or "", str)
+                    and isinstance(row.get("last_prompt") or "", str)
+                ),
             )
             # Only a freshly minted revision that was kept is worth announcing. A
             # warm reuse returns above without reaching this line, so a connected

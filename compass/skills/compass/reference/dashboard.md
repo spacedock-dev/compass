@@ -254,8 +254,9 @@ the board no longer holds names that session and says it is not in the current p
 On Work map, open a goal to see its items from configured files, GitHub and Linear.
 Linear reads use the `linear` CLI for projects and project milestones. Tracker sources and items
 link to the GitHub or Linear pages Compass can identify and publish. A session joins an item
-through a declared lane folder, or through its checkout's branch when the session has not ended
-and that branch names exactly one item's issue. An open item with no session says whether none
+through a declared lane folder, through its checkout's branch when the session has not ended
+and that branch names exactly one item's issue, or through a prompt that links exactly one item's
+issue by its address or as `owner/repo#number`. An open item with no session says whether none
 was found, Compass can't tell, or sessions are not checked yet. When Compass can't tell, an open
 item or its linked open ask still shows any known session matches.
 

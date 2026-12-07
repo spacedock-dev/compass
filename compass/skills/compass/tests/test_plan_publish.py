@@ -3663,6 +3663,28 @@ class PlanPublicationTest(PlanRepoTestCase):
             )
         read.assert_not_called()
 
+    def test_a_person_s_prompts_reach_the_lane_join_only_while_the_plan_is_on(self) -> None:
+        row = {
+            "sid": "one",
+            "state": "working",
+            "last_activity": 4_900.0,
+            "first_prompt": "Pick up paper-kite/atlas#1180",
+            "last_prompt": "Keep going",
+        }
+
+        def captured(enabled: bool) -> Any:
+            app = self.application([dict(row)], plan_enabled=enabled)
+            app.collect_json(show_all=False)
+            found = app.snapshot.plan_sessions(
+                app.config.window_hours, now=0.0, max_age=1.0, monotonic_now=0.0
+            )
+            return None if found is None else found.prompts
+
+        self.assertEqual(captured(False), ())
+        self.assertEqual(
+            captured(True), (("claude", "one", "Pick up paper-kite/atlas#1180", "Keep going"),)
+        )
+
     def test_disabled_collection_captures_no_folders(self) -> None:
         def captured_folders(enabled: bool, ended_at: float | None = None) -> Any:
             app = self.application(

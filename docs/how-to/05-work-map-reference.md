@@ -227,6 +227,7 @@ Common cases first:
 | Situation | What happens |
 |---|---|
 | A number that starts a part of the branch means something else | In the item's repository, `2024-cleanup` names #2024 and `deps/3-bump` names #3, if those are items. `py-312` or `node-18` reads as a Linear key, and names an item only if your project has that exact issue. |
+| A session on a branch that names no issue, such as `main` | It is not evidence that nobody works on an item, so an item no other checkout settles says Compass can't tell. Name the issue in a prompt, [as the setup guide shows](05-plan-board.md#linking-sessions-to-lanes), or use `lane_folders`. |
 | A Linear key in someone else's repository | Without `branch_repos`, the session joins your item. [List your repositories](05-plan-board.md#limit-linear-branch-keys). |
 | You work in a fork | The fork counts as another repository, so an upstream item can say Compass found no session for this while you work on its issue. |
 | `origin` on a host other than github.com, such as `git@github-work:owner/repo.git`; an `insteadOf` rewrite in the checkout's config that could move it; or a rewrite, include or `origin` Compass cannot parse | Compass does not know the repository. A branch naming a GitHub issue number makes the GitHub items with that number say Compass can't tell, and every other item the branch names too. If the branch could not be read, every GitHub item says it. A branch naming no issue, such as `main`, changes nothing. |
