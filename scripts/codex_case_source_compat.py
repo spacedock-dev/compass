@@ -206,4 +206,16 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "1a4fdc0c0a5ddf0669fd8b889ee0e77fa2e99fc20af3c1ec3be52bbe3179783b": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # sent-prompt joins records.PROMPT_SOURCES and reading.adopted_prompt skips it (#1354);
+    # mark_abstention reads PROMPT_SOURCES only to refuse prompt-sourced revisions, and no frozen
+    # Codex packet carries a goal_source
+    "722947eaf5619efab2abbe75e978397bd94d056daaf4ee201a461cb02eb90001": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "c4288b9bde5490a097d03f1188537e9a41b8bf164ec01148d5a55b67b430c535": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "fac07c7baf5408ae61aec0772a173cb2075df26a5c401df8cb81a075b7d37def": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
