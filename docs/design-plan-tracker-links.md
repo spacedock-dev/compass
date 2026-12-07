@@ -530,7 +530,8 @@ shape Git cannot produce.
 
 ## Ended sessions and shared checkouts
 
-A checkout has one current branch. A session whose end the board recorded joins by folder only,
+A checkout has one current branch. A session whose end the board recorded joins by folder only (or, since
+2026-12-07, by a prompt that links its issue),
 since the checkout may have moved to another branch after it ended and the branch would then
 attribute that session to work it never touched. Several live sessions in one checkout still share
 its current branch, and each joins the lane that branch names. Reading the end mark needed no new

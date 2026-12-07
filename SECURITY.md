@@ -1749,7 +1749,7 @@ or as `owner/repo#N`. This applies to ended sessions too. Two such issues in the
 that differs from the branch's, link nowhere and leave both lanes with `cannot-match`. The
 prompts stay in memory. A prompt join publishes only `Its first prompt names this issue.` or
 `Its latest prompt names this issue.` in `linkedBy`. A session whose end the board recorded joins by folder
-only, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
+or prompt, never by branch, because a shared checkout's current branch says nothing about what an ended session worked on. Several live
 sessions in one checkout share its current branch, so each joins the lane that branch names. A
 Linear key counts as a separate word in the branch, in any case: `orc-3-fix` names ORC-3 and
 `orc-3x` names nothing. A Linear source may list `branch_repos`, `owner/repo` names (one to 32,
