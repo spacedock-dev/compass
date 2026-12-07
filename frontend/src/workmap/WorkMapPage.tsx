@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { SHOWN } from '../language/glossary';
 import { type PlanModel, sourceGap } from '../plan/model';
@@ -83,6 +83,12 @@ function matches(item: WorkMapItem, filters: Filters): boolean {
   );
 }
 
+function matchingItems(items: readonly WorkMapItem[], filters: Filters) {
+  const includes = (item: WorkMapItem) => matches(item, filters);
+  // A broad Find can open another goal while leaving most of the lists already on screen intact.
+  return items.every(includes) ? items : items.filter(includes);
+}
+
 function filtering(filters: Filters): boolean {
   return filters.states.size > 0 || filters.withSession || findQuery(filters.text) !== '';
 }
@@ -119,7 +125,7 @@ function ProgressBar({
 
 const inlineItemSessions = 3;
 
-function ItemRow({
+const ItemRow = memo(function ItemRow({
   item,
   byId,
   goalKey,
@@ -171,9 +177,9 @@ function ItemRow({
       {item.ref && <IssueLink item={item} />}
     </li>
   );
-}
+});
 
-function ItemList({
+const ItemList = memo(function ItemList({
   rows,
   byId,
   goalKey,
@@ -181,7 +187,7 @@ function ItemList({
   empty,
   label,
   listKey,
-  expandedLists,
+  showAll,
 }: {
   readonly rows: readonly WorkMapItem[];
   readonly byId: ReadonlyMap<string, WorkMapItem>;
@@ -190,10 +196,9 @@ function ItemList({
   readonly empty: string;
   readonly label: string;
   readonly listKey: string;
-  readonly expandedLists: ReadonlySet<string>;
+  readonly showAll: boolean;
 }) {
   const { workMap: store } = useControls();
-  const showAll = expandedLists.has(listKey);
   const focusRevealedRow = useRef(false);
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
@@ -235,7 +240,7 @@ function ItemList({
       )}
     </>
   );
-}
+});
 
 function GoalCard({
   goal,
@@ -265,7 +270,6 @@ function GoalCard({
   const emptyPrefix = goal.emptyProjectPrefix
     ? `No issues were found in the first ${goal.itemCap} project items.`
     : null;
-  const shown = items.filter((item) => matches(item, filters));
   const sessions = new Map(
     items.flatMap((item) =>
       (item.sessions ?? []).map((session) => [fragmentForRoute(session.key), session] as const),
@@ -285,9 +289,10 @@ function GoalCard({
   const selectedStep = goal.steps.some((group) => group.n === step) ? step : null;
   const stepRows = goal.steps
     .filter((group) => filtered || selectedStep === null || group.n === selectedStep)
-    .map((group) => ({ group, rows: group.items.filter((item) => matches(item, filters)) }))
+    .map((group) => ({ group, rows: filtered ? matchingItems(group.items, filters) : group.items }))
     .filter(({ rows }) => !filtered || rows.length > 0);
   const shownInSteps = stepRows.reduce((count, { rows }) => count + rows.length, 0);
+  const directListKey = openerId('goal-list', goal.key);
   return (
     <Card as="article" aria-labelledby={headingId} className="overflow-hidden p-0">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
@@ -433,23 +438,26 @@ function GoalCard({
                   );
                 })}
               </ul>
-              {stepRows.map(({ group, rows }) => (
-                <section key={group.n} aria-label={stepLabel(group)} className="grid gap-1">
-                  <h4 className="m-0 text-body font-bold" data-authored>
-                    {stepLabel(group)}
-                  </h4>
-                  <ItemList
-                    rows={rows}
-                    label={`${stepLabel(group)} items`}
-                    listKey={openerId('step-list', goal.key, String(group.n))}
-                    expandedLists={expandedLists}
-                    byId={byId}
-                    goalKey={goal.key}
-                    onOpen={onOpen}
-                    empty="No work is listed for this step yet."
-                  />
-                </section>
-              ))}
+              {stepRows.map(({ group, rows }) => {
+                const listKey = openerId('step-list', goal.key, String(group.n));
+                return (
+                  <section key={group.n} aria-label={stepLabel(group)} className="grid gap-1">
+                    <h4 className="m-0 text-body font-bold" data-authored>
+                      {stepLabel(group)}
+                    </h4>
+                    <ItemList
+                      rows={rows}
+                      label={`${stepLabel(group)} items`}
+                      listKey={listKey}
+                      showAll={expandedLists.has(listKey)}
+                      byId={byId}
+                      goalKey={goal.key}
+                      onOpen={onOpen}
+                      empty="No work is listed for this step yet."
+                    />
+                  </section>
+                );
+              })}
             </>
           ) : (
             <>
@@ -461,10 +469,10 @@ function GoalCard({
                 </p>
               )}
               <ItemList
-                rows={shown}
+                rows={filtered ? matchingItems(items, filters) : items}
                 label={`${goal.title} items`}
-                listKey={openerId('goal-list', goal.key)}
-                expandedLists={expandedLists}
+                listKey={directListKey}
+                showAll={expandedLists.has(directListKey)}
                 byId={byId}
                 goalKey={goal.key}
                 onOpen={onOpen}
@@ -530,8 +538,8 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
     else next.set(key, selected);
     store.set({ ...state, steps: next });
   };
-  const placed = itemPlacements(model.goals);
-  const byId = new Map(placed.map(({ item }) => [item.id, item]));
+  const placed = useMemo(() => itemPlacements(model.goals), [model.goals]);
+  const byId = useMemo(() => new Map(placed.map(({ item }) => [item.id, item])), [placed]);
   const opened =
     placed.find(({ item, goal }) => item.id === details?.itemId && goal.key === details.goalKey) ??
     placed.find(({ item }) => item.id === details?.itemId);
@@ -550,19 +558,25 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
     }
   }, [store]);
 
-  const selectDetails = (itemId: string, goalKey: string, opener: string) => ({
-    itemId,
-    goalKey,
-    opener,
-    openVersion: (store.get().details?.openVersion ?? 0) + 1,
-    returningSession: null,
-  });
-  const openDetails = (itemId: string, goalKey: string, opener: string) =>
-    store.set({
-      ...store.get(),
-      details: selectDetails(itemId, goalKey, opener),
-      itemLeftMap: false,
-    });
+  const selectDetails = useCallback(
+    (itemId: string, goalKey: string, opener: string) => ({
+      itemId,
+      goalKey,
+      opener,
+      openVersion: (store.get().details?.openVersion ?? 0) + 1,
+      returningSession: null,
+    }),
+    [store],
+  );
+  const openDetails = useCallback(
+    (itemId: string, goalKey: string, opener: string) =>
+      store.set({
+        ...store.get(),
+        details: selectDetails(itemId, goalKey, opener),
+        itemLeftMap: false,
+      }),
+    [selectDetails, store],
+  );
   const closeDetails = () => {
     store.set({ ...store.get(), details: null });
     const opener = details && document.getElementById(details.opener);

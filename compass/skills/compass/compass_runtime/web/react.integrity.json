@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2639019,
+    "bytes": 2639263,
     "file": "react.html",
-    "sha256": "60353e1d316038c2281ec459b524d90eec81e01a7c991460ecc06e7339618b91"
+    "sha256": "d6dba8cc94aa8c0bdb2a0f6cedcb9f4bb02f60539d41afd86cb1fff5e579aa03"
   },
   "format": 1,
   "frontend": "react",
@@ -1887,7 +1887,7 @@
       },
       {
         "file": "frontend/src/workmap/WorkMapPage.tsx",
-        "sha256": "9e8acb4312f8ef731d34acb7d474100489018c7f854e2322eada17bb07e1d9d3"
+        "sha256": "91dd07e278664ab90583b96438f956427b37f5ecdbfc0f15b5bf77bb68d301f3"
       },
       {
         "file": "frontend/src/workmap/WorkMapSections.tsx",
