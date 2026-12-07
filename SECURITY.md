@@ -1745,7 +1745,9 @@ intent. A branch that names exactly one lane's issue links the session to that l
 none or two links nowhere. A session no folder or branch links joins a lane when its first or
 latest prompt, as its board row holds it, names exactly that lane's issue by its web address
 (`https://github.com/owner/repo/issues/N`, or a Linear issue address in the source's workspace)
-or as `owner/repo#N`. This applies to ended sessions too, including one whose folder was not
+or as `owner/repo#N`. On Claude Code the first prompt may be a message another local session
+sent this one (`first_prompt_sender`, see [Local history](#local-history-the-session-history-store)), so a session a peer asked to work on an issue joins
+it the same way. This applies to ended sessions too, including one whose folder was not
 recorded or cannot be looked up. A row keeps 140 characters of a prompt, so a link that ends a
 prompt that long is ignored: its number may have been cut short. Two such issues in the plan, or one
 that differs from the branch's, link nowhere and leave both lanes with `cannot-match`. The
@@ -5946,11 +5948,20 @@ from a bounded two-MiB transcript-prefix scan, excluding generated titles, compa
 recognized injected messages and Compass's own command typed in a Claude Code session
 (`/compass:compass`, any action), which asked Compass rather than the agent. Codex's `$compass` is not
 recognised yet and is read like any prompt. The scan reads past each of those to the
-next prompt the reader typed. An unread prefix yields no first prompt; it never substitutes
+next prompt. An unread prefix yields no first prompt; it never substitutes
 a later record. A first prompt that is a harness control such as `/clear` is still the first
 prompt, published with the boolean `first_prompt_control`. No goal is drafted from it, none is
 drafted from a later record in its place, and the server refuses to adopt it. Source text is at most 140 characters plus the clipping mark. The page names an
 excerpt rather than silently adopting a longer prompt. Missing source times prevent adoption.
+
+On Claude Code the first prompt may instead be a message another local session sent this one, when
+Claude Code marked its record as a verified local peer's (`origin.kind` `peer`, `verifiedLocal`
+true). Its words come from the record's `origin.body`, never the envelope around them, with the same
+redaction and bound. The sending session's name is published beside them as `first_prompt_sender`,
+redacted and bounded to 80 characters, and is None for a typed prompt. A peer's text that would be
+a harness control if typed is passed over, since the harness does not run it. Neither is kept in this
+store: a row that carries a sender keeps no first prompt here. A peer's message is never a latest
+prompt, an instruction, a typed press or consent.
 
 A Claude Code session that states a goal with `/goal` has it read from the transcript's own
 records, not from the prompt: the `goal_status` attachment that carries the condition, and the

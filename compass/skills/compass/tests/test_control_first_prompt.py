@@ -115,6 +115,7 @@ class TheFirstPromptReadStopsAtTheControlTest(unittest.TestCase):
                 "first_prompt": "/login",
                 "first_prompt_at": 1780019201.0,
                 "first_prompt_control": True,
+                "first_prompt_sender": None,
             },
             result,
         )

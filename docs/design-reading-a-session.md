@@ -3262,6 +3262,31 @@ proof remains stricter than ordinary fragment recovery and is not inferred from 
 Expanding shared fields was rejected because it would send wider text through unrelated callers.
 This change establishes source coverage, not the accuracy of a model's assessment.
 
+### Amended 2026-12-07 (owner): a message another session sent may draft the goal
+
+Owner, 2026-12-07 (#1354), amending item 1 and the authorship paragraph. A Claude Code session
+another local session started holds no prompt the reader typed: the cross-session message is a
+`user` record marked `isMeta`, every prompt reader passed it over, and the session showed no goal.
+The owner ruled that such a message may draft the goal, labelled as sent by that session and never
+as words the reader typed.
+
+- Only a verified local peer counts: a main-thread record whose `origin` has kind `peer` and
+  `verifiedLocal` true, with the sending session's text in `origin.body` and its name in
+  `origin.name` (`records.peer_prompt`,
+  [the capture](captures/claude/peer-message-shapes-2.1.337-macos.jsonl)). The envelope and the
+  harness lines around it are never the draft.
+- Only the first-prompt read takes it. When it is the session's first prompt, `first_prompt`
+  carries its words and the new published field `first_prompt_sender` carries the sender's name;
+  the field is None for a typed prompt. A peer's text that would be a control if typed is passed
+  over rather than ending the read, because the harness does not run it.
+- The latest prompt, the instruction line, the observed record and typed consent still read typed
+  prompts only. A peer's message never authorizes anything a typed prompt does not.
+- Work map's prompt join counts the drafted words as it counts a first prompt, so a session a
+  peer asked to work on an item joins it by the link in that message.
+
+Authorship here is stated rather than inferred: Claude Code marked the record as another session's
+and verified that session was local.
+
 ## DEC-23: a Claude Code session's record of its checks may show the work
 
 Decided 2026-09-24 (DRC-4674). DRC-4676 builds the record and keeps it off every model prompt.

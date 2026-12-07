@@ -22,6 +22,7 @@
         "first_prompt": "Synthetic task for Wire the parser.",
         "first_prompt_at": 1899999370.0,
         "first_prompt_control": false,
+        "first_prompt_sender": null,
         "session_goal": null,
         "headless": null,
         "session_goal_cleared": null,
@@ -205,6 +206,7 @@
         "first_prompt": "Synthetic task for Wire the parser.",
         "first_prompt_at": 1899999370.0,
         "first_prompt_control": false,
+        "first_prompt_sender": null,
         "session_goal": null,
         "headless": null,
         "session_goal_cleared": null,
@@ -388,6 +390,7 @@
         "first_prompt": "Synthetic task for Wire the parser.",
         "first_prompt_at": 1899999370.0,
         "first_prompt_control": false,
+        "first_prompt_sender": null,
         "session_goal": {
           "text": "The placeholder parser handles every token type and its tests pass",
           "at": 1899999900.0
@@ -574,6 +577,7 @@
         "first_prompt": "Synthetic task for Wire the parser.",
         "first_prompt_at": 1899999370.0,
         "first_prompt_control": false,
+        "first_prompt_sender": null,
         "session_goal": {
           "text": "The placeholder parser handles every token type and its tests pass",
           "at": 1899999900.0

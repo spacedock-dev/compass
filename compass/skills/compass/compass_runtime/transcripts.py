@@ -1565,11 +1565,17 @@ def first_prompt(
     first prompt, and `first_prompt_control` says so, so the goal drafted from
     it (DRC-4766) offers nothing rather than the command. The read stops there
     either way: a later record is never called first.
+
+    On Claude Code a message another local session sent (`records.peer_prompt`) counts too, and
+    `first_prompt_sender` names that session, so nothing downstream can mistake it for words the
+    reader typed (#1354). It is None for a typed prompt. A peer's text that would be a control
+    if typed is passed over rather than stopping the read: the harness does not run it.
     """
     empty: dict[str, Any] = {
         "first_prompt": "",
         "first_prompt_at": None,
         "first_prompt_control": False,
+        "first_prompt_sender": None,
     }
     try:
         stat = os.stat(path)
@@ -1599,7 +1605,12 @@ def first_prompt(
                 candidate = _first_prompt_record(record, harness)
                 if candidate is None:
                     continue
-                body, at = candidate
+                body, at, sender = candidate
+                named = records.safe_text(sender, records.PROMPT_TITLE_CAP_CHARS).strip()
+                # A peer's control text is not run, and a peer that names no one after the
+                # sender's redaction is no attributable sender: neither is a first prompt.
+                if sender and (harness_control_prompt(config, body) or not named):
+                    continue
                 rendered = prompt_title(config, body, records.INSTRUCTION_CAP_CHARS)
                 result = {
                     "first_prompt": records.safe_text(rendered, records.INSTRUCTION_CAP_CHARS + 1),
@@ -1607,6 +1618,7 @@ def first_prompt(
                     # The raw body, as the shared rule requires: only its
                     # opening tag says a command was a local one (DRC-4764).
                     "first_prompt_control": harness_control_prompt(config, body),
+                    "first_prompt_sender": named or None,
                 }
                 if harness == "codex" and sid:
                     result["native_first_prompt"] = _codex_prompt_ref(
@@ -1625,7 +1637,10 @@ def first_prompt(
     return result
 
 
-def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, float] | None:
+def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, float, str] | None:
+    """A record's prompt as (text, time, sender), or None. The sender is "" unless the text is
+    a verified local peer's (`records.peer_prompt`), which only a Claude Code transcript has."""
+    sender = ""
     if harness == "codex":
         kind, body, at = _codex_scan_record(record)
         if kind != "prompt":
@@ -1633,10 +1648,14 @@ def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, flo
     elif harness == "claude":
         if record.get("isCompactSummary") is True or record.get("isSidechain") is True:
             return None
-        signal = records._turn_signal(record, "claude")  # noqa: SLF001
-        if not signal or signal[0] != "prompt":
-            return None
-        body = records.extract_text(records.message_dict(record).get("content"))
+        peer = records.peer_prompt(record)
+        if peer is not None:
+            body, sender = peer
+        else:
+            signal = records._turn_signal(record, "claude")  # noqa: SLF001
+            if not signal or signal[0] != "prompt":
+                return None
+            body = records.extract_text(records.message_dict(record).get("content"))
         at = records.parse_ts(record.get("timestamp") or "") or 0.0
     else:
         return None
@@ -1648,7 +1667,7 @@ def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, flo
         or (harness == "claude" and records.compass_command(body))
     ):
         return None
-    return body, at
+    return body, at, sender
 
 
 # ---------------------------------------------------------------------------

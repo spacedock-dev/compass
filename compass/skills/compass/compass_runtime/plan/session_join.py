@@ -197,7 +197,7 @@ def _prompt_issues(text: str, clip: int | None) -> set[tuple[str, str, str]]:
 def prompt_lanes(
     prompts: Iterable[str], issues: Mapping[str, IssueRef], *, clip: int | None = None
 ) -> set[str]:
-    """The lanes whose issue a prompt the person typed names by address or `owner/repo#number`.
+    """The lanes whose issue a session's prompt names by address or `owner/repo#number`.
 
     The caller joins a session only when exactly one lane is named, as with a branch. An issue
     outside the plan is not counted, so a prompt naming it beside one plan issue still joins.
