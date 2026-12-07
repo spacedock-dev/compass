@@ -173,4 +173,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "586ad8dad736f86453871d5a8a506e8f4809a7a267e536218260b6fe29c5feaa": (
         "e43eaf9791f53f9453f734b6a1167bf9b0283c1c62a887c95a237aeb0e447b46"
     ),
+    # claude_data.analyze_transcript records Claude write and edit calls for the Work map join; no
+    # Codex derivation path calls it
+    "cad6382d0f64687eab1740b46ce89fad57755a877ba4f36985015c7e44bfc11a": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "a6eb920d158ca171990589d5efb5440332421f960bed69bd861d0b6d5b423893": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "8817472b33be1c76c538a8fa396c70c4632b7bb59e21993d3f943d1f182494cb": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
