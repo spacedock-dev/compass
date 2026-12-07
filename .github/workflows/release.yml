@@ -299,13 +299,17 @@ jobs:
       - name: Run the full validation suite on the release tree
         # On a resume too: the target is then a release commit this run did not write,
         # and it is validated again rather than trusted from the run that pushed it.
+        # The dashboard suite runs through scripts/run_tests.py, the runner validate.yml and the
+        # quality gate use, so the release gives the verdict every pull request got: a test that
+        # passes on its isolated retry is listed, not fatal. Plain `unittest discover` here
+        # stopped v3.6.0 twice on a flake every gate run before it had passed on retry.
         timeout-minutes: 20
         run: |
           set -euo pipefail
           python3 scripts/validate_plugins.py
           python3 -m unittest scripts/tests/test_validate_plugins.py
           python3 -m unittest scripts/tests/test_bump_version.py
-          python3 -m unittest discover -s compass/skills/compass/tests -t .
+          python3 scripts/run_tests.py -s compass/skills/compass/tests -t .
 
       - name: Record the validated commit
         id: verified

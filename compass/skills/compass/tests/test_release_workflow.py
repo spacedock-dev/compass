@@ -361,7 +361,6 @@ echo "sha=$SHA" >> "$GITHUB_OUTPUT"
 """.strip(): "The tree verifier hands its proven SHA to the publisher.",
         "python3 -m pip install --disable-pip-version-check --only-binary=:all: "
         "--require-hashes --requirement requirements-release.txt": "Validate installs the same hashed requirements and wheels with equivalent pip flags.",
-        "python3 -m unittest discover -s compass/skills/compass/tests -t .": "Validate and the quality gate run this same suite through the parallel test runner.",
     }
 
     @staticmethod
@@ -997,10 +996,11 @@ class PublishingJobRunsNoFrontendCodeTest(unittest.TestCase):
         # credential does.
         for command in commands("release"):
             self.assertNotIn("unittest discover", command)
+            self.assertNotIn("run_tests.py", command)
             self.assertNotRegex(
                 command, r"validate_plugins\.py(?!\s+--(public-text|runtime-files))", command
             )
-        self.assertTrue(any("unittest discover" in c for c in commands("verify-tree")))
+        self.assertTrue(any("scripts/run_tests.py" in c for c in commands("verify-tree")))
         self.assertTrue(any("validate_plugins.py" in c for c in commands("verify-tree")))
 
     def test_the_python_entry_points_it_keeps_never_start_node(self) -> None:
@@ -2021,7 +2021,7 @@ class GateParityTest(unittest.TestCase):
         names = [s.get("name") or s.get("uses") for s in listed]
         install = next(i for i, s in enumerate(listed) if "pip install" in s.get("run", ""))
         setup = next(i for i, s in enumerate(listed) if "setup-python" in s.get("uses", ""))
-        suite = next(i for i, s in enumerate(listed) if "unittest discover" in s.get("run", ""))
+        suite = next(i for i, s in enumerate(listed) if "scripts/run_tests.py" in s.get("run", ""))
         self.assertLess(setup, install, names)
         self.assertLess(install, suite, names)
         self.assertEqual("3.12", listed[setup]["with"]["python-version"])
@@ -2035,10 +2035,25 @@ class GateParityTest(unittest.TestCase):
             "python3 scripts/validate_plugins.py",
             "python3 -m unittest scripts/tests/test_validate_plugins.py",
             "python3 -m unittest scripts/tests/test_bump_version.py",
-            "python3 -m unittest discover -s compass/skills/compass/tests -t .",
+            "python3 scripts/run_tests.py -s compass/skills/compass/tests -t .",
         ):
             self.assertIn(command, run)
         self.assertNotIn("continue-on-error", listed[suite])
+
+    def test_the_release_runs_the_dashboard_suite_the_way_pull_requests_do(self) -> None:
+        # v3.6.0 was stopped twice by a flake every gate run had passed on its retry, because the
+        # release alone ran plain `unittest discover`. The same runner gives the same verdict.
+        run = next(
+            s["run"] for s in steps("verify-tree") if "scripts/run_tests.py" in s.get("run", "")
+        )
+        self.assertNotIn("unittest discover", run)
+        validate = load(WORKFLOWS / "validate.yml")
+        pr_runs = "\n".join(
+            step.get("run", "")
+            for job in validate["jobs"].values()
+            for step in job.get("steps", [])
+        )
+        self.assertIn("python3 scripts/run_tests.py -s compass/skills/compass/tests -t .", pr_runs)
 
     def test_the_tree_is_validated_on_a_resume_as_well(self) -> None:
         # A resumed release publishes a commit this run did not build, so its tree is

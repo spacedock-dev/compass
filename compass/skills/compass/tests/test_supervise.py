@@ -1614,3 +1614,20 @@ class ThePollFallbackLimitIsDocumentedTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ATestCannotShutTheProcessRunnerTest(unittest.TestCase):
+    """The test package refuses the real shutdown, so one test cannot starve every later one."""
+
+    def test_an_unpatched_kill_all_is_refused_and_the_runner_stays_open(self) -> None:
+        with self.assertRaisesRegex(AssertionError, "Patch supervise._SHUTDOWN"):
+            supervise.kill_all()
+        self.assertFalse(supervise.closed())
+        result = supervise.run([sys.executable, "-c", "raise SystemExit(7)"], timeout=30)
+        self.assertEqual(7, result.returncode)
+
+    def test_a_test_with_its_own_switch_shuts_only_that_switch(self) -> None:
+        with mock.patch.object(supervise, "_SHUTDOWN", threading.Event()):
+            supervise.kill_all()
+            self.assertTrue(supervise.closed())
+        self.assertFalse(supervise.closed())
