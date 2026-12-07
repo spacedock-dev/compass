@@ -858,6 +858,21 @@ def _adopted_entry(
     return adopted[0] if adopted else ""
 
 
+def _goal_head(
+    row: Mapping[str, Any], own: list[Any], goal: str, bound_goal_fact: str | None
+) -> list[Part]:
+    """The "Back to my goal" line, citing the message an adopted goal was taken from."""
+    if row.get("annotation_goal_source") not in reading.PROMPT_SOURCES:
+        return [f"Back to my goal: {goal}"]
+    if fact_id := _adopted_entry(row, own, goal, bound_goal_fact):
+        return [f"Back to my goal: {goal}", {"entry": fact_id}]
+    # A goal another session sent has no message of the reader's behind it to read whole, so its
+    # saved words stand as they are: already marked "…" where the first prompt was cut.
+    if row.get("annotation_goal_source") == records.PROMPT_SENT:
+        return [f"Back to my goal: {goal}"]
+    return [f"Back to my goal: {goal.rstrip('…')}…"]
+
+
 def compose(
     row: Mapping[str, Any],
     facts: Iterable[Any],
@@ -922,12 +937,7 @@ def compose(
     )
     if not departed and claim is None and not failed:
         return {"ok": False, "reason": REASON_NOTHING}
-    head: list[list[Part]] = [[f"Back to my goal: {goal}"]] if goal.strip() else []
-    if head and row.get("annotation_goal_source") in reading.PROMPT_SOURCES:
-        if fact_id := _adopted_entry(row, own, goal, bound_goal_fact):
-            head[0].append({"entry": fact_id})
-        else:
-            head[0][0] = f"Back to my goal: {goal.rstrip('…')}…"
+    head: list[list[Part]] = [_goal_head(row, own, goal, bound_goal_fact)] if goal.strip() else []
     # A contradicted claim is a departure of the claims row; an unshown one is a question, and the
     # producer keeps no detail for it.
     said: list[tuple[list[Part], str]] = (
