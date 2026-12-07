@@ -260,11 +260,11 @@ export const crowdedSources: readonly WireSource[] = [
 export const crowdedSourceRows = [
   'Model ship · goalsRead',
   'Model ship · inventory 1Read',
-  'Model ship · inventory 2RefusedThe file is not on the branch.',
+  'Model ship · inventory 2Refused · The file is not on the branch.',
   'Model ship · Spare partsRead',
-  'Model ship · draftRefusedThe branch is missing.',
+  'Model ship · draftRefused · The branch is missing.',
   'Item briefs7 read',
-  'Item brief · mastRefusedThe source did not have the expected format.',
+  'Item brief · mastRefused · The source did not have the expected format.',
   'CoordinationRead',
 ] as const;
 

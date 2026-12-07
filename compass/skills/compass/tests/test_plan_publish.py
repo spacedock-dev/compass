@@ -66,6 +66,7 @@ READY_FIELDS = {
     "sources",
     "logRejected",
     "trackerRead",
+    "unreadSessionStores",
     "limits",
 }
 LIMITS = "Compass cannot detect health information or confidential text typed into these sources."
@@ -499,7 +500,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         result = model.PlanResult(plan, model.PlanDiagnostics((), None))
         with mock.patch.object(readers, "read_plan", return_value=result):
             actual, _ = self.payload()
-        self.assertEqual(actual, expected)
+        self.assertEqual(actual, {**expected, "unreadSessionStores": []})
 
         case = work_map_fixture("step-done-when.json")
         descriptions = case["descriptions"]
@@ -590,13 +591,16 @@ class PlanPublicationTest(PlanRepoTestCase):
                     "proposal",
                     "date",
                     "additionalDates",
-                },
+                }
+                | ({"stepsReason"} if goal is second else set()),
             )
             for step in goal["steps"]:
                 self.assertEqual(set(step), {"n", "name", "doneWhen", "items"})
         self.assertCountEqual(
             [slug for step in first["steps"] for slug in step["items"]], first["lanes"]
         )
+
+        self.assertEqual("no-steps", second["stepsReason"])
 
     def tracker_plan(
         self, *, mixed: bool = False, count: int = 1, asks: int = 0, **extra: Any
@@ -730,7 +734,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             optional = (
                 {"waitsOn", "waitsOnOmitted", "reason", "summary", "checklist"}
                 if key == "lanes"
-                else set()
+                else {"itemCap"}
             )
             self.assertEqual(set(payload[key][0]), publish.PLAN_ITEM_FIELDS[key] - optional)
         self.assertEqual(payload["goals"][0]["steps"], [])
@@ -1237,7 +1241,7 @@ class PlanPublicationTest(PlanRepoTestCase):
                     optional = (
                         {"waitsOn", "waitsOnOmitted", "reason", "summary", "checklist"}
                         if key == "lanes"
-                        else set()
+                        else {"itemCap"}
                     )
                     self.assertEqual(set(row), publish.PLAN_ITEM_FIELDS[key] - optional)
                     if row["date"] is not None:
@@ -2445,6 +2449,29 @@ class PlanPublicationTest(PlanRepoTestCase):
         )
         self.assertEqual(["Check the test hull?"], [ask["text"] for ask in payload["asks"]])
 
+    def test_capped_tracker_read_publishes_the_limit_on_its_source_and_goal(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        pages = tuple(
+            github.milestone_page(
+                *(github.issue(n) for n in range(start, start + 50)),
+                total=201,
+                next_cursor=f"page-{start}",
+            )
+            for start in range(1, 201, 50)
+        )
+        payload, _ = self.tracker_ask_payload((github.MILESTONE, (github.MILESTONE_INFO, *pages)))
+        (source,) = (row for row in payload["sources"] if row["kind"] == "github milestone")
+        (goal,) = (row for row in payload["goals"] if row["id"].startswith("github-"))
+        self.assertEqual(("ok", 200), (source["state"], source["itemCap"]))
+        self.assertEqual(200, goal["itemCap"])
+        self.assertEqual(200, len(goal["lanes"]))
+        (expired,) = (
+            row for row in payload["trackerRead"]["localSources"] if row["kind"] == source["kind"]
+        )
+        self.assertEqual("expired", expired["state"])
+        self.assertNotIn("itemCap", expired)
+
     def test_different_signed_in_accounts_leave_tracker_asks_unmeasured(self) -> None:
         from . import test_plan_github as github  # noqa: PLC0415
 
@@ -2738,6 +2765,8 @@ class PlanPublicationTest(PlanRepoTestCase):
                 "proposal",
                 "date",
                 "additionalDates",
+                "itemCap",
+                "stepsReason",
             },
             "goals.steps": {"n", "name", "doneWhen", "items"},
             "lanes": {
@@ -2778,7 +2807,16 @@ class PlanPublicationTest(PlanRepoTestCase):
             "trackerRead": {"freshForMs", "localGoals", "localLanes", "localSources", "updates"},
             "trackerRead.update": {"freshForMs", "goals", "lanes", "sources"},
             "trackerRead.changes": {"remove", "upsert"},
-            "sources": {"label", "kind", "fileLabel", "position", "state", "reason", "link"},
+            "sources": {
+                "label",
+                "kind",
+                "fileLabel",
+                "position",
+                "state",
+                "reason",
+                "link",
+                "itemCap",
+            },
         }
         self.assertEqual(publish.PLAN_ITEM_FIELDS, expected)
         for fixture, files, brief, brief_text, log in (
@@ -2837,6 +2875,8 @@ class PlanPublicationTest(PlanRepoTestCase):
                             optional = (
                                 {"waitsOn", "waitsOnOmitted", "reason", "summary", "checklist"}
                                 if name == "lanes"
+                                else {"itemCap"}
+                                if name in ("goals", "sources")
                                 else set()
                             )
                             self.assertEqual(set(row), fields - optional)
@@ -2875,6 +2915,20 @@ class PlanPublicationTest(PlanRepoTestCase):
                 for date in [*dates, *additional]:
                     self.assertEqual({"label", "at"}, set(date))
 
+    def test_a_path_shaped_repository_label_stays_out_of_published_sources(self) -> None:
+        self.configure()
+        file = self.home / settings.FILENAME
+        doc = json.loads(file.read_bytes())
+        doc["repos"][0]["label"] = "/tmp/work-map-label-canary"
+        doc["repos"].append({**doc["repos"][0], "label": "Repository 1"})
+        file.write_text(json.dumps(doc), encoding="utf-8")
+        plan, body = self.payload(self.application(git_probe_enabled=False))
+        self.assertEqual("ready", plan["state"])
+        self.assertNotIn(b"work-map-label-canary", body)
+        files = [row for row in plan["sources"] if row["kind"] in ("goals", "inventory")]
+        self.assertEqual({"goals", "inventory"}, {row["kind"] for row in files})
+        self.assertEqual({"Repository 1", "Repository 1 (2)"}, {row["label"] for row in files})
+
     def test_sources_tell_files_of_one_kind_apart_without_paths(self) -> None:
         self.write_sources(STAND_IN)
         (self.repo / "plan" / "parts.md").write_text(STAND_IN["built"], encoding="utf-8")
@@ -2909,7 +2963,11 @@ class PlanPublicationTest(PlanRepoTestCase):
                 ("draft inventory", "Spare parts", 3, "refused", "branch missing"),
             ],
         )
-        self.assertTrue(all(set(s) == publish.PLAN_ITEM_FIELDS["sources"] for s in plan["sources"]))
+        self.assertTrue(
+            all(
+                set(s) == publish.PLAN_ITEM_FIELDS["sources"] - {"itemCap"} for s in plan["sources"]
+            )
+        )
         self.assertEqual({s["fileLabel"] for s in plan["sources"]}, {None, "Spare parts"})
         self.assertNotIn(b"uncommitted-canary", body)
         self.assertNotIn(b"parts.md", body)

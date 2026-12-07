@@ -144,7 +144,7 @@ describe('the Plan destination follows the published plan', () => {
       'aria-current',
       'page',
     );
-    expect(screen.getByRole('heading', { name: 'Set up Work map' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Set up the Work map' })).toBeVisible();
     expect(screen.queryByText('Should the pickup shelf stay open on Sundays?')).toBeNull();
   });
 
@@ -340,10 +340,10 @@ describe('the Plan destination follows the published plan', () => {
     });
     await page.settle();
     const row = within(screen.getByRole('region', { name: 'Sources' })).getByRole('listitem');
-    expect(within(row).getByText('Refused', { exact: true })).toBeVisible();
+    expect(within(row).getByText('Refused ·', { exact: true })).toBeVisible();
     expect(within(row).getByText(sentence, { exact: true })).toBeVisible();
     // The server's own words never reach the page; only the sentence does.
-    expect(row.textContent).toBe(`Pickup trackerRefused${sentence}`);
+    expect(row.textContent).toBe(`Pickup trackerRefused · ${sentence}`);
   });
 
   it('tells files of one kind apart, folds a missing draft branch and counts the lane briefs', async () => {
@@ -404,8 +404,8 @@ describe('the Plan destination follows the published plan', () => {
       [
         'Model ship · inventory 1Read',
         'Model ship · inventory 2Read',
-        'Model ship · draft · inventory 1RefusedMarked private.',
-        'Model ship · draftRefusedThe branch is missing.',
+        'Model ship · draft · inventory 1Refused · Marked private.',
+        'Model ship · draftRefused · The branch is missing.',
       ],
     ],
     [
@@ -415,8 +415,8 @@ describe('the Plan destination follows the published plan', () => {
         ['Model ship', 'inventory', 2, 'branch missing'],
       ],
       [
-        'Model ship · inventory 1RefusedThe branch is missing.',
-        'Model ship · inventory 2RefusedThe branch is missing.',
+        'Model ship · inventory 1Refused · The branch is missing.',
+        'Model ship · inventory 2Refused · The branch is missing.',
       ],
     ],
     [
@@ -430,9 +430,9 @@ describe('the Plan destination follows the published plan', () => {
       ],
       [
         'Model ship · goalsRead',
-        'Model ship · draftRefusedThe branch is missing.',
+        'Model ship · draftRefused · The branch is missing.',
         'Lamp · goalsRead',
-        'Lamp · draftRefusedThe branch is missing.',
+        'Lamp · draftRefused · The branch is missing.',
       ],
     ],
     [
@@ -441,7 +441,10 @@ describe('the Plan destination follows the published plan', () => {
         ['Lane briefs', 'lane briefs', null, null],
         ['mast', 'lane brief', null, 'malformed'],
       ],
-      ['Item briefs0 read', 'Item brief · mastRefusedThe source did not have the expected format.'],
+      [
+        'Item briefs0 read',
+        'Item brief · mastRefused · The source did not have the expected format.',
+      ],
     ],
     [
       'refused briefs without a lane name are counted by reason',
@@ -454,8 +457,8 @@ describe('the Plan destination follows the published plan', () => {
       ],
       [
         'Item briefs1 read',
-        'Item briefRefusedCompass could not use this brief’s file name.',
-        '2 item briefsRefusedThe source did not have the expected format.',
+        'Item briefRefused · Compass could not use this brief’s file name.',
+        '2 item briefsRefused · The source did not have the expected format.',
       ],
     ],
   ] as const)(
@@ -651,7 +654,7 @@ describe('tracker plans on Plan', () => {
 
   it.each([
     ['empty', null, 'No items found'],
-    ['refreshing', 'refreshing', 'Reading Linear…'],
+    ['refreshing', 'refreshing', 'Reading…'],
     ['refused', 'signed-out', 'Sign in to Linear with your Linear CLI.'],
     ['refused', 'partial-result', 'Linear returned an incomplete read.'],
   ] as const)('shows the Linear source state %s (%s)', async (state, reason, message) => {
@@ -691,7 +694,7 @@ describe('tracker plans on Plan', () => {
     await page.settle();
     const sources = within(screen.getByRole('region', { name: 'Sources' }));
     expect(sources.getByText('github-issue')).toBeVisible();
-    expect(sources.getByText('Refused')).toBeVisible();
+    expect(sources.getByText('Refused ·')).toBeVisible();
     for (const name of ['Design', 'Tracker', 'Diagrams']) {
       expect(screen.queryByRole('heading', { name, level: 2 })).toBeNull();
     }
@@ -751,10 +754,10 @@ describe('tracker plans on Plan', () => {
     const page = mountPlan({ ...readyPlan, sources: [...readyPlan.sources, ...remote.sources] });
     await page.settle();
     const sources = within(screen.getByRole('region', { name: 'Sources' }));
-    expect(sources.getByText('Reading GitHub…')).toBeVisible();
+    expect(sources.getByText('Reading…')).toBeVisible();
     page.getResponses['/api/plan'] = () => Promise.reject(new Error('offline'));
     await act(async () => page.clock.advance(1_000));
-    expect(sources.queryByText('Reading GitHub…')).toBeNull();
+    expect(sources.queryByText('Reading…')).toBeNull();
     expect(sources.getByText('Compass could not refresh Work map.')).toBeVisible();
     expect(screen.getByText(readyPlan.asks[0].text)).toBeVisible();
   });
@@ -770,8 +773,8 @@ describe('tracker plans on Plan', () => {
     page.getResponses['/api/plan'] = { ...githubPlan('retrying'), trackerAsksEnabled: true };
     await act(async () => page.clock.advance(FALLBACK_POLL_MS));
     expect(sources.getByText(signedOut)).toBeVisible();
-    expect(sources.queryByText('Reading GitHub…')).toBeNull();
-    expect(sources.getByText('Not measured.')).toBeVisible();
+    expect(sources.queryByText('Reading…')).toBeNull();
+    expect(sources.getByText("Couldn't read ·")).toBeVisible();
     expect(screen.getByText('Item progress is not measured.')).toBeVisible();
     expect(screen.getByText('Tracker asks are not measured.')).toBeVisible();
 
@@ -936,7 +939,7 @@ describe('tracker plans on Plan', () => {
 
   it.each([
     ['refused', 'Sign in to GitHub with your GitHub CLI.'],
-    ['refreshing', 'Reading GitHub…'],
+    ['refreshing', 'Reading…'],
     ['expired', 'The last read is out of date.'],
   ] as const)('says progress is not measured when the source is %s', async (state, reason) => {
     const page = mountPlan(githubPlan(state));
@@ -949,7 +952,7 @@ describe('tracker plans on Plan', () => {
   it.each([
     ['refused', 'signed-out', 'Sign in to Linear with your Linear CLI.'],
     ['refused', 'partial-result', 'Linear returned an incomplete read.'],
-    ['refreshing', 'refreshing', 'Reading Linear…'],
+    ['refreshing', 'refreshing', 'Reading…'],
     ['expired', 'expired', 'The last read is out of date.'],
   ] as const)(
     'keeps the GitHub count when Linear is %s (%s)',
@@ -964,7 +967,7 @@ describe('tracker plans on Plan', () => {
       expect(goal.getByText('0 of 1 done')).toBeVisible();
       const sources = within(screen.getByRole('region', { name: 'Sources' }));
       expect(sources.getByText(explanation)).toBeVisible();
-      expect(sources.getByText('Not measured.')).toBeVisible();
+      if (state !== 'refreshing') expect(sources.getByText("Couldn't read ·")).toBeVisible();
     },
   );
 
@@ -1047,8 +1050,8 @@ describe('tracker plans on Plan', () => {
 
 describe('tracker links and lane absences', () => {
   it.each([
-    ['none-found', 'Compass found no session for this'],
-    ['cannot-match', "Compass can't tell which sessions work on this"],
+    ['none-found', 'No session found'],
+    ['cannot-match', "Can't tell which sessions"],
     ['not-checked', 'Sessions not checked yet'],
   ] as const)('says which absence applies (%s)', async (reason, words) => {
     const page = mountPlan(laneAbsencePlan(reason));
@@ -1056,12 +1059,25 @@ describe('tracker links and lane absences', () => {
     const goal = openGoal('Open the new library');
     expect(goal.getByText(words)).toBeVisible();
     for (const other of [
-      'Compass found no session for this',
-      "Compass can't tell which sessions work on this",
+      'No session found',
+      "Can't tell which sessions",
       'Sessions not checked yet',
     ].filter((absence) => absence !== words)) {
       expect(goal.queryByText(other)).toBeNull();
     }
+  });
+
+  it('keeps unread store uncertainty on an item without a matched session', async () => {
+    const page = mountPlan({ ...laneAbsencePlan('cannot-match'), unreadSessionStores: ['codex'] });
+    await page.settle();
+    const goal = openGoal('Open the new library');
+    expect(goal.getByText("Can't tell which sessions")).toBeVisible();
+    expect(goal.queryByText('No session found')).toBeNull();
+    fireEvent.click(goal.getByRole('button', { name: 'Details for Put up the welcome sign' }));
+    const panel = within(screen.getByRole('complementary', { name: 'Put up the welcome sign' }));
+    expect(panel.getByText(/Codex's session files.*read access/)).toBeVisible();
+    expect(panel.getByText("Compass can't tell which sessions work on this.")).toBeVisible();
+    expect(panel.queryByText(/Compass found no session|No session found/)).toBeNull();
   });
 
   it.each(['done', 'dropped'] as const)('says no absence on a %s lane', async (state) => {
@@ -1070,8 +1086,8 @@ describe('tracker links and lane absences', () => {
     openGoal('Open the new library');
     expect(screen.getByText('Put up the welcome sign')).toBeVisible();
     for (const words of [
-      'Compass found no session for this',
-      "Compass can't tell which sessions work on this",
+      'No session found',
+      "Can't tell which sessions",
       'Sessions not checked yet',
     ]) {
       expect(screen.queryByText(words)).toBeNull();
@@ -1079,7 +1095,7 @@ describe('tracker links and lane absences', () => {
   });
 
   it.each([
-    ['none-found', 'Compass found no session for this'],
+    ['none-found', 'No session found'],
     ['not-checked', 'Sessions not checked yet'],
   ])('shows the reader a known session without a contradictory %s note', async (reason, words) => {
     const plan = githubPlan('ok');
@@ -1106,7 +1122,7 @@ describe('tracker links and lane absences', () => {
       expect(
         goal.getByRole('link', { name: /^Open session Review the shelf layout/ }),
       ).toBeVisible();
-      expect(goal.queryByText("Compass can't tell which sessions work on this")).toBeNull();
+      expect(goal.queryByText("Can't tell which sessions")).toBeNull();
     },
   );
 
@@ -1125,7 +1141,7 @@ describe('tracker links and lane absences', () => {
   });
 
   it.each([
-    ['none-found', [], 'Compass found no session for this'],
+    ['none-found', [], 'No session found'],
     ['not-checked', null, 'Sessions not checked yet'],
   ] as const)('a reader sees the %s note on the lane alone', async (reason, sessions, words) => {
     const page = mountPlan(openAskLanePlan(reason, sessions));

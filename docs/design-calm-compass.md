@@ -378,11 +378,11 @@ wording when its redesign ships. Route tokens still belong to the router.
 | Not measured | New label | A lane with no usable state, or an incomplete tracker read | Planned, a lane not started | Plan lane group and tracker source state |
 | Planned | New label | A lane whose tracker row is not started | Not measured | Plan lane and tracker group |
 | Product decisions | New label | Decisions from the plan design notes | Decisions, the Project tab | Design section on Plan |
-| Read the full guide | New label | The link from Plan setup to the public setup guide | Set up Work map, the setup heading | Plan setup, before a settings file exists, and Plan when its settings are refused |
+| Read the full guide | New label | The link from Plan setup to the public setup guide | Set up the Work map, the setup heading | Plan setup, before a settings file exists, and Plan when its settings are refused |
 | Reading GitHub… | New label | A GitHub read is queued or running | A complete empty read | Tracker source on Plan |
 | Reading Linear… | New label | A Linear read is queued or running | A complete empty read | Tracker source on Plan |
 | Sessions not checked yet | New label | The board has not listed sessions yet, or the board does not list a matched session yet | Compass found no session for this | Plan lane |
-| Set up Work map | New label | The heading over the prompt that has a coding agent write the Plan settings | Read the full guide, the link to the manual steps | Plan setup, before a settings file exists |
+| Set up the Work map | New label | The heading over the prompt that has a coding agent write the Plan settings | Read the full guide, the link to the manual steps | Plan setup, before a settings file exists |
 | Status not recognised | New label | A tracker status word the settings do not list, never echoed | Not measured | Plan lane group and tracker row |
 | Target | New label | The tracker’s planned date for a goal | Completed, a recorded outcome | Plan goal dates |
 | Tracker asks | New label | Open issues with a declared label assigned to the signed-in account | Log asks and sessions waiting for a reply | Waiting on you on Plan |

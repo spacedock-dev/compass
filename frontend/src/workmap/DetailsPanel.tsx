@@ -6,10 +6,18 @@ import { Icon } from '../ui/icons';
 import { titleLink } from '../ui/link';
 import { IssueLink, SessionChip, StateBadge } from './WorkMapItem';
 import { RepoDate, TrackerLink } from './WorkMapSections';
-import { laneAbsences, stepLabel, type ItemPlacement, type WorkMapItem } from './model';
+import type { SessionStoreKey } from '../api/plan';
+import {
+  laneAbsences,
+  sessionStoreGap,
+  stepLabel,
+  type ItemPlacement,
+  type WorkMapItem,
+} from './model';
 
 export function DetailsPanel({
   placement: { item, goal, step },
+  unreadSessionStores,
   byId,
   openVersion,
   returningSession,
@@ -18,6 +26,7 @@ export function DetailsPanel({
   onClose,
 }: {
   readonly placement: ItemPlacement;
+  readonly unreadSessionStores: readonly SessionStoreKey[];
   readonly byId: ReadonlyMap<string, WorkMapItem>;
   readonly openVersion: number;
   readonly returningSession: string | null;
@@ -67,8 +76,7 @@ export function DetailsPanel({
   const reason =
     (item.state === 'blocked' || item.state === 'waiting' || item.state === 'dropped') &&
     item.reason?.trim();
-  const sessionAbsence =
-    item.sessionsReason ?? (item.sessions === null ? 'not-checked' : 'none-found');
+  const sessionAbsence = item.sessionsReason ?? 'not-checked';
   return (
     <aside
       ref={panel}
@@ -144,6 +152,12 @@ export function DetailsPanel({
           {(!sessions.length || item.sessionsReason === 'cannot-match') && (
             <p className="m-0 text-body text-muted-foreground">{laneAbsences[sessionAbsence]}.</p>
           )}
+          {item.sessionsReason === 'cannot-match' &&
+            unreadSessionStores.map((store) => (
+              <p key={store} className="m-0 text-body text-muted-foreground">
+                {sessionStoreGap(store)}
+              </p>
+            ))}
           {sessions.length > 0 && (
             <ul role="list" className="m-0 grid list-none gap-2 p-0">
               {sessions.map((session) => {

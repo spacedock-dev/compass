@@ -36,11 +36,13 @@ class PlanSessions(NamedTuple):
     folders: SessionFolders
     complete: bool
     waiting: SessionWaits = ()
+    unread_stores: tuple[str, ...] = ()
 
 
 class PlanCoverage(NamedTuple):
     collector_failed: bool = False
     aged_out_unended: bool = False
+    unread_stores: tuple[str, ...] = ()
 
     def complete(self, *, show_all: bool) -> bool:
         return not (self.collector_failed or (self.aged_out_unended and not show_all))
@@ -175,7 +177,7 @@ class Snapshot:
                     or self._entries.get((window_hours, True)) is not all_sessions
                 ):
                     waiting = ()
-        return PlanSessions(newest.folders, complete, waiting)
+        return PlanSessions(newest.folders, complete, waiting, newest.coverage.unread_stores)
 
     def _entry_is_fresh(
         self,

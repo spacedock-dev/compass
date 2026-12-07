@@ -6,7 +6,7 @@ import re
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from hashlib import sha256
-from itertools import batched
+from itertools import batched, islice
 from typing import TYPE_CHECKING, Literal
 
 from . import grammar, links, model, tracker_source, tracker_statuses
@@ -245,11 +245,11 @@ def _lookup(record: Record, key: str) -> Record:
     return grammar.dictionary(value)
 
 
-def _page(record: Record, *, limit: int, size: int) -> tuple[int, list[Record], str | None]:
+def _page(record: Record, *, limit: int | None, size: int) -> tuple[int, list[Record], str | None]:
     total = record["totalCount"]
     if type(total) is not int or total < 0:
         raise grammar.SettingsError
-    if total > limit:
+    if limit is not None and total > limit:
         raise TrackerError(Reason.LIMIT_EXCEEDED)
     values = record["nodes"]
     if not isinstance(values, list):
@@ -267,7 +267,9 @@ def _page(record: Record, *, limit: int, size: int) -> tuple[int, list[Record], 
     return total, [grammar.dictionary(item) for item in values], cursor if next_page else None
 
 
-def _members(read_page: PageReader, identity: str) -> tuple[Record, ...]:
+def _members(
+    read_page: PageReader, identity: str, *, allow_cap: bool = False
+) -> tuple[tuple[Record, ...], int | None]:
     total = None
     cursor = None
     cursors: set[str] = set()
@@ -276,7 +278,9 @@ def _members(read_page: PageReader, identity: str) -> tuple[Record, ...]:
         observed_id, connection = read_page(cursor)
         if observed_id != identity:
             raise TrackerError(Reason.PARTIAL)
-        count, nodes, cursor = _page(connection, limit=_MAX_ITEMS, size=_PAGE_SIZE)
+        count, nodes, cursor = _page(
+            connection, limit=None if allow_cap else _MAX_ITEMS, size=_PAGE_SIZE
+        )
         if total is not None and count != total:
             raise TrackerError(Reason.PARTIAL)
         total = count
@@ -285,11 +289,16 @@ def _members(read_page: PageReader, identity: str) -> tuple[Record, ...]:
             if node_id in rows:
                 raise TrackerError(Reason.PARTIAL)
             rows[node_id] = node
-        if cursor is None and len(rows) == total:
-            return tuple(rows.values())
-        if cursor is None or cursor in cursors or len(rows) >= total:
+        if cursor is None and len(rows) == total and total <= _MAX_ITEMS:
+            return tuple(rows.values()), None
+        if (cursor is None and len(rows) != total) or (
+            cursor is not None and (cursor in cursors or len(rows) >= total)
+        ):
             raise TrackerError(Reason.PARTIAL)
-        cursors.add(cursor)
+        if allow_cap and count > _MAX_ITEMS and len(rows) >= _MAX_ITEMS:
+            return tuple(islice(rows.values(), _MAX_ITEMS)), _MAX_ITEMS
+        if cursor is not None:
+            cursors.add(cursor)
     raise TrackerError(Reason.LIMIT_EXCEEDED)
 
 
@@ -517,7 +526,9 @@ def _enrich(
             _OPTIONAL_BATCH_SIZE,
         )
     )
-    ask_read = _ask_read(child, batches) if source.ask_labels else None
+    ask_read = (
+        _ask_read(child, batches) if source.ask_labels and not result.goals[0].item_cap else None
+    )
     labels = _blocked_labels(child, batches, source.blocked_labels) if source.blocked_labels else {}
     blockers = {}
     for batch in batches:
@@ -676,7 +687,9 @@ def _milestone(
         milestone = first if cursor is None else get_milestone(identity, cursor)
         return tracker_source.node_id(milestone["id"]), grammar.dictionary(milestone["issues"])
 
-    issues = [(issue, None) for issue in _members(page, identity)]
+    members, cap = _members(page, identity, allow_cap=True)
+    goal = replace(goal, item_cap=cap)
+    issues = [(issue, None) for issue in members]
     result = _rows(
         goal,
         issues,
@@ -711,19 +724,25 @@ def _parent(source: tracker_source.RepositoryDeclaration, child: TrackerCLI) -> 
         parent = first if cursor is None else get_parent(cursor)
         return tracker_source.node_id(parent["id"]), grammar.dictionary(parent["subIssues"])
 
-    direct = _members(page, identity)
+    direct, cap = _members(page, identity, allow_cap=True)
+    goal = replace(goal, item_cap=cap)
     issues = [(issue, None) for issue in direct]
     flat = _rows(
         goal,
         issues,
         address=links.github_repository(source.repo, "issues", source.number),
     )
+    root_id = _slug("issue", identity)
+    root_coordinate = model.IssueRef("github", source.repo, str(source.number))
+    if any(lane.slug == root_id or lane.issue == root_coordinate for lane in flat.lanes):
+        raise TrackerError(Reason.PARTIAL)
     try:
-        placed = _parent_steps(source, child, goal, identity, direct, flat)
+        placed = None if cap else _parent_steps(source, child, goal, identity, direct, flat)
     except (KeyError, ValueError, TrackerError):
         placed = None
     if placed is not None:
         return placed
+    flat = replace(flat, goals=(replace(flat.goals[0], steps_measured=False),))
     return _enrich(source, child, flat, issues)
 
 
@@ -749,7 +768,8 @@ def _step_children(
             raise TrackerError(Reason.PARTIAL)
         return tracker_source.node_id(node["id"]), connection
 
-    return _members(page, identity)
+    members, _ = _members(page, identity)
+    return members
 
 
 def _issue_done_when(child: TrackerCLI, issue: Record) -> str | None:
@@ -780,7 +800,9 @@ def _parent_steps(
         if type(count) is not int or count < 0:
             return None
         counts.append(count)
-    if not any(counts) or sum(count or 1 for count in counts) > _MAX_ITEMS:
+    if not any(counts):
+        return _enrich(source, child, flat, [(issue, None) for issue in direct])
+    if sum(count or 1 for count in counts) > _MAX_ITEMS:
         return None
 
     issues: list[IssueRow] = []
@@ -792,8 +814,6 @@ def _parent_steps(
     direct_coordinates = {lane.issue for lane in flat.lanes}
     root_id = _slug("issue", identity)
     root_coordinate = model.IssueRef("github", source.repo, str(source.number))
-    if root_id in direct_ids or root_coordinate in direct_coordinates:
-        return None
     reserved_ids = direct_ids | {root_id}
     reserved_coordinates = direct_coordinates | {root_coordinate}
     for issue, lane, count in zip(direct, flat.lanes, counts, strict=True):
@@ -926,7 +946,7 @@ def _milestone_done_when(child: TrackerCLI, repo: str, number: int) -> str | Non
 
 
 def _project_placement(
-    child: TrackerCLI, identity: str, expected: dict[str, str]
+    child: TrackerCLI, identity: str, expected: dict[str, str], cap: int | None
 ) -> dict[str, object]:
     def page(cursor: str | None) -> tuple[str, Record]:
         response = _graphql(
@@ -941,7 +961,10 @@ def _project_placement(
         return tracker_source.node_id(node["id"]), grammar.dictionary(node["items"])
 
     placed = {}
-    for item in _members(page, identity):
+    members, observed_cap = _members(page, identity, allow_cap=cap is not None)
+    if observed_cap != cap:
+        raise TrackerError(Reason.PARTIAL)
+    for item in members:
         content = _lookup(item, "content")
         if content["__typename"] != "Issue":
             if content["__typename"] not in ("DraftIssue", "PullRequest"):
@@ -958,15 +981,19 @@ def _project_placement(
 
 
 def _project_steps(
-    child: TrackerCLI, identity: str, expected: dict[str, str], lanes: tuple[model.Lane, ...]
-) -> tuple[tuple[model.Step, tuple[str, int] | None], ...]:
+    child: TrackerCLI,
+    identity: str,
+    expected: dict[str, str],
+    lanes: tuple[model.Lane, ...],
+    cap: int | None,
+) -> tuple[tuple[model.Step, tuple[str, int] | None], ...] | None:
     if not lanes:
         return ()
     milestones: dict[tuple[str, int], model.Step] = {}
     placements: dict[tuple[str, int], list[str]] = {}
     shared = []
     try:
-        evidence = _project_placement(child, identity, expected)
+        evidence = _project_placement(child, identity, expected, cap)
         for item_id, lane in zip(expected, lanes, strict=True):
             value = evidence[item_id]
             if value is None:
@@ -974,10 +1001,10 @@ def _project_steps(
                 continue
             key, step = _project_milestone(value, lane)
             if milestones.setdefault(key, step) != step:
-                return ()
+                return None
             placements.setdefault(key, []).append(lane.slug)
     except (KeyError, ValueError, OverflowError, TrackerError):
-        return ()
+        return None
     if not milestones:
         return ()
 
@@ -1038,7 +1065,9 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
     issues: list[IssueRow] = []
     expected: dict[str, str] = {}
     words = tracker_statuses.UnmappedWords()
-    for item in _members(page, identity):
+    members, cap = _members(page, identity, allow_cap=True)
+    goal = replace(goal, item_cap=cap)
+    for item in members:
         raw = item["content"]
         # A redacted item could be an issue and must count against membership coverage.
         if raw is None:
@@ -1055,15 +1084,18 @@ def _project(source: tracker_source.ProjectDeclaration, child: TrackerCLI) -> mo
         issues,
         address=links.github_project(source.owner, form, number),
     )
-    placements = _project_steps(child, identity, expected, result.lanes)
+    placements = _project_steps(child, identity, expected, result.lanes, cap)
     result = _enrich(source, child, result, issues)
     steps = tuple(
         replace(step, done_when=_milestone_done_when(child, *key)) if key is not None else step
-        for step, key in placements
+        for step, key in placements or ()
     )
-    return replace(
-        result, goals=(replace(result.goals[0], steps=steps),), status_words=words.snapshot()
+    goal = replace(
+        result.goals[0],
+        steps=steps,
+        steps_measured=placements is not None and (bool(steps) or cap is None),
     )
+    return replace(result, goals=(goal,), status_words=words.snapshot())
 
 
 def read(source: tracker_source.Declaration, child: TrackerCLI) -> model.TrackerData:

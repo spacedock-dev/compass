@@ -25,7 +25,22 @@ interface PublishedPlanSource {
   readonly reason: string | null;
   /** The page a tracker source read, after `trackerLink`; null for a file source. */
   readonly link?: string | null;
+  readonly itemCap?: number;
 }
+
+const sessionStoreKeys = [
+  'antigravity',
+  'claude',
+  'codex',
+  'copilot',
+  'cursor',
+  'droid',
+  'gemini',
+  'goose',
+  'opencode',
+  'pi',
+] as const;
+export type SessionStoreKey = (typeof sessionStoreKeys)[number];
 
 /* Why a lane's list is empty or incomplete. See the published plan fields in SECURITY.md. */
 export type LaneSessionsReason = 'none-found' | 'cannot-match' | 'not-checked';
@@ -83,6 +98,8 @@ export interface ReadyPlan {
     readonly doneWhen: string | null;
     readonly lanes: readonly string[];
     readonly steps?: readonly PublishedPlanStep[];
+    readonly stepsReason?: 'no-steps' | 'unverified';
+    readonly itemCap?: number;
     readonly proposal: 'Proposed, not merged' | null;
     readonly date: PublishedPlanDate | null;
     readonly additionalDates?: readonly PublishedPlanDate[];
@@ -143,6 +160,7 @@ export interface ReadyPlan {
     readonly updates?: readonly TrackerReadUpdate[];
   } | null;
   readonly logRejected: number | null;
+  readonly unreadSessionStores?: readonly SessionStoreKey[];
   readonly limits: string;
 }
 
@@ -186,6 +204,9 @@ const textOrNull = (value: unknown) => value === null || text(value);
 const texts = (value: unknown): value is string[] => Array.isArray(value) && value.every(text);
 const stepNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const itemCap = (value: unknown) => stepNumber(value) && value > 0;
+const sessionStoreKey = (value: unknown): value is SessionStoreKey =>
+  (sessionStoreKeys as readonly unknown[]).includes(value);
 const completeList = (value: unknown, check: (item: Fields) => boolean) =>
   Array.isArray(value) && value.every((item) => isRecord(item) && check(item));
 const sessionKey = (value: unknown) => isRecord(value) && text(value['key']);
@@ -326,8 +347,37 @@ function validSteps(steps: unknown, lanes: unknown) {
 }
 
 function withGoalFields(item: unknown) {
-  if (!isRecord(item) || !('steps' in item)) return item;
-  return validSteps(item['steps'], item['lanes']) ? item : { ...item, steps: [] };
+  if (!isRecord(item)) return item;
+  const goal = { ...item };
+  optionalField(goal, 'itemCap', itemCap);
+  const steps = goal['steps'];
+  optionalField(
+    goal,
+    'stepsReason',
+    (value) =>
+      value === 'unverified' ||
+      (value === 'no-steps' && Array.isArray(steps) && steps.length === 0),
+  );
+  if ('steps' in goal && !validSteps(steps, goal['lanes'])) {
+    goal['steps'] = [];
+    goal['stepsReason'] = 'unverified';
+  }
+  return goal;
+}
+
+function withSourceFields(item: unknown) {
+  if (!isRecord(item)) return item;
+  const source: Fields = { ...item, link: trackerLink(item['link']) };
+  optionalField(
+    source,
+    'itemCap',
+    (value) =>
+      (source['state'] === 'ok' || source['state'] === 'empty') &&
+      text(source['kind']) &&
+      isTrackerSource({ kind: source['kind'] }) &&
+      itemCap(value),
+  );
+  return source;
 }
 
 function withSessionFields(item: unknown) {
@@ -397,7 +447,7 @@ function cleanUpdate(update: unknown) {
     ...update,
     goals: isRecord(goals) ? { ...goals, upsert: mapList(goals['upsert'], withGoalFields) } : goals,
     lanes: isRecord(lanes) ? { ...lanes, upsert: mapList(lanes['upsert'], withLaneFields) } : lanes,
-    sources: mapList(update['sources'], withLink),
+    sources: mapList(update['sources'], withSourceFields),
   };
 }
 
@@ -405,10 +455,17 @@ function cleanRows(body: Fields): Fields {
   const read = body['trackerRead'];
   return {
     ...body,
+    ...('unreadSessionStores' in body
+      ? {
+          unreadSessionStores: Array.isArray(body['unreadSessionStores'])
+            ? [...new Set(body['unreadSessionStores'].filter(sessionStoreKey))]
+            : [],
+        }
+      : {}),
     goals: mapList(body['goals'], withGoalFields),
     lanes: mapList(body['lanes'], withLaneFields),
     asks: mapList(body['asks'], withAskFields),
-    sources: mapList(body['sources'], withLink),
+    sources: mapList(body['sources'], withSourceFields),
     trackerAsks: mapList(body['trackerAsks'], (ask) => withAskFields(withLink(ask))),
     trackerRead: isRecord(read)
       ? {
@@ -417,7 +474,7 @@ function cleanRows(body: Fields): Fields {
           localLanes: mapList(read['localLanes'], withLaneFields),
           ...(read['localSources'] === undefined
             ? {}
-            : { localSources: mapList(read['localSources'], withLink) }),
+            : { localSources: mapList(read['localSources'], withSourceFields) }),
           ...(read['updates'] === undefined
             ? {}
             : { updates: mapList(read['updates'], cleanUpdate) }),
@@ -458,12 +515,15 @@ function applyRowChanges<Row extends { readonly id: string }>(
   return [...kept, ...[...replacements.values()].flat()];
 }
 
-function withPublishedStepItems(goals: ReadyPlan['goals'], lanes: ReadyPlan['lanes']) {
+function withPublishedStepItems(
+  goals: ReadyPlan['goals'],
+  lanes: ReadyPlan['lanes'],
+): ReadyPlan['goals'] {
   if (!goals.some((goal) => goal.steps?.length)) return goals;
   const published = new Set(lanes.map((lane) => lane.id));
   return goals.map((goal) =>
     goal.steps?.length && !goal.lanes.every((id) => published.has(id))
-      ? { ...goal, steps: [] }
+      ? { ...goal, steps: [], stepsReason: 'unverified' }
       : goal,
   );
 }
@@ -480,11 +540,13 @@ function expireTrackerRead(plan: ReadyPlan, elapsed: number): ReadyPlan {
         lanes: read.localLanes,
         sources:
           read.localSources ??
-          current.sources.map((source) =>
-            isTrackerSource(source) && (source.state === 'ok' || source.state === 'empty')
-              ? { ...source, state: 'expired', reason: 'expired' }
-              : source,
-          ),
+          current.sources.map((source) => {
+            if (!isTrackerSource(source) || (source.state !== 'ok' && source.state !== 'empty')) {
+              return source;
+            }
+            const { itemCap: _cap, ...expired } = source;
+            return { ...expired, state: 'expired', reason: 'expired' };
+          }),
         trackerRead: null,
       };
     }

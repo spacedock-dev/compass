@@ -1,10 +1,16 @@
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { cn } from '@/lib/utils';
 import { SHOWN } from '../language/glossary';
-import type { PlanModel } from '../plan/model';
+import { type PlanModel, sourceGap } from '../plan/model';
 import { fragmentForRoute } from '../router/grammar';
 import { useControls, useValueStore } from '../controls/kit';
-import { PlanFileSections, PlanSources, RepoDate, WaitingOnYou } from './WorkMapSections';
+import {
+  MapAbsences,
+  PlanFileSections,
+  PlanSources,
+  RepoDate,
+  WaitingOnYou,
+} from './WorkMapSections';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
 import { Icon } from '../ui/icons';
@@ -17,7 +23,8 @@ import {
   STATE_WORDS,
   initiallyOpen,
   itemPlacements,
-  laneAbsences,
+  itemSessionAbsence,
+  STEP_ROWS,
   noFilters,
   sessionMatchesIncomplete,
   openerId,
@@ -76,6 +83,12 @@ function matches(item: WorkMapItem, filters: Filters): boolean {
   );
 }
 
+function matchingItems(items: readonly WorkMapItem[], filters: Filters) {
+  const includes = (item: WorkMapItem) => matches(item, filters);
+  // A broad Find can open another goal while leaving most of the lists already on screen intact.
+  return items.every(includes) ? items : items.filter(includes);
+}
+
 function filtering(filters: Filters): boolean {
   return filters.states.size > 0 || filters.withSession || findQuery(filters.text) !== '';
 }
@@ -112,7 +125,7 @@ function ProgressBar({
 
 const inlineItemSessions = 3;
 
-function ItemRow({
+const ItemRow = memo(function ItemRow({
   item,
   byId,
   goalKey,
@@ -126,7 +139,7 @@ function ItemRow({
   const waiting = (item.waitsOn ?? []).filter((id) => byId.get(id)?.state !== 'done');
   const open = item.state !== 'done' && item.state !== 'dropped';
   const sessions = item.sessions ?? [];
-  const reason = item.sessionsReason;
+  const absence = itemSessionAbsence(item);
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-0 border-t border-solid border-[var(--rule)] px-3.5 py-3 first:border-t-0">
       <StateBadge state={item.state} />
@@ -148,7 +161,7 @@ function ItemRow({
           </span>
         )}
       </div>
-      {(sessions.length > 0 || (open && reason)) && (
+      {(sessions.length > 0 || absence) && (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {sessions.slice(0, inlineItemSessions).map((session) => (
             <SessionChip key={fragmentForRoute(session.key)} session={session} />
@@ -158,48 +171,83 @@ function ItemRow({
               and {sessions.length - inlineItemSessions} more
             </span>
           )}
-          {open && reason && (reason === 'cannot-match' || !sessions.length) && (
-            <span className="text-label text-muted-foreground">{laneAbsences[reason]}</span>
-          )}
+          {absence && <span className="text-label text-muted-foreground">{absence}</span>}
         </div>
       )}
       {item.ref && <IssueLink item={item} />}
     </li>
   );
-}
+});
 
-function ItemList({
+const ItemList = memo(function ItemList({
   rows,
   byId,
   goalKey,
   onOpen,
   empty,
+  label,
+  listKey,
+  showAll,
 }: {
   readonly rows: readonly WorkMapItem[];
   readonly byId: ReadonlyMap<string, WorkMapItem>;
   readonly goalKey: string;
   readonly onOpen: (id: string, goalKey: string, opener: string) => void;
   readonly empty: string;
+  readonly label: string;
+  readonly listKey: string;
+  readonly showAll: boolean;
 }) {
-  return rows.length ? (
-    <ul
-      role="list"
-      className="m-0 list-none overflow-hidden rounded-card border border-solid border-[var(--rule)] bg-card p-0"
-    >
-      {rows.map((item) => (
-        <ItemRow key={item.id} item={item} byId={byId} goalKey={goalKey} onOpen={onOpen} />
-      ))}
-    </ul>
-  ) : (
-    <p className="m-0 text-body text-muted-foreground">{empty}</p>
+  const { workMap: store } = useControls();
+  const focusRevealedRow = useRef(false);
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (showAll && focusRevealedRow.current) {
+      focusRevealedRow.current = false;
+      list.current?.children[STEP_ROWS]?.querySelector('button')?.focus();
+    }
+  }, [showAll]);
+  const expandList = () => {
+    focusRevealedRow.current = true;
+    const current = store.get();
+    store.set({ ...current, expandedLists: new Set([...current.expandedLists, listKey]) });
+  };
+  if (!rows.length) return <p className="m-0 text-body text-muted-foreground">{empty}</p>;
+
+  const limited = !showAll && rows.length > STEP_ROWS;
+  const shown = limited ? rows.slice(0, STEP_ROWS) : rows;
+  return (
+    <>
+      <ul
+        ref={list}
+        role="list"
+        aria-label={label}
+        className="m-0 list-none overflow-hidden rounded-card border border-solid border-[var(--rule)] bg-card p-0"
+      >
+        {shown.map((item) => (
+          <ItemRow key={item.id} item={item} byId={byId} goalKey={goalKey} onOpen={onOpen} />
+        ))}
+      </ul>
+      {limited && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-label text-muted-foreground">
+            Showing {STEP_ROWS} of {rows.length}
+          </span>
+          <Button variant="quiet" onClick={expandList}>
+            Show all {rows.length}
+          </Button>
+        </div>
+      )}
+    </>
   );
-}
+});
 
 function GoalCard({
   goal,
   filters,
   open,
   onToggle,
+  expandedLists,
   byId,
   onOpen,
   step,
@@ -209,6 +257,7 @@ function GoalCard({
   readonly filters: Filters;
   readonly open: boolean;
   readonly onToggle: () => void;
+  readonly expandedLists: ReadonlySet<string>;
   readonly byId: ReadonlyMap<string, WorkMapItem>;
   readonly onOpen: (id: string, goalKey: string, opener: string) => void;
   readonly step: number | null;
@@ -218,7 +267,9 @@ function GoalCard({
   const panelId = useId();
   const items = goal.items;
   const counts = tally(items);
-  const shown = items.filter((item) => matches(item, filters));
+  const emptyPrefix = goal.emptyProjectPrefix
+    ? `No issues were found in the first ${goal.itemCap} project items.`
+    : null;
   const sessions = new Map(
     items.flatMap((item) =>
       (item.sessions ?? []).map((session) => [fragmentForRoute(session.key), session] as const),
@@ -238,9 +289,10 @@ function GoalCard({
   const selectedStep = goal.steps.some((group) => group.n === step) ? step : null;
   const stepRows = goal.steps
     .filter((group) => filtered || selectedStep === null || group.n === selectedStep)
-    .map((group) => ({ group, rows: group.items.filter((item) => matches(item, filters)) }))
+    .map((group) => ({ group, rows: filtered ? matchingItems(group.items, filters) : group.items }))
     .filter(({ rows }) => !filtered || rows.length > 0);
   const shownInSteps = stepRows.reduce((count, { rows }) => count + rows.length, 0);
+  const directListKey = openerId('goal-list', goal.key);
   return (
     <Card as="article" aria-labelledby={headingId} className="overflow-hidden p-0">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4">
@@ -274,11 +326,16 @@ function GoalCard({
           </button>
         </h3>
         <div className="grid min-w-0 flex-[1_1_18rem] gap-2">
-          <ProgressBar counts={counts} label={`${goal.title}: ${counts.label}`} />
+          <ProgressBar counts={counts} label={`${goal.title}: ${emptyPrefix ?? counts.label}`} />
           <p className="m-0 text-body">
-            <span className="font-bold">{counts.progress}</span>
+            <span className="font-bold">{emptyPrefix ?? counts.progress}</span>
             {counts.rest && <span className="text-muted-foreground"> · {counts.rest}</span>}
           </p>
+          {goal.itemCap !== undefined && (
+            <p className="m-0 text-label text-muted-foreground">
+              Counts cover the first {goal.itemCap} items.
+            </p>
+          )}
         </div>
         <div className="grid flex-[0_1_14rem] justify-items-start gap-1">
           {liveText && (
@@ -294,7 +351,7 @@ function GoalCard({
               Some session states are not known
             </span>
           )}
-          {!liveText && !incomplete && !unknownState && (
+          {goal.itemCap === undefined && !liveText && !incomplete && !unknownState && (
             <span className="text-label text-muted-foreground">No session is working on this</span>
           )}
           {goal.date && <RepoDate date={goal.date} />}
@@ -381,33 +438,51 @@ function GoalCard({
                   );
                 })}
               </ul>
-              {stepRows.map(({ group, rows }) => (
-                <section key={group.n} aria-label={stepLabel(group)} className="grid gap-1">
-                  <h4 className="m-0 text-body font-bold" data-authored>
-                    {stepLabel(group)}
-                  </h4>
-                  <ItemList
-                    rows={rows}
-                    byId={byId}
-                    goalKey={goal.key}
-                    onOpen={onOpen}
-                    empty="No work is listed for this step yet."
-                  />
-                </section>
-              ))}
+              {stepRows.map(({ group, rows }) => {
+                const listKey = openerId('step-list', goal.key, String(group.n));
+                return (
+                  <section key={group.n} aria-label={stepLabel(group)} className="grid gap-1">
+                    <h4 className="m-0 text-body font-bold" data-authored>
+                      {stepLabel(group)}
+                    </h4>
+                    <ItemList
+                      rows={rows}
+                      label={`${stepLabel(group)} items`}
+                      listKey={listKey}
+                      showAll={expandedLists.has(listKey)}
+                      byId={byId}
+                      goalKey={goal.key}
+                      onOpen={onOpen}
+                      empty="No work is listed for this step yet."
+                    />
+                  </section>
+                );
+              })}
             </>
           ) : (
-            <ItemList
-              rows={shown}
-              byId={byId}
-              goalKey={goal.key}
-              onOpen={onOpen}
-              empty={
-                items.length
-                  ? 'No work in this goal matches the filters.'
-                  : 'No items serve this goal yet.'
-              }
-            />
+            <>
+              {!emptyPrefix && (
+                <p className="m-0 text-body text-muted-foreground">
+                  {goal.noStepsMeasured
+                    ? 'This goal has no steps, so its items are listed directly.'
+                    : "Compass couldn't tell how these items fit into steps."}
+                </p>
+              )}
+              <ItemList
+                rows={filtered ? matchingItems(items, filters) : items}
+                label={`${goal.title} items`}
+                listKey={directListKey}
+                showAll={expandedLists.has(directListKey)}
+                byId={byId}
+                goalKey={goal.key}
+                onOpen={onOpen}
+                empty={
+                  items.length
+                    ? 'No work in this goal matches the filters.'
+                    : (emptyPrefix ?? 'No items serve this goal yet.')
+                }
+              />
+            </>
           )}
         </div>
       )}
@@ -463,8 +538,8 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
     else next.set(key, selected);
     store.set({ ...state, steps: next });
   };
-  const placed = itemPlacements(model.goals);
-  const byId = new Map(placed.map(({ item }) => [item.id, item]));
+  const placed = useMemo(() => itemPlacements(model.goals), [model.goals]);
+  const byId = useMemo(() => new Map(placed.map(({ item }) => [item.id, item])), [placed]);
   const opened =
     placed.find(({ item, goal }) => item.id === details?.itemId && goal.key === details.goalKey) ??
     placed.find(({ item }) => item.id === details?.itemId);
@@ -483,19 +558,25 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
     }
   }, [store]);
 
-  const selectDetails = (itemId: string, goalKey: string, opener: string) => ({
-    itemId,
-    goalKey,
-    opener,
-    openVersion: (store.get().details?.openVersion ?? 0) + 1,
-    returningSession: null,
-  });
-  const openDetails = (itemId: string, goalKey: string, opener: string) =>
-    store.set({
-      ...store.get(),
-      details: selectDetails(itemId, goalKey, opener),
-      itemLeftMap: false,
-    });
+  const selectDetails = useCallback(
+    (itemId: string, goalKey: string, opener: string) => ({
+      itemId,
+      goalKey,
+      opener,
+      openVersion: (store.get().details?.openVersion ?? 0) + 1,
+      returningSession: null,
+    }),
+    [store],
+  );
+  const openDetails = useCallback(
+    (itemId: string, goalKey: string, opener: string) =>
+      store.set({
+        ...store.get(),
+        details: selectDetails(itemId, goalKey, opener),
+        itemLeftMap: false,
+      }),
+    [selectDetails, store],
+  );
   const closeDetails = () => {
     store.set({ ...store.get(), details: null });
     const opener = details && document.getElementById(details.opener);
@@ -519,14 +600,15 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
   };
   const counts = tally([...byId.values()]);
   const unmeasured = counts.counts.unmeasured + counts.counts.unrecognised;
-  const coverage = [
-    model.trackerIncomplete && 'Some tracker sources are not measured.',
-    model.fileWorkIncomplete && 'Some work files could not be fully read.',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const gaps = model.sources.flatMap((source) => {
+    const message = sourceGap(source);
+    return message ? [{ id: source.id, message }] : [];
+  });
+  const coverage = gaps.length ? 'Counts cover only the work Compass read.' : '';
   const progress =
-    coverage && counts.counted === 0 ? 'Item progress is not measured' : counts.progress;
+    model.workIncomplete && counts.counted === 0
+      ? 'Item progress is not measured'
+      : counts.progress;
   const progressLabel = counts.label.replace(counts.progress, progress);
   const statusCards =
     view === 'status'
@@ -534,7 +616,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
           ({ item }) => COUNTED.some((state) => state === item.state) && matches(item, filters),
         )
       : [];
-  const statusUnmeasured = coverage !== '' || unmeasured > 0;
+  const statusUnmeasured = model.workIncomplete || unmeasured > 0;
   const noStatusMatches = filtered && statusCards.length === 0;
   const toggleState = (state: ItemState) => {
     const states = new Set(filters.states);
@@ -587,6 +669,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
         </div>
       </div>
 
+      <MapAbsences gaps={gaps} unreadSessionStores={model.unreadSessionStores} />
       <WaitingOnYou
         asks={model.asks}
         trackerAsks={model.trackerAsks}
@@ -602,7 +685,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
           <p className="m-0 text-label text-muted-foreground">
             {counts.counts.dropped > 0 && `${counts.counts.dropped} dropped, not counted. `}
             {unmeasured > 0 && `${unmeasured} without a measured state. `}
-            {coverage || (counts.counted > 0 && 'Progress reflects the items Compass could read.')}
+            {coverage && <span>{coverage}</span>}
           </p>
         </div>
         <ProgressBar
@@ -688,7 +771,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
           </div>
           {model.goals.length === 0 ? (
             <p className="m-0 text-muted-foreground">
-              {coverage ? 'Item progress is not measured.' : 'No goals are listed.'}
+              {model.workIncomplete ? 'Item progress is not measured.' : 'No goals are listed.'}
             </p>
           ) : (
             model.goals.map((goal) => (
@@ -698,6 +781,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
                 filters={filters}
                 open={isOpen(goal)}
                 onToggle={() => toggleGoal(goal)}
+                expandedLists={state.expandedLists}
                 byId={byId}
                 onOpen={openDetails}
                 step={steps.get(goal.key) ?? null}
@@ -737,11 +821,16 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
         </section>
       )}
       <PlanFileSections {...model.fileSections} />
-      <PlanSources sources={model.sources} limits={model.limits} />
+      <PlanSources
+        sources={model.sources}
+        limits={model.limits}
+        unreadSessionStores={model.unreadSessionStores}
+      />
       {details && opened && (
         <DetailsPanel
           key={opened.item.id}
           placement={opened}
+          unreadSessionStores={model.unreadSessionStores}
           byId={byId}
           openVersion={details.openVersion}
           returningSession={details.returningSession}

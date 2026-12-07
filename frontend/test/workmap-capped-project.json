@@ -1,0 +1,58 @@
+{
+  "state": "ready",
+  "goals": [
+    {
+      "id": "github-project-777fa26145d03e354b54b199d3ad5a66",
+      "title": "Expedition planning",
+      "doneWhen": null,
+      "lanes": [],
+      "steps": [],
+      "stepsReason": "unverified",
+      "proposal": null,
+      "date": null,
+      "additionalDates": [],
+      "itemCap": 200
+    }
+  ],
+  "lanes": [],
+  "asks": [],
+  "trackerAsks": null,
+  "trackerAsksEnabled": false,
+  "trackerAsksFreshForMs": null,
+  "design": [],
+  "tracker": [],
+  "inventory": [],
+  "diagrams": [],
+  "sources": [
+    {
+      "label": "GitHub project",
+      "itemCap": 200,
+      "kind": "github project",
+      "fileLabel": null,
+      "position": null,
+      "state": "empty",
+      "reason": null,
+      "link": "https://github.com/orgs/paper-kite/projects/12"
+    }
+  ],
+  "logRejected": null,
+  "trackerRead": {
+    "freshForMs": 30000,
+    "localGoals": [],
+    "localLanes": [],
+    "localSources": [
+      {
+        "label": "GitHub project",
+        "kind": "github project",
+        "fileLabel": null,
+        "position": null,
+        "state": "expired",
+        "reason": "expired",
+        "link": "https://github.com/orgs/paper-kite/projects/12"
+      }
+    ],
+    "updates": []
+  },
+  "limits": "Compass cannot detect health information or confidential text typed into these sources.",
+  "unreadSessionStores": []
+}

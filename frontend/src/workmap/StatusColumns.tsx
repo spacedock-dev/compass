@@ -1,6 +1,12 @@
 import { cn } from '@/lib/utils';
 import { IssueLink, ItemTitle, SessionChip } from './WorkMapItem';
-import { type CountedState, type ItemPlacement, openerId, STATE_WORDS } from './model';
+import {
+  type CountedState,
+  type ItemPlacement,
+  itemSessionAbsence,
+  openerId,
+  STATE_WORDS,
+} from './model';
 
 export function StatusColumns({
   placed,
@@ -53,6 +59,7 @@ export function StatusColumns({
                 {cards.map(({ item, goal, step }) => {
                   const id = openerId('status', goal.key, item.id);
                   const session = item.sessions?.[0];
+                  const absence = itemSessionAbsence(item);
                   return (
                     <li
                       key={id}
@@ -73,6 +80,7 @@ export function StatusColumns({
                       <span className="flex flex-wrap items-center gap-1.5 text-label text-muted-foreground">
                         <IssueLink item={item} />
                         {session && <SessionChip session={session} />}
+                        {absence && <span>{absence}</span>}
                       </span>
                     </li>
                   );

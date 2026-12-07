@@ -293,7 +293,7 @@ class TrackerRefresh:
         if self._state_home is None or self._digest is None or result.data is None:
             return
         words = result.data.status_words
-        if words is not None:
+        if words is not None and not any(goal.item_cap for goal in result.data.goals):
             with contextlib.suppress(OSError, ValueError):
                 tracker_statuses.save(
                     self._state_home,

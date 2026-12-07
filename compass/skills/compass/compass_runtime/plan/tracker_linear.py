@@ -27,7 +27,7 @@ from .tracker_cli import (
 if TYPE_CHECKING:
     from .tracker_cli import TrackerCLI
 
-# The CLI paginates internally for --limit all. Compass bounds its decoded rows as well as bytes.
+# Request one witness beyond the display limit so a full list of 200 can be measured.
 _ROW_LIMIT = 200
 # The CLI flattens the default label page without reporting whether another page exists.
 _LABEL_PAGE_SIZE = 50
@@ -53,12 +53,12 @@ def _object(value: object, required: str) -> dict[str, object]:
     return value
 
 
-def _rows(value: object) -> list[object]:
+def _rows(value: object, *, issue_members: bool = False) -> list[object]:
     if isinstance(value, dict) and value.get("errors"):
         raise TrackerError(Reason.PARTIAL)
     if not isinstance(value, list):
         raise TrackerError(Reason.UNREADABLE_OUTPUT)
-    if len(value) >= _ROW_LIMIT:
+    if not issue_members and len(value) >= _ROW_LIMIT:
         raise TrackerError(Reason.LIMIT_EXCEEDED)
     return value
 
@@ -214,7 +214,7 @@ def _project_steps(
     project_id: str,
     rows: list[object],
     lanes: tuple[model.Lane, ...],
-) -> tuple[model.Step, ...]:
+) -> tuple[model.Step, ...] | None:
     placements: dict[str, list[str]] = {}
     shared = []
     try:
@@ -237,10 +237,10 @@ def _project_steps(
                 or not isinstance(order, (int, float))
                 or (isinstance(order, float) and not math.isfinite(order))
             ):
-                return ()
+                return None
             ordered.append((order, identity, _name(row["name"])))
     except (KeyError, ValueError, TrackerError):
-        return ()
+        return None
     descriptions = _milestone_descriptions(child, workspace, project_id)
     steps = [
         model.Step(
@@ -495,17 +495,33 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
             *milestone_scope,
             "--all-teams",
             "--limit",
-            "all",
+            str(_ROW_LIMIT + 1),
             "--json",
             "--no-pager",
         )
     )
-    rows = _rows(result)
+    members = _rows(result, issue_members=True)
+    if len(members) > _ROW_LIMIT + 1:
+        raise TrackerError(Reason.LIMIT_EXCEEDED)
+    cap = _ROW_LIMIT if len(members) > _ROW_LIMIT else None
+    rows = members[:_ROW_LIMIT]
     words = tracker_statuses.UnmappedWords()
     lanes = tuple(_lane(row, source, project_id, milestone_id, goal_id, words) for row in rows)
     slugs = tuple(lane.slug for lane in lanes)
-    if len(set(slugs)) != len(slugs):
+    identities = set(slugs)
+    if len(identities) != len(slugs):
         raise TrackerError(Reason.PARTIAL)
+    if cap is not None:
+        witness = _lane(
+            members[cap],
+            source,
+            project_id,
+            milestone_id,
+            goal_id,
+            tracker_statuses.UnmappedWords(),
+        )
+        if witness.slug in identities:
+            raise TrackerError(Reason.PARTIAL)
     origin = model.Origin(
         model.Source(
             f"linear {source.kind}", tracker_source.LINEAR_SOURCE_LABELS[source.kind], _WEB
@@ -513,7 +529,7 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         date=target,
         additional_dates=additional_dates,
     )
-    ask_read = _ask_read(source, child, rows, lanes)
+    ask_read = None if cap else _ask_read(source, child, rows, lanes)
     steps = (
         _project_steps(child, root, source.workspace, project_id, rows, lanes)
         if milestone_id is None
@@ -527,7 +543,17 @@ def _read(source: tracker_source.LinearDeclaration, child: TrackerCLI) -> model.
         )
         for row, lane in zip(rows, lanes, strict=True)
     )
-    goal = model.Goal(goal_id, _title(name), source.done_when, origin, slugs, steps)
+    goal = model.Goal(
+        goal_id,
+        _title(name),
+        source.done_when,
+        origin,
+        slugs,
+        steps or (),
+        item_cap=cap,
+        steps_measured=milestone_id is not None
+        or (steps is not None and (bool(steps) or cap is None)),
+    )
     return model.TrackerData(
         (goal,),
         lanes,

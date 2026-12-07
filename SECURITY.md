@@ -1386,7 +1386,10 @@ title, URL and due date. The issue identities must match the membership read, an
 must name its issue's repository. A parent issue read requests direct sub-issue child counts and
 pages one level of children. It can show up to 200 items, including direct sub-issues with no
 children. If Compass cannot verify milestone or child membership within the read budgets, the
-original flat list stays available.
+original flat list stays available. When pagination proves there are more than 200 source items,
+Compass retains the first 200 only after validating their membership. In a project, the limit
+covers source items, and only issues from those items become lanes. Capped membership leaves
+tracker asks unmeasured.
 
 After step membership is verified, Compass can read each project's used milestone through the
 milestone REST endpoint or each parent step's body through a separate issue query. The REST
@@ -1446,8 +1449,9 @@ read. The project and issue URLs must name the declared workspace.
 
 The CLI reads the project, resolves the optional milestone and queries the issues across all teams
 within that selection. Titles, workflow states and available dates feed the same bounded capture,
-redaction and freshness rules used for GitHub. A list of 200 or more issue rows makes the read
-unmeasured. The CLI applies its normal archive filter. For a whole project with milestone issues,
+redaction and freshness rules used for GitHub. Compass asks for up to 201 issue rows to detect the
+200-item cap. The extra row must be a distinct issue in the requested project and, when selected, milestone. After validating it, Compass retains the first 200 rows and
+leaves tracker asks unmeasured. The CLI applies its normal archive filter. For a whole project with milestone issues,
 Compass reads the milestone list for step names and manual order. A failed milestone list or
 unverified placement leaves the flat goal readable. One fixed API query in the declared workspace
 asks the verified project for up to 50 milestone IDs, parent IDs and descriptions. Compass leaves
@@ -1529,7 +1533,7 @@ A configured reply has `state: ready` and the following fields.
 
 | Field | Published contents |
 |---|---|
-| `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `steps` (ordered goal steps or an empty list), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). |
+| `goals` | `id`, `title`, `doneWhen`, `lanes` (stable lane IDs), `steps` (ordered goal steps or an empty list), optional `stepsReason` (`no-steps` for measured absence or `unverified` when placement could not be established), `proposal` (`Proposed, not merged` for draft-only goals, null otherwise), `date` (a tracker due or target date, or null) and `additionalDates` (available tracker update and completion dates). Optional `itemCap` is the positive item limit when the displayed goal comes from a verified prefix of a capped tracker read. |
 | `lanes` | `id` (the stable issue ID derived by Compass or the admitted brief slug), `title`, `doneWhen`, `state`, `date` (the tracker update time or the brief's date, when available), `additionalDates` (available tracker due and completion dates), `sessions` (board session keys, objects with `key` and `linkedBy`, or null), `sessionsReason` (explains an absent or partial list. See the [session join](#plan-session-join)) and `link` (the lane's tracker issue under the [host rule](#tracker-links), or null for a lane from a file or brief, or one without a validated address), plus optional `waitsOn` and `waitsOnOmitted`, `summary` and `checklist` as described above, and optional `reason`. A reason for a blocked, waiting or dropped item can name the mapped status, a matching configured label, the session harness, a mapped file state or a known close reason. It includes no tracker title, body, comment, session text or elapsed time. `linkedBy` names the matched branch, plan file folder name, or `lane_folders` entry and folder name. Compass omits explanations carrying private absolute paths and applies the usual credential redaction, URL host masking and 512-character cap to the remaining text. `state` follows the [item state rules](docs/design-work-map.md#item-states-and-precedence). |
 | `asks` | `id`, `text`, `at` (the log time or null), `timeLabel` (`from the log` when timestamped, otherwise null), `source` and `lane` (its `id` and `title`, or null). |
 | `trackerAsksEnabled` | Whether any tracker source declares `ask_labels`. |
@@ -1538,8 +1542,9 @@ A configured reply has `state: ready` and the following fields.
 | `design` | `title`, `summary` (always null), `decided`, `source` and `date`. |
 | `tracker`, `inventory` | `title`, `group` (including the closed fallback `Status not recognised`), `source` and `date`. |
 | `diagrams` | `title`, `caption`, `kind`, `source`, `date`, `linkHosts` and `body`. |
-| `sources` | `label`, `kind`, `fileLabel` (the file's label from the settings, or null), `position` (the source's place among files of its kind in the repository or tracker declarations of its kind, or null when it is the only one), `state` and a closed `reason`. Tracker states are `ok`, `empty`, `refused`, `refreshing`, `retrying` and `expired`. A `retrying` source carries its last failure reason. Tracker reasons are `disabled`, `refreshing`, `expired`, `cli-missing`, `signed-out`, `rate-limited`, `timeout`, `not-found-or-inaccessible`, `partial-result`, `unreadable-output`, `limit-exceeded`, `cli-failed`, `missing-team-scope` and `unknown-workspace`, or null after a complete read. File sources include draft comparisons and refused lane folders. `link` is the page a complete tracker read came from, under the [host rule](#tracker-links), and null for every file, folder and brief source. No field carries a local path. |
-| `trackerRead` | Null when no complete tracker result is included. Otherwise `freshForMs` is the remaining lifetime of the earliest-expiring result. `localGoals`, `localLanes` and `localSources` hold the rows for when all tracker reads expire, using the same fields as `goals`, `lanes` and `sources`. Each entry in `updates` carries `freshForMs` for the next deadline, the resulting `sources` rows, and `goals` and `lanes` changes. Each set of changes contains `remove` (row IDs) and `upsert` (replacement or new rows using the same goal or lane fields). |
+| `sources` | `label`, `kind`, `fileLabel` (the file's label from the settings, or null), `position` (the source's place among files of its kind in the repository or tracker declarations of its kind, or null when it is the only one), `state` and a closed `reason`. Tracker states are `ok`, `empty`, `refused`, `refreshing`, `retrying` and `expired`. A `retrying` source carries its last failure reason. Tracker reasons are `disabled`, `refreshing`, `expired`, `cli-missing`, `signed-out`, `rate-limited`, `timeout`, `not-found-or-inaccessible`, `partial-result`, `unreadable-output`, `limit-exceeded`, `cli-failed`, `missing-team-scope` and `unknown-workspace`, or null after a complete read or a verified capped prefix. Optional `itemCap` is the positive limit on a retained, capped tracker read. File sources include draft comparisons and refused lane folders. `link` identifies the page a retained tracker read came from, under the [host rule](#tracker-links), and null for every file, folder and brief source. Path-shaped repository labels are replaced with a numbered repository name. Path-shaped file labels are omitted. No field carries a local path. |
+| `trackerRead` | Null when no fresh tracker result is included. Otherwise `freshForMs` is the remaining lifetime of the earliest-expiring result. `localGoals`, `localLanes` and `localSources` hold the rows for when all tracker reads expire, using the same fields as `goals`, `lanes` and `sources`. Each entry in `updates` carries `freshForMs` for the next deadline, the resulting `sources` rows, and `goals` and `lanes` changes. Each set of changes contains `remove` (row IDs) and `upsert` (replacement or new rows using the same goal or lane fields). |
+| `unreadSessionStores` | The closed harness keys for stores Compass couldn't read in the board snapshot used for session matching. The list carries no paths, error strings or session identifiers. |
 | `logRejected` | The count of rejected log lines, or null if the log could not be read. |
 | `limits` | Compass cannot detect health information or confidential text typed into these sources. |
 

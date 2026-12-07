@@ -1,10 +1,10 @@
 import {
   type LaneSessionsReason,
-  isTrackerSource,
   trackerProvider,
   trackerRetryReason,
   type PublishedPlanDate,
   type ReadyPlan,
+  isTrackerSource,
 } from '../api/plan';
 import type { PayloadData } from '../api/types';
 import { PLAN_WORDS } from '../language/glossary';
@@ -26,8 +26,8 @@ export interface PlanModel {
   readonly goals: readonly PlanGoal[];
   readonly sources: readonly PlanSource[];
   readonly limits: string;
-  readonly trackerIncomplete: boolean;
-  readonly fileWorkIncomplete: boolean;
+  readonly workIncomplete: boolean;
+  readonly unreadSessionStores: NonNullable<ReadyPlan['unreadSessionStores']>;
   readonly fileSections: {
     readonly design: FileSection<PlanNote & { readonly decided: boolean }>;
     readonly tracker: FileSection<PlanNote & { readonly state: ItemState }>;
@@ -43,6 +43,9 @@ export interface PlanSessionReference {
 }
 
 export interface PlanGoal {
+  readonly itemCap?: number;
+  readonly noStepsMeasured: boolean;
+  readonly emptyProjectPrefix: boolean;
   readonly key: string;
   readonly title: string;
   readonly doneWhen: string | null;
@@ -220,11 +223,60 @@ export type PlanSource = {
   | { readonly status: 'refused'; readonly reason: PlanRefusalReason }
   | {
       readonly status: 'tracker';
+      readonly provider: 'github' | 'linear';
       readonly state: ReadyPlan['sources'][number]['state'];
       readonly detail: string;
+      readonly reason: PlanRefusalReason;
+      readonly itemCap?: number;
       readonly link?: PlanLink | null;
     }
 );
+
+const fileNextSteps: Partial<Record<keyof typeof SOURCE_REFUSALS, string>> = {
+  private: 'Choose a source you want Compass to show.',
+  'over the byte cap': 'Choose a smaller file in Work map settings.',
+  'over the row cap': 'Choose a smaller file in Work map settings.',
+  'over the brief folder entry cap': 'Choose a folder with fewer item briefs.',
+  'branch missing': 'Check the branch named in Work map settings.',
+  'git reads are off': 'Turn on Git reads to include this source.',
+  'guarded plan reads are unavailable on this platform':
+    'Open Work map on a computer that supports plan file reads.',
+};
+
+function trackerGapDetail(source: Extract<PlanSource, { status: 'tracker' }>) {
+  if (source.reason === 'signed-out') {
+    return source.provider === 'linear'
+      ? 'Sign in to linear again, then refresh.'
+      : 'Sign in to gh again, then refresh.';
+  }
+  const next =
+    source.reason === 'cli-missing'
+      ? 'Install the CLI, then refresh.'
+      : source.reason === 'disabled'
+        ? 'Turn on tracker reads to include this source.'
+        : source.reason === 'limit-exceeded'
+          ? 'Choose a smaller source in Work map settings.'
+          : 'Check the source and refresh Work map.';
+  return `${source.detail} ${next}`;
+}
+
+export function sourceGap(source: PlanSource): string | null {
+  const { name } = source;
+  if (source.status === 'ok') return null;
+  if (source.status === 'refused') {
+    const next =
+      fileNextSteps[source.reason] ?? 'Check the source in Work map settings, then refresh.';
+    return `Compass didn't read ${name}. ${SOURCE_REFUSALS[source.reason]} ${next}`;
+  }
+  if (source.state === 'refreshing') {
+    return `${name} is still being read. Its goals appear here when the read finishes.`;
+  }
+  if (source.itemCap !== undefined) {
+    return `${name} has more than ${source.itemCap} items. Compass read the first ${source.itemCap}. The rest are outside the map and its counts. Open the source to see the rest.`;
+  }
+  if (source.state === 'ok' || source.state === 'empty') return null;
+  return `Compass couldn't read ${name}, so its work is not shown or counted. ${trackerGapDetail(source)}`;
+}
 
 const sessionStates = {
   Working: 'working',
@@ -270,9 +322,12 @@ function readIncomplete(source: PublishedSource) {
   return source.state !== 'ok' && source.state !== 'empty';
 }
 
-function isWorkFile({ kind }: PublishedSource) {
-  const fileKind = kind.startsWith(draftPrefix) ? kind.slice(draftPrefix.length) : kind;
-  return ['goals', 'tracker', 'lane brief', 'lane briefs'].includes(fileKind);
+function workIncomplete(source: PublishedSource) {
+  if (isTrackerSource(source)) return source.itemCap !== undefined || readIncomplete(source);
+  const kind = source.kind.startsWith(draftPrefix)
+    ? source.kind.slice(draftPrefix.length)
+    : source.kind;
+  return ['goals', 'tracker', 'lane brief', 'lane briefs'].includes(kind) && readIncomplete(source);
 }
 
 function sourceStatus(source: PublishedSource) {
@@ -281,13 +336,35 @@ function sourceStatus(source: PublishedSource) {
     : ({ status: 'refused', reason: sourceRefusal(source.reason) } as const);
 }
 
+const pathShapedLabel = /(?:^|\s)(?:[A-Za-z][A-Za-z0-9+.-]*:[/\\]|(?:~|\.\.?)?[/\\])(?=\S|$)/;
+
 /* One row per source, with three exceptions that kept a long plan's list unreadable: a draft branch
    that does not exist yet is one row for its repository, the briefs that were read are counted on
    the lane-brief folder's row (a refused brief keeps its own, and refused briefs with no lane name
    share one per reason), and a repository file is named by the
    label its settings give it, or by its kind and its place among that repository's files of the
    kind. A label shown once on the list is enough on its own. */
-function planSources(published: readonly PublishedSource[]): PlanSource[] {
+function planSources(sources: readonly PublishedSource[]): PlanSource[] {
+  // Older servers can still put a path in an authored label.
+  const replacements = new Map<string, string>();
+  const reserved = new Set(sources.map(({ label }) => label.trim().toLowerCase()));
+  const published = sources.map((source, index) => {
+    const { label, fileLabel } = source;
+    if (pathShapedLabel.test(label) && !replacements.has(label)) {
+      const base = `Repository ${index + 1}`;
+      let safeLabel = base;
+      for (let suffix = 2; reserved.has(safeLabel.toLowerCase()); suffix++) {
+        safeLabel = `${base} (${suffix})`;
+      }
+      reserved.add(safeLabel.toLowerCase());
+      replacements.set(label, safeLabel);
+    }
+    return {
+      ...source,
+      label: replacements.get(label) ?? label,
+      fileLabel: fileLabel && pathShapedLabel.test(fileLabel) ? null : fileLabel,
+    };
+  });
   const labels = new Map<string, number>();
   for (const { label } of published) labels.set(label, (labels.get(label) ?? 0) + 1);
   const named = (label: string, ...parts: readonly (string | null)[]) =>
@@ -318,7 +395,10 @@ function planSources(published: readonly PublishedSource[]): PlanSource[] {
         name,
         link: planLink(source.link, name, SOURCE_PAGES[kind]),
         status: 'tracker',
+        provider,
         state: source.state,
+        reason,
+        ...(source.itemCap === undefined ? {} : { itemCap: source.itemCap }),
         detail:
           (provider === 'linear' ? LINEAR_SOURCE_DETAILS[reason] : undefined) ??
           SOURCE_REFUSALS[reason],
@@ -461,15 +541,14 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
     });
   }
 
-  const trackerSources = plan.sources.filter(isTrackerSource);
   function fileSection<Row>(kind: string, rows: readonly Row[]): FileSection<Row> {
     const sources = plan.sources.filter((source) => source.kind === kind);
     return sources.length ? { rows, incomplete: sources.some(readIncomplete) } : null;
   }
   const goalOccurrences = new Map<string, number>();
   return {
-    trackerIncomplete: trackerSources.some(readIncomplete),
-    fileWorkIncomplete: plan.sources.some((source) => isWorkFile(source) && readIncomplete(source)),
+    workIncomplete: plan.sources.some(workIncomplete),
+    unreadSessionStores: plan.unreadSessionStores ?? [],
     trackerAsks: plan.trackerAsksEnabled
       ? (plan.trackerAsks?.map((ask) => ({
           ...ask,
@@ -519,6 +598,7 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         key: `${identity}:${occurrence}`,
         title: goal.title,
         doneWhen: goal.doneWhen,
+        ...(goal.itemCap === undefined ? {} : { itemCap: goal.itemCap }),
         date:
           goal.date?.label === 'Due' || goal.date?.label === 'Target'
             ? repoDate(goal.date)
@@ -526,6 +606,8 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         additionalDates: repoDates(goal.additionalDates),
         ...(goal.proposal ? { proposal: goal.proposal } : {}),
         items: items(goal.lanes),
+        emptyProjectPrefix: goal.itemCap !== undefined && goal.lanes.length === 0,
+        noStepsMeasured: goal.stepsReason === 'no-steps',
         steps: (goal.steps ?? []).map((step) => ({ ...step, items: items(step.items) })),
       };
     }),

@@ -207,7 +207,7 @@ Accepted limits:
 
 A review of the branch join found eight edge cases. Five changed the runtime, one changed the
 wording of "Compass found no session for this", and one added a test that the ended mark comes from
-the overlay pass. The [plan board guide](how-to/05-plan-board.md#linking-sessions-to-lanes) records
+the overlay pass. The [Work map settings reference](how-to/05-work-map-reference.md#branch-matching-limits) records
 the limits that remain. Most of the runtime changes make Compass claim less: a checkout names
 fewer repositories, a marker hides more links, and a folder that keeps refusing says "can't tell".
 Three can make a lane say none was found where it did not before:
@@ -384,7 +384,10 @@ its source where the description is silent:
   before it, and without a bound one hostile 4 MB table took about 30 seconds to read; within the
   bound any stack under the caps reads in well under a second. A stack Git wrote needs a few
   blocks of each table, or a whole table only when `reftable.blockSize` spans it, so only such a
-  table with more than about 100,000 refs goes unread. The tests hold each hostile read to this
+  table with more than about 100,000 refs goes unread. At Git's default block size, one table
+  reaches the 4 MB cap at about 90,000 to 120,000 refs, depending on how long the names are, and
+  sooner when the reflog is long, because the same tables hold it. A linked worktree keeps its own
+  small stack, so that cap bites on the main checkout. The tests hold each hostile read to this
   bound by counting what the budget charges, not by timing it, so a loaded machine cannot fail
   them.
 - A symbolic `HEAD` under `refs/heads/` goes through the same name rules as a `HEAD` file. An

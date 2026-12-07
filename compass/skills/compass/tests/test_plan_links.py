@@ -5159,6 +5159,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 self.addCleanup(blocked.chmod, 0o700)
                 app.collect_json(show_all=False)
                 self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+                self.assertEqual([store.split(".")[0]], self.read_plan(app)["unreadSessionStores"])
 
     @unittest.skipIf(
         os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"

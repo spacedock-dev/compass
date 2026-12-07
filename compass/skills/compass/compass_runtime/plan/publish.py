@@ -55,13 +55,25 @@ PLAN_FIELDS: Final = (
     "sources",
     "logRejected",
     "trackerRead",
+    "unreadSessionStores",
     "limits",
 )
 # Published plan fields in SECURITY.md and the Work map design record own these wire shapes.
 PLAN_ITEM_FIELDS: Final = MappingProxyType(
     {
         "goals": frozenset(
-            {"id", "title", "doneWhen", "lanes", "steps", "proposal", "date", "additionalDates"}
+            {
+                "id",
+                "title",
+                "doneWhen",
+                "lanes",
+                "steps",
+                "proposal",
+                "date",
+                "additionalDates",
+                "itemCap",
+                "stepsReason",
+            }
         ),
         "goals.steps": frozenset({"n", "name", "doneWhen", "items"}),
         "lanes": frozenset(
@@ -99,7 +111,9 @@ PLAN_ITEM_FIELDS: Final = MappingProxyType(
         "trackerRead.update": frozenset({"freshForMs", "goals", "lanes", "sources"}),
         "trackerRead.changes": frozenset({"remove", "upsert"}),
         "date": frozenset({"label", "at"}),
-        "sources": frozenset({"label", "kind", "fileLabel", "position", "state", "reason", "link"}),
+        "sources": frozenset(
+            {"label", "kind", "fileLabel", "position", "state", "reason", "link", "itemCap"}
+        ),
     }
 )
 # A lane's state is one of these, or null when no single primary tracker row names the lane.
@@ -161,9 +175,11 @@ def _date(
 
 def _source(source: model.Source) -> dict[str, str | int | None]:
     return {
-        "label": _text(source.label),
+        "label": "Source" if grammar.is_path_shaped_label(source.label) else _text(source.label),
         "kind": source.display_kind,
-        "fileLabel": _text(source.file_label),
+        "fileLabel": _text(source.file_label)
+        if source.file_label is not None and not grammar.is_path_shaped_label(source.file_label)
+        else None,
         "position": source.position,
         "state": "ok" if source.reason is None else "refused",
         "reason": source.reason,
@@ -407,18 +423,22 @@ def _goals(
     rows = []
     for goal in goals:
         lanes = [slug for slug in goal.lanes if grammar.is_safe_lane_id(slug)]
+        steps = _steps(goal, lanes, published_ids, text)
+        steps_reason = "no-steps" if goal.steps_measured and not goal.steps else "unverified"
         rows.append(
             {
                 "id": text(goal.id),
                 "title": text(goal.title),
                 "doneWhen": text(goal.done),
                 "lanes": lanes,
-                "steps": _steps(goal, lanes, published_ids, text),
+                "steps": steps,
+                **({"stepsReason": steps_reason} if not steps else {}),
                 "proposal": "Proposed, not merged" if goal.origin.source.draft else None,
                 "date": _date(goal.origin.date, text)
                 if goal.origin.date and goal.origin.date.label in ("Due", "Target")
                 else None,
                 "additionalDates": [_date(date, text) for date in goal.origin.additional_dates],
+                **({"itemCap": goal.item_cap} if goal.item_cap is not None else {}),
             }
         )
     return rows
@@ -824,9 +844,11 @@ def _tracker_projection(
             if provider == "github"
             else tracker_source.LINEAR_SOURCE_LABELS
         )
+        cap = data[index].data.goals[0].item_cap if index in data else None
         sources.append(
             {
                 "label": labels[kind],
+                **({"itemCap": cap} if cap is not None else {}),
                 "kind": f"{provider} {kind}",
                 "fileLabel": None,
                 "position": positions[group] if kinds[group] > 1 else None,
@@ -855,10 +877,15 @@ def _row_changes(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> d
 
 
 def _expired_sources(sources: list[dict[str, Any]], expired: set[int]) -> list[dict[str, Any]]:
-    return [
-        {**source, "state": "expired", "reason": "expired"} if index in expired else source
-        for index, source in enumerate(sources)
-    ]
+    rows = []
+    for index, source in enumerate(sources):
+        if index not in expired:
+            rows.append(source)
+            continue
+        expired_source = {**source, "state": "expired", "reason": "expired"}
+        expired_source.pop("itemCap", None)
+        rows.append(expired_source)
+    return rows
 
 
 def _tracker_updates(
@@ -1142,6 +1169,7 @@ def payload(
                 now=time.time(),
                 settings=loaded.settings.digest,
             )
+    projected["unreadSessionStores"] = list(published.unread_stores) if published else []
     return _with_tracker_reads(
         projected, plan, loaded.settings, observations, trackers, published, ancestry, checkout
     )

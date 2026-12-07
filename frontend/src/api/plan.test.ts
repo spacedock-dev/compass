@@ -214,7 +214,7 @@ describe('Work map contract', () => {
     ['negative number', [{ ...whole, n: -1 }]],
     ['unsafe number', [{ ...whole, n: Number.MAX_SAFE_INTEGER + 1 }]],
   ])('lets the reader keep the flat goal with %s', (_case, steps) => {
-    const flat = { ...firstShow, steps: [] };
+    const flat = { ...firstShow, steps: [], stepsReason: 'unverified' };
     const base = { ...publishedPlan, goals: [flat, secondShow] };
     expect(usablePlan({ ...base, goals: [{ ...firstShow, steps }, secondShow] })).toEqual(
       usablePlan(base),
@@ -224,14 +224,17 @@ describe('Work map contract', () => {
   it('keeps the reader’s other items when a placed item has no published row', () => {
     const lanes = publishedPlan.lanes.filter((lane) => lane.id !== 'large-print');
     const parsed = usablePlan({ ...publishedPlan, lanes }) as ReadyPlan;
-    expect(parsed.goals).toEqual([{ ...firstShow, steps: [] }, secondShow]);
+    expect(parsed.goals).toEqual([
+      { ...firstShow, steps: [], stepsReason: 'unverified' },
+      secondShow,
+    ]);
     expect(parsed.lanes).toEqual(lanes);
   });
 
   it('lets the reader keep a valid upsert until a later deadline removes a placed item', () => {
     const localLanes = publishedPlan.lanes.filter((lane) => lane.id !== 'large-print');
     const renamed = { ...firstShow, title: 'Rehearsal show' };
-    const flat = { ...firstShow, steps: [] };
+    const flat = { ...firstShow, steps: [], stepsReason: 'unverified' };
     const delta = { remove: [], upsert: [] };
     const parsed = usablePlan({
       ...publishedPlan,
@@ -254,7 +257,10 @@ describe('Work map contract', () => {
     expect(parsed.trackerRead?.localGoals).toEqual([flat, secondShow]);
     expect(expirePlanReadings(parsed, 1).goals).toEqual([renamed, secondShow]);
     const partial = expirePlanReadings(parsed, 2);
-    expect(partial.goals).toEqual([{ ...renamed, steps: [] }, secondShow]);
+    expect(partial.goals).toEqual([
+      { ...renamed, steps: [], stepsReason: 'unverified' },
+      secondShow,
+    ]);
     expect(partial.lanes).toEqual(localLanes);
     const local = expirePlanReadings(parsed, 3);
     expect(local.goals).toEqual([flat, secondShow]);
@@ -312,7 +318,10 @@ describe('Work map contract', () => {
       ],
     }) as ReadyPlan;
     expect(parsed.lanes).toEqual(rest);
-    expect(parsed.goals).toEqual([{ ...firstShow, steps: [] }, secondShow]);
+    expect(parsed.goals).toEqual([
+      { ...firstShow, steps: [], stepsReason: 'unverified' },
+      secondShow,
+    ]);
   });
 
   it('lets the reader keep session keys when a link explanation is malformed', () => {
@@ -352,7 +361,7 @@ describe('Work map contract', () => {
       },
     };
     if (!goal) throw new Error('Expected the first show goal');
-    const flat = { ...goal, steps: [] };
+    const flat = { ...goal, steps: [], stepsReason: 'unverified' };
     const brokenGoal = { ...flat, steps: {} };
     const brokenLane = { ...lane, reason: false };
     const input = usablePlan({
@@ -427,4 +436,89 @@ it.each([
     title: readyPlan.lanes[0].title,
   });
   expect(plan?.state === 'ready' && plan.lanes[0]?.planFile).toBeUndefined();
+});
+
+describe('Work map coverage fields', () => {
+  const capped = (itemCap: unknown, unreadSessionStores: unknown) =>
+    usablePlan({
+      ...linearPlan,
+      goals: [{ ...linearPlan.goals[0], itemCap }, ...linearPlan.goals.slice(1)],
+      sources: [{ ...linearPlan.sources[0], itemCap }, ...linearPlan.sources.slice(1)],
+      unreadSessionStores,
+    }) as ReadyPlan;
+
+  it('keeps a positive item cap and each known session store once', () => {
+    const plan = capped(200, ['codex', 'claude', 'codex']);
+    expect(plan.goals[0]?.itemCap).toBe(200);
+    expect(plan.sources[0]?.itemCap).toBe(200);
+    expect(plan.unreadSessionStores).toEqual(['codex', 'claude']);
+  });
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '200', {}, null])(
+    'omits a malformed cap (%j) and refuses unknown session store tokens',
+    (itemCap) => {
+      const plan = capped(itemCap, ['codex', '/a/private/path', 'https://example.com', {}]);
+      expect(plan.goals[0]).not.toHaveProperty('itemCap');
+      expect(plan.sources[0]).not.toHaveProperty('itemCap');
+      expect(plan.unreadSessionStores).toEqual(['codex']);
+      expect(capped(itemCap, 'codex').unreadSessionStores).toEqual([]);
+    },
+  );
+});
+
+it('keeps measured stepless goals and withdraws that claim for invalid or legacy placements', () => {
+  const [goal] = publishedPlan.goals;
+  const steps = [{ n: 1, name: 'Charts', doneWhen: null, items: ['missing'] }];
+  const read = usablePlan({
+    ...publishedPlan,
+    goals: [
+      { ...goal, id: 'measured', steps: [], stepsReason: 'no-steps' },
+      { ...goal, id: 'unverified', steps: [], stepsReason: 'unverified' },
+      { ...goal, id: 'malformed', steps: [], stepsReason: '/tmp/step-canary' },
+      { ...goal, id: 'legacy', steps: [] },
+      { ...goal, id: 'invalid', steps, stepsReason: 'no-steps' },
+      {
+        ...goal,
+        id: 'missing',
+        lanes: ['gone'],
+        steps: [{ ...steps[0], items: ['gone'] }],
+        stepsReason: 'no-steps',
+      },
+    ],
+  }) as ReadyPlan;
+  expect(read.goals.map(({ stepsReason }) => stepsReason)).toEqual([
+    'no-steps',
+    'unverified',
+    undefined,
+    undefined,
+    'unverified',
+    'unverified',
+  ]);
+  expect(read.goals.every((row) => row.steps?.length === 0)).toBe(true);
+});
+
+it('admits a source cap only for a retained tracker read', () => {
+  const source = { ...linearPlan.sources[0], itemCap: 200 };
+  const plan = usablePlan({
+    ...linearPlan,
+    sources: [
+      { ...source, kind: 'goals', state: 'ok' },
+      { ...source, state: 'refused' },
+      { ...source, state: 'ok' },
+      { ...source, state: 'empty' },
+    ],
+  }) as ReadyPlan;
+  expect(plan.sources.map(({ itemCap }) => itemCap)).toEqual([undefined, undefined, 200, 200]);
+});
+
+it('withdraws the source cap on expiry when an older payload omits localSources', () => {
+  const plan = usablePlan({
+    ...linearPlan,
+    sources: [{ ...linearPlan.sources[0], itemCap: 200 }],
+    trackerRead: { freshForMs: 1000, localGoals: [], localLanes: [] },
+  }) as ReadyPlan;
+  expect(expirePlanReadings(plan, 999).sources[0]?.itemCap).toBe(200);
+  const expired = expirePlanReadings(plan, 1000);
+  expect(expired.sources[0]).toMatchObject({ state: 'expired', reason: 'expired' });
+  expect(expired.sources[0]).not.toHaveProperty('itemCap');
 });

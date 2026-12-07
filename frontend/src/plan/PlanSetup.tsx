@@ -46,8 +46,8 @@ export function PlanSetup() {
         {SHOWN.plan}
       </h1>
       <p className="m-0 max-w-[var(--measure)] text-muted-foreground">
-        Work map shows your goals, the items that serve each one, and the questions waiting on you.
-        It reads plan files, GitHub through gh and Linear through linear.
+        The Work map shows your goals, the steps toward each one, the work in each step, and the
+        questions waiting on you. It reads plan files, GitHub through gh and Linear through linear.
       </p>
       <h2 id={setupId} className="m-0 mt-2 text-title font-bold">
         {PLAN_WORDS.setUpPlanBoard}

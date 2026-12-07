@@ -159,7 +159,7 @@ export const PLAN_WORDS = {
   readingGitHub: 'Reading GitHub…',
   readingLinear: 'Reading Linear…',
   sessionsNotChecked: 'Sessions not checked yet',
-  setUpPlanBoard: 'Set up Work map',
+  setUpPlanBoard: 'Set up the Work map',
   statusNotRecognised: 'Status not recognised',
   target: 'Target',
   trackerAsks: 'Tracker asks',
@@ -1222,7 +1222,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       PLAN_WORDS.readTheGuide,
       'New label',
       'The link from Plan setup to the public setup guide',
-      'Set up Work map, the setup heading',
+      'Set up the Work map, the setup heading',
       'Plan setup, before a settings file exists, and Plan when its settings are refused',
     ]),
     planReadingGitHub: kept([

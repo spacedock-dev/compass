@@ -7,7 +7,7 @@ import json
 import os
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -129,6 +129,24 @@ def _repository(value: object) -> sources.Repository:
     return sources.Repository(
         label, sources.absolute_path(raw["path"]), ref, draft, declared, file_labels=file_labels
     )
+
+
+def _display_repositories(
+    repos: tuple[sources.Repository, ...], labels: set[str]
+) -> tuple[sources.Repository, ...]:
+    visible = []
+    for position, repo in enumerate(repos, 1):
+        if grammar.is_path_shaped_label(repo.label):
+            base = label = f"Repository {position}"
+            suffix = 2
+            while grammar.folded(label) in labels:
+                label = f"{base} ({suffix})"
+                suffix += 1
+            labels.add(grammar.folded(label))
+            visible.append(replace(repo, label=label))
+        else:
+            visible.append(repo)
+    return tuple(visible)
 
 
 @dataclass(frozen=True)
@@ -686,8 +704,10 @@ def _declarations(data: bytes) -> _Declarations:
     if not trackers and not set(_LOCAL_FIELDS.split()) <= raw.keys():
         raise SettingsError
     repos = tuple(_repository(item) for item in array(raw.get("repos", []), 32))
-    if len(repos) != len({grammar.folded(repo.label) for repo in repos}):
+    labels = {grammar.folded(repo.label) for repo in repos}
+    if len(repos) != len(labels):
         raise SettingsError
+    repos = _display_repositories(repos, labels)
     if any(kind not in raw for repo in repos for kind, _ in repo.files):
         raise SettingsError
     roots, privacy = _private(raw.get("private", {"roots": [], "markers": []}))

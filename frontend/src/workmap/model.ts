@@ -1,5 +1,5 @@
 import type { SessionRoute } from '../router/grammar';
-import type { LaneSessionsReason, PlanGroup } from '../api/plan';
+import type { LaneSessionsReason, PlanGroup, SessionStoreKey } from '../api/plan';
 import type { PlanGoal } from '../plan/model';
 import { PLAN_WORDS, SESSION_ROW_WORDS } from '../language/glossary';
 
@@ -9,6 +9,33 @@ export type ItemState = PlanGroup | 'unmeasured' | 'unrecognised';
 export type WorkMapItem = PlanGoal['items'][number];
 export type WorkMapGoal = PlanGoal;
 export type WorkMapStep = WorkMapGoal['steps'][number];
+
+export const STEP_ROWS = 25;
+
+export function itemSessionAbsence(item: WorkMapItem): string | null {
+  if (item.sessions?.length) return null;
+  if (item.sessionsReason === 'cannot-match') return "Can't tell which sessions";
+  if (item.state === 'done' || item.state === 'dropped') return null;
+  if (item.sessionsReason === 'none-found') return 'No session found';
+  return item.sessionsReason === 'not-checked' ? PLAN_WORDS.sessionsNotChecked : null;
+}
+
+export const SESSION_STORE_NAMES: Readonly<Record<SessionStoreKey, string>> = {
+  antigravity: 'Antigravity',
+  claude: 'Claude',
+  codex: 'Codex',
+  copilot: 'Copilot',
+  cursor: 'Cursor',
+  droid: 'Droid',
+  gemini: 'Gemini',
+  goose: 'Goose',
+  opencode: 'OpenCode',
+  pi: 'Pi',
+};
+
+export function sessionStoreGap(store: SessionStoreKey) {
+  return `Compass couldn't read ${SESSION_STORE_NAMES[store]}'s session files. Check that Compass has read access, then refresh.`;
+}
 
 /* Counted states in bar order. Dropped work is shown but never counted. */
 export const COUNTED: readonly CountedState[] = [
@@ -122,6 +149,7 @@ export interface WorkMapState {
   readonly expanded: ReadonlySet<string> | null;
   readonly closedWhileFiltering: ReadonlySet<string>;
   readonly steps: ReadonlyMap<string, number>;
+  readonly expandedLists: ReadonlySet<string>;
   readonly filters: Filters;
   readonly details: {
     readonly itemId: string;
@@ -138,6 +166,7 @@ export const initialWorkMapState: WorkMapState = {
   expanded: null,
   closedWhileFiltering: new Set(),
   steps: new Map(),
+  expandedLists: new Set(),
   filters: noFilters,
   details: null,
   itemLeftMap: false,

@@ -25,7 +25,9 @@ if TYPE_CHECKING:
 @dataclass
 class SessionStoreCoverage:
     incomplete: bool = False
-    discovered: dict[str, int] = field(default_factory=dict)
+    discovered: dict[tuple[str, str | None], int] = field(default_factory=dict)
+    harness: str | None = None
+    unread_stores: set[str] = field(default_factory=set)
     aged_out_unended: bool = False
     end_observed: Callable[[str, str, float, float], bool] | None = None
 
@@ -45,12 +47,27 @@ def capture(
         yield coverage
         # Discovery and collection walk separately. Keep the positive discovery
         # evidence through both walks, even when the second one yields nothing.
-        for path, file_type in coverage.discovered.items():
-            info = _store_stat(path, observed=True)
-            if info is not None and stat.S_IFMT(info.st_mode) != file_type:
-                mark_unread()
+        for (path, harness), file_type in coverage.discovered.items():
+            with collecting(harness):
+                info = _store_stat(path, observed=True)
+                if info is not None and stat.S_IFMT(info.st_mode) != file_type:
+                    mark_unread()
     finally:
         _session_store_coverage.reset(token)
+
+
+@contextmanager
+def collecting(harness: str | None) -> Iterator[None]:
+    coverage = _session_store_coverage.get()
+    if coverage is None:
+        yield
+        return
+    previous = coverage.harness
+    coverage.harness = harness
+    try:
+        yield
+    finally:
+        coverage.harness = previous
 
 
 def tracking() -> bool:
@@ -61,12 +78,14 @@ def mark_unread() -> None:
     coverage = _session_store_coverage.get()
     if coverage is not None:
         coverage.incomplete = True
+        if coverage.harness is not None:
+            coverage.unread_stores.add(coverage.harness)
 
 
 def remember_discovered(path: str, *, file_type: int = stat.S_IFREG) -> None:
     coverage = _session_store_coverage.get()
     if coverage is not None:
-        coverage.discovered[path] = file_type
+        coverage.discovered[path, coverage.harness] = file_type
 
 
 def needs_age_evidence(now: float, activity: float) -> bool:
