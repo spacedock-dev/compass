@@ -31,12 +31,12 @@ export const Disabled: Story = {
     </Collapsible>
   ),
   play: async ({ canvasElement }) => {
-    await expect(
-      within(canvasElement).getByRole('button', { name: 'Unavailable section' }),
-    ).toHaveAttribute('aria-disabled', 'true');
+    // Base UI 1.9 disables a native trigger with `disabled`, so it leaves the tab order.
     const trigger = within(canvasElement).getByRole('button', { name: 'Unavailable section' });
-    trigger.focus();
-    await userEvent.keyboard('{Enter}');
+    await expect(trigger).toBeDisabled();
+    await userEvent.tab();
+    await expect(trigger).not.toHaveFocus();
+    await userEvent.click(trigger);
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   },
 };

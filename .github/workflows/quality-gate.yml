@@ -524,9 +524,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
-      # PyYAML 6.0.3 publishes no CPython 3.15 wheel, so this builds its sdist, which
-      # requirements-release.txt hashes too. The build tools go in first, by hash, and the build
-      # uses them with no isolation: an isolated build would fetch setuptools and Cython unhashed.
+      # PyYAML published no CPython 3.15 wheel before 6.0.4, so this may build its sdist, which
+      # requirements-release.txt hashes too; 6.0.4 ships 3.15 wheels, which pip prefers. The build
+      # tools go in first, by hash, and the build uses them with no isolation: an isolated build
+      # would fetch setuptools and Cython unhashed.
       - name: Install validation requirements
         run: |
           python -m pip install --only-binary=:all: --require-hashes -r requirements-build.txt

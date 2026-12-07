@@ -641,8 +641,8 @@ HASHED_FROM = {
     "requirements-cli.in": "requirements-cli.txt",
     "requirements-build.in": "requirements-build.txt",
 }
-# PyYAML 6.0.3 publishes no CPython 3.15 wheel, so that leg builds its hashed sdist, with build
-# tools it installed hashed first: an isolated build would fetch setuptools and Cython unhashed.
+# PyYAML published no CPython 3.15 wheel before 6.0.4, so that leg may build its hashed sdist, with
+# build tools it installed hashed first: an isolated build would fetch setuptools and Cython unhashed.
 SDIST_ALLOWED = frozenset({("quality-gate.yml", "platform-tests-current")})
 
 

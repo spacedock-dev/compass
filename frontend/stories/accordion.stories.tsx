@@ -30,13 +30,12 @@ export const Keyboard: Story = {
     await userEvent.keyboard(' ');
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toHaveFocus();
-    await expect(canvas.getByRole('button', { name: 'Unavailable section' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    // Base UI 1.9 disables a native trigger with `disabled`, so it leaves the tab order.
     const unavailable = canvas.getByRole('button', { name: 'Unavailable section' });
-    unavailable.focus();
-    await userEvent.keyboard('{Enter}');
+    await expect(unavailable).toBeDisabled();
+    await userEvent.tab();
+    await expect(unavailable).not.toHaveFocus();
+    await userEvent.click(unavailable);
     await expect(unavailable).toHaveAttribute('aria-expanded', 'false');
   },
 };
