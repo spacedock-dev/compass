@@ -114,7 +114,17 @@ class OnlyAVerifiedLocalPeerCountsTest(unittest.TestCase):
                 )
 
     def test_a_peer_record_without_its_body_or_name_is_passed_over(self) -> None:
-        for origin in ({"body": None}, {"body": "  "}, {"name": ""}, {"name": 7}):
+        # A name of only format or control characters would publish as a blank sender.
+        for origin in (
+            {"body": None},
+            {"body": "  "},
+            {"name": ""},
+            {"name": 7},
+            {"name": "\u202e"},
+            {"name": "\u200b\u200b"},
+            {"name": "\x00"},
+            {"name": "\ufeff \u2060"},
+        ):
             with self.subTest(origin=origin):
                 result = _first([_peer(WHEN, **origin), _user(WHEN + 10, TYPED)])
                 self.assertEqual(TYPED, result["first_prompt"])

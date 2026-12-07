@@ -5948,7 +5948,7 @@ from a bounded two-MiB transcript-prefix scan, excluding generated titles, compa
 recognized injected messages and Compass's own command typed in a Claude Code session
 (`/compass:compass`, any action), which asked Compass rather than the agent. Codex's `$compass` is not
 recognised yet and is read like any prompt. The scan reads past each of those to the
-next prompt the reader typed. An unread prefix yields no first prompt; it never substitutes
+next prompt. An unread prefix yields no first prompt; it never substitutes
 a later record. A first prompt that is a harness control such as `/clear` is still the first
 prompt, published with the boolean `first_prompt_control`. No goal is drafted from it, none is
 drafted from a later record in its place, and the server refuses to adopt it. Source text is at most 140 characters plus the clipping mark. The page names an

@@ -4199,7 +4199,7 @@ def peer_prompt(record: Any) -> tuple[str, str] | None:
         not isinstance(record, dict)
         or record.get("type") != "user"
         or record.get("isMeta") is not True
-        or record.get("isSidechain")
+        or record.get("isSidechain") is True
     ):
         return None
     origin = record.get("origin")
@@ -4213,7 +4213,8 @@ def peer_prompt(record: Any) -> tuple[str, str] | None:
     if not isinstance(body, str) or not isinstance(name, str):
         return None
     body, name = body.strip(), " ".join(name.split())
-    if not body or not name:
+    # A name with nothing visible in it (only format or control characters) names no one.
+    if not body or not any(unicodedata.category(c)[0] not in "CZ" for c in name):
         return None
     return body, name
 

@@ -1606,7 +1606,10 @@ def first_prompt(
                 if candidate is None:
                     continue
                 body, at, sender = candidate
-                if sender and harness_control_prompt(config, body):
+                named = records.safe_text(sender, records.PROMPT_TITLE_CAP_CHARS).strip()
+                # A peer's control text is not run, and a peer that names no one after the
+                # sender's redaction is no attributable sender: neither is a first prompt.
+                if sender and (harness_control_prompt(config, body) or not named):
                     continue
                 rendered = prompt_title(config, body, records.INSTRUCTION_CAP_CHARS)
                 result = {
@@ -1615,9 +1618,7 @@ def first_prompt(
                     # The raw body, as the shared rule requires: only its
                     # opening tag says a command was a local one (DRC-4764).
                     "first_prompt_control": harness_control_prompt(config, body),
-                    "first_prompt_sender": (
-                        records.safe_text(sender, records.PROMPT_TITLE_CAP_CHARS) or None
-                    ),
+                    "first_prompt_sender": named or None,
                 }
                 if harness == "codex" and sid:
                     result["native_first_prompt"] = _codex_prompt_ref(
