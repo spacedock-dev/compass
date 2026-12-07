@@ -176,28 +176,37 @@ _LINEAR_ISSUE_URL = re.compile(
 )
 
 
-def _prompt_issues(text: str) -> set[tuple[str, str, str]]:
-    named = {
-        ("github", f"{owner}/{repo}".casefold(), str(int(number)))
-        for pattern in (_GITHUB_ISSUE_URL, _GITHUB_REFERENCE)
-        for owner, repo, number in pattern.findall(text)
-    }
-    named.update(
-        ("linear", workspace.casefold(), key.casefold())
-        for workspace, key in _LINEAR_ISSUE_URL.findall(text)
-    )
+def _prompt_issues(text: str, clip: int | None) -> set[tuple[str, str, str]]:
+    # A prompt as long as the cap may have been cut there, and a number or key that ends the text
+    # may be the front of a longer one: `/issues/1180` cut to `/issues/11`.
+    cut = clip is not None and len(text) >= clip
+    named: set[tuple[str, str, str]] = set()
+    for pattern in (_GITHUB_ISSUE_URL, _GITHUB_REFERENCE, _LINEAR_ISSUE_URL):
+        for found in pattern.finditer(text):
+            if cut and found.end() == len(text.rstrip()):
+                continue
+            if pattern is _LINEAR_ISSUE_URL:
+                workspace, key = found.groups()
+                named.add(("linear", workspace.casefold(), key.casefold()))
+            else:
+                owner, repo, number = found.groups()
+                named.add(("github", f"{owner}/{repo}".casefold(), str(int(number))))
     return named
 
 
-def prompt_lanes(prompts: Iterable[str], issues: Mapping[str, IssueRef]) -> set[str]:
+def prompt_lanes(
+    prompts: Iterable[str], issues: Mapping[str, IssueRef], *, clip: int | None = None
+) -> set[str]:
     """The lanes whose issue a prompt the person typed names by address or `owner/repo#number`.
 
     The caller joins a session only when exactly one lane is named, as with a branch. An issue
     outside the plan is not counted, so a prompt naming it beside one plan issue still joins.
+    `clip` is the length a stored prompt was cut to, if any: a link ending a text that long is
+    ignored, since it may have lost digits.
     """
     named: set[tuple[str, str, str]] = set()
     for text in prompts:
-        named |= _prompt_issues(text)
+        named |= _prompt_issues(text, clip)
     return {
         slug
         for slug, issue in issues.items()

@@ -1745,7 +1745,9 @@ intent. A branch that names exactly one lane's issue links the session to that l
 none or two links nowhere. A session no folder or branch links joins a lane when its first or
 latest prompt, as its board row holds it, names exactly that lane's issue by its web address
 (`https://github.com/owner/repo/issues/N`, or a Linear issue address in the source's workspace)
-or as `owner/repo#N`. This applies to ended sessions too. Two such issues in the plan, or one
+or as `owner/repo#N`. This applies to ended sessions too, including one whose folder was not
+recorded or cannot be looked up. A row keeps 140 characters of a prompt, so a link that ends a
+prompt that long is ignored: its number may have been cut short. Two such issues in the plan, or one
 that differs from the branch's, link nowhere and leave both lanes with `cannot-match`. The
 prompts stay in memory. A prompt join publishes only `Its first prompt names this issue.` or
 `Its latest prompt names this issue.` in `linkedBy`. A session whose end the board recorded joins by folder

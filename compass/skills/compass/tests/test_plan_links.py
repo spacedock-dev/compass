@@ -4671,6 +4671,35 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
                 self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
 
+    def test_a_link_at_the_end_of_a_cut_prompt_joins_nothing(self) -> None:
+        # The board keeps 140 characters of a prompt, so `#11805` may have been cut to `#1180`.
+        link = "paper-kite/atlas#1180"
+        cut = "x" * (140 - len(link) - 1) + " " + link
+        self.assertEqual(140, len(cut))
+        lanes = self.lanes((("s1", self.witness()),), prompts={"s1": (cut, "")})
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
+        # The same link with text after it, or in a shorter prompt, was not cut.
+        for text in (cut + " and go", "Fix " + link):
+            with self.subTest(text=text):
+                lanes = self.lanes((("s1", self.witness()),), prompts={"s1": (text, "")})
+                self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+
+    def test_an_ended_session_with_an_unknown_or_unrecorded_folder_joins_by_its_prompt(
+        self,
+    ) -> None:
+        prompts = {"s1": ("Fix paper-kite/atlas#1180", "")}
+        # A folder Compass cannot look up, such as a relative path.
+        lanes = self.lanes(
+            (("s1", Path("relative/cwd")), ("s2", self.witness())),
+            ended=frozenset({"s1"}),
+            prompts=prompts,
+        )
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+        # No folder recorded at all: the board publishes no folder entry for an ended session.
+        lanes = self.lanes((("s2", self.witness()),), prompts=prompts)
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+        self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
     def test_a_lane_folder_wins_over_a_prompt(self) -> None:
         lanes = self.lanes(
             (("s1", self.repo),),

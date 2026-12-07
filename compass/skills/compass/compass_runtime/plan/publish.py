@@ -302,6 +302,10 @@ def _folder_reasons(lanes: tuple[model.Lane, ...]) -> dict[str, str]:
     return reasons
 
 
+# A board row keeps a prompt cut at this many characters, with no mark where it was cut.
+_PROMPT_CAP: Final = min(records.LAST_PROMPT_CAP_CHARS, records.INSTRUCTION_CAP_CHARS)
+
+
 def _prompt_reasons(
     prompts: Sequence[str], issues: dict[str, model.IssueRef], joinable: set[str]
 ) -> dict[str, str]:
@@ -312,7 +316,7 @@ def _prompt_reasons(
     """
     reasons: dict[str, str] = {}
     for label, text in zip(("first", "latest"), prompts, strict=False):
-        for slug in session_join.prompt_lanes((text,), issues) & joinable:
+        for slug in session_join.prompt_lanes((text,), issues, clip=_PROMPT_CAP) & joinable:
             reasons.setdefault(slug, f"Its {label} prompt names this issue.")
     return reasons
 
@@ -363,19 +367,25 @@ def _lane_sessions(  # noqa: C901, PLR0912 - the join keeps the order and the ab
     }
     incomplete = set() if published.complete else set(joinable)
     prompted = {(harness, sid): texts for harness, sid, *texts in published.prompts}
-    for harness, sid, cwd, ended in published.folders if joinable else ():
+    # An ended session whose folder the board did not record has no folder entry, but a link in
+    # its prompts still joins it, so it is read with no folder.
+    recorded = {(harness, sid) for harness, sid, _, _ in published.folders}
+    unrecorded = tuple(
+        (harness, sid, None, True) for harness, sid in prompted if (harness, sid) not in recorded
+    )
+    for harness, sid, cwd, ended in (*published.folders, *unrecorded) if joinable else ():
         key = _session_key(harness, sid)
-        identities = ancestry(cwd) if key is not None else frozenset()
+        identities = ancestry(cwd) if key is not None and cwd is not None else frozenset()
         if identities is None:
             # A session with an unknown folder could sit below any lane folder, and a running
-            # session's checkout could name any tracker lane. An ended one joins by folder alone.
+            # session's checkout could name any tracker lane. An ended one could still join the
+            # lane its prompt links, below.
             incomplete.update(with_folder if ended else joinable)
-            continue
         # A private or gone folder joins no lane, and its checkout is never read.
-        named = {slug for identity in identities for slug in folders.get(identity, ())}
+        named = {slug for identity in identities or () for slug in folders.get(identity, ())}
         branch = None
         by_branch: set[str] = set()
-        if identities and not named and issues and not ended:
+        if identities and cwd is not None and not named and issues and not ended:
             if checkout is None:
                 # The session may name any tracker lane, including one with a folder.
                 incomplete.update(issues)

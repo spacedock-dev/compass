@@ -325,7 +325,8 @@ A session on a branch that names no issue, such as `main`, can name its item in 
 instead. Paste the issue's link, such as `https://github.com/owner/repo/issues/1180` or a Linear
 issue link, or write `owner/repo#1180`, in the session's first prompt or your latest one. A session
 whose prompt names exactly one item's issue appears under that item, even after it ends. A bare
-`#1180` or `ORC-3` does not count, because it could be something else.
+`#1180` or `ORC-3` does not count, because it could be something else. Compass keeps the first
+140 characters of a prompt, so put the link near the start.
 
 The other way works for every item: map a folder to it with `lane_folders`. Sessions in that
 folder then appear under the item.
