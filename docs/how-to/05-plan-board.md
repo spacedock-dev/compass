@@ -321,6 +321,12 @@ branch naming exactly one item's issue appears under that item.
 A GitHub number counts when it starts a part of the branch, follows `issue`, `issues` or `gh`, or
 is written `#1180`.
 
+A session on a branch that names no issue, such as `main`, can name its item in what you type
+instead. Paste the issue's link, such as `https://github.com/owner/repo/issues/1180` or a Linear
+issue link, or write `owner/repo#1180`, in the session's first prompt or your latest one. A session
+whose prompt names exactly one item's issue appears under that item, even after it ends. A bare
+`#1180` or `ORC-3` does not count, because it could be something else.
+
 The other way works for every item: map a folder to it with `lane_folders`. Sessions in that
 folder then appear under the item.
 
@@ -334,7 +340,10 @@ folder then appear under the item.
 - Each map takes up to 200 entries.
 - A folder wins. A session inside exactly one item folder joins that item, whatever its branch. A
   session inside two joins neither, and its branch is not used.
-- An ended session joins only by folder, since its checkout may be on another branch now.
+- An ended session joins only by folder or by a prompt, since its checkout may be on another
+  branch now.
+- A session on a branch that names no issue, such as `main`, is not evidence that nobody works on
+  an item. An item that no other session settles says Compass can't tell.
 - Live sessions sharing a checkout all follow its current branch.
 
 When Compass cannot be sure, an item says "Compass can't tell which sessions work on this". See

@@ -12,7 +12,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterable, Mapping
 
     from compass_runtime.io import PlanCheckout
 
@@ -108,9 +108,9 @@ def could_name(checkout: PlanCheckout, issue: IssueRef) -> bool:
 
 
 def has_evidence(checkout: PlanCheckout, issue: IssueRef) -> bool:
-    """Whether this checkout could have named the issue: a branch, and its repository when the
-    issue is GitHub's or its Linear source lists repositories."""
-    if checkout.branch is None:
+    """Whether this checkout could have named the issue: a branch that names some issue, and its
+    repository when the issue is GitHub's or its Linear source lists repositories."""
+    if not names_an_issue(checkout.branch):
         return False
     if issue.provider == "linear":
         return issue.branch_repos is None or _in(checkout, issue.branch_repos)
@@ -155,3 +155,64 @@ def named_lanes(checkout: PlanCheckout, issues: Mapping[str, IssueRef]) -> set[s
         for slug, issue in issues.items()
         if has_evidence(checkout, issue) and _spells(issue, keys, numbers)
     }
+
+
+# A prompt names an issue only in a form no other text takes by accident: the issue's own web
+# address, or `owner/repo#number` (owner ruling, 2026-12-07). A bare `#2` or `DRC-5` could be
+# anything, including another repository's issue or a version.
+_GITHUB_ISSUE_URL = re.compile(
+    r"\bhttps?://(?:www\.)?github\.com/([a-z0-9][a-z0-9-]{0,38})/([a-z0-9._-]{1,100})"
+    r"/issues/([1-9][0-9]{0,8})(?![0-9])",
+    re.IGNORECASE,
+)
+_GITHUB_REFERENCE = re.compile(
+    r"(?<![\w./-])([a-z0-9][a-z0-9-]{0,38})/([a-z0-9._-]{1,100})#([1-9][0-9]{0,8})(?!\w|\.[0-9])",
+    re.IGNORECASE,
+)
+_LINEAR_ISSUE_URL = re.compile(
+    r"\bhttps?://linear\.app/([a-z0-9_-]{1,64})/issue/([a-z][a-z0-9]{0,9}-[1-9][0-9]{0,8})"
+    r"(?![0-9])",
+    re.IGNORECASE,
+)
+
+
+def _prompt_issues(text: str) -> set[tuple[str, str, str]]:
+    named = {
+        ("github", f"{owner}/{repo}".casefold(), str(int(number)))
+        for pattern in (_GITHUB_ISSUE_URL, _GITHUB_REFERENCE)
+        for owner, repo, number in pattern.findall(text)
+    }
+    named.update(
+        ("linear", workspace.casefold(), key.casefold())
+        for workspace, key in _LINEAR_ISSUE_URL.findall(text)
+    )
+    return named
+
+
+def prompt_lanes(prompts: Iterable[str], issues: Mapping[str, IssueRef]) -> set[str]:
+    """The lanes whose issue a prompt the person typed names by address or `owner/repo#number`.
+
+    The caller joins a session only when exactly one lane is named, as with a branch. An issue
+    outside the plan is not counted, so a prompt naming it beside one plan issue still joins.
+    """
+    named: set[tuple[str, str, str]] = set()
+    for text in prompts:
+        named |= _prompt_issues(text)
+    return {
+        slug
+        for slug, issue in issues.items()
+        if (issue.provider, issue.scope.casefold(), issue.key.casefold()) in named
+    }
+
+
+def names_an_issue(branch: str | None) -> bool:
+    """Whether a branch spells out any issue at all.
+
+    A checkout on `main` says nothing about which issue its session works on, so it is not
+    evidence that nobody works on a lane (owner ruling, 2026-12-07): a coordinating session on
+    the default branch may be driving any of them from a worktree.
+    """
+    if branch is None:
+        return False
+    keys, numbers = issue_keys(branch)
+    return bool(keys or numbers)

@@ -3660,6 +3660,15 @@ class LaneJoinPublicationTest(unittest.TestCase):
         git(repo or self.repo, "worktree", "add", "-q", "-b", branch, str(folder))
         return folder
 
+    def witness(self) -> Path:
+        """A checkout of the lanes' repository on a branch naming other issues (#77, ORC-99).
+
+        A session there is evidence that nobody in it works on either lane. A checkout on `main`
+        is not (owner ruling, 2026-12-07).
+        """
+        folder = self.root / "wt-77-orc-99-witness"
+        return folder if folder.exists() else self.worktree("77-orc-99-witness")
+
     def settings(self, **extra: Any) -> None:
         doc = {
             "version": 1,
@@ -3750,6 +3759,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         *,
         ended: frozenset[str] = frozenset(),
         git_probe_enabled: bool = True,
+        prompts: dict[str, tuple[str, str]] | None = None,
         **extra: Any,
     ) -> dict[str, Any]:
         self.settings(**extra)
@@ -3762,6 +3772,10 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 (app.config.window_hours, False),
                 b"{}",
                 folders=tuple(("claude", sid, str(path), sid in ended) for sid, path in folders),
+                prompts=tuple(
+                    ("claude", sid, first, latest)
+                    for sid, (first, latest) in (prompts or {}).items()
+                ),
             )
         return self.read_plan(app)
 
@@ -3785,12 +3799,17 @@ class LaneJoinPublicationTest(unittest.TestCase):
         *,
         ended: frozenset[str] = frozenset(),
         git_probe_enabled: bool = True,
+        prompts: dict[str, tuple[str, str]] | None = None,
         **extra: Any,
     ) -> dict[str, Any]:
         return {
             row["id"]: (session_reference_keys(row["sessions"]), row["sessionsReason"])
             for row in self.payload(
-                folders, ended=ended, git_probe_enabled=git_probe_enabled, **extra
+                folders,
+                ended=ended,
+                git_probe_enabled=git_probe_enabled,
+                prompts=prompts,
+                **extra,
             )["lanes"]
         }
 
@@ -4455,7 +4474,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             (None, session_join.CANNOT_MATCH), self.lanes((("s2", outside),))[ORC_LANE]
         )
         # With a listed checkout also read, the lane was checked and the other session is no one's.
-        both = self.lanes((("s2", outside), ("s3", self.repo)))
+        both = self.lanes((("s2", outside), ("s3", self.witness())))
         self.assertEqual(([], session_join.NONE_FOUND), both[ORC_LANE])
         # The list stays in the process, like the branch and the remote.
         self.assertNotIn(b"synthetic-listed", self.body)
@@ -4465,7 +4484,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         bare = self.root / "bare"
         bare.mkdir()
         git(bare, "init", "-q", "-b", "ORC-3-catalogue")
-        lanes = self.lanes((("s1", bare), ("s2", self.repo)))
+        lanes = self.lanes((("s1", bare), ("s2", self.witness())))
         self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
 
     def test_a_checkout_whose_repository_is_unknown_makes_a_listed_key_cant_tell(self) -> None:
@@ -4475,12 +4494,13 @@ class LaneJoinPublicationTest(unittest.TestCase):
         git(alias, "init", "-q", "-b", "main")
         git(alias, "remote", "add", "origin", "git@github-work:paper-kite/atlas.git")
         named = self.worktree("ORC-3-catalogue", alias)
-        lanes = self.lanes((("s1", named), ("s2", self.repo)))
+        lanes = self.lanes((("s1", named), ("s2", self.witness())))
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
         # A branch that names no key in that checkout changes nothing.
         quiet = self.worktree("tidy-up", alias)
         self.assertEqual(
-            ([], session_join.NONE_FOUND), self.lanes((("s1", quiet), ("s2", self.repo)))[ORC_LANE]
+            ([], session_join.NONE_FOUND),
+            self.lanes((("s1", quiet), ("s2", self.witness())))[ORC_LANE],
         )
 
     def test_without_a_list_a_key_joins_from_any_repository(self) -> None:
@@ -4528,9 +4548,14 @@ class LaneJoinPublicationTest(unittest.TestCase):
         # That session may be working on either lane, so neither can say none was found.
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
-        none = self.lanes((("s2", self.repo),))
+        none = self.lanes((("s2", self.witness()),))
         self.assertEqual(([], session_join.NONE_FOUND), none[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), none[ORC_LANE])
+        # A branch that names no issue at all, such as the default branch a coordinating session
+        # sits on, is no evidence that nobody works on a lane (owner ruling, 2026-12-07).
+        main = self.lanes((("s2", self.repo),))
+        self.assertEqual((None, session_join.CANNOT_MATCH), main[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), main[ORC_LANE])
         # A lane another session joined keeps that session and says the list may be incomplete.
         github = self.worktree("1180-links")
         joined = self.lanes((("s1", both), ("s3", github)))
@@ -4562,7 +4587,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         # A second clone of the lane's repository is the evidence that lets a lane say none found.
         clone = self.root / "atlas-2"
         clone.mkdir()
-        git(clone, "init", "-q", "-b", "main")
+        git(clone, "init", "-q", "-b", "77-elsewhere")
         git(clone, "remote", "add", "origin", "git@github.com:paper-kite/atlas.git")
         folders = (("s1", github), ("s2", clone))
         git_dir = self.repo / ".git"
@@ -4578,10 +4603,87 @@ class LaneJoinPublicationTest(unittest.TestCase):
         (git_dir / "remotes" / "origin").unlink()
         self.assertEqual(([], session_join.NONE_FOUND), self.lanes(folders)[GH_LANE])
 
+    def test_a_person_who_links_the_issue_in_a_prompt_joins_its_item_from_main(self) -> None:
+        # A coordinating session on the default branch, driving the work from worktrees.
+        for prompts, lane, reason in (
+            (
+                ("Work on https://github.com/paper-kite/atlas/issues/1180 please", ""),
+                GH_LANE,
+                "Its first prompt names this issue.",
+            ),
+            (
+                ("Hello", "Now Paper-Kite/Atlas#1180."),
+                GH_LANE,
+                "Its latest prompt names this issue.",
+            ),
+            (
+                ("See https://linear.app/orchard-labs/issue/ORC-3/catalogue", ""),
+                ORC_LANE,
+                "Its first prompt names this issue.",
+            ),
+        ):
+            with self.subTest(prompts=prompts):
+                lanes = self.lanes((("s1", self.repo),), prompts={"s1": prompts})
+                self.assertEqual(([key("s1")], None), lanes[lane])
+                self.assertIn(reason.encode(), self.body)
+                # The main branch is no evidence about the other item.
+                other = ORC_LANE if lane == GH_LANE else GH_LANE
+                self.assertEqual((None, session_join.CANNOT_MATCH), lanes[other])
+
+    def test_a_person_s_ended_session_still_joins_the_issue_its_prompt_linked(self) -> None:
+        lanes = self.lanes(
+            (("s1", self.repo),),
+            ended=frozenset({"s1"}),
+            prompts={"s1": ("Fix paper-kite/atlas#1180", "")},
+        )
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+
+    def test_a_prompt_linking_two_items_joins_neither(self) -> None:
+        both = ("paper-kite/atlas#1180, then https://linear.app/orchard-labs/issue/ORC-3", "")
+        lanes = self.lanes((("s1", self.witness()),), prompts={"s1": both})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+        # So does a prompt that disagrees with the branch.
+        orc = self.worktree("ORC-3-catalogue")
+        lanes = self.lanes((("s1", orc),), prompts={"s1": ("Fix paper-kite/atlas#1180", "")})
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
+
+    def test_a_prompt_also_linking_an_issue_outside_the_plan_joins_the_one_inside(self) -> None:
+        text = ("Compare other-harbor/signal#5 with paper-kite/atlas#1180", "")
+        lanes = self.lanes((("s1", self.repo),), prompts={"s1": text})
+        self.assertEqual(([key("s1")], None), lanes[GH_LANE])
+
+    def test_text_that_only_resembles_an_issue_link_joins_nothing(self) -> None:
+        for text in (
+            "Fix #1180",
+            "atlas#1180",
+            "Bump to paper-kite/atlas#1180.5",
+            "other-harbor/atlas#1180",
+            "https://github.com/paper-kite/atlas/pull/1180",
+            "https://github.com/paper-kite/atlas/issues/11800",
+            "ORC-3",
+            "https://linear.app/other-team/issue/ORC-3",
+            "x/paper-kite/atlas#1180",
+        ):
+            with self.subTest(text=text):
+                lanes = self.lanes((("s1", self.witness()),), prompts={"s1": (text, text)})
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
+                self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
+
+    def test_a_lane_folder_wins_over_a_prompt(self) -> None:
+        lanes = self.lanes(
+            (("s1", self.repo),),
+            lane_folders={ORC_LANE: str(self.repo)},
+            prompts={"s1": ("Fix paper-kite/atlas#1180", "")},
+        )
+        self.assertEqual(([key("s1")], None), lanes[ORC_LANE])
+        self.assertNotIn(b"prompt names this issue", self.body)
+
     def test_a_dated_or_versioned_branch_names_no_issue(self) -> None:
         for branch in ("2026-12-01-1180", "release/1.180", "fix-1180", "1180.x"):
             with self.subTest(branch=branch):
-                lanes = self.lanes((("s1", self.worktree(branch)),))
+                lanes = self.lanes((("s1", self.worktree(branch)), ("s2", self.witness())))
                 self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
 
     def test_a_person_on_a_key_with_a_dotted_word_joins_that_lane(self) -> None:
@@ -4619,11 +4721,13 @@ class LaneJoinPublicationTest(unittest.TestCase):
     def test_a_refused_lane_folder_never_says_none_was_found(self) -> None:
         alias = self.root / "atlas-alias"
         alias.symlink_to(self.repo, target_is_directory=True)
-        # The main checkout gives branch evidence for the GitHub lane, but its refused folder
+        # A checkout naming other issues gives branch evidence for the GitHub lane, but its refused folder
         # might hold a session Compass cannot see.
         for cwd in (self.repo, alias):
             with self.subTest(cwd=cwd):
-                lanes = self.lanes((("s1", cwd),), lane_folders={GH_LANE: str(alias)})
+                lanes = self.lanes(
+                    (("s1", cwd), ("s2", self.witness())), lane_folders={GH_LANE: str(alias)}
+                )
                 self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
                 self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
         github = self.worktree("1180-links")
@@ -4874,20 +4978,20 @@ class LaneJoinPublicationTest(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 # Compass cannot tell which repository this is, and its branch names #1180.
-                lanes = self.lanes((("s1", folder), ("s2", self.repo)))
+                lanes = self.lanes((("s1", folder), ("s2", self.witness())))
                 self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
-        # A branch that names no issue is still checked evidence.
+        # A branch that names no issue settles nothing, and the other checkout settles both.
         for name, folder in (
             ("rewrite on main", self.clone("fork-main", upstream, "main", fork)),
             ("alias on main", self.clone("alias-main", "git@github-work:x/atlas.git", "main")),
         ):
             with self.subTest(name=name):
-                lanes = self.lanes((("s1", folder), ("s2", self.repo)))
+                lanes = self.lanes((("s1", folder), ("s2", self.witness())))
                 self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
                 self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
         # A branch that may also name the GitHub lane may be working on either lane.
         both = self.clone("alias-both", "git@github-work:x/atlas.git", "1180-and-orc-3")
-        lanes = self.lanes((("s1", both), ("s2", self.repo)))
+        lanes = self.lanes((("s1", both), ("s2", self.witness())))
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
@@ -4932,24 +5036,24 @@ class LaneJoinPublicationTest(unittest.TestCase):
         signal = self.reftable(
             "table-signal", "https://github.com/other-harbor/signal", readable=False
         )
-        lanes = self.lanes((("s1", signal), ("s2", self.repo)))
+        lanes = self.lanes((("s1", signal), ("s2", self.witness())))
         # Its branch could name any Linear issue, but no issue of the atlas repository.
         self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
         atlas = self.reftable("table-atlas", "git@github.com:paper-kite/atlas.git", readable=False)
-        lanes = self.lanes((("s1", atlas), ("s2", self.repo)))
+        lanes = self.lanes((("s1", atlas), ("s2", self.witness())))
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
     def test_a_person_on_a_reftable_branch_naming_the_issue_joins_its_lane(self) -> None:
         atlas = self.reftable("table-atlas", "git@github.com:paper-kite/atlas.git")
-        lanes = self.lanes((("s1", atlas), ("s2", self.repo)))
+        lanes = self.lanes((("s1", atlas), ("s2", self.witness())))
         self.assertEqual(([key("s1")], None), lanes[GH_LANE])
         # The branch names no Linear issue, and Compass read it, so that lane is measured.
         self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
         self.assertIn(b"Its branch 1180-links names this issue.", self.body)
         signal = self.reftable("table-signal", "https://github.com/other-harbor/signal")
-        lanes = self.lanes((("s1", signal), ("s2", self.repo)))
+        lanes = self.lanes((("s1", signal), ("s2", self.witness())))
         self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), lanes[ORC_LANE])
 
@@ -4958,7 +5062,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
     ) -> None:
         # Without a repository its branch could never name a GitHub issue, read or not.
         nowhere = self.reftable("table-nowhere", None, readable=False)
-        lanes = self.lanes((("s1", nowhere), ("s2", self.repo)))
+        lanes = self.lanes((("s1", nowhere), ("s2", self.witness())))
         self.assertEqual(([], session_join.NONE_FOUND), lanes[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), lanes[ORC_LANE])
 
@@ -5078,6 +5182,35 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.addCleanup(db.chmod, 0o600)
         app.collect_json(show_all=False)
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def opencode_v2_store(self, *, sessions: int) -> None:
+        # The table names OpenCode 2.3.2's 2026-11-16 migrations left, measured 2026-12-07.
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con:
+            con.execute("CREATE TABLE session_v2 (id, parent_id, directory, title, time_updated)")
+            con.execute("CREATE TABLE session_message (id, session_id, data)")
+            con.execute("CREATE TABLE session_part (message_id, session_id, data)")
+            for index in range(sessions):
+                con.execute(
+                    "INSERT INTO session_v2 VALUES (?, NULL, ?, 'work', ?)",
+                    (f"ses_{index}", str(self.repo), int(time.time() * 1000)),
+                )
+            con.commit()
+
+    def test_an_empty_opencode_2_store_leaves_nothing_to_tell_apart(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        self.opencode_v2_store(sessions=0)
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        app.collect_json(show_all=False)
+        self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_cannot_tell_while_an_opencode_2_store_holds_sessions(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        self.opencode_v2_store(sessions=1)
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
 
     def test_a_reader_cannot_tell_when_the_opencode_database_is_corrupt(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})
@@ -6579,7 +6712,11 @@ class LaneJoinPublicationTest(unittest.TestCase):
         unknown = self.lanes((("s1", detached), ("s2", plain)))
         self.assertEqual((None, session_join.CANNOT_MATCH), unknown[GH_LANE])
         self.assertEqual((None, session_join.CANNOT_MATCH), unknown[ORC_LANE])
-        checked = self.lanes((("s1", detached), ("s2", self.repo)))
+        # The default branch names no issue, so it settles nothing (owner ruling, 2026-12-07).
+        on_main = self.lanes((("s1", detached), ("s2", self.repo)))
+        self.assertEqual((None, session_join.CANNOT_MATCH), on_main[GH_LANE])
+        self.assertEqual((None, session_join.CANNOT_MATCH), on_main[ORC_LANE])
+        checked = self.lanes((("s1", detached), ("s2", self.witness())))
         self.assertEqual(([], session_join.NONE_FOUND), checked[GH_LANE])
         self.assertEqual(([], session_join.NONE_FOUND), checked[ORC_LANE])
 

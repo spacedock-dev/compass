@@ -30,6 +30,9 @@ Revision = tuple[float, int]
 # supplied no usable path. Only the plan's lane join reads these.
 SessionFolders = tuple[tuple[str, str, str, bool], ...]
 SessionWaits = tuple[tuple[str, str, str], ...]
+# Harness, published session ID, and the person's first and latest prompts as the board row
+# publishes them. Only the plan's lane join reads these, for an issue the person named.
+SessionPrompts = tuple[tuple[str, str, str, str], ...]
 
 
 class PlanSessions(NamedTuple):
@@ -37,6 +40,7 @@ class PlanSessions(NamedTuple):
     complete: bool
     waiting: SessionWaits = ()
     unread_stores: tuple[str, ...] = ()
+    prompts: SessionPrompts = ()
 
 
 class PlanCoverage(NamedTuple):
@@ -60,6 +64,7 @@ class Entry(NamedTuple):
     folders: SessionFolders
     coverage: PlanCoverage
     waiting: SessionWaits
+    prompts: SessionPrompts = ()
 
 
 def format_revision(revision: Revision) -> str:
@@ -100,6 +105,7 @@ class Snapshot:
         folders: SessionFolders = (),
         coverage: PlanCoverage = _COMPLETE_COVERAGE,
         waiting: SessionWaits = (),
+        prompts: SessionPrompts = (),
     ) -> tuple[Revision, bool]:
         """Mint a revision for `body`, and keep it unless a `clear` came after `generation`.
 
@@ -120,7 +126,15 @@ class Snapshot:
             kept = generation is None or generation == self._generation
             if kept:
                 self._entries[key] = Entry(
-                    revision, body, now, monotonic_now, validate, folders, coverage, waiting
+                    revision,
+                    body,
+                    now,
+                    monotonic_now,
+                    validate,
+                    folders,
+                    coverage,
+                    waiting,
+                    prompts,
                 )
             return revision, kept
 
@@ -177,7 +191,9 @@ class Snapshot:
                     or self._entries.get((window_hours, True)) is not all_sessions
                 ):
                     waiting = ()
-        return PlanSessions(newest.folders, complete, waiting, newest.coverage.unread_stores)
+        return PlanSessions(
+            newest.folders, complete, waiting, newest.coverage.unread_stores, newest.prompts
+        )
 
     def _entry_is_fresh(
         self,

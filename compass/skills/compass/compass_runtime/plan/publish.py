@@ -31,7 +31,7 @@ from . import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
     from compass_runtime.config import RuntimeConfig
     from compass_runtime.snapshot import PlanSessions
@@ -302,7 +302,22 @@ def _folder_reasons(lanes: tuple[model.Lane, ...]) -> dict[str, str]:
     return reasons
 
 
-def _lane_sessions(  # noqa: C901 - the join keeps the order and the absence proof together
+def _prompt_reasons(
+    prompts: Sequence[str], issues: dict[str, model.IssueRef], joinable: set[str]
+) -> dict[str, str]:
+    """The lanes whose issue the person named in a prompt, each with the prompt that named it.
+
+    A typed issue link joins as a branch would (owner ruling, 2026-12-07), ended or not: what the
+    person typed stays true of the session after it ends.
+    """
+    reasons: dict[str, str] = {}
+    for label, text in zip(("first", "latest"), prompts, strict=False):
+        for slug in session_join.prompt_lanes((text,), issues) & joinable:
+            reasons.setdefault(slug, f"Its {label} prompt names this issue.")
+    return reasons
+
+
+def _lane_sessions(  # noqa: C901, PLR0912 - the join keeps the order and the absence proof together
     lanes: tuple[model.Lane, ...],
     published: PlanSessions | None,
     ancestry: Callable[[str], frozenset[tuple[int, int]] | None],
@@ -347,6 +362,7 @@ def _lane_sessions(  # noqa: C901 - the join keeps the order and the absence pro
         if lane.slug in joinable and (lane.folder_reason or lane.issue_conflict)
     }
     incomplete = set() if published.complete else set(joinable)
+    prompted = {(harness, sid): texts for harness, sid, *texts in published.prompts}
     for harness, sid, cwd, ended in published.folders if joinable else ():
         key = _session_key(harness, sid)
         identities = ancestry(cwd) if key is not None else frozenset()
@@ -358,23 +374,30 @@ def _lane_sessions(  # noqa: C901 - the join keeps the order and the absence pro
         # A private or gone folder joins no lane, and its checkout is never read.
         named = {slug for identity in identities for slug in folders.get(identity, ())}
         branch = None
+        by_branch: set[str] = set()
         if identities and not named and issues and not ended:
             if checkout is None:
                 # The session may name any tracker lane, including one with a folder.
                 incomplete.update(issues)
             else:
                 found = checkout(cwd)
-                named = _checkout_lanes(found, issues, evidence, incomplete)
-                if found is not None:
+                by_branch = _checkout_lanes(found, issues, evidence, incomplete)
+                if found is not None and by_branch:
                     branch = found.branch
+        by_prompt = (
+            _prompt_reasons(prompted.get((harness, sid), ()), issues, joinable) if not named else {}
+        )
+        if not named:
+            named = by_branch | by_prompt.keys()
         if len(named) > 1:
             # The session may be working on any of them.
             incomplete.update(named)
         elif named and key is not None:
             slug = named.pop()
-            reason = (
-                f"Its branch {branch} names this issue." if branch else folder_reasons.get(slug)
-            )
+            if branch and slug in by_branch:
+                reason: str | None = f"Its branch {branch} names this issue."
+            else:
+                reason = by_prompt.get(slug) or folder_reasons.get(slug)
             linked_by = None if branch and _BRANCH_PATH.search(branch) else _explanation(reason)
             matched[slug].append({"key": key, "linkedBy": linked_by} if linked_by else key)
             if not ended and (harness_label := session_waits.get((harness, sid))):

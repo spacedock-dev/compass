@@ -32,11 +32,35 @@ the owner rulings and the alternatives that were weighed and rejected.
   either; the home page link was kept because it is what the page did before, so nothing a reader
   could open goes away.
 
+## Owner ruling, 2026-12-07
+
+A coordinating session sat on `main` in the item's repository and drove the work from issue
+worktrees through subagents. Its branch named no issue, so it joined nothing, and its item said
+Compass could not tell which sessions worked on it. The owner chose two more join signals and
+corrected one absence rule:
+
+- **A typed issue link joins.** A session that no folder or branch placed joins an item when the
+  person's first or latest prompt, as the board row holds it, names exactly that one item's
+  issue by its web address or as `owner/repo#number`. It joins ended sessions too, because what
+  the person typed stays true after the session ends. A prompt naming two items' issues, or one
+  that disagrees with the branch, joins neither and leaves both unsure. A bare `#2` or `ORC-3`
+  is not a link: it could be another repository's issue, a version or a list item.
+- **The checkout of an edited file joins.** A session joins through the branch of the checkout
+  that holds a file it or its subagents wrote or edited, read from the harness's structured
+  write and edit records. Not built yet.
+- **A branch naming no issue is not evidence of absence.** A checkout on `main` says nothing about
+  which issue its session works on, so it no longer lets an item say Compass found no session.
+- **Rejected:** the working folders of subagents, because Claude Code records the parent's
+  checkout as a subagent's working folder and the subagent reaches a worktree only through its
+  shell; and paths in shell commands (`cd`, `git -C`), which are text the session wrote, not a
+  record of where it worked.
+
 ## Why an empty list needs evidence
 
 An empty `sessions` list would read as "nobody is on this". It is published only when the lane
 could have been matched: it has an admitted folder, or some readable checkout had a branch that
-could have named its issue. A GitHub lane counts only checkouts of its own repository as evidence,
+could have named its issue and named some issue itself. A GitHub lane counts only checkouts of
+its own repository as evidence,
 since a branch in another repository can never name it. A checkout that could not be read might
 name any tracker lane, so every affected lane keeps its matches and says "can't tell". With Git
 reads off, the same uncertainty applies to every admitted live session outside the lane folders.
@@ -52,9 +76,12 @@ cannot place, is a checkout whose branch is unread rather than a checkout on no 
 [the 2026-12-03 edge cases](#branch-matching-edge-cases-2026-12-03) and
 [reading reftable](#reading-reftable-2026-12-03)).
 
-"None found" is also worded for what it measures. A session on `main` is checked evidence, yet
-its branch names no issue, so the lane says Compass found no session for it, not that nobody is
-working on it.
+"None found" is also worded for what it measures. Until 2026-12-07 a session on `main` counted
+as checked evidence, and its lane said Compass found no session for it. A coordinating session on
+`main` showed that was a confident wrong answer, so a branch must now name some issue before it
+counts ([owner ruling, 2026-12-07](#owner-ruling-2026-12-07)). The lane still says Compass found no
+session for it, not that nobody is working on it, because a fork or another repository is
+invisible to it.
 
 ## Continued config values, 2026-12-03
 

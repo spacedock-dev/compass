@@ -84,9 +84,35 @@ def _session_rows(
             )
         except sqlite3.Error as exc:
             last = exc
+    if _empty_v2_store(con):
+        return []
     if last is not None:
         store_coverage.record_database_error(state, db, last, check_empty=con)
     return None
+
+
+def _empty_v2_store(con: Any) -> bool:
+    """Whether this is an OpenCode 2.x store, with no `session` table, holding no sessions.
+
+    Measured 2026-12-07 on OpenCode 2.3.2: its 2026-11-16 migrations replaced `session`,
+    `message` and `part` with `session_v2`, `session_message` and `session_part`. No 2.x
+    session has been captured, so a 2.x store holding sessions stays unread, and Work map
+    cannot rule one out. An empty one holds nothing to miss, and calling it unread had every
+    Work map item say "Can't tell which sessions" for a harness the reader had not used since.
+    """
+    try:
+        tables = {
+            row[0]
+            for row in con.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name IN ('session', 'session_v2')"
+            )
+        }
+        if tables != {"session_v2"}:
+            return False
+        return con.execute("SELECT 1 FROM session_v2 LIMIT 1").fetchone() is None
+    except runtime_io.sqlite_module.Error:
+        return False
 
 
 def _prompt_from_parts(con: Any, config: RuntimeConfig, message_id: Any, gaps: set[str]) -> str:
