@@ -218,4 +218,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "dd1d7887d2163d8fb558090f6d487646b5555c0c26961d243996eaf19100f66e": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # Work map alone calls the multiline quote redactor; standard Codex credential patterns and
+    # admission are unchanged.
+    "71c036604221040b238743a9fd60a8443366e83c544e8db3fe2ccbad025c3dcd": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "9c758b6bc6dd6a26e3a8e73755408b00ac11a7df2a6f40e0c4b37ca0533126ed": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "3b98ecb1b6d1dd430a518165a5c5cc26f1d0bded62dd689c059585810cf09995": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
