@@ -1,4 +1,13 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import { cn } from '@/lib/utils';
 import { SHOWN } from '../language/glossary';
 import { type PlanModel, sourceGap } from '../plan/model';
@@ -17,6 +26,7 @@ import { Icon } from '../ui/icons';
 import { Input } from '../ui/input';
 import { IssueLink, ItemTitle, SessionChip, StateBadge } from './WorkMapItem';
 import { DetailsPanel } from './DetailsPanel';
+import { GridPrototype } from './gridPrototype';
 import { StatusColumns } from './StatusColumns';
 import {
   COUNTED,
@@ -497,6 +507,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
   const { workMap: store } = useControls();
   const state = useValueStore(store);
   const { details, filters, steps, view } = state;
+  const renderGrid = useContext(GridPrototype);
   const heading = useRef<HTMLHeadingElement>(null);
   const expanded = state.expanded ?? initiallyOpen(model.goals);
   useEffect(() => {
@@ -650,6 +661,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
             [
               ['goal', 'By goal'],
               ['status', 'By status'],
+              ...(renderGrid ? ([['grid', 'Grid']] as const) : []),
             ] as const
           ).map(([key, label]) => (
             <button
@@ -791,6 +803,13 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
             ))
           )}
         </section>
+      ) : view === 'grid' && renderGrid ? (
+        renderGrid({
+          model,
+          filtered,
+          matchesItem: (item) => matches(item, filters),
+          onOpen: openDetails,
+        })
       ) : (
         <section aria-labelledby={`${headingId}-status`} className="grid min-w-0 gap-3.5">
           <h2 id={`${headingId}-status`} className="m-0 text-head font-bold">

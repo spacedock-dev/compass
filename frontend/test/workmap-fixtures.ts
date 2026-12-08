@@ -232,3 +232,95 @@ export const arcadePlan: ReadyPlan = {
     sessionsReason: boardSessions.length ? null : (item.sessionsReason ?? null),
   })),
 };
+
+export const reviewItem = (id: string, title: string, state: unknown, fields = {}) => ({
+  id,
+  title,
+  state,
+  doneWhen: null,
+  date: null,
+  sessions: [],
+  sessionsReason: 'none-found',
+  ...fields,
+});
+export const reviewGoal = (
+  lanes: readonly string[],
+  title = 'Orbit chart',
+  steps: ReadyPlan['goals'][number]['steps'] = [],
+) => ({
+  id: 'chart',
+  title,
+  lanes,
+  steps,
+  doneWhen: null,
+  date: null,
+  proposal: null,
+});
+export const reviewSource = (
+  kind: string,
+  state: ReadyPlan['sources'][number]['state'],
+  reason: string | null = null,
+) => ({
+  label: 'Planetarium',
+  kind,
+  state,
+  reason,
+  position: null,
+  fileLabel: null,
+});
+
+export function largePlan(seed: number) {
+  const states = ['done', 'running', 'not_started', null, 'new tracker state'] as const;
+  const lanes = [];
+  const goals = [];
+  const sources = [];
+  for (let source = 0; source < 4; source += 1) {
+    const project = 'Observatory ' + (source + 1);
+    const goalLanes: string[] = [];
+    for (let index = 0; index < 200; index += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const number = 8000 + source * 200 + index;
+      const id = 'observatory-' + number;
+      const title =
+        index === 1
+          ? 'Calibrate ' + 'InterferometerCalibrationReference'.repeat(6)
+          : 'Trace the telescope alignment and record the result for survey ' + number;
+      const state =
+        index === 0 ? (source % 2 ? 'blocked' : 'waiting') : states[seed % states.length];
+      lanes.push(
+        reviewItem(id, title, state, {
+          link: 'https://github.com/example/observatory/issues/' + number,
+        }),
+      );
+      goalLanes.push(id);
+    }
+    const steps = Array.from({ length: 10 }, (_, step) => ({
+      n: step + 1,
+      name: 'Chart sector ' + (step + 1),
+      doneWhen: 'The chart is ready to check.',
+      items: goalLanes.slice(step * 20 + 1, (step + 1) * 20),
+    }));
+    const shared = {
+      n: 0,
+      name: 'Across all steps',
+      doneWhen: null,
+      items: goalLanes.filter((_, index) => index % 20 === 0),
+    };
+    if (source > 0) {
+      // The same item also appears under Across all steps in each later goal.
+      const common = 'observatory-8001';
+      goalLanes.push(common);
+      shared.items.push(common);
+    }
+    goals.push({ ...reviewGoal(goalLanes, project, [...steps, shared]), id: project });
+    sources.push({ ...reviewSource('github project', 'ok'), label: project, position: source + 1 });
+  }
+  return {
+    ...arcadePlan,
+    goals,
+    lanes,
+    sources,
+    asks: [],
+    trackerRead: { freshForMs: 30_000, localGoals: [], localLanes: [], updates: [] },
+  };
+}

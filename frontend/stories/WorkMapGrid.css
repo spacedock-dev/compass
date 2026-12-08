@@ -1,0 +1,5 @@
+@media (min-width: 40rem) {
+  .work-map-grid-step {
+    grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  }
+}

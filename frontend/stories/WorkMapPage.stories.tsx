@@ -1,57 +1,20 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useEffect, useState } from 'react';
 import { expect, userEvent, within } from 'storybook/test';
-import { App } from '../src/App';
 import type { ReadyPlan } from '../src/api/plan';
-import { createRouter } from '../src/router/router';
-import { fakeRouterEnvironment } from '../src/router/testing';
-import { createShell } from '../src/shell/createShell';
-import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
-import { arcadeBoard, arcadePlan, contractPlan } from '../test/workmap-fixtures';
+import {
+  arcadeBoard,
+  arcadePlan,
+  contractPlan,
+  largePlan,
+  reviewGoal,
+  reviewItem,
+  reviewSource,
+} from '../test/workmap-fixtures';
 import cappedProjectPayload from '../test/workmap-capped-project.json';
 import { githubPlan } from '../test/plan-fixtures';
-import { fakeBackend } from '../test/storage_backends';
 import { overflowReport } from './a11y.audit';
 import { atPageWidth } from './PageFit';
-
-function PlanBoard({
-  plan,
-  board = arcadeBoard,
-  onPlanRead,
-}: {
-  readonly plan: unknown;
-  readonly board?: typeof arcadeBoard;
-  readonly onPlanRead?: () => void;
-}) {
-  const [shell] = useState(() => {
-    const history = fakeRouterEnvironment('#n=plan');
-    return createShell({
-      env: createFakeEnvironment({ clock: createFakeClock() }),
-      router: createRouter(history.env),
-      provider: () => fakeBackend(),
-      events: { addEventListener: () => undefined, removeEventListener: () => undefined },
-      search: '',
-      doc: null,
-      reducedMotion: () => true,
-      fetch: async (url) => {
-        if (url === '/api/plan') {
-          onPlanRead?.();
-          return Response.json(plan);
-        }
-        if (url.startsWith('/api/data')) return Response.json(board);
-        return new Response(null, { status: 404 });
-      },
-    });
-  });
-  useEffect(
-    () => () => {
-      shell.runtime.dispose();
-      shell.display.dispose();
-    },
-    [shell],
-  );
-  return <App shell={shell} />;
-}
+import { PlanBoard } from './WorkMapStoryBoard';
 
 const meta = {
   title: 'Pages/Work map',
@@ -69,6 +32,9 @@ export const ByGoal: Story = {
     const canvas = within(canvasElement);
     await canvas.findByRole('heading', { name: 'Work map', level: 1 });
     await expect(canvas.getByRole('heading', { level: 1, name: 'Work map' })).toBeVisible();
+    await expect(
+      within(canvas.getByRole('group', { name: 'View' })).queryByRole('button', { name: 'Grid' }),
+    ).toBeNull();
     await expect(
       canvas.getByRole('img', {
         name: 'All work: 10 of 25 done, 6 in progress, 1 waiting on you, 1 blocked, 7 planned, 1 dropped, not counted',
@@ -462,100 +428,9 @@ export const FindsAnItemOutsideTheChosenStep: Story = {
   },
 };
 
-const reviewItem = (id: string, title: string, state: unknown, fields = {}) => ({
-  id,
-  title,
-  state,
-  doneWhen: null,
-  date: null,
-  sessions: [],
-  sessionsReason: 'none-found',
-  ...fields,
-});
-const reviewGoal = (
-  lanes: readonly string[],
-  title = 'Orbit chart',
-  steps: ReadyPlan['goals'][number]['steps'] = [],
-) => ({
-  id: 'chart',
-  title,
-  lanes,
-  steps,
-  doneWhen: null,
-  date: null,
-  proposal: null,
-});
-const reviewSource = (
-  kind: string,
-  state: ReadyPlan['sources'][number]['state'],
-  reason: string | null = null,
-) => ({
-  label: 'Planetarium',
-  kind,
-  state,
-  reason,
-  position: null,
-  fileLabel: null,
-});
 const quietBoard = { ...arcadeBoard, sessions: [], asks: [] };
 const allWork = async (canvasElement: HTMLElement) =>
   within(await within(canvasElement).findByRole('region', { name: 'All work' }));
-
-function largePlan(seed: number) {
-  const states = ['done', 'running', 'not_started', null, 'new tracker state'] as const;
-  const lanes = [];
-  const goals = [];
-  const sources = [];
-  for (let source = 0; source < 4; source += 1) {
-    const project = 'Observatory ' + (source + 1);
-    const goalLanes: string[] = [];
-    for (let index = 0; index < 200; index += 1) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const number = 8000 + source * 200 + index;
-      const id = 'observatory-' + number;
-      const title =
-        index === 1
-          ? 'Calibrate ' + 'InterferometerCalibrationReference'.repeat(6)
-          : 'Trace the telescope alignment and record the result for survey ' + number;
-      const state =
-        index === 0 ? (source % 2 ? 'blocked' : 'waiting') : states[seed % states.length];
-      lanes.push(
-        reviewItem(id, title, state, {
-          link: 'https://github.com/example/observatory/issues/' + number,
-        }),
-      );
-      goalLanes.push(id);
-    }
-    const steps = Array.from({ length: 10 }, (_, step) => ({
-      n: step + 1,
-      name: 'Chart sector ' + (step + 1),
-      doneWhen: 'The chart is ready to check.',
-      items: goalLanes.slice(step * 20 + 1, (step + 1) * 20),
-    }));
-    const shared = {
-      n: 0,
-      name: 'Across all steps',
-      doneWhen: null,
-      items: goalLanes.filter((_, index) => index % 20 === 0),
-    };
-    if (source > 0) {
-      // The same item also appears under Across all steps in each later goal.
-      const common = 'observatory-8001';
-      goalLanes.push(common);
-      shared.items.push(common);
-    }
-    goals.push({ ...reviewGoal(goalLanes, project, [...steps, shared]), id: project });
-    sources.push({ ...reviewSource('github project', 'ok'), label: project, position: source + 1 });
-  }
-  return {
-    ...arcadePlan,
-    goals,
-    lanes,
-    sources,
-    asks: [],
-    trackerRead: { freshForMs: 30_000, localGoals: [], localLanes: [], updates: [] },
-  };
-}
 
 async function painted() {
   // A frame between these callbacks gives Chromium a chance to lay out and paint the update.

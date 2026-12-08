@@ -66,6 +66,17 @@ export const STATE_WORDS: Readonly<Record<ItemState, string>> = {
   unrecognised: PLAN_WORDS.statusNotRecognised,
 };
 
+export const stateBadgeStyles: Readonly<Record<ItemState, string>> = {
+  done: 'bg-[var(--status-ended-bg)] text-[var(--status-ended-ink)]',
+  running: 'bg-[var(--status-working-bg)] text-[var(--status-working-ink)]',
+  waiting: 'bg-[var(--status-waiting-bg)] text-[var(--status-waiting-ink)]',
+  blocked: 'bg-[var(--color-danger-tint)] text-[var(--clay)]',
+  not_started: 'bg-[var(--status-quiet-bg)] text-[var(--status-quiet-ink)]',
+  dropped: 'border border-dashed border-[var(--line)] text-muted-foreground line-through',
+  unmeasured: 'bg-[var(--sunk)] text-muted-foreground',
+  unrecognised: 'bg-[var(--sunk)] text-muted-foreground',
+};
+
 export interface Tally {
   readonly counts: Readonly<Record<ItemState, number>>;
   readonly counted: number;
@@ -143,7 +154,7 @@ export function initiallyOpen(goals: readonly WorkMapGoal[]): ReadonlySet<string
   return new Set(working ? [working.key] : []);
 }
 
-export type WorkMapView = 'goal' | 'status';
+export type WorkMapView = 'goal' | 'status' | 'grid';
 
 export interface Filters {
   readonly states: ReadonlySet<ItemState>;

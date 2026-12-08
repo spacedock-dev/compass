@@ -4,18 +4,14 @@ import type { PlanSessionReference } from '../plan/model';
 import { RouteAnchor } from '../sessions/RouteAnchor';
 import { Icon, SESSION_TILE_ICONS } from '../ui/icons';
 import { titleLink } from '../ui/link';
-import { fromPlan, SESSION_STATES, STATE_WORDS, type ItemState, type WorkMapItem } from './model';
-
-const badge: Readonly<Record<ItemState, string>> = {
-  done: 'bg-[var(--status-ended-bg)] text-[var(--status-ended-ink)]',
-  running: 'bg-[var(--status-working-bg)] text-[var(--status-working-ink)]',
-  waiting: 'bg-[var(--status-waiting-bg)] text-[var(--status-waiting-ink)]',
-  blocked: 'bg-[var(--color-danger-tint)] text-[var(--clay)]',
-  not_started: 'bg-[var(--status-quiet-bg)] text-[var(--status-quiet-ink)]',
-  dropped: 'border border-dashed border-[var(--line)] text-muted-foreground line-through',
-  unmeasured: 'bg-[var(--sunk)] text-muted-foreground',
-  unrecognised: 'bg-[var(--sunk)] text-muted-foreground',
-};
+import {
+  fromPlan,
+  SESSION_STATES,
+  stateBadgeStyles,
+  STATE_WORDS,
+  type ItemState,
+  type WorkMapItem,
+} from './model';
 
 export function StateBadge({
   state,
@@ -30,7 +26,7 @@ export function StateBadge({
       className={cn(
         'inline-flex flex-none items-center justify-center rounded-pill px-2.5 py-0.5 text-label font-bold',
         !fit && 'min-w-28',
-        badge[state],
+        stateBadgeStyles[state],
       )}
     >
       {STATE_WORDS[state]}
