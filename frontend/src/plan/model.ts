@@ -515,11 +515,20 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         const session = bySession.get(key);
         return session ? [linkedBy ? { ...session, linkedBy } : session] : [];
       });
+    // plan/publish.py's _settled supplies 'none-found' for a confirmed empty list.
+    // An empty result can also mean the board hasn't caught up with the published keys.
+    const sessionCheckPending =
+      lane.sessionsReason !== 'cannot-match' &&
+      !sessions?.length &&
+      (lane.sessionsReason == null || !!lane.sessions?.length);
     const additionalDates = repoDates(lane.additionalDates);
+    const state = itemState(lane.state);
+    const previous = lanes.get(lane.id);
     lanes.set(lane.id, {
       id: lane.id,
       title: lane.title,
-      state: itemState(lane.state),
+      // The payload gives no state precedence. Once rows disagree, later rows cannot settle it.
+      state: previous && previous.state !== state ? 'unmeasured' : state,
       ref: issueReference(lane.link),
       waitsOn: lane.waitsOn,
       waitsOnOmitted: lane.waitsOnOmitted ?? 0,
@@ -532,11 +541,7 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
       planFile: lane.planFile ? { href: lane.planFile.href, name: 'Open the plan file' } : null,
       additionalDates,
       sessions,
-      // The board can lag the lane's keys. Keep any uncertainty the server already reported.
-      sessionsReason:
-        lane.sessionsReason !== 'cannot-match' && lane.sessions?.length && sessions?.length === 0
-          ? 'not-checked'
-          : (lane.sessionsReason ?? null),
+      sessionsReason: sessionCheckPending ? 'not-checked' : (lane.sessionsReason ?? null),
       link: planLink(lane.link, lane.title, issueOpens(lane.link)),
     });
   }

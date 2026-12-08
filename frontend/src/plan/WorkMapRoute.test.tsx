@@ -6,6 +6,44 @@ import { arcadeBoard, arcadePlan } from '../../test/workmap-fixtures';
 import { mountShell } from '../shell/testing';
 import { FALLBACK_POLL_MS } from '../transport/live';
 
+it.each([
+  ['done', 'blocked'],
+  ['blocked', 'done'],
+] as const)(
+  'shows the reader one unmeasured item when its rows say %s then %s',
+  async (first, second) => {
+    const [goal] = arcadePlan.goals;
+    const [item] = arcadePlan.lanes;
+    if (!goal || !item) throw new Error('Expected an arcade goal and item.');
+    const plan = {
+      ...arcadePlan,
+      goals: [{ ...goal, lanes: [item.id], steps: [] }],
+      lanes: [
+        { ...item, state: first },
+        { ...item, state: second },
+      ],
+    };
+    const page = mountShell({
+      hash: '#n=plan',
+      data: arcadeBoard,
+      getResponses: { '/api/plan': plan },
+    });
+    await page.settle();
+    const all = within(screen.getByRole('region', { name: 'All work' }));
+    expect(
+      all.getByRole('img', {
+        name: 'All work: Item progress is not measured, 1 not measured',
+      }),
+    ).toBeVisible();
+    const card = within(screen.getByRole('article', { name: goal.title }));
+    fireEvent.click(card.getByRole('button', { name: /Arcade foundation/, expanded: false }));
+    const row = within(card.getByRole('listitem'));
+    expect(row.getByText('Not measured')).toBeVisible();
+    expect(row.queryByText('Done')).toBeNull();
+    expect(row.queryByText('Blocked')).toBeNull();
+  },
+);
+
 it('keeps the goal, step, filters, Find and view through a refresh and a visit to a session', async () => {
   const getResponses: Record<string, unknown> = { '/api/plan': arcadePlan };
   const page = mountShell({ hash: '#n=plan', data: arcadeBoard, getResponses });

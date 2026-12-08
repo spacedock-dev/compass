@@ -558,7 +558,11 @@ bytes on Node 26.12.1 and pnpm 12.23.0, 4,736 bytes above the parent build. The 
 details panel's session rows and dependency lists, and the By status Show all control. The
 fixture bound stays at 250,000 bytes.
 
-The packaged page may be at most **2,650,343 bytes**.
+On 2026-12-09, Work map answers that agree with their rows (the goal header, the By status and By goal
+counts and the details panel) add 900 bytes on Node 26.10.0 and pnpm 12.19.0, packaging at 2,651,243
+bytes. The page bound follows the measured build. The fixture bound stays at 250,000 bytes.
+
+The packaged page may be at most **2,651,243 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

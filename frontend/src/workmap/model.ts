@@ -21,12 +21,16 @@ export const SESSION_STATES = {
   unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
 } as const;
 
-export function itemSessionAbsence(item: WorkMapItem): string | null {
-  if (item.sessions?.length) return null;
+export function itemSessionAbsence(
+  item: WorkMapItem,
+  surface: 'row' | 'details' = 'row',
+): string | null {
+  if (item.sessions?.length || !item.sessionsReason) return null;
+  if (surface === 'details') return laneAbsences[item.sessionsReason];
   if (item.sessionsReason === 'cannot-match') return "Can't tell which sessions";
   if (item.state === 'done' || item.state === 'dropped') return null;
   if (item.sessionsReason === 'none-found') return 'No session found';
-  return item.sessionsReason === 'not-checked' ? PLAN_WORDS.sessionsNotChecked : null;
+  return PLAN_WORDS.sessionsNotChecked;
 }
 
 export const SESSION_STORE_NAMES: Readonly<Record<SessionStoreKey, string>> = {

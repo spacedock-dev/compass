@@ -10,7 +10,7 @@ import { RepoDate, TrackerLink } from './WorkMapSections';
 import type { SessionStoreKey } from '../api/plan';
 import {
   fromPlan,
-  laneAbsences,
+  itemSessionAbsence,
   SESSION_STATES,
   sessionStoreGap,
   stepLabel,
@@ -79,7 +79,7 @@ export function DetailsPanel({
   const reason =
     (item.state === 'blocked' || item.state === 'waiting' || item.state === 'dropped') &&
     item.reason?.trim();
-  const sessionAbsence = item.sessionsReason ?? 'not-checked';
+  const sessionAbsence = itemSessionAbsence(item, 'details');
   const panelLinks = (item.link || item.planFile) && (
     <div className="flex flex-wrap items-center gap-2">
       {item.link && (
@@ -165,8 +165,8 @@ export function DetailsPanel({
         </div>
         <section aria-label="Sessions" className="grid grid-cols-[minmax(0,1fr)] gap-2.5">
           <h3 className="m-0 text-body font-bold">Sessions</h3>
-          {!sessions.length && (
-            <p className="m-0 text-body text-muted-foreground">{laneAbsences[sessionAbsence]}.</p>
+          {sessionAbsence && (
+            <p className="m-0 text-body text-muted-foreground">{sessionAbsence}.</p>
           )}
           {sessions.length > 0 && (
             <ul

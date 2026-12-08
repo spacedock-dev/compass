@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2650343,
+    "bytes": 2651243,
     "file": "react.html",
-    "sha256": "36a529432ed2fcb53f1d9cf171ee2460bca16a16d961f36743f8befb17837a3d"
+    "sha256": "599ed9f04a72a991ff16f985257db0326f7237f31ed38185e7d7e1f81768294a"
   },
   "format": 1,
   "frontend": "react",
@@ -1035,7 +1035,7 @@
       },
       {
         "file": "frontend/src/plan/model.ts",
-        "sha256": "d3c7c2929c0a620f4cae7e3199cdcf8c774707322f06016a03d87c00d9ba59a1"
+        "sha256": "82cf5a9111c443fedb948cb94c307731388b1809588e8ac26ae87fe76930ab25"
       },
       {
         "file": "frontend/src/plan/setupPrompt.ts",
@@ -1875,7 +1875,7 @@
       },
       {
         "file": "frontend/src/workmap/DetailsPanel.tsx",
-        "sha256": "b410d253785bc50fc6fbe16fc9675ab337f5e74707d59b8b04aedc689d62d4ce"
+        "sha256": "9b8937065419a90b88777779f591094426b0ea98fd40a6e893e1ea5e58f2b741"
       },
       {
         "file": "frontend/src/workmap/StatusColumns.tsx",
@@ -1887,7 +1887,7 @@
       },
       {
         "file": "frontend/src/workmap/WorkMapPage.tsx",
-        "sha256": "6541da2fcadbd27cc345bca0de347ec2be9ca00e4cf56eb8f607690588ad6b22"
+        "sha256": "5aa85de0ffec75c299cd2c7a72318ac8f27fb5dc27c05dc0bb92606fb7c5144f"
       },
       {
         "file": "frontend/src/workmap/WorkMapSections.tsx",
@@ -1895,7 +1895,7 @@
       },
       {
         "file": "frontend/src/workmap/model.ts",
-        "sha256": "d48b576016115404c6d8041a29cd0cfc83fc6964147b918883e8f67085f954f8"
+        "sha256": "e1af33e0489b6b2325fe208be085afe29c158da87f156f33f0b2e41ac1d1c90d"
       },
       {
         "file": "frontend/src/workstream/ChangesPanel.tsx",
