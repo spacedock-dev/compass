@@ -166,6 +166,18 @@ _AUTH_PARAMETER: Final = (
     r"[A-Za-z][\w-]*[ \t]*=[ \t]*"
     rf"(?:(?(authparams){_AUTH_QUOTED_VALUE}|{_AUTH_CLOSED_QUOTED_VALUE})|[^\s,\"'`)}}]+)"
 )
+_CUED_PREFIX: Final = (
+    r"(?:(?P<cueauth>(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+)"
+    r"|(?P<cuebearer>(?i:\bbearer)\s+)"
+    r"|(?P<cueflag>(?<![\w-])--(?i:password|passwd|token|secret|api-key|apikey)(?:=|\s+))"
+    r"|(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
+    r"(?i:password|passwd|passphrase|pwd|token|secret|api_key|apikey|key))"
+    r"[\"']?\s*(?P<cuesep>[=:])\s*)"
+)
+_MULTILINE_CUED_RE: Final = re.compile(
+    _CUED_PREFIX + r"""(?P<cueq>["'])(?P<cuedquoted>(?:\\[^\n]|(?!(?P=cueq))[^\\\n])*+\\?\n"""
+    r"""(?:\\[\s\S]|(?!(?P=cueq))[^\\])*+)(?P=cueq)"""
+)
 _SECRET_SHAPES: Final = (
     # `sk-ant-api03-`, `sk-ant-oat01-`, `sk-ant-ort01-` are the three variants in
     # the store; the shared prefix is matched rather than the three, so the
@@ -418,13 +430,7 @@ _SECRET_SHAPES: Final = (
         0,
         False,
         (
-            r"(?:(?P<cueauth>(?i:\bauthorization)[\"']?\s*[:=]\s*[\"']?(?i:bearer)\s+)"
-            r"|(?P<cuebearer>(?i:\bbearer)\s+)"
-            r"|(?P<cueflag>(?<![\w-])--(?i:password|passwd|token|secret|api-key|apikey)(?:=|\s+))"
-            r"|(?P<cuename>(?<![A-Za-z0-9_])[A-Za-z0-9_]*"
-            r"(?i:password|passwd|passphrase|pwd|token|secret|api_key|apikey|key))"
-            r"[\"']?\s*(?P<cuesep>[=:])\s*)"
-            r"(?:(?P<cueq>[\"'])(?P<cuedquoted>[^\"'\n]{1,512})(?P=cueq)"
+            _CUED_PREFIX + r"(?:(?P<cueq>[\"'])(?P<cuedquoted>[^\"'\n]{1,512})(?P=cueq)"
             r"|(?P<cuedvalue>[^\s\"'`,;&)]{1,512}))"
         ),
     ),
@@ -1488,6 +1494,49 @@ def redact_secrets(text: str) -> str:
     assembled rows and owns the list of them.
     """
     return _write_marked(text, _redaction_spans(text))
+
+
+def _multiline_secret_bodies(
+    text: str, *, source_slice: Callable[[int, int], str] | None = None
+) -> Iterator[tuple[int, int]]:
+    pos = 0
+    while (match := _MULTILINE_CUED_RE.search(text, pos)) is not None:
+        if _cued_value_is_secret(match, source_slice):
+            yield match.span("cuedquoted")
+        # An apparent closing quote can open another cued assignment.
+        pos = match.start() + 1
+
+
+def redact_multiline_secrets(text: str) -> str:
+    """Add whole quoted values to the standard redaction without folding lines."""
+    if "\n" not in text:
+        return redact_secrets(text)
+    found = _redaction_spans(text)
+    # Both views contribute body spans. Neither can restore bytes masked by the
+    # standard redactor, and formatting outside a matched body is kept.
+    found.extend(
+        _secret_span(first, last, _SECRET_MARKER) for first, last in _multiline_secret_bodies(text)
+    )
+    hidden = [match.span() for match in _HIDDEN_CHARS_RE.finditer(text)]
+    if "<" in text:
+        hidden.extend(_markup_spans(text))
+    if hidden:
+        plain, cuts, removed = _view(text, hidden)
+
+        def source_slice(first: int, last: int) -> str:
+            return text[
+                _before_view_cut(cuts, removed, first) : _after_view_cut(cuts, removed, last)
+            ]
+
+        found.extend(
+            _secret_span(
+                _after_view_cut(cuts, removed, first),
+                _before_view_cut(cuts, removed, last),
+                _SECRET_MARKER,
+            )
+            for first, last in _multiline_secret_bodies(plain, source_slice=source_slice)
+        )
+    return _write_marked(text, found)
 
 
 def _redaction_spans(

@@ -135,6 +135,56 @@ class EndsSource:
         return []
 
 
+class PlanTextProjectionTest(unittest.TestCase):
+    def test_reader_never_receives_controls_in_plan_text(self) -> None:
+        controls = (
+            *range(0x0A),
+            *range(0x0B, 0x20),
+            *range(0x7F, 0xA0),
+            0x061C,
+            *range(0x200B, 0x2010),
+            *range(0x202A, 0x202F),
+            0x2060,
+            *range(0x2066, 0x206A),
+            0xFEFF,
+        )
+        for codepoint in controls:
+            with self.subTest(codepoint=f"U+{codepoint:04X}"):
+                self.assertIsNone(publish._text(f"Build{chr(codepoint)} the hull."))
+
+    def test_reader_sees_a_marker_in_place_of_the_entire_quoted_credential(self) -> None:
+        cases = (
+            ('password="hunter2 secret"', 'password="…REDACTED"'),
+            ('password="hunter2\nsecret"', 'password="…REDACTED"'),
+            ("token: 'abc\ndef ghi'", "token: '…REDACTED'"),
+            ('password="abc\\"def\nI\'m synthetic"', 'password="…REDACTED"'),
+            ('password="' + "x" * 512 + '\nsynthetic-tail"', 'password="…REDACTED"'),
+            ('pass<wbr>word="abc\ndef"', 'pass<wbr>word="…REDACTED"'),
+            (
+                "key: 'ordinary note\npassword='head\ntail'",
+                "key: 'ordinary note\npassword='…REDACTED'",
+            ),
+        )
+        for index, (assignment, expected) in enumerate(cases):
+            with self.subTest(case=index):
+                projection = publish._text(f"Before {assignment}.\nAfter.")
+                self.assertEqual(projection, f"Before {expected}.\nAfter.")
+
+    def test_reader_keeps_the_line_breaks_in_an_ordinary_completion_condition(self) -> None:
+        sentence = "Done when the hull is sealed\nand the inspection passes."
+        self.assertEqual(publish._text(sentence), sentence)
+        longer = sentence + " Check the seals." * 32
+        self.assertEqual(publish._text(longer), longer[:511] + "…")
+
+    def test_reader_keeps_multiline_prose_with_an_unrelated_quoted_value(self) -> None:
+        sentence = 'Done when the caption reads\nlabel="Build the hull\nInspect the seals".'
+        self.assertEqual(publish._text(sentence), sentence)
+
+    def test_reader_keeps_surrounding_words_when_an_unsafe_link_is_replaced(self) -> None:
+        sentence = "See example.test\u200b/private for details."
+        self.assertEqual(publish._text(sentence), "See [link] for details.")
+
+
 class PlanAdmissionTest(unittest.TestCase):
     def test_denied_calls_do_not_check_settings(self) -> None:
         cases = (

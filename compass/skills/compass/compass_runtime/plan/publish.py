@@ -7,6 +7,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -139,7 +140,13 @@ def _cap(text: str, limit: int) -> str:
 def _text(value: str | None) -> str | None:
     if value is None:
         return None
-    text, _ = records.hosts_only(records.redact_secrets(value))
+    text, _ = records.hosts_only(records.redact_multiline_secrets(value))
+    # The host filter can replace a URL with invisible characters with a link
+    # placeholder. Refuse controls still present outside masked spans.
+    if any(not grammar.is_line(line) for line in text.split("\n")) or any(
+        unicodedata.category(char) == "Cf" for char in text
+    ):
+        return None
     return _cap(text, _TEXT_CHARS)
 
 
