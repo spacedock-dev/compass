@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { FetchLike } from '../api/client';
 import { githubPlan, readyPlan } from '../../test/plan-fixtures';
+import { createShell } from '../shell/createShell';
 import { createBoardRuntime } from './runtime';
 import { createFakeClock, createFakeEnvironment, createFakeStorageHub } from './testing';
 
@@ -167,6 +168,75 @@ describe('the plan read', () => {
       runtime.dispose();
     }
   });
+
+  it.each([
+    ['backward', -2_000],
+    ['forward', 2_000],
+  ] as const)(
+    'sees the tracker read expire on time when the clock jumps %s',
+    async (_direction, jump) => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+      });
+      let wallOffset = 0;
+      const wallClock = vi
+        .spyOn(Date, 'now')
+        .mockImplementation(() => 1_000_000 + performance.now() + wallOffset);
+      const tracked = githubPlan('ok');
+      const fetchPlan = vi
+        .fn(() => new Promise<Response>(() => undefined))
+        .mockImplementationOnce(
+          () =>
+            new Promise<Response>((resolve) => {
+              setTimeout(() => {
+                resolve(
+                  Response.json({
+                    ...tracked,
+                    trackerRead: { ...tracked.trackerRead, freshForMs: 1_000 },
+                  }),
+                );
+              }, 250);
+            }),
+        );
+      const { runtime } = createShell({
+        fetch: (url) =>
+          url === '/api/plan'
+            ? fetchPlan()
+            : Promise.resolve(Response.json({ generated: 1, build: 'b1', sessions: [] })),
+        search: '',
+        doc: null,
+      });
+      const plan = () => runtime.store.getSnapshot().plan;
+      try {
+        runtime.start();
+        await flush();
+        wallOffset = jump;
+        await vi.advanceTimersByTimeAsync(250);
+        expect(plan()).toMatchObject({
+          state: 'ready',
+          lanes: [{ id: 'github-issue' }],
+          sources: [{ state: 'ok' }],
+        });
+
+        await vi.advanceTimersByTimeAsync(749);
+        expect(plan()).toMatchObject({
+          state: 'ready',
+          lanes: [{ id: 'github-issue' }],
+          sources: [{ state: 'ok' }],
+        });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(plan()).toMatchObject({
+          state: 'ready',
+          lanes: [],
+          sources: [{ state: 'expired' }],
+        });
+      } finally {
+        runtime.dispose();
+        wallClock.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('starts unread, so a plan bookmark has nothing to fall back from yet', () => {
     const { plan } = planRuntime(ready);

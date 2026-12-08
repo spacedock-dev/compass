@@ -214,6 +214,9 @@ The [published fields boundary](../SECURITY.md#published-plan-fields) owns the e
 
 ## Missing and partial reads
 
+The page measures the tracker freshness budgets from the start of the request using its
+monotonic clock. A system clock adjustment leaves those budgets intact.
+
 | What the reader sees | Published evidence |
 |---|---|
 | Set up the Work map | The response has `state: "not-configured"`. |

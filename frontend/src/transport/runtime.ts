@@ -162,7 +162,7 @@ export function createBoardRuntime(options: RuntimeOptions) {
         plan.trackerAsksFreshForMs ?? Infinity,
       );
       if (!Number.isFinite(deadline)) return;
-      const remaining = Math.max(0, deadline - Math.max(0, env.clock.now() - started));
+      const remaining = Math.max(0, deadline - Math.max(0, env.monotonicNow() - started));
       const ahead = remaining > PLAN_AHEAD_MS ? remaining - PLAN_AHEAD_MS : PLAN_AHEAD_RETRY_MS;
       if (ahead < remaining) {
         planAhead = env.clock.setTimeout(() => {
@@ -175,7 +175,7 @@ export function createBoardRuntime(options: RuntimeOptions) {
           planExpiry = null;
           const current = store.getSnapshot().plan;
           if (current.state !== 'ready') return;
-          const next = expirePlanReadings(current, Math.max(0, env.clock.now() - started));
+          const next = expirePlanReadings(current, Math.max(0, env.monotonicNow() - started));
           schedulePlanExpiry(next, started);
           if (next !== current) {
             store.setPlan(next);
@@ -183,7 +183,7 @@ export function createBoardRuntime(options: RuntimeOptions) {
             if (!cancelPlan) void readPlan(false);
           }
         },
-        Math.max(0, deadline - Math.max(0, env.clock.now() - started)),
+        Math.max(0, deadline - Math.max(0, env.monotonicNow() - started)),
       );
     }
 
@@ -192,7 +192,7 @@ export function createBoardRuntime(options: RuntimeOptions) {
       if (planRetry !== null) env.clock.clearTimeout(planRetry);
       planRetry = null;
       cancelPlan?.();
-      const started = env.clock.now();
+      const started = env.monotonicNow();
       const controller = new AbortController();
       const timeout = env.clock.setTimeout(() => controller.abort(), 15_000);
       const cancel = () => {
@@ -212,7 +212,7 @@ export function createBoardRuntime(options: RuntimeOptions) {
         clearPlanAhead();
         if (next.state === 'ready') {
           // Both freshness budgets began before the response could reach the browser.
-          const fresh = expirePlanReadings(next, Math.max(0, env.clock.now() - started));
+          const fresh = expirePlanReadings(next, Math.max(0, env.monotonicNow() - started));
           expiredInTransit = fresh !== next;
           next = fresh;
           schedulePlanExpiry(fresh, started);

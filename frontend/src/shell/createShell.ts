@@ -3,12 +3,11 @@ import { startWorkstream } from '../workstream';
 import { choiceOpenIn, createDisplayGate } from '../controls/displayGate';
 import { createRouter, type Router } from '../router/router';
 import {
-  browserBeacon,
-  createBrowserEnvironment,
   createBrowserRuntime,
+  createPageEnvironment,
   type BrowserRuntimeOptions,
 } from '../transport/browser';
-import type { Environment, EventSourceLike } from '../transport/ports';
+import type { Environment } from '../transport/ports';
 import { createAnnouncer, type Announcer } from './announcer';
 import type { Shell, ShellHost } from './context';
 
@@ -45,20 +44,7 @@ function routeAnnouncement(announcer: ReturnType<typeof createAnnouncer>): Annou
    display gate exist before the runtime that calls them, and the gate is attached to the runtime's
    store afterwards, which is why `paint` reaches it through a closure rather than by reference. */
 export function createShell(options: ShellOptions = {}): Shell {
-  const env =
-    options.env ??
-    createBrowserEnvironment({
-      window,
-      document,
-      EventSource:
-        typeof EventSource === 'undefined'
-          ? undefined
-          : (EventSource as unknown as new (
-              url: string,
-            ) => EventSourceLike),
-      now: () => Date.now(),
-      ...browserBeacon(),
-    });
+  const env = options.env ?? createPageEnvironment();
   const reducedMotion = options.reducedMotion ?? prefersReducedMotion;
   const announcer = options.announcer ?? createAnnouncer();
   const display = createDisplayGate({

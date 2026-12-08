@@ -27,6 +27,7 @@ export interface BrowserGlobals {
   };
   readonly EventSource: (new (url: string) => EventSourceLike) | undefined;
   readonly now: () => number;
+  readonly monotonicNow: () => number;
   /** `navigator.sendBeacon`, where the browser has it. */
   readonly sendBeacon?: (url: string, body: Blob) => boolean;
 }
@@ -50,6 +51,7 @@ export function createBrowserEnvironment(g: BrowserGlobals): Environment {
       setInterval: (callback, ms) => g.window.setInterval(callback, ms),
       clearInterval: (handle) => g.window.clearInterval(handle),
     },
+    monotonicNow: g.monotonicNow,
     streamSupported: Source !== undefined,
     openStream() {
       if (!Source) throw new Error('EventSource is not available');
@@ -77,10 +79,26 @@ export function createBrowserEnvironment(g: BrowserGlobals): Environment {
 }
 
 /* `navigator.sendBeacon`, where this browser has it, as the one optional global the environment takes. */
-export function browserBeacon(): Pick<BrowserGlobals, 'sendBeacon'> {
+function browserBeacon(): Pick<BrowserGlobals, 'sendBeacon'> {
   return typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
     ? { sendBeacon: (url: string, body: Blob) => navigator.sendBeacon(url, body) }
     : {};
+}
+
+export function createPageEnvironment(): Environment {
+  return createBrowserEnvironment({
+    window,
+    document,
+    EventSource:
+      typeof EventSource === 'undefined'
+        ? undefined
+        : (EventSource as unknown as new (
+            url: string,
+          ) => EventSourceLike),
+    now: () => Date.now(),
+    monotonicNow: () => performance.now(),
+    ...browserBeacon(),
+  });
 }
 
 export type BrowserRuntime = BoardRuntime & {
@@ -108,23 +126,11 @@ export interface BrowserRuntimeOptions {
    would disagree with the transport about consent when storage is blocked. The
    options exist for tests; production passes none. */
 export function createBrowserRuntime(options: BrowserRuntimeOptions = {}): BrowserRuntime {
-  const globals: BrowserGlobals = {
-    window,
-    document,
-    EventSource:
-      typeof EventSource === 'undefined'
-        ? undefined
-        : (EventSource as unknown as new (
-            url: string,
-          ) => EventSourceLike),
-    now: () => Date.now(),
-    ...browserBeacon(),
-  };
   const legacy = options.provider ? createLegacyStorage(options.provider) : createLegacyStorage();
   const runtime = createBoardRuntime({
     fetch: options.fetch ?? ((url, init) => fetch(url, init)),
     storage: createTransportStorage(legacy, options.events ?? window),
-    env: options.env ?? createBrowserEnvironment(globals),
+    env: options.env ?? createPageEnvironment(),
     search: options.search ?? window.location.search,
     doc: options.doc === undefined ? document : options.doc,
     ...(options.paint ? { paint: options.paint } : {}),
