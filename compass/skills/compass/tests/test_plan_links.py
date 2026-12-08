@@ -39,7 +39,7 @@ from .test_project_script_checks import GIT, git
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from compass_runtime.aggregate import Application, HarnessSpec
+    from compass_runtime.aggregate import Application, Collector, HarnessSpec
     from compass_runtime.config import RuntimeConfig
     from compass_runtime.state import RuntimeState
 
@@ -5317,6 +5317,102 @@ class LaneJoinPublicationTest(unittest.TestCase):
         app, _ = self.store_plan_application("opencode.data", self.root)
         app.collect_json(show_all=False)
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+
+    def seed_opencode_lane(self, folder: Path) -> Path:
+        db = folder / "opencode.db"
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("CREATE TABLE session (id, parent_id, directory, title, time_updated)")
+            con.execute(
+                "INSERT INTO session VALUES ('work', NULL, ?, 'Title', strftime('%s','now') * 1000)",
+                (str(self.repo),),
+            )
+        return db
+
+    def replace_harness_collection(
+        self, app: Application, harness: str, collect: Collector
+    ) -> None:
+        app.harnesses = tuple(
+            replace(spec, collect=collect) if spec.key == harness else spec
+            for spec in app.harnesses
+        )
+
+    def test_a_reader_cannot_tell_when_opencode_opens_a_replacement_database(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.seed_opencode_lane(self.root)
+        saved = db.with_suffix(".saved")
+        app, _ = self.store_plan_application("opencode.data", self.root)
+
+        def collect_replacement(*args: Any) -> list[runtime_sessions.Session]:
+            db.rename(saved)
+            db.touch()
+            try:
+                return opencode.collect(*args)
+            finally:
+                db.unlink()
+                saved.rename(db)
+
+        self.replace_harness_collection(app, "opencode", collect_replacement)
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_cannot_tell_when_the_opencode_database_changes_after_the_read(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.root / "opencode.db"
+        db.touch()
+        app, _ = self.store_plan_application("opencode.data", self.root)
+
+        def collect_then_replace(*args: Any) -> list[runtime_sessions.Session]:
+            rows = opencode.collect(*args)
+            db.rename(db.with_suffix(".saved"))
+            self.seed_opencode_lane(self.root)
+            return rows
+
+        self.replace_harness_collection(app, "opencode", collect_then_replace)
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_cannot_tell_when_opencode_misses_a_restored_database(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.seed_opencode_lane(self.root)
+        saved = db.with_suffix(".saved")
+        app, _ = self.store_plan_application("opencode.data", self.root)
+
+        def collect_without_database(*args: Any) -> list[runtime_sessions.Session]:
+            db.rename(saved)
+            try:
+                return opencode.collect(*args)
+            finally:
+                saved.rename(db)
+
+        harnesses = app.harnesses
+        self.replace_harness_collection(app, "opencode", collect_without_database)
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+        app.harnesses = harnesses
+        app.snapshot.clear()
+        self.assertEqual((['session:["opencode","work"]'], None), self.collect_lane(app))
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_cannot_tell_until_the_next_refresh_when_a_claude_project_moves(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, projects, now = self.claude_plan_application()
+        project = self.seed_lane_transcript(projects, now).parent
+        spec = next(spec for spec in app.harnesses if spec.key == "claude")
+
+        def collect_after_move(*args: Any) -> list[runtime_sessions.Session]:
+            project.rename(self.root / "moved-project")
+            return spec.collect(*args)
+
+        harnesses = app.harnesses
+        self.replace_harness_collection(app, "claude", collect_after_move)
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+        self.assertEqual(["claude"], self.read_plan(app)["unreadSessionStores"])
+
+        app.harnesses = harnesses
+        app.snapshot.clear()
+        self.assertEqual(([], "none-found"), self.collect_lane(app))
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
 
     @unittest.skipIf(
         os.name == "nt" or getattr(os, "geteuid", lambda: 0)() == 0, "needs Unix permissions"
