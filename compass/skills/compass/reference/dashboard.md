@@ -261,8 +261,9 @@ whose issue the branch names in a checkout where it or its subagents edited file
 was found, Compass can't tell, or sessions are not checked yet. When Compass can't tell, an open
 item or its linked open ask still shows any known session matches.
 
-Choose By status to see items under Waiting on you, Blocked, In progress, Planned and Done. Use
-the state filters, Has a session or Find in either view. Select an item title to open its details.
+Choose By status to see items under Planned, Waiting on you, Blocked, In progress and Done. A long
+column shows its first 25 cards and a Show all button. Use the state filters, Has a session or
+Find in either view. Select an item title to open its details.
 The panel shows its place on the map, state, change date, summary, Done when checklist and links
 when Compass has them. It shows a reason from Compass when one was published, and explains how
 each session was linked when that explanation is available. Waits on opens other items on the

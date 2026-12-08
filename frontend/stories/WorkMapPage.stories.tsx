@@ -1511,10 +1511,10 @@ export const ByStatus: Story = {
       'region',
     );
     await expect(columns.map((column) => column.getAttribute('aria-label'))).toEqual([
+      'Planned',
       'Waiting on you',
       'Blocked',
       'In progress',
-      'Planned',
       'Done',
     ]);
     const waiting = within(board.getByRole('region', { name: 'Waiting on you' }));
@@ -1648,11 +1648,12 @@ export const TheReaderSeesWhenNoBlockersWereFound: Story = {
   },
 };
 
+/* A tracker item has no plan file to link, so its absence goes unsaid. */
 export const TheReaderSeesWhenNoPlanFileLinkWasPublished = {
   args: { plan: detailsPlan({ planFile: { href: 'https://example.com/docs/frame.md' } }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
-    await expect(panel.getByText('No plan file link to show.')).toBeVisible();
+    await expect(panel.queryByText(/No .*link to show/)).toBeNull();
     await expect(panel.queryByRole('link', { name: 'Open the plan file' })).toBeNull();
     await expect(panel.getByRole('link', { name: 'Open issue #7 on GitHub' })).toBeVisible();
   },
@@ -1662,7 +1663,7 @@ export const TheReaderSeesWhenNoIssueLinkWasPublished = {
   args: { plan: detailsPlan({ link: null }) },
   play: async ({ canvasElement }) => {
     const { panel } = await openFrame(canvasElement);
-    await expect(panel.getByText('No issue link to show.')).toBeVisible();
+    await expect(panel.queryByText(/No .*link to show/)).toBeNull();
     await expect(panel.queryByRole('link', { name: /Open issue/ })).toBeNull();
     await expect(panel.getByRole('link', { name: 'Open the plan file' })).toBeVisible();
   },
@@ -1902,9 +1903,10 @@ export const TheReaderKeepsAKnownSessionWithIncompleteMatches: Story = {
     await expect(
       sessions.getByRole('link', { name: `Open session ${frame}, Working` }),
     ).toBeVisible();
+    await expect(sessions.getByText('Other sessions may also work on this.')).toBeVisible();
     await expect(
-      sessions.getByText('Compass can\x27t tell which sessions work on this.'),
-    ).toBeVisible();
+      sessions.queryByText('Compass can\x27t tell which sessions work on this.'),
+    ).toBeNull();
     await expect(sessions.queryByText('Compass found no session for this.')).toBeNull();
   },
 };
@@ -2309,5 +2311,131 @@ export const RefusedSourcesWithPathLabels: Story = {
         ),
       ).toBeVisible();
     }
+  },
+};
+
+const statusRows = ticketRows(60);
+
+/* Planned sits first because work reads left to right toward done. A long column shows its first
+   25 cards, as a long step does, and Show all moves focus to the first card it reveals. */
+export const ByStatusShowsTheFirstCardsOfALongColumn: Story = {
+  args: {
+    plan: {
+      ...arcadePlan,
+      goals: [
+        {
+          ...longGoal,
+          lanes: statusRows.map(({ id }) => id),
+          steps: [{ ...longGoal.steps[0], items: statusRows.map(({ id }) => id) }],
+        },
+      ],
+      lanes: statusRows,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await allWork(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+    const columns = within(canvas.getByRole('region', { name: 'Status columns' }));
+    const planned = () => within(columns.getByRole('region', { name: 'Planned' }));
+    await expect(columns.getAllByRole('region')[0]).toHaveAttribute('aria-label', 'Planned');
+    await expect(planned().getByRole('heading')).toHaveTextContent('Planned 45');
+    await expect(planned().getAllByRole('listitem')).toHaveLength(25);
+    await expect(planned().getByText('Showing 25 of 45')).toBeVisible();
+    await userEvent.click(planned().getByRole('button', { name: 'Show all 45' }));
+    await expect(planned().getAllByRole('listitem')).toHaveLength(45);
+    await expect(
+      planned().getByRole('button', { name: 'Details for Ticket rule 40' }),
+    ).toHaveFocus();
+    await expect(planned().queryByText(/^Showing 25 of/)).toBeNull();
+  },
+};
+
+/* A card's grid track once grew to a session name's unwrapped width, so the pill and the line
+   above it ran past the card's edge. */
+export const ByStatusKeepsSessionPillsInsideTheirCards: Story = {
+  args: {
+    board: {
+      ...arcadeBoard,
+      sessions: arcadeBoard.sessions.map((session) =>
+        session.sid === 'word-list'
+          ? { ...session, title: 'Boardwalkwordlistsburndownsessionwithaverylongunbrokenname' }
+          : session,
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await allWork(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'By status' }));
+    const columns = canvas.getByRole('region', { name: 'Status columns' });
+    const check = async () => {
+      const pills = within(columns).getAllByRole('link', { name: /^Open session / });
+      await expect(pills.length).toBeGreaterThan(0);
+      for (const pill of pills) {
+        // The card itself once grew with its pill, so hold both to the column that holds them.
+        const card = (pill.closest('li') as HTMLElement).getBoundingClientRect();
+        const column = (pill.closest('section') as HTMLElement).getBoundingClientRect();
+        const box = pill.getBoundingClientRect();
+        await expect(card.right).toBeLessThanOrEqual(column.right + 0.5);
+        await expect(box.right).toBeLessThanOrEqual(card.right + 0.5);
+        await expect(box.left).toBeGreaterThanOrEqual(card.left - 0.5);
+      }
+    };
+    await check();
+    await atPageWidth(1100, check);
+  },
+};
+
+export const TheReaderSeesOnceWhenNeitherLinkWasPublished: Story = {
+  args: { plan: detailsPlan({ link: null, planFile: null }) },
+  play: async ({ canvasElement }) => {
+    const { panel } = await openFrame(canvasElement);
+    await expect(panel.getByText('No issue or plan file link to show.')).toBeVisible();
+    await expect(panel.queryByRole('link', { name: /Open issue|Open the plan file/ })).toBeNull();
+  },
+};
+
+/* A one-line title that cannot wrap once widened the panel's grid past its own edge, which put
+   the close button and the ends of its rows off the screen. */
+export const TheDetailsPanelKeepsLongTitlesInsideIt: Story = {
+  args: {
+    plan: {
+      ...detailsPlan({ sessions: ['session:["claude","shell-layout"]'] }),
+      goals: arcadePlan.goals.map((goal) => ({
+        ...goal,
+        steps: goal.steps?.map((step) =>
+          step.name === 'App shell'
+            ? { ...step, name: 'App shell, page navigation and the shared layout every game uses' }
+            : step,
+        ),
+      })),
+      lanes: detailsPlan({ sessions: ['session:["claude","shell-layout"]'] }).lanes.map((lane) =>
+        lane.id === 'arcade:8'
+          ? {
+              ...lane,
+              title:
+                'Remember sound and motion settings across every game, every visit and every device the reader uses',
+            }
+          : lane,
+      ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { canvas, panel } = await openFrame(canvasElement);
+    const aside = canvas.getByRole('complementary', { name: frame });
+    const fits = async () => {
+      await expect(aside.scrollWidth).toBeLessThanOrEqual(aside.clientWidth);
+      const close = panel.getByRole('button', { name: 'Close details' }).getBoundingClientRect();
+      await expect(close.right).toBeLessThanOrEqual(aside.getBoundingClientRect().right);
+    };
+    await fits();
+    // On a phone the panel is the screen's width, the narrowest it gets.
+    await atPageWidth(400, fits);
+    await expect(
+      within(panel.getByRole('region', { name: 'Unblocks' })).getByRole('button', {
+        name: /#8 Remember sound and motion settings across every game/,
+      }),
+    ).toBeVisible();
   },
 };

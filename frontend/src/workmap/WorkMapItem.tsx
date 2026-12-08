@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { SESSION_ROW_WORDS } from '../language/glossary';
 import type { PlanSessionReference } from '../plan/model';
-import { fragmentForRoute } from '../router/grammar';
 import { RouteAnchor } from '../sessions/RouteAnchor';
 import { Icon, SESSION_TILE_ICONS } from '../ui/icons';
 import { titleLink } from '../ui/link';
-import { fromPlan, STATE_WORDS, type ItemState, type WorkMapItem } from './model';
+import { fromPlan, SESSION_STATES, STATE_WORDS, type ItemState, type WorkMapItem } from './model';
 
 const badge: Readonly<Record<ItemState, string>> = {
   done: 'bg-[var(--status-ended-bg)] text-[var(--status-ended-ink)]',
@@ -19,19 +17,19 @@ const badge: Readonly<Record<ItemState, string>> = {
   unrecognised: 'bg-[var(--sunk)] text-muted-foreground',
 };
 
-const sessionStates = {
-  working: { word: SESSION_ROW_WORDS.working, ink: 'text-[var(--status-working-ink)]' },
-  waiting: { word: SESSION_ROW_WORDS.waitingOnYou, ink: 'text-[var(--status-waiting-ink)]' },
-  quiet: { word: SESSION_ROW_WORDS.quiet, ink: 'text-[var(--status-quiet-ink)]' },
-  ended: { word: SESSION_ROW_WORDS.ended, ink: 'text-[var(--status-ended-ink)]' },
-  unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
-} as const;
-
-export function StateBadge({ state }: { readonly state: ItemState }) {
+export function StateBadge({
+  state,
+  fit = false,
+}: {
+  readonly state: ItemState;
+  /** Sized to its word. Without it the badge keeps a fixed width so a column of rows lines up. */
+  readonly fit?: boolean;
+}) {
   return (
     <span
       className={cn(
-        'inline-flex min-w-28 flex-none items-center justify-center rounded-pill px-2.5 py-0.5 text-label font-bold',
+        'inline-flex flex-none items-center justify-center rounded-pill px-2.5 py-0.5 text-label font-bold',
+        !fit && 'min-w-28',
         badge[state],
       )}
     >
@@ -40,27 +38,43 @@ export function StateBadge({ state }: { readonly state: ItemState }) {
   );
 }
 
-export function SessionChip({
-  session,
-  before,
-}: {
-  readonly session: PlanSessionReference;
-  readonly before?: (() => void) | undefined;
-}) {
-  const { word, ink } = sessionStates[session.state];
+const dot: Readonly<Record<ItemState, string>> = {
+  done: 'bg-[var(--accent)]',
+  running: 'bg-[var(--status-working-ink)]',
+  waiting: 'bg-[var(--status-waiting-bar)]',
+  blocked: 'bg-[var(--clay)]',
+  not_started: 'border-[1.5px] border-solid border-[var(--line)]',
+  dropped: 'border-[1.5px] border-dashed border-[var(--line)]',
+  unmeasured: 'border-[1.5px] border-dashed border-[var(--line)]',
+  unrecognised: 'border-[1.5px] border-dashed border-[var(--line)]',
+};
+
+/* A state as a dot and its word, for lists where a full badge would push the title to its own line.
+   The fixed width lines every title up, and fits the longest word, Waiting on you. */
+export function StateDot({ state }: { readonly state: ItemState }) {
+  return (
+    <span className="inline-flex w-28 flex-none items-center gap-1.5 text-label font-semibold whitespace-nowrap text-muted-foreground">
+      <span
+        aria-hidden="true"
+        className={cn('box-border size-2 flex-none rounded-pill', dot[state])}
+      />
+      {STATE_WORDS[state]}
+    </span>
+  );
+}
+
+export function SessionChip({ session }: { readonly session: PlanSessionReference }) {
+  const { word, ink } = SESSION_STATES[session.state];
   return (
     <RouteAnchor
       route={fromPlan(session.key)}
-      {...(before
-        ? { before, extra: { 'data-panel-session': fragmentForRoute(session.key) } }
-        : {})}
       label={`Open session ${session.name}, ${word}`}
-      className="inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-pill border border-solid border-[var(--line)] bg-card px-2.5 text-label font-semibold text-foreground no-underline hover:border-foreground"
+      className="inline-flex min-h-8 max-w-full min-w-0 items-center gap-1.5 rounded-pill border border-solid border-[var(--line)] bg-card px-2.5 text-label font-semibold text-foreground no-underline hover:border-foreground"
     >
-      <span role="img" aria-label={word} className={cn('grid place-items-center', ink)}>
+      <span role="img" aria-label={word} className={cn('grid flex-none place-items-center', ink)}>
         <Icon name={SESSION_TILE_ICONS[word]} size={14} />
       </span>
-      <span className={cn('min-w-0', !before && 'max-w-[22ch] truncate')} data-authored>
+      <span className="max-w-[22ch] min-w-0 truncate" data-authored>
         {session.name}
       </span>
     </RouteAnchor>
@@ -70,9 +84,12 @@ export function SessionChip({
 export function IssueLink({
   item,
   children,
+  className,
 }: {
   readonly item: WorkMapItem;
   readonly children?: ReactNode;
+  /** Replaces the quiet inline look, as the details panel's outlined link does. */
+  readonly className?: string;
 }) {
   const ref = item.ref ? ` ${item.ref}` : '';
   return (
@@ -87,7 +104,10 @@ export function IssueLink({
             ? `Open issue${ref} on GitHub`
             : `Open issue${ref} in Linear`
         }
-        className={cn(titleLink, 'inline-flex items-center gap-1 text-label text-muted-foreground')}
+        className={
+          className ??
+          cn(titleLink, 'inline-flex flex-none items-center gap-1 text-label text-muted-foreground')
+        }
       >
         {children ?? item.ref ?? 'Open issue'} <Icon name="go-to-page" aria-hidden="true" />
       </a>

@@ -553,7 +553,12 @@ On 2026-12-07, naming a goal another session sent for its sender (#1354) package
 on Node 26.12.1 and pnpm 12.23.0, 1,692 bytes above the parent build. The bytes are the new labels,
 source lines and the sent-prompt source token. The fixture bound stays at 250,000 bytes.
 
-The packaged page may be at most **2,645,607 bytes**.
+On 2026-12-08, the calmer Work map By status view and item details panel package at 2,650,343
+bytes on Node 26.12.1 and pnpm 12.23.0, 4,736 bytes above the parent build. The bytes are the
+details panel's session rows and dependency lists, and the By status Show all control. The
+fixture bound stays at 250,000 bytes.
+
+The packaged page may be at most **2,650,343 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
