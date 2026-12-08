@@ -218,4 +218,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "dd1d7887d2163d8fb558090f6d487646b5555c0c26961d243996eaf19100f66e": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # Work map session ancestry checks private names in readable link text after permission denial.
+    # Codex case derivation does not call the Work map ancestry functions.
+    "9df927b22caffe30524b884dc7bd202a229fdeffe4d19565db262e905aedb736": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "cc042026513a42875ed7e1df605e27dd929d90f0fc07bd3daef850564bdbec0e": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "e60f072fdf76f05bc9d1aef62cb9e32d7133ffe21d4138624752921b0b3faa9d": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
