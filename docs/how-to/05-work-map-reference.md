@@ -155,7 +155,7 @@ An open item says what Compass could find out about its sessions:
 |---|---|
 | Compass found no session for this | The item has a usable folder, or Compass read a branch that could have named its issue. No session matched, and none that could still match is unresolved. A branch such as `main` counts as evidence without naming any issue. |
 | Compass can't tell which sessions work on this | Compass could not read a session store, or could not place a session that might belong here. When it already knows of a session, the item's details list that session and say "Other sessions may also work on this" instead. |
-| Sessions not checked yet | The board has yet to publish its sessions or catch up with a confirmed match. |
+| Sessions not checked yet | The board has yet to publish its sessions or catch up with a confirmed match, or the item came with an empty list and no confirmation that Compass checked it. |
 
 Compass can't tell when:
 

@@ -703,6 +703,53 @@ export const AnUnfamiliarStateIsUnmeasured: Story = {
   },
 };
 
+function conflictingItemStates(first: 'done' | 'blocked', second: 'done' | 'blocked'): Story {
+  return {
+    args: {
+      board: quietBoard,
+      plan: {
+        ...contractPlan,
+        goals: [reviewGoal(['a']), { ...reviewGoal(['a'], 'Print the chart'), id: 'print' }],
+        lanes: [
+          reviewItem('a', 'Label the chart', first),
+          reviewItem('a', 'Label the chart', second),
+        ],
+      },
+    },
+    play: async ({ canvasElement }) => {
+      const all = await allWork(canvasElement);
+      await expect(all.getByText('Item progress is not measured')).toBeVisible();
+      await expect(all.getByText('1 without a measured state.')).toBeVisible();
+      await expect(
+        all.getByRole('img', {
+          name: 'All work: Item progress is not measured, 1 not measured',
+        }),
+      ).toBeVisible();
+      for (const title of ['Orbit chart', 'Print the chart']) {
+        const goal = goalCard(canvasElement, title);
+        await userEvent.click(
+          goal.getByRole('button', { name: new RegExp(title), expanded: false }),
+        );
+        const row = within(goal.getByRole('listitem'));
+        await expect(row.getByText('Not measured')).toBeVisible();
+        await expect(row.queryByText('Done')).toBeNull();
+        await expect(row.queryByText('Blocked')).toBeNull();
+        await expect(goal.getByText('Item progress is not measured')).toBeVisible();
+        await expect(goal.queryByText(/of 1 done|1 blocked/i)).toBeNull();
+      }
+    },
+  };
+}
+
+export const TheReaderSeesAnUnmeasuredItemWhenDoneComesFirst = conflictingItemStates(
+  'done',
+  'blocked',
+);
+export const TheReaderSeesAnUnmeasuredItemWhenBlockedComesFirst = conflictingItemStates(
+  'blocked',
+  'done',
+);
+
 export const ProgressCountsOnlyItemsWithAKnownState: Story = {
   args: {
     board: quietBoard,
@@ -1856,8 +1903,53 @@ export const TheReaderSeesWhenFiltersHideEveryStatusCard: Story = {
     const { canvas, status } = await openStatus(canvasElement);
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), 'not-a-listed-title');
     await expect(status.getByText('No items match these filters.')).toBeVisible();
+    await expect(status.queryByRole('button', { name: 'View by goal' })).toBeNull();
     await expect(status.queryByText('Nothing here.')).toBeNull();
     await expect(status.queryByRole('listitem')).toBeNull();
+  },
+};
+
+export const TheReaderFindsAnItemWithoutAMeasuredStateByGoal: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [
+        reviewGoal(['gauge', 'spare', 'chart']),
+        { ...reviewGoal(['gauge'], 'Readings'), id: 'readings' },
+      ],
+      lanes: [
+        reviewItem('gauge', 'Read the gauge', null, {
+          link: 'https://github.com/example/observatory/issues/42',
+        }),
+        reviewItem('spare', 'Read the spare gauge', 'Status not recognised'),
+        reviewItem('chart', 'Print the chart', 'done'),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { canvas, status } = await openStatus(canvasElement);
+    const find = canvas.getByRole('searchbox', { name: 'Find' });
+    await userEvent.type(find, 'gauge');
+    await expect(status.getByText('The matching items have no measured state.')).toBeVisible();
+    await userEvent.clear(find);
+    await userEvent.type(find, '#42');
+    await expect(status.getByText('The matching item has no measured state.')).toBeVisible();
+    await expect(status.queryByText('No items match these filters.')).toBeNull();
+    await expect(status.queryByText('Nothing here.')).toBeNull();
+    await expect(status.queryByRole('listitem')).toBeNull();
+    const done = canvas.getByRole('button', { name: 'Done 1' });
+    await userEvent.click(done);
+    await expect(status.getByText('No items match these filters.')).toBeVisible();
+    await expect(status.queryByRole('button', { name: 'View by goal' })).toBeNull();
+    await userEvent.click(done);
+    await userEvent.click(status.getByRole('button', { name: 'View by goal' }));
+    await expect(canvas.getByRole('button', { name: 'By goal', pressed: true })).toHaveFocus();
+    await expect(find).toHaveValue('#42');
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await expect(goal.getByText('Read the gauge')).toBeVisible();
+    await expect(goal.getByText('Not measured')).toBeVisible();
+    await expect(goal.queryByText('Print the chart')).toBeNull();
   },
 };
 
@@ -1908,6 +2000,22 @@ export const TheReaderKeepsAKnownSessionWithIncompleteMatches: Story = {
       sessions.queryByText('Compass can\x27t tell which sessions work on this.'),
     ).toBeNull();
     await expect(sessions.queryByText('Compass found no session for this.')).toBeNull();
+  },
+};
+
+export const TheReaderGetsTheSameSessionAnswerInTheRowAndDetails: Story = {
+  args: { plan: detailsPlan({ sessions: [], sessionsReason: undefined }) },
+  play: async ({ canvasElement }) => {
+    const { opener, panel } = await openFrame(canvasElement);
+    const row = within(opener.closest('li') as HTMLElement);
+    const sessions = within(panel.getByRole('region', { name: 'Sessions' }));
+    await expect(row.getByText('Sessions not checked yet')).toBeVisible();
+    await expect(sessions.getByText('Sessions not checked yet.')).toBeVisible();
+    for (const surface of [row, sessions]) {
+      await expect(surface.queryByText(/no session found|found no session/i)).toBeNull();
+      await expect(surface.queryByText(/can't tell which sessions/i)).toBeNull();
+      await expect(surface.queryByRole('link', { name: /^Open session/ })).toBeNull();
+    }
   },
 };
 

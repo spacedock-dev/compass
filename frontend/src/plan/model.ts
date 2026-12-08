@@ -516,10 +516,13 @@ export function planModel(plan: ReadyPlan, board: PayloadData | null): PlanModel
         return session ? [linkedBy ? { ...session, linkedBy } : session] : [];
       });
     const additionalDates = repoDates(lane.additionalDates);
+    const state = itemState(lane.state);
+    const previous = lanes.get(lane.id);
     lanes.set(lane.id, {
       id: lane.id,
       title: lane.title,
-      state: itemState(lane.state),
+      // The payload gives no state precedence. Once rows disagree, later rows cannot settle it.
+      state: previous && previous.state !== state ? 'unmeasured' : state,
       ref: issueReference(lane.link),
       waitsOn: lane.waitsOn,
       waitsOnOmitted: lane.waitsOnOmitted ?? 0,

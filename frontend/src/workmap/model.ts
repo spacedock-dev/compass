@@ -21,8 +21,15 @@ export const SESSION_STATES = {
   unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
 } as const;
 
-export function itemSessionAbsence(item: WorkMapItem): string | null {
+export function itemSessionAbsence(
+  item: WorkMapItem,
+  surface: 'row' | 'details' = 'row',
+): string | null {
   if (item.sessions?.length) return null;
+  // plan/publish.py's _settled supplies 'none-found' for a confirmed empty list.
+  if (item.sessions?.length === 0 && item.sessionsReason == null)
+    return PLAN_WORDS.sessionsNotChecked;
+  if (surface === 'details') return laneAbsences[item.sessionsReason ?? 'not-checked'];
   if (item.sessionsReason === 'cannot-match') return "Can't tell which sessions";
   if (item.state === 'done' || item.state === 'dropped') return null;
   if (item.sessionsReason === 'none-found') return 'No session found';

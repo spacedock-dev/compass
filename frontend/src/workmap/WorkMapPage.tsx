@@ -498,6 +498,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
   const state = useValueStore(store);
   const { details, filters, steps, view } = state;
   const heading = useRef<HTMLHeadingElement>(null);
+  const goalViewButton = useRef<HTMLButtonElement>(null);
   const expanded = state.expanded ?? initiallyOpen(model.goals);
   useEffect(() => {
     // Wait until a goal is available so the first tracker result can supply the defaults.
@@ -611,14 +612,18 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
       ? 'Item progress is not measured'
       : counts.progress;
   const progressLabel = counts.label.replace(counts.progress, progress);
-  const statusCards =
-    view === 'status'
-      ? placed.filter(
-          ({ item }) => COUNTED.some((state) => state === item.state) && matches(item, filters),
-        )
-      : [];
+  const statusMatches =
+    view === 'status' ? placed.filter(({ item }) => matches(item, filters)) : [];
+  const statusCards = statusMatches.filter(({ item }) =>
+    COUNTED.some((state) => state === item.state),
+  );
   const statusUnmeasured = model.workIncomplete || unmeasured > 0;
   const noStatusMatches = filtered && statusCards.length === 0;
+  const matchingUnmeasured =
+    noStatusMatches &&
+    statusMatches.every(({ item }) => item.state === 'unmeasured' || item.state === 'unrecognised')
+      ? new Set(statusMatches.map(({ item }) => item.id)).size
+      : 0;
   const toggleState = (state: ItemState) => {
     const states = new Set(filters.states);
     if (states.has(state)) states.delete(state);
@@ -655,6 +660,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
             <button
               key={key}
               type="button"
+              ref={key === 'goal' ? goalViewButton : undefined}
               aria-pressed={view === key}
               onClick={() => store.set({ ...store.get(), view: key })}
               className={cn(
@@ -808,8 +814,27 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
                     .join(' ')}
             </p>
           )}
-          {noStatusMatches && (
-            <p className="m-0 text-body text-muted-foreground">No items match these filters.</p>
+          {matchingUnmeasured > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="status" className="m-0 text-body text-muted-foreground">
+                {matchingUnmeasured === 1
+                  ? 'The matching item has no measured state.'
+                  : 'The matching items have no measured state.'}
+              </p>
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  store.set({ ...store.get(), view: 'goal' });
+                  goalViewButton.current?.focus();
+                }}
+              >
+                View by goal
+              </Button>
+            </div>
+          ) : (
+            noStatusMatches && (
+              <p className="m-0 text-body text-muted-foreground">No items match these filters.</p>
+            )
           )}
           <StatusColumns
             placed={statusCards}

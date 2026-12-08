@@ -91,6 +91,10 @@ Other missing evidence leaves the state null. Neither contributes to progress. A
 tracker item retains that state when a label, ask or session wait is present. A file-only item
 with no tracker state can become Waiting on you from a joined session.
 
+Work map receives each item's settled state without a source precedence field. If published rows
+for the same item disagree, every goal displays the item as Not measured and All work counts it
+once as not measured.
+
 Read the rules from top to bottom. The first measured rule applies. This run puts Done and
 Dropped ahead of open asks and joined session waits. A tracker ask keeps its place in Waiting
 on you when the item is Done, Dropped, Blocked or unmeasured. An unfinished dependency supplies
@@ -306,6 +310,8 @@ redesign that keeps Work map calm to read:
   a new line rather than being cut short. An `auto` track had grown to a session name's unwrapped
   width, which pushed the session pill and the where line past the card's edge. A long column
   shows its first 25 cards, as a long step does.
+- When Find matches only items without a measured state, By status explains why there are no
+  cards. View by goal keeps the Find text and shows the matching work.
 - The details panel uses the same one-track grid. A long goal and step name in its header had
   widened the panel's track to 601 pixels inside a 480-pixel panel, which put the close button
   and the ends of its rows off the screen.

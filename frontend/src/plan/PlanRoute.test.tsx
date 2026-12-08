@@ -1148,7 +1148,8 @@ describe('tracker links and lane absences', () => {
     await page.settle();
     const goal = openGoal('Make library pickup easier');
     const asks = within(screen.getByRole('list', { name: 'Open asks' }));
-    expect(goal.getByText(words)).toBeVisible();
+    const shelf = goal.getByRole('button', { name: 'Details for Set up the pickup shelf' });
+    expect(within(shelf.closest('li') as HTMLElement).getByText(words)).toBeVisible();
     expect(asks.getByText(readyPlan.asks[0].text)).toBeVisible();
     expect(asks.queryByText(words)).toBeNull();
   });
