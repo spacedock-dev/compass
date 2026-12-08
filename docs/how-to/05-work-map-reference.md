@@ -282,8 +282,9 @@ appear.
   (`substring`).
 - A marker containing `/` never matches a folder, apart from `/` itself, which matches the root
   folder and so makes every folder private.
-- If a marker matches a name in a session's recorded path, that session has no effect on any item,
-  even when a parent folder denies lookup.
+- If a marker matches a name in a session's recorded path or in readable symbolic link text that
+  leads to its folder, that session has no effect on any item, even when a parent folder denies
+  lookup.
 - To keep a folder private in every clone, put a marker file in it and list the file's name in
   `private.marker_files`.
 - With private roots or marker files, keep the parent folders of each listed file present in the

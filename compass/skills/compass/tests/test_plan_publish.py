@@ -3362,6 +3362,111 @@ class PlanPublicationTest(PlanRepoTestCase):
             {row["id"]: row["sessionsReason"] for row in warm_rows},
         )
 
+    def unlistable_session_folders(self) -> Path:
+        if os.name != "posix" or os.geteuid() == 0:
+            self.skipTest("Needs a POSIX user who cannot read a mode 000 folder")
+        (self.briefs / "hull.md").write_text("## Goal\nBuild the hull\n")
+        (self.briefs / "sail.md").write_text("## Goal\nRaise the sail\n")
+        sail = self.root / "sail"
+        sail.mkdir()
+        self.configure(
+            briefs={"lane_folders": {"hull": str(self.hull), "sail": str(sail)}},
+            private={"markers": [{"value": "sealed", "mode": "component"}]},
+        )
+        locked = self.hull / "locked"
+        for name in ("sealed", "public"):
+            (locked / "deeper" / name / "inner").mkdir(parents=True)
+        (locked / "hidden-link").symlink_to("deeper/sealed/inner", target_is_directory=True)
+        self.addCleanup(locked.chmod, locked.stat().st_mode & 0o777)
+        locked.chmod(0)
+        return locked
+
+    def lanes_with_session_folder(self, folder: Path | None = None) -> list[dict[str, Any]]:
+        app = self.application()
+        app.snapshot.publish(
+            (app.config.window_hours, False),
+            b"{}",
+            folders=(("claude", "unlisted", str(folder), False),) if folder is not None else (),
+        )
+        lanes: list[dict[str, Any]] = self.payload(app)[0]["lanes"]
+        return lanes
+
+    def test_a_reader_sees_no_change_from_a_private_session_behind_a_link(self) -> None:
+        locked = self.unlistable_session_folders()
+        alias = self.root / "alias"
+        alias.symlink_to(locked / "deeper" / "sealed" / "inner", target_is_directory=True)
+
+        empty = self.lanes_with_session_folder()
+        self.assertEqual(
+            [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in empty],
+            [("hull", [], "none-found"), ("sail", [], "none-found")],
+        )
+        self.assertEqual(self.lanes_with_session_folder(alias), empty)
+        locked.chmod(0o111)
+        self.assertEqual(self.lanes_with_session_folder(alias), empty)
+
+    def test_a_reader_sees_no_change_from_a_private_session_behind_nested_links(self) -> None:
+        self.unlistable_session_folders()
+        bridge = self.hull / "bridge"
+        bridge.mkdir()
+        (bridge / "link").symlink_to("../locked/deeper/sealed/inner", target_is_directory=True)
+        alias = self.root / "alias"
+        alias.symlink_to("work/hull/bridge/link", target_is_directory=True)
+
+        self.assertEqual(self.lanes_with_session_folder(alias), self.lanes_with_session_folder())
+
+    def test_a_reader_cannot_place_a_session_when_its_link_reveals_no_private_name(self) -> None:
+        locked = self.unlistable_session_folders()
+        for target in (locked / "deeper" / "public" / "inner", locked / "hidden-link"):
+            with self.subTest(target=target):
+                alias = self.root / target.name
+                alias.symlink_to(target, target_is_directory=True)
+                lanes = self.lanes_with_session_folder(alias)
+                self.assertEqual(
+                    [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in lanes],
+                    [("hull", None, "cannot-match"), ("sail", None, "cannot-match")],
+                )
+
+    def test_a_reader_cannot_place_a_session_when_its_link_text_is_unreadable(self) -> None:
+        locked = self.unlistable_session_folders()
+        alias = self.root / "alias"
+        alias.symlink_to(locked / "deeper" / "sealed" / "inner", target_is_directory=True)
+        readlink = os.readlink
+
+        def denied(path: str, *, dir_fd: int | None = None) -> str:
+            if path in (str(alias), alias.name):
+                raise PermissionError(errno.EACCES, "Link text refused")
+            return readlink(path, dir_fd=dir_fd)
+
+        with mock.patch.object(os, "readlink", side_effect=denied):
+            lanes = self.lanes_with_session_folder(alias)
+        self.assertEqual(
+            [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in lanes],
+            [("hull", None, "cannot-match"), ("sail", None, "cannot-match")],
+        )
+
+    def test_a_reader_cannot_place_a_session_beyond_the_link_limit(self) -> None:
+        locked = self.unlistable_session_folders()
+        target = locked / "deeper" / "sealed" / "inner"
+        for index in range(41):
+            link = self.root / f"link-{index}"
+            link.symlink_to(target, target_is_directory=True)
+            target = link
+
+        lanes = self.lanes_with_session_folder(target)
+        self.assertEqual(
+            [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in lanes],
+            [("hull", None, "cannot-match"), ("sail", None, "cannot-match")],
+        )
+
+    def test_a_reader_sees_no_change_from_a_direct_private_path_below_a_denied_parent(self) -> None:
+        locked = self.unlistable_session_folders()
+
+        self.assertEqual(
+            self.lanes_with_session_folder(locked / "deeper" / "sealed" / "inner"),
+            self.lanes_with_session_folder(),
+        )
+
     @unittest.skipIf(os.geteuid() == 0, "root reads a directory whatever its mode")
     def test_a_reader_keeps_the_known_session_when_a_folder_cannot_be_examined(self) -> None:
         (self.briefs / "hull.md").write_text("## Goal\nBuild the hull\n")
