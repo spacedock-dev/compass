@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2651243,
+    "bytes": 2651295,
     "file": "react.html",
-    "sha256": "599ed9f04a72a991ff16f985257db0326f7237f31ed38185e7d7e1f81768294a"
+    "sha256": "6826fda53ee4ca5787e78cfa5cca7548e02b2400bc12844fa079e8034b45321c"
   },
   "format": 1,
   "frontend": "react",
@@ -1211,7 +1211,7 @@
       },
       {
         "file": "frontend/src/sample/sampleShell.ts",
-        "sha256": "1bb3d1d64ec4baa4d0705d7d878b95f0e8220833214efe294509bfeb59accc7a"
+        "sha256": "1280f875c8a857538bbc5a663951465828763e9c79b3942106b86eee765587d3"
       },
       {
         "file": "frontend/src/sample/session.fixture.json",
@@ -1467,7 +1467,7 @@
       },
       {
         "file": "frontend/src/shell/createShell.ts",
-        "sha256": "9c031e5a0b0ea7dba6dba554a2ff3c6e33395505ba6a2cc43e8ba859adf354cc"
+        "sha256": "6bdc6085eb389c9285a929afdfcab5078aaba05c0590476034be65bd9cdeaf8a"
       },
       {
         "file": "frontend/src/shell/derive.ts",
@@ -1727,7 +1727,7 @@
       },
       {
         "file": "frontend/src/transport/browser.ts",
-        "sha256": "c089b8b90e447104bc004189d47244a6ea18f00d21a01af42e3dc561aa7c78ec"
+        "sha256": "c9448fb68c5dc00e8e6ee1d22c7af179c11c5acc5a256ae7198085743a161760"
       },
       {
         "file": "frontend/src/transport/context.ts",
@@ -1751,7 +1751,7 @@
       },
       {
         "file": "frontend/src/transport/ports.ts",
-        "sha256": "3c8ac5058185775441ab55d5ccc775dbd0ab82a451245d2bc33f0a6fad1cba2e"
+        "sha256": "37553c983b13edfe7f2168a950c822ad19673e0968bf85bb1b0c6857a745f568"
       },
       {
         "file": "frontend/src/transport/record.ts",
@@ -1767,11 +1767,11 @@
       },
       {
         "file": "frontend/src/transport/runtime.ts",
-        "sha256": "33a42a3a498f9ceaf06de7a56e69ee81734ee33deb1a31a50c3e85746f77f040"
+        "sha256": "6a4dd6df4d0d8add2432e97c2b3a41f6900e00aab787d8fa9831179d3ee43026"
       },
       {
         "file": "frontend/src/transport/testing.ts",
-        "sha256": "32f98694f16f8f7fbf0ece003969707630bbb335ccad76727f0058774d9db92c"
+        "sha256": "ab3c6faf78856831e95c0a248f86f66e2db920058310cd13ce561412d693a4e2"
       },
       {
         "file": "frontend/src/ui/CharacterCount.tsx",
