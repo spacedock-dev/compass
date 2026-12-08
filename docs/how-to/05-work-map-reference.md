@@ -68,8 +68,8 @@ Each entry in `trackers` is one source. You can list up to 32.
   "Tracker statuses were not checked", check Sources at the bottom of Work map to see whether the
   read finished.
 - For a plan file, run `--diagnose`. It names unmapped statuses such as "Built, not shown",
-  "QA 2" and "Won't fix". Plan files and trackers use the same checks before a name appears in
-  the report. A name that fails the checks appears as "Status not recognised".
+  "QA 2" and "Won't fix". Compass checks names before showing them in the report. A name that
+  fails the checks appears as "Status not recognised".
 
 ### Issue text and Done when
 

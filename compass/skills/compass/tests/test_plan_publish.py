@@ -3683,6 +3683,17 @@ class PlanPublicationTest(PlanRepoTestCase):
         with self.subTest(format="json"):
             self.assertEqual(["Status not recognised"], words)
 
+    def test_a_reader_sees_a_generic_plan_file_status_for_a_token_after_a_hyphen(self) -> None:
+        token = "glpat-" + "aB2cD" * 4
+        text, words = self.diagnose_plan_file_statuses(("Done-" + token,))
+        with self.subTest(format="text"):
+            expected = "  Status not recognised (source 4, line 3): Status not recognised"
+            self.assertTrue(expected in text.splitlines(), "expected a generic status")
+            self.assertFalse(token in text, "diagnosis displayed the screened value")
+        with self.subTest(format="json"):
+            self.assertEqual(1, len(words))
+            self.assertTrue(words[0] == "Status not recognised", "expected a generic status")
+
     def test_disabled_payload_opens_nothing(self) -> None:
         self.configure()
         app = self.application(plan_enabled=False)
