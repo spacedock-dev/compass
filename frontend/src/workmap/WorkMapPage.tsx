@@ -824,7 +824,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
               <Button
                 variant="quiet"
                 onClick={() => {
-                  store.set({ ...store.get(), view: 'goal' });
+                  store.set({ ...store.get(), view: 'goal', closedWhileFiltering: new Set() });
                   goalViewButton.current?.focus();
                 }}
               >

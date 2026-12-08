@@ -1873,6 +1873,8 @@ function statusWithoutMeasurement(plan: unknown): Story {
       const { status } = await openStatus(canvasElement);
       await expect(status.getByText('Item progress is not measured.')).toBeVisible();
       await expect(status.queryByText('Nothing here.')).toBeNull();
+      await expect(status.queryByText(/^The matching item/)).toBeNull();
+      await expect(status.queryByRole('button', { name: 'View by goal' })).toBeNull();
     },
   };
 }
@@ -1906,6 +1908,24 @@ export const TheReaderSeesWhenFiltersHideEveryStatusCard: Story = {
     await expect(status.queryByRole('button', { name: 'View by goal' })).toBeNull();
     await expect(status.queryByText('Nothing here.')).toBeNull();
     await expect(status.queryByRole('listitem')).toBeNull();
+  },
+};
+
+export const TheReaderFindsNoStatusCardsForADroppedItem: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['sketch'])],
+      lanes: [reviewItem('sketch', 'Retire the old sketch', 'dropped')],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const { canvas, status } = await openStatus(canvasElement);
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Find' }), 'old sketch');
+    await expect(status.getByText('No items match these filters.')).toBeVisible();
+    await expect(status.queryByText(/^The matching item/)).toBeNull();
+    await expect(status.queryByRole('button', { name: 'View by goal' })).toBeNull();
   },
 };
 
@@ -1943,13 +1963,20 @@ export const TheReaderFindsAnItemWithoutAMeasuredStateByGoal: Story = {
     await expect(status.getByText('No items match these filters.')).toBeVisible();
     await expect(status.queryByRole('button', { name: 'View by goal' })).toBeNull();
     await userEvent.click(done);
-    await userEvent.click(status.getByRole('button', { name: 'View by goal' }));
-    await expect(canvas.getByRole('button', { name: 'By goal', pressed: true })).toHaveFocus();
-    await expect(find).toHaveValue('#42');
+    await userEvent.click(canvas.getByRole('button', { name: 'By goal', pressed: false }));
     const goal = goalCard(canvasElement, 'Orbit chart');
     await expect(goal.getByText('Read the gauge')).toBeVisible();
-    await expect(goal.getByText('Not measured')).toBeVisible();
-    await expect(goal.queryByText('Print the chart')).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Close all' }));
+    await expect(goal.queryByText('Read the gauge')).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'By status', pressed: false }));
+    const reopenedStatus = within(canvas.getByRole('region', { name: 'By status' }));
+    await userEvent.click(reopenedStatus.getByRole('button', { name: 'View by goal' }));
+    await expect(canvas.getByRole('button', { name: 'By goal', pressed: true })).toHaveFocus();
+    await expect(find).toHaveValue('#42');
+    const reopened = goalCard(canvasElement, 'Orbit chart');
+    await expect(reopened.getByText('Read the gauge')).toBeVisible();
+    await expect(reopened.getByText('Not measured')).toBeVisible();
+    await expect(reopened.queryByText('Print the chart')).toBeNull();
   },
 };
 
@@ -2016,6 +2043,35 @@ export const TheReaderGetsTheSameSessionAnswerInTheRowAndDetails: Story = {
       await expect(surface.queryByText(/can't tell which sessions/i)).toBeNull();
       await expect(surface.queryByRole('link', { name: /^Open session/ })).toBeNull();
     }
+  },
+};
+
+export const TheReaderSeesIncompleteSessionMatchesInBothViews: Story = {
+  args: {
+    board: quietBoard,
+    plan: {
+      ...contractPlan,
+      goals: [reviewGoal(['chart'])],
+      lanes: [
+        reviewItem('chart', 'Label the chart', 'running', {
+          sessions: [],
+          sessionsReason: undefined,
+        }),
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await allWork(canvasElement);
+    const goal = goalCard(canvasElement, 'Orbit chart');
+    await expect(goal.getByText('Session matches are incomplete')).toBeVisible();
+    await expect(goal.queryByText('No session is working on this')).toBeNull();
+    await expect(goal.getByText('Sessions not checked yet')).toBeVisible();
+
+    const { status } = await openStatus(canvasElement);
+    const waiting = within(status.getByRole('region', { name: 'Waiting on you' }));
+    await expect(waiting.getByText('Session matches are incomplete.')).toBeVisible();
+    await expect(waiting.getByText('No items are marked as waiting on you.')).toBeVisible();
+    await expect(waiting.queryByText('Nothing here.')).toBeNull();
   },
 };
 

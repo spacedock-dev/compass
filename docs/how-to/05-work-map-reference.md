@@ -149,13 +149,13 @@ that limit. Declared design, tracker and diagram files appear in their own secti
 
 ## What an item says about its sessions
 
-An open item says what Compass could find out about its sessions:
+An item's details say what Compass could find out about its sessions:
 
 | The item says | Because |
 |---|---|
 | Compass found no session for this | The item has a usable folder, or Compass read a branch that could have named its issue. No session matched, and none that could still match is unresolved. A branch such as `main` counts as evidence without naming any issue. |
 | Compass can't tell which sessions work on this | Compass could not read a session store, or could not place a session that might belong here. When it already knows of a session, the item's details list that session and say "Other sessions may also work on this" instead. |
-| Sessions not checked yet | The board has yet to publish its sessions or catch up with a confirmed match, or the item came with an empty list and no confirmation that Compass checked it. |
+| Sessions not checked yet | The board has yet to publish its sessions or catch up with a confirmed match, or no sessions are listed and Compass has no confirmation that it checked them. |
 
 Compass can't tell when:
 
@@ -179,8 +179,10 @@ Compass can't tell when:
 - the repository layout cannot be verified, such as a linked worktree's shared Git directory, or
   the session sits inside a linked worktree's Git metadata folder.
 
-An open ask linked to an item shows the same note when the item carries it. A Done or Dropped item
-shows its known session links and none of these notes.
+On item rows, "No session found" and "Sessions not checked yet" are notes for open work.
+A Done or Dropped item shows its known session links and none of these notes. Its row can
+still say "Can't tell which sessions". An open ask linked to an item can also say when
+Compass can't tell which sessions work on it.
 
 ## What Compass reads from Git
 

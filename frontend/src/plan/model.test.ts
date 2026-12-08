@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { contractPlan } from '../../test/workmap-fixtures';
 import type { ReadyPlan } from '../api/plan';
-import { itemSessionAbsence, tally } from '../workmap/model';
+import { itemSessionAbsence, sessionMatchesIncomplete, tally } from '../workmap/model';
 import { planModel } from './model';
 
 const goal: ReadyPlan['goals'][number] = {
@@ -28,10 +28,32 @@ function itemsFrom(...lanes: ReadyPlan['lanes']) {
   );
 }
 
-it.each(['running', 'done', 'dropped'] as const)(
-  'tells the reader sessions are not checked for an empty list with no reason on a %s item',
+it.each([
+  ['an empty session list', []],
+  ['no session list', null],
+] as const)(
+  'tells the reader the session check is incomplete for %s with no reason',
+  (_description, sessions) => {
+    const [open] = itemsFrom({ ...item, sessions });
+    if (!open) throw new Error('Expected an open item.');
+    expect(itemSessionAbsence(open)).toBe('Sessions not checked yet');
+    expect(itemSessionAbsence(open, 'details')).toBe('Sessions not checked yet');
+    expect(sessionMatchesIncomplete(open)).toBe(true);
+  },
+);
+
+it.each(['done', 'dropped'] as const)(
+  'shows the reader the session note for an unchecked %s item only in its details',
   (state) => {
-    expect(itemsFrom({ ...item, state }).map((item) => itemSessionAbsence(item))).toEqual([
+    const finished = [
+      ...itemsFrom({ ...item, state }),
+      ...itemsFrom({ ...item, state, sessions: null }),
+      ...itemsFrom({ ...item, state, sessionsReason: 'not-checked' }),
+    ];
+    expect(finished.map((item) => itemSessionAbsence(item))).toEqual([null, null, null]);
+    expect(finished.map((item) => itemSessionAbsence(item, 'details'))).toEqual([
+      'Sessions not checked yet',
+      'Sessions not checked yet',
       'Sessions not checked yet',
     ]);
   },
