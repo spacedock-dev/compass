@@ -12,6 +12,15 @@ export type WorkMapStep = WorkMapGoal['steps'][number];
 
 export const STEP_ROWS = 25;
 
+/* A session's state word and the ink its glyph takes. */
+export const SESSION_STATES = {
+  working: { word: SESSION_ROW_WORDS.working, ink: 'text-[var(--status-working-ink)]' },
+  waiting: { word: SESSION_ROW_WORDS.waitingOnYou, ink: 'text-[var(--status-waiting-ink)]' },
+  quiet: { word: SESSION_ROW_WORDS.quiet, ink: 'text-[var(--status-quiet-ink)]' },
+  ended: { word: SESSION_ROW_WORDS.ended, ink: 'text-[var(--status-ended-ink)]' },
+  unknown: { word: SESSION_ROW_WORDS.stateNotKnown, ink: 'text-[var(--ink2)]' },
+} as const;
+
 export function itemSessionAbsence(item: WorkMapItem): string | null {
   if (item.sessions?.length) return null;
   if (item.sessionsReason === 'cannot-match') return "Can't tell which sessions";

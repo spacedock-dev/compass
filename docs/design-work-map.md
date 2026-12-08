@@ -291,3 +291,30 @@ The existing opening rule was enough. Up to three goals with Waiting on you or
 Blocked items open at first. If none need attention, the first goal with work in
 progress opens. Closed goals keep their progress bars. The story finds an issue by
 number in the fourth goal and confirms that a state filter reaches that goal too.
+
+## By status and item details, 2026-12-08
+
+The owner reviewed the By status view and the item details panel on 2026-12-08 and approved a
+redesign that keeps Work map calm to read:
+
+- Planned comes first, then Waiting on you, Blocked, In progress and Done, so work reads left to
+  right toward done. The state filters follow the same order. The earlier order put Waiting on
+  you first. The Waiting on you list at the top of the page still puts waits ahead of everything
+  else.
+- Cards stay inside their column. A card is a one-track `minmax(0,1fr)` grid, its where line wraps
+  to at most two lines with its full text on hover, and its issue link and session pill wrap onto
+  a new line rather than being cut short. An `auto` track had grown to a session name's unwrapped
+  width, which pushed the session pill and the where line past the card's edge. A long column
+  shows its first 25 cards, as a long step does.
+- The details panel uses the same one-track grid. A long goal and step name in its header had
+  widened the panel's track to 601 pixels inside a 480-pixel panel, which put the close button
+  and the ends of its rows off the screen.
+- A missing link is said once. An item from GitHub or Linear has no plan file, and a plan file
+  item may have no issue, so the panel no longer says "No plan file link to show" beside an issue
+  link. It says "No issue or plan file link to show" only when there is neither.
+- Known sessions are not contradicted. When matches are incomplete and Compass still knows of a
+  session, the panel lists it and says "Other sessions may also work on this", instead of saying
+  it can't tell which sessions work on the item.
+- Waits on and Unblocks are one bordered list each. A state is a dot and its word in a
+  fixed-width column, so every title starts at the same place and stays on one line. A full badge
+  had pushed long titles onto a line of their own.

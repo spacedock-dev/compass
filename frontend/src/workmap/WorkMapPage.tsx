@@ -47,12 +47,13 @@ const segment: Readonly<Record<CountedState, string>> = {
   not_started: 'bg-[var(--sunk)] shadow-[inset_0_0_0_1px_var(--line)]',
 };
 
-/* Attention first: what waits on the reader, then what cannot move, then the rest. */
+/* Work reads left to right toward done: planned first, then what waits on the reader, what cannot
+   move, what is under way, and what finished. The owner chose this order on 2026-12-08. */
 const COLUMN_ORDER: readonly CountedState[] = [
+  'not_started',
   'waiting',
   'blocked',
   'running',
-  'not_started',
   'done',
 ];
 
@@ -816,6 +817,7 @@ export function WorkMapPage({ model }: { readonly model: PlanModel }) {
             incompleteMatches={[...byId.values()].some(sessionMatchesIncomplete)}
             order={COLUMN_ORDER}
             segment={segment}
+            expandedLists={state.expandedLists}
             onOpen={openDetails}
           />
         </section>
