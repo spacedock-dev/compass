@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from compass_runtime import config as runtime_config
 from compass_runtime import io as runtime_io
-from compass_runtime import project_context, project_scripts, reader_checks, records, tripwires
+from compass_runtime import project_context, project_scripts, reader_checks, tripwires
 from compass_runtime.plan import markdown as plan_markdown
 from compass_runtime.plan import readers as plan_readers
 from compass_runtime.plan import settings as plan_settings
@@ -152,21 +152,12 @@ def _plan_report(state: RuntimeState) -> dict[str, Any]:
             {
                 "source": positions[status.origin.source],
                 "line": status.origin.line,
-                "word": _plan_status_word(status.word),
+                "word": tracker_statuses.status_word(status.word),
             }
             for status in result.diagnostics.unknown_statuses
         ],
     )
     return report
-
-
-def _plan_status_word(text: str) -> str:
-    if (
-        all(word.isalpha() for word in text.replace("-", " ").split(" "))
-        and records.redact_secrets(text) == text
-    ):
-        return printable_text(text)
-    return plan_markdown.STATUS_UNKNOWN
 
 
 def _tracker_status_report(

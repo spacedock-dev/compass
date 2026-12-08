@@ -1224,8 +1224,9 @@ Platforms without the guarded traversal refuse the read.
 each source by kind and position, and its refusal reason if any. It reports counts for private
 roots and markers, rejected log lines when the log was read, and goal and lane link mismatches
 when both inputs were available, including brief references to missing goals. Diagnostics
-can show up to 32 characters of ordinary unknown status words from tracker and inventory files. For
-other unknown values it shows `Status not recognised`.
+can name an unknown status of up to 32 characters from a tracker or inventory file. It uses the
+same status screen as GitHub and Linear sources, described below. An unknown word that fails the
+screen appears as `Status not recognised`.
 
 For a GitHub project or Linear source, the board saves the status names absent from the source's
 `words` map in `compass-plan-tracker-status-N.json` in the Compass state home, where `N` is the

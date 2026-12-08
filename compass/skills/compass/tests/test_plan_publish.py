@@ -32,6 +32,7 @@ from compass_runtime import (
 )
 from compass_runtime import io as runtime_io
 from compass_runtime.plan import (
+    markdown,
     model,
     publish,
     readers,
@@ -3624,32 +3625,63 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertIsNone(ask["at"])
         self.assertIsNone(ask["timeLabel"])
 
-    def test_diagnostics_only_echo_status_words(self) -> None:
-        self.write_sources(
-            {
-                "tracker": "| Item | Status |\n| --- | --- |\n"
-                "| Sample | https://example.test/a |\n"
-                "| Other | unusual seabird |\n"
-            }
-        )
+    def diagnose_plan_file_statuses(self, words: tuple[str, ...]) -> tuple[str, list[str]]:
+        rows = "".join(f"| Item {line} | {word} |\n" for line, word in enumerate(words, 3))
+        self.write_sources({"tracker": "| Item | Status |\n| --- | --- |\n" + rows})
         self.configure(tracker={"tail_separators": []})
-        report = diagnostics._plan_report(self.application().state)
-        self.assertEqual(
-            [row["word"] for row in report["unknown_statuses"]],
-            ["Status not recognised", "unusual seabird"],
-        )
+        app = self.application()
+        outputs: list[str] = []
+        for flags in (["--diagnose"], ["--diagnose", "--json"]):
+            args = cli.build_parser().parse_args(flags)
+            output = io.StringIO()
+            with (
+                mock.patch.object(cli, "build_application", return_value=app),
+                contextlib.redirect_stdout(output),
+            ):
+                self.assertEqual(0, cli.run_one_shot(args, app.config, app.state))
+            outputs.append(output.getvalue())
+        return outputs[0], [
+            row["word"] for row in json.loads(outputs[1])["plan"]["unknown_statuses"]
+        ]
 
-    def test_diagnostics_hide_alpha_only_credentials(self) -> None:
-        credential = "Bearer Abcdefghijklmnopqrstuvwx"
-        self.write_sources(
-            {"tracker": f"| Item | Status |\n| --- | --- |\n| Sample | {credential} |\n"}
+    def test_a_reader_sees_unmapped_plan_file_status_names_in_diagnosis(self) -> None:
+        names = ("Built, not shown", "QA 2", "Won't fix")
+        text, words = self.diagnose_plan_file_statuses(names)
+        for line, (name, word) in enumerate(zip(names, words, strict=True), 3):
+            with self.subTest(name=name, format="text"):
+                self.assertIn(f"Status not recognised (source 4, line {line}): {name}\n", text)
+            with self.subTest(name=name, format="json"):
+                self.assertEqual(name, word)
+
+    def test_a_reader_sees_generic_plan_file_statuses_for_screened_values(self) -> None:
+        cases = (
+            ("token", "ghp_" + "z" * 24),
+            ("credential", "Bearer " + "z" * 24),
+            ("URL", "https://example.test/private"),
+            ("formatting", "Build\u200bqueue"),
+            ("invisible mark", "Build\u034fqueue"),
         )
-        self.configure(tracker={"tail_separators": []})
-        report = diagnostics._plan_report(self.application().state)
-        self.assertNotIn(credential, json.dumps(report))
-        self.assertEqual(
-            [row["word"] for row in report["unknown_statuses"]], ["Status not recognised"]
-        )
+        text, words = self.diagnose_plan_file_statuses(tuple(word for _, word in cases))
+        lines = text.splitlines()
+        for line, ((kind, raw), word) in enumerate(zip(cases, words, strict=True), 3):
+            with self.subTest(kind=kind, format="text"):
+                expected = f"  Status not recognised (source 4, line {line}): Status not recognised"
+                self.assertTrue(expected in lines, "expected a generic status")
+                self.assertFalse(raw in text, "diagnosis displayed the screened value")
+            with self.subTest(kind=kind, format="json"):
+                self.assertTrue(word == "Status not recognised", "expected a generic status")
+
+    def test_a_reader_sees_a_generic_status_if_a_control_reaches_diagnosis(self) -> None:
+        # The file decoder normally rejects the whole source. Exercise the status screen
+        # with a control past that first check.
+        raw = "Build\tqueue"
+        with mock.patch.object(markdown, "decode", side_effect=bytes.decode):
+            text, words = self.diagnose_plan_file_statuses((raw,))
+        with self.subTest(format="text"):
+            self.assertIn("Status not recognised (source 4, line 3): Status not recognised", text)
+            self.assertNotIn(raw, text)
+        with self.subTest(format="json"):
+            self.assertEqual(["Status not recognised"], words)
 
     def test_disabled_payload_opens_nothing(self) -> None:
         self.configure()
