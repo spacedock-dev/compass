@@ -47,6 +47,7 @@ function globals(options: { hidden?: boolean; withEventSource?: boolean } = {}) 
         ? undefined
         : (FakeSource as unknown as BrowserGlobals['EventSource']),
     now: () => 4242,
+    monotonicNow: () => 42,
   };
   const count = (map: Map<string, Set<() => void>>, type: string) => map.get(type)?.size ?? 0;
   return {

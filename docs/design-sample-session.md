@@ -562,7 +562,10 @@ On 2026-12-09, Work map answers that agree with their rows (the goal header, the
 counts and the details panel) add 900 bytes on Node 26.10.0 and pnpm 12.19.0, packaging at 2,651,243
 bytes. The page bound follows the measured build. The fixture bound stays at 250,000 bytes.
 
-The packaged page may be at most **2,651,243 bytes**.
+Measuring Work map tracker read expiry by elapsed time packages at 2,651,295 bytes on Node 26.13.1
+and pnpm 12.23.0, 52 bytes above the parent build. The fixture bound stays at 250,000 bytes.
+
+The packaged page may be at most **2,651,295 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

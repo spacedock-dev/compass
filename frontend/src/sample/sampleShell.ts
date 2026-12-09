@@ -43,6 +43,7 @@ export function createSampleShell(
       document,
       EventSource: QuietStream,
       now: sampleClock(fixture),
+      monotonicNow: () => performance.now(),
     }),
     fetch: createSampleFetch(fixture),
     provider: createSampleBackend(),

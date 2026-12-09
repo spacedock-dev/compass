@@ -119,6 +119,7 @@ export function createFakeEnvironment(
   const environment: FakeEnvironment = {
     tabId: options.tabId ?? 'tab-a',
     clock,
+    monotonicNow: clock.now,
     streamSupported: options.streamSupported ?? true,
     sources,
     throwOnOpen: false,

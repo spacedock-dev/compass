@@ -57,6 +57,8 @@ export interface EventSourceLike {
 export interface Environment {
   readonly tabId: string;
   readonly clock: Clock;
+  /** Milliseconds on this page's timeline, independent of wall-clock adjustments. */
+  monotonicNow(): number;
   readonly streamSupported: boolean;
   /** May throw; the transport tolerates it. */
   openStream(): EventSourceLike;
