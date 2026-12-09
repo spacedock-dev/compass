@@ -1715,7 +1715,6 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                 for word in refused:
                     self.assertNotIn(word, output)
                     self.assertNotIn(word, text)
-        self.assertEqual("Status not recognised", diagnostics._plan_status_word(ordinary[0]))
 
     def test_a_reader_can_override_linear_names_already_placed_by_workflow_type(self) -> None:
         self.write_settings(

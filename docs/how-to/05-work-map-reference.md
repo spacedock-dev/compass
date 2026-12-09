@@ -63,10 +63,13 @@ Each entry in `trackers` is one source. You can list up to 32.
 - On a GitHub project, an issue with a blank status is Planned while open and Done once completed.
 - A GitHub milestone or parent issue takes no `words`. An open issue is Planned, one closed as
   completed is Done, and one closed as not planned or duplicate is Dropped.
-- To find statuses missing from your map, open Work map so Compass reads the trackers, then run
-  `--diagnose`. Plan settings lists each one as "Status not in your words map", and lists unknown
-  status words from plan files too. If it says "Tracker statuses were not checked", check Sources
-  at the bottom of Work map to see whether the read finished.
+- To find tracker statuses missing from your map, open Work map so Compass reads the trackers,
+  then run `--diagnose`. Plan settings lists them under "Status not in your words map". If it says
+  "Tracker statuses were not checked", check Sources at the bottom of Work map to see whether the
+  read finished.
+- For a plan file, run `--diagnose`. It names unmapped statuses such as "Built, not shown",
+  "QA 2" and "Won't fix". Compass checks names before showing them in the report. A name that
+  fails the checks appears as "Status not recognised".
 
 ### Issue text and Done when
 

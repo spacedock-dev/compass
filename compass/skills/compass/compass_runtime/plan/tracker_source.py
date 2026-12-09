@@ -112,8 +112,7 @@ class EntryRefused(grammar.SettingsError):
 
 # Every key Compass knows is lower-case letters and underscores, at most 18 characters. A key
 # outside this shape is never echoed: it may be a credential pasted as a name. Digits are refused
-# because a lower-case hex key (32 characters) passes `redact_secrets`; this matches the letters-
-# only rule `diagnostics._plan_status_word` applies to the other text --diagnose echoes.
+# because a lower-case hex key (32 characters) passes `redact_secrets`.
 _PLAIN_KEY = re.compile(r"[a-z][a-z_]{0,23}")
 _KEY_NAMES_SHOWN = 3
 
