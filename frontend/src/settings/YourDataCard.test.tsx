@@ -59,6 +59,11 @@ describe('Forget everything in Settings', () => {
       ['Recorded session ends', 'ends.forget(config)'],
       ['Launcher parent declarations', 'declared_parent_store.forget(config)'],
       ['Stored session summaries', 'summary_store.forget(config)'],
+      [
+        'Saved Work map item states used in the session summary',
+        'summary_states.forget(config.state_home)',
+      ],
+      ['Saved Work map tracker status names', 'tracker_statuses.forget(config.state_home)'],
       ['Copied-correction digests', 'copied_corrections.forget(config)'],
       ['Discard records', 'annotation_store.forget(config)'],
       ['Reading permission', 'reading_policy.forget(config)'],
