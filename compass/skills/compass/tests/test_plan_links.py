@@ -5937,7 +5937,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
             [("Check retries", "worker-model")],
             [(row["name"], row["model"]) for row in work["subagents"]],
         )
-        self.assertEqual(29, work["turn"]["pct"])
+        self.assertEqual(25, work["turn"]["pct"])
         self.assertNotIn("message history", work["source_gaps"])
         self.assertEqual(
             (['session:["opencode","ses_work"]'], None), self.published_sessions(app, GH_LANE)
@@ -5953,6 +5953,321 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual("Fix the queue retries", work["first_prompt"])
         self.assertEqual("Check the timeout too", work["last_prompt"])
         self.assertIsNone(work["turn"], "only the shell notice was inside the turn scan")
+
+    def test_a_reader_sees_a_redacted_opencode_helper_name_on_either_schema(self) -> None:
+        body = "a" * 36
+        title = "A helper with a long title " + "x" * 29 + " " + "ghp_" + body
+        for version in (1, 2):
+            with self.subTest(version=version), contextlib.ExitStack() as stack:
+                app, now = self.store_plan_application("opencode.data", self.root)
+                db = self.root / "opencode.db"
+                stack.callback(db.unlink, missing_ok=True)
+                if version == 1:
+                    self.seed_opencode_lane(self.root)
+                    with contextlib.closing(sqlite3.connect(db)) as con, con:
+                        con.execute(
+                            "INSERT INTO session VALUES ('child', 'work', ?, ?, ?)",
+                            (str(self.repo), title, int((now - 3) * 1000)),
+                        )
+                    parent = "work"
+                else:
+                    self.seed_opencode_v2_lanes(now)
+                    with contextlib.closing(sqlite3.connect(db)) as con, con:
+                        con.execute(
+                            "UPDATE session_v2 SET title = ? WHERE id = 'ses_child'", (title,)
+                        )
+                    parent = "ses_work"
+                _, board = app.collect_json(show_all=False)
+                row = next(row for row in json.loads(board)["sessions"] if row["sid"] == parent)
+                self.assertEqual(1, len(row["subagents"]))
+                name = row["subagents"][0]["name"]
+                self.assertTrue("REDACTED" in name, "the clipped name must show a marker")
+                self.assertFalse(body[:5] in name, "the clipped name must hide the credential body")
+
+    def test_a_reader_sees_opencode_2_state_only_where_lifecycle_evidence_supports_it(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        within_skew = app.config.future_skew_tolerance_sec / 2
+        cases = (
+            # name, row update, busy, idle, outcome, expected state, expected activity
+            ("assistant-write", -100, -100, -120, "succeeded", "working", -2),
+            ("part-write", -100, -100, -120, "succeeded", "working", -2),
+            ("open-after-success", -100, -2, -120, "succeeded", "working", -2),
+            ("first-busy", -100, -2, None, None, "working", -2),
+            ("within-skew", -5, within_skew, None, None, "working", within_skew),
+            ("future-busy", -5, 86400, -120, "succeeded", None, -5),
+            ("stale-busy", -91, -91, -120, "succeeded", None, -91),
+            ("row-update-only", -5, -100, -120, "succeeded", None, -5),
+            ("absent", -5, None, None, None, None, -5),
+            ("equal", -5, -5, -5, "interrupted", None, -5),
+            ("later-idle-success", -5, -20, -2, "succeeded", "idle", -2),
+            ("later-idle-failure", -5, -20, -2, "failed", "idle", -2),
+            ("later-idle-interruption", -5, -20, -2, "interrupted", "idle", -2),
+        )
+
+        def stamp(offset: float | None) -> int | None:
+            return int((now + offset) * 1000) if offset is not None else None
+
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.executemany(
+                "INSERT INTO session_v2 VALUES (?, NULL, ?, ?, NULL, ?, ?, ?, NULL, ?)",
+                [
+                    (sid, str(self.repo), sid, stamp(updated), stamp(busy), stamp(idle), outcome)
+                    for sid, updated, busy, idle, outcome, _, _ in cases
+                ],
+            )
+            con.executemany(
+                "INSERT INTO session_message VALUES (?, ?, 'assistant', 1, ?, ?, '{}')",
+                (
+                    (sid, sid, stamp(-98), stamp(updated))
+                    for sid, updated in (
+                        ("assistant-write", -2),
+                        ("part-write", -98),
+                        ("later-idle-success", -4),
+                    )
+                ),
+            )
+            con.executemany(
+                "INSERT INTO session_part VALUES (?, ?, 0, 'text', ?, ?, '{}')",
+                (
+                    (sid, sid, stamp(-98), stamp(updated))
+                    for sid, updated in (
+                        ("part-write", -2),
+                        ("later-idle-success", -3),
+                    )
+                ),
+            )
+        _, board = app.collect_json(show_all=False)
+        rows = {row["sid"]: row for row in json.loads(board)["sessions"]}
+        for sid, _, _, _, _, expected_state, expected_activity in cases:
+            with self.subTest(sid=sid):
+                self.assertEqual(expected_state, rows[sid]["state"])
+                self.assertAlmostEqual(
+                    now + expected_activity, rows[sid]["last_activity"], places=2
+                )
+                if expected_state is None:
+                    self.assertEqual("", rows[sid]["state_detail"])
+                    self.assertIsNone(rows[sid]["turn"])
+                self.assertIsNone(rows[sid]["finished_at"])
+
+    def test_a_reader_sees_only_open_opencode_2_helpers_on_each_parent(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        stamp = int(now * 1000)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute(
+                "UPDATE session_v2 SET time_updated = ?, time_busy = ?, time_idle = ? "
+                "WHERE id = 'ses_child'",
+                (stamp - 100_000, stamp - 100_000, stamp - 120_000),
+            )
+            con.execute(
+                "INSERT INTO session_message VALUES ('cm1', 'ses_child', 'assistant', 1, ?, ?, '{}')",
+                (stamp - 98_000, stamp - 2_000),
+            )
+            con.executemany(
+                "INSERT INTO session_v2 VALUES (?, ?, ?, ?, NULL, ?, ?, ?, NULL, 'succeeded')",
+                (
+                    (
+                        "done",
+                        "ses_work",
+                        str(self.repo),
+                        "Finished helper",
+                        stamp,
+                        stamp - 45_000,
+                        stamp - 5_000,
+                    ),
+                    (
+                        "open",
+                        "ses_idle",
+                        str(self.other),
+                        "Open helper",
+                        stamp,
+                        stamp - 5_000,
+                        None,
+                    ),
+                ),
+            )
+        _, board = app.collect_json(show_all=False)
+        rows = {row["sid"]: row for row in json.loads(board)["sessions"]}
+        self.assertEqual(["Check retries"], [row["name"] for row in rows["ses_work"]["subagents"]])
+        self.assertEqual("running 1 subagent", rows["ses_work"]["state_detail"])
+        self.assertEqual(["Open helper"], [row["name"] for row in rows["ses_idle"]["subagents"]])
+        self.assertEqual("idle", rows["ses_idle"]["state"])
+
+    def test_a_reader_does_not_see_the_completed_opencode_2_turn_as_current(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        stamp = int(now * 1000)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("DELETE FROM session_message WHERE seq = 4")
+            con.execute(
+                "UPDATE session_message SET time_created = ?, time_updated = ? WHERE seq = 1",
+                (stamp - 700_000, stamp - 700_000),
+            )
+        for idle_message in (True, False):
+            with self.subTest(idle_message=idle_message):
+                if not idle_message:
+                    with contextlib.closing(sqlite3.connect(db)) as con, con:
+                        con.execute("DELETE FROM session_message WHERE type = 'idle'")
+                app.snapshot.clear()
+                _, board = app.collect_json(show_all=False)
+                row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+                self.assertEqual("working", row["state"])
+                self.assertEqual("Fix the queue retries", row["last_prompt"])
+                self.assertIsNone(
+                    row["turn"], "the only measured prompt belongs to the completed turn"
+                )
+
+    def test_a_reader_sees_the_observed_idle_bound_an_opencode_2_turn_estimate(self) -> None:
+        with mock.patch("time.time", return_value=1_796_800_000.0):
+            app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        stamp = int(now * 1000)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            for seq, offset in ((3, -16), (4, -6)):
+                con.execute(
+                    "UPDATE session_message SET time_created = ?, time_updated = ? WHERE seq = ?",
+                    (stamp + offset * 1000, stamp + offset * 1000, seq),
+                )
+            con.execute(
+                "UPDATE session_part SET time_updated = ? WHERE ordinal = 0", (stamp - 18_000,)
+            )
+            con.execute(
+                "INSERT INTO session_part VALUES ('m2', 'ses_work', 1, 'text', ?, ?, '{}')",
+                (stamp - 58_000, stamp - 54_000),
+            )
+            con.execute(
+                "INSERT INTO session_part VALUES ('m2', 'ses_work', 2, 'text', ?, ?, '{}')",
+                (stamp - 58_000, stamp + 86_400_000),
+            )
+        for idle_seen, pct, remaining in ((True, 11, "48s"), (False, 12, "46s")):
+            with self.subTest(idle_seen=idle_seen):
+                if not idle_seen:
+                    with contextlib.closing(sqlite3.connect(db)) as con, con:
+                        con.execute("DELETE FROM session_message WHERE type = 'idle'")
+                app.snapshot.clear()
+                _, board = app.collect_json(show_all=False)
+                row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+                self.assertIsNotNone(row["turn"])
+                self.assertEqual(
+                    ("6s", pct, remaining),
+                    (row["turn"]["elapsed_h"], row["turn"]["pct"], row["turn"]["eta_h"]),
+                )
+
+    def test_a_reader_still_cannot_match_a_populated_partial_opencode_2_schema(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, now = self.store_plan_application("opencode.data", self.root)
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
+            con.execute("CREATE TABLE session_v2 (id, parent_id, directory, title, time_updated)")
+            con.execute(
+                "INSERT INTO session_v2 VALUES ('partial', NULL, ?, 'Work', ?)",
+                (str(self.repo), int(now * 1000)),
+            )
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual([], json.loads(board)["sessions"])
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_sees_the_first_opencode_2_prompt_after_a_leading_notice(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        stamp = int((now - 80) * 1000)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute(
+                "INSERT INTO session_message VALUES ('notice', 'ses_work', 'synthetic', 0, ?, ?, ?)",
+                (stamp, stamp, json.dumps({"text": "Job notice"})),
+            )
+        _, board = app.collect_json(show_all=False)
+        row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+        self.assertEqual("Fix the queue retries", row["first_prompt"])
+        self.assertAlmostEqual(now - 70, row["first_prompt_at"], places=2)
+
+    def test_a_reader_sees_the_opening_opencode_2_prompt_redacted_beside_the_latest(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        body = "w" * 36
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute(
+                "UPDATE session_message SET data = ? WHERE seq = 1",
+                (json.dumps({"text": "Check this value " + "ghp_" + body}),),
+            )
+        _, board = app.collect_json(show_all=False)
+        row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+        self.assertTrue("REDACTED" in row["first_prompt"], "the first prompt must show a marker")
+        self.assertFalse(body[:5] in row["first_prompt"], "the credential body must be hidden")
+        self.assertEqual("Check the timeout too", row["last_prompt"])
+
+    def test_a_reader_sees_a_history_gap_for_an_unknown_opencode_2_message(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("UPDATE session_message SET type = 'future-role' WHERE seq = 5")
+        _, board = app.collect_json(show_all=False)
+        row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+        self.assertIn("message history", row["source_gaps"])
+        self.assertEqual("Check the timeout too", row["last_prompt"])
+
+    def test_a_reader_sees_no_opencode_2_prompt_or_time_for_numeric_or_blank_text(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        for text in (123, " \t "):
+            with self.subTest(text=text):
+                with contextlib.closing(sqlite3.connect(db)) as con, con:
+                    con.execute(
+                        "UPDATE session_message SET data = ? WHERE type = 'user'",
+                        (json.dumps({"text": text}),),
+                    )
+                app.snapshot.clear()
+                _, board = app.collect_json(show_all=False)
+                row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+                self.assertEqual(
+                    ("", None, ""),
+                    (row["first_prompt"], row["first_prompt_at"], row["last_prompt"]),
+                )
+
+    def test_a_reader_sees_only_activity_in_the_opencode_2_session_and_bounded_scan(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        stamp = int(now * 1000)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("DELETE FROM session_v2 WHERE id = 'ses_child'")
+            con.execute(
+                "UPDATE session_v2 SET time_updated = ?, time_busy = ?, time_idle = ? "
+                "WHERE id = 'ses_work'",
+                (stamp - 100_000, stamp - 100_000, stamp - 120_000),
+            )
+            con.execute("DELETE FROM session_message")
+            con.execute("DELETE FROM session_part")
+            con.executemany(
+                "INSERT INTO session_message VALUES (?, 'ses_work', ?, ?, ?, ?, '{}')",
+                (
+                    ("new-clock", "synthetic", 1, stamp - 1_000, stamp - 1_000),
+                    ("old-clock", "assistant", 2, stamp - 98_000, stamp - 97_000),
+                ),
+            )
+            con.executemany(
+                "INSERT INTO session_part VALUES ('old-clock', ?, ?, 'text', ?, ?, '{}')",
+                (
+                    ("ses_work", 0, stamp - 96_000, stamp - 2_000),
+                    ("ses_work", 1, stamp - 95_000, stamp - 94_000),
+                    ("ses_idle", 2, stamp - 95_000, stamp - 1_000),
+                ),
+            )
+        with mock.patch.object(app, "config", replace(app.config, sql_message_limit=1)):
+            _, board = app.collect_json(show_all=False)
+            row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+            self.assertIsNone(row["state"])
+            self.assertAlmostEqual(now - 94, row["last_activity"], places=2)
+            with contextlib.closing(sqlite3.connect(db)) as con, con:
+                con.execute(
+                    "UPDATE session_part SET time_updated = ? WHERE session_id = 'ses_work' AND ordinal = 1",
+                    (stamp - 3_000,),
+                )
+            app.snapshot.clear()
+            _, board = app.collect_json(show_all=False)
+            row = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+            self.assertEqual("working", row["state"])
+            self.assertAlmostEqual(now - 3, row["last_activity"], places=2)
 
     def test_a_reader_keeps_opencode_2_prompts_when_assistant_parts_are_unreadable(self) -> None:
         app, now = self.store_plan_application("opencode.data", self.root)
@@ -6036,11 +6351,29 @@ class LaneJoinPublicationTest(unittest.TestCase):
     ) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})
         db = self.seed_opencode_lane(self.root)
-        saved = db.with_suffix(".saved")
-        replacement = db.with_suffix(".replacement")
-        with contextlib.closing(sqlite3.connect(replacement)) as con:
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        self.assert_opencode_swap_at_open_is_unread(app, db)
+
+    def test_a_reader_cannot_tell_when_a_late_opencode_store_is_swapped_at_open(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        with contextlib.closing(sqlite3.connect(self.root / "opencode-witness.db")) as con:
             con.execute("CREATE TABLE session (id, parent_id, directory, title, time_updated)")
         app, _ = self.store_plan_application("opencode.data", self.root)
+        self.assert_opencode_swap_at_open_is_unread(
+            app, self.root / "opencode.db", appears_after_discovery=True
+        )
+
+    def assert_opencode_swap_at_open_is_unread(
+        self, app: Application, db: Path, *, appears_after_discovery: bool = False
+    ) -> None:
+        saved = db.with_suffix(".saved")
+        replacement = db.with_suffix(".replacement")
+        with contextlib.closing(sqlite3.connect(replacement)) as con, con:
+            con.execute("CREATE TABLE session (id, parent_id, directory, title, time_updated)")
+            con.execute(
+                "INSERT INTO session VALUES ('replacement', NULL, ?, 'Replacement', ?)",
+                (str(self.repo), int(app.clock() * 1000)),
+            )
         connect: Callable[..., sqlite3.Connection] = sqlite3.connect
 
         def open_replacement(uri: str, /, **kwargs: Any) -> sqlite3.Connection:
@@ -6050,22 +6383,59 @@ class LaneJoinPublicationTest(unittest.TestCase):
             return connect(uri, **kwargs)
 
         def collect_then_restore(*args: Any) -> list[runtime_sessions.Session]:
+            if appears_after_discovery:
+                self.seed_opencode_lane(self.root)
             try:
                 with mock.patch.object(sqlite3, "connect", side_effect=open_replacement):
                     return opencode.collect(*args)
             finally:
-                db.rename(replacement)
-                saved.rename(db)
+                if saved.exists():
+                    db.rename(replacement)
+                    saved.rename(db)
 
         harnesses = app.harnesses
         self.replace_harness_collection(app, "opencode", collect_then_restore)
-        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual([], [row["sid"] for row in json.loads(board)["sessions"]])
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
         self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
 
         app.harnesses = harnesses
         app.snapshot.clear()
         self.assertEqual((['session:["opencode","work"]'], None), self.collect_lane(app))
         self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_gets_no_opencode_rows_when_the_post_open_identity_read_fails(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.seed_opencode_lane(self.root)
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        read_only = runtime_io.open_sqlite_read_only
+        real_stat = os.stat
+        awaiting_identity = False
+        missed = False
+
+        def open_then_fail_stat(path: str, runtime: RuntimeState) -> sqlite3.Connection:
+            nonlocal awaiting_identity
+            connection = read_only(path, runtime)
+            awaiting_identity = path == str(db)
+            return connection
+
+        def fail_post_open_stat(path: str, *args: Any, **kwargs: Any) -> os.stat_result:
+            nonlocal missed
+            if path == str(db) and awaiting_identity and not missed:
+                missed = True
+                raise FileNotFoundError(path)
+            return real_stat(path, *args, **kwargs)
+
+        with (
+            mock.patch.object(runtime_io, "open_sqlite_read_only", side_effect=open_then_fail_stat),
+            mock.patch.object(os, "stat", side_effect=fail_post_open_stat),
+        ):
+            _, board = app.collect_json(show_all=False)
+        self.assertTrue(missed)
+        self.assertEqual([], [row["sid"] for row in json.loads(board)["sessions"]])
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
 
     def test_a_reader_cannot_tell_when_the_opencode_database_changes_after_the_read(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})

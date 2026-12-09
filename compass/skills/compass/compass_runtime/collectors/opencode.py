@@ -151,16 +151,87 @@ def _prompt_from_parts(con: Any, config: RuntimeConfig, message_id: Any, gaps: s
     return " ".join(texts)
 
 
+def _v2_messages(
+    con: Any, config: RuntimeConfig, now: float, sid: str, read_model: bool, gaps: set[str]
+) -> tuple[list[Any], dict[Any, float]]:
+    sqlite3 = runtime_io.sqlite_module
+    try:
+        messages = con.execute(
+            "SELECT id, type, time_created, time_updated, CASE WHEN type = 'assistant' AND ? "
+            "THEN data END AS assistant_data FROM session_message "
+            "WHERE session_id = ? ORDER BY seq DESC LIMIT ?",
+            (read_model, sid, config.sql_message_limit),
+        ).fetchall()
+    except sqlite3.Error:
+        gaps.add(sessions.UNREAD_HISTORY)
+        return [], {}
+
+    activity = {
+        message["id"]: sessions.newest_plausible(
+            config,
+            now,
+            (records.norm_epoch(message[key]) for key in ("time_created", "time_updated")),
+        )
+        for message in messages
+        if message["type"] == "assistant"
+    }
+    try:
+        for message_id, message_at in activity.items():
+            # Ordinal orders parts within a message. Edits to earlier parts can
+            # still be the latest write in the bounded read. These stamps are ms.
+            part = con.execute(
+                "SELECT MAX(time_updated) FROM (SELECT time_updated FROM session_part "
+                "WHERE session_id = ? AND message_id = ? ORDER BY ordinal DESC LIMIT ?) "
+                "WHERE time_updated <= ?",
+                (
+                    sid,
+                    message_id,
+                    config.sql_message_limit,
+                    (now + config.future_skew_tolerance_sec) * 1000,
+                ),
+            ).fetchone()
+            activity[message_id] = max(message_at, records.norm_epoch(part[0]))
+    except sqlite3.Error:
+        gaps.add(sessions.UNREAD_HISTORY)
+    return messages, activity
+
+
+def _v2_lifecycle(
+    config: RuntimeConfig, now: float, row: Any, updated: float, work: float
+) -> tuple[str | None, float]:
+    busy = records.norm_epoch(row["time_busy"])
+    idle = records.norm_epoch(row["time_idle"])
+    activity = sessions.newest_plausible(config, now, (updated, busy, idle, work))
+    if sessions.age(config, now, busy) is None or sessions.age(config, now, idle) is None:
+        return None, activity
+    if idle > busy:
+        return "idle", activity
+    # The busy transition itself is evidence of work. A session row can be
+    # updated for other reasons, so only work within the open interval renews it.
+    if busy > idle and sessions.is_fresh(
+        config, now, max(busy, work), config.working_threshold_sec
+    ):
+        return "working", activity
+    return None, activity
+
+
 def _v2_history(
-    con: Any, config: RuntimeConfig, sid: str, model: str | None, gaps: set[str]
-) -> tuple[str, float | None, str, str | None, list[tuple[float, bool]]]:
+    con: Any,
+    config: RuntimeConfig,
+    now: float,
+    sid: str,
+    model: str | None,
+    gaps: set[str],
+    messages: list[Any],
+    activity: dict[Any, float],
+) -> tuple[str, float | None, str, str | None, list[tuple[float, bool | None]]]:
     sqlite3 = runtime_io.sqlite_module
     first_prompt = last_prompt = ""
     first_at = None
-    events: list[tuple[float, bool]] = []
+    events: list[tuple[float, bool | None]] = []
     try:
-        # User text lives only on the message. Read both ends by the measured
-        # (session_id, type, seq) index so neither depends on the turn window.
+        # User text lives on the message. The first and last user rows by seq
+        # are independent of the bounded scan used for turn timing.
         prompts = con.execute(
             "SELECT time_created, data, "
             "(SELECT data FROM session_message WHERE session_id = ? AND type = 'user' "
@@ -171,35 +242,16 @@ def _v2_history(
         if prompts is not None:
             first_text = _json(prompts["data"]).get("text")
             last_text = _json(prompts["latest_data"]).get("text")
-            if isinstance(first_text, str) and first_text:
+            if isinstance(first_text, str):
                 first_prompt = records.safe_text(first_text, records.LAST_PROMPT_CAP_CHARS)
-                first_at = records.norm_epoch(prompts["time_created"]) or None
+                if first_prompt.strip():
+                    first_at = records.norm_epoch(prompts["time_created"]) or None
+                else:
+                    first_prompt = ""
             if isinstance(last_text, str):
                 last_prompt = records.safe_text(last_text, records.LAST_PROMPT_CAP_CHARS)
-        messages = con.execute(
-            "SELECT id, type, time_created, CASE WHEN type = 'assistant' AND ? "
-            "THEN data END AS assistant_data FROM session_message "
-            "WHERE session_id = ? ORDER BY seq DESC LIMIT ?",
-            (model is None, sid, config.sql_message_limit),
-        ).fetchall()
-    except sqlite3.Error:
-        gaps.add(sessions.UNREAD_HISTORY)
-        return first_prompt, first_at, last_prompt, model, events
-
-    part_times = {}
-    try:
-        for message in messages:
-            if message["type"] != "assistant":
-                continue
-            # Part updates record work after the assistant message was created.
-            # The ordinal index bounds this to one stamp per assistant message.
-            part = con.execute(
-                "SELECT time_updated FROM session_part WHERE session_id = ? AND message_id = ? "
-                "ORDER BY ordinal DESC LIMIT 1",
-                (sid, message["id"]),
-            ).fetchone()
-            if part is not None:
-                part_times[message["id"]] = records.norm_epoch(part["time_updated"])
+                if not last_prompt.strip():
+                    last_prompt = ""
     except sqlite3.Error:
         gaps.add(sessions.UNREAD_HISTORY)
 
@@ -207,17 +259,18 @@ def _v2_history(
     for message in reversed(messages):
         role = message["type"]
         created = records.norm_epoch(message["time_created"])
-        if role == "user":
-            events.append((created, True))
+        if role in ("user", "idle"):
+            if sessions.age(config, now, created) is not None:
+                events.append((created, True if role == "user" else None))
         elif role == "assistant":
-            events.append((max(created, part_times.get(message["id"], 0)), False))
+            events.append((activity[message["id"]], False))
             if message["assistant_data"] is not None:
                 data = records.as_dict(_json(message["assistant_data"]).get("model"))
                 from_message = (
                     records.safe_text(data.get("id"), sessions.MODEL_CAP_CHARS).strip()
                     or from_message
                 )
-        elif role not in ("idle", "synthetic"):
+        elif role != "synthetic":
             gaps.add(sessions.UNREAD_HISTORY)
     return first_prompt, first_at, last_prompt, model or from_message, events
 
@@ -253,10 +306,18 @@ def collect(
                     continue  # archival bumps time_updated; don't ghost as working
                 upd = records.norm_epoch(r["time_updated"])
                 if r["parent_id"]:
-                    if sessions.is_fresh(config, now, upd, config.working_threshold_sec):
+                    if r["v2"]:
+                        _, activity = _v2_messages(con, config, now, r["id"], False, set())
+                        child_state, upd = _v2_lifecycle(
+                            config, now, r, upd, max(activity.values(), default=0)
+                        )
+                        running = child_state == "working"
+                    else:
+                        running = sessions.is_fresh(config, now, upd, config.working_threshold_sec)
+                    if running:
                         children.setdefault(r["parent_id"], []).append(
                             (
-                                (r["title"] or "subagent")[:70],
+                                records.redact_clip(r["title"] or "subagent", 70),
                                 upd,
                                 _session_model(r["model"]),
                             )
@@ -272,7 +333,19 @@ def collect(
                 # [U-5](docs/design-unread-sources.md#u-5).
                 try:
                     agents = sorted(children.get(r["id"], []), key=lambda a: -a[1])
-                    activity_sources = (upd, *(m for _, m, _ in agents))
+                    gaps: set[str] = set()
+                    session_state = None
+                    model = None
+                    own_activity = upd
+                    if r["v2"]:
+                        model = _session_model(r["model"])
+                        messages, activity = _v2_messages(
+                            con, config, now, r["id"], model is None, gaps
+                        )
+                        session_state, own_activity = _v2_lifecycle(
+                            config, now, r, upd, max(activity.values(), default=0)
+                        )
+                    activity_sources = (own_activity, *(m for _, m, _ in agents))
                     last_activity = sessions.newest_plausible(config, now, activity_sources)
                     active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
                     if not store_coverage.keep_row(
@@ -297,33 +370,31 @@ def collect(
                         }
                         for label, _, child_model in agents
                     ]
-                    session_state, state_detail = "idle", "awaiting your message"
-                    fresh = sessions.is_fresh(
-                        config, now, last_activity, config.working_threshold_sec
-                    )
-                    if fresh and (
-                        not r["v2"]
-                        or records.norm_epoch(r["time_busy"]) > records.norm_epoch(r["time_idle"])
-                    ):
-                        session_state = "working"
+                    if not r["v2"]:
+                        model = _session_model(r["model"])
+                        session_state = "idle"
+                        if sessions.is_fresh(
+                            config, now, last_activity, config.working_threshold_sec
+                        ):
+                            session_state = "working"
+                    state_detail = ""
+                    if session_state == "working":
                         state_detail = sessions.working_detail(None, subagents)
+                    elif session_state == "idle":
+                        state_detail = "awaiting your message"
 
                     turn = None
                     first_prompt = ""
                     first_at = None
                     last_prompt = ""
-                    gaps: set[str] = set()
-                    # Read off the session row, so an idle session outside the
-                    # window still names its model; the message fallback below needs
-                    # the transcript read and is therefore gated with it.
-                    model = _session_model(r["model"])
                     if active and r["v2"]:
-                        first_prompt, first_at, last_prompt, model, events = _v2_history(
-                            con, config, r["id"], model, gaps
+                        first_prompt, first_at, last_prompt, model, v2_events = _v2_history(
+                            con, config, now, r["id"], model, gaps, messages, activity
                         )
-                        turn = turns.turn_progress(
-                            turns.turns_from_events(events), session_state, now, config
-                        )
+                        if session_state == "working":
+                            scan = turns.turns_from_events(v2_events)
+                            if (scan["turn_start"] or 0) > records.norm_epoch(r["time_idle"]):
+                                turn = turns.turn_progress(scan, session_state, now, config)
                     elif active:
                         events = []
                         newest_user: Any = None
@@ -383,7 +454,7 @@ def collect(
                                 records.LAST_PROMPT_CAP_CHARS,
                             )
                         turn = turns.turn_progress(
-                            turns.turns_from_events(events), session_state, now, config
+                            turns.turns_from_events(events), session_state or "", now, config
                         )
 
                     s = sessions.base_session(
@@ -408,7 +479,7 @@ def collect(
                             "last_activity": last_activity,
                             "turn": turn,
                             "subagents": subagents,
-                            "source_gaps": sorted(gaps),
+                            "source_gaps": sorted(gaps) if active else [],
                         }
                     )
                     out.append(s)

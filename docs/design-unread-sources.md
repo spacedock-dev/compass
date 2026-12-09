@@ -80,7 +80,7 @@ the sentence one sentence rather than five.
 | `copilot.py` | Any failure of the usage read, on every row the store feeds: token accounting. The recorded cause is now the exception that was actually raised, so `assistant_usage_events` being absent and the file being corrupt are distinguishable in `--diagnose` rather than both reading as schema drift | A missing `session-store.db`, which is not a store that half-read. Nor an open that failed before the query: this row used to claim the open is lazy so every unopenable store lands at the `SELECT`, which was generalised from the corrupt-file case. A corrupt file does fail there, but a permission refusal fails at the open, where `io.open_sqlite_read_only` records the cause and no `source_gaps` name is set |
 | `cursor.py` | The `meta` query raised, the `meta` rows decoded to no object, the model read raised, the gate read did not settle | An open that failed, since there is then no source to have half-read |
 | `goose.py` | `messages` raised, `usage_ledger` raised | The per-message JSON parse, which loses one message rather than a reading |
-| `opencode.py` | The `message` read raised, the `part` read raised. A message whose role would not decode: malformed or non-object `data`, an absent role, or a value that is neither `user` nor `assistant`. That reaches `_json`'s `{}` rather than either exception boundary, so it discloses without costing the row | An empty `session` table, which the select ladder cannot tell from a healthy empty store. Which prompt survived an unreadable role: the row keeps an older valid one where there is one and is empty where there is not, and the disclosure is the same either way |
+| `opencode.py` (1.x schema) | The `message` read raised, the `part` read raised. A message whose role would not decode: malformed or non-object `data`, an absent role, or a value that is neither `user` nor `assistant`. That reaches `_json`'s `{}` rather than either exception boundary, so it discloses without costing the row | An empty `session` table, which the select ladder cannot tell from a healthy empty store. Which prompt survived an unreadable role: the row keeps an older valid one where there is one and is empty where there is not, and the disclosure is the same either way |
 
 A list of names rather than a boolean. "Something could not be read" is not actionable, and a bare
 `False` would mean both "nothing failed" and "this collector never looks": null's job done by
@@ -153,8 +153,8 @@ than off the collector:
 |---|---|---|
 | Goose, `ValueError` on one row, two stores (3 + 6 sessions) | 0 rows published, harness badged `ValueError: ...`, **no store error recorded** | 8 rows, no badge, one store error against the damaged store only |
 | Goose, SQLite error on one row | 0 rows, no badge, one store error | 5 rows, no badge, one store error |
-| OpenCode, `ValueError` on one row | 0 rows, harness badged | 5 rows, no badge, one store error |
-| OpenCode, SQLite error outside the message guard | 0 rows, harness badged | 5 rows, no badge, one store error |
+| OpenCode 1.x schema, `ValueError` on one row | 0 rows, harness badged | 5 rows, no badge, one store error |
+| OpenCode 1.x schema, SQLite error outside the message guard | 0 rows, harness badged | 5 rows, no badge, one store error |
 
 The first arm is the one that shows why the harness must never be the unit. An exception escaping
 `collect` is the only thing that sets `harness["error"]`, and `collect` accumulates across candidate

@@ -10,6 +10,8 @@ from . import io as runtime_io
 from . import records, sessions
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from .config import RuntimeConfig
     from .state import RuntimeState
 
@@ -363,13 +365,20 @@ def started_at(scan: dict[str, Any] | None) -> float | None:
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def turns_from_events(events: list[tuple[float, bool]]) -> dict[str, Any]:
-    """Turn state from chronologically sorted (epoch, is_user_prompt) pairs —
-    used by DB-backed harnesses where messages come from SQL, not a file."""
+def turns_from_events(events: Iterable[tuple[float, bool | None]]) -> dict[str, Any]:
+    """Turn state from ordered (epoch, is_user_prompt) pairs.
+
+    A caller with a recorded turn boundary passes None in place of a role.
+    """
     turn_start = prev = None
     durations = []
     for ep, is_user in events:
         if not ep:
+            continue
+        if is_user is None:
+            if turn_start and ep > turn_start:
+                durations.append(ep - turn_start)
+            turn_start = prev = None
             continue
         if is_user:
             if turn_start and prev and prev > turn_start:
