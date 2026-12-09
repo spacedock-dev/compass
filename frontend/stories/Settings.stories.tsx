@@ -974,7 +974,7 @@ export const SettingsAt375 = fit(375);
 export const SettingsAt320 = fit(320);
 
 export const ForgetEverythingInline: Story = {
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, step }) => {
     const canvas = within(canvasElement);
     const card = within(canvas.getByRole('region', { name: 'Your data' }));
     await expect(
@@ -992,6 +992,14 @@ export const ForgetEverythingInline: Story = {
     ).toBeTruthy();
     const deletes = within(card.getByRole('list', { name: 'Deletes' }));
     await expect(deletes.getByText('Learned context limits')).toBeVisible();
+    await step('The reader sees that Forget deletes saved Work map item states', async () => {
+      await expect(
+        deletes.getByText('Saved Work map item states used in the session summary'),
+      ).toBeVisible();
+    });
+    await step('The reader sees that Forget deletes saved tracker status names', async () => {
+      await expect(deletes.getByText('Saved Work map tracker status names')).toBeVisible();
+    });
     await expect(card.getByRole('list', { name: 'Deletes' })).toBeVisible();
     await expect(card.getByRole('list', { name: 'Keeps' })).toBeVisible();
     await expect(

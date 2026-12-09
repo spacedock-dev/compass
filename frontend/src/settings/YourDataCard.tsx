@@ -11,6 +11,8 @@ const DELETES = [
   'Recorded session ends',
   'Launcher parent declarations',
   'Stored session summaries',
+  'Saved Work map item states used in the session summary',
+  'Saved Work map tracker status names',
   'Copied-correction digests',
   'Discard records',
   'Reading permission',
