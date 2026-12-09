@@ -575,6 +575,30 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual([], row["steps"])
         self.assertEqual("unverified", row["stepsReason"])
 
+    def test_a_reader_is_not_told_a_goal_has_no_steps_when_an_item_row_is_missing(self) -> None:
+        source = model.Source("plan", "Paper planetarium", "")
+        lane = model.Lane("chart", "Sky chart", None, (), source)
+        for label, members, measured, reason in (
+            ("missing row", ("chart", "missing"), True, "unverified"),
+            ("every row present", ("chart",), True, "no-steps"),
+        ):
+            with self.subTest(case=label):
+                goal = model.Goal(
+                    "show",
+                    "First show",
+                    None,
+                    model.Origin(source),
+                    members,
+                    (),
+                    steps_measured=measured,
+                )
+                plan = model.PlanModel((goal,), (), (), (), (), (lane,), (), (), None)
+                payload = publish._project(plan, {})
+                (row,) = payload["goals"]
+                self.assertEqual(["chart"], row["lanes"])
+                self.assertEqual([], row["steps"])
+                self.assertEqual(reason, row["stepsReason"])
+
     def test_a_reader_sees_a_flat_goal_when_a_local_brief_adds_an_unplaced_item(self) -> None:
         self.tracker_plan()
         app = self.application()

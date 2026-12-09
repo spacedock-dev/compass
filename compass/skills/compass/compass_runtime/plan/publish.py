@@ -544,7 +544,13 @@ def _goals(
     for goal in goals:
         lanes = list(dict.fromkeys(slug for slug in goal.lanes if slug in published_ids))
         steps = _steps(goal, published_ids, text)
-        steps_reason = "no-steps" if goal.steps_measured and not goal.steps else "unverified"
+        # A goal that lists an item with no published row was not fully read, so an empty
+        # step list is not a measured absence (docs/design-work-map.md, Published plan).
+        steps_reason = (
+            "no-steps"
+            if goal.steps_measured and not goal.steps and set(goal.lanes) <= published_ids
+            else "unverified"
+        )
         rows.append(
             {
                 "id": text(goal.id),
