@@ -1297,10 +1297,11 @@ def payload(
         config.window_hours, now=clock(), max_age=config.collect_memo_sec, monotonic_now=monotonic()
     )
     ancestry = cache(lambda cwd: io.plan_session_ancestry(cwd, policy))
+    bare_allowed = cache(lambda: io.plan_bare_repository_allowed(policy))
     # Read once per folder per reply, and only for a folder whose ancestry was admitted.
     # `--no-git` leaves unmatched live sessions with no branch evidence.
     checkout = (
-        cache(lambda cwd: io.plan_session_checkout(cwd, policy))
+        cache(lambda cwd: io.plan_session_checkout(cwd, policy, bare_allowed))
         if config.git_probe_enabled
         else None
     )

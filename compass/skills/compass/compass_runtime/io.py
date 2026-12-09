@@ -11,12 +11,14 @@ import os
 import posixpath
 import re
 import secrets
+import shlex
 import stat
 import sys
 import time
 import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 from urllib.parse import quote
 
@@ -1207,11 +1209,15 @@ def plan_session_ancestry(path: str, policy: PlanPathPolicy) -> frozenset[tuple[
 
 
 def _check_plan_leaf(
-    info: os.stat_result, max_bytes: int, *, before: os.stat_result | None = None
+    info: os.stat_result,
+    max_bytes: int,
+    *,
+    before: os.stat_result | None = None,
+    require_owner: bool = True,
 ) -> None:
     if stat.S_ISLNK(info.st_mode):
         raise PlanReadError(PlanRefusal.SYMLINK)
-    if not stat.S_ISREG(info.st_mode) or _is_reparse(info) or not _owned(info):
+    if not stat.S_ISREG(info.st_mode) or _is_reparse(info) or (require_owner and not _owned(info)):
         raise PlanReadError(PlanRefusal.NOT_REGULAR)
     if info.st_nlink != 1:
         raise PlanReadError(PlanRefusal.HARD_LINK)
@@ -1221,9 +1227,11 @@ def _check_plan_leaf(
         raise PlanReadError(PlanRefusal.CHANGED)
 
 
-def _inspect_plan_leaf(directory: int, name: str, max_bytes: int) -> os.stat_result:
+def _inspect_plan_leaf(
+    directory: int, name: str, max_bytes: int, *, require_owner: bool = True
+) -> os.stat_result:
     info = os.stat(name, dir_fd=directory, follow_symlinks=False)
-    _check_plan_leaf(info, max_bytes)
+    _check_plan_leaf(info, max_bytes, require_owner=require_owner)
     return info
 
 
@@ -1336,15 +1344,17 @@ class PlanGitFiles:
     linked: bool = False
 
 
-def _read_plan_leaf_at(directory: int, name: str, max_bytes: int) -> bytes | None:
+def _read_plan_leaf_at(
+    directory: int, name: str, max_bytes: int, *, require_owner: bool = True
+) -> bytes | None:
     """A guarded leaf under a held directory, or None when it is absent."""
     try:
-        before = _inspect_plan_leaf(directory, name, max_bytes)
+        before = _inspect_plan_leaf(directory, name, max_bytes, require_owner=require_owner)
     except FileNotFoundError:
         return None
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     try:
-        _check_plan_leaf(os.fstat(fd), max_bytes, before=before)
+        _check_plan_leaf(os.fstat(fd), max_bytes, before=before, require_owner=require_owner)
         return _read_held_leaf(fd, max_bytes)
     finally:
         os.close(fd)
@@ -1867,6 +1877,205 @@ def _url_origin(url: bytes) -> _Origin:
     return ((host, repository.lower()), False) if host and repository else _UNKNOWN_ORIGIN
 
 
+_BARE_REPOSITORY_KEY = "safe.barerepository"
+_BARE_REPOSITORY_VALUES = {b"all", b"explicit"}
+# config_items has already checked quotes and joined continuations. For these two words,
+# quote boundaries can appear anywhere among their letters without changing the value.
+_BARE_CONFIG_WORD = re.compile(rb'(?:[ \t\r]|"")*+([A-Za-z"]++)[ \t\r]*(?:[#;].*)?')
+_COMMAND_CONFIG_KEY = re.compile(r"[A-Za-z0-9-]+\.(?:.*\.)?[A-Za-z][A-Za-z0-9-]*")
+# Git passes -c options to child processes as single-quoted words, escaping ' and !.
+_GIT_QUOTED_WORD = r"'[^']*'(?:\\['!]'[^']*')*"
+_GIT_CONFIG_PARAMETER = re.compile(
+    rf"({_GIT_QUOTED_WORD})(?:(=)({_GIT_QUOTED_WORD})?)?(?:\s+|$)", re.ASCII
+)
+# Git's numeric booleans use a signed int, C base prefixes and optional binary size suffixes.
+_GIT_CONFIG_BOOL_NUMBER = re.compile(
+    r"\s*([+-]?)(0x[0-9a-f]+|0[0-7]*|[1-9][0-9]*)([kmg]?)", re.ASCII
+)
+_GIT_CONFIG_BOOL_UNITS = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
+
+
+def _skip_system_git_config() -> bool:
+    value = os.environ.get("GIT_CONFIG_NOSYSTEM", "")
+    if not value.isascii():
+        raise ValueError("Invalid GIT_CONFIG_NOSYSTEM")
+    value = value.lower()
+    if value in {"true", "yes", "on"}:
+        return True
+    if value in {"false", "no", "off", ""}:
+        return False
+    match = _GIT_CONFIG_BOOL_NUMBER.fullmatch(value)
+    if match is None:
+        raise ValueError("Invalid GIT_CONFIG_NOSYSTEM")
+    sign, number, unit = match.groups()
+    base = 16 if number.startswith("0x") else 8 if number.startswith("0") else 10
+    amount = int(sign + number, base) * _GIT_CONFIG_BOOL_UNITS[unit]
+    if not -(2**31) <= amount < 2**31:
+        raise ValueError("GIT_CONFIG_NOSYSTEM outside Git's integer range")
+    return bool(amount)
+
+
+def _usual_system_git_config() -> str | None:
+    executable = git_status.executable(git_status.GIT_STATUS_ARGV[0], os.environ)
+    if executable is None:
+        return None
+    try:
+        binary = os.path.realpath(executable, strict=True)
+    except OSError:
+        return None
+    # The canonical binary identifies UsrMerge and both aliases of a Homebrew keg.
+    if sys.platform.startswith("linux"):
+        return "/etc/gitconfig" if binary == "/usr/bin/git" else None
+    if sys.platform == "darwin":
+        brew = re.fullmatch(r"(/opt/homebrew|/usr/local)/Cellar/git/[^/]+/bin/git", binary)
+        if brew is not None:
+            return f"{brew[1]}/etc/gitconfig"
+        if binary == "/opt/local/bin/git" and os.path.isfile(
+            "/opt/local/libexec/git-core/git-subtree"
+        ):
+            return "/opt/local/etc/gitconfig"
+    return None
+
+
+def _bare_system_policy(policy: PlanPathPolicy) -> tuple[bytes | None, bool]:
+    if _skip_system_git_config():
+        return None, True
+    override = os.environ.get("GIT_CONFIG_SYSTEM")
+    if override is not None and sys.platform != "darwin":
+        return _bare_config_value(override, policy), True
+    default = _usual_system_git_config()
+    path = default if override is None else override
+    value = None if path is None else _bare_config_value(path, policy)
+    # Apple Git can load a toolchain config even when GIT_CONFIG_SYSTEM is overridden.
+    return (value, True) if default is not None else (None, False)
+
+
+def _protected_config_parent(path: str, policy: PlanPathPolicy) -> int:
+    def check(directory: int | None, name: str, info: os.stat_result) -> None:
+        try:
+            policy.check(directory, name, info)
+        except FileNotFoundError as exc:
+            raise PlanReadError(PlanRefusal.CHANGED) from exc
+
+    # Walk one component at a time so an owned ancestor does not exclude an administrator's
+    # directory. The first step retains the platform's verified root aliases.
+    first, *parts = path[1:].split("/")
+    directory = _directory_fd(
+        f"/{first}", follow_links=False, directory_check=check, require_owner=False
+    )
+    try:
+        for part in parts:
+            child = _directory_fd(
+                part,
+                parent_fd=directory,
+                follow_links=False,
+                directory_check=check,
+                require_owner=False,
+            )
+            os.close(directory)
+            directory = child
+    except BaseException:
+        os.close(directory)
+        raise
+    return directory
+
+
+def _protected_config_items(path: str, policy: PlanPathPolicy) -> tuple[git_config.ConfigItem, ...]:
+    if path in {"", os.devnull}:
+        return ()
+    # Git normalizes system overrides differently from global overrides when links meet "..".
+    if not path.startswith("/") or {"", ".", ".."}.intersection(path[1:].split("/")):
+        raise PlanReadError(PlanRefusal.UNREADABLE)
+    parent, name = os.path.split(path)
+    try:
+        directory = _protected_config_parent(parent, policy)
+    except FileNotFoundError:
+        return ()
+    try:
+        data = _read_plan_leaf_at(directory, name, _GIT_CONFIG_BYTES, require_owner=False)
+    finally:
+        os.close(directory)
+    if data is None:
+        return ()
+    items = git_config.config_items(data)
+    if items is None or git_config.includes_in(items, dotted=False):
+        raise PlanReadError(PlanRefusal.UNREADABLE)
+    return items
+
+
+def _bare_config_value(path: str, policy: PlanPathPolicy) -> bytes | None:
+    value = None
+    for item in _protected_config_items(path, policy):
+        if (item.section, item.subsection, item.key) != (b"safe", None, b"barerepository"):
+            continue
+        word = _BARE_CONFIG_WORD.fullmatch(item.value or b"")
+        # A comment marker can end the word only after its quotes have closed.
+        if word is None or word[1].count(b'"') % 2:
+            raise PlanReadError(PlanRefusal.UNREADABLE)
+        value = word[1].replace(b'"', b"")
+        if value not in _BARE_REPOSITORY_VALUES:
+            raise PlanReadError(PlanRefusal.UNREADABLE)
+    return value
+
+
+def _command_config_pairs() -> Iterator[tuple[str, str]]:
+    count = os.environ.get("GIT_CONFIG_COUNT") or "0"
+    if re.fullmatch(r"\s*[+-]?[0-9]+", count, re.ASCII) is None:
+        raise ValueError("Invalid GIT_CONFIG_COUNT")
+    size = int(count)
+    if not 0 <= size < 2**31:
+        raise ValueError("Invalid GIT_CONFIG_COUNT")
+    for index in range(size):
+        yield os.environ[f"GIT_CONFIG_KEY_{index}"], os.environ[f"GIT_CONFIG_VALUE_{index}"]
+    parameters = os.environ.get("GIT_CONFIG_PARAMETERS", "")
+    offset = 0
+    while offset < len(parameters):
+        pair = _GIT_CONFIG_PARAMETER.match(parameters, offset)
+        if pair is None:
+            raise ValueError("Invalid GIT_CONFIG_PARAMETERS")
+        key = shlex.split(pair[1])[0]
+        if pair[2] is None:
+            key, _, value = key.partition("=")
+        else:
+            value = "" if pair[3] is None else shlex.split(pair[3])[0]
+        yield key, value
+        offset = pair.end()
+
+
+def plan_bare_repository_allowed(policy: PlanPathPolicy) -> bool:
+    """Whether protected Git configuration lets Work map use a discovered bare checkout."""
+    try:
+        value, system_known = _bare_system_policy(policy)
+        user = os.environ.get("GIT_CONFIG_GLOBAL")
+        if user is None:
+            home = os.environ.get("HOME")
+            xdg_home = os.environ.get("XDG_CONFIG_HOME") or (
+                os.path.join(home or "/", ".config") if home is not None else None
+            )
+            if xdg_home is not None:
+                value = _bare_config_value(os.path.join(xdg_home, "git/config"), policy) or value
+            if home is not None:
+                user = os.path.join(home or "/", ".gitconfig")
+        if user is not None:
+            value = _bare_config_value(user, policy) or value
+        for key, setting in _command_config_pairs():
+            lowered = key.lower()
+            if (
+                _COMMAND_CONFIG_KEY.fullmatch(key) is None
+                or lowered == "include.path"
+                or (lowered.startswith("includeif.") and lowered.endswith(".path"))
+            ):
+                return False
+            if lowered == _BARE_REPOSITORY_KEY:
+                value = os.fsencode(setting)
+                if value not in _BARE_REPOSITORY_VALUES:
+                    return False
+    except (KeyError, OSError, PlanReadError, ValueError):
+        return False
+    # An unknown system location can only be resolved by a setting in a later scope.
+    return value == b"all" or (value is None and system_known)
+
+
 def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> tuple[int, bool] | None:
     """Hold the nearest checkout boundary and record whether discovery found a bare layout.
 
@@ -1900,7 +2109,9 @@ def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> tuple[int,
             os.close(current)
 
 
-def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | None:
+def plan_session_checkout(
+    path: str, policy: PlanPathPolicy, bare_allowed: Callable[[], bool] | None = None
+) -> PlanCheckout | None:
     """The branch a session folder's checkout is on, and for GitHub where its origin points.
 
     Checks the layout of the common Git directory before reading `HEAD` (a reftable repository's
@@ -1912,13 +2123,17 @@ def plan_session_checkout(path: str, policy: PlanPathPolicy) -> PlanCheckout | N
     """
     if os.name == "nt" or not os.path.isabs(path):
         return None
+    if bare_allowed is None:
+        bare_allowed = partial(plan_bare_repository_allowed, policy)
     try:
-        return _held_checkout(os.path.realpath(path, strict=True), policy)
+        return _held_checkout(os.path.realpath(path, strict=True), policy, bare_allowed)
     except (PlanReadError, NotOwnedError, OSError, UnicodeDecodeError, ValueError):
         return None
 
 
-def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
+def _held_checkout(
+    real: str, policy: PlanPathPolicy, bare_allowed: Callable[[], bool]
+) -> PlanCheckout | None:
     walked: set[tuple[int, int]] = set()
 
     def check(directory: int | None, name: str, info: os.stat_result) -> None:
@@ -1935,7 +2150,8 @@ def _held_checkout(real: str, policy: PlanPathPolicy) -> PlanCheckout | None:
         held.callback(os.close, root)
         # With both layouts, Git can fall back to the root if it refuses the .git entry.
         dual_layout = _present_at(root, ".git") if bare else _bare_layout(root)
-        if dual_layout:
+        # A refused bare boundary cannot pass along evidence from an enclosing checkout.
+        if dual_layout or (bare and not bare_allowed()):
             return None
         gitdir = root
         if not bare:

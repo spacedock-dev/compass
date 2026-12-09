@@ -336,6 +336,10 @@ PLAN_FILE_CALLS: dict[tuple[str, str, str], tuple[int, str]] = {
             " guards; the branch and remote stay in process for the lane join."
         ),
     ),
+    ("compass_runtime/plan/publish.py", "payload", "plan_bare_repository_allowed"): (
+        1,
+        "Checks bounded protected Git config through admitted directories once per Work map reply.",
+    ),
 }
 PLAN_FILE_PRIMITIVES = {name for _, _, name in PLAN_FILE_CALLS} | {"open_plan_source"}
 
@@ -595,6 +599,26 @@ class SecurityPrimitivesTest(unittest.TestCase):
             "compass_runtime/new.py",
         )
         self.assertTrue(any("unreviewed plan file operation" in error for error in found))
+
+    def test_the_protected_git_config_reader_requires_a_reviewed_caller(self) -> None:
+        source = "from .. import io\ndef payload():\n io.plan_bare_repository_allowed(policy)"
+        self.assertTrue(
+            any(
+                "unreviewed plan file operation" in error
+                for error in violations(source, "compass_runtime/plan/new.py")
+            )
+        )
+        published = source + "\n io.plan_session_checkout(folder, policy)"
+        self.assertEqual([], violations(published, "compass_runtime/plan/publish.py"))
+        self.assertTrue(
+            any(
+                "unreviewed plan file operation" in error
+                for error in violations(
+                    published + "\n io.plan_bare_repository_allowed(policy)",
+                    "compass_runtime/plan/publish.py",
+                )
+            )
+        )
 
     def test_a_relative_import_of_a_plan_primitive_requires_review(self) -> None:
         for source, module in (

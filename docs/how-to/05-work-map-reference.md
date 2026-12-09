@@ -191,12 +191,16 @@ Compass can't tell which sessions work on it.
 
 ## What Compass reads from Git
 
-- Compass reads only the checkout's `HEAD` (in a reftable checkout, its ref tables), the branch's
+- Compass reads the checkout's `HEAD` (in a reftable checkout, its ref tables), the branch's
   own ref, to follow it when it is a symbolic ref, and its `origin` setting and any `insteadOf`
   rewrite in its own Git config and worktree config.
 - It reads them only for folders your privacy settings allow, and runs no Git program.
-- A bare repository has its own branch and remote, even inside another checkout. For a linked
-  worktree, Compass checks the layout of its shared Git directory.
+- A bare repository has its own branch and remote, even inside another checkout. Compass checks
+  `safe.bareRepository` in Git's system, global and command configuration before using a bare
+  repository it found by walking up from a session folder. If the setting is `explicit` or
+  Compass cannot determine it, the bare repository supplies no branch or remote evidence and
+  affected items may say Compass can't tell.
+- For a linked worktree, Compass checks the layout of its shared Git directory.
 - The remote stays in memory. A session explanation can show a matched branch after Compass checks
   it for private paths, masks links and credentials, and caps its length.
 - `--no-git` stops these reads.
