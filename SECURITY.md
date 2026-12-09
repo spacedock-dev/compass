@@ -1234,7 +1234,8 @@ source's position in `trackers`. The record holds up to 20 distinct screened wor
 list was capped, the read time and the settings file's SHA-256 digest. A label may have up to
 64 characters and must contain a letter. It may use combining marks, spaces, commas, apostrophes,
 hyphens and up to three consecutive digits. The screen refuses credentials, token-shaped strings,
-URLs, controls and invisible formatting. A refused name is stored as `Status not recognised`.
+URLs, controls and invisible formatting. It also refuses a credential joined to a label by a space,
+comma, apostrophe or hyphen. A refused name is stored as `Status not recognised`.
 The file contains no other tracker fields. After a complete read, the board takes the state
 home's `compass-plan-tracker-status.lock` and checks the current settings digest before atomically
 replacing the owner-only file (`0600`, at most 64 KiB). Failed or incomplete reads leave it in

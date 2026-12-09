@@ -32,6 +32,7 @@ _HIDDEN_LABEL_CHARS = re.compile(
     r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164"
     r"\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
 )
+_SEPARATORS = " ,'-\u2019"
 _TOKEN_OR_LONG_NUMBER = re.compile(
     r"\d{4}|\b[0-9a-f]{24,}\b|\b(?=[a-z0-9]{24,}\b)[a-z0-9]*[0-9][a-z0-9]*\b",
     re.IGNORECASE,
@@ -46,15 +47,26 @@ def status_word(text: str) -> str:
             char.isalpha()
             or unicodedata.category(char).startswith("M")
             or char.isdecimal()
-            or char in " ,'-\u2019"
+            or char in _SEPARATORS
             for char in text
         )
         and _HIDDEN_LABEL_CHARS.search(text) is None
         and _TOKEN_OR_LONG_NUMBER.search(text) is None
         and records.redact_secrets(text) == text
+        and not _joined_credential(text)
     ):
         return text
     return markdown.STATUS_UNKNOWN
+
+
+def _joined_credential(text: str) -> bool:
+    # A separator can join a credential to a label and hide the credential's opening boundary.
+    # Scan the remaining text after each separator so separators within the credential stay intact.
+    return any(
+        records.redact_secrets(text[index + 1 :]) != text[index + 1 :]
+        for index, char in enumerate(text)
+        if char in _SEPARATORS
+    )
 
 
 class UnmappedWords:

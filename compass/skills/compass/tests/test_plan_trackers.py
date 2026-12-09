@@ -1716,6 +1716,34 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                     self.assertNotIn(word, output)
                     self.assertNotIn(word, text)
 
+    def test_a_reader_sees_a_generic_tracker_status_for_a_credential_joined_by_a_separator(
+        self,
+    ) -> None:
+        # Built at runtime so no credential-shaped literal sits in the file.
+        credential = "glpat-" + "aB2cD" * 4
+        joined = ("Done-" + credential, "Done - " + credential, "Done_" + credential)
+        ordinary = ("In Review-QA", "Built-not-shown")
+        self.write_settings(self.providers[0], {**self.providers[1], "words": {"Other": "done"}})
+        self.github_words(*ordinary, *joined)
+        self.linear_rows = [
+            linear.issue(n, name=word) for n, word in enumerate((*ordinary, *joined), 1)
+        ]
+        self.read_board(None, None)
+
+        output = self.diagnose(as_json=True)
+        text = self.diagnose()
+        trackers = json.loads(output)["plan"]["trackers"]
+        for index in (1, 2):
+            with self.subTest(index=index):
+                self.assertEqual(
+                    [*ordinary, "Status not recognised"],
+                    trackers[index - 1]["statuses"]["unmapped"],
+                )
+                for name in ordinary:
+                    self.assertIn(f"(tracker {index}): {name}", text)
+        self.assertFalse(credential in output, "json displayed the screened value")
+        self.assertFalse(credential in text, "text displayed the screened value")
+
     def test_a_reader_can_override_linear_names_already_placed_by_workflow_type(self) -> None:
         self.write_settings(
             {key: value for key, value in self.providers[1].items() if key != "words"}
