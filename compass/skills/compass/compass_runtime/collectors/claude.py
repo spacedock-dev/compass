@@ -526,7 +526,7 @@ def transcript_turn_end(
 
 def discover(config: RuntimeConfig, state: RuntimeState) -> bool:
     """Whether a Claude projects store is present."""
-    found = store_coverage.any_store_dir(config, "claude.projects")
+    found = store_coverage.any_store_dir(config, "claude.projects", include_children=True)
     if not found:
         with state.cache_lock:
             state.claude_subagent_index.clear()

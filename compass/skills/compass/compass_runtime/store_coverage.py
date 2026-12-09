@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 @dataclass
 class SessionStoreCoverage:
     incomplete: bool = False
-    discovered: dict[tuple[str, str | None], int] = field(default_factory=dict)
+    discovered: dict[tuple[str, str | None], tuple[int, int, int]] = field(default_factory=dict)
+    accounted_for: set[tuple[str, str | None]] = field(default_factory=set)
     harness: str | None = None
     unread_stores: set[str] = field(default_factory=set)
     aged_out_unended: bool = False
@@ -45,12 +46,13 @@ def capture(
     token = _session_store_coverage.set(coverage if enabled else None)
     try:
         yield coverage
-        # Discovery and collection walk separately. Keep the positive discovery
-        # evidence through both walks, even when the second one yields nothing.
-        for (path, harness), file_type in coverage.discovered.items():
+        # A store can be back in place by this check even if collection missed it.
+        for (path, harness), identity in coverage.discovered.items():
             with collecting(harness):
                 info = _store_stat(path, observed=True)
-                if info is not None and stat.S_IFMT(info.st_mode) != file_type:
+                if (path, harness) not in coverage.accounted_for or (
+                    info is not None and _store_identity(info) != identity
+                ):
                     mark_unread()
     finally:
         _session_store_coverage.reset(token)
@@ -82,10 +84,32 @@ def mark_unread() -> None:
             coverage.unread_stores.add(coverage.harness)
 
 
+def _store_identity(info: os.stat_result) -> tuple[int, int, int]:
+    return info.st_dev, info.st_ino, stat.S_IFMT(info.st_mode)
+
+
 def remember_discovered(path: str, *, file_type: int = stat.S_IFREG) -> None:
     coverage = _session_store_coverage.get()
     if coverage is not None:
-        coverage.discovered[path, coverage.harness] = file_type
+        info = _store_stat(path, observed=True)
+        if info is not None:
+            coverage.discovered[path, coverage.harness] = (info.st_dev, info.st_ino, file_type)
+
+
+def _account_for_store(path: str) -> None:
+    coverage = _session_store_coverage.get()
+    if coverage is None:
+        return
+    key = path, coverage.harness
+    identity = coverage.discovered.get(key)
+    if identity is None:
+        return
+    info = _store_stat(path, observed=True)
+    if info is not None:
+        if _store_identity(info) == identity:
+            coverage.accounted_for.add(key)
+        else:
+            mark_unread()
 
 
 def needs_age_evidence(now: float, activity: float) -> bool:
@@ -214,13 +238,15 @@ def _matching_entries(
 
 
 def _matches(
-    directory: str, pattern: tuple[str, ...], *, observed: bool = True
+    directory: str, pattern: tuple[str, ...], *, collecting_stores: bool, observed: bool = True
 ) -> Generator[str, None, None]:
+    if collecting_stores:
+        _account_for_store(directory)
     component, rest = pattern[0], pattern[1:]
     if not glob.has_magic(component):
         path = os.path.join(directory, component)
         if rest:
-            yield from _matches(path, rest, observed=False)
+            yield from _matches(path, rest, collecting_stores=collecting_stores, observed=False)
         elif _store_stat(path, follow_symlinks=False) is not None:
             yield path
         return
@@ -236,7 +262,7 @@ def _matches(
                 mark_unread()
                 continue
             if is_directory:
-                yield from _matches(entry.path, rest)
+                yield from _matches(entry.path, rest, collecting_stores=collecting_stores)
     finally:
         entries.close()
 
@@ -246,7 +272,7 @@ def glob_under(root: str, *pattern: str) -> list[str]:
         return runtime_io.glob_under(root, *pattern)
     if not admit_root(root):
         return []
-    return sorted(_matches(root, pattern))
+    return sorted(_matches(root, pattern, collecting_stores=True))
 
 
 def any_glob_under(root: str, *pattern: str) -> bool:
@@ -254,7 +280,7 @@ def any_glob_under(root: str, *pattern: str) -> bool:
         return runtime_io.any_glob_under(root, *pattern)
     if not admit_root(root):
         return False
-    matches = _matches(root, pattern)
+    matches = _matches(root, pattern, collecting_stores=False)
     try:
         path = next(matches, None)
         if path is None:
@@ -277,15 +303,23 @@ def any_glob_stores(config: RuntimeConfig, key: str, *pattern: str) -> bool:
     return any(any_glob_under(root, *pattern) for root in config.store_roots.get(key, ()))
 
 
-def any_store_dir(config: RuntimeConfig, key: str, *parts: str) -> bool:
+def any_store_dir(
+    config: RuntimeConfig, key: str, *parts: str, include_children: bool = False
+) -> bool:
     if not tracking():
         return runtime_io.any_store_dir(config, key, *parts)
+    found = False
     for root in config.store_roots.get(key, ()):
         path = os.path.join(root, *parts)
         if admit_root(root) and is_store_dir(path):
             remember_discovered(path, file_type=stat.S_IFDIR)
-            return True
-    return False
+            if not include_children:
+                return True
+            found = True
+            for entry in _matching_entries(path, "*", observed=True):
+                if is_store_dir(entry.path):
+                    remember_discovered(entry.path, file_type=stat.S_IFDIR)
+    return found
 
 
 def existing_databases(config: RuntimeConfig, key: str) -> list[str]:
@@ -318,13 +352,16 @@ def discover_sqlite_store(config: RuntimeConfig, key: str, *pattern: str) -> boo
 
 def mtime(path: str) -> float | None:
     try:
-        return os.path.getmtime(path)
+        stamp = os.path.getmtime(path)
     except OSError:
         mark_unread()
         return None
+    _account_for_store(path)
+    return stamp
 
 
 def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
+    _account_for_store(path)
     try:
         return runtime_io.open_sqlite_read_only(path, state)
     except runtime_io.sqlite_module.Error:
