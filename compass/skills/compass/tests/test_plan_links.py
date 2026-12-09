@@ -5844,30 +5844,144 @@ class LaneJoinPublicationTest(unittest.TestCase):
         app.collect_json(show_all=False)
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
 
-    def opencode_v2_store(self, *, sessions: int) -> None:
-        # The table names OpenCode 2.3.2's 2026-11-16 migrations left, measured 2026-12-07.
+    def test_an_empty_opencode_2_store_leaves_nothing_to_tell_apart(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
         with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con:
             con.execute("CREATE TABLE session_v2 (id, parent_id, directory, title, time_updated)")
             con.execute("CREATE TABLE session_message (id, session_id, data)")
             con.execute("CREATE TABLE session_part (message_id, session_id, data)")
-            for index in range(sessions):
-                con.execute(
-                    "INSERT INTO session_v2 VALUES (?, NULL, ?, 'work', ?)",
-                    (f"ses_{index}", str(self.repo), int(time.time() * 1000)),
-                )
-            con.commit()
-
-    def test_an_empty_opencode_2_store_leaves_nothing_to_tell_apart(self) -> None:
-        self.settings(lane_folders={GH_LANE: str(self.repo)})
-        self.opencode_v2_store(sessions=0)
         app, _ = self.store_plan_application("opencode.data", self.root)
         app.collect_json(show_all=False)
         self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
         self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
 
-    def test_a_reader_cannot_tell_while_an_opencode_2_store_holds_sessions(self) -> None:
+    def seed_opencode_v2_lanes(self, now: float) -> Path:
+        db = self.root / "opencode.db"
+        stamp = int(now * 1000)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.executescript("""
+                CREATE TABLE session_v2 (
+                    id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, model TEXT,
+                    time_updated INTEGER, time_busy INTEGER, time_idle INTEGER,
+                    time_archived INTEGER, idle_outcome TEXT
+                );
+                CREATE TABLE session_message (
+                    id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER,
+                    time_created INTEGER, time_updated INTEGER, data TEXT
+                );
+                CREATE TABLE session_part (
+                    message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT,
+                    time_created INTEGER, time_updated INTEGER, data TEXT
+                );
+                """)
+            con.execute(
+                """
+                INSERT INTO session_v2 VALUES
+                  ('ses_work', NULL, :repo, 'Fix the queue', :main,
+                   :stamp, :stamp - 10000, :stamp - 30000, NULL, 'succeeded'),
+                  ('ses_child', 'ses_work', :repo, 'Check retries', :worker,
+                   :stamp, :stamp - 9000, :stamp - 60000, NULL, 'succeeded'),
+                  ('ses_idle', NULL, :other, 'Read the log', NULL,
+                   :stamp, :stamp - 5000, :stamp - 2000, NULL, 'failed'),
+                  ('ses_archived', NULL, :repo, 'Old task', NULL,
+                   :stamp, :stamp - 5000, :stamp - 2000, :stamp, 'interrupted')
+                """,
+                {
+                    "repo": str(self.repo),
+                    "other": str(self.other),
+                    "stamp": stamp,
+                    "main": json.dumps({"id": "main-model", "providerID": "test"}),
+                    "worker": json.dumps({"id": "worker-model", "providerID": "test"}),
+                },
+            )
+            con.executemany(
+                "INSERT INTO session_message VALUES (?, 'ses_work', ?, ?, ?, ?, ?)",
+                [
+                    (f"m{seq}", role, seq, stamp + offset, stamp + offset, json.dumps(data))
+                    for seq, role, offset, data in (
+                        (4, "user", -10_000, {"text": "Check the timeout too"}),
+                        (1, "user", -70_000, {"text": "Fix the queue retries"}),
+                        (2, "assistant", -67_000, {"model": {"id": "earlier-model"}}),
+                        (3, "idle", -30_000, {"outcome": "succeeded"}),
+                        (5, "synthetic", -6_000, {"text": "Background job finished"}),
+                    )
+                ],
+            )
+            con.execute(
+                "INSERT INTO session_part VALUES ('m2', 'ses_work', 0, 'text', ?, ?, ?)",
+                (stamp - 67_000, stamp - 35_000, json.dumps({"text": "Assistant reply"})),
+            )
+        return db
+
+    def test_a_reader_sees_opencode_2_sessions_on_the_board_and_in_their_work_map_item(
+        self,
+    ) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})
-        self.opencode_v2_store(sessions=1)
+        app, now = self.store_plan_application("opencode.data", self.root)
+        self.seed_opencode_v2_lanes(now)
+        _, board = app.collect_json(show_all=False)
+        rows = {row["sid"]: row for row in json.loads(board)["sessions"]}
+        self.assertEqual({"ses_work", "ses_idle"}, rows.keys())
+        work, idle = rows["ses_work"], rows["ses_idle"]
+        self.assertEqual("atlas", work["project_name"])
+        self.assertEqual("Fix the queue", work["title"])
+        self.assertEqual("working", work["state"])
+        self.assertEqual("idle", idle["state"])
+        self.assertEqual(("", ""), (idle["first_prompt"], idle["last_prompt"]))
+        self.assertNotIn("message history", idle["source_gaps"])
+        self.assertEqual("Fix the queue retries", work["first_prompt"])
+        self.assertAlmostEqual(now - 70, work["first_prompt_at"], places=2)
+        self.assertEqual("Check the timeout too", work["last_prompt"])
+        self.assertEqual("main-model", work["model"])
+        self.assertEqual(
+            [("Check retries", "worker-model")],
+            [(row["name"], row["model"]) for row in work["subagents"]],
+        )
+        self.assertEqual(29, work["turn"]["pct"])
+        self.assertNotIn("message history", work["source_gaps"])
+        self.assertEqual(
+            (['session:["opencode","ses_work"]'], None), self.published_sessions(app, GH_LANE)
+        )
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_keeps_both_opencode_2_prompts_outside_the_recent_turn_scan(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        self.seed_opencode_v2_lanes(now)
+        with mock.patch.object(app, "config", replace(app.config, sql_message_limit=1)):
+            _, board = app.collect_json(show_all=False)
+        work = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+        self.assertEqual("Fix the queue retries", work["first_prompt"])
+        self.assertEqual("Check the timeout too", work["last_prompt"])
+        self.assertIsNone(work["turn"], "only the shell notice was inside the turn scan")
+
+    def test_a_reader_keeps_opencode_2_prompts_when_assistant_parts_are_unreadable(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("DROP TABLE session_part")
+            con.execute("UPDATE session_v2 SET model = NULL WHERE id = 'ses_work'")
+        _, board = app.collect_json(show_all=False)
+        work = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+        self.assertIn("message history", work["source_gaps"])
+        self.assertEqual("Fix the queue retries", work["first_prompt"])
+        self.assertEqual("Check the timeout too", work["last_prompt"])
+        self.assertEqual("earlier-model", work["model"])
+
+    def test_a_reader_keeps_an_opencode_2_session_when_messages_are_unreadable(self) -> None:
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        with contextlib.closing(sqlite3.connect(db)) as con:
+            con.execute("DROP TABLE session_message")
+        _, board = app.collect_json(show_all=False)
+        work = next(row for row in json.loads(board)["sessions"] if row["sid"] == "ses_work")
+        self.assertIn("message history", work["source_gaps"])
+        self.assertEqual(("", ""), (work["first_prompt"], work["last_prompt"]))
+        self.assertEqual("main-model", work["model"])
+
+    def test_a_reader_cannot_tell_when_the_opencode_store_has_an_unknown_schema(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con:
+            con.execute("CREATE TABLE unrelated (id TEXT)")
         app, _ = self.store_plan_application("opencode.data", self.root)
         app.collect_json(show_all=False)
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
@@ -5916,6 +6030,42 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.replace_harness_collection(app, "opencode", collect_replacement)
         self.assertEqual((None, "cannot-match"), self.collect_lane(app))
         self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_cannot_tell_when_opencode_opens_a_store_replaced_only_during_the_read(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.seed_opencode_lane(self.root)
+        saved = db.with_suffix(".saved")
+        replacement = db.with_suffix(".replacement")
+        with contextlib.closing(sqlite3.connect(replacement)) as con:
+            con.execute("CREATE TABLE session (id, parent_id, directory, title, time_updated)")
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+
+        def open_replacement(uri: str, /, **kwargs: Any) -> sqlite3.Connection:
+            if uri == runtime_io.sqlite_ro_uri(str(db)):
+                db.rename(saved)
+                replacement.rename(db)
+            return connect(uri, **kwargs)
+
+        def collect_then_restore(*args: Any) -> list[runtime_sessions.Session]:
+            try:
+                with mock.patch.object(sqlite3, "connect", side_effect=open_replacement):
+                    return opencode.collect(*args)
+            finally:
+                db.rename(replacement)
+                saved.rename(db)
+
+        harnesses = app.harnesses
+        self.replace_harness_collection(app, "opencode", collect_then_restore)
+        self.assertEqual((None, "cannot-match"), self.collect_lane(app))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+        app.harnesses = harnesses
+        app.snapshot.clear()
+        self.assertEqual((['session:["opencode","work"]'], None), self.collect_lane(app))
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
 
     def test_a_reader_cannot_tell_when_the_opencode_database_changes_after_the_read(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})

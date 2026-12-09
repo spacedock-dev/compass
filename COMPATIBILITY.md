@@ -25,6 +25,12 @@ Downgrading can discard checklist lines or saved annotations. Read the
 [annotation-store downgrade limits](docs/design-reading-a-session.md#amended-2026-09-24-an-intent-revision-and-a-reading-hold-more)
 before using an older build.
 
+## OpenCode session stores
+
+Compass reads the OpenCode 1.x SQLite schema and the OpenCode 2.x schema introduced by 2.3.2.
+The populated 2.x store was measured on OpenCode 2.4.6 on macOS.
+[Store capture](docs/captures/README.md#files).
+
 ## Platform-specific behavior
 
 CI exercises the dashboard unit suite and the frontend development checks on Linux for every

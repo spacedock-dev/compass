@@ -1629,11 +1629,11 @@ reads only session keys
 from the older snapshot to detect omissions. If the newest snapshot omits a session from the
 older one, records a collector failure or finds a session store it cannot read, Compass publishes
 `cannot-match` alongside any confirmed matches from the newest folders. This includes a store that
-disappears after discovery, a worker store or session transcript that cannot be scanned, and an
+disappears after discovery or has changed identity when its database connection opens,
+a worker store or session transcript that cannot be scanned, and an
 existing Goose, OpenCode or Cursor database when Python lacks SQLite support. A store absent at
-discovery or a readable empty store leaves coverage complete. An OpenCode 2 database whose
-sessions table is empty counts as a readable empty store. One that holds sessions is a store
-Compass cannot read yet.
+discovery or a readable empty store leaves coverage complete. Compass reads the OpenCode schemas
+listed in [Compatibility](COMPATIBILITY.md#opencode-session-stores).
 
 The default view also leaves coverage incomplete when its time window excludes a session without
 an observed end. For Antigravity and Cursor, Compass checks an old worker's parent before

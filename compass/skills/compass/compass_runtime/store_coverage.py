@@ -96,20 +96,22 @@ def remember_discovered(path: str, *, file_type: int = stat.S_IFREG) -> None:
             coverage.discovered[path, coverage.harness] = (info.st_dev, info.st_ino, file_type)
 
 
-def _account_for_store(path: str) -> None:
+def _account_for_store(path: str) -> bool:
     coverage = _session_store_coverage.get()
     if coverage is None:
-        return
+        return True
     key = path, coverage.harness
     identity = coverage.discovered.get(key)
     if identity is None:
-        return
+        return True
     info = _store_stat(path, observed=True)
-    if info is not None:
-        if _store_identity(info) == identity:
-            coverage.accounted_for.add(key)
-        else:
-            mark_unread()
+    if info is None:
+        return False
+    if _store_identity(info) != identity:
+        mark_unread()
+        return False
+    coverage.accounted_for.add(key)
+    return True
 
 
 def needs_age_evidence(now: float, activity: float) -> bool:
@@ -361,12 +363,23 @@ def mtime(path: str) -> float | None:
 
 
 def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
+    coverage = _session_store_coverage.get()
+    if coverage is not None and (path, coverage.harness) not in coverage.discovered:
+        remember_discovered(path)
     _account_for_store(path)
     try:
-        return runtime_io.open_sqlite_read_only(path, state)
+        connection = runtime_io.open_sqlite_read_only(path, state)
     except runtime_io.sqlite_module.Error:
         mark_unread()
         raise
+    # Check while the new connection is open. A replacement can be gone
+    # again by the time capture checks what is left at the path.
+    if _account_for_store(path):
+        return connection
+    connection.close()
+    error = runtime_io.sqlite_module.OperationalError("database changed during open")
+    runtime_io.record_store_error(state, path, error)
+    raise error
 
 
 def record_database_error(
