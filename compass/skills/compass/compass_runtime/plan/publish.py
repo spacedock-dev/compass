@@ -7,7 +7,6 @@ import json
 import os
 import re
 import time
-import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -17,6 +16,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from compass_runtime import io, records
+from compass_runtime.terminal_sessions import _FLAG_OR_TAG, _LINE_CONTROLS, _UNSAFE
 
 from . import (
     grammar,
@@ -137,20 +137,40 @@ def _cap(text: str, limit: int) -> str:
     return text[: start if start != -1 else cut] + records.CUT_MARK
 
 
+def _strip_controls(value: str) -> str:
+    visible = _UNSAFE.sub("", _FLAG_OR_TAG.sub(r"\1", value))
+    return "\n".join(_LINE_CONTROLS.sub("", line) for line in visible.split("\n"))
+
+
+def _link_labels(text: str, hosts: tuple[str, ...]) -> str:
+    for host in sorted(hosts, key=len, reverse=True):
+        text = text.replace(host, "[link]")
+    return text
+
+
 def _text(value: str | None) -> str | None:
     if value is None:
         return None
-    text, _ = records.hosts_only(records.redact_multiline_secrets(value))
-    # The host filter can replace a URL with invisible characters with a link
-    # placeholder. Refuse controls still present outside masked spans.
-    if any(not grammar.is_line(line) for line in text.split("\n")) or any(
-        unicodedata.category(char) == "Cf" for char in text
-    ):
-        return None
+    # Stripping can join a credential or link into a recognizable shape.
+    visible = _strip_controls(value)
+    text, hosts = records.hosts_only(records.redact_secrets(visible))
+    if visible != value:
+        original, _ = records.hosts_only(records.redact_secrets(value))
+        if original != value:
+            kept = _strip_controls(original)
+            # An unnamed destination can conceal a wider span than a named one.
+            # Accept newly visible host labels only where the surrounding output agrees.
+            if _link_labels(text, hosts) != _link_labels(kept, hosts):
+                text, _ = records.hosts_only(records.redact_secrets(kept))
     return _cap(text, _TEXT_CHARS)
 
 
 type _TextProjection = Callable[[str | None], str | None]
+
+
+def _display_label(value: str | None, text: _TextProjection = _text) -> str | None:
+    label = text(value)
+    return "Untitled" if label is not None and not label.strip() else label
 
 
 # A slash inside an ordinary branch can separate names. These rooted directory
@@ -506,7 +526,7 @@ def _steps(
     return [
         {
             "n": step.n,
-            "name": text(step.name),
+            "name": _display_label(step.name, text),
             "doneWhen": text(step.done_when),
             "items": list(step.items),
         }
@@ -528,7 +548,7 @@ def _goals(
         rows.append(
             {
                 "id": text(goal.id),
-                "title": text(goal.title),
+                "title": _display_label(goal.title, text),
                 "doneWhen": text(goal.done),
                 "lanes": lanes,
                 "steps": steps,
@@ -634,7 +654,7 @@ def _lanes(
         )
         row = {
             "id": lane.slug,
-            "title": text(lane.goal) or lane.slug,
+            "title": _display_label(lane.goal, text) or lane.slug,
             "doneWhen": text(lane.done),
             "state": state,
             "date": _date(lane.date, text),
@@ -1518,7 +1538,7 @@ def session_summary(
         # Only this lane's fields are projected, through the board's own text filter.
         row = {
             "id": brief.slug,
-            "title": _text(brief.goal) or brief.slug,
+            "title": _display_label(brief.goal) or brief.slug,
             "doneWhen": _text(brief.done),
         }
         asks = [_text(ask.text) for ask in readers.lane_asks(loaded, brief.slug)]

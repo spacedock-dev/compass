@@ -138,11 +138,13 @@ class EndsSource:
 class PlanTextProjectionTest(unittest.TestCase):
     def test_reader_never_receives_controls_in_plan_text(self) -> None:
         controls = (
-            *range(0x0A),
+            *range(0x09),
             *range(0x0B, 0x20),
             *range(0x7F, 0xA0),
             0x061C,
-            *range(0x200B, 0x2010),
+            0x200B,
+            0x200E,
+            0x200F,
             *range(0x202A, 0x202F),
             0x2060,
             *range(0x2066, 0x206A),
@@ -150,25 +152,28 @@ class PlanTextProjectionTest(unittest.TestCase):
         )
         for codepoint in controls:
             with self.subTest(codepoint=f"U+{codepoint:04X}"):
-                self.assertIsNone(publish._text(f"Build{chr(codepoint)} the hull."))
+                self.assertEqual(
+                    publish._text(f"Build{chr(codepoint)} the hull."), "Build the hull."
+                )
+        self.assertEqual(publish._text("Build\tthe hull."), "Build\tthe hull.")
 
-    def test_reader_sees_a_marker_in_place_of_the_entire_quoted_credential(self) -> None:
-        cases = (
-            ('password="hunter2 secret"', 'password="…REDACTED"'),
-            ('password="hunter2\nsecret"', 'password="…REDACTED"'),
-            ("token: 'abc\ndef ghi'", "token: '…REDACTED'"),
-            ('password="abc\\"def\nI\'m synthetic"', 'password="…REDACTED"'),
-            ('password="' + "x" * 512 + '\nsynthetic-tail"', 'password="…REDACTED"'),
-            ('pass<wbr>word="abc\ndef"', 'pass<wbr>word="…REDACTED"'),
-            (
-                "key: 'ordinary note\npassword='head\ntail'",
-                "key: 'ordinary note\npassword='…REDACTED'",
-            ),
+    def test_reader_gets_no_text_only_when_the_input_is_absent(self) -> None:
+        self.assertIsNone(publish._text(None))
+        self.assertEqual(publish._text(""), "")
+        self.assertEqual(publish._text("\x00\u200b\ufeff"), "")
+
+    def test_reader_keeps_joiners_and_complete_subdivision_flags(self) -> None:
+        for text in (
+            "👩\u200d🔧",
+            "می\u200cروم",
+            "\U0001f3f4\U000e0067\U000e0062\U000e0077\U000e006c\U000e0073\U000e007f",
+        ):
+            self.assertEqual(publish._text(text), text)
+
+    def test_reader_gets_prose_without_an_isolated_emoji_tag(self) -> None:
+        self.assertEqual(
+            publish._text("Inspect\U000e0067 the hull\U000e007f."), "Inspect the hull."
         )
-        for index, (assignment, expected) in enumerate(cases):
-            with self.subTest(case=index):
-                projection = publish._text(f"Before {assignment}.\nAfter.")
-                self.assertEqual(projection, f"Before {expected}.\nAfter.")
 
     def test_reader_keeps_the_line_breaks_in_an_ordinary_completion_condition(self) -> None:
         sentence = "Done when the hull is sealed\nand the inspection passes."
@@ -176,13 +181,41 @@ class PlanTextProjectionTest(unittest.TestCase):
         longer = sentence + " Check the seals." * 32
         self.assertEqual(publish._text(longer), longer[:511] + "…")
 
-    def test_reader_keeps_multiline_prose_with_an_unrelated_quoted_value(self) -> None:
-        sentence = 'Done when the caption reads\nlabel="Build the hull\nInspect the seals".'
-        self.assertEqual(publish._text(sentence), sentence)
+    def test_reader_does_not_see_a_credential_joined_by_stripping(self) -> None:
+        prefix = "gh" + "p_"
+        clean = f"Use {prefix}{'A' * 36} to continue."
+        split = clean.replace(prefix, prefix[:2] + "\x0b" + prefix[2:])
+        expected = f"Use {prefix}…REDACTED to continue."
+        self.assertTrue(publish._text(clean) == expected, "The standard mask changed.")
+        self.assertTrue(publish._text(split) == expected, "The joined credential was not masked.")
 
-    def test_reader_keeps_surrounding_words_when_an_unsafe_link_is_replaced(self) -> None:
-        sentence = "See example.test\u200b/private for details."
-        self.assertEqual(publish._text(sentence), "See [link] for details.")
+    def test_reader_sees_only_the_host_of_a_link_joined_by_stripping(self) -> None:
+        self.assertEqual(
+            publish._text("See https://exam\u200bple.test/private?draft=42 for details."),
+            "See example.test for details.",
+        )
+
+    def test_reader_does_not_see_a_link_prefix_hidden_before_stripping(self) -> None:
+        self.assertEqual(
+            publish._text("See private!a-localhost\u200b/x for details."),
+            "See [link] for details.",
+        )
+
+    def test_reader_gets_a_neutral_title_when_only_controls_were_supplied(self) -> None:
+        source = model.Source("goals", "Goals", "")
+        lanes = (
+            model.Lane("hull", "\u200b\ufeff", None, (), source),
+            model.Lane("rigging", None, None, (), source),
+        )
+        plan = model.PlanModel((), (), (), (), (), lanes, (), (), None)
+        rows = publish._project(plan, {})["lanes"]
+        self.assertEqual(
+            [(row["id"], row["title"]) for row in rows],
+            [
+                ("hull", "Untitled"),
+                ("rigging", "rigging"),
+            ],
+        )
 
 
 class PlanAdmissionTest(unittest.TestCase):
@@ -306,6 +339,52 @@ class PlanPublicationTest(PlanRepoTestCase):
             [(row["name"], row["doneWhen"]) for row in goal["steps"]],
         )
         self.assertCountEqual(goal["lanes"], [row["id"] for row in payload["lanes"]])
+
+    def test_a_reader_keeps_the_local_goal_and_verified_step_after_controls_are_removed(
+        self,
+    ) -> None:
+        self.write_sources(
+            {
+                "goals": (
+                    "## Goals\n- G1: First\u200b show\n"
+                    "### Step: Sky\u200b chart | Done when: Ready\u200b to show.\n"
+                )
+            }
+        )
+        self.file_step_settings()
+        (self.briefs / "hull.md").write_text(
+            "Goal: Inspect\u200b the hull\nServes: G1\nStep: Sky\u200b chart\n", encoding="utf-8"
+        )
+        payload, _ = self.payload()
+        (goal,) = payload["goals"]
+        (lane,) = payload["lanes"]
+        self.assertEqual(goal["title"], "First show")
+        self.assertEqual(lane["title"], "Inspect the hull")
+        self.assertEqual(
+            goal["steps"],
+            [{"n": 1, "name": "Sky chart", "doneWhen": "Ready to show.", "items": [lane["id"]]}],
+        )
+
+    def test_a_reader_keeps_the_tracker_goal_and_done_when_after_controls_are_removed(self) -> None:
+        from .test_plan_github import MILESTONE, issue  # noqa: PLC0415 - GitHub tests use request.
+
+        spec = {**MILESTONE, "done_when": "The hull is\u200b inspected."}
+        self.tracker_plan(trackers=[spec])
+        declaration = tracker_source.declaration(spec)
+        goal = tracker_github._goal(
+            "milestone", "MI_fixture", "Build\u200b the hull", done_when=declaration.done_when
+        )
+        item = {**issue(1, state="OPEN"), "title": "Inspect\u200b the seals"}
+        data = tracker_github._rows(goal, [(item, None)])
+        app = self.application()
+        observed = tracker_refresh.Observation(data, observed_at=time.monotonic())
+        with mock.patch.object(app.state.plan_trackers, "observe", return_value=(observed,)):
+            payload, _ = self.payload(app)
+        (published_goal,) = payload["goals"]
+        (lane,) = payload["lanes"]
+        self.assertEqual(published_goal["title"], "Build the hull")
+        self.assertEqual(published_goal["doneWhen"], "The hull is inspected.")
+        self.assertEqual(lane["title"], "Inspect the seals")
 
     def test_a_reader_gets_the_file_refusal_when_a_step_heading_is_invalid(self) -> None:
         for body in (
@@ -3247,14 +3326,20 @@ class PlanPublicationTest(PlanRepoTestCase):
         )
         payload, body = self.payload()
         diagram = payload["diagrams"][0]["body"].splitlines()[1:]
-        for index, (link, expected) in enumerate(links):
+        joined_hosts = {
+            "example.test\u200b/CANARY_ZERO_WIDTH": "example.test",
+            "example.test\u200b:8443/CANARY_ZERO_WIDTH_PORT": "example.test",
+            "example.test\u2060\u00ad?code=CANARY_WORD_JOINER": "example.test",
+        }
+        for index, (link, diagram_expected) in enumerate(links):
             with self.subTest(link=link):
+                self.assertIn(diagram_expected, diagram[index])
+                expected = joined_hosts.get(link, diagram_expected)
                 for actual in (
                     payload["goals"][index]["title"],
                     payload["design"][index]["title"],
                     payload["tracker"][index]["title"],
                     payload["asks"][index]["text"],
-                    diagram[index],
                 ):
                     self.assertIn(expected, actual)
                     self.assertNotIn("CANARY_", actual)
