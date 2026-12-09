@@ -503,7 +503,7 @@ def _lane_sessions(  # noqa: C901, PLR0912 - the join keeps the order and the ab
 
 
 def _steps(
-    goal: model.Goal, lanes: list[str], published_ids: set[str], text: _TextProjection
+    goal: model.Goal, published_ids: set[str], text: _TextProjection
 ) -> list[dict[str, Any]]:
     if not goal.steps or any(
         type(step.n) is not int or not 0 <= step.n <= _MAX_STEP_NUMBER for step in goal.steps
@@ -512,7 +512,7 @@ def _steps(
     numbers = {step.n for step in goal.steps}
     if numbers == {0} or len(numbers) != len(goal.steps):
         return []
-    unplaced = set(lanes)
+    unplaced = set(goal.lanes)
     if not unplaced <= published_ids:
         return []
     # Incomplete or conflicting evidence leaves the entire goal flat.
@@ -542,8 +542,8 @@ def _goals(
     published_ids = {lane["id"] for lane in published_lanes}
     rows = []
     for goal in goals:
-        lanes = [slug for slug in goal.lanes if grammar.is_safe_lane_id(slug)]
-        steps = _steps(goal, lanes, published_ids, text)
+        lanes = list(dict.fromkeys(slug for slug in goal.lanes if slug in published_ids))
+        steps = _steps(goal, published_ids, text)
         steps_reason = "no-steps" if goal.steps_measured and not goal.steps else "unverified"
         rows.append(
             {
@@ -1044,10 +1044,8 @@ def _tracker_updates(
     return updates
 
 
-def _ask_revision(lane: model.Lane, source_label: str) -> tuple[datetime, str, str]:
-    timestamp = lane.date.value if lane.date else None
-    revision = datetime.fromisoformat(timestamp) if timestamp else datetime.min.replace(tzinfo=UTC)
-    return revision, lane.goal or "", source_label
+def _ask_revision(lane: model.Lane, source_label: str) -> tuple[datetime, str, str, str]:
+    return (*_issue_revision(lane), lane.goal or "", source_label)
 
 
 type _AskCandidate = tuple[model.TrackerAskIssue, tuple[str, ...], tuple[str, ...], str]
@@ -1163,7 +1161,13 @@ def _tracker_asks(
             )
 
     link_host = "linear.app" if account is not None and account[0] == "linear" else "github.com"
-    return _publish_tracker_asks(candidates, copies, lanes, link_host, marked)
+    current_revisions = {
+        slug: _issue_revision(observations[0][1])
+        for slug, observations in _current_item_copies(reads, freshest).items()
+    }
+    return _publish_tracker_asks(
+        candidates, copies, lanes, link_host, marked, current_revisions=current_revisions
+    )
 
 
 def _publish_tracker_asks(
@@ -1172,20 +1176,39 @@ def _publish_tracker_asks(
     lanes: tuple[model.Lane, ...],
     link_host: str,
     marked: _Marked = None,
+    *,
+    current_revisions: dict[str, tuple[datetime, str]],
 ) -> list[dict[str, Any]] | None:
     asks: dict[str, tuple[model.Lane, str, _AskKind]] = {}
     for slug, rules in candidates.items():
         if not grammar.is_safe_lane_id(slug):
             continue
+        revision = current_revisions.get(slug)
+        evidence = [
+            issue
+            for issue in copies[slug]
+            if revision is None or _issue_revision(issue.lane) == revision
+        ]
+        # An issue read without asks can supersede every measured copy. Its older ask
+        # then has no current evidence, while the other issues can still be measured.
+        if not evidence:
+            continue
         qualifying: list[tuple[model.Lane, str, _AskKind]] = []
         for issue, rule, reviews, source_label in rules:
-            matches = issue.matches(rule)
-            review = issue.matches(reviews)
+            # An older source can still configure a rule. Use current labels and
+            # assignment to answer it, and prefer a matching current source for display.
+            answer = (
+                evidence[0]
+                if revision is not None and _issue_revision(issue.lane) != revision
+                else issue
+            )
+            matches = answer.matches(rule)
+            review = answer.matches(reviews)
             # Only current membership supplies candidates. Enabled observations can still
             # contradict a match, even when an alias no longer supplies the goal's lanes.
             if any(
                 other.matches(rule) != matches or other.matches(reviews) != review
-                for other in copies[slug]
+                for other in evidence
             ):
                 return None
             if matches:
@@ -1197,7 +1220,20 @@ def _publish_tracker_asks(
             kind: _AskKind = (
                 "review" if any(row[2] == "review" for row in qualifying) else "decision"
             )
+            if revision is not None and _issue_revision(newest_lane) != revision:
+                newest_lane = max(
+                    (issue.lane for issue in evidence), key=lambda lane: lane.goal or ""
+                )
             asks[slug] = newest_lane, source_label, kind
+    return _tracker_ask_rows(asks, lanes, link_host, marked)
+
+
+def _tracker_ask_rows(
+    asks: dict[str, tuple[model.Lane, str, _AskKind]],
+    lanes: tuple[model.Lane, ...],
+    link_host: str,
+    marked: _Marked,
+) -> list[dict[str, Any]]:
     lane_by_id = {lane.slug: lane for lane in _published_lanes(lanes)}
     # Preserve map order for attached asks and include measured asks without a published item.
     published = []

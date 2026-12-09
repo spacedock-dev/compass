@@ -132,7 +132,8 @@ absolute paths are omitted while Compass keeps the measured state or session key
 
 ## Published plan
 
-A goal keeps its existing `lanes` list and gains ordered `steps`. Each step has `n`, `name`,
+A goal lists each published item ID once in `lanes`, in first-seen order, and has ordered
+`steps`. Each step has `n`, `name`,
 `doneWhen` (text or null) and `items` (IDs from that goal's `lanes` list). Step numbers are
 unique, non-negative JavaScript-safe integers. A nonempty step list has at least one numbered
 step. The Across all steps group uses `n: 0` and follows every numbered step.
@@ -169,7 +170,9 @@ The owner ruled on 2026-12-06 that a tracker ask is a Decision unless a matching
 in that source's `review_labels`, which makes it a Review. A session waiting on the reader is a
 Reply. The page orders decisions, then reviews, then replies. Tracker asks have `kind` and carry
 `itemId` only when their item is on the map. Sessions remain in the session data the page already
-uses. A matching review rule takes precedence when several sources name the same ask.
+uses. When sources name the same issue, only ask evidence from its current revision can
+support a decision or review. A matching review rule takes precedence when several sources
+name the same ask.
 
 ### Ruling 10. Issue text
 
