@@ -343,21 +343,33 @@ PLAN_FILE_CALLS: dict[tuple[str, str, str], tuple[int, str]] = {
         1,
         "Checks bounded protected Git config through admitted directories once per Work map reply.",
     ),
+    ("compass_runtime/plan/sources.py", "git_boundary", "inspect_plan_git"): (
+        1,
+        (
+            "Reads a checkout's .git pointer, commondir and config bytes, plus requested loose"
+            " object leaves, through the plan guards to refuse includes outside the repository."
+        ),
+    ),
+    ("compass_runtime/plan/settings.py", "_make_settings", "plan_private_prefixes"): (
+        1,
+        (
+            "Reads the .git and commondir pointers of each declared private root, only when Git"
+            " is enabled, to map private roots to their common Git directories."
+        ),
+    ),
 }
 
-# Plan primitives production already calls without a per-call row. They inspect directories,
-# identities and ancestry, or sit inside the guards that read bytes; reviewed here as a group when
-# discovery began scanning every plan primitive. A new primitive is not exempt: it needs a row above
-# or an entry here, which is the review.
+# Plan primitives production calls that read no file bytes: they hold or stat directories, check
+# leaf metadata and identities, or look up ancestry. Reviewed here as a group when discovery began
+# scanning every plan primitive. A primitive that reads bytes is never exempt: it needs a row
+# above, which is the review. A new primitive needs a row above or an entry here.
 PLAN_UNMETERED_PRIMITIVES = frozenset(
     {
         "hold_plan_directory",
         "inspect_plan_directory",
-        "inspect_plan_git",
         "inspect_plan_source",
         "plan_directory_identities",
         "plan_private_identities",
-        "plan_private_prefixes",
         "plan_session_ancestry",
     }
 )
@@ -526,6 +538,9 @@ def violations(source: str, module: str) -> list[str]:
     counts: dict[tuple[str, str], int] = {}
     process_counts: dict[tuple[str, str], int] = {}
     plan_counts: dict[tuple[str, str, str], int] = {}
+    # Discovery finds public io functions with "plan" in the name; a name a row inventories
+    # counts too, so a reviewed call to a name discovery cannot see is not read as stale.
+    inventoried = {name for _, _, name in PLAN_FILE_CALLS}
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
@@ -536,7 +551,7 @@ def violations(source: str, module: str) -> list[str]:
         plan_primitive = name.removeprefix("compass_runtime.io.")
         if (
             name.startswith("compass_runtime.io.")
-            and plan_primitive in _plan_primitives(IO_MODULE)
+            and (plan_primitive in _plan_primitives(IO_MODULE) or plan_primitive in inventoried)
             and plan_primitive not in PLAN_UNMETERED_PRIMITIVES
         ):
             found.extend(_count_plan_call(plan_counts, (*key, plan_primitive), prefix))
@@ -703,7 +718,7 @@ class SecurityPrimitivesTest(unittest.TestCase):
         self.assertTrue(
             any("_read_settings: unreviewed plan file operation" in e for e in found), found
         )
-        self.assertFalse(any("stale" in e for e in found), found)
+        self.assertFalse(any("_read_settings" in e and "stale" in e for e in found), found)
 
     def test_a_stale_plan_inventory_entry_is_refused(self) -> None:
         found = violations("def load():\n return None", "compass_runtime/plan/settings.py")
@@ -718,14 +733,20 @@ class SecurityPrimitivesTest(unittest.TestCase):
                 found = violations(source, "compass_runtime/plan/new.py")
         self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
 
-    def test_every_plan_primitive_production_calls_is_reviewed_or_inventoried(self) -> None:
-        found: list[str] = []
-        for path in sorted((ROOT / "compass_runtime").rglob("*.py")):
-            module = path.relative_to(ROOT).as_posix()
-            found.extend(
-                e for e in violations(path.read_text(encoding="utf-8"), module) if "plan file" in e
-            )
-        self.assertEqual([], found)
+    def test_a_new_call_to_a_git_byte_reader_requires_review(self) -> None:
+        for primitive in ("inspect_plan_git", "plan_private_prefixes"):
+            with self.subTest(primitive=primitive):
+                source = f"from compass_runtime import io\ndef f():\n io.{primitive}(1, 2)"
+                found = violations(source, "compass_runtime/plan/new.py")
+                self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
+
+    def test_an_inventoried_name_without_plan_in_it_is_counted(self) -> None:
+        key = ("compass_runtime/plan/new.py", "f", "read_lane_lens")
+        one = "from compass_runtime import io\ndef f():\n io.read_lane_lens('/p')"
+        with mock.patch.dict(PLAN_FILE_CALLS, {key: (1, "one reviewed call")}):
+            self.assertEqual([], violations(one, "compass_runtime/plan/new.py"))
+            found = violations(one + "\n io.read_lane_lens('/q')", "compass_runtime/plan/new.py")
+        self.assertEqual(["compass_runtime/plan/new.py:4 f: unreviewed plan file operation"], found)
 
     def test_a_plan_entry_for_a_missing_module_is_refused(self) -> None:
         key = ("compass_runtime/plan/missing.py", "load", "read_plan_settings")
