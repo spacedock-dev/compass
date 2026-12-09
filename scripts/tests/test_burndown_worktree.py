@@ -73,6 +73,18 @@ class RemovalRefusalTest(TempDirTest):
         self.assertIn("on no remote", self.refusals()[0])
         self.assertEqual(self.refusals(pr=lambda _r, _b: "MERGED"), [])
 
+    def test_a_detached_review_checkout_may_go_once_its_group_has_landed(self) -> None:
+        # A lens checkout holds the pre-rebase head; the squash merge leaves it on no remote.
+        commit(self.worktree, "feature.txt", "work\n", "reviewed head")
+        git(self.worktree, "checkout", "--detach")
+        lens = {"state": "exited", "kind": "lens", "group": "g2", "worktree": str(self.worktree)}
+        state = {"groups": {"g2": {"stage": "RECONCILED"}}, "jobs": {"lens-g2-a": lens}}
+        self.assertEqual(self.refusals(state), [])
+        for stage in ("STOPPED", "SUBMIT"):
+            state["groups"]["g2"]["stage"] = stage
+            self.assertIn("on no remote", self.refusals(state)[0])
+        self.assertIn("on no remote", self.refusals(None)[0])
+
     def test_an_unreadable_pull_request_state_refuses(self) -> None:
         reasons = self.refusals(pr=lambda _r, _b: wt.UNKNOWN)
         self.assertIn("cannot read the pull request state", reasons[0])

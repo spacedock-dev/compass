@@ -21,7 +21,8 @@ the same file.
    without bound.
 3. **Probes and fixtures** live outside the checkout, under the run directory.
 4. **Focused tests while iterating**, and one story file at a time (profile, Checks). The full
-   `pnpm test:stories` runs once per layer.
+   `pnpm test:stories` runs once per layer, and `pnpm exec vitest run` once per touched component
+   directory.
 5. **The full dashboard suite once** before hand-back, through `suite_lock.py --lock
    <run-dir>/suite.lock` (profile, Checks).
    The scripts suite too when the layer touches `scripts/` or the fingerprint.

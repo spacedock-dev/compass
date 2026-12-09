@@ -166,6 +166,8 @@ def build_command(  # noqa: PLR0913 - mirrors the launch arguments one to one
     extra: list[str] | None = None,
     probes: list[str] | None = None,
 ) -> Plan:
+    if cli in ("codex", "claude") and not effort:
+        raise BurndownError(f"--cli {cli} needs --effort")
     if cli == "codex":
         common = ["-m", model, "-c", f"model_reasoning_effort={effort}"]
         if resume_session:
@@ -277,6 +279,9 @@ def launch(run_dir: Path, args: argparse.Namespace, profile: dict[str, Any]) -> 
         raise BurndownError(
             f"--worktree {worktree} is not a directory; pass the path `git worktree list` prints"
         )
+    # Codex exits at config load on an empty effort, three relaunches on 2026-12-09.
+    if args.cli in ("codex", "claude") and not args.effort:
+        raise BurndownError(f"--cli {args.cli} needs --effort")
     prompt = absolute(args.prompt) if args.prompt else None
     if args.cli != "cmd" and (prompt is None or not Path(prompt).is_file()):
         raise BurndownError("a delegate needs --prompt naming an existing prompt file")

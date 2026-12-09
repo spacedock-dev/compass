@@ -184,7 +184,9 @@ def assess(
             for item, (_, conclusion) in zip(rollup, states, strict=True)
             if "macos" in str(item.get("name") or "").lower()
         ]
-        if not mac or any(c not in ("SUCCESS", "NEUTRAL") for c in mac):
+        # A job its lane skipped ran nothing; the ones that ran must pass, and one must have.
+        mac_ran = [c for c in mac if c != "SKIPPED"]
+        if not mac_ran or any(c not in ("SUCCESS", "NEUTRAL") for c in mac_ran):
             result.blockers.append(
                 "the branch needs a green macOS job on this head; the queue runs none"
             )

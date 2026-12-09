@@ -139,6 +139,17 @@ def processes_using(
     return found
 
 
+def _landed_review(worktree: Path, state: dict[str, Any] | None) -> bool:
+    """A finished job's checkout whose group landed: a squash merge left its head on no remote."""
+    for job in (state or {}).get("jobs", {}).values():
+        if job.get("worktree") != str(worktree) or job.get("state") in bdlib.LIVE_JOB_STATES:
+            continue
+        group = (state or {}).get("groups", {}).get(job.get("group") or "", {})
+        if group.get("stage") in ("LANDED", "RECONCILED"):
+            return True
+    return False
+
+
 def removal_refusals(
     worktree: Path,
     state: dict[str, Any] | None,
@@ -176,7 +187,7 @@ def removal_refusals(
     state_of_pr = pr_lookup(worktree, branch) if branch else None
     if state_of_pr == UNKNOWN:
         reasons.append(f"cannot read the pull request state for {branch}; check gh, then retry")
-    elif unpushed and state_of_pr != "MERGED":
+    elif unpushed and state_of_pr != "MERGED" and (branch or not _landed_review(worktree, state)):
         where = f"branch {branch}" if branch else "a detached HEAD"
         reasons.append(
             f"{len(unpushed)} commits on {where} are on no remote and no merged pull request"

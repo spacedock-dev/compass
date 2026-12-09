@@ -316,3 +316,17 @@ code the rebuild introduced, and one fix round took them all:
   physical `/private/tmp/...` to `/private/Users/...`, and the launch failed with `ENOENT` after
   taking a slot. Relative paths are now read from the shell's `$PWD`, and a worktree that is not a
   directory is refused before admission.
+
+## [Closeout fixes](cards/reconcile.md#closeout), 2026-12-09
+
+- `watch_pr.py` held #1372 and #1380 for two hours each because `Frontend (macos-latest)` was
+  skipped by its lane on a Python-only change, while every macOS test leg passed. A lane-skipped
+  macOS job no longer holds a branch; one macOS job must still have run and passed.
+- Three Codex launches went out without `--effort`, passed an empty `model_reasoning_effort`, and
+  exited at config load after taking a slot. `dispatch.py` now refuses a Codex or Claude launch
+  without an effort before admission.
+- `wt.py remove` refused 17 clean review checkouts after their groups landed: each held the
+  pre-rebase head, and the squash merge left those commits on no remote. A detached checkout a
+  finished job of a LANDED or RECONCILED group used now goes.
+- #1377 went red in CI on `YourDataCard.test.tsx`, a contract test the builder never ran because it
+  ran only the component's story. Builders now run Vitest on each touched component directory.

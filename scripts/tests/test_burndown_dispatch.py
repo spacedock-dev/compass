@@ -138,12 +138,14 @@ class AdmitTest(unittest.TestCase):
 
 
 class BuildCommandTest(unittest.TestCase):
-    def build(self, cli: str, kind: str = "build", resume: str | None = None) -> dispatch.Plan:
+    def build(
+        self, cli: str, kind: str = "build", resume: str | None = None, effort: str = "medium"
+    ) -> dispatch.Plan:
         return dispatch.build_command(
             cli,
             kind=kind,
             model="m",
-            effort="medium",
+            effort=effort,
             worktree="/wt",
             prompt="/run/prompts/p.md",
             output="/run/out/p.md",
@@ -162,6 +164,12 @@ class BuildCommandTest(unittest.TestCase):
             self.assertIn(arg, plan.argv)
         self.assertNotIn("danger-full-access", " ".join(plan.argv))
         self.assertIn("-C", plan.argv)
+
+    def test_a_codex_or_claude_launch_without_an_effort_is_refused_before_it_starts(self) -> None:
+        # Codex exits at config load on an empty model_reasoning_effort, after admission.
+        for cli in ("codex", "claude"):
+            with self.subTest(cli=cli), self.assertRaises(dispatch.BurndownError):
+                self.build(cli, effort="")
 
     def test_a_codex_resume_keeps_the_session_and_grants_the_run_directory(self) -> None:
         plan = self.build("codex", resume="0199aaaa-0000-0000-0000-000000000000")
@@ -359,6 +367,13 @@ class LaunchTest(TempDirTest):
         with self.assertRaises(bdlib.BurndownError) as raised:
             dispatch.launch(self.run_dir, self.args("bad", "true", worktree=missing), PROFILE)
         self.assertIn("git worktree list", str(raised.exception))
+        self.assertEqual(bdlib.read_state(self.run_dir)["jobs"], {})
+
+    def test_a_codex_launch_without_an_effort_is_refused_before_admission(self) -> None:
+        args = self.args("build-g1", kind="build", cli="codex", model="m")
+        with self.assertRaises(bdlib.BurndownError) as raised:
+            dispatch.launch(self.run_dir, args, PROFILE)
+        self.assertIn("--effort", str(raised.exception))
         self.assertEqual(bdlib.read_state(self.run_dir)["jobs"], {})
 
     def test_the_job_environment_holds_no_token(self) -> None:
