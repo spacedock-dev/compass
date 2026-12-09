@@ -169,9 +169,11 @@ Compass can't tell when:
 - the newest session list, from the default view or All sessions, whichever refreshed last, is
   missing a session from the other view's last refresh;
 - Compass had trouble reading a harness's sessions. A store that Compass finds and then misses
-  or sees replaced leaves a gap for that refresh. The next refresh can settle the lane if the
+  or sees replaced leaves a gap for that refresh. The next refresh can settle the item if the
   store is gone or readable. A collector failure, an unreadable session or worker, or missing
-  SQLite support for a Goose, OpenCode or Cursor database can also leave a gap;
+  SQLite support for a Goose, OpenCode or Cursor database can also leave a gap. The item can
+  show this gap even when the board shows no sessions. Stores already absent when Compass looks
+  and readable empty stores leave no gap.
 - the default view left out a session that went quiet before its time window and has no recorded
   end, which happens more often with `--no-events` or a harness that reports no session ends;
 - an old Antigravity or Cursor worker's session, or when it last wrote, cannot be confirmed. A
