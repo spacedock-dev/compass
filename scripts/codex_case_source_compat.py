@@ -240,4 +240,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "8c6b1bb77f04bea17bb17d749c7e3f1e3f1ebae7830c446d5ea9780e09d3c44d": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # Work map guards the protected Git config walk and refuses ambiguous policy inputs. Codex case
+    # derivation does not call the protected config reader.
+    "0d53b08bee4d22d1d30bf09f1fd49d9ac426c7c325723dbd96f7c82ecc1e3116": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "08879edc67987bac1bb9baa6c84457b2aae9d64a874270d8000aa8b03bae942f": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "1f534a10a6601311d4c96c3c067d81ac3b3328e25c34bfa41557f3dd6105a403": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
