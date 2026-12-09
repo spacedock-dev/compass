@@ -960,7 +960,7 @@ an unreadable `main` refuses rather than passing, and `scripts/tests/test_releas
 against temporary repositories. Do not edit or delete the file to get a release through; the owner lifts
 it in a reviewed pull request. The `compass-release` skill owns the procedure.
 
-Which number to cut is a separate question from how to cut it, and the `compass-release` skill owns it: it reads the surfaces changed since the last tag rather than the commit prefixes, and its own history section carries the measured reason why. It also owns the pre-flight checks, the post-tag verification, and the optional Slack announcement. Invoke it rather than reasoning from the commit log by hand. To release:
+Which number to cut is a separate question from how to cut it, and the `compass-release` skill owns it: it reads the surfaces changed since the last tag rather than the commit prefixes, and its own history section carries the measured reason why. It also owns the pre-flight checks, the post-tag verification, and the optional announcements in Slack and in the Spacedock Discord's public `#changelog`. Invoke it rather than reasoning from the commit log by hand. To release:
 
 ```bash
 git checkout main && git pull
