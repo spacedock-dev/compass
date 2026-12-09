@@ -1494,7 +1494,9 @@ prompt rather than a plan. On native Windows the same request returns the platfo
 return `state: refused` and a closed `reason`.
 
 A tracker goal publishes its configured `done_when` as `doneWhen` through the same published-text
-filter as its title. The filter redacts credentials, reduces URLs to hostnames and caps the text.
+filter as its title. The filter strips unsafe control and formatting characters while preserving
+ordinary line breaks, tabs, script and emoji joiners, and complete subdivision flags. It then
+redacts credentials, reduces URLs to hostnames and caps the text.
 The sentence appears whether or not a validated tracker link is shown, including when a privacy
 marker withholds the link. If several current reads publish the same goal, the earliest entry
 with a sentence supplies it and the newest read supplies membership.

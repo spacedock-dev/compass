@@ -2491,6 +2491,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.snapshot",  # Type-only published folders and coverage.
             "compass_runtime.state",
+            # Plan text reuses the terminal leaf's control and subdivision flag rules.
+            "compass_runtime.terminal_sessions",
         },
         "compass_runtime.plan.readers": {
             "compass_runtime.git_status",
