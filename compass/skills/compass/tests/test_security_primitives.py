@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import ast
+import functools
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -341,7 +344,42 @@ PLAN_FILE_CALLS: dict[tuple[str, str, str], tuple[int, str]] = {
         "Checks bounded protected Git config through admitted directories once per Work map reply.",
     ),
 }
-PLAN_FILE_PRIMITIVES = {name for _, _, name in PLAN_FILE_CALLS} | {"open_plan_source"}
+
+# Plan primitives production already calls without a per-call row. They inspect directories,
+# identities and ancestry, or sit inside the guards that read bytes; reviewed here as a group when
+# discovery began scanning every plan primitive. A new primitive is not exempt: it needs a row above
+# or an entry here, which is the review.
+PLAN_UNMETERED_PRIMITIVES = frozenset(
+    {
+        "hold_plan_directory",
+        "inspect_plan_directory",
+        "inspect_plan_git",
+        "inspect_plan_source",
+        "plan_directory_identities",
+        "plan_private_identities",
+        "plan_private_prefixes",
+        "plan_session_ancestry",
+    }
+)
+
+IO_MODULE = ROOT / "compass_runtime" / "io.py"
+
+
+@functools.cache
+def _plan_primitives(path: Path) -> frozenset[str]:
+    """Public io functions with 'plan' in the name, found in the source rather than the inventory.
+
+    Learning names from PLAN_FILE_CALLS left a primitive no row named unscanned, so its first
+    production call passed with zero findings.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    return frozenset(
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+        and "plan" in node.name
+    )
 
 
 def _name(node: ast.expr, imports: dict[str, str]) -> str:
@@ -496,7 +534,11 @@ def violations(source: str, module: str) -> list[str]:
         name = _name(node.func, imports)
         prefix = f"{module}:{node.lineno} {function}: "
         plan_primitive = name.removeprefix("compass_runtime.io.")
-        if name.startswith("compass_runtime.io.") and plan_primitive in PLAN_FILE_PRIMITIVES:
+        if (
+            name.startswith("compass_runtime.io.")
+            and plan_primitive in _plan_primitives(IO_MODULE)
+            and plan_primitive not in PLAN_UNMETERED_PRIMITIVES
+        ):
             found.extend(_count_plan_call(plan_counts, (*key, plan_primitive), prefix))
         resolved = _name(node, imports)
         if any(
@@ -666,6 +708,24 @@ class SecurityPrimitivesTest(unittest.TestCase):
     def test_a_stale_plan_inventory_entry_is_refused(self) -> None:
         found = violations("def load():\n return None", "compass_runtime/plan/settings.py")
         self.assertTrue(any("stale plan-file inventory" in e for e in found), found)
+
+    def test_a_new_plan_primitive_no_inventory_row_names_is_still_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            fake_io = Path(folder) / "io.py"
+            fake_io.write_text("def read_plan_brand_new(path):\n    return b''\n")
+            source = "from compass_runtime import io\ndef f():\n io.read_plan_brand_new('/p')"
+            with mock.patch.object(sys.modules[__name__], "IO_MODULE", fake_io):
+                found = violations(source, "compass_runtime/plan/new.py")
+        self.assertTrue(any("unreviewed plan file operation" in e for e in found), found)
+
+    def test_every_plan_primitive_production_calls_is_reviewed_or_inventoried(self) -> None:
+        found: list[str] = []
+        for path in sorted((ROOT / "compass_runtime").rglob("*.py")):
+            module = path.relative_to(ROOT).as_posix()
+            found.extend(
+                e for e in violations(path.read_text(encoding="utf-8"), module) if "plan file" in e
+            )
+        self.assertEqual([], found)
 
     def test_a_plan_entry_for_a_missing_module_is_refused(self) -> None:
         key = ("compass_runtime/plan/missing.py", "load", "read_plan_settings")
