@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import type { FetchLike } from '../api/client';
-import { githubPlan, readyPlan } from '../../test/plan-fixtures';
+import { githubAsksPlan, githubPlan, readyPlan } from '../../test/plan-fixtures';
 import { createShell } from '../shell/createShell';
 import { createBoardRuntime } from './runtime';
-import { createFakeClock, createFakeEnvironment, createFakeStorageHub } from './testing';
+import {
+  createFakeClock,
+  createFakeEnvironment,
+  createFakeStorageHub,
+  FakeEventSource,
+} from './testing';
 
 const flush = async () => {
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
@@ -237,6 +242,77 @@ describe('the plan read', () => {
       }
     },
   );
+
+  it('keeps the tracker ask visible until its own deadline when the clock jumps after a read-ahead', async () => {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'],
+    });
+    // With a live stream, the safety poll cannot stand in for a missed read-ahead.
+    vi.stubGlobal('EventSource', FakeEventSource);
+    let wallOffset = 0;
+    const wallClock = vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => 1_000_000 + performance.now() + wallOffset);
+    const tracked = githubAsksPlan('present');
+    const withFreshness = (lanesMs: number, asksMs: number) =>
+      answer({
+        ...tracked,
+        trackerRead: { ...tracked.trackerRead, freshForMs: lanesMs },
+        trackerAsksFreshForMs: asksMs,
+      });
+    const fetchPlan = vi
+      .fn(() => new Promise<Response>(() => undefined))
+      .mockImplementationOnce(withFreshness(15_000, 18_000))
+      // The first read-ahead returns the same measurement with three seconds less freshness.
+      .mockImplementationOnce(withFreshness(12_000, 15_000));
+    const { runtime } = createShell({
+      fetch: (url) =>
+        url === '/api/plan'
+          ? fetchPlan()
+          : Promise.resolve(Response.json({ generated: 1, build: 'b1', sessions: [] })),
+      search: '',
+      doc: null,
+    });
+    const plan = () => runtime.store.getSnapshot().plan;
+    const ask = { title: 'Approve the sign lettering' };
+    try {
+      runtime.start();
+      await flush();
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(fetchPlan).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchPlan).toHaveBeenCalledTimes(2);
+
+      wallOffset = -20_000;
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(fetchPlan).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchPlan).toHaveBeenCalledTimes(3);
+
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(plan()).toMatchObject({
+        state: 'ready',
+        lanes: [{ id: 'github-issue' }],
+        trackerAsks: [ask],
+      });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(plan()).toMatchObject({
+        state: 'ready',
+        lanes: [],
+        sources: [{ state: 'expired' }],
+        trackerAsks: [ask],
+      });
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(plan()).toMatchObject({ state: 'ready', trackerAsks: [ask] });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(plan()).toMatchObject({ state: 'ready', trackerAsks: null });
+    } finally {
+      runtime.dispose();
+      wallClock.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 
   it('starts unread, so a plan bookmark has nothing to fall back from yet', () => {
     const { plan } = planRuntime(ready);
