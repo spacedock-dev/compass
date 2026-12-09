@@ -3642,6 +3642,18 @@ class LaneJoinPublicationTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory(dir="/tmp" if sys.platform == "darwin" else None)
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
+        self.global_git_config = self.root / "global.gitconfig"
+        self.enterContext(
+            mock.patch.dict(
+                os.environ,
+                {
+                    "GIT_CONFIG_GLOBAL": str(self.global_git_config),
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_COUNT": "0",
+                    "GIT_CONFIG_PARAMETERS": "",
+                },
+            )
+        )
         self.home = self.root / "state"
         self.home.mkdir()
         self.repo = self.root / "atlas"
@@ -4877,7 +4889,7 @@ class LaneJoinPublicationTest(unittest.TestCase):
         git(bare, "remote", "set-url", "origin", "git@github.com:paper-kite/atlas.git")
         return bare
 
-    def test_a_reader_sees_the_nested_bare_checkout_join_its_own_lane(self) -> None:
+    def test_a_reader_sees_the_nested_bare_checkout_join_when_the_setting_is_unset(self) -> None:
         bare = self.nested_bare_checkout()
         folder = bare / "work"
         folder.mkdir()
@@ -4890,6 +4902,205 @@ class LaneJoinPublicationTest(unittest.TestCase):
         lanes = self.lanes((("nested", folder), ("evidence", self.repo)))
         self.assertEqual(([key("nested")], None), lanes[GH_LANE])
         self.assertEqual(([], "none-found"), lanes[ORC_LANE])
+
+    def test_a_reader_cannot_place_a_discovered_bare_checkout_with_explicit(self) -> None:
+        folder = self.nested_bare_checkout() / "work"
+        folder.mkdir()
+        self.global_git_config.write_text('[Safe] BareRepository = "explicit" # walked up\n')
+        self.assert_checkout_leaves_lanes_uncertain(folder)
+        self.assertNotIn(b"1180-links", self.body)
+        self.assertNotIn(b"ORC-3-signal", self.body)
+
+    def test_a_reader_sees_the_bare_checkout_join_when_global_all_overrides_system(self) -> None:
+        bare = self.nested_bare_checkout()
+        system = self.root / "system.gitconfig"
+        system.write_text("[safe]\n bareRepository = explicit\n")
+        self.global_git_config.write_text(
+            '[safe]\n bareRepository = explicit\n bareRepository = al"l"\n'
+        )
+        with mock.patch.dict(
+            os.environ, {"GIT_CONFIG_NOSYSTEM": "0", "GIT_CONFIG_SYSTEM": str(system)}
+        ):
+            self.assertEqual(([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE])
+
+    def test_a_reader_can_disable_the_system_setting_with_nosystem(self) -> None:
+        bare = self.nested_bare_checkout()
+        system = self.root / "system.gitconfig"
+        system.write_text("[safe]\n bareRepository = explicit\n")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_SYSTEM": str(system)}):
+            for disabled in ("1", "YeS", "0x1", "1k"):
+                with (
+                    self.subTest(disabled=disabled),
+                    mock.patch.dict(os.environ, {"GIT_CONFIG_NOSYSTEM": disabled}),
+                ):
+                    self.assertEqual(
+                        ([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE]
+                    )
+            for enabled in ("", "false", "00"):
+                with (
+                    self.subTest(enabled=enabled),
+                    mock.patch.dict(os.environ, {"GIT_CONFIG_NOSYSTEM": enabled}),
+                ):
+                    self.assert_checkout_leaves_lanes_uncertain(bare)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads the global config whatever its mode")
+    def test_a_reader_cannot_place_a_discovered_bare_checkout_with_unreadable_config(self) -> None:
+        bare = self.nested_bare_checkout()
+        self.global_git_config.write_text("[safe]\n bareRepository = all\n")
+        self.global_git_config.chmod(0)
+        self.addCleanup(self.global_git_config.chmod, 0o600)
+        self.assert_checkout_leaves_lanes_uncertain(bare)
+
+    def test_a_reader_sees_the_bare_checkout_join_even_if_its_own_config_says_explicit(
+        self,
+    ) -> None:
+        bare = self.nested_bare_checkout()
+        with (bare / "config").open("a") as config:
+            config.write("[safe]\n bareRepository = explicit\n")
+        self.assertEqual(([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE])
+
+    def test_a_reader_sees_a_non_bare_checkout_join_with_explicit(self) -> None:
+        checkout = self.worktree("1180-links")
+        self.global_git_config.write_text("[safe]\n bareRepository = explicit\n")
+        self.assertEqual(([key("worktree")], None), self.lanes((("worktree", checkout),))[GH_LANE])
+
+    def test_a_reader_sees_a_non_bare_checkout_join_when_the_bare_policy_is_unknown(self) -> None:
+        checkout = self.worktree("1180-links")
+        self.global_git_config.mkdir()
+        self.assertEqual(([key("worktree")], None), self.lanes((("worktree", checkout),))[GH_LANE])
+
+    def test_a_reader_cannot_place_a_bare_checkout_when_the_system_location_is_unknown(
+        self,
+    ) -> None:
+        bare = self.nested_bare_checkout()
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_NOSYSTEM": "0", "PATH": ""}):
+            os.environ.pop("GIT_CONFIG_SYSTEM", None)
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+            self.global_git_config.write_text("[safe]\n bareRepository = all\n")
+            self.assertEqual(([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE])
+
+    def test_a_reader_cannot_place_a_bare_checkout_with_explicit_in_the_normal_system_file(
+        self,
+    ) -> None:
+        bare = self.nested_bare_checkout()
+        system = self.root / "system.gitconfig"
+        system.write_text("[safe]\n bareRepository = explicit\n")
+        realpath = os.path.realpath
+
+        def locate(path: str, *, strict: bool = False) -> str:
+            return realpath(
+                str(system) if path == "/usr/local/etc/gitconfig" else path, strict=strict
+            )
+
+        with (
+            mock.patch.dict(os.environ, {"GIT_CONFIG_NOSYSTEM": "0"}),
+            mock.patch.object(shutil, "which", return_value="/usr/local/bin/git"),
+            mock.patch.object(os.path, "realpath", side_effect=locate),
+        ):
+            os.environ.pop("GIT_CONFIG_SYSTEM", None)
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+            system.write_text("[safe]\n bareRepository = all\n")
+            self.assertEqual(([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE])
+
+    def test_a_reader_sees_the_home_setting_override_xdg_until_global_replaces_both(self) -> None:
+        bare = self.nested_bare_checkout()
+        xdg = self.root / ".config"
+        (xdg / "git").mkdir(parents=True)
+        (xdg / "git" / "config").write_text("[safe]\n bareRepository = explicit\n")
+        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+            os.environ.pop("GIT_CONFIG_GLOBAL")
+            os.environ.pop("XDG_CONFIG_HOME", None)
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+            (self.root / ".gitconfig").write_text("[safe]\n bareRepository = all\n")
+            self.assertEqual(([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE])
+            (self.root / ".gitconfig").write_text("[include]\n path = unread-by-Compass\n")
+            self.global_git_config.write_text("[safe]\n bareRepository = all\n")
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(self.global_git_config)}):
+                self.assertEqual(([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE])
+
+    def test_a_reader_sees_command_settings_override_the_file_and_each_other(self) -> None:
+        bare = self.nested_bare_checkout()
+        self.global_git_config.write_text("[safe]\n bareRepository = all\n")
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GIT_CONFIG_COUNT": "1",
+                "GIT_CONFIG_KEY_0": "safe.bareRepository",
+                "GIT_CONFIG_VALUE_0": "explicit",
+            },
+        ):
+            self.assert_checkout_leaves_lanes_uncertain(bare)
+            for parameters in ("'safe.bareRepository'='all'", "'safe.bareRepository=all'"):
+                with (
+                    self.subTest(parameters=parameters),
+                    mock.patch.dict(os.environ, {"GIT_CONFIG_PARAMETERS": parameters}),
+                ):
+                    self.assertEqual(
+                        ([key("nested")], None), self.lanes((("nested", bare),))[GH_LANE]
+                    )
+
+    def test_a_reader_cannot_place_a_bare_checkout_when_a_protected_file_includes_another(
+        self,
+    ) -> None:
+        bare = self.nested_bare_checkout()
+        extra = self.root / "extra.gitconfig"
+        extra.write_text("[safe]\n bareRepository = explicit\n")
+        self.global_git_config.write_text(f"[include]\n path = {extra}\n")
+        self.assert_checkout_leaves_lanes_uncertain(bare)
+
+    def test_a_reader_cannot_place_a_bare_checkout_with_invalid_protected_settings(self) -> None:
+        bare = self.nested_bare_checkout()
+        for setting in ("[safe", "[safe]\n bareRepository = unrecognized\n"):
+            with self.subTest(setting=setting):
+                self.global_git_config.write_text(setting)
+                self.assert_checkout_leaves_lanes_uncertain(bare)
+        self.global_git_config.write_text("[safe]\n bareRepository = all\n")
+        for environment in (
+            {"GIT_CONFIG_COUNT": "-1"},
+            {"GIT_CONFIG_COUNT": "one"},
+            {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository"},
+            {"GIT_CONFIG_PARAMETERS": "safe.bareRepository=all"},
+            {"GIT_CONFIG_PARAMETERS": "'safe.bareRepository'='unrecognized'"},
+            {"GIT_CONFIG_PARAMETERS": "'not-a-key'='value'"},
+            {"GIT_CONFIG_PARAMETERS": "'include.path'='/not-read-by-compass'"},
+            {"GIT_CONFIG_NOSYSTEM": "unrecognized"},
+            {"GIT_CONFIG_NOSYSTEM": "2g"},
+            {"GIT_CONFIG_GLOBAL": f"{self.root.name}/relative.gitconfig"},
+        ):
+            with self.subTest(environment=environment), mock.patch.dict(os.environ, environment):
+                os.environ.pop("GIT_CONFIG_VALUE_0", None)
+                self.assert_checkout_leaves_lanes_uncertain(bare)
+
+    def test_a_reader_cannot_place_a_bare_checkout_when_its_global_config_is_private(self) -> None:
+        bare = self.nested_bare_checkout()
+        private = self.root / "private"
+        private.mkdir()
+        global_file = private / "gitconfig"
+        global_file.write_text("[safe]\n bareRepository = all\n")
+        self.global_git_config.symlink_to(global_file)
+        self.assert_checkout_leaves_lanes_uncertain(
+            bare, private={"roots": [str(private)], "markers": []}
+        )
+
+    def test_a_reader_sees_one_bare_checkout_policy_for_all_sessions_in_the_reply(self) -> None:
+        bare = self.nested_bare_checkout()
+        first, second = bare / "first", bare / "second"
+        first.mkdir()
+        second.mkdir()
+        self.global_git_config.write_text("[safe]\n bareRepository = explicit\n")
+        checkout = runtime_io.plan_session_checkout
+
+        def change_policy_after_first(*args: Any) -> runtime_io.PlanCheckout | None:
+            result = checkout(*args)
+            self.global_git_config.write_text("[safe]\n bareRepository = all\n")
+            return result
+
+        folders = (("first", first), ("second", second))
+        with mock.patch.object(
+            runtime_io, "plan_session_checkout", side_effect=change_policy_after_first
+        ):
+            self.assertEqual((None, "cannot-match"), self.lanes(folders)[GH_LANE])
+        self.assertEqual(([key("first"), key("second")], None), self.lanes(folders)[GH_LANE])
 
     def test_a_reader_sees_uncertainty_when_the_nested_bare_layout_cannot_be_read(self) -> None:
         bare = self.nested_bare_checkout()

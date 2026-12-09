@@ -1674,6 +1674,16 @@ byte cap (256 bytes for `HEAD`, 256 KB for a config, 8 MB for `packed-refs`, 16 
 `tables.list`, 4 MB for one table and 8 MB for a stack of at most 64 tables). A table name must
 be a plain name inside the `reftable` folder. Compass climbs from the session folder to the
 nearest folder with a `.git` entry or a bare layout (`HEAD`, `objects` and `refs` at its root).
+Before using a discovered bare layout, Compass reads `safe.bareRepository` once per Work map
+reply. It checks the system file (`GIT_CONFIG_SYSTEM` or the usual path for the Git installation
+on PATH, unless `GIT_CONFIG_NOSYSTEM` disables it), then the global file (`GIT_CONFIG_GLOBAL`, or
+`$XDG_CONFIG_HOME/git/config` followed by `~/.gitconfig`, with `~/.config` as the XDG default),
+then command settings inherited through `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`. The
+repository config has no say in this setting. Compass checks the resolved file's directories
+against the privacy rules, reads up to 256 KB per file and leaves includes unopened. Only the
+result of the policy check is kept for the reply. A relative config path, an unreadable config, an
+include, or an unknown system location with no later setting leaves the policy unknown. An
+unknown policy or `explicit` leaves the checkout unknown without reading its branch or origin.
 Compass resolves any `.git` file and `commondir` pointer, then checks that the common Git directory
 has searchable `objects` and `refs` directories that pass the privacy rules and are free of symbolic
 links. If a bare repository points to a separate common directory, both layouts must pass.
@@ -1734,7 +1744,7 @@ integer, and Compass counts every integer spelled other than a plain `0` or `1` 
 has a space or a control or other non-printing character, leaves the origin unknown rather than
 naming a repository Git never fetches from. Compass does not check the rest of what Git refuses,
 so the origin is still named when the only fault is a bad remote in the user's global or system
-Git config, which Compass does not read, or a value outside `[remote]` that Git refuses, such as a
+Git config, or a value outside `[remote]` that Git refuses, such as a
 `core.bare` that is not a boolean, a `branch.main.remote` with no value or a `fetch.prune` that is
 not a boolean. Any other
 config, including one with an include Git follows (`[include]` and `[includeIf "..."]`, not a dotted `[include.path]`, which
