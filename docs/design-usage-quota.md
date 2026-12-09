@@ -807,8 +807,8 @@ and only Pi populates them, because Pi is the one harness where the answer is no
 harness name. Pi's values come from the assistant message that spent the tokens, or from a newer
 `model_change`, and they carry the vendor's own unmapped id. D-5 in
 [design-session-identity.md](design-session-identity.md) owns that decision and its rejected
-alternatives. OpenCode now reads `model` off its session row, measured on 1.18.20 (Q-11 below
-carries the reading), but not `provider`. Goose reads neither, and whether its store records one has
+alternatives. The OpenCode 1.18.20 measurement in Q-11 below records `model` from the session row.
+OpenCode leaves `provider` empty. Goose reads neither, and whether its store records one has
 not been measured: the harness is not installed here, and this document's standing rule is that a
 payload gets captured before a parser gets written.
 
@@ -852,7 +852,7 @@ built around.
 | Antigravity | `gen_metadata.data`, protobuf field 1 then field 21, read as a 64-byte tail on the connection `_session_info` already opens. | The child's own conversation store, the same read. Each subagent owns a store, so each is measured rather than inherited. |
 | Pi | The newest active-branch entry that carries one: an assistant message, or a `model_change` switched to and not yet spent. D-5 in [design-session-identity.md](design-session-identity.md) owns that reading. | Pi publishes no subagents. |
 | Cursor | `providerOptions.cursor.modelName` inside the newest message blob, reached through the root blob's child list, both reads bounded by `substr` inside SQLite. | The child's own store, the same read. Each Cursor subagent keeps one, so each is measured rather than inherited. |
-| OpenCode | The `id` inside `session.model`, a JSON object 1.18.20 rewrites on every prompt, off the session row the collector already selected. That column is optional in OpenCode's own session schema, so a row can carry none while its transcript still names what ran: the reading then falls back to the newest assistant message's own `modelID`, measured populated in the `message` read that DRC-4427 added. A row that actually carries none has not been observed, so that arm rests on the schema rather than on a measurement. | The child's own `session` row, the same read. Each OpenCode subagent is a session, so each is measured rather than inherited. |
+| OpenCode 1.x, measured on 1.18.20 | The `id` inside `session.model`, a JSON object 1.18.20 rewrites on every prompt, off the session row the collector already selected. That column is optional in OpenCode's own session schema, so a row can carry none while its transcript still names what ran: the reading then falls back to the newest assistant message's own `modelID`, measured populated in the `message` read that DRC-4427 added. A row that actually carries none has not been observed, so that arm rests on the schema rather than on a measurement. | The child's own `session` row, the same read. Each OpenCode subagent is a session, so each is measured rather than inherited. |
 | Gemini, Goose, Droid | Not read. Whether these stores record a model has not been measured, and this document's standing rule is that a payload gets captured before a parser gets written. | Gemini and Goose publish a child element with `model` at null. Droid publishes no subagents. |
 
 Nothing here is inferred. Not from a plan name, not from a token count, not from a timestamp join,

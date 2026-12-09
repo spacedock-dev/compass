@@ -17,18 +17,24 @@ _DB_GLOB = ("opencode*.db",)
 
 # The `session` selects, widest first. Each one down is a column the widest read
 # wants and an older store may not have, substituted with NULL so every caller
-# indexes the same row shape. A ladder rather than a `PRAGMA table_info` probe
-# because the probe cannot distinguish "no such column" from "no such table",
-# and a store with no `session` table at all has to reach `record_store_error`.
+# indexes the same row shape. Keep the 1.x reads first for stores with those tables.
 _SESSION_SELECTS: tuple[str, ...] = (
-    "SELECT id, parent_id, directory, title, time_updated, time_archived, model FROM session",
+    (
+        "SELECT id, parent_id, directory, title, time_updated, time_archived, model, "
+        "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
+    ),
     (
         "SELECT id, parent_id, directory, title, time_updated, time_archived, "
-        "NULL AS model FROM session"
+        "NULL AS model, 0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
     ),
     (
         "SELECT id, parent_id, directory, title, time_updated, "
-        "NULL AS time_archived, NULL AS model FROM session"
+        "NULL AS time_archived, NULL AS model, "
+        "0 AS v2, NULL AS time_busy, NULL AS time_idle FROM session"
+    ),
+    (
+        "SELECT id, parent_id, directory, title, time_updated, time_archived, model, "
+        "1 AS v2, time_busy, time_idle FROM session_v2"
     ),
 )
 
@@ -41,11 +47,12 @@ def _json(raw: Any) -> dict[str, Any]:
 
 
 def _session_model(raw: Any) -> str | None:
-    """The model on a `session` row, which 1.18.20 stores as a JSON object.
+    """The model on a `session` or `session_v2` row.
 
     Measured on a real 1.18.20 store:
     `{"id": "...", "providerID": "...", "variant": "default"}`, the shape its
-    own `Session.setAgentModel` writes. A bare string is accepted too, since
+    own `Session.setAgentModel` writes. OpenCode 2.4.6 uses the same `id`.
+    A bare string is accepted too, since
     the column is untyped text and an older build's spelling is not measured
     here.
     """
@@ -71,7 +78,7 @@ def _session_rows(
     db: str,
     limit: int,
 ) -> list[Any] | None:
-    """Session rows, tolerating an older schema missing the newer columns."""
+    """Session rows from either layout, tolerating optional 1.x columns."""
     sqlite3 = runtime_io.sqlite_module
     last: Exception | None = None
     for select in _SESSION_SELECTS:
@@ -92,13 +99,10 @@ def _session_rows(
 
 
 def _empty_v2_store(con: Any) -> bool:
-    """Whether this is an OpenCode 2.x store, with no `session` table, holding no sessions.
+    """An empty OpenCode 2.x store has no sessions to miss, even with fewer columns.
 
-    Measured 2026-12-07 on OpenCode 2.3.2: its 2026-11-16 migrations replaced `session`,
-    `message` and `part` with `session_v2`, `session_message` and `session_part`. No 2.x
-    session has been captured, so a 2.x store holding sessions stays unread, and Work map
-    cannot rule one out. An empty one holds nothing to miss, and calling it unread had every
-    Work map item say "Can't tell which sessions" for a harness the reader had not used since.
+    OpenCode 2.3.2 had the new table names. The populated read follows the
+    OpenCode 2.4.6 capture in docs/captures/opencode/store-shapes-2.4.6-macos.jsonl.
     """
     try:
         tables = {
@@ -147,6 +151,130 @@ def _prompt_from_parts(con: Any, config: RuntimeConfig, message_id: Any, gaps: s
     return " ".join(texts)
 
 
+def _v2_messages(
+    con: Any, config: RuntimeConfig, now: float, sid: str, read_model: bool, gaps: set[str]
+) -> tuple[list[Any], dict[Any, float]]:
+    sqlite3 = runtime_io.sqlite_module
+    try:
+        messages = con.execute(
+            "SELECT id, type, time_created, time_updated, CASE WHEN type = 'assistant' AND ? "
+            "THEN data END AS assistant_data FROM session_message "
+            "WHERE session_id = ? ORDER BY seq DESC LIMIT ?",
+            (read_model, sid, config.sql_message_limit),
+        ).fetchall()
+    except sqlite3.Error:
+        gaps.add(sessions.UNREAD_HISTORY)
+        return [], {}
+
+    activity = {
+        message["id"]: sessions.newest_plausible(
+            config,
+            now,
+            (records.norm_epoch(message[key]) for key in ("time_created", "time_updated")),
+        )
+        for message in messages
+        if message["type"] == "assistant"
+    }
+    try:
+        for message_id, message_at in activity.items():
+            # Ordinal orders parts within a message. Edits to earlier parts can
+            # still be the latest write in the bounded read. These stamps are ms.
+            part = con.execute(
+                "SELECT MAX(time_updated) FROM (SELECT time_updated FROM session_part "
+                "WHERE session_id = ? AND message_id = ? ORDER BY ordinal DESC LIMIT ?) "
+                "WHERE time_updated <= ?",
+                (
+                    sid,
+                    message_id,
+                    config.sql_message_limit,
+                    (now + config.future_skew_tolerance_sec) * 1000,
+                ),
+            ).fetchone()
+            activity[message_id] = max(message_at, records.norm_epoch(part[0]))
+    except sqlite3.Error:
+        gaps.add(sessions.UNREAD_HISTORY)
+    return messages, activity
+
+
+def _v2_lifecycle(
+    config: RuntimeConfig, now: float, row: Any, updated: float, work: float
+) -> tuple[str | None, float]:
+    busy = records.norm_epoch(row["time_busy"])
+    idle = records.norm_epoch(row["time_idle"])
+    activity = sessions.newest_plausible(config, now, (updated, busy, idle, work))
+    if sessions.age(config, now, busy) is None or sessions.age(config, now, idle) is None:
+        return None, activity
+    if idle > busy:
+        return "idle", activity
+    # The busy transition itself is evidence of work. A session row can be
+    # updated for other reasons, so only work within the open interval renews it.
+    if busy > idle and sessions.is_fresh(
+        config, now, max(busy, work), config.working_threshold_sec
+    ):
+        return "working", activity
+    return None, activity
+
+
+def _v2_history(
+    con: Any,
+    config: RuntimeConfig,
+    now: float,
+    sid: str,
+    model: str | None,
+    gaps: set[str],
+    messages: list[Any],
+    activity: dict[Any, float],
+) -> tuple[str, float | None, str, str | None, list[tuple[float, bool | None]]]:
+    sqlite3 = runtime_io.sqlite_module
+    first_prompt = last_prompt = ""
+    first_at = None
+    events: list[tuple[float, bool | None]] = []
+    try:
+        # User text lives on the message. The first and last user rows by seq
+        # are independent of the bounded scan used for turn timing.
+        prompts = con.execute(
+            "SELECT time_created, data, "
+            "(SELECT data FROM session_message WHERE session_id = ? AND type = 'user' "
+            "ORDER BY seq DESC LIMIT 1) AS latest_data "
+            "FROM session_message WHERE session_id = ? AND type = 'user' ORDER BY seq LIMIT 1",
+            (sid, sid),
+        ).fetchone()
+        if prompts is not None:
+            first_text = _json(prompts["data"]).get("text")
+            last_text = _json(prompts["latest_data"]).get("text")
+            if isinstance(first_text, str):
+                first_prompt = records.safe_text(first_text, records.LAST_PROMPT_CAP_CHARS)
+                if first_prompt.strip():
+                    first_at = records.norm_epoch(prompts["time_created"]) or None
+                else:
+                    first_prompt = ""
+            if isinstance(last_text, str):
+                last_prompt = records.safe_text(last_text, records.LAST_PROMPT_CAP_CHARS)
+                if not last_prompt.strip():
+                    last_prompt = ""
+    except sqlite3.Error:
+        gaps.add(sessions.UNREAD_HISTORY)
+
+    from_message = None
+    for message in reversed(messages):
+        role = message["type"]
+        created = records.norm_epoch(message["time_created"])
+        if role in ("user", "idle"):
+            if sessions.age(config, now, created) is not None:
+                events.append((created, True if role == "user" else None))
+        elif role == "assistant":
+            events.append((activity[message["id"]], False))
+            if message["assistant_data"] is not None:
+                data = records.as_dict(_json(message["assistant_data"]).get("model"))
+                from_message = (
+                    records.safe_text(data.get("id"), sessions.MODEL_CAP_CHARS).strip()
+                    or from_message
+                )
+        elif role != "synthetic":
+            gaps.add(sessions.UNREAD_HISTORY)
+    return first_prompt, first_at, last_prompt, model or from_message, events
+
+
 def collect(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -178,10 +306,18 @@ def collect(
                     continue  # archival bumps time_updated; don't ghost as working
                 upd = records.norm_epoch(r["time_updated"])
                 if r["parent_id"]:
-                    if sessions.is_fresh(config, now, upd, config.working_threshold_sec):
+                    if r["v2"]:
+                        _, activity = _v2_messages(con, config, now, r["id"], False, set())
+                        child_state, upd = _v2_lifecycle(
+                            config, now, r, upd, max(activity.values(), default=0)
+                        )
+                        running = child_state == "working"
+                    else:
+                        running = sessions.is_fresh(config, now, upd, config.working_threshold_sec)
+                    if running:
                         children.setdefault(r["parent_id"], []).append(
                             (
-                                (r["title"] or "subagent")[:70],
+                                records.redact_clip(r["title"] or "subagent", 70),
                                 upd,
                                 _session_model(r["model"]),
                             )
@@ -197,7 +333,19 @@ def collect(
                 # [U-5](docs/design-unread-sources.md#u-5).
                 try:
                     agents = sorted(children.get(r["id"], []), key=lambda a: -a[1])
-                    activity_sources = (upd, *(m for _, m, _ in agents))
+                    gaps: set[str] = set()
+                    session_state = None
+                    model = None
+                    own_activity = upd
+                    if r["v2"]:
+                        model = _session_model(r["model"])
+                        messages, activity = _v2_messages(
+                            con, config, now, r["id"], model is None, gaps
+                        )
+                        session_state, own_activity = _v2_lifecycle(
+                            config, now, r, upd, max(activity.values(), default=0)
+                        )
+                    activity_sources = (own_activity, *(m for _, m, _ in agents))
                     last_activity = sessions.newest_plausible(config, now, activity_sources)
                     active = sessions.is_fresh(config, now, last_activity, window_hours * 3600)
                     if not store_coverage.keep_row(
@@ -222,25 +370,38 @@ def collect(
                         }
                         for label, _, child_model in agents
                     ]
-                    session_state, state_detail = "idle", "awaiting your message"
-                    if sessions.is_fresh(config, now, last_activity, config.working_threshold_sec):
-                        session_state = "working"
+                    if not r["v2"]:
+                        model = _session_model(r["model"])
+                        session_state = "idle"
+                        if sessions.is_fresh(
+                            config, now, last_activity, config.working_threshold_sec
+                        ):
+                            session_state = "working"
+                    state_detail = ""
+                    if session_state == "working":
                         state_detail = sessions.working_detail(None, subagents)
+                    elif session_state == "idle":
+                        state_detail = "awaiting your message"
 
                     turn = None
+                    first_prompt = ""
+                    first_at = None
                     last_prompt = ""
-                    gaps: set[str] = set()
-                    # Read off the session row, so an idle session outside the
-                    # window still names its model; the message fallback below needs
-                    # the transcript read and is therefore gated with it.
-                    model = _session_model(r["model"])
-                    if active:
+                    if active and r["v2"]:
+                        first_prompt, first_at, last_prompt, model, v2_events = _v2_history(
+                            con, config, now, r["id"], model, gaps, messages, activity
+                        )
+                        if session_state == "working":
+                            scan = turns.turns_from_events(v2_events)
+                            if (scan["turn_start"] or 0) > records.norm_epoch(r["time_idle"]):
+                                turn = turns.turn_progress(scan, session_state, now, config)
+                    elif active:
                         events = []
                         newest_user: Any = None
                         from_message: str | None = None
                         try:
-                            # Turns and prompts live in `message` and `part`, not in
-                            # `session_message`. Measured on OpenCode 1.18.20:
+                            # On OpenCode 1.18.20, turns and prompts live in
+                            # `message` and `part`. Measured there:
                             # `opencode db` ran the migrations and `opencode import`
                             # wrote one session, and `session_message` came back
                             # with 0 rows against 2 messages and 2 parts; the
@@ -288,9 +449,12 @@ def collect(
                             gaps.add(sessions.UNREAD_HISTORY)
                         model = model or from_message
                         if newest_user is not None:
-                            last_prompt = _prompt_from_parts(con, config, newest_user, gaps)
+                            last_prompt = records.redact_clip(
+                                _prompt_from_parts(con, config, newest_user, gaps),
+                                records.LAST_PROMPT_CAP_CHARS,
+                            )
                         turn = turns.turn_progress(
-                            turns.turns_from_events(events), session_state, now, config
+                            turns.turns_from_events(events), session_state or "", now, config
                         )
 
                     s = sessions.base_session(
@@ -305,12 +469,9 @@ def collect(
                                 (r["title"] or "").strip(), records.PROMPT_TITLE_CAP_CHARS
                             )
                             or None,
-                            # Redacted here rather than where it is assigned, for
-                            # the reason `collectors/goose.py` gives: once, on what
-                            # is published, not on every prompt the loop walks past.
-                            "last_prompt": records.redact_clip(
-                                last_prompt, records.LAST_PROMPT_CAP_CHARS
-                            ),
+                            "first_prompt": first_prompt,
+                            "first_prompt_at": first_at,
+                            "last_prompt": last_prompt,
                             "model": model,
                             "state": session_state,
                             "state_detail": state_detail,
@@ -318,7 +479,7 @@ def collect(
                             "last_activity": last_activity,
                             "turn": turn,
                             "subagents": subagents,
-                            "source_gaps": sorted(gaps),
+                            "source_gaps": sorted(gaps) if active else [],
                         }
                     )
                     out.append(s)
