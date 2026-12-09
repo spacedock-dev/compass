@@ -1118,8 +1118,14 @@ def _session_identities(
         resolved = os.path.realpath(path, strict=True)
     except PermissionError:
         # Walk the given route: a private folder there may be what refuses the lookup.
-        os.close(_directory_fd(path, directory_check=check, require_owner=False))
-        return None
+        try:
+            os.close(_directory_fd(path, directory_check=check, require_owner=False))
+        except NotOwnedError:
+            raise
+        except OSError:
+            # A failed readlink can leave the guarded walk reporting the no-follow open error.
+            pass
+        raise
     ancestry = _plan_ancestry(resolved, check, require_owner=False)
     if path != resolved:
         # Check the alias route too, without using it for the join.
@@ -1130,6 +1136,44 @@ def _session_identities(
         finally:
             os.close(alias)
     return frozenset(identity for _, identity in ancestry)
+
+
+def _link_target_has_private_name(path: str, marked_name: Callable[[str], bool]) -> bool:
+    # Link text can exclude a session by name. Only the held walk can admit its ancestry.
+    pending = list(reversed(path.split("/")))
+    parent = "/"
+    hops = 0
+    while pending:
+        name = pending.pop()
+        if not name or name == ".":
+            continue
+        if name == "..":
+            parent = os.path.dirname(parent)
+            continue
+        child = os.path.join(parent, name)
+        try:
+            info = os.lstat(child)
+        except PermissionError:
+            # We know the remaining names from the text, even when lookups stop here.
+            return any(marked_name(part) for part in (name, *pending) if part)
+        except (OSError, ValueError):
+            return False
+        if not stat.S_ISLNK(info.st_mode):
+            if stat.S_ISDIR(info.st_mode) and marked_name(name):
+                return True
+            parent = child
+            continue
+        if hops == 40:
+            return False
+        try:
+            target = os.readlink(child)
+        except OSError:
+            return False
+        hops += 1
+        _, root, relative = os.path.splitroot(target)
+        parent = root or parent
+        pending.extend(reversed(relative.split("/")))
+    return False
 
 
 def plan_session_ancestry(path: str, policy: PlanPathPolicy) -> frozenset[tuple[int, int]] | None:
@@ -1152,7 +1196,12 @@ def plan_session_ancestry(path: str, policy: PlanPathPolicy) -> frozenset[tuple[
         # A folder that is gone, not a folder, or a link raced in joins no lane. Any other
         # error (a refused lookup, too many open files, an I/O error) leaves it unexamined.
         gone = {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}
-        return frozenset() if exc.errno in gone else None
+        private_target = (
+            isinstance(exc, PermissionError)
+            and policy.marked_name is not None
+            and _link_target_has_private_name(path, policy.marked_name)
+        )
+        return frozenset() if exc.errno in gone or private_target else None
     except ValueError:
         return None
 

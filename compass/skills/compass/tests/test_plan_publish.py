@@ -14,7 +14,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 from compass_runtime import (
@@ -51,6 +51,9 @@ from .test_history import stub_application
 from .test_plan_readers import LANE_TRACKER, STAND_IN, VARIANT, PlanRepoTestCase
 from .test_project_script_checks import GIT, git
 from .test_sessions import DECLARED_SESSION_FIELDS
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 READY_FIELDS = {
     "state",
@@ -3495,6 +3498,205 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertEqual(
             {"hull": "none-found", "none": "cannot-match", "refused": "cannot-match"},
             {row["id"]: row["sessionsReason"] for row in warm_rows},
+        )
+
+    def unlistable_session_folders(self) -> tuple[Path, Path]:
+        if os.name != "posix" or os.geteuid() == 0:
+            self.skipTest("Needs a POSIX user who cannot read a mode 000 folder")
+        (self.briefs / "hull.md").write_text("## Goal\nBuild the hull\n")
+        (self.briefs / "sail.md").write_text("## Goal\nRaise the sail\n")
+        sail = self.root / "sail"
+        sail.mkdir()
+        locked = self.hull / "locked"
+        marked = locked / "deeper" / f"{self.root.name}-marked" / "inner"
+        self.configure(
+            briefs={"lane_folders": {"hull": str(self.hull), "sail": str(sail)}},
+            private={"markers": [{"value": marked.parent.name, "mode": "component"}]},
+        )
+        marked.mkdir(parents=True)
+        (locked / "deeper" / "public" / "inner").mkdir(parents=True)
+        (locked / "hidden-link").symlink_to(marked.relative_to(locked), target_is_directory=True)
+        self.addCleanup(locked.chmod, locked.stat().st_mode & 0o777)
+        locked.chmod(0)
+        return locked, marked
+
+    def lanes_with_session_folder(self, folder: Path | None = None) -> list[dict[str, Any]]:
+        app = self.application()
+        app.snapshot.publish(
+            (app.config.window_hours, False),
+            b"{}",
+            folders=(("claude", "unlisted", str(folder), False),) if folder is not None else (),
+        )
+        lanes: list[dict[str, Any]] = self.payload(app)[0]["lanes"]
+        return lanes
+
+    def assert_session_folder_unexamined(self, folder: Path) -> None:
+        lanes = self.lanes_with_session_folder(folder)
+        self.assertEqual(
+            [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in lanes],
+            [("hull", None, "cannot-match"), ("sail", None, "cannot-match")],
+        )
+
+    @contextlib.contextmanager
+    def session_lookup_error(self, folder: Path, error: OSError) -> Iterator[None]:
+        realpath = os.path.realpath
+
+        def resolve(path: str | os.PathLike[str], *, strict: bool = False) -> str:
+            if strict and os.fspath(path) == str(folder):
+                raise error
+            return realpath(path, strict=strict)
+
+        with mock.patch.object(os.path, "realpath", side_effect=resolve):
+            yield
+
+    def test_a_reader_sees_no_change_from_a_session_whose_folder_fails_the_ownership_rule(
+        self,
+    ) -> None:
+        locked, _ = self.unlistable_session_folders()
+        folder = locked / "deeper" / "public" / "inner"
+        empty = self.lanes_with_session_folder()
+        directory_fd = runtime_io._directory_fd
+
+        def check_owner(path: str, **options: Any) -> int:
+            if path == str(folder):
+                raise runtime_io.NotOwnedError(errno.EPERM, "Synthetic ownership refusal")
+            return directory_fd(path, **options)
+
+        with mock.patch.object(runtime_io, "_directory_fd", side_effect=check_owner):
+            self.assertEqual(self.lanes_with_session_folder(folder), empty)
+
+    def test_a_reader_sees_no_change_from_a_private_session_behind_a_link(self) -> None:
+        locked, marked = self.unlistable_session_folders()
+        alias = self.root / "alias"
+        alias.symlink_to(marked, target_is_directory=True)
+
+        empty = self.lanes_with_session_folder()
+        self.assertEqual(
+            [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in empty],
+            [("hull", [], "none-found"), ("sail", [], "none-found")],
+        )
+        self.assertEqual(self.lanes_with_session_folder(alias), empty)
+        locked.chmod(0o111)
+        self.assertEqual(self.lanes_with_session_folder(alias), empty)
+
+    def test_a_reader_sees_no_change_from_a_private_session_behind_nested_links(self) -> None:
+        _, marked = self.unlistable_session_folders()
+        bridge = self.hull / "bridge"
+        bridge.mkdir()
+        target = f"./../{marked.relative_to(self.hull)}"
+        (bridge / "link").symlink_to(target, target_is_directory=True)
+        alias = self.root / "alias"
+        alias.symlink_to("work/hull/bridge/link", target_is_directory=True)
+
+        empty = self.lanes_with_session_folder()
+        with self.subTest(lookup="ordinary"):
+            self.assertEqual(self.lanes_with_session_folder(alias), empty)
+
+        lstat = os.lstat
+
+        def lookup(path: str | os.PathLike[str], **options: Any) -> os.stat_result:
+            if path == str(bridge / ".."):
+                raise OSError(errno.EIO, "Synthetic parent metadata failure")
+            return lstat(path, **options)
+
+        with (
+            self.subTest(lookup="parent metadata failure"),
+            mock.patch.object(os, "lstat", side_effect=lookup),
+        ):
+            self.assertEqual(self.lanes_with_session_folder(alias), empty)
+
+    def test_a_reader_cannot_place_a_session_when_its_link_reveals_no_private_name(self) -> None:
+        locked, _ = self.unlistable_session_folders()
+        for target in (locked / "deeper" / "public" / "inner", locked / "hidden-link"):
+            with self.subTest(target=target):
+                alias = self.root / target.name
+                alias.symlink_to(target, target_is_directory=True)
+                lanes = self.lanes_with_session_folder(alias)
+                self.assertEqual(
+                    [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in lanes],
+                    [("hull", None, "cannot-match"), ("sail", None, "cannot-match")],
+                )
+
+    def test_a_reader_cannot_place_a_session_when_its_link_text_is_unreadable(self) -> None:
+        _, marked = self.unlistable_session_folders()
+        alias = self.root / "alias"
+        alias.symlink_to(marked, target_is_directory=True)
+        readlink = os.readlink
+
+        def denied(path: str, *, dir_fd: int | None = None) -> str:
+            if path in (str(alias), alias.name):
+                raise PermissionError(errno.EACCES, "Link text refused")
+            return readlink(path, dir_fd=dir_fd)
+
+        with mock.patch.object(os, "readlink", side_effect=denied):
+            lanes = self.lanes_with_session_folder(alias)
+        self.assertEqual(
+            [(lane["id"], lane["sessions"], lane["sessionsReason"]) for lane in lanes],
+            [("hull", None, "cannot-match"), ("sail", None, "cannot-match")],
+        )
+
+    def test_a_reader_cannot_place_a_session_beyond_the_link_limit(self) -> None:
+        _, target = self.unlistable_session_folders()
+        for index in range(40):
+            link = self.root / f"link-{index}"
+            link.symlink_to(target, target_is_directory=True)
+            target = link
+        self.assertEqual(self.lanes_with_session_folder(target), self.lanes_with_session_folder())
+
+        outer = self.root / "outer"
+        outer.symlink_to(target, target_is_directory=True)
+        self.assert_session_folder_unexamined(outer)
+
+    def test_a_reader_cannot_place_a_session_when_its_first_lookup_fails_with_io_error(
+        self,
+    ) -> None:
+        _, marked = self.unlistable_session_folders()
+        alias = self.root / "alias"
+        alias.symlink_to(marked, target_is_directory=True)
+
+        for code in (errno.EIO, errno.EMFILE):
+            with (
+                self.subTest(error=errno.errorcode[code]),
+                self.session_lookup_error(alias, OSError(code, "Synthetic first lookup failure")),
+            ):
+                self.assert_session_folder_unexamined(alias)
+
+    def test_a_reader_cannot_place_a_session_when_the_fallback_metadata_read_fails(self) -> None:
+        _, marked = self.unlistable_session_folders()
+        alias = self.root / "alias"
+        alias.symlink_to(marked, target_is_directory=True)
+        lstat = os.lstat
+
+        def lookup(path: str | os.PathLike[str], **options: Any) -> os.stat_result:
+            if path == str(alias):
+                raise OSError(errno.EIO, "Synthetic fallback metadata failure")
+            return lstat(path, **options)
+
+        with (
+            self.session_lookup_error(alias, PermissionError(errno.EACCES, "Lookup refused")),
+            mock.patch.object(os, "lstat", side_effect=lookup),
+        ):
+            self.assert_session_folder_unexamined(alias)
+
+    def test_a_reader_cannot_place_a_session_when_a_regular_file_has_the_marked_name(
+        self,
+    ) -> None:
+        locked, marked = self.unlistable_session_folders()
+        locked.chmod(0o700)
+        file = locked / marked.parent.name
+        file.touch()
+        alias = self.root / "alias"
+        alias.symlink_to(file)
+        locked.chmod(0o111)
+
+        self.assert_session_folder_unexamined(alias)
+
+    def test_a_reader_sees_no_change_from_a_direct_private_path_below_a_denied_parent(self) -> None:
+        _, marked = self.unlistable_session_folders()
+
+        self.assertEqual(
+            self.lanes_with_session_folder(marked),
+            self.lanes_with_session_folder(),
         )
 
     @unittest.skipIf(os.geteuid() == 0, "root reads a directory whatever its mode")

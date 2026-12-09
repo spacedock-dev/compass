@@ -1804,8 +1804,12 @@ and the cases above where the session's folder, checkout, branch or origin leave
 possibilities. Other lists of matched keys carry a null reason. The list is null with
 `not-checked` only for a cold snapshot. A private or deleted session folder joins no lane and
 its checkout is never read. A privacy marker that matches a component of the recorded path
-excludes the session before filesystem lookup, even when a parent denies access. The same
-exclusion applies when Compass can look up a folder's ancestry but cannot clear it under the
+excludes the session before filesystem lookup, even when a parent denies access. After a
+permission denial, Compass checks names of reachable target folders and the remaining names in
+readable link text where lookup stops. This check follows up to 40 links. A matching name
+excludes the session. If the link text is unreadable or the check needs a forty-first link before
+it finds a match, the folder remains unexamined and affected lanes publish `cannot-match`.
+The same exclusion applies when Compass can look up a folder's ancestry but cannot clear it under the
 ownership rule or the marker scan cap. Folders above the user's own,
 such as `/` or `/tmp`,
 are checked under the privacy rules without the ownership rule; lane folders keep it, so they
