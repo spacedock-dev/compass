@@ -1896,7 +1896,10 @@ _GIT_CONFIG_BOOL_UNITS = {"": 1, "k": 1024, "m": 1024**2, "g": 1024**3}
 
 
 def _skip_system_git_config() -> bool:
-    value = os.environ.get("GIT_CONFIG_NOSYSTEM", "").lower()
+    value = os.environ.get("GIT_CONFIG_NOSYSTEM", "")
+    if not value.isascii():
+        raise ValueError("Invalid GIT_CONFIG_NOSYSTEM")
+    value = value.lower()
     if value in {"true", "yes", "on"}:
         return True
     if value in {"false", "no", "off", ""}:
@@ -1913,37 +1916,88 @@ def _skip_system_git_config() -> bool:
 
 
 def _usual_system_git_config() -> str | None:
-    git = git_status.executable(git_status.GIT_STATUS_ARGV[0], os.environ)
-    # Git's path is compiled in. Use the usual package layouts and leave other builds unknown.
-    if git == "/usr/bin/git" and sys.platform.startswith("linux"):
-        return "/etc/gitconfig"
-    return {
-        "/usr/local/bin/git": "/usr/local/etc/gitconfig",
-        "/opt/homebrew/bin/git": "/opt/homebrew/etc/gitconfig",
-        "/opt/local/bin/git": "/opt/local/etc/gitconfig",
-    }.get(git or "")
+    executable = git_status.executable(git_status.GIT_STATUS_ARGV[0], os.environ)
+    if executable is None:
+        return None
+    try:
+        binary = os.path.realpath(executable, strict=True)
+    except OSError:
+        return None
+    # The canonical binary identifies UsrMerge and both aliases of a Homebrew keg.
+    if sys.platform.startswith("linux"):
+        return "/etc/gitconfig" if binary == "/usr/bin/git" else None
+    if sys.platform == "darwin":
+        brew = re.fullmatch(r"(/opt/homebrew|/usr/local)/Cellar/git/[^/]+/bin/git", binary)
+        if brew is not None:
+            return f"{brew[1]}/etc/gitconfig"
+        if binary == "/opt/local/bin/git" and os.path.isfile(
+            "/opt/local/libexec/git-core/git-subtree"
+        ):
+            return "/opt/local/etc/gitconfig"
+    return None
+
+
+def _bare_system_policy(policy: PlanPathPolicy) -> tuple[bytes | None, bool]:
+    if _skip_system_git_config():
+        return None, True
+    override = os.environ.get("GIT_CONFIG_SYSTEM")
+    if override is not None and sys.platform != "darwin":
+        return _bare_config_value(override, policy), True
+    default = _usual_system_git_config()
+    path = default if override is None else override
+    value = None if path is None else _bare_config_value(path, policy)
+    # Apple Git can load a toolchain config even when GIT_CONFIG_SYSTEM is overridden.
+    return (value, True) if default is not None else (None, False)
+
+
+def _protected_config_parent(path: str, policy: PlanPathPolicy) -> int:
+    def check(directory: int | None, name: str, info: os.stat_result) -> None:
+        try:
+            policy.check(directory, name, info)
+        except FileNotFoundError as exc:
+            raise PlanReadError(PlanRefusal.CHANGED) from exc
+
+    # Walk one component at a time so an owned ancestor does not exclude an administrator's
+    # directory. The first step retains the platform's verified root aliases.
+    first, *parts = path[1:].split("/")
+    directory = _directory_fd(
+        f"/{first}", follow_links=False, directory_check=check, require_owner=False
+    )
+    try:
+        for part in parts:
+            child = _directory_fd(
+                part,
+                parent_fd=directory,
+                follow_links=False,
+                directory_check=check,
+                require_owner=False,
+            )
+            os.close(directory)
+            directory = child
+    except BaseException:
+        os.close(directory)
+        raise
+    return directory
 
 
 def _protected_config_items(path: str, policy: PlanPathPolicy) -> tuple[git_config.ConfigItem, ...]:
     if path in {"", os.devnull}:
         return ()
-    # A relative override could name a different file in each session's working directory.
-    if not os.path.isabs(path):
+    # Git normalizes system overrides differently from global overrides when links meet "..".
+    if not path.startswith("/") or {"", ".", ".."}.intersection(path[1:].split("/")):
         raise PlanReadError(PlanRefusal.UNREADABLE)
+    parent, name = os.path.split(path)
     try:
-        real = os.path.realpath(path, strict=True)
+        directory = _protected_config_parent(parent, policy)
     except FileNotFoundError:
         return ()
-    parent, name = os.path.split(real)
-    # Git can read a system config owned by an administrator.
-    directory = _directory_fd(
-        parent, follow_links=False, directory_check=policy.check, require_owner=False
-    )
     try:
         data = _read_plan_leaf_at(directory, name, _GIT_CONFIG_BYTES, require_owner=False)
     finally:
         os.close(directory)
-    items = None if data is None else git_config.config_items(data)
+    if data is None:
+        return ()
+    items = git_config.config_items(data)
     if items is None or git_config.includes_in(items, dotted=False):
         raise PlanReadError(PlanRefusal.UNREADABLE)
     return items
@@ -1955,7 +2009,10 @@ def _bare_config_value(path: str, policy: PlanPathPolicy) -> bytes | None:
         if (item.section, item.subsection, item.key) != (b"safe", None, b"barerepository"):
             continue
         word = _BARE_CONFIG_WORD.fullmatch(item.value or b"")
-        value = None if word is None else word[1].replace(b'"', b"")
+        # A comment marker can end the word only after its quotes have closed.
+        if word is None or word[1].count(b'"') % 2:
+            raise PlanReadError(PlanRefusal.UNREADABLE)
+        value = word[1].replace(b'"', b"")
         if value not in _BARE_REPOSITORY_VALUES:
             raise PlanReadError(PlanRefusal.UNREADABLE)
     return value
@@ -1988,17 +2045,19 @@ def _command_config_pairs() -> Iterator[tuple[str, str]]:
 def plan_bare_repository_allowed(policy: PlanPathPolicy) -> bool:
     """Whether protected Git configuration lets Work map use a discovered bare checkout."""
     try:
-        system = "" if _skip_system_git_config() else os.environ.get("GIT_CONFIG_SYSTEM")
-        if system is None:
-            system = _usual_system_git_config()
-        value = None if system is None else _bare_config_value(system, policy)
+        value, system_known = _bare_system_policy(policy)
         user = os.environ.get("GIT_CONFIG_GLOBAL")
         if user is None:
-            home = os.path.expanduser("~")
-            xdg_home = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
-            value = _bare_config_value(os.path.join(xdg_home, "git/config"), policy) or value
-            user = os.path.join(home, ".gitconfig")
-        value = _bare_config_value(user, policy) or value
+            home = os.environ.get("HOME")
+            xdg_home = os.environ.get("XDG_CONFIG_HOME") or (
+                os.path.join(home or "/", ".config") if home is not None else None
+            )
+            if xdg_home is not None:
+                value = _bare_config_value(os.path.join(xdg_home, "git/config"), policy) or value
+            if home is not None:
+                user = os.path.join(home or "/", ".gitconfig")
+        if user is not None:
+            value = _bare_config_value(user, policy) or value
         for key, setting in _command_config_pairs():
             lowered = key.lower()
             if (
@@ -2014,7 +2073,7 @@ def plan_bare_repository_allowed(policy: PlanPathPolicy) -> bool:
     except (KeyError, OSError, PlanReadError, ValueError):
         return False
     # An unknown system location can only be resolved by a setting in a later scope.
-    return value == b"all" or (value is None and system is not None)
+    return value == b"all" or (value is None and system_known)
 
 
 def _checkout_root(start: int, walked: frozenset[tuple[int, int]]) -> tuple[int, bool] | None:

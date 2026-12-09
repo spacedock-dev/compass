@@ -1675,15 +1675,23 @@ byte cap (256 bytes for `HEAD`, 256 KB for a config, 8 MB for `packed-refs`, 16 
 be a plain name inside the `reftable` folder. Compass climbs from the session folder to the
 nearest folder with a `.git` entry or a bare layout (`HEAD`, `objects` and `refs` at its root).
 Before using a discovered bare layout, Compass reads `safe.bareRepository` once per Work map
-reply. It checks the system file (`GIT_CONFIG_SYSTEM` or the usual path for the Git installation
-on PATH, unless `GIT_CONFIG_NOSYSTEM` disables it), then the global file (`GIT_CONFIG_GLOBAL`, or
-`$XDG_CONFIG_HOME/git/config` followed by `~/.gitconfig`, with `~/.config` as the XDG default),
-then command settings inherited through `GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS`. The
-repository config has no say in this setting. Compass checks the resolved file's directories
-against the privacy rules, reads up to 256 KB per file and leaves includes unopened. Only the
-result of the policy check is kept for the reply. A relative config path, an unreadable config, an
-include, or an unknown system location with no later setting leaves the policy unknown. An
-unknown policy or `explicit` leaves the checkout unknown without reading its branch or origin.
+reply. It checks the system file first, unless `GIT_CONFIG_NOSYSTEM` disables it. The path comes
+from `GIT_CONFIG_SYSTEM` or from a verified installation layout of the Git executable on PATH.
+Apple Git can load a toolchain config even with a system override, so an unverified macOS
+installation leaves the system scope uncertain. Next Compass checks `GIT_CONFIG_GLOBAL` if set.
+Otherwise it checks `$XDG_CONFIG_HOME/git/config`, with `$HOME/.config` as the XDG default,
+followed by `$HOME/.gitconfig` when `HOME` is set. With `HOME` absent, only an explicitly supplied
+XDG home can provide a default global path. Command settings inherited through
+`GIT_CONFIG_COUNT` and `GIT_CONFIG_PARAMETERS` come last.
+
+The repository config has no say in this setting. Compass holds and checks each protected
+config directory against the privacy rules before looking up anything beneath it. It allows
+verified platform directory aliases and reads up to 256 KB from each regular, single-link file.
+Other links, relative or ambiguous paths, unreadable files, invalid settings and unresolved
+includes leave the policy unknown. An unknown system location leaves the policy unknown unless
+a later scope supplies a valid setting. Compass keeps only the decision for the reply. If the
+setting is `explicit` or the policy is unknown, it leaves the checkout unknown before opening
+the bare repository's `HEAD` or origin config.
 Compass resolves any `.git` file and `commondir` pointer, then checks that the common Git directory
 has searchable `objects` and `refs` directories that pass the privacy rules and are free of symbolic
 links. If a bare repository points to a separate common directory, both layouts must pass.

@@ -199,7 +199,7 @@ Compass can't tell which sessions work on it.
   `safe.bareRepository` in Git's system, global and command configuration before using a bare
   repository it found by walking up from a session folder. If the setting is `explicit` or
   Compass cannot determine it, the bare repository supplies no branch or remote evidence and
-  affected lanes may say Compass can't tell.
+  affected items may say Compass can't tell.
 - For a linked worktree, Compass checks the layout of its shared Git directory.
 - The remote stays in memory. A session explanation can show a matched branch after Compass checks
   it for private paths, masks links and credentials, and caps its length.
