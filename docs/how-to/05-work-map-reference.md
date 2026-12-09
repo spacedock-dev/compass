@@ -282,9 +282,12 @@ appear.
   (`substring`).
 - A marker containing `/` never matches a folder, apart from `/` itself, which matches the root
   folder and so makes every folder private.
-- If a marker matches a name in a session's recorded path or in readable symbolic link text that
-  leads to its folder, that session has no effect on any item, even when a parent folder denies
-  lookup.
+- If a marker matches a name in a session's recorded path, that session has no effect on any item,
+  even when a parent folder denies lookup.
+- When permissions stop a folder lookup, Compass can also check folders it can reach through
+  symbolic links and the remaining names in the target text it could read. It follows up to 40
+  links for this check. A matching name excludes the session. If the check leaves the folder
+  unknown, items that could match the session say Compass can't tell.
 - To keep a folder private in every clone, put a marker file in it and list the file's name in
   `private.marker_files`.
 - With private roots or marker files, keep the parent folders of each listed file present in the
