@@ -155,7 +155,7 @@ query IssueAsks($ids: [ID!]!) {{
   viewer {{ login }}
   nodes(ids: $ids) {{
     ... on Issue {{
-      id number url state stateReason
+      id number url state stateReason updatedAt
       labels(first: {_MAX_ASK_MEMBERS + 1}) {{ {_CONNECTION} nodes {{ name }} }}
       assignees(first: {_MAX_ASK_MEMBERS + 1}) {{ {_CONNECTION} nodes {{ login }} }}
     }}
@@ -439,7 +439,11 @@ def _ask_read(child: TrackerCLI, batches: tuple[IssueBatch, ...]) -> model.Track
                 return None
             viewer = login
             for (identity, lane), row in zip(batch, rows, strict=True):
-                if not _same_issue(row, identity, lane):
+                if (
+                    not _same_issue(row, identity, lane)
+                    or lane.date is None
+                    or row.get("updatedAt") != lane.date.value
+                ):
                     return None
                 names = _ask_values(row, "labels", "name")
                 assignees = _ask_values(row, "assignees", "login")

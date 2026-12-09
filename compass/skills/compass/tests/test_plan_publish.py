@@ -536,9 +536,44 @@ class PlanPublicationTest(PlanRepoTestCase):
                 goal = model.Goal("show", "First show", None, model.Origin(source), members, steps)
                 plan = model.PlanModel((goal,), (), (), (), (), lanes, (), (), None)
                 payload = publish._project(plan, {})
-                self.assertEqual(payload["goals"][0]["lanes"], list(members))
+                self.assertEqual(
+                    ["chart"] if label == "dangling" else ["chart", "cards"],
+                    payload["goals"][0]["lanes"],
+                )
                 self.assertEqual([row["id"] for row in payload["lanes"]], ["chart", "cards"])
                 self.assertEqual(payload["goals"][0]["steps"], [])
+
+    def test_a_reader_gets_each_goal_item_once_in_its_original_order(self) -> None:
+        source = model.Source("plan", "Paper planetarium", "")
+        goal = model.Goal(
+            "show", "First show", None, model.Origin(source), ("chart", "cards", "chart")
+        )
+        lanes = tuple(model.Lane(slug, slug, None, (), source) for slug in ("cards", "chart"))
+        plan = model.PlanModel((goal,), (), (), (), (), lanes, (), (), None)
+        self.only_goals()
+        result = model.PlanResult(plan, model.PlanDiagnostics((), None))
+        with mock.patch.object(readers, "read_plan", return_value=result):
+            payload, _ = self.payload()
+        self.assertEqual(["chart", "cards"], payload["goals"][0]["lanes"])
+        self.assertCountEqual(payload["goals"][0]["lanes"], [row["id"] for row in payload["lanes"]])
+
+    def test_a_reader_counts_only_available_items_and_sees_unverified_steps(self) -> None:
+        source = model.Source("plan", "Paper planetarium", "")
+        steps = (model.Step(1, "Sky chart", None, ("chart",)),)
+        goal = model.Goal(
+            "show", "First show", None, model.Origin(source), ("chart", "missing"), steps
+        )
+        lane = model.Lane("chart", "Sky chart", None, (), source)
+        plan = model.PlanModel((goal,), (), (), (), (), (lane,), (), (), None)
+        self.only_goals()
+        result = model.PlanResult(plan, model.PlanDiagnostics((), None))
+        with mock.patch.object(readers, "read_plan", return_value=result):
+            payload, _ = self.payload()
+        (row,) = payload["goals"]
+        self.assertEqual(["chart"], row["lanes"])
+        self.assertEqual(row["lanes"], [item["id"] for item in payload["lanes"]])
+        self.assertEqual([], row["steps"])
+        self.assertEqual("unverified", row["stepsReason"])
 
     def test_a_reader_sees_a_flat_goal_when_a_local_brief_adds_an_unplaced_item(self) -> None:
         self.tracker_plan()
@@ -2361,6 +2396,99 @@ class PlanPublicationTest(PlanRepoTestCase):
                     (ask["kind"], ask["title"], ask["source"], ask["itemId"]),
                 )
 
+    def test_a_reader_sees_the_current_ask_source_when_revisions_are_one_nanosecond_apart(
+        self,
+    ) -> None:
+        project = {**linear.DECLARATION, "ask_labels": [linear.ASK_LABEL]}
+        milestone = {**project, "kind": "milestone", "milestone": linear.MILESTONE}
+        earlier = dict(linear.ask_issue(), title="Z earlier title")
+        later = dict(earlier, title="A current title", updatedAt="2024-04-09T13:37:42.451000001Z")
+        first = (project, self.read_linear_plan(project, [earlier]), 115.0)
+        second = (milestone, self.read_linear_plan(milestone, [later]), 110.0)
+        for order in ((first, second), (second, first)):
+            with self.subTest(first=order[0][0]["kind"]):
+                (ask,) = self.linear_ask_payload(*order)["trackerAsks"]
+                self.assertEqual(
+                    ("Linear project milestone", "A current title"),
+                    (ask["source"], ask["title"]),
+                )
+
+    def assert_a_reader_loses_a_superseded_ask(self, *, milestone_asks: bool) -> None:
+        project = {**linear.DECLARATION, "ask_labels": [linear.ASK_LABEL]}
+        milestone: dict[str, Any] = {
+            **linear.DECLARATION,
+            "kind": "milestone",
+            "milestone": linear.MILESTONE,
+        }
+        if milestone_asks:
+            milestone["ask_labels"] = [linear.ASK_LABEL]
+        older = (project, self.read_linear_plan(project, [linear.ask_issue()]), 115.0)
+        changes = [
+            ("label", linear.ask_issue(label=None)),
+            ("assignment", linear.ask_issue(assignee=linear.OTHER_ID)),
+        ]
+        if not milestone_asks:
+            changes.append(("title", dict(linear.ask_issue(), title="Current title")))
+        for change, issue in changes:
+            issue["updatedAt"] = "2024-04-09T13:37:42.451000001Z"
+            newer = (milestone, self.read_linear_plan(milestone, [issue]), 110.0)
+            for reads in ((older, newer), (newer, older)):
+                with self.subTest(change=change, first=reads[0][0]["kind"]):
+                    payload = self.linear_ask_payload(*reads)
+                    (lane,) = payload["lanes"]
+                    self.assertEqual("not_started", lane["state"])
+                    self.assertNotIn("reason", lane)
+                    if milestone_asks:
+                        self.assertEqual([], payload["trackerAsks"])
+                        self.assertEqual(20_000, payload["trackerAsksFreshForMs"])
+                    else:
+                        self.assertIsNone(payload["trackerAsks"])
+                        self.assertIsNone(payload["trackerAsksFreshForMs"])
+                        self.assertEqual(20_000, payload["trackerRead"]["freshForMs"])
+                        (update,) = payload["trackerRead"]["updates"]
+                        self.assertEqual("waiting", update["lanes"]["upsert"][0]["state"])
+
+    def test_a_reader_sees_asks_are_unmeasured_when_only_the_old_source_checks_asks(self) -> None:
+        self.assert_a_reader_loses_a_superseded_ask(milestone_asks=False)
+
+    def test_a_reader_gets_a_measured_empty_list_when_a_new_ask_read_withdraws_it(self) -> None:
+        self.assert_a_reader_loses_a_superseded_ask(milestone_asks=True)
+
+    def test_a_reader_sees_a_current_review_and_waiting_item_under_the_older_sources_rule(
+        self,
+    ) -> None:
+        project = {
+            **linear.DECLARATION,
+            "ask_labels": [linear.ASK_LABEL],
+            "review_labels": [linear.ASK_LABEL],
+        }
+        milestone = {
+            **linear.DECLARATION,
+            "kind": "milestone",
+            "milestone": linear.MILESTONE,
+            "ask_labels": ["unrelated"],
+        }
+        newer = dict(
+            linear.ask_issue(), title="Current title", updatedAt="2024-05-09T13:37:42.451Z"
+        )
+        current = (milestone, self.read_linear_plan(milestone, [newer]), 120.0)
+        for previous_label in (None, linear.ASK_LABEL):
+            older = dict(linear.ask_issue(label=previous_label), title="Old title")
+            previous = (project, self.read_linear_plan(project, [older]), 110.0)
+            for order in ((previous, current), (current, previous)):
+                with self.subTest(previous_label=previous_label, first=order[0][0]["kind"]):
+                    payload = self.linear_ask_payload(*order)
+                    (item,) = payload["lanes"]
+                    (ask,) = payload["trackerAsks"]
+                    self.assertEqual(
+                        ("review", "Current title", "Linear project", item["id"]),
+                        (ask["kind"], ask["title"], ask["source"], ask["itemId"]),
+                    )
+                    self.assertEqual("waiting", item["state"])
+                    self.assertEqual(
+                        f"Labelled {linear.ASK_LABEL} and assigned to you.", item["reason"]
+                    )
+
     def test_a_reader_can_tell_a_tracker_review_from_a_decision_and_find_both_items(self) -> None:
         source = {
             **linear.DECLARATION,
@@ -2431,16 +2559,12 @@ class PlanPublicationTest(PlanRepoTestCase):
     def test_an_ask_whose_lane_has_no_issue_address_has_no_link(self) -> None:
         data = self.measured_tracker_data()
         lane = replace(data.lanes[0], issue=None)
-        issue = model.TrackerAskIssue(lane, True, frozenset({"needs-material-review"}))
-        rule = ("needs-material-review",)
-        asks = publish._publish_tracker_asks(
-            {lane.slug: [(issue, rule, (), "Source")]},
-            {lane.slug: [issue]},
+        asks = publish._tracker_ask_rows(
+            {lane.slug: publish._IssueAsk(lane, "Source", "decision", "Assigned to you.")},
             (lane,),
             "github.com",
             None,
         )
-        assert asks is not None
         (ask,) = asks
         self.assertIsNone(ask["link"])
         self.assertEqual("github.com", ask["linkHost"])
@@ -2628,6 +2752,37 @@ class PlanPublicationTest(PlanRepoTestCase):
                 self.assertNotIn(other.encode(), body)
                 self.assertIsNone(payload["trackerAsks"])
 
+    def test_a_reader_gets_no_ask_measurement_after_a_github_revision_race(self) -> None:
+        from . import test_plan_github as github  # noqa: PLC0415
+
+        earlier = dict(github.ask_issue(), updatedAt="2026-11-25T19:26:10Z")
+        later = dict(earlier, updatedAt="2026-11-25T19:26:20Z")
+        response = github.AskReplay.response
+
+        def ask_after_membership(replay: github.AskReplay, args: tuple[str, ...]) -> dict[str, Any]:
+            result = response(replay, args)
+            for row in result["data"]["nodes"]:
+                if row["updatedAt"] == earlier["updatedAt"]:
+                    row.update(labels=github.connection(), updatedAt="2026-11-25T19:26:30Z")
+            return result
+
+        with mock.patch.object(github.AskReplay, "response", ask_after_membership):
+            payload, _ = self.tracker_ask_payload(
+                (
+                    {**github.MILESTONE, "ask_labels": [github.ASK_LABEL]},
+                    (github.MILESTONE_INFO, github.with_viewer(github.milestone_page(earlier))),
+                ),
+                (
+                    {**github.PARENT, "ask_labels": [github.ASK_LABEL]},
+                    (github.with_viewer(github.parent_page(later)),),
+                ),
+            )
+        (item,) = payload["lanes"]
+        self.assertEqual(2, len(payload["goals"]))
+        self.assertTrue(all(goal["lanes"] == [item["id"]] for goal in payload["goals"]))
+        self.assertIsNone(payload["trackerAsks"])
+        self.assertIsNone(payload["trackerAsksFreshForMs"])
+
     def test_conflicting_issue_observations_leave_tracker_asks_unmeasured(self) -> None:
         from . import test_plan_github as github  # noqa: PLC0415
 
@@ -2641,7 +2796,7 @@ class PlanPublicationTest(PlanRepoTestCase):
             {"labels": github.connection()},
             {"assignees": github.connection({"login": "another-cartographer"})},
         ):
-            revised = {**issue, **change, "updatedAt": "2026-11-25T19:26:20Z"}
+            revised = {**issue, **change}
             second = (
                 {**github.PARENT, "ask_labels": [github.ASK_LABEL]},
                 (github.with_viewer(github.parent_page(revised)),),
@@ -4416,15 +4571,12 @@ class TrackerAskLaneTest(unittest.TestCase):
     def test_a_reader_can_see_an_ask_whose_item_is_absent_from_the_map(self) -> None:
         source = model.Source("github milestone", "GitHub milestone", "")
         lane = model.Lane("hull", "Approve the hull", None, ("old-goal",), source)
-        issue = model.TrackerAskIssue(lane, True, frozenset({"needs-me"}))
-        asks = publish._publish_tracker_asks(
-            {"hull": [(issue, ("needs-me",), (), "GitHub milestone")]},
-            {"hull": [issue]},
+        asks = publish._tracker_ask_rows(
+            {"hull": publish._IssueAsk(lane, "GitHub milestone", "decision", "Assigned to you.")},
             (),
             "github.com",
+            None,
         )
-        self.assertIsNotNone(asks)
-        assert asks is not None
         (ask,) = asks
         self.assertEqual("Approve the hull", ask["title"])
         self.assertEqual("decision", ask.get("kind"))
@@ -4443,13 +4595,16 @@ class TrackerAskLaneTest(unittest.TestCase):
         }
         rule: tuple[str, ...] = ("needs-me",)
         candidates: dict[str, list[publish._AskCandidate]] = {
-            slug: [(issue, rule, (), "GitHub milestone")] for slug, issue in issues.items()
+            slug: [publish._AskCandidate(issue, rule, (), "GitHub milestone", "reader")]
+            for slug, issue in issues.items()
         }
-        copies = {slug: [issue] for slug, issue in issues.items()}
+        evidence = {slug: [("reader", issue)] for slug, issue in issues.items()}
         rows = publish._lanes((safe, unsafe), {})
-        asks = publish._publish_tracker_asks(candidates, copies, (safe, unsafe), "github.com")
+        decisions, complete = publish._issue_ask_decisions(candidates, evidence, {}, set(), {})
+        self.assertTrue(complete)
+        asks = publish._tracker_ask_rows(decisions, (safe, unsafe), "github.com", None)
         self.assertEqual(["lane-ok"], [row["id"] for row in rows])
-        self.assertEqual(["lane-ok"], [ask["lane"] for ask in asks or []])
+        self.assertEqual(["lane-ok"], [ask["lane"] for ask in asks])
 
 
 class LinkProjectionTest(unittest.TestCase):

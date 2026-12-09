@@ -1121,16 +1121,23 @@ class GitHubAdapterTest(TrackerTestCase):
             [f"github-issue-{sha256(row['id'].encode()).hexdigest()[:32]}" for row in rows],
             lane_ids,
         )
-        asks = publish._tracker_asks(
+        reads = {0: publish._FreshTrackerRead(data, 0, 30_000)}
+        freshest = publish._freshest_goals(reads)
+        decisions = publish._tracker_asks(
             (tracker_source.declaration(config),),
-            {0: publish._FreshTrackerRead(data, 0, 30_000)},
+            reads,
+            freshest,
+            publish._current_item_copies(reads, freshest),
             [{"label": "GitHub milestone"}],
             data.lanes,
         )
         if glitch in ("ask ID", "ask coordinate", "viewer", "unknown state"):
-            self.assertIsNone(asks)
+            self.assertFalse(decisions.complete)
         else:
-            assert asks is not None
+            self.assertTrue(decisions.complete)
+            asks = publish._tracker_ask_rows(
+                decisions.issues, data.lanes, decisions.link_host, None
+            )
             self.assertEqual(
                 [] if glitch == "closed" else [lane_ids[-1]], [row["itemId"] for row in asks]
             )
@@ -1718,11 +1725,37 @@ class GitHubAdapterTest(TrackerTestCase):
         self.assertEqual(("-f", "variables[ids][]=I_synthetic_atlas_21"), self.fact_calls[0][6:])
         for field in (
             "viewer",
+            "updatedAt",
             "labels(first: 21)",
             "assignees(first: 21)",
             "nodes { login }",
         ):
             self.assertIn(field, query)
+
+    def test_a_reader_keeps_membership_when_ask_details_have_a_different_revision(self) -> None:
+        issue_row = ask_issue()
+        for stamp, measured in (
+            ("2026-11-25T19:26:30Z", False),
+            (None, False),
+            (issue_row["updatedAt"], True),
+        ):
+            with self.subTest(stamp=stamp):
+                detail = {**issue_row, "updatedAt": stamp}
+
+                def enrich(_: tuple[str, ...], detail: dict[str, Any] = detail) -> dict[str, Any]:
+                    return with_viewer({"data": {"nodes": [detail]}})
+
+                data = self.measured(
+                    self.read(
+                        {**MILESTONE, "ask_labels": [ASK_LABEL]},
+                        MILESTONE_INFO,
+                        milestone_page(issue_row),
+                        enrich=enrich,
+                    )
+                )
+                (lane,) = data.lanes
+                self.assertEqual((lane.slug,), data.goals[0].lanes)
+                self.assertEqual({lane.slug} if measured else None, ask_lanes(data))
 
     def test_a_login_matches_across_pages_and_assignees_regardless_of_case(self) -> None:
         data = self.measured(

@@ -503,7 +503,7 @@ def _lane_sessions(  # noqa: C901, PLR0912 - the join keeps the order and the ab
 
 
 def _steps(
-    goal: model.Goal, lanes: list[str], published_ids: set[str], text: _TextProjection
+    goal: model.Goal, published_ids: set[str], text: _TextProjection
 ) -> list[dict[str, Any]]:
     if not goal.steps or any(
         type(step.n) is not int or not 0 <= step.n <= _MAX_STEP_NUMBER for step in goal.steps
@@ -512,7 +512,7 @@ def _steps(
     numbers = {step.n for step in goal.steps}
     if numbers == {0} or len(numbers) != len(goal.steps):
         return []
-    unplaced = set(lanes)
+    unplaced = set(goal.lanes)
     if not unplaced <= published_ids:
         return []
     # Incomplete or conflicting evidence leaves the entire goal flat.
@@ -542,8 +542,8 @@ def _goals(
     published_ids = {lane["id"] for lane in published_lanes}
     rows = []
     for goal in goals:
-        lanes = [slug for slug in goal.lanes if grammar.is_safe_lane_id(slug)]
-        steps = _steps(goal, lanes, published_ids, text)
+        lanes = list(dict.fromkeys(slug for slug in goal.lanes if slug in published_ids))
+        steps = _steps(goal, published_ids, text)
         steps_reason = "no-steps" if goal.steps_measured and not goal.steps else "unverified"
         rows.append(
             {
@@ -1012,7 +1012,13 @@ def _tracker_updates(
     reads: dict[int, _FreshTrackerRead],
     render: Callable[
         [dict[int, _FreshTrackerRead]],
-        tuple[model.PlanModel, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]],
+        tuple[
+            model.PlanModel,
+            list[dict[str, Any]],
+            list[dict[str, Any]],
+            list[dict[str, Any]],
+            _TrackerAsks,
+        ],
     ],
     goals: list[dict[str, Any]],
     lanes: list[dict[str, Any]],
@@ -1023,7 +1029,7 @@ def _tracker_updates(
     updates = []
     for at, next_at in pairwise(deadlines):
         expired = {index for index, read in reads.items() if read.observed_at <= at}
-        _, next_goals, next_lanes, folder_sources = render(
+        _, next_goals, next_lanes, folder_sources, _ = render(
             {index: read for index, read in reads.items() if index not in expired}
         )
         updates.append(
@@ -1044,36 +1050,35 @@ def _tracker_updates(
     return updates
 
 
-def _ask_revision(lane: model.Lane, source_label: str) -> tuple[datetime, str, str]:
-    timestamp = lane.date.value if lane.date else None
-    revision = datetime.fromisoformat(timestamp) if timestamp else datetime.min.replace(tzinfo=UTC)
-    return revision, lane.goal or "", source_label
+def _ask_revision(lane: model.Lane, source_label: str) -> tuple[datetime, str, str, str]:
+    return (*_issue_revision(lane), lane.goal or "", source_label)
 
 
-type _AskCandidate = tuple[model.TrackerAskIssue, tuple[str, ...], tuple[str, ...], str]
 type _AskKind = Literal["decision", "review"]
 
 
-def _confirmed_ask_reason(
-    evidence: list[tuple[str, model.TrackerAskIssue | None, tuple[str, ...]]],
-) -> str | None:
-    if len({viewer for viewer, _, _ in evidence}) != 1:
-        return None
-    known = [issue for _, issue, _ in evidence if issue is not None]
-    if len(known) != len(evidence):
-        return None
-    matching_rules = [
-        rule for _, _, rule in evidence if all(issue.matches(rule) for issue in known)
-    ]
-    if not matching_rules:
-        return None
-    common = set.intersection(*(set(issue.labels) for issue in known))
-    label = min(
-        (label for rule in matching_rules for label in rule if label in common), default=None
-    )
-    if label is not None:
-        return f"Labelled {label} and assigned to you."
-    return "An open tracker ask is assigned to you."
+@dataclass(frozen=True)
+class _AskCandidate:
+    issue: model.TrackerAskIssue
+    labels: tuple[str, ...]
+    reviews: tuple[str, ...]
+    source: str
+    viewer: str
+
+
+@dataclass(frozen=True)
+class _IssueAsk:
+    lane: model.Lane
+    source: str
+    kind: _AskKind
+    reason: str
+
+
+@dataclass(frozen=True)
+class _TrackerAsks:
+    issues: dict[str, _IssueAsk]
+    link_host: str
+    complete: bool
 
 
 def _current_item_copies(
@@ -1097,121 +1102,154 @@ def _current_item_copies(
     return copies
 
 
-def _item_ask_reasons(
-    declarations: tuple[Declaration, ...],
-    reads: dict[int, _FreshTrackerRead],
-    freshest: dict[str, model.TrackerData],
+def _issue_ask(
+    rules: list[_AskCandidate],
+    evidence: list[tuple[str, model.TrackerAskIssue]],
+    revision: tuple[datetime, str] | None,
+) -> tuple[bool, _IssueAsk | None]:
+    viewers = {viewer for viewer, _ in evidence}
+    viewers.update(rule.viewer for rule in rules)
+    if not evidence or len(viewers) != 1:
+        return False, None
+
+    reference = evidence[0][1]
+    qualifying = []
+    kind: _AskKind = "decision"
+    for rule in rules:
+        matches = reference.matches(rule.labels)
+        review = reference.matches(rule.reviews)
+        if any(
+            issue.matches(rule.labels) != matches or issue.matches(rule.reviews) != review
+            for _, issue in evidence
+        ):
+            return False, None
+        if matches:
+            qualifying.append(rule)
+            if review:
+                kind = "review"
+
+    if not qualifying:
+        return True, None
+    winner = max(qualifying, key=lambda rule: _ask_revision(rule.issue.lane, rule.source))
+    lane = winner.issue.lane
+    if revision is not None and _issue_revision(lane) != revision:
+        lane = max((issue.lane for _, issue in evidence), key=lambda item: item.goal or "")
+    common = set.intersection(*(set(issue.labels) for _, issue in evidence))
+    label = min(
+        (label for rule in qualifying for label in rule.labels if label in common), default=None
+    )
+    reason = (
+        f"Labelled {label} and assigned to you."
+        if label is not None
+        else "An open tracker ask is assigned to you."
+    )
+    return True, _IssueAsk(lane, winner.source, kind, reason)
+
+
+def _issue_ask_decisions(
+    candidates: dict[str, list[_AskCandidate]],
+    observations: dict[str, list[tuple[str, model.TrackerAskIssue]]],
     copies: dict[str, list[tuple[int, model.Lane]]],
-) -> dict[str, str]:
-    # A newer issue revision can displace an earlier ask even when its
-    # declaration did not opt into asks. Unrelated unread asks do not vote.
-    measured: dict[int, tuple[str, dict[str, model.TrackerAskIssue]]] = {}
-    for index, fresh in reads.items():
-        if not declarations[index].ask_labels:
+    ask_indices: set[int],
+    measured: dict[int, set[str]],
+) -> tuple[dict[str, _IssueAsk], bool]:
+    asks = {}
+    complete = True
+    for slug, rules in candidates.items():
+        if not grammar.is_safe_lane_id(slug):
             continue
-        (goal,) = fresh.data.goals
-        read = fresh.data.ask_read
-        current = freshest[goal.id].ask_read
-        if read is not None and current is not None and read.viewer == current.viewer:
-            measured[index] = read.viewer, {issue.lane.slug: issue for issue in read.issues}
-    reasons = {}
-    for slug, lanes in copies.items():
-        identities = {_coordinate(lane.issue) if lane.issue else None for _, lane in lanes}
-        if len(identities) != 1:
+        current = copies.get(slug, [])
+        identities = {_coordinate(lane.issue) if lane.issue else None for _, lane in current}
+        if len(identities) > 1 or any(
+            index in ask_indices and slug not in measured.get(index, ()) for index, _ in current
+        ):
+            complete = False
             continue
+        revision = _issue_revision(current[0][1]) if current else None
         evidence = [
-            (viewer, issues.get(slug), declarations[index].ask_labels)
-            for index, _ in lanes
-            if declarations[index].ask_labels
-            for viewer, issues in (measured.get(index, ("", {})),)
+            (viewer, issue)
+            for viewer, issue in observations[slug]
+            if revision is None or _issue_revision(issue.lane) == revision
         ]
-        if reason := _confirmed_ask_reason(evidence):
-            reasons[slug] = reason
-    return reasons
+        known, ask = _issue_ask(rules, evidence, revision)
+        complete &= known
+        if ask is not None:
+            asks[slug] = ask
+    return asks, complete
 
 
 def _tracker_asks(
     declarations: tuple[Declaration, ...],
     reads: dict[int, _FreshTrackerRead],
+    freshest: dict[str, model.TrackerData],
+    copies: dict[str, list[tuple[int, model.Lane]]],
     sources: list[dict[str, Any]],
     lanes: tuple[model.Lane, ...],
-    marked: _Marked = None,
-) -> list[dict[str, Any]] | None:
-    freshest = _freshest_goals(reads)
-    copies: dict[str, list[model.TrackerAskIssue]] = defaultdict(list)
+) -> _TrackerAsks:
+    observations: dict[str, list[tuple[str, model.TrackerAskIssue]]] = defaultdict(list)
     candidates: dict[str, list[_AskCandidate]] = defaultdict(list)
-    account = None
-    for index, declaration in enumerate(declarations):
-        if not declaration.ask_labels:
-            continue
+    accounts = set()
+    measured = {}
+    ask_indices = {index for index, source in enumerate(declarations) if source.ask_labels}
+    for index in sorted(ask_indices):
+        declaration = declarations[index]
         fresh = reads.get(index)
         if fresh is None or (read := fresh.data.ask_read) is None:
-            return None
+            continue
         (goal,) = fresh.data.goals
         current = freshest[goal.id].ask_read
         if current is None or current.viewer != read.viewer:
-            return None
-        if account is not None and account != (declaration.provider, read.viewer):
-            return None
-        account = declaration.provider, read.viewer
+            continue
+        accounts.add((declaration.provider, read.viewer))
+        measured[index] = {issue.lane.slug for issue in read.issues}
         for issue in read.issues:
-            copies[issue.lane.slug].append(issue)
-        source_label = sources[index]["label"]
+            observations[issue.lane.slug].append((read.viewer, issue))
+        # The freshest membership supplies the scope. A declaration can still
+        # contribute its rule when another source has newer facts for the issue.
         for issue in current.issues:
             candidates[issue.lane.slug].append(
-                (issue, declaration.ask_labels, declaration.review_labels, source_label)
+                _AskCandidate(
+                    issue,
+                    declaration.ask_labels,
+                    declaration.review_labels,
+                    sources[index]["label"],
+                    read.viewer,
+                )
             )
 
-    link_host = "linear.app" if account is not None and account[0] == "linear" else "github.com"
-    return _publish_tracker_asks(candidates, copies, lanes, link_host, marked)
+    conflicts = {lane.slug for lane in lanes if lane.issue_conflict} & candidates.keys()
+    for slug in conflicts:
+        del candidates[slug]
+    asks, complete = _issue_ask_decisions(candidates, observations, copies, ask_indices, measured)
+    link_host = (
+        "linear.app" if len(accounts) == 1 and next(iter(accounts))[0] == "linear" else "github.com"
+    )
+    return _TrackerAsks(
+        asks,
+        link_host,
+        complete and not conflicts and measured.keys() == ask_indices and len(accounts) == 1,
+    )
 
 
-def _publish_tracker_asks(
-    candidates: dict[str, list[_AskCandidate]],
-    copies: dict[str, list[model.TrackerAskIssue]],
+def _tracker_ask_rows(
+    asks: dict[str, _IssueAsk],
     lanes: tuple[model.Lane, ...],
     link_host: str,
-    marked: _Marked = None,
-) -> list[dict[str, Any]] | None:
-    asks: dict[str, tuple[model.Lane, str, _AskKind]] = {}
-    for slug, rules in candidates.items():
-        if not grammar.is_safe_lane_id(slug):
-            continue
-        qualifying: list[tuple[model.Lane, str, _AskKind]] = []
-        for issue, rule, reviews, source_label in rules:
-            matches = issue.matches(rule)
-            review = issue.matches(reviews)
-            # Only current membership supplies candidates. Enabled observations can still
-            # contradict a match, even when an alias no longer supplies the goal's lanes.
-            if any(
-                other.matches(rule) != matches or other.matches(reviews) != review
-                for other in copies[slug]
-            ):
-                return None
-            if matches:
-                qualifying.append((issue.lane, source_label, "review" if review else "decision"))
-        if qualifying:
-            newest_lane, source_label, _ = max(
-                qualifying, key=lambda row: _ask_revision(row[0], row[1])
-            )
-            kind: _AskKind = (
-                "review" if any(row[2] == "review" for row in qualifying) else "decision"
-            )
-            asks[slug] = newest_lane, source_label, kind
+    marked: _Marked,
+) -> list[dict[str, Any]]:
     lane_by_id = {lane.slug: lane for lane in _published_lanes(lanes)}
     # Preserve map order for attached asks and include measured asks without a published item.
     published = []
     for slug in dict.fromkeys((*lane_by_id, *asks)):
         if (ask := asks.get(slug)) is None:
             continue
-        issue_lane, source_label, kind = ask
         lane = lane_by_id.get(slug)
-        issue_ref = lane.issue if lane is not None else issue_lane.issue
+        issue_ref = lane.issue if lane is not None else ask.lane.issue
         row = {
-            "title": _text(issue_lane.goal),
+            "title": _text(ask.lane.goal),
             "linkHost": link_host,
-            "source": _text(source_label),
-            "kind": kind,
+            "source": _text(ask.source),
+            "kind": ask.kind,
             "lane": lane.slug if lane is not None else "",
             "goals": [_text(goal_id) for goal_id in lane.serves] if lane is not None else [],
             "link": links.published(links.issue_address(issue_ref), marked)
@@ -1313,20 +1351,28 @@ def _with_tracker_reads(
 
     def render(
         reads: dict[int, _FreshTrackerRead],
-    ) -> tuple[model.PlanModel, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[
+        model.PlanModel,
+        list[dict[str, Any]],
+        list[dict[str, Any]],
+        list[dict[str, Any]],
+        _TrackerAsks,
+    ]:
         freshest = _freshest_goals(reads)
         copies = _current_item_copies(reads, freshest)
         merged = _merge_tracker_rows(
             plan, freshest.values(), lane_folders, admitted_folder, current_copies=copies
         )
         joins = _lane_sessions(merged.lanes, published, ancestry, checkout)
-        reasons = _item_ask_reasons(settings.trackers, reads, freshest, copies)
+        asks = _tracker_asks(
+            settings.trackers, reads, freshest, copies, tracker_sources, merged.lanes
+        )
         lanes = _lanes(
             merged.lanes,
             joins,
             text,
             marked,
-            ask_reasons=reasons,
+            ask_reasons={slug: ask.reason for slug, ask in asks.issues.items()},
             hidden_issue_text=hidden_issue_text,
         )
         return (
@@ -1334,6 +1380,7 @@ def _with_tracker_reads(
             _goals(merged.goals, lanes, text),
             lanes,
             [_source(source) for source in merged.sources[len(plan.sources) :]],
+            asks,
         )
 
     asks_enabled = any(source.ask_labels for source in settings.trackers)
@@ -1349,7 +1396,7 @@ def _with_tracker_reads(
             if not settings.trackers[index].issue_text
             for lane in freshest[fresh.data.goals[0].id].lanes
         )
-        merged, goals, lanes, folder_sources = render(reads)
+        merged, goals, lanes, folder_sources, asks = render(reads)
         updates = _tracker_updates(reads, render, goals, lanes, local_sources, tracker_sources)
         # Folder admission and the session join can finish after a read's deadline.
         # Rebuild without reads that expired while projecting the board.
@@ -1376,12 +1423,13 @@ def _with_tracker_reads(
                     ],
                 },
             )
-            if asks_enabled:
-                asks = _tracker_asks(
-                    settings.trackers, still_fresh, tracker_sources, merged.lanes, marked
+            if asks.complete:
+                projected.update(
+                    trackerAsks=_tracker_ask_rows(
+                        asks.issues, merged.lanes, asks.link_host, marked
+                    ),
+                    trackerAsksFreshForMs=next_ask_lifetime,
                 )
-                if asks is not None:
-                    projected.update(trackerAsks=asks, trackerAsksFreshForMs=next_ask_lifetime)
             return projected
         tracker_sources, reads = next_sources, still_fresh
     local_sources.extend(tracker_sources)
