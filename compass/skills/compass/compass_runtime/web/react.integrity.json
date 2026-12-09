@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2651295,
+    "bytes": 2651423,
     "file": "react.html",
-    "sha256": "6826fda53ee4ca5787e78cfa5cca7548e02b2400bc12844fa079e8034b45321c"
+    "sha256": "6d11b767a6d2ce06605659938fbdf28387355ddf60ace30f00cad292687be408"
   },
   "format": 1,
   "frontend": "react",
@@ -1407,7 +1407,7 @@
       },
       {
         "file": "frontend/src/settings/YourDataCard.tsx",
-        "sha256": "442e11bdfaac21715ed542705719fecf654e531dc524a85575dcbfd080330fa1"
+        "sha256": "7bfd06bc3a5aa7deaca5d12e2b645f0ab2e40aa53bf4e375a9dd08ffc2c68c57"
       },
       {
         "file": "frontend/src/settings/index.ts",
