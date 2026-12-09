@@ -158,6 +158,9 @@ class AssessTest(TempDirTest):
         self.assertTrue(watch_pr.assess(both, logs, [], "", macos_required=True).armable)
         skipped = [*linux, check("Tests (macos-latest)", "SKIPPED", 2)]
         self.assertFalse(watch_pr.assess(skipped, logs, [], "", macos_required=True).armable)
+        # A macOS job its lane skipped does not hold a branch whose macOS tests passed.
+        lane_skipped = [*both, check("Frontend (macos-latest)", "SKIPPED", 3)]
+        self.assertTrue(watch_pr.assess(lane_skipped, logs, [], "", macos_required=True).armable)
         cancelled = [*linux, check("Tests (macos-latest)", "CANCELLED", 2)]
         self.assertTrue(watch_pr.assess(cancelled, logs, [], "", macos_required=True).red)
 
