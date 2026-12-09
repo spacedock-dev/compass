@@ -35,7 +35,7 @@ Each entry in `trackers` is one source. You can list up to 32.
 | `project` | Linear, required | The project's name or ID. |
 | `milestone` | Linear, with `"kind": "milestone"` | The project milestone's name or ID. |
 | `done_when` | Any source | Shows your sentence under Done when on the goal. Use one nonblank line, up to 128 characters, with no control characters. Omit it if you have no completion condition to list. |
-| `ask_labels` | Any source | Selects labeled issues for Waiting on you. A newer issue revision can remove an ask even if its source has no ask labels. See [Show tracker asks](05-plan-board.md#show-tracker-asks). |
+| `ask_labels` | Any source | Selects labeled issues for Waiting on you. When Compass reads a newer revision of one of those issues without checking its labels and assignment, the list says tracker asks are not measured. See [Show tracker asks](05-plan-board.md#show-tracker-asks). |
 | `review_labels` | Any source | Marks matching asks as reviews. Each label must also be in `ask_labels` on the same source. |
 | `blocked_labels` | Any source | Marks an item Blocked when a label matches exactly, including case. Same list format as `ask_labels`. |
 | `issue_text` | Any source | On by default. `"issue_text": false` skips reading issue summaries and checklists for this source, and checklist counts are then unavailable. See [published plan fields](../../SECURITY.md#published-plan-fields). |
