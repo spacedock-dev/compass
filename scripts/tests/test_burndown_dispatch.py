@@ -168,7 +168,7 @@ class BuildCommandTest(unittest.TestCase):
     def test_a_codex_or_claude_launch_without_an_effort_is_refused_before_it_starts(self) -> None:
         # Codex exits at config load on an empty model_reasoning_effort, after admission.
         for cli in ("codex", "claude"):
-            with self.subTest(cli=cli), self.assertRaises(dispatch.BurndownError):
+            with self.subTest(cli=cli), self.assertRaises(bdlib.BurndownError):
                 self.build(cli, effort="")
 
     def test_a_codex_resume_keeps_the_session_and_grants_the_run_directory(self) -> None:
