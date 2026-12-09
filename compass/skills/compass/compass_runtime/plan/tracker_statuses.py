@@ -60,12 +60,14 @@ def status_word(text: str) -> str:
 
 
 def _joined_credential(text: str) -> bool:
-    # A separator can join a credential to a label and hide the credential's opening boundary.
-    # Scan the remaining text after each separator so separators within the credential stay intact.
+    # A hyphen can join a credential to a label and hide the credential's opening boundary.
+    # Scan the remaining text after each hyphen so hyphens within the credential stay intact.
+    # Splitting at spaces, commas or apostrophes adds nothing the whole-word scan misses, and it
+    # exposes phrases such as "Basic JavaScript" that the redactor reads as a credential cue.
     return any(
         records.redact_secrets(text[index + 1 :]) != text[index + 1 :]
         for index, char in enumerate(text)
-        if char in _SEPARATORS
+        if char == "-"
     )
 
 

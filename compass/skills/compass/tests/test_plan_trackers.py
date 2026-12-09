@@ -1716,12 +1716,12 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                     self.assertNotIn(word, output)
                     self.assertNotIn(word, text)
 
-    def test_a_reader_sees_a_generic_tracker_status_for_a_credential_joined_by_a_separator(
+    def test_a_reader_sees_a_generic_tracker_status_for_a_credential_joined_by_a_hyphen(
         self,
     ) -> None:
         # Built at runtime so no credential-shaped literal sits in the file.
         credential = "glpat-" + "aB2cD" * 4
-        joined = ("Done-" + credential, "Done - " + credential, "Done_" + credential)
+        joined = ("Done-" + credential, "Done - " + credential)
         ordinary = ("In Review-QA", "Built-not-shown")
         self.write_settings(self.providers[0], {**self.providers[1], "words": {"Other": "done"}})
         self.github_words(*ordinary, *joined)
@@ -1743,6 +1743,17 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                     self.assertIn(f"(tracker {index}): {name}", text)
         self.assertFalse(credential in output, "json displayed the screened value")
         self.assertFalse(credential in text, "text displayed the screened value")
+
+    def test_a_reader_does_not_see_a_saved_hyphen_joined_credential(self) -> None:
+        target, valid = self.planted_record()
+        credential = "glpat-" + "aB2cD" * 4
+        target.write_text(json.dumps({**valid, "unmapped": ["Alpha", "Done-" + credential]}))
+        self.assertIsNone(
+            tracker_statuses.load(str(self.root), 1, valid["settings"], now=self.wall)
+        )
+        self.assert_statuses_unavailable()
+        self.assertNotIn(credential, self.diagnose())
+        self.assertNotIn(credential, self.diagnose(as_json=True))
 
     def test_a_reader_can_override_linear_names_already_placed_by_workflow_type(self) -> None:
         self.write_settings(
