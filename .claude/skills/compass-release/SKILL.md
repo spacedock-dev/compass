@@ -1,6 +1,6 @@
 ---
 name: compass-release
-description: Use when cutting a Compass release, choosing the major, minor or patch bump from what changed since the last tag, pushing the tag, confirming the Release workflow landed, and optionally announcing it in Slack.
+description: Use when cutting a Compass release, choosing the major, minor or patch bump from what changed since the last tag, pushing the tag, confirming the Release workflow landed, and optionally announcing it in Slack and in the Spacedock Discord's public #changelog channel.
 ---
 
 # compass-release
@@ -38,6 +38,10 @@ references to Compass's own development tracking. Repeat both checks on the actu
 - For the announcement only: a Slack capability that can resolve a channel and post to it, and the
   `humanizer:humanizer` skill. Both are optional. Missing either costs the announcement and
   nothing else.
+- For the Discord post only: the `#changelog` channel's webhook URL, stored in
+  `~/.config/compass-release/discord-changelog-webhook` with mode `600`. A server admin creates it
+  under the channel's Edit Channel, Integrations, Webhooks, and saves it there with `pbpaste` so it
+  is never typed or pasted into a session. Missing, it costs the Discord post and nothing else.
 
 If a prerequisite for the release itself is missing, stop before the tag push and say which.
 
@@ -218,7 +222,8 @@ The proposal carries:
    `chore(release)` bump commit, prove its `git archive` with Python only, then move the tag onto
    it, advance `stable`, publish the Release, then stamp the version onto the marketplace listing and
    write it into the Homebrew formula.
-7. The question: cut it, and separately, do you want release notes posted to Slack afterwards?
+7. The question: cut it, and separately, do you want release notes posted afterwards to Slack, to
+   the Spacedock Discord's `#changelog`, to both or to neither?
 
 Prepare the complete public note before asking, including any generated changelog to be retained.
 Preview GitHub's generated notes for the proposed tag, previous tag and exact release head. Check
@@ -232,7 +237,7 @@ authorized GitHub release operation, then the same release resumed with its actu
 Reconcile its version, tag and stable state before claiming it complete; do not infer those outcomes
 from the existence of a curated note. A preview checks specific bytes, not future generation.
 
-Ask the Slack question here so the run has one interruption rather than two. The notes themselves
+Ask the announcement question here so the run has one interruption rather than two. The notes themselves
 still get their own approval in step 7, because nobody can approve text they have not read.
 
 ## 5. Cut it
@@ -493,7 +498,7 @@ Only after step 6 confirms the Release exists. Announcing a release that has not
 worse than not announcing.
 
 **Write the notes for a person, not a changelog.** GitHub already generated the full changelog,
-and the Slack message that repeats it is noise. Slack gets what changed for
+and an announcement that repeats it is noise. Slack and Discord get what changed for
 someone using Compass, and a link.
 
 Aim for a short paragraph or a few bullets: the version, the one or two things worth knowing,
@@ -515,6 +520,11 @@ section](../sync-docs/SKILL.md#voice-and-tone), which exists
 precisely because this repository does not vendor the tool. No em dashes, no mechanical boldface,
 sentence case, no AI-vocabulary words, no participle tails, no upbeat closer.
 
+Each destination gets its own approval of its own final text. A yes for the Slack text is not a
+yes for the Discord text, and an edit after approval needs approval again.
+
+### Slack
+
 Resolve the channel at run time rather than trusting a remembered id:
 
 - Search Slack for the `#agentchat` channel and take its id from the result.
@@ -522,6 +532,71 @@ Resolve the channel at run time rather than trusting a remembered id:
 - Send only on an explicit yes. If they would rather see it in Slack first, post it as a draft
   instead of a message and let them send it.
 - Report the message link back.
+
+### Discord `#changelog`
+
+**This is a public post.** The Spacedock Discord is the community server. People outside the team
+read `#changelog`, and a post there gets quoted, forwarded and screenshotted beyond it. Hold the
+text to the same public standard as the GitHub Release body, and write it for that body's hardest
+reader: someone who installed Compass and followed none of the work.
+
+- Say what a user sees or can now do. Leave out what only the team sees: CI, tests, stories, the
+  release workflow, the merge queue, refactors and docs-only changes. If nothing user-visible
+  shipped, say it is a maintenance release in one line, or skip the post and tell the operator why.
+- Use the board's own words, from [the glossary](../../../docs/design-calm-compass.md#glossary).
+  Leave out the team's working vocabulary: issue keys, tracker and project names, roadmap and
+  promise ids, layers, lenses, burndowns, branch names, module and file names. A command or flag a
+  user types is fine.
+- No people's names or handles, including the `by @author` lines GitHub generates. No customer or
+  company names. No screenshots of real sessions; the
+  [screenshot evidence policy](../../../docs/design-calm-compass.md#screenshot-evidence-policy)
+  applies here as everywhere.
+- No claim the range does not contain, and nothing about future work: no roadmap, no dates.
+- Link the public GitHub Release. Wrap each link in angle brackets (`<https://...>`) so Discord
+  does not attach a preview card to it.
+
+**Cover every release since the last post.** `~/.config/compass-release/discord-posted.log` holds
+one tab-separated line per post: the versions it covered, the date and the message id. Fold every
+published version after the last line into one post, headed with all of them ("Compass 3.7.0 and
+3.7.1"). If the log is missing, ask the operator which version was posted last.
+
+**Shape.** Discord Markdown: a `##` heading with the version or versions, a line with the release
+date, then the bullets, grouped under a short label per reader task when there are more than three.
+A message holds at most 2,000 characters. Count with `wc -m`, and if the text is over, cut to what
+matters most and lean on the Release link rather than splitting it into several messages.
+
+**Check, then ask.** Save the final text to a uniquely named file in the session scratch directory,
+run `scripts/validate_plugins.py --public-text` on that exact file, and read it once more against
+the list above, which the validator does not check. Show the operator the text and say it goes to
+the public `#changelog`. Post only on an explicit yes to that text.
+
+**Post it without exposing the webhook.** The URL is a credential: anyone holding it can post to
+the channel. Never print it, `cat` its file, put it on a command line, or copy it into a commit,
+PR, log or chat. Hand it to `curl` on standard input, as below. Its GET response also carries the
+webhook's token, so print only the fields named here.
+
+```bash
+NOTE=<the approved file>
+HOOK=~/.config/compass-release/discord-changelog-webhook
+SCRATCH=<the session scratch directory>
+# Read-only check: the name must be "Compass releases" and channel_id must match the log's.
+printf 'url = "%s"\n' "$(tr -d '[:space:]' < "$HOOK")" \
+  | curl -sS --fail --config - | jq '{name, channel_id, guild_id}'
+# allowed_mentions stops any @everyone, @here or role text in the note from pinging anyone.
+jq -Rs '{content: ., username: "Compass releases", allowed_mentions: {parse: []}}' "$NOTE" \
+  > "$SCRATCH/discord-payload.json"
+printf 'url = "%s?wait=true"\n' "$(tr -d '[:space:]' < "$HOOK")" \
+  | curl -sS --fail --config - -H 'Content-Type: application/json' \
+      --data-binary @"$SCRATCH/discord-payload.json" | jq '{id, channel_id, timestamp}'
+```
+
+Then append the post to the log
+(`printf '%s\t%s\t%s\n' "<versions>" "$(date +%F)" "<id>" >> ~/.config/compass-release/discord-posted.log`)
+and report `https://discord.com/channels/<guild_id>/<channel_id>/<id>` back.
+
+If the URL is ever exposed, say so at once and have the operator delete the webhook under
+`#changelog`'s Edit Channel, Integrations, Webhooks, then create a new one. Deleting it is what
+stops the old URL working.
 
 ## Hard rules
 
@@ -532,6 +607,9 @@ Never tag without an explicit yes in this run. Approval for a previous release i
 this one.
 
 Never announce before `gh release view` succeeds.
+
+Never post to Discord text the operator has not approved in this run, and never print the Discord
+webhook URL or pass it as a command argument.
 
 Never put a claim in the notes that is not in the commit range. Nothing else in this process has a
 check that would catch it.
