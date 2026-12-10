@@ -101,7 +101,7 @@ def _session_rows(
         # populated `session_v2` would read as "No session found".
         answered_empty = True
         v2_read = v2_read or select is v2_select
-    # `not v2_read` only saves a query: a v2 select that answered empty already proved it has no rows.
+    # `not v2_read` only saves a query: an empty v2 select already proved no rows.
     if answered_empty and not v2_read and _v2_has_rows(con):
         # `session_v2` holds rows this build cannot select, so the empty 1.x table
         # is not evidence that there are no sessions.
