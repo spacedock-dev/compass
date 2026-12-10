@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -68,22 +69,44 @@ def _joined_credential(text: str) -> bool:
     # value behind a lone cue word to its own shape: "Docs-Basic JavaScript" is a label, a base64
     # value is not. Any other cue, such as a login before a password, still refuses.
     return any(
-        not cued or " ".join(cue.split()).casefold() not in _LONE_CUES or _credential_shaped(value)
+        not cued or not _named_after_cue(" ".join(cue.split()).casefold(), value)
         for index, char in enumerate(text)
         if char == "-"
         for cue, value, cued in records.secret_values(text[index + 1 :])
     )
 
 
-_LONE_CUES = frozenset({"basic", "token", "negotiate", "ntlm", "bearer", "default password"})
+# Only the cues that real status labels need. A word after Token, NTLM or Negotiate refuses.
+_LONE_CUES = frozenset({"basic", "default password"})
+
+
+def _named_after_cue(cue: str, value: str) -> bool:
+    # Short base64 can have a word's letters and capitals, so after Basic a value that decodes
+    # to name:password refuses even when it is shaped like a word.
+    return (
+        cue in _LONE_CUES
+        and not _credential_shaped(value)
+        and not (cue == "basic" and _basic_pair(value))
+    )
 
 
 def _credential_shaped(value: str) -> bool:
+    # A hyphen joins a passphrase's words as readily as a label's, so it refuses the value.
     # 16 characters is the length the redactor's own cue rules read as a credential.
-    pieces = [piece for piece in re.split("[ -]", value) if piece]
-    return not pieces or any(
-        len(piece) >= 16 or _WORD_CASE.fullmatch(_case(piece)) is None for piece in pieces
+    pieces = value.split()
+    return (
+        "-" in value
+        or not pieces
+        or any(len(piece) >= 16 or _WORD_CASE.fullmatch(_case(piece)) is None for piece in pieces)
     )
+
+
+def _basic_pair(value: str) -> bool:
+    try:
+        decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode()
+    except ValueError:  # binascii.Error, UnicodeDecodeError and non-ASCII text
+        return False
+    return ":" in decoded and decoded.isprintable()
 
 
 # Lowercase, capitalised or camel-case words; each capital leads at least two lowercase letters.

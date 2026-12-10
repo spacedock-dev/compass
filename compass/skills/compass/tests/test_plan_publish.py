@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import errno
 import io
@@ -99,6 +100,17 @@ def request(
     handler.handle()
     head, body = handler.wfile.getvalue().split(b"\r\n\r\n", 1)
     return int(head.split()[1]), head, body
+
+
+def word_shaped_basic_credential() -> str:
+    # A real Basic credential, base64 of name:word, whose base64 has a word's letters and
+    # capitals. Searched at runtime so no credential-shaped literal sits in the file.
+    for name in ("anna", "mark", "bill", "judy"):
+        for word in ("calm", "fast", "able"):
+            value = base64.b64encode(f"{name}:{word}".encode()).decode()
+            if len(value) < 16 and re.fullmatch(r"[a-z]*(?:[A-Z][a-z]{2,})*", value):
+                return value
+    raise AssertionError("no word-shaped Basic credential in the list")
 
 
 def session_reference_keys(references: list[Any] | None) -> list[str] | None:
@@ -4219,6 +4231,9 @@ class PlanPublicationTest(PlanRepoTestCase):
             ("Done-", "glpat-" + "aB2cD" * 4),
             ("Done-Basic ", "dXNl" + "cjpw" + "YXNz"),
             ("Fix-default password ", "Re" + "s3t"),
+            # A passphrase under the 32-character cap, so the line could otherwise name it.
+            ("Fix-default password ", "Red-" + "Oak-" + "Bay"),
+            ("Ops-Basic ", word_shaped_basic_credential()),
         )
         text, words = self.diagnose_plan_file_statuses(
             (*named, *(label + value for label, value in joins))

@@ -44,7 +44,7 @@ from compass_runtime.plan import (
 
 from . import test_plan_linear as linear
 from .support import SERVER_PATH
-from .test_plan_publish import request
+from .test_plan_publish import request, word_shaped_basic_credential
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1757,12 +1757,12 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
     ) -> None:
         # Each credential-shaped value is built at runtime so no literal sits in the file.
         basic = "dXNl" + "cjpw" + "YXNz"
+        passphrase = "-".join(word.capitalize() for word in ("amber", "river", "stone", "lantern"))
         named = (
             "Docs-Basic JavaScript",
             "Needs-default password Reset",
             "Ops-Docs-Basic JavaScript",
             "Docs-BASIC JavaScript",
-            "Needs-default password Reset-Flow",
         )
         gitlab = "glpat-" + "aB2cD" * 4
         joins = (
@@ -1776,6 +1776,14 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             ("Needs-default password ", "Re" + "s3t"),
             ("Needs-default password ", "Q" + "w" * 16),
             ("Needs-default password ", "JBSW" + "YDPE" + "HPKP"),
+            # A hyphen in the value: a label's second word and a passphrase look the same.
+            ("Needs-default password ", "Reset" + "-Flow"),
+            ("Needs-default password ", passphrase),
+            ("Ops-Basic ", word_shaped_basic_credential()),
+            # Only Basic and default password may keep a word after them.
+            ("Docs-Token ", "Refresh" + "Flow"),
+            ("Ops-NTLM ", "Hunter" + "Pass"),
+            ("Ops-Negotiate ", "Hunter" + "Pass"),
             # More than a cue word: a login before the password, a header before the scheme.
             ("Ops-machine Build login Bot password ", "Hunter"),
             ("Ops-Authorization, Bearer ", "Rollout"),
@@ -1824,14 +1832,20 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
 
     def test_a_reader_does_not_see_a_saved_hyphen_joined_credential(self) -> None:
         target, valid = self.planted_record()
-        credential = "glpat-" + "aB2cD" * 4
-        target.write_text(json.dumps({**valid, "unmapped": ["Alpha", "Done-" + credential]}))
-        self.assertIsNone(
-            tracker_statuses.load(str(self.root), 1, valid["settings"], now=self.wall)
-        )
-        self.assert_statuses_unavailable()
-        self.assertNotIn(credential, self.diagnose())
-        self.assertNotIn(credential, self.diagnose(as_json=True))
+        # Built at runtime so no credential-shaped literal sits in the file.
+        passphrase = "-".join(word.capitalize() for word in ("amber", "river", "stone", "lantern"))
+        for label, credential in (
+            ("Done-", "glpat-" + "aB2cD" * 4),
+            ("Needs-default password ", passphrase),
+        ):
+            with self.subTest(label=label):
+                target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label + credential]}))
+                self.assertIsNone(
+                    tracker_statuses.load(str(self.root), 1, valid["settings"], now=self.wall)
+                )
+                self.assert_statuses_unavailable()
+                self.assertNotIn(credential, self.diagnose())
+                self.assertNotIn(credential, self.diagnose(as_json=True))
 
     def test_a_reader_can_override_linear_names_already_placed_by_workflow_type(self) -> None:
         self.write_settings(
