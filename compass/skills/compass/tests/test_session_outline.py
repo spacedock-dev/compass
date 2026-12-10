@@ -2936,7 +2936,9 @@ class OutlineResumeTest(unittest.TestCase):
             [c["title"] for b in final["blocks"] for c in b["checks"] if "new" in c["title"]],
         )
 
-    def test_a_rewrite_between_confirming_and_using_a_record_is_never_shown_whole(self) -> None:
+    def test_growth_the_read_finds_is_withheld_and_growth_the_poll_finds_is_unconfirmed(
+        self,
+    ) -> None:
         transcript = self.large(6)
         self.settle()
         for where in ("confirm", "finish"):
@@ -2977,8 +2979,13 @@ class OutlineResumeTest(unittest.TestCase):
                 )
                 with patched:
                     moved = self.poll()
-                self.assertFalse(moved["coverage"] and moved["coverage"]["complete"])
-                if where == "finish":
+                if where == "confirm":
+                    # The read's own end check sees the growth: the update is withheld.
+                    self.assertEqual("stale", moved["state"])
+                else:
+                    # Only the poll's later check sees it: published unconfirmed (rule 7).
+                    self.assertEqual("ok", moved["state"])
+                    self.assertFalse(moved["coverage"]["complete"])
                     self.assertIn("unconfirmed", self.reasons(moved))
                 self.settle()
 
@@ -3169,6 +3176,179 @@ class OutlineResumeTest(unittest.TestCase):
         self.assertFalse(result["coverage"]["complete"])
         self.assertIn("unconfirmed", self.reasons(result))
         self.assertTrue(result["blocks"], "earlier work was hidden while it was unconfirmed")
+
+    def planned(self, state: Any = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Poll until the outline is whole, returning its answer and summary plan."""
+        result: tuple[dict[str, Any], dict[str, Any] | None] = ({}, None)
+        for _ in range(60):
+            result = self.outline.for_session_with_plan(
+                self.config, state or self.state, "claude", "root"
+            )
+            if result[0]["coverage"] and result[0]["coverage"]["complete"]:
+                break
+        self.assertTrue(result[0]["coverage"]["complete"], "the outline never finished")
+        return result
+
+    def test_a_grown_record_never_quotes_the_summary_plan_from_before_it_grew(self) -> None:
+        transcript = self.large(20)
+        _answer, first = self.planned()
+        assert first is not None
+        self.assertTrue(first["complete"])
+        before = len(transcript.rows)
+        for n in range(400):
+            transcript.prompt(f"Growth request {n}: {'word ' * 60}")
+        self.append(transcript, before)
+        _answer, plan = self.planned()
+        _answer, fresh = self.planned(build_runtime_state(self.config, started=1))
+        assert fresh is not None
+        self.assertTrue(fresh["complete"])
+        self.assertNotEqual(first["parts"], fresh["parts"])
+        # A plan off a partial read is never quoted; a whole one must be the grown record's.
+        if plan is not None and plan["complete"]:
+            self.assertEqual(fresh, plan)
+
+    def test_many_helpers_that_made_calls_do_not_refuse_the_outline(self) -> None:
+        self.large(1)
+        directory = self.path.with_suffix("") / "subagents"
+        for index in range(160):
+            child = Transcript(self.root)
+            child.bash(f"pytest tests/helper_{index}.py", "1 passed")
+            for row in child.rows:
+                row["isSidechain"] = True
+            child.save(directory / f"agent-{index:04x}.jsonl")
+        final = self.settle(polls=200)
+        self.assertIsNone(final.get("reason"))
+        self.assertEqual(160, sum(b["counts"]["subagent_entries"] for b in final["blocks"]))
+        # The call filters are the outline's, held once on the main record.
+        self.assertTrue(all(child.calls_since == 0 for _, child in self.kept().children))
+
+    def test_a_fresh_only_read_stays_fresh_only_across_a_second_growth(self) -> None:
+        transcript = self.large()
+        before = len(transcript.rows)
+        call = transcript.bash("pytest tests/test_flip.py", "1 passed")
+        self.append(transcript, before)
+        self.settle(self.small, polls=200)
+        before = len(transcript.rows)
+        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+        self.append(transcript, before)
+        self.check(self.poll(self.small), self.small)
+        self.assertTrue(self.kept().fresh_only)
+        restarted = self.kept().frontier.end_offset
+        before = len(transcript.rows)
+        transcript.prompt("Growth before the fresh read completes.")
+        self.append(transcript, before)
+        result = self.poll(self.small)
+        self.check(result, self.small)
+        self.assertFalse(result["coverage"]["complete"])
+        # Read from zero again, not resumed past where the first fresh refresh stopped.
+        self.assertTrue(self.kept().fresh_only)
+        self.assertLessEqual(self.kept().frontier.end_offset, restarted)
+        final = self.settle(self.small, polls=200)
+        self.assertEqual(1, sum(b["counts"]["checks_failed"] for b in final["blocks"]))
+        self.assertFalse(self.kept().fresh_only)
+
+    def test_a_busy_poll_after_the_record_grew_does_not_return_the_earlier_answer(self) -> None:
+        transcript = self.large(6)
+        first = self.settle()
+        slot = next(iter(self.state.session_outline_slots.values()))
+        self.assertTrue(slot.lock.acquire(blocking=False))
+        try:
+            # Held, with the record unchanged: the earlier answer is still the answer.
+            self.assertIs(first, self.poll())
+            before = len(transcript.rows)
+            transcript.prompt("Another request.")
+            self.append(transcript, before)
+            busy = self.poll()
+        finally:
+            slot.lock.release()
+        self.assertIsNot(first, busy)
+        self.assertEqual(("unavailable", "outline_busy"), (busy["state"], busy["reason"]))
+        self.settle()
+
+    def test_a_helper_that_was_read_then_turns_unreadable_is_reported_unreadable(self) -> None:
+        main = self.large(4)
+        child = Transcript(self.root)
+        child.bash("pytest tests/helper.py", "1 passed")
+        for row in child.rows:
+            row["isSidechain"] = True
+        helper = self.path.with_suffix("") / "subagents" / "agent-0001.jsonl"
+        child.save(helper)
+        self.assertEqual(1, sum(b["counts"]["subagent_entries"] for b in self.settle()["blocks"]))
+        open_binary = self.source.runtime_io._open_binary
+
+        def unreadable(name: str, **kwargs: Any) -> Any:
+            if name == str(helper):
+                raise PermissionError(name)
+            return open_binary(name, **kwargs)
+
+        before = len(main.rows)
+        main.prompt("Continue.")
+        self.append(main, before)
+        stamp = self.source._stamp(helper.stat())
+        with mock.patch.object(self.source.runtime_io, "_open_binary", unreadable):
+            for _ in range(6):
+                result = self.poll()
+                self.check(result)
+        self.assertEqual(stamp, self.source._stamp(helper.stat()))
+        self.assertIn("unreadable_subagent", self.reasons(result))
+        self.assertNotIn("unconfirmed", self.reasons(result))
+        self.assertEqual(0, sum(b["counts"]["subagent_entries"] for b in result["blocks"]))
+
+    def test_a_stream_stopped_on_a_limit_is_not_left_waiting_to_be_checked_again(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("first " * 200)
+        transcript.prompt("second")
+        transcript.save(self.path)
+        boundary = len(self.path.read_bytes().splitlines(keepends=True)[0])
+        deadline = self.source.time.monotonic() + 30
+        _page, opened = self.source._read_outline_parent(
+            self.config, str(self.path), "claude", "root", max_bytes=boundary, deadline=deadline
+        )
+        _page, stopped = self.source._read_outline_parent(
+            self.config,
+            str(self.path),
+            "claude",
+            "root",
+            after=opened,
+            max_bytes=boundary,
+            deadline=deadline,
+        )
+        self.assertTrue(stopped.stopped)
+        stamp = self.source._stamp(self.path.stat())
+        helper = self.path.with_suffix("") / "subagents" / "agent-0001.jsonl"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("")
+        inventory = ((str(self.path), stamp), (str(helper), self.source._stamp(helper.stat())))
+        root = dataclasses.replace(stopped, inventory=inventory[:1])
+        resumed, _drops = self.source.resume_outline(
+            root, inventory, "claude", "root", str(self.path)
+        )
+        budget = self.source._Budget(10_000, deadline, deadline)
+        confirmed = self.source._outline_confirm(str(self.path), resumed, budget)
+        reasons = [region.reason for region in self.source._outline_unread(confirmed, "bytes")]
+        self.assertIn("outline_boundary_limit", reasons)
+        self.assertNotIn("unconfirmed", reasons)
+
+    def test_record_counts_say_what_was_read_while_it_is_checked_again(self) -> None:
+        transcript = self.large(4)
+        directory = self.path.with_suffix("") / "subagents"
+        for index in range(3):
+            child = Transcript(self.root)
+            child.bash(f"pytest tests/helper_{index}.py", "1 passed")
+            for row in child.rows:
+                row["isSidechain"] = True
+            child.save(directory / f"agent-{index:04x}.jsonl")
+        self.settle()
+        before = len(transcript.rows)
+        transcript.prompt("Another request.")
+        self.append(transcript, before)
+        with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 0):
+            result = self.poll()
+        self.assertEqual(["unconfirmed"], sorted(set(self.reasons(result))))
+        self.assertEqual(
+            {"main_complete": True, "helpers_complete": 3, "helpers_total": 3},
+            result["coverage"]["records"],
+        )
 
     def test_a_bounded_fuzz_never_shows_a_whole_outline_with_other_facts(self) -> None:
         for seed in range(60):

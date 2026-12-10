@@ -282,18 +282,23 @@ class OutlineCheckpoint:
     # until it completes once. Held by the main record's checkpoint.
     fresh_only: bool = False
     # Fixed-size filters of the call ids consumed before and since the latest resume point, held
-    # as integers so no raw bytes enter the retained graph; `getsizeof` charges their 32 KiB.
+    # as integers so no raw bytes enter the retained graph; `getsizeof` charges their 32 KiB. The
+    # main record's checkpoint alone holds them: a copy on every helper was charged per helper.
     calls_before: int = field(default=0, repr=False, compare=False)
     calls_since: int = field(default=0, repr=False, compare=False)
 
     @property
-    def parent_complete(self) -> bool:
+    def read_through(self) -> bool:
+        """Every byte under the current stamp was parsed, whether or not it is confirmed yet."""
         return (
             self.frontier is not None
             and self.frontier.end_offset == self.stamp[2]
             and not self.gaps
-            and self.confirmed == self.stamp
         )
+
+    @property
+    def parent_complete(self) -> bool:
+        return self.read_through and self.confirmed == self.stamp
 
     @property
     def complete(self) -> bool:
@@ -508,7 +513,8 @@ def _outline_metadata(checkpoint: OutlineCheckpoint) -> dict[str, Any]:
     if checkpoint.verify is not None:
         verify = checkpoint.verify
         metadata["verify"] = (verify.stamp, verify.index, verify.offset, verify.hash.digest())
-    # The filters are opaque bytes; their length is their whole cost.
+    # The filters are opaque; the checkpoint bound sees only their byte length. Their 32 KiB is
+    # charged once, by the fact graph's `getsizeof`, on the main record's checkpoint.
     metadata["calls_before"] = (checkpoint.calls_before.bit_length() + 7) // 8
     metadata["calls_since"] = (checkpoint.calls_since.bit_length() + 7) // 8
     return metadata
@@ -977,7 +983,9 @@ def _outline_parent_page(  # noqa: PLR0913, PLR0915 - one page read carries the 
         verify=checkpoint.verify,
         fresh_only=checkpoint.fresh_only,
         calls_before=checkpoint.calls_before,
-        calls_since=guard.since if guard is not None else checkpoint.calls_since,
+        calls_since=(guard.since if guard is not None else checkpoint.calls_since)
+        if checkpoint.stream == "parent"
+        else 0,
         gaps=(
             *checkpoint.gaps,
             *(region for region in read.unread if region.reason not in {"bytes", "time"}),
@@ -1630,6 +1638,17 @@ def _outline_retry_unreadable(
     return replace(after, children=tuple(children)) if changed else after
 
 
+def _outline_unconfirm(checkpoint: OutlineCheckpoint) -> OutlineCheckpoint:
+    """Ask for one stream's consumed bytes to be hashed again before it counts as complete.
+
+    A stream stopped on a limit is never confirmed, so it is left as it is: marking it would
+    say "checking again" for good about a stream nothing checks.
+    """
+    if checkpoint.frontier is None or checkpoint.stopped:
+        return checkpoint
+    return replace(checkpoint, confirmed=None, verify=None)
+
+
 def _outline_resume_stream(  # noqa: PLR0911 - each refusal restarts the stream
     checkpoint: OutlineCheckpoint, stamp: Stamp | None, drops: dict[str, int]
 ) -> OutlineCheckpoint | None:
@@ -1639,11 +1658,7 @@ def _outline_resume_stream(  # noqa: PLR0911 - each refusal restarts the stream
         # this one again too. Its consumed bytes are hashed again rather than trusted for a
         # refresh in which the outline might otherwise complete over a rewrite that left its
         # size and time alone.
-        return (
-            replace(checkpoint, confirmed=None, verify=None)
-            if checkpoint.frontier is not None
-            else checkpoint
-        )
+        return _outline_unconfirm(checkpoint)
     if (
         stamp is None
         or checkpoint.stopped
@@ -1776,7 +1791,13 @@ def _outline_confirm_stream(  # noqa: C901 - hash allowance, deadline and stamp 
     position = verify.offset if verify else (ranges[0].start if ranges else 0)
     state = verify.hash.state.copy() if verify else hashlib.sha256()
     try:
-        with runtime_io._open_binary(path, follow_links=checkpoint.stream == "parent") as source:  # noqa: SLF001
+        source_file = runtime_io._open_binary(path, follow_links=checkpoint.stream == "parent")  # noqa: SLF001
+    except OSError as error:
+        # What it rests on can no longer be read, and keeping its facts unconfirmed would wait
+        # for good. A fresh read reports the stream as unreadable instead.
+        raise _OutlineRestartError("outline_unreadable") from error
+    try:
+        with source_file as source:
             if _stamp(os.fstat(source.fileno())) != checkpoint.stamp:
                 return checkpoint
             while index < len(ranges):

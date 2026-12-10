@@ -657,10 +657,10 @@ def _report_records(
     current_stamps = dict(stamps)
     coverage["records"] = {
         "main_complete": bool(
-            checkpoint and checkpoint.parent_complete and checkpoint.stamp == stamps[0][1]
+            checkpoint and checkpoint.read_through and checkpoint.stamp == stamps[0][1]
         ),
         "helpers_complete": sum(
-            child.parent_complete and child.stamp == current_stamps.get(path)
+            child.read_through and child.stamp == current_stamps.get(path)
             for path, child in (checkpoint.children if checkpoint else ())
         ),
         "helpers_total": len(stamps) - 1,
@@ -712,7 +712,7 @@ def _limit_parent(
     public_coverage["notes"] = list(public_coverage["notes"])
     _report_records(public_coverage, old.checkpoint if old else None, stamps)
     answer.update(reason=reason, coverage=public_coverage)
-    result = (answer, old.result[1] if old else None)
+    result = (answer, old.result[1] if old and old.stamps == stamps else None)
     progress = _Progress(
         identity,
         old.checkpoint if old else None,
@@ -778,7 +778,8 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
             else None
         )
         if resumed is None:
-            raise _Restart(fresh_only=False)
+            # A fresh-only read stays fresh-only until it completes once (design rule 5).
+            raise _Restart(fresh_only=bool(after is not None and after.fresh_only))
         after, drops = resumed
         previous = _drop_facts(previous, drops)
     refusal, refusal_graph = _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
@@ -820,9 +821,11 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
     plan = _plan(page, config, deadline=deadline)  # Exact plans need the transient complete page.
     if (
         old
+        and old.stamps == stamps
         and old.result[1]
         and (plan is None or (not plan["complete"] and old.result[1]["parts"] >= plan["parts"]))
     ):
+        # A time cut within one generation keeps its plan; a resumed record grew past it.
         plan = old.result[1]
     coverage = replace(page.coverage, complete=checkpoint.complete) if page.coverage else None
     terminal = checkpoint.done and not checkpoint.confirming

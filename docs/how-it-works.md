@@ -91,7 +91,8 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
 - Project links to the project and counts its other sessions that were active today, as in
   "2 other sessions today · 1 working".
 - What's happened so far starts with Compass's outline, made from the record without a model.
-  If the record grows, Compass keeps what it has read and checks it again as it continues; if the record changes underneath it, Compass reads it again. When an outline is incomplete and
+  If the record grows, Compass keeps what it has read and checks it again as it continues; if
+  the record changes underneath it, Compass reads it again. When an outline is incomplete and
   Compass could count the Claude Code helper records, the card says how many it read in full
   and whether it finished the main record.
   Codex outlines only your messages. A Claude Code summary adds an opening paragraph and short
