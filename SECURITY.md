@@ -1630,8 +1630,11 @@ reads only session keys
 from the older snapshot to detect omissions. If the newest snapshot omits a session from the
 older one, records a collector failure or finds a session store it cannot read, Compass publishes
 `cannot-match` alongside any confirmed matches from the newest folders. This includes a store that
-disappears after discovery, a database path with a different identity at the post-open check,
-a worker store or session transcript that cannot be scanned, and an
+disappears after discovery, a Goose or OpenCode database that is no longer the file discovered
+(never opened) or whose open cannot be shown to hold that file (the descriptor SQLite opened
+is compared with the one checked, and where the platform lists no descriptors, as on Windows,
+the open is reported unreadable), a database path with a different identity at the post-open
+check, a worker store or session transcript that cannot be scanned, and an
 existing Goose, OpenCode or Cursor database when Python lacks SQLite support. A store absent at
 discovery or a readable empty store leaves coverage complete. Compass reads the OpenCode schemas
 listed in [Compatibility](COMPATIBILITY.md#opencode-session-stores).

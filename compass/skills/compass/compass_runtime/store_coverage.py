@@ -9,7 +9,7 @@ import stat
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NoReturn
 
 from . import io as runtime_io
 
@@ -362,13 +362,73 @@ def mtime(path: str) -> float | None:
     return stamp
 
 
+_FD_DIRECTORIES = ("/dev/fd", "/proc/self/fd")
+_BIND_ATTEMPTS = 3
+
+
+def _regular_file_descriptors() -> dict[int, tuple[int, int]] | None:
+    """Identity of every regular file this process holds open, or None where it can't be read."""
+    for directory in _FD_DIRECTORIES:
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            continue
+        found: dict[int, tuple[int, int]] = {}
+        for name in names:
+            try:
+                info = os.fstat(int(name))
+            except (OSError, ValueError):
+                continue  # the listing's own descriptor, or one closed since
+            if stat.S_ISREG(info.st_mode):
+                found[int(name)] = (info.st_dev, info.st_ino)
+        return found
+    return None
+
+
+def _open_bound(
+    path: str, state: RuntimeState, identity: tuple[int, int, int]
+) -> sqlite3_types.Connection | None:
+    """Open the database, or None when the connection can't be shown to hold the checked file.
+
+    Python's sqlite3 exposes no descriptor, and SQLite opens the main file by pathname inside
+    `connect`, so the path can name another file by then. Descriptors that appear across the
+    open are the only evidence of what it opened. Exactly
+    one new regular file must appear: another thread's open lands in the same window, and a
+    second descriptor that happens to match the checked file must not vouch for a replacement.
+    """
+    for _ in range(_BIND_ATTEMPTS):
+        before = _regular_file_descriptors()
+        connection = runtime_io.open_sqlite_read_only(path, state)
+        after = _regular_file_descriptors()
+        if before is None or after is None:
+            mark_unread()  # No descriptor table (Windows): nothing binds this open to the file.
+            return connection
+        opened = {fd: ident for fd, ident in after.items() if before.get(fd) != ident}
+        if len(opened) == 1:
+            if next(iter(opened.values())) == identity[:2]:
+                return connection
+            connection.close()
+            return None
+        connection.close()
+    return None
+
+
 def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
     coverage = _session_store_coverage.get()
     if coverage is not None and (path, coverage.harness) not in coverage.discovered:
         remember_discovered(path)
-    _account_for_store(path)
+    # Never hand SQLite a path that no longer names the file Compass checked.
+    if not _account_for_store(path):
+        return _refuse_open(path, state)
     try:
-        connection = runtime_io.open_sqlite_read_only(path, state)
+        if coverage is None:
+            connection = runtime_io.open_sqlite_read_only(path, state)
+        else:
+            identity = coverage.discovered.get((path, coverage.harness))
+            bound = None if identity is None else _open_bound(path, state, identity)
+            if bound is None:
+                return _refuse_open(path, state)
+            connection = bound
     except runtime_io.sqlite_module.Error:
         mark_unread()
         raise
@@ -377,6 +437,11 @@ def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
     if _account_for_store(path):
         return connection
     connection.close()
+    return _refuse_open(path, state)
+
+
+def _refuse_open(path: str, state: RuntimeState) -> NoReturn:
+    mark_unread()
     error = runtime_io.sqlite_module.OperationalError("database changed during open")
     runtime_io.record_store_error(state, path, error)
     raise error
