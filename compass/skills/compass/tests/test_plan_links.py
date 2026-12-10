@@ -28,7 +28,7 @@ from compass_runtime import cli, ends, events, git_config, reftable, state, stor
 from compass_runtime import io as runtime_io
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime import snapshot as runtime_snapshot
-from compass_runtime.collectors import opencode, pi
+from compass_runtime.collectors import goose, opencode, pi
 from compass_runtime.plan import links, model, session_join, settings, sources, tracker_refresh
 
 from .support import make_config
@@ -8226,6 +8226,287 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         _, board = app.collect_json(show_all=False)
         self.assertEqual([], json.loads(board)["sessions"])
         self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
+
+class StoreIdentityAtOpenTest(unittest.TestCase):
+    """A database is read only if it is the file Compass checked, for OpenCode and Goose."""
+
+    orc_issue: model.IssueRef | None = ORC_ISSUE
+    second_orc: model.IssueRef | None = None
+    # The sibling class owns these; borrowing keeps its tests from running a second time.
+    _host: Any = LaneJoinPublicationTest
+    root: Path
+    repo: Path
+
+    def setUp(self) -> None:
+        self._host.setUp(self)
+
+    def settings(self, **extra: Any) -> None:
+        self._host.settings(self, **extra)
+
+    def reads(self) -> tuple[tracker_refresh.Observation, ...]:
+        reads: tuple[tracker_refresh.Observation, ...] = self._host.reads(self)
+        return reads
+
+    def read_plan(self, app: Application) -> dict[str, Any]:
+        payload: dict[str, Any] = self._host.read_plan(self, app)
+        return payload
+
+    def published_sessions(
+        self, app: Application, lane: str
+    ) -> tuple[list[str] | None, str | None]:
+        published: tuple[list[str] | None, str | None] = self._host.published_sessions(
+            self, app, lane
+        )
+        return published
+
+    def store_plan_application(self, store: str, path: Path) -> tuple[Application, float]:
+        built: tuple[Application, float] = self._host.store_plan_application(self, store, path)
+        return built
+
+    def replace_harness_collection(
+        self, app: Application, harness: str, collect: Collector
+    ) -> None:
+        self._host.replace_harness_collection(self, app, harness, collect)
+
+    SCHEMAS = (
+        (
+            "opencode",
+            "opencode.data",
+            "opencode.db",
+            "CREATE TABLE session (id, parent_id, directory, title, time_updated)",
+            "INSERT INTO session VALUES ('{sid}', NULL, ?, 'Title', strftime('%s','now') * 1000)",
+        ),
+        (
+            "goose",
+            "goose.db",
+            "sessions.db",
+            "CREATE TABLE sessions (id, description, working_dir, updated_at)",
+            "INSERT INTO sessions VALUES ('{sid}', 'Title', ?, datetime('now'))",
+        ),
+    )
+
+    def seed(self, path: Path, schema: str, insert: str, sid: str) -> None:
+        with contextlib.closing(sqlite3.connect(path)) as con, con:
+            con.execute(schema)
+            con.execute(insert.format(sid=sid), (str(self.repo),))
+
+    def scenario(
+        self, harness: str, store: str, filename: str, schema: str, insert: str
+    ) -> tuple[Application, Path, Path, Path]:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        root = self.root / harness
+        root.mkdir()
+        db = root / filename
+        self.seed(db, schema, insert, "original")
+        replacement = root / "replacement.db"
+        self.seed(replacement, schema, insert, "replacement")
+        app, _ = self.store_plan_application(store, db if harness == "goose" else root)
+        return app, db, root / "saved.db", replacement
+
+    def assert_replacement_unread(self, app: Application, harness: str) -> None:
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual([], [row["sid"] for row in json.loads(board)["sessions"]])
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual([harness], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_sees_no_session_from_a_database_swapped_in_before_the_open(self) -> None:
+        collectors = {"opencode": opencode.collect, "goose": goose.collect}
+        for harness, store, filename, schema, insert in self.SCHEMAS:
+            with self.subTest(harness=harness):
+                app, db, saved, replacement = self.scenario(
+                    harness, store, filename, schema, insert
+                )
+                collect = collectors[harness]
+
+                def collect_replacement(
+                    *args: Any,
+                    db: Path = db,
+                    saved: Path = saved,
+                    replacement: Path = replacement,
+                    collect: Collector = collect,
+                ) -> list[runtime_sessions.Session]:
+                    db.rename(saved)
+                    replacement.rename(db)
+                    try:
+                        return collect(*args)
+                    finally:
+                        db.rename(replacement)
+                        saved.rename(db)
+
+                self.replace_harness_collection(app, harness, collect_replacement)
+                connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+                with mock.patch.object(sqlite3, "connect", side_effect=connect) as opened:
+                    self.assert_replacement_unread(app, harness)
+                # The replacement is never handed to SQLite, not merely closed afterwards.
+                self.assertEqual(
+                    [], [call for call in opened.call_args_list if str(db) in call.args[0]]
+                )
+
+    def test_a_reader_cannot_tell_when_a_database_is_replaced_and_restored_inside_the_open(
+        self,
+    ) -> None:
+        for harness, store, filename, schema, insert in self.SCHEMAS:
+            with self.subTest(harness=harness):
+                app, db, saved, replacement = self.scenario(
+                    harness, store, filename, schema, insert
+                )
+                connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+
+                def open_replacement_then_restore(
+                    uri: str,
+                    /,
+                    *,
+                    db: Path = db,
+                    saved: Path = saved,
+                    replacement: Path = replacement,
+                    connect: Callable[..., sqlite3.Connection] = connect,
+                    **kwargs: Any,
+                ) -> sqlite3.Connection:
+                    if uri != runtime_io.sqlite_ro_uri(str(db)):
+                        return connect(uri, **kwargs)
+                    db.rename(saved)
+                    replacement.rename(db)
+                    connection = connect(uri, **kwargs)
+                    db.rename(replacement)
+                    saved.rename(db)
+                    return connection
+
+                with mock.patch.object(
+                    sqlite3, "connect", side_effect=open_replacement_then_restore
+                ):
+                    self.assert_replacement_unread(app, harness)
+                self.assertTrue(db.exists())
+
+    def test_a_reader_cannot_tell_when_another_thread_opens_the_original_during_the_swap(
+        self,
+    ) -> None:
+        for harness, store, filename, schema, insert in self.SCHEMAS:
+            with self.subTest(harness=harness):
+                app, db, saved, replacement = self.scenario(
+                    harness, store, filename, schema, insert
+                )
+                connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+
+                def swap_and_open_original(
+                    uri: str,
+                    /,
+                    *,
+                    db: Path = db,
+                    saved: Path = saved,
+                    replacement: Path = replacement,
+                    connect: Callable[..., sqlite3.Connection] = connect,
+                    **kwargs: Any,
+                ) -> sqlite3.Connection:
+                    if uri != runtime_io.sqlite_ro_uri(str(db)):
+                        return connect(uri, **kwargs)
+                    db.rename(saved)
+                    replacement.rename(db)
+                    connection = connect(uri, **kwargs)
+                    # A second descriptor on the checked file must not vouch for the first.
+                    stray = os.open(saved, os.O_RDONLY)
+                    self.addCleanup(os.close, stray)
+                    db.rename(replacement)
+                    saved.rename(db)
+                    return connection
+
+                with mock.patch.object(sqlite3, "connect", side_effect=swap_and_open_original):
+                    self.assert_replacement_unread(app, harness)
+
+    def checked_database(self) -> tuple[Path, tuple[int, int, int]]:
+        _harness, _store, filename, schema, insert = self.SCHEMAS[0]
+        root = self.root / "bound"
+        root.mkdir()
+        db = root / filename
+        self.seed(db, schema, insert, "original")
+        info = db.stat()
+        return db, (info.st_dev, info.st_ino, info.st_mode)
+
+    def test_an_open_ambiguous_by_another_threads_file_is_retried_and_the_failed_one_closed(
+        self,
+    ) -> None:
+        db, identity = self.checked_database()
+        connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+        opened: list[sqlite3.Connection] = []
+
+        def connect_with_a_stray_first(uri: str, /, **kwargs: Any) -> sqlite3.Connection:
+            connection = connect(uri, **kwargs)
+            opened.append(connection)
+            if len(opened) == 1:  # another thread's open lands inside the first window only
+                stray = os.open(self.root / "bound" / "stray", os.O_RDONLY | os.O_CREAT)
+                self.addCleanup(os.close, stray)
+            return connection
+
+        with mock.patch.object(sqlite3, "connect", side_effect=connect_with_a_stray_first):
+            bound = store_coverage._open_bound(str(db), None, identity)  # type: ignore[arg-type]
+        self.assertIsInstance(bound, sqlite3.Connection)
+        assert isinstance(bound, sqlite3.Connection)
+        self.addCleanup(bound.close)
+        self.assertEqual(2, len(opened))
+        self.assertIs(opened[1], bound)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            opened[0].execute("SELECT 1")  # the failed attempt's connection was closed
+
+    def test_a_reused_descriptor_number_is_not_mistaken_for_an_unchanged_file(self) -> None:
+        db, identity = self.checked_database()
+        saved = db.with_name("saved.db")
+        replacement = db.with_name("replacement.db")
+        self.seed(replacement, self.SCHEMAS[0][3], self.SCHEMAS[0][4], "replacement")
+        victim = os.open(db.with_name("victim"), os.O_RDONLY | os.O_CREAT)
+        connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+        calls = 0
+
+        def swap_into_a_freed_descriptor(uri: str, /, **kwargs: Any) -> sqlite3.Connection:
+            nonlocal calls, victim
+            calls += 1
+            if victim >= 0:
+                os.close(victim)  # SQLite's replacement takes this very number
+                victim = -1
+            db.rename(saved)
+            replacement.rename(db)
+            connection = connect(uri, **kwargs)
+            stray = os.open(saved, os.O_RDONLY)  # the original, open at a new number
+            self.addCleanup(os.close, stray)
+            db.rename(replacement)
+            saved.rename(db)
+            return connection
+
+        with mock.patch.object(sqlite3, "connect", side_effect=swap_into_a_freed_descriptor):
+            bound = store_coverage._open_bound(str(db), None, identity)  # type: ignore[arg-type]
+        self.assertEqual(store_coverage._UNBOUND_OPEN, bound)
+        self.assertEqual(store_coverage._BIND_ATTEMPTS, calls)
+
+    def test_a_refusal_that_could_not_bind_the_open_says_so_instead_of_a_change(self) -> None:
+        for harness, store, filename, schema, insert in self.SCHEMAS:
+            with self.subTest(harness=harness):
+                app, *_ = self.scenario(harness, store, filename, schema, insert)
+                with (
+                    mock.patch.object(store_coverage, "_BIND_BACKOFF", (0.0, 0.0)),
+                    mock.patch.object(store_coverage, "_BIND_ATTEMPTS", 3),
+                    mock.patch.object(
+                        store_coverage,
+                        "_regular_file_descriptors",
+                        side_effect=[{}, {7: (1, 1), 8: (1, 2)}] * 3,
+                    ),
+                    mock.patch.object(
+                        store_coverage, "_refuse_open", wraps=store_coverage._refuse_open
+                    ) as refuse,
+                ):
+                    app.collect_json(show_all=False)
+                messages = {call.args[2] for call in refuse.call_args_list}
+                self.assertEqual({store_coverage._UNBOUND_OPEN}, messages)
+
+    def test_a_reader_cannot_tell_when_the_open_cannot_be_bound_to_the_checked_file(self) -> None:
+        for harness, store, filename, schema, insert in self.SCHEMAS:
+            with self.subTest(harness=harness):
+                app, *_ = self.scenario(harness, store, filename, schema, insert)
+                with mock.patch.object(
+                    store_coverage, "_regular_file_descriptors", return_value=None
+                ):
+                    app.collect_json(show_all=False)
+                # The original's session may stay listed, but never as the whole answer.
+                self.assertEqual("cannot-match", self.published_sessions(app, GH_LANE)[1])
+                self.assertEqual([harness], self.read_plan(app)["unreadSessionStores"])
 
 
 if __name__ == "__main__":
