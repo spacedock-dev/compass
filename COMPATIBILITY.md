@@ -346,4 +346,4 @@ agy plugin validate ./compass
      to the promise map, and gave the bundled options reference the --diagnose status check and
      the --forget records. The harness and platform matrices still apply. -->
 
-<!-- docs-synced-through: 99d8ab6bf (2026-12-09) -->
+<!-- docs-synced-through: a6127bd00 (2026-12-10) -->
