@@ -1490,6 +1490,23 @@ def redact_secrets(text: str) -> str:
     return _write_marked(text, _redaction_spans(text))
 
 
+def secret_values(text: str) -> list[tuple[str, str, bool]]:
+    """Each value `redact_secrets` masks: the text kept in front of it in its match, the value,
+    and whether only a cue in front of it made it a credential.
+
+    A recognised shape such as `glpat-…` is a credential on its own. A cued value, such as
+    the word after `Basic` or `default password`, is one because of the cue in front of it.
+    """
+    return [
+        (
+            text[span.first : span.body_first],
+            text[span.body_first : span.body_last],
+            span.contextual,
+        )
+        for span in _redaction_spans(text)
+    ]
+
+
 def _redaction_spans(
     text: str, *, source_slice: Callable[[int, int], str] | None = None
 ) -> list[_SecretSpan]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import errno
 import io
@@ -99,6 +100,17 @@ def request(
     handler.handle()
     head, body = handler.wfile.getvalue().split(b"\r\n\r\n", 1)
     return int(head.split()[1]), head, body
+
+
+def word_shaped_basic_credential() -> str:
+    # A real Basic credential, base64 of name:word, whose base64 has a word's letters and
+    # capitals. Searched at runtime so no credential-shaped literal sits in the file.
+    for name in ("anna", "mark", "bill", "judy"):
+        for word in ("calm", "fast", "able"):
+            value = base64.b64encode(f"{name}:{word}".encode()).decode()
+            if len(value) < 16 and re.fullmatch(r"[a-z]*(?:[A-Z][a-z]{2,})*", value):
+                return value
+    raise AssertionError("no word-shaped Basic credential in the list")
 
 
 def session_reference_keys(references: list[Any] | None) -> list[str] | None:
@@ -4209,6 +4221,33 @@ class PlanPublicationTest(PlanRepoTestCase):
         with self.subTest(format="json"):
             self.assertEqual(1, len(words))
             self.assertTrue(words[0] == "Status not recognised", "expected a generic status")
+
+    def test_a_reader_sees_hyphenated_plan_file_statuses_whose_second_half_holds_a_cue_word(
+        self,
+    ) -> None:
+        named = ("Docs-Basic JavaScript", "Needs-default password Reset")
+        # Built at runtime so no credential-shaped literal sits in the file.
+        joins = (
+            ("Done-", "glpat-" + "aB2cD" * 4),
+            ("Done-Basic ", "dXNl" + "cjpw" + "YXNz"),
+            ("Fix-default password ", "Re" + "s3t"),
+            # A passphrase under the 32-character cap, so the line could otherwise name it.
+            ("Fix-default password ", "Red-" + "Oak-" + "Bay"),
+            ("Ops-Basic ", word_shaped_basic_credential()),
+        )
+        text, words = self.diagnose_plan_file_statuses(
+            (*named, *(label + value for label, value in joins))
+        )
+        for line, name in enumerate(named, 3):
+            with self.subTest(name=name, format="text"):
+                self.assertIn(f"Status not recognised (source 4, line {line}): {name}\n", text)
+        with self.subTest(format="json"):
+            self.assertEqual([*named, *["Status not recognised"] * len(joins)], words)
+        for line, (_, value) in enumerate(joins, 3 + len(named)):
+            with self.subTest(line=line, format="text"):
+                expected = f"  Status not recognised (source 4, line {line}): Status not recognised"
+                self.assertTrue(expected in text.splitlines(), "expected a generic status")
+                self.assertFalse(value in text, "diagnosis displayed the screened value")
 
     def test_disabled_payload_opens_nothing(self) -> None:
         self.configure()

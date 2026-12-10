@@ -22,7 +22,15 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import cli, diagnostics, lifecycle, loopback_transport, state, supervise
+from compass_runtime import (
+    cli,
+    diagnostics,
+    lifecycle,
+    loopback_transport,
+    records,
+    state,
+    supervise,
+)
 from compass_runtime import io as runtime_io
 from compass_runtime.plan import (
     model,
@@ -36,7 +44,7 @@ from compass_runtime.plan import (
 
 from . import test_plan_linear as linear
 from .support import SERVER_PATH
-from .test_plan_publish import request
+from .test_plan_publish import request, word_shaped_basic_credential
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1744,16 +1752,100 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         self.assertFalse(credential in output, "json displayed the screened value")
         self.assertFalse(credential in text, "text displayed the screened value")
 
+    def test_a_reader_sees_hyphenated_tracker_statuses_whose_second_half_holds_a_cue_word(
+        self,
+    ) -> None:
+        # Each credential-shaped value is built at runtime so no literal sits in the file.
+        basic = "dXNl" + "cjpw" + "YXNz"
+        passphrase = "-".join(word.capitalize() for word in ("amber", "river", "stone", "lantern"))
+        named = (
+            "Docs-Basic JavaScript",
+            "Needs-default password Reset",
+            "Ops-Docs-Basic JavaScript",
+            "Docs-BASIC JavaScript",
+        )
+        gitlab = "glpat-" + "aB2cD" * 4
+        joins = (
+            ("Done-", gitlab),
+            ("Ops-QA-", gitlab),
+            ("Ops-", "xoxb-" + "aBcDeFgHiJ" * 2),
+            ("Done-Basic ", basic),
+            ("Docs-bAsIc ", basic),
+            ("Docs-Basic ", "aBcDeFgH" + "iJk"),
+            ("Done-", "glpat-" + "Abcdef-" + "Ghijkl-" + "Mnopqr"),
+            ("Needs-default password ", "Re" + "s3t"),
+            ("Needs-default password ", "Q" + "w" * 16),
+            ("Needs-default password ", "JBSW" + "YDPE" + "HPKP"),
+            # A hyphen in the value: a label's second word and a passphrase look the same.
+            ("Needs-default password ", "Reset" + "-Flow"),
+            ("Needs-default password ", passphrase),
+            ("Ops-Basic ", word_shaped_basic_credential()),
+            # Only Basic and default password may keep a word after them.
+            ("Docs-Token ", "Refresh" + "Flow"),
+            ("Ops-NTLM ", "Hunter" + "Pass"),
+            ("Ops-Negotiate ", "Hunter" + "Pass"),
+            # More than a cue word: a login before the password, a header before the scheme.
+            ("Ops-machine Build login Bot password ", "Hunter"),
+            ("Ops-Authorization, Bearer ", "Rollout"),
+            ("Done\u2010", gitlab),
+            ("Done\u2013Basic ", basic),
+        )
+        refused = tuple(label + value for label, value in joins)
+        self.write_settings(self.providers[0], {**self.providers[1], "words": {"Other": "done"}})
+        self.github_words(*named, *refused)
+        self.linear_rows = [
+            linear.issue(n, name=word) for n, word in enumerate((*named, *refused), 1)
+        ]
+        self.read_board(None, None)
+
+        output = self.diagnose(as_json=True)
+        text = self.diagnose()
+        trackers = json.loads(output)["plan"]["trackers"]
+        for index in (1, 2):
+            with self.subTest(index=index):
+                self.assertEqual(
+                    [*named, "Status not recognised"],
+                    trackers[index - 1]["statuses"]["unmapped"],
+                )
+                for name in named:
+                    self.assertIn(f"Status not in your words map (tracker {index}): {name}\n", text)
+        for case, (_, value) in enumerate(joins):
+            with self.subTest(case=case):
+                self.assertFalse(value in output, "json displayed the screened value")
+                self.assertFalse(value in text, "text displayed the screened value")
+
+    def test_a_reader_sees_a_generic_status_for_any_recognised_shape_after_a_hyphen(self) -> None:
+        # No shape the redactor knows keeps a cue word in front of its value. This pins the
+        # rule for one that would, so a shape never reaches the cue-word allowance.
+        shape = [("Basic ", "JavaScript", False)]
+        with mock.patch.object(records, "secret_values", return_value=shape):
+            self.assertEqual(
+                "Status not recognised", tracker_statuses.status_word("Docs-Basic JavaScript")
+            )
+
+    def test_a_reader_sees_a_saved_hyphenated_status_holding_a_cue_word(self) -> None:
+        target, valid = self.planted_record()
+        target.write_text(json.dumps({**valid, "unmapped": ["Alpha", "Docs-Basic JavaScript"]}))
+        self.assertIn("(tracker 1): Docs-Basic JavaScript\n", self.diagnose())
+        tracker = json.loads(self.diagnose(as_json=True))["plan"]["trackers"][0]
+        self.assertEqual(["Alpha", "Docs-Basic JavaScript"], tracker["statuses"]["unmapped"])
+
     def test_a_reader_does_not_see_a_saved_hyphen_joined_credential(self) -> None:
         target, valid = self.planted_record()
-        credential = "glpat-" + "aB2cD" * 4
-        target.write_text(json.dumps({**valid, "unmapped": ["Alpha", "Done-" + credential]}))
-        self.assertIsNone(
-            tracker_statuses.load(str(self.root), 1, valid["settings"], now=self.wall)
-        )
-        self.assert_statuses_unavailable()
-        self.assertNotIn(credential, self.diagnose())
-        self.assertNotIn(credential, self.diagnose(as_json=True))
+        # Built at runtime so no credential-shaped literal sits in the file.
+        passphrase = "-".join(word.capitalize() for word in ("amber", "river", "stone", "lantern"))
+        for label, credential in (
+            ("Done-", "glpat-" + "aB2cD" * 4),
+            ("Needs-default password ", passphrase),
+        ):
+            with self.subTest(label=label):
+                target.write_text(json.dumps({**valid, "unmapped": ["Alpha", label + credential]}))
+                self.assertIsNone(
+                    tracker_statuses.load(str(self.root), 1, valid["settings"], now=self.wall)
+                )
+                self.assert_statuses_unavailable()
+                self.assertNotIn(credential, self.diagnose())
+                self.assertNotIn(credential, self.diagnose(as_json=True))
 
     def test_a_reader_can_override_linear_names_already_placed_by_workflow_type(self) -> None:
         self.write_settings(

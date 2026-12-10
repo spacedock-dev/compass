@@ -1235,7 +1235,15 @@ list was capped, the read time and the settings file's SHA-256 digest. A label m
 64 characters and must contain a letter. It may use combining marks, spaces, commas, apostrophes,
 hyphens and up to three consecutive digits. The screen refuses credentials, token-shaped strings,
 URLs, controls and invisible formatting. It also refuses a recognised credential shape joined to a
-label by a hyphen. A refused name is stored as `Status not recognised`.
+label by a hyphen. After a hyphen, the cue words `Basic` and `default password` refuse the name
+only when the value after them looks like a credential: it has a digit, a symbol or a hyphen, runs
+to 16 characters or more without a space, or has a capital that is not followed by at least two
+lowercase letters. After `Basic`, a value that decodes as base64 to a name and password joined by
+a colon is refused too. So `Docs-Basic JavaScript` and `Needs-default password Reset` are named.
+The cost is that a single ordinary word after `default password` or `Basic` is named as well,
+because it cannot be told apart from a label such as `Needs-default password Reset`. Any other
+cue after a hyphen, such as `Token`, a login before a password or a header name before a scheme,
+still refuses the name. A refused name is stored as `Status not recognised`.
 The file contains no other tracker fields. After a complete read, the board takes the state
 home's `compass-plan-tracker-status.lock` and checks the current settings digest before atomically
 replacing the owner-only file (`0600`, at most 64 KiB). Failed or incomplete reads leave it in
