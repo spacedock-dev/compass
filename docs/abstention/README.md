@@ -1583,8 +1583,9 @@ packets go stale and need a re-freeze.
    derivation or reaches it. A hit that the Codex path executes means the evidence is stale:
    stop here and re-freeze. No hit other than the definition itself means no Codex derivation path calls the code.
 2. **Say so in the pull request body**: which names changed and why no Codex path calls them.
-3. **Add the entries.** The AST renders differently on Python 3.12, 3.13 and 3.14, and 3.15, so
-   each family needs its own entry. The helper computes them:
+3. **Add the entries.** The AST renders alike within a family and differently between families, so
+   each family needs one entry. The fixture records three families: 3.12 alone, 3.13 and 3.14
+   together, and 3.15. The helper computes them:
 
    ```bash
    python3 scripts/codex_parser_stamp.py                    # report each family
