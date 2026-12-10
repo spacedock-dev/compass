@@ -6,6 +6,7 @@ import fnmatch
 import glob
 import os
 import stat
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -363,7 +364,13 @@ def mtime(path: str) -> float | None:
 
 
 _FD_DIRECTORIES = ("/dev/fd", "/proc/self/fd")
-_BIND_ATTEMPTS = 3
+# Other threads' opens make a window ambiguous. Measured with two to four threads opening files in
+# a tight loop, three immediate attempts refused 1% to 43% of unchanged databases; yielding, then
+# sleeping 0.5 ms and growing to 3 ms, bounds the added wait near 40 ms.
+_BIND_BACKOFF = (0.0, 0.0005, 0.001, 0.002, *(0.003,) * 12)
+_BIND_ATTEMPTS = len(_BIND_BACKOFF) + 1
+_CHANGED_DURING_OPEN = "database changed during open"
+_UNBOUND_OPEN = "database open could not be bound to the checked file"
 
 
 def _regular_file_descriptors() -> dict[int, tuple[int, int]] | None:
@@ -387,8 +394,8 @@ def _regular_file_descriptors() -> dict[int, tuple[int, int]] | None:
 
 def _open_bound(
     path: str, state: RuntimeState, identity: tuple[int, int, int]
-) -> sqlite3_types.Connection | None:
-    """Open the database, or None when the connection can't be shown to hold the checked file.
+) -> sqlite3_types.Connection | str:
+    """Open the database, or return why the connection can't be shown to hold the checked file.
 
     Python's sqlite3 exposes no descriptor, and SQLite opens the main file by pathname inside
     `connect`, so the path can name another file by then. Descriptors that appear across the
@@ -396,7 +403,9 @@ def _open_bound(
     one new regular file must appear: another thread's open lands in the same window, and a
     second descriptor that happens to match the checked file must not vouch for a replacement.
     """
-    for _ in range(_BIND_ATTEMPTS):
+    for attempt in range(_BIND_ATTEMPTS):
+        if attempt:
+            time.sleep(_BIND_BACKOFF[attempt - 1])
         before = _regular_file_descriptors()
         connection = runtime_io.open_sqlite_read_only(path, state)
         after = _regular_file_descriptors()
@@ -408,9 +417,9 @@ def _open_bound(
             if next(iter(opened.values())) == identity[:2]:
                 return connection
             connection.close()
-            return None
+            return _CHANGED_DURING_OPEN  # one new file, and not the checked one: no retry
         connection.close()
-    return None
+    return _UNBOUND_OPEN
 
 
 def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
@@ -425,9 +434,9 @@ def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
             connection = runtime_io.open_sqlite_read_only(path, state)
         else:
             identity = coverage.discovered.get((path, coverage.harness))
-            bound = None if identity is None else _open_bound(path, state, identity)
-            if bound is None:
-                return _refuse_open(path, state)
+            bound = _CHANGED_DURING_OPEN if identity is None else _open_bound(path, state, identity)
+            if isinstance(bound, str):
+                return _refuse_open(path, state, bound)
             connection = bound
     except runtime_io.sqlite_module.Error:
         mark_unread()
@@ -440,9 +449,9 @@ def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
     return _refuse_open(path, state)
 
 
-def _refuse_open(path: str, state: RuntimeState) -> NoReturn:
+def _refuse_open(path: str, state: RuntimeState, message: str = _CHANGED_DURING_OPEN) -> NoReturn:
     mark_unread()
-    error = runtime_io.sqlite_module.OperationalError("database changed during open")
+    error = runtime_io.sqlite_module.OperationalError(message)
     runtime_io.record_store_error(state, path, error)
     raise error
 

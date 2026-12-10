@@ -8413,6 +8413,89 @@ class StoreIdentityAtOpenTest(unittest.TestCase):
                 with mock.patch.object(sqlite3, "connect", side_effect=swap_and_open_original):
                     self.assert_replacement_unread(app, harness)
 
+    def checked_database(self) -> tuple[Path, tuple[int, int, int]]:
+        _harness, _store, filename, schema, insert = self.SCHEMAS[0]
+        root = self.root / "bound"
+        root.mkdir()
+        db = root / filename
+        self.seed(db, schema, insert, "original")
+        info = db.stat()
+        return db, (info.st_dev, info.st_ino, info.st_mode)
+
+    def test_an_open_ambiguous_by_another_threads_file_is_retried_and_the_failed_one_closed(
+        self,
+    ) -> None:
+        db, identity = self.checked_database()
+        connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+        opened: list[sqlite3.Connection] = []
+
+        def connect_with_a_stray_first(uri: str, /, **kwargs: Any) -> sqlite3.Connection:
+            connection = connect(uri, **kwargs)
+            opened.append(connection)
+            if len(opened) == 1:  # another thread's open lands inside the first window only
+                stray = os.open(self.root / "bound" / "stray", os.O_RDONLY | os.O_CREAT)
+                self.addCleanup(os.close, stray)
+            return connection
+
+        with mock.patch.object(sqlite3, "connect", side_effect=connect_with_a_stray_first):
+            bound = store_coverage._open_bound(str(db), None, identity)  # type: ignore[arg-type]
+        self.assertIsInstance(bound, sqlite3.Connection)
+        assert isinstance(bound, sqlite3.Connection)
+        self.addCleanup(bound.close)
+        self.assertEqual(2, len(opened))
+        self.assertIs(opened[1], bound)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            opened[0].execute("SELECT 1")  # the failed attempt's connection was closed
+
+    def test_a_reused_descriptor_number_is_not_mistaken_for_an_unchanged_file(self) -> None:
+        db, identity = self.checked_database()
+        saved = db.with_name("saved.db")
+        replacement = db.with_name("replacement.db")
+        self.seed(replacement, self.SCHEMAS[0][3], self.SCHEMAS[0][4], "replacement")
+        victim = os.open(db.with_name("victim"), os.O_RDONLY | os.O_CREAT)
+        connect: Callable[..., sqlite3.Connection] = sqlite3.connect
+        calls = 0
+
+        def swap_into_a_freed_descriptor(uri: str, /, **kwargs: Any) -> sqlite3.Connection:
+            nonlocal calls, victim
+            calls += 1
+            if victim >= 0:
+                os.close(victim)  # SQLite's replacement takes this very number
+                victim = -1
+            db.rename(saved)
+            replacement.rename(db)
+            connection = connect(uri, **kwargs)
+            stray = os.open(saved, os.O_RDONLY)  # the original, open at a new number
+            self.addCleanup(os.close, stray)
+            db.rename(replacement)
+            saved.rename(db)
+            return connection
+
+        with mock.patch.object(sqlite3, "connect", side_effect=swap_into_a_freed_descriptor):
+            bound = store_coverage._open_bound(str(db), None, identity)  # type: ignore[arg-type]
+        self.assertEqual(store_coverage._UNBOUND_OPEN, bound)
+        self.assertEqual(store_coverage._BIND_ATTEMPTS, calls)
+
+    def test_a_refusal_that_could_not_bind_the_open_says_so_instead_of_a_change(self) -> None:
+        for harness, store, filename, schema, insert in self.SCHEMAS:
+            with self.subTest(harness=harness):
+                app, *_ = self.scenario(harness, store, filename, schema, insert)
+                with (
+                    mock.patch.object(store_coverage, "_BIND_BACKOFF", (0.0, 0.0)),
+                    mock.patch.object(store_coverage, "_BIND_ATTEMPTS", 3),
+                    mock.patch.object(
+                        store_coverage,
+                        "_regular_file_descriptors",
+                        side_effect=[{}, {7: (1, 1), 8: (1, 2)}] * 3,
+                    ),
+                    mock.patch.object(
+                        store_coverage, "_refuse_open", wraps=store_coverage._refuse_open
+                    ) as refuse,
+                ):
+                    app.collect_json(show_all=False)
+                messages = {call.args[2] for call in refuse.call_args_list}
+                self.assertEqual({store_coverage._UNBOUND_OPEN}, messages)
+
     def test_a_reader_cannot_tell_when_the_open_cannot_be_bound_to_the_checked_file(self) -> None:
         for harness, store, filename, schema, insert in self.SCHEMAS:
             with self.subTest(harness=harness):
