@@ -81,9 +81,12 @@ def _session_rows(
     """Session rows from either layout, tolerating optional 1.x columns."""
     sqlite3 = runtime_io.sqlite_module
     last: Exception | None = None
+    answered_empty = False
+    v2_select = _SESSION_SELECTS[-1]
+    v2_read = False
     for select in _SESSION_SELECTS:
         try:
-            return list(
+            rows = list(
                 con.execute(
                     f"{select} ORDER BY time_updated DESC LIMIT ?",
                     (limit,),
@@ -91,11 +94,33 @@ def _session_rows(
             )
         except sqlite3.Error as exc:
             last = exc
-    if _empty_v2_store(con):
+            continue
+        if rows:
+            return rows
+        # An empty table is not an answer yet: a 1.x table left empty beside a
+        # populated `session_v2` would read as "No session found".
+        answered_empty = True
+        v2_read = v2_read or select is v2_select
+    if answered_empty and not v2_read and _v2_has_rows(con):
+        # `session_v2` holds rows this build cannot select, so the empty 1.x table
+        # is not evidence that there are no sessions.
+        answered_empty = False
+    if answered_empty or _empty_v2_store(con):
         return []
     if last is not None:
         store_coverage.record_database_error(state, db, last, check_empty=con)
     return None
+
+
+def _v2_has_rows(con: Any) -> bool:
+    """Whether a `session_v2` table exists and has any row; an unreadable one counts as yes."""
+    try:
+        return con.execute("SELECT 1 FROM session_v2 LIMIT 1").fetchone() is not None
+    except runtime_io.sqlite_module.OperationalError as exc:
+        # A missing table is the common 1.x-only store. Any other failure is unknown.
+        return "no such table" not in str(exc)
+    except runtime_io.sqlite_module.Error:
+        return True
 
 
 def _empty_v2_store(con: Any) -> bool:
