@@ -8219,6 +8219,14 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
         self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
 
+    def test_a_reader_with_an_empty_1x_table_and_no_2x_table_sees_no_sessions(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        self.create_legacy_session_table("id, parent_id, directory, title, time_updated")
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual([], json.loads(board)["sessions"])
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
 
 if __name__ == "__main__":
     unittest.main()
