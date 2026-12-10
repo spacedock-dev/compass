@@ -568,7 +568,10 @@ and pnpm 12.23.0, 52 bytes above the parent build. The fixture bound stays at 25
 On 2026-12-09, naming the saved Work map item states and tracker status names in Your data
 adds 128 bytes on Node 26.12.1 and pnpm 12.23.0. The page bound follows the measured build.
 
-The packaged page may be at most **2,651,423 bytes**.
+On 2026-12-10, the session page's sentence for an outline whose earlier parts are being checked
+again adds 268 bytes on Node 26.12.1 and pnpm 12.23.0. The page bound follows the measured build.
+
+The packaged page may be at most **2,651,691 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
