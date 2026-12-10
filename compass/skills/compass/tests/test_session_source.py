@@ -2975,3 +2975,47 @@ class SessionSourceTest(unittest.TestCase):
         self.path.unlink()
         with self.assertRaises(ValueError):
             self.source.compare(previous.snapshot, self.read())
+
+
+class OutlineResumeLimitsTest(unittest.TestCase):
+    """The call-id filters and the range bound, which the resume rules lean on."""
+
+    def setUp(self) -> None:
+        self.source = importlib.import_module("compass_runtime.session_source")
+
+    def test_a_filter_never_misses_an_id_it_holds(self) -> None:
+        ids = [("root", f"toolu_{n}") for n in range(2_000)]
+        mask = self.source._filter_mask(ids)
+        self.assertTrue(all(self.source._filter_has(mask, s, c) for s, c in ids))
+
+    def test_a_filter_rarely_names_an_id_it_never_held(self) -> None:
+        mask = self.source._filter_mask(("root", f"toolu_{n}") for n in range(2_000))
+        strangers = sum(self.source._filter_has(mask, "root", f"other_{n}") for n in range(5_000))
+        self.assertLess(strangers, 5)
+
+    def test_an_empty_filter_names_nothing_and_a_stream_is_part_of_the_name(self) -> None:
+        self.assertFalse(self.source._filter_has(0, "root", "toolu_1"))
+        mask = self.source._filter_mask([("root", "toolu_1")])
+        self.assertFalse(self.source._filter_has(mask, "helper", "toolu_1"))
+
+    def test_more_ranges_than_the_bound_restart_the_outline(self) -> None:
+        limit = self.source._OUTLINE_RANGE_LIMIT
+        ranges = ()
+        for n in range(limit):
+            ranges = self.source._outline_merge_ranges(
+                ranges,
+                self.source._OutlineRange(n * 20, n * 20 + 10),
+            )
+        self.assertEqual(limit, len(ranges))
+        with self.assertRaises(self.source._OutlineRestartError):
+            self.source._outline_merge_ranges(
+                ranges,
+                self.source._OutlineRange(limit * 20, limit * 20 + 10),
+            )
+
+    def test_a_range_another_covers_is_dropped(self) -> None:
+        merged = self.source._outline_merge_ranges(
+            (self.source._OutlineRange(0, 100),),
+            self.source._OutlineRange(10, 50),
+        )
+        self.assertEqual([(0, 100)], [(r.start, r.end) for r in merged])

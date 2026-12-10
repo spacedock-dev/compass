@@ -22,7 +22,7 @@ from . import io as runtime_io
 from . import project_context as context
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
     from typing import BinaryIO
 
     from .config import RuntimeConfig
@@ -121,6 +121,8 @@ class StreamCursor:
     # Generic reads alone opt into a word-free digest of the consumed range.
     prefix_hash: _LineHash | None = field(default=None, repr=False, compare=False)
     prefix_start: int = 0
+    # The same digest as `prefix_hash`, but as of the last whole line: `end_offset`.
+    prefix_end: _LineHash | None = field(default=None, repr=False, compare=False)
     verify_offset: int = 0
     verify_hash: _LineHash | None = field(default=None, repr=False, compare=False)
 
@@ -222,6 +224,27 @@ class _OutlineFrontier:
     line_start: int
     line_hash: _LineHash = field(default_factory=_LineHash)
     discarding: bool = False
+    # SHA-256 state of every byte consumed from the stream's forward range up to `offset`.
+    prefix: _LineHash = field(default_factory=_LineHash, repr=False)
+
+
+@dataclass(frozen=True)
+class _OutlineRange:
+    """A consumed interval and the SHA-256 state of exactly the bytes the reader parsed in it."""
+
+    start: int
+    end: int
+    hash: _LineHash = field(default_factory=_LineHash, repr=False)
+
+
+@dataclass(frozen=True)
+class _OutlineVerify:
+    """Confirmation progress, good only for the stamp it was made under."""
+
+    stamp: Stamp
+    index: int
+    offset: int
+    hash: _LineHash = field(default_factory=_LineHash, repr=False)
 
 
 @dataclass(frozen=True)
@@ -250,14 +273,32 @@ class OutlineCheckpoint:
     replay: tuple[tuple[str, str], ...] = ()
     classification_revision: int = 0
     dependency_limited: bool = False
+    # Consumed intervals with a digest each; at most `_OUTLINE_RANGE_LIMIT`.
+    ranges: tuple[_OutlineRange, ...] = ()
+    # The stamp under which every consumed byte was last parsed or hashed with that stamp holding.
+    confirmed: Stamp | None = None
+    verify: _OutlineVerify | None = None
+    # Read from zero after a row named an earlier resolved call: every stamp change restarts it
+    # until it completes once. Held by the main record's checkpoint.
+    fresh_only: bool = False
+    # Fixed-size filters of the call ids consumed before and since the latest resume point, held
+    # as integers so no raw bytes enter the retained graph; `getsizeof` charges their 32 KiB. The
+    # main record's checkpoint alone holds them: a copy on every helper was charged per helper.
+    calls_before: int = field(default=0, repr=False, compare=False)
+    calls_since: int = field(default=0, repr=False, compare=False)
 
     @property
-    def parent_complete(self) -> bool:
+    def read_through(self) -> bool:
+        """Every byte under the current stamp was parsed, whether or not it is confirmed yet."""
         return (
             self.frontier is not None
             and self.frontier.end_offset == self.stamp[2]
             and not self.gaps
         )
+
+    @property
+    def parent_complete(self) -> bool:
+        return self.read_through and self.confirmed == self.stamp
 
     @property
     def complete(self) -> bool:
@@ -266,6 +307,16 @@ class OutlineCheckpoint:
             and not self.dependency_limited
             and self.parent_complete
             and all(child.parent_complete for _, child in self.children)
+        )
+
+    @property
+    def confirming(self) -> bool:
+        """Some stream's consumed bytes still await their hash under its current stamp."""
+        return not self.dependency_limited and any(
+            current.frontier is not None
+            and current.confirmed != current.stamp
+            and not current.stopped
+            for current in (self, *(child for _, child in self.children))
         )
 
     @property
@@ -286,6 +337,15 @@ _OUTLINE_STREAM_LIMIT = 512
 _OUTLINE_INVENTORY_ENTRIES = 4096
 _OUTLINE_DEPENDENCY_LIMIT = 4096
 _OUTLINE_WITHDRAWAL_LIMIT = 512
+_OUTLINE_RANGE_LIMIT = 4
+# What one refresh may hash to confirm earlier bytes, beside the parse allowance and inside the
+# same deadline. SHA-256 ran about 230 times cheaper per byte than the outline's parse
+# (1.87 GiB/s measured), so 64 MiB is about 34 ms of the refresh.
+_OUTLINE_VERIFY_BYTES = 64 * 1024 * 1024
+_OUTLINE_VERIFY_CHUNK = 1024 * 1024
+_OUTLINE_UNREADABLE_RETRIES = 8
+_CALL_FILTER_BYTES = 32 * 1024
+_CALL_FILTER_HASHES = 5
 
 
 def _outline_call_offset(call: _OutlineCall) -> int:
@@ -427,7 +487,17 @@ def _outline_checkpoint(
 def _outline_metadata(checkpoint: OutlineCheckpoint) -> dict[str, Any]:
     # Hash state is fixed-size and opaque. Never deepcopy/serialize a hashlib object or raw input.
     frontier = checkpoint.frontier
-    metadata = asdict(replace(checkpoint, frontier=None, children=()))
+    metadata = asdict(
+        replace(
+            checkpoint,
+            frontier=None,
+            children=(),
+            ranges=(),
+            verify=None,
+            calls_before=0,
+            calls_since=0,
+        )
+    )
     if frontier is not None:
         metadata["frontier"] = {
             "offset": frontier.offset,
@@ -437,7 +507,16 @@ def _outline_metadata(checkpoint: OutlineCheckpoint) -> dict[str, Any]:
             "line_start": frontier.line_start,
             "line_hash": frontier.line_hash.digest(),
             "discarding": frontier.discarding,
+            "prefix": frontier.prefix.digest(),
         }
+    metadata["ranges"] = [(r.start, r.end, r.hash.digest()) for r in checkpoint.ranges]
+    if checkpoint.verify is not None:
+        verify = checkpoint.verify
+        metadata["verify"] = (verify.stamp, verify.index, verify.offset, verify.hash.digest())
+    # The filters are opaque; the checkpoint bound sees only their byte length. Their 32 KiB is
+    # charged once, by the fact graph's `getsizeof`, on the main record's checkpoint.
+    metadata["calls_before"] = (checkpoint.calls_before.bit_length() + 7) // 8
+    metadata["calls_since"] = (checkpoint.calls_since.bit_length() + 7) // 8
     return metadata
 
 
@@ -453,6 +532,101 @@ def _outline_bound(checkpoint: OutlineCheckpoint) -> None:
             raise ValueError("outline_state_limit")
     if size > _OUTLINE_CHECKPOINT_BYTES:
         raise ValueError("outline_state_limit")
+
+
+class _OutlineRestartError(ValueError):
+    """A retained byte range or call no longer matches the record: read it from zero."""
+
+    def __init__(self, reason: str, *, fresh_only: bool = False) -> None:
+        super().__init__(reason)
+        self.fresh_only = fresh_only
+
+
+@dataclass
+class _CallGuard:
+    """The outline's two call-id filters; `before` is read only, `since` collects this refresh."""
+
+    before: int
+    since: int
+
+
+def _call_guard(root: OutlineCheckpoint) -> _CallGuard:
+    return _CallGuard(root.calls_before, root.calls_since)
+
+
+def _filter_bits(stream: str, call_id: str) -> tuple[int, ...]:
+    digest = hashlib.sha256(f"{stream}\0{call_id}".encode()).digest()
+    size = _CALL_FILTER_BYTES * 8
+    return tuple(
+        int.from_bytes(digest[4 * n : 4 * n + 4], "big") % size for n in range(_CALL_FILTER_HASHES)
+    )
+
+
+def _filter_mask(ids: Iterable[tuple[str, str]]) -> int:
+    bits = bytearray(_CALL_FILTER_BYTES)
+    for stream, call_id in ids:
+        for bit in _filter_bits(stream, call_id):
+            bits[bit // 8] |= 1 << (bit % 8)
+    return int.from_bytes(bits, "little")
+
+
+def _filter_has(mask: int, stream: str, call_id: str) -> bool:
+    return bool(mask) and all((mask >> bit) & 1 for bit in _filter_bits(stream, call_id))
+
+
+def _outline_call_ids(rows: list[dict[str, Any]], sidechain: bool) -> set[str]:
+    """Every call id these rows name: a call row (also a repeated one), a result or a rewrite."""
+    ids: set[str] = set()
+    for row in rows:
+        ids.update(
+            call_id
+            for _at, _cwd, call_id, _name, _input, _worker in context._claude_tool_uses(  # noqa: SLF001
+                [row], sidechain=sidechain
+            )
+        )
+        ids.update(context._tool_result_blocks([row], sidechain=sidechain))  # noqa: SLF001
+        ids.update(context._hook_rewritten_commands([row]))  # noqa: SLF001
+    return ids
+
+
+def _outline_guard(guard: _CallGuard, checkpoint: OutlineCheckpoint, read: _StreamRead) -> None:
+    """A row after a resume point that names a call the checkpoint no longer holds restarts.
+
+    A fresh read would have seen the earlier row, so a later failed result, a repeated call row or
+    a hook rewrite for a resolved call could change a fact the checkpoint cannot see. A false
+    positive costs a restart, never a wrong fact, and no per-call table grows.
+    """
+    stream = read.cursor.stream
+    ids = _outline_call_ids(read.rows, stream != "parent")
+    held = {call.call_id for call in (*checkpoint.calls, *checkpoint.dependencies)}
+    if guard.before and any(_filter_has(guard.before, stream, call_id) for call_id in ids - held):
+        raise _OutlineRestartError("outline_call_filter", fresh_only=True)
+    guard.since |= _filter_mask((stream, call_id) for call_id in ids)
+
+
+def _outline_forward_range(checkpoint: OutlineCheckpoint) -> _OutlineRange | None:
+    frontier = checkpoint.frontier
+    if frontier is None:
+        return None
+    return next((r for r in checkpoint.ranges if r.end == frontier.end_offset), None)
+
+
+def _outline_merge_ranges(
+    prior: tuple[_OutlineRange, ...], incoming: _OutlineRange | None
+) -> tuple[_OutlineRange, ...]:
+    merged = {r.start: r for r in prior}
+    if incoming is not None and incoming.end > incoming.start:
+        merged[incoming.start] = incoming
+    ranges = sorted(merged.values(), key=lambda r: (r.start, r.end))
+    # A range another one covers adds nothing to hash.
+    ranges = [
+        r
+        for r in ranges
+        if not any(o is not r and o.start <= r.start and r.end <= o.end for o in ranges)
+    ]
+    if len(ranges) > _OUTLINE_RANGE_LIMIT:
+        raise _OutlineRestartError("outline_range_limit")
+    return tuple(ranges)
 
 
 def _outline_pending(
@@ -637,7 +811,7 @@ def _outline_scan(
     return tuple(held.values())
 
 
-def _outline_parent_page(
+def _outline_parent_page(  # noqa: PLR0913, PLR0915 - one page read carries the guard and the resumed ranges
     config: RuntimeConfig,
     path: str,
     sid: str,
@@ -647,11 +821,20 @@ def _outline_parent_page(
     newest: bool = False,
     harness: str = "claude",
     parent: tuple[str, OutlineCheckpoint] | None = None,
+    guard: _CallGuard | None = None,
 ) -> tuple[SourcePage, OutlineCheckpoint]:
     """Read one native stream; a child supplies its real parent's classification context."""
     frontier = checkpoint.frontier
+    forward = _outline_forward_range(checkpoint)
+    if frontier is not None and forward is None and frontier.end_offset:
+        raise _OutlineRestartError("outline_range_missing")
     old = (
-        StreamCursor(checkpoint.stream, checkpoint.stamp)
+        StreamCursor(
+            checkpoint.stream,
+            checkpoint.stamp,
+            prefix_hash=_LineHash(),
+            prefix_end=_LineHash(),
+        )
         if frontier is None
         else StreamCursor(
             checkpoint.stream,
@@ -663,6 +846,9 @@ def _outline_parent_page(
             line_start=frontier.line_start,
             line_hash=frontier.line_hash,
             skipping=frontier.discarding,
+            prefix_hash=frontier.prefix,
+            prefix_end=forward.hash if forward else _LineHash(),
+            prefix_start=forward.start if forward else 0,
         )
     )
     with runtime_io._open_binary(path, follow_links=checkpoint.stream == "parent") as source:  # noqa: SLF001
@@ -670,7 +856,16 @@ def _outline_parent_page(
             raise _SourceChangedError
         verified: str | None
         if newest:
-            read = _StreamRead(StreamCursor(checkpoint.stream, checkpoint.stamp), 0, path)
+            read = _StreamRead(
+                StreamCursor(
+                    checkpoint.stream,
+                    checkpoint.stamp,
+                    prefix_hash=_LineHash(),
+                    prefix_end=_LineHash(),
+                ),
+                0,
+                path,
+            )
             _window_start(source, read, budget)
             old = read.cursor
             read.initial = old
@@ -694,6 +889,8 @@ def _outline_parent_page(
             if verified is not None
             else ()
         )
+    if guard is not None and harness == "claude" and not newest:
+        _outline_guard(guard, checkpoint, read)
     if stopped and not checkpoint.stopped:
         read.unread.append(
             UnreadRegion(old.end_offset, old.stamp[2], "outline_boundary_limit", checkpoint.stream)
@@ -774,7 +971,21 @@ def _outline_parent_page(
             read.cursor.line_start,
             read.cursor.line_hash,
             read.cursor.skipping,
+            read.cursor.prefix_hash or _LineHash(),
         ),
+        ranges=_outline_merge_ranges(
+            checkpoint.ranges,
+            _OutlineRange(read.cursor.prefix_start, read.cursor.end_offset, read.cursor.prefix_end)
+            if read.cursor.prefix_end is not None
+            else None,
+        ),
+        confirmed=checkpoint.confirmed,
+        verify=checkpoint.verify,
+        fresh_only=checkpoint.fresh_only,
+        calls_before=checkpoint.calls_before,
+        calls_since=(guard.since if guard is not None else checkpoint.calls_since)
+        if checkpoint.stream == "parent"
+        else 0,
         gaps=(
             *checkpoint.gaps,
             *(region for region in read.unread if region.reason not in {"bytes", "time"}),
@@ -817,7 +1028,7 @@ def _outline_parent_page(
     ), next_checkpoint
 
 
-def _read_outline_parent(
+def _read_outline_parent(  # noqa: PLR0913 - the guard rides beside the existing read limits
     config: RuntimeConfig,
     path: str,
     harness: str,
@@ -827,6 +1038,7 @@ def _read_outline_parent(
     max_bytes: int | None = None,
     deadline: float | None = None,
     budget: _Budget | None = None,
+    guard: _CallGuard | None = None,
 ) -> tuple[SourcePage, OutlineCheckpoint | None]:
     """Internal parent-only admission. Full words in the returned page are transient."""
     if harness not in HARNESSES:
@@ -843,14 +1055,16 @@ def _read_outline_parent(
     try:
         info = os.stat(path)
         size = info.st_size
-        checkpoint = after or OutlineCheckpoint(identity, _stamp(info), ())
+        checkpoint = after or OutlineCheckpoint(identity, _stamp(info), (), confirmed=_stamp(info))
         if (
             not stat.S_ISREG(info.st_mode)
             or checkpoint.identity != identity
             or checkpoint.stamp != _stamp(info)
         ):
             return SourcePage("stale" if after else "unavailable", harness, sid), None
-        return _outline_parent_page(config, path, sid, checkpoint, budget, harness=harness)
+        return _outline_parent_page(
+            config, path, sid, checkpoint, budget, harness=harness, guard=guard
+        )
     except _SourceChangedError:
         return SourcePage("stale", harness, sid, bytes_read=budget.used), None
     except ValueError as error:
@@ -1004,9 +1218,10 @@ def _outline_bootstrap(
     cold_long = after is None and stamp[2] > budget.remaining
     if cold_long:
         budget.read_limit = budget.used + min(budget.remaining, max(0, opening_bytes))
+    guard = _CallGuard(0, 0)
     try:
         page, checkpoint = _read_outline_parent(
-            config, path, harness, sid, after=after, budget=budget
+            config, path, harness, sid, after=after, budget=budget, guard=guard
         )
     finally:
         budget.read_limit = None
@@ -1020,6 +1235,7 @@ def _outline_bootstrap(
         pages.append(tail)
         checkpoint = replace(
             checkpoint,
+            ranges=tail_checkpoint.ranges,
             dependencies=_outline_merge_dependencies(
                 checkpoint.dependencies, tail_checkpoint.dependencies
             ),
@@ -1103,6 +1319,7 @@ def _outline_child(path: str, child: str, stamp: Stamp | None, sid: str) -> Outl
         record_pages._identity(child, "claude", sid),  # noqa: SLF001
         stamp or (0, 0, 0, 0),
         (),
+        confirmed=stamp or (0, 0, 0, 0),
         stream=stream,
         gaps=() if stamp else (UnreadRegion(0, 0, "unreadable_subagent", stream),),
         stopped=stamp is None,
@@ -1134,6 +1351,8 @@ def _outline_unread(checkpoint: OutlineCheckpoint, reason: str) -> tuple[UnreadR
             )
         )
         regions.extend(gap for gap in current.gaps if gap.start_offset == gap.end_offset)
+        if current.confirmed != current.stamp:
+            regions.append(UnreadRegion(0, 0, "unconfirmed", current.stream))
     if checkpoint.replay:
         regions.append(UnreadRegion(0, 0, "classification_pending", "classification"))
     return tuple(regions)
@@ -1304,6 +1523,7 @@ def _outline_advance(
     if index is None:
         return SourcePage("ok", harness, sid), checkpoint
     stream_path, current = streams[index]
+    guard = _call_guard(checkpoint)
     if index == 0:
         page, advanced = _read_outline_parent(
             config,
@@ -1312,6 +1532,7 @@ def _outline_advance(
             sid,
             after=current,
             budget=budget,
+            guard=guard,
         )
     else:
         try:
@@ -1323,6 +1544,7 @@ def _outline_advance(
                 budget,
                 harness=harness,
                 parent=(path, checkpoint),
+                guard=guard,
             )
         except OSError:
             advanced = replace(
@@ -1349,11 +1571,283 @@ def _outline_advance(
     else:
         children = list(checkpoint.children)
         children[index - 1] = (stream_path, advanced)
-        checkpoint = replace(checkpoint, children=tuple(children))
+        checkpoint = replace(checkpoint, children=tuple(children), calls_since=guard.since)
     return page, replace(checkpoint, next_stream=(index + 1) % len(streams))
 
 
-def _outline_streams(
+def _outline_unreadable(checkpoint: OutlineCheckpoint) -> bool:
+    return checkpoint.stopped and any(
+        gap.reason == "unreadable_subagent" for gap in checkpoint.gaps
+    )
+
+
+def outline_recovers(
+    path: str,
+    sid: str,
+    checkpoint: OutlineCheckpoint | None,
+    inventory: tuple[tuple[str, Stamp | None], ...],
+) -> bool:
+    """Whether a helper that stopped as unreadable opens now, so a finished read is not final."""
+    if checkpoint is None or not any(
+        _outline_unreadable(child) for _, child in checkpoint.children
+    ):
+        return False
+    try:
+        return _outline_retry_unreadable(path, sid, checkpoint, inventory) is not checkpoint
+    except _OutlineRestartError:
+        return True
+
+
+def _outline_retry_unreadable(
+    path: str,
+    sid: str,
+    after: OutlineCheckpoint,
+    inventory: tuple[tuple[str, Stamp | None], ...],
+) -> OutlineCheckpoint:
+    """Open each unreadable helper again, at most a few per refresh, round-robin.
+
+    A fixed permission changes no stamp, so waiting for one left the helper unread for good. A
+    helper that opens is read from zero; one that already produced facts restarts the outline,
+    because its facts are not this checkpoint's to retire alone.
+    """
+    stamps = dict(inventory[1:])
+    candidates = [
+        index
+        for index, (child_path, child) in enumerate(after.children)
+        if _outline_unreadable(child) and stamps.get(child_path) is not None
+    ]
+    if not candidates:
+        return after
+    turn = after.next_stream % len(candidates)
+    children = list(after.children)
+    changed = False
+    for index in (candidates[turn:] + candidates[:turn])[:_OUTLINE_UNREADABLE_RETRIES]:
+        child_path, child = children[index]
+        try:
+            with runtime_io._open_binary(child_path, follow_links=False):  # noqa: SLF001
+                pass
+        except OSError:
+            continue
+        if child.frontier is not None or child.accepted:
+            raise _OutlineRestartError("outline_helper_recovered")
+        children[index] = (
+            child_path,
+            _outline_child(path, child_path, stamps[child_path], sid),
+        )
+        changed = True
+    return replace(after, children=tuple(children)) if changed else after
+
+
+def _outline_unconfirm(checkpoint: OutlineCheckpoint) -> OutlineCheckpoint:
+    """Ask for one stream's consumed bytes to be hashed again before it counts as complete.
+
+    A stream stopped on a limit is never confirmed, so it is left as it is: marking it would
+    say "checking again" for good about a stream nothing checks.
+    """
+    if checkpoint.frontier is None or checkpoint.stopped:
+        return checkpoint
+    return replace(checkpoint, confirmed=None, verify=None)
+
+
+def _outline_resume_stream(  # noqa: PLR0911 - each refusal restarts the stream
+    checkpoint: OutlineCheckpoint, stamp: Stamp | None, drops: dict[str, int]
+) -> OutlineCheckpoint | None:
+    """Carry one stream's progress to its new stamp, or None to read it from zero."""
+    if checkpoint.stamp == stamp:
+        # Its stamp held, but another stream's moved, and a restart-only reader would have read
+        # this one again too. Its consumed bytes are hashed again rather than trusted for a
+        # refresh in which the outline might otherwise complete over a rewrite that left its
+        # size and time alone.
+        return _outline_unconfirm(checkpoint)
+    if (
+        stamp is None
+        or checkpoint.stopped
+        or checkpoint.stamp[:2] != stamp[:2]
+        or stamp[2] < checkpoint.stamp[2]
+    ):
+        return None
+    frontier = checkpoint.frontier
+    if frontier is None:
+        return replace(checkpoint, stamp=stamp, confirmed=stamp)
+    end = frontier.end_offset
+    forward = _outline_forward_range(checkpoint)
+    if forward is None and end:
+        return None
+    ranges = tuple(r for r in checkpoint.ranges if r.end <= end)
+    # What lies past the last whole line, or past the frontier in a newest-window preview, was
+    # derived from bytes the resumed read is about to meet again. It is dropped, not carried.
+    preview = len(ranges) != len(checkpoint.ranges) or any(
+        stop > end for _start, stop in checkpoint.accepted
+    )
+    if preview and checkpoint.withdrawals:
+        return None
+    held = tuple(
+        c
+        for c in checkpoint.calls
+        if all(line is None or line.end <= end for line in (c.line, c.rewrite, c.result))
+    )
+    if len(held) != len(checkpoint.calls):
+        return None
+    dependencies = tuple(
+        c
+        for c in checkpoint.dependencies
+        if all(line is None or line.end <= end for line in (c.line, c.rewrite, c.result))
+    )
+    drops[checkpoint.stream] = end
+    return replace(
+        checkpoint,
+        stamp=stamp,
+        confirmed=None,
+        verify=None,
+        frontier=replace(
+            frontier,
+            offset=end,
+            line_start=end,
+            line_hash=_LineHash(),
+            discarding=False,
+            prefix=forward.hash if forward else _LineHash(),
+        ),
+        ranges=ranges,
+        accepted=tuple((a, min(b, end)) for a, b in checkpoint.accepted if a < end),
+        gaps=tuple(gap for gap in checkpoint.gaps if gap.end_offset <= end),
+        dependencies=dependencies,
+    )
+
+
+def resume_outline(
+    after: OutlineCheckpoint,
+    inventory: tuple[tuple[str, Stamp | None], ...],
+    harness: str,
+    sid: str,
+    path: str,
+) -> tuple[OutlineCheckpoint, dict[str, int]] | None:
+    """Carry a checkpoint across a stamp change, or None when it must be read from zero.
+
+    A stream resumes only if its device and inode held, its size did not shrink, and nothing it
+    kept lies past its last whole line. The result is unconfirmed until `_outline_confirm`
+    re-hashes every byte it rests on under the new stamp. The second value maps a stream to the
+    offset from which the caller drops the facts it retained for it.
+    """
+    if (
+        after.identity != record_pages._identity(path, harness, sid)  # noqa: SLF001
+        or after.stream != "parent"
+        or after.fresh_only
+        or after.replay
+        or after.dependency_limited
+    ):
+        return None
+    wanted = dict(inventory[1:])
+    held = dict(after.children)
+    if inventory[0][1] is None or any(child not in wanted for child in held):
+        return None
+    drops: dict[str, int] = {}
+    root = _outline_resume_stream(replace(after, children=()), inventory[0][1], drops)
+    if root is None:
+        return None
+    children: list[tuple[str, OutlineCheckpoint]] = []
+    for child_path, stamp in inventory[1:]:
+        old = held.get(child_path)
+        if old is None or (_outline_unreadable(old) and stamp is not None):
+            if old is not None and (old.frontier is not None or old.accepted):
+                return None
+            children.append((child_path, _outline_child(path, child_path, stamp, sid)))
+        elif _outline_unreadable(old):
+            children.append((child_path, old))
+        else:
+            resumed = _outline_resume_stream(old, stamp, drops)
+            if resumed is None:
+                return None
+            children.append((child_path, resumed))
+    return (
+        replace(
+            root,
+            children=tuple(children),
+            inventory=inventory,
+            calls_before=after.calls_before | after.calls_since,
+            calls_since=0,
+        ),
+        drops,
+    )
+
+
+def _outline_confirm_stream(  # noqa: C901 - hash allowance, deadline and stamp checks in order
+    path: str, checkpoint: OutlineCheckpoint, budget: _Budget, left: list[int]
+) -> OutlineCheckpoint:
+    frontier = checkpoint.frontier
+    if (
+        checkpoint.confirmed == checkpoint.stamp
+        or checkpoint.stopped
+        or frontier is None
+        or frontier.offset != checkpoint.stamp[2]
+    ):
+        return checkpoint
+    ranges = checkpoint.ranges
+    verify = (
+        checkpoint.verify
+        if checkpoint.verify and checkpoint.verify.stamp == checkpoint.stamp
+        else None
+    )
+    index = verify.index if verify else 0
+    position = verify.offset if verify else (ranges[0].start if ranges else 0)
+    state = verify.hash.state.copy() if verify else hashlib.sha256()
+    try:
+        source_file = runtime_io._open_binary(path, follow_links=checkpoint.stream == "parent")  # noqa: SLF001
+    except OSError as error:
+        # What it rests on can no longer be read, and keeping its facts unconfirmed would wait
+        # for good. A fresh read reports the stream as unreadable instead.
+        raise _OutlineRestartError("outline_unreadable") from error
+    try:
+        with source_file as source:
+            if _stamp(os.fstat(source.fileno())) != checkpoint.stamp:
+                return checkpoint
+            while index < len(ranges):
+                span = ranges[index]
+                source.seek(position)
+                while position < span.end:
+                    if left[0] <= 0 or time.monotonic() >= budget.deadline:
+                        return replace(
+                            checkpoint,
+                            verify=_OutlineVerify(
+                                checkpoint.stamp, index, position, _LineHash(state.copy())
+                            ),
+                        )
+                    raw = source.read(min(_OUTLINE_VERIFY_CHUNK, span.end - position, left[0]))
+                    if not raw:
+                        raise _OutlineRestartError("outline_digest")
+                    state.update(raw)
+                    position += len(raw)
+                    left[0] -= len(raw)
+                if state.hexdigest() != span.hash.digest():
+                    raise _OutlineRestartError("outline_digest")
+                index += 1
+                if index < len(ranges):
+                    position, state = ranges[index].start, hashlib.sha256()
+        if _stamp(os.stat(path)) != checkpoint.stamp:
+            return checkpoint
+    except OSError:
+        return checkpoint
+    return replace(checkpoint, confirmed=checkpoint.stamp, verify=None)
+
+
+def _outline_confirm(
+    path: str, checkpoint: OutlineCheckpoint, budget: _Budget
+) -> OutlineCheckpoint:
+    """Re-hash what each resumed stream's checkpoint rests on, under its current stamp.
+
+    Runs only for a stream whose forward read reached its end this refresh, from the hash
+    allowance and the refresh's deadline. A match confirms the stamp. A mismatch restarts. Running
+    out of either keeps the offset and state, good for this stamp only.
+    """
+    left = [_OUTLINE_VERIFY_BYTES]
+    root = _outline_confirm_stream(path, checkpoint, budget, left)
+    children = tuple(
+        (child_path, _outline_confirm_stream(child_path, child, budget, left))
+        for child_path, child in checkpoint.children
+    )
+    return replace(root, children=children)
+
+
+def _outline_streams(  # noqa: C901, PLR0913 - ordered resume, retry, confirm and read steps
     config: RuntimeConfig,
     path: str,
     harness: str,
@@ -1362,6 +1856,8 @@ def _outline_streams(
     budget: _Budget,
     opening_bytes: int,
     inventory: tuple[tuple[str, Stamp | None], ...],
+    *,
+    fresh_only: bool = False,
 ) -> tuple[SourcePage, OutlineCheckpoint | None]:
     checkpoint: OutlineCheckpoint | None
     if after is not None and (
@@ -1370,6 +1866,8 @@ def _outline_streams(
         or after.stream != "parent"
     ):
         raise _SourceChangedError
+    if after is not None:
+        after = _outline_retry_unreadable(path, sid, after, inventory)
     if after is not None and after.dependency_limited:
         page, checkpoint = SourcePage("limited", harness, sid), after
     elif after is not None and after.replay:
@@ -1396,6 +1894,10 @@ def _outline_streams(
         after,
         checkpoint,
         initial_complete=bool(after is None and page.coverage and page.coverage.complete),
+    )
+    checkpoint = _outline_confirm(path, checkpoint, budget)
+    checkpoint = replace(
+        checkpoint, fresh_only=(fresh_only or checkpoint.fresh_only) and not checkpoint.complete
     )
     _outline_bound(checkpoint)
     try:
@@ -1425,7 +1927,7 @@ def _outline_streams(
     return replace(page, coverage=coverage, bytes_read=budget.used), checkpoint
 
 
-def _read_outline(
+def _read_outline(  # noqa: PLR0913 - the restart flag rides beside the existing read limits
     config: RuntimeConfig,
     path: str,
     harness: str,
@@ -1435,8 +1937,13 @@ def _read_outline(
     max_bytes: int | None = None,
     opening_bytes: int | None = None,
     deadline: float | None = None,
+    fresh_only: bool = False,
 ) -> tuple[SourcePage, OutlineCheckpoint | None]:
-    """Cold parent opening/tail preview, then fair bounded stream pages; no retained words."""
+    """Cold parent opening/tail preview, then fair bounded stream pages; no retained words.
+
+    A page in state `restart` says the retained checkpoint no longer matches the record: the
+    caller drops what it kept for this session and reads again from zero.
+    """
     if harness not in HARNESSES:
         return read(config, path, harness, sid, max_bytes=max_bytes, deadline=deadline), None
     now = time.monotonic()
@@ -1458,7 +1965,11 @@ def _read_outline(
             budget,
             config.session_outline_head_bytes if opening_bytes is None else opening_bytes,
             inventory,
+            fresh_only=fresh_only,
         )
+    except _OutlineRestartError as error:
+        notes = ("outline_fresh_only",) if error.fresh_only else ()
+        return SourcePage("restart", harness, sid, notes=notes, bytes_read=budget.used), None
     except _SourceChangedError:
         return SourcePage("stale", harness, sid, bytes_read=budget.used), None
     except OSError:
@@ -1828,6 +2339,7 @@ def _consume(
             boundary_start=cursor.line_start,
             boundary_digest=digest,
             fragment=b"",
+            prefix_end=cursor.prefix_hash,
         )
         read.cursor = cursor
         if skipping:
