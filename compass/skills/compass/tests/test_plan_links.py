@@ -8150,5 +8150,83 @@ class LaneJoinPublicationTest(unittest.TestCase):
         self.assertEqual([key("s1")], session_reference_keys(lanes[GH_LANE]["sessions"]))
 
 
+class OpenCodeTableChoiceTest(unittest.TestCase):
+    """Which OpenCode table a reader's sessions come from when a store has both layouts.
+
+    Borrows the lane fixtures from `LaneJoinPublicationTest` rather than inheriting them,
+    so its inherited tests do not run a second time.
+    """
+
+    orc_issue: model.IssueRef | None = ORC_ISSUE
+    second_orc: model.IssueRef | None = None
+    root: Path
+    home: Path
+    repo: Path
+    other: Path
+    setUp: Any = LaneJoinPublicationTest.setUp
+    settings: Any = LaneJoinPublicationTest.settings
+    reads: Any = LaneJoinPublicationTest.reads
+    read_plan: Any = LaneJoinPublicationTest.read_plan
+    published_sessions: Any = LaneJoinPublicationTest.published_sessions
+    store_plan_application: Any = LaneJoinPublicationTest.store_plan_application
+    seed_opencode_v2_lanes: Any = LaneJoinPublicationTest.seed_opencode_v2_lanes
+
+    def create_legacy_session_table(self, columns: str) -> None:
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
+            con.execute(f"CREATE TABLE session ({columns})")
+
+    def test_a_reader_sees_opencode_2_sessions_beside_an_empty_1x_session_table(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, now = self.store_plan_application("opencode.data", self.root)
+        self.seed_opencode_v2_lanes(now)
+        self.create_legacy_session_table(
+            "id, parent_id, directory, title, time_updated, time_archived, model"
+        )
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual(
+            {"ses_work", "ses_idle"}, {row["sid"] for row in json.loads(board)["sessions"]}
+        )
+        self.assertEqual(
+            (['session:["opencode","ses_work"]'], None), self.published_sessions(app, GH_LANE)
+        )
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_cannot_tell_when_an_empty_1x_table_hides_unreadable_opencode_2_rows(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, now = self.store_plan_application("opencode.data", self.root)
+        self.create_legacy_session_table("id, parent_id, directory, title, time_updated")
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
+            con.execute("CREATE TABLE session_v2 (id, parent_id, directory, title, time_updated)")
+            con.execute(
+                "INSERT INTO session_v2 VALUES ('partial', NULL, ?, 'Work', ?)",
+                (str(self.repo), int(now * 1000)),
+            )
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_cannot_tell_when_an_opencode_store_mixes_both_layouts_unreadably(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        self.create_legacy_session_table("id, directory")
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
+            con.execute("CREATE TABLE session_v2 (id, directory)")
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_with_an_empty_1x_table_and_no_2x_table_sees_no_sessions(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        self.create_legacy_session_table("id, parent_id, directory, title, time_updated")
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual([], json.loads(board)["sessions"])
+        self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
+
 if __name__ == "__main__":
     unittest.main()
