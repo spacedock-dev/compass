@@ -64,11 +64,34 @@ def _joined_credential(text: str) -> bool:
     # Scan the remaining text after each hyphen so hyphens within the credential stay intact.
     # Splitting at spaces, commas or apostrophes adds nothing the whole-word scan misses, and it
     # exposes phrases such as "Basic JavaScript" that the redactor reads as a credential cue.
+    # The redactor does not read a cue word glued behind a hyphen as a cue, so the rescan holds a
+    # value behind a lone cue word to its own shape: "Docs-Basic JavaScript" is a label, a base64
+    # value is not. Any other cue, such as a login before a password, still refuses.
     return any(
-        records.redact_secrets(text[index + 1 :]) != text[index + 1 :]
+        not cued or " ".join(cue.split()).casefold() not in _LONE_CUES or _credential_shaped(value)
         for index, char in enumerate(text)
         if char == "-"
+        for cue, value, cued in records.secret_values(text[index + 1 :])
     )
+
+
+_LONE_CUES = frozenset({"basic", "token", "negotiate", "ntlm", "bearer", "default password"})
+
+
+def _credential_shaped(value: str) -> bool:
+    # 16 characters is the length the redactor's own cue rules read as a credential.
+    pieces = [piece for piece in re.split("[ -]", value) if piece]
+    return not pieces or any(
+        len(piece) >= 16 or _WORD_CASE.fullmatch(_case(piece)) is None for piece in pieces
+    )
+
+
+# Lowercase, capitalised or camel-case words; each capital leads at least two lowercase letters.
+_WORD_CASE = re.compile(r"l*(?:Ul{2,})*")
+
+
+def _case(piece: str) -> str:
+    return "".join("U" if char.isupper() else "l" if char.islower() else "x" for char in piece)
 
 
 class UnmappedWords:

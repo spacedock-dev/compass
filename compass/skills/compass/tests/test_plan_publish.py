@@ -4210,6 +4210,30 @@ class PlanPublicationTest(PlanRepoTestCase):
             self.assertEqual(1, len(words))
             self.assertTrue(words[0] == "Status not recognised", "expected a generic status")
 
+    def test_a_reader_sees_hyphenated_plan_file_statuses_whose_second_half_holds_a_cue_word(
+        self,
+    ) -> None:
+        named = ("Docs-Basic JavaScript", "Needs-default password Reset")
+        # Built at runtime so no credential-shaped literal sits in the file.
+        joins = (
+            ("Done-", "glpat-" + "aB2cD" * 4),
+            ("Done-Basic ", "dXNl" + "cjpw" + "YXNz"),
+            ("Fix-default password ", "Re" + "s3t"),
+        )
+        text, words = self.diagnose_plan_file_statuses(
+            (*named, *(label + value for label, value in joins))
+        )
+        for line, name in enumerate(named, 3):
+            with self.subTest(name=name, format="text"):
+                self.assertIn(f"Status not recognised (source 4, line {line}): {name}\n", text)
+        with self.subTest(format="json"):
+            self.assertEqual([*named, *["Status not recognised"] * len(joins)], words)
+        for line, (_, value) in enumerate(joins, 3 + len(named)):
+            with self.subTest(line=line, format="text"):
+                expected = f"  Status not recognised (source 4, line {line}): Status not recognised"
+                self.assertTrue(expected in text.splitlines(), "expected a generic status")
+                self.assertFalse(value in text, "diagnosis displayed the screened value")
+
     def test_disabled_payload_opens_nothing(self) -> None:
         self.configure()
         app = self.application(plan_enabled=False)
