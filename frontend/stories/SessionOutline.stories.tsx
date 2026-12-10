@@ -728,3 +728,25 @@ export const RecordedChecksStillUpdating: Story = {
     await expect(region).not.toHaveTextContent(/try to read more|has been read completely/);
   },
 };
+
+export const EarlierPartsAreBeingCheckedAgain: Story = {
+  render: () => (
+    <OutlinePage
+      outline={claudeOutline({
+        coverage: {
+          ...claudeOutline().coverage,
+          complete: false,
+          unread: [{ reason: 'unconfirmed', stream: 'root', start_offset: 0, end_offset: 0 }],
+        },
+      })}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const region = await card(canvasElement);
+    await within(region).findByText(
+      'Compass is checking earlier parts of this record again. The outline may change on a later update.',
+    );
+    await expect(region.querySelectorAll('[data-next-outline-block]')).toHaveLength(2);
+    await expect(region).not.toHaveTextContent(/has been read completely|outline is partial/);
+  },
+};
