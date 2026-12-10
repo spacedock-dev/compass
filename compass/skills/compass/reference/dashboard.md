@@ -237,7 +237,9 @@ Codex sessions keep the evidence without a progress level.
 What's happened so far starts with an outline grouped by your messages, made without a model call.
 Codex outlines only your messages. When a Claude Code outline is incomplete and the helper
 inventory is available, the card gives the count of helper records it read in full and says
-whether it finished the main record. The page explains when a record is unavailable. A stored
+whether it finished the main record. While a long record grows, the outline keeps what it has
+read and checks earlier parts again before it calls itself complete, and says so in the meantime.
+The page explains when a record is unavailable. A stored
 Claude Code summary opens without a call, with an opening paragraph and short phases. Open one
 phase at a time. A phase time appears when the cited timestamps establish it. Off course here
 opens matching evidence from a progress check. Tool-reported failures use a separate legend.
