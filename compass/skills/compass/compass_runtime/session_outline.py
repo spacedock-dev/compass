@@ -563,6 +563,11 @@ class _Progress:
     coverage: session_source.SourceCoverage | None
     result: tuple[dict[str, Any], dict[str, Any] | None]
     terminal: bool = False
+    # The inventory this progress was built from. A cached answer, a sticky refusal and a
+    # finished read are terminal only for these stamps; a change resumes or restarts.
+    stamps: tuple[tuple[str, session_source.Stamp | None], ...] = ()
+    # A refusal that kept an old checkpoint: never resumed from, since it stopped on a limit.
+    refusal: bool = False
 
 
 def _observations(page: session_source.SourcePage) -> Iterator[_FactObservation]:
@@ -709,10 +714,38 @@ def _limit_parent(
     answer.update(reason=reason, coverage=public_coverage)
     result = (answer, old.result[1] if old else None)
     progress = _Progress(
-        identity, old.checkpoint if old else None, coverage, result, terminal=reason != "time"
+        identity,
+        old.checkpoint if old else None,
+        coverage,
+        result,
+        terminal=reason != "time",
+        stamps=stamps,
+        refusal=reason != "time",
     )
     admitted = _merge_facts(previous, (), extras=progress, limits=_FACT_LIMITS)
     return result, admitted.graph if not admitted.limited else None
+
+
+class _Restart(Exception):  # noqa: N818 - control flow inside this module, never raised out
+    """What a retained checkpoint rests on no longer matches the record: read it from zero."""
+
+    def __init__(self, *, fresh_only: bool) -> None:
+        super().__init__()
+        self.fresh_only = fresh_only
+
+
+def _drop_facts(graph: _FactGraph | None, drops: Mapping[str, int]) -> _FactGraph | None:
+    """Retire what a resumed stream retained from bytes its read is about to meet again."""
+    if graph is None or not drops:
+        return graph
+    kept = {
+        fact_id: fact
+        for fact_id, fact in graph.facts.items()
+        if fact.stream not in drops or fact.position[0] < drops[fact.stream]
+    }
+    if len(kept) == len(graph.facts):
+        return graph
+    return _FactGraph(MappingProxyType(kept), graph.retired, graph.extras)
 
 
 def _advance_parent(
@@ -720,9 +753,34 @@ def _advance_parent(
     request: _Request,
     previous: _FactGraph | None,
 ) -> tuple[tuple[dict[str, Any], dict[str, Any] | None], _FactGraph | None]:
+    try:
+        return _advance_once(config, request, previous)
+    except _Restart as restart:
+        return _advance_once(config, request, None, fresh_only=restart.fresh_only, retry=False)
+
+
+def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfirmed answers in one ordered flow
+    config: RuntimeConfig,
+    request: _Request,
+    previous: _FactGraph | None,
+    *,
+    fresh_only: bool = False,
+    retry: bool = True,
+) -> tuple[tuple[dict[str, Any], dict[str, Any] | None], _FactGraph | None]:
     harness, sid = request.harness, request.sid
     identity, stamps, deadline = request.identity, request.stamps, request.deadline
     old = previous.extras if previous and isinstance(previous.extras, _Progress) else None
+    after = old.checkpoint if old else None
+    if old is not None and old.stamps != stamps:
+        resumed = (
+            session_source.resume_outline(after, stamps, harness, sid, request.path)
+            if after is not None and not old.refusal
+            else None
+        )
+        if resumed is None:
+            raise _Restart(fresh_only=False)
+        after, drops = resumed
+        previous = _drop_facts(previous, drops)
     refusal, refusal_graph = _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
     if refusal_graph is None:
         return refusal, None
@@ -731,10 +789,22 @@ def _advance_parent(
         request.path,
         harness,
         sid,
-        after=old.checkpoint if old else None,
+        after=after,
         opening_bytes=min(config.session_outline_head_bytes, config.session_outline_max_bytes // 2),
         deadline=deadline,
+        fresh_only=fresh_only,
     )
+    if retry and old is not None and page.state in {"restart", "stale"}:
+        # The same stamps with different bytes is a rewrite the retained progress cannot be
+        # trusted across; a stamp that moved during the read is only a busy record, retried later.
+        try:
+            current = session_source._outline_finish_stamps(request.path, harness)  # noqa: SLF001
+        except (OSError, ValueError):
+            current = None
+        if page.state == "restart" or current == stamps:
+            raise _Restart(fresh_only="outline_fresh_only" in page.notes)
+    if page.state == "restart":
+        return (_status(config, harness, sid, "stale")[0], None), None
     if page.state == "limited" and checkpoint is None:
         reason = (
             page.coverage.unread[-1].reason
@@ -755,8 +825,8 @@ def _advance_parent(
     ):
         plan = old.result[1]
     coverage = replace(page.coverage, complete=checkpoint.complete) if page.coverage else None
-    terminal = checkpoint.done
-    progress = _Progress(identity, checkpoint, coverage, ({}, plan), terminal)
+    terminal = checkpoint.done and not checkpoint.confirming
+    progress = _Progress(identity, checkpoint, coverage, ({}, plan), terminal, stamps)
     # Reserve half the combined graph budget for a sticky refusal and its prior projection.
     working = replace(
         _FACT_LIMITS, bytes=_FACT_LIMITS.bytes // 2, objects=_FACT_LIMITS.objects // 2
@@ -820,13 +890,17 @@ _MAX_ACTIVE = 16
 
 
 def _matching_result(
-    cached: Any, identity: tuple[object, ...]
+    cached: Any,
+    identity: tuple[object, ...],
+    stamps: tuple[tuple[str, session_source.Stamp | None], ...] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None] | None:
     if isinstance(cached, _FactGraph):
         progress = cached.extras
         return (
             progress.result
-            if isinstance(progress, _Progress) and progress.identity == identity
+            if isinstance(progress, _Progress)
+            and progress.identity == identity
+            and (stamps is None or progress.stamps == stamps)
             else None
         )
     if cached is not None and cached[0] == identity[1:]:
@@ -864,7 +938,7 @@ def _claim(
             state.session_outlines.pop(request.key, None)
         cached = state.session_outlines.get(request.key)
         if state.session_outline_active >= capacity or not slot.lock.acquire(blocking=False):
-            return None, _matching_result(cached, request.identity)
+            return None, _matching_result(cached, request.identity, request.stamps)
         state.session_outline_active += 1
         return _Lease(slot, slot.generation, cached), None
 
@@ -896,8 +970,16 @@ def _read_candidate(
         if isinstance(cached, _FactGraph) and _matching_result(cached, request.identity) is not None
         else None
     )
-    if previous and isinstance(previous.extras, _Progress) and previous.extras.terminal:
-        return previous.extras.result, previous
+    progress = previous.extras if previous and isinstance(previous.extras, _Progress) else None
+    if (
+        progress
+        and progress.terminal
+        and progress.stamps == request.stamps
+        and not session_source.outline_recovers(
+            request.path, request.sid, progress.checkpoint, request.stamps
+        )
+    ):
+        return progress.result, previous
     return _advance_parent(config, request, previous)
 
 
@@ -925,11 +1007,26 @@ def _status(
     return answer, None
 
 
+def _unconfirmed(
+    result: tuple[dict[str, Any], dict[str, Any] | None],
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    answer, plan = result
+    coverage = answer.get("coverage")
+    if not isinstance(coverage, dict):
+        return result
+    unread = list(coverage["unread"])
+    marker = {"start_offset": 0, "end_offset": 0, "reason": "unconfirmed", "stream": "parent"}
+    if marker not in unread:
+        unread.append(marker)
+    return {**answer, "coverage": {**coverage, "complete": False, "unread": unread}}, plan
+
+
 def _owned_poll(
     config: RuntimeConfig, state: RuntimeState, request: _Request, lease: _Lease
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     try:
         result, candidate = _read_candidate(config, request, lease.cached)
+        moved = False
         try:
             unchanged = (
                 session_source._outline_finish_stamps(  # noqa: SLF001
@@ -939,21 +1036,26 @@ def _owned_poll(
                 )
                 == request.stamps
             )
+            moved = not unchanged
         except OSError:
             unchanged = False
         except ValueError as error:
             if str(error) not in {"time", "outline_stream_limit"}:
                 raise
             if str(error) == "time":
-                # The read finished; only its confirmation ran out of time. The slot's identity
-                # still names the stamps the read started from, so a later poll that sees the
-                # same stamps resumes from this checkpoint, and any other stamps drop it in
-                # `_claim`. Discarding it made every busy poll start over from zero.
+                # The read finished; only its confirmation ran out of time. The checkpoint is
+                # kept, and a later poll resumes it, confirming under whatever stamps it sees.
                 _publish(state, request, lease, candidate)
             reason = (
                 "outline_finish_stream_limit" if str(error) == "outline_stream_limit" else "time"
             )
             return _status(config, request.harness, request.sid, "unavailable", reason)
+        if moved and candidate is not None:
+            # The record moved while this refresh ran. Its progress is kept and published with
+            # every stream unconfirmed, and the outline says so rather than calling itself whole.
+            if not _publish(state, request, lease, candidate):
+                return _status(config, request.harness, request.sid, "stale")
+            return _unconfirmed(result)
         if not unchanged or not _publish(state, request, lease, candidate):
             return _status(config, request.harness, request.sid, "stale")
         return result
@@ -981,9 +1083,9 @@ def for_session_with_plan(
     except OSError:
         return _status(config, harness, sid, "unavailable")
     key = f"{os.path.abspath(path)}\0{harness}\0{sid}"
-    # The full ordered inventory still defines the generation, even when its tuple
-    # would exceed the slot's object allowance.
-    identity = (key, hashlib.sha256(repr(stamps).encode()).hexdigest(), _bounds(config))
+    # The identity names the session and the bounds only. Stamps live in the checkpoint, per
+    # stream, so a changed record resumes or restarts instead of dropping what was read.
+    identity = (key, _bounds(config))
     if _measure_facts(identity, _SLOT_LIMITS) is None:
         return _status(config, harness, sid, "unavailable", "outline_state_limit")
     request = _Request(path, harness, sid, key, identity, stamps, deadline)

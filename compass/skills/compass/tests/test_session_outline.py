@@ -6,9 +6,12 @@ import dataclasses
 import hashlib
 import http.client
 import importlib
+import itertools
 import json
 import math
 import os
+import random
+import shutil
 import tempfile
 import threading
 import unittest
@@ -1398,8 +1401,20 @@ class SessionOutlineTest(unittest.TestCase):
                 self.outline.for_session_with_plan, self.config, self.state, "claude", "root"
             )
             self.assertEqual("outline_busy", second.result(timeout=WAIT_SEC)[0]["reason"])
-        self.assertEqual("stale", first.result()[0]["state"])
-        self.assertEqual({}, self.state.session_outlines)
+        # The record moved while the refresh ran, so its progress is kept and shown unconfirmed,
+        # never as a whole outline.
+        late = first.result()[0]
+        self.assertEqual("ok", late["state"])
+        self.assertFalse(late["coverage"]["complete"])
+        self.assertIn("unconfirmed", [gap["reason"] for gap in late["coverage"]["unread"]])
+        # The bytes it read are not the replacement's: the next poll hashes them, finds the
+        # difference and reads the replacement from zero.
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)):
+            current = self.outline.for_session(self.config, self.state, "claude", "root")
+        self.assertTrue(current["coverage"]["complete"])
+        self.assertEqual(
+            ["Replacement source generation."], [b["prompt"]["title"] for b in current["blocks"]]
+        )
 
     def test_evicted_slot_cannot_publish_or_return_over_recreated_slot(self) -> None:
         self._large(2)
@@ -1628,7 +1643,7 @@ class SessionOutlineTest(unittest.TestCase):
         self.assertFalse(answer["coverage"]["complete"])
         self.assertIsNone(plan)
 
-    def test_final_validation_rejects_changed_inventory_or_source_after_overrun(self) -> None:
+    def test_final_validation_rejects_changed_inventory_or_source_after_overrun(self) -> None:  # noqa: C901 - one scenario per overrun kind
         self._large(2)
         child = Transcript(self.root)
         child.bash("pytest tests/child.py", "1 passed")
@@ -1706,6 +1721,15 @@ class SessionOutlineTest(unittest.TestCase):
                         for graph in self.state.session_outlines.values()
                     ],
                 )
+            elif finish == 4:
+                # The poll's own finish check saw the record move after a finished read: the
+                # progress is kept and published unconfirmed instead of being thrown away.
+                self.assertEqual("ok", answer["state"])
+                self.assertFalse(answer["coverage"]["complete"])
+                self.assertIn(
+                    "unconfirmed", [gap["reason"] for gap in answer["coverage"]["unread"]]
+                )
+                self.assertEqual(1, len(self.state.session_outlines))
             else:
                 self.assertEqual("stale", answer["state"])
                 self.assertEqual({}, self.state.session_outlines)
@@ -1772,7 +1796,7 @@ class SessionOutlineTest(unittest.TestCase):
         self.assertEqual("ok", second["state"])
         self.assertEqual([None, kept], afters, "the next poll restarted instead of resuming")
 
-    def test_a_kept_read_is_not_resumed_once_the_record_has_changed(self) -> None:
+    def test_a_kept_read_is_resumed_unconfirmed_once_the_record_has_grown(self) -> None:
         self._large()
         config = dataclasses.replace(self.config, session_outline_max_bytes=6000)
         real = self.source._read_outline
@@ -1803,7 +1827,13 @@ class SessionOutlineTest(unittest.TestCase):
             with self.path.open("a", encoding="utf-8") as handle:
                 handle.write(self.path.read_text(encoding="utf-8").splitlines(keepends=True)[-1])
             self.outline.for_session_with_plan(config, self.state, "claude", "root")
-        self.assertIsNone(afters[1], "a read kept for an older record was resumed")
+        resumed = afters[1]
+        self.assertIsNotNone(resumed, "a read kept for an older record was thrown away")
+        # It carries its progress to the new stamp, and rests on nothing confirmed until the
+        # bytes it consumed are hashed again under that stamp.
+        self.assertEqual(self.path.stat().st_size, resumed.stamp[2])
+        self.assertEqual(kept.frontier.end_offset, resumed.frontier.end_offset)
+        self.assertIsNone(resumed.confirmed)
 
     def test_the_finish_recheck_gets_the_polls_remaining_time_with_a_floor(self) -> None:
         self._large(2)
@@ -2662,3 +2692,612 @@ class SessionOutlineTest(unittest.TestCase):
 
         with mock.patch.object(self, "request", side_effect=request):
             self.check_handler(handler)
+
+
+class OutlineResumeTest(unittest.TestCase):
+    """A growing record keeps its outline progress, and no answer rests on unconfirmed bytes.
+
+    Every test compares against an oracle: one fresh read of the final bytes with a large
+    allowance. An answer may be incomplete, or complete and equal to it, never complete and
+    different.
+    """
+
+    def setUp(self) -> None:
+        test_session_source.stop_the_clock(self)
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / "session.jsonl"
+        self.config = build_runtime_config(
+            environ={"HOME": str(self.root), "COMPASS_HOME": str(self.root / "state")},
+            platform_name="linux",
+            os_name="posix",
+            launcher_path=self.root / "server.py",
+        )
+        self.small = dataclasses.replace(self.config, session_outline_max_bytes=4000)
+        self.state = build_runtime_state(self.config, started=1)
+        self.outline = importlib.import_module("compass_runtime.session_outline")
+        self.source = importlib.import_module("compass_runtime.session_source")
+        patcher = mock.patch.object(observer, "resolve_transcript", return_value=str(self.path))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def large(self, prompts: int = 40) -> Transcript:
+        transcript = Transcript(self.root)
+        for n in range(prompts):
+            transcript.prompt(f"Synthetic request number {n}: {'pad ' * 40}")
+            transcript.bash(f"pytest tests/test_{n}.py", "1 passed")
+        transcript.save(self.path)
+        return transcript
+
+    def append(self, transcript: Transcript, before: int) -> None:
+        """Write the rows added since `before`, the way a live session grows its record."""
+        with self.path.open("a", encoding="utf-8") as handle:
+            for row in transcript.rows[before:]:
+                handle.write(json.dumps(row) + "\n")
+
+    def poll(self, config: Any = None, state: Any = None) -> dict[str, Any]:
+        answer: dict[str, Any] = self.outline.for_session_with_plan(
+            config or self.config, state or self.state, "claude", "root"
+        )[0]
+        return answer
+
+    def oracle(self, config: Any = None) -> dict[str, Any]:
+        config = config or self.config
+        whole = self.source.read(config, str(self.path), "claude", "root", max_bytes=10_000_000)
+        self.assertTrue(whole.coverage.complete)
+        built: dict[str, Any] = self.outline.build(whole, config)
+        return built
+
+    def settle(self, config: Any = None, polls: int = 60) -> dict[str, Any]:
+        result = {}
+        for _ in range(polls):
+            result = self.poll(config)
+            self.check(result, config)
+            if result["coverage"]["complete"]:
+                break
+        self.assertTrue(result["coverage"]["complete"], "the outline never finished")
+        return result
+
+    def check(self, result: dict[str, Any], config: Any = None) -> None:
+        """Incomplete, or equal to the oracle; never a whole outline with other facts."""
+        if result["coverage"]["complete"]:
+            expected = self.oracle(config)
+            self.assertEqual(expected["blocks"], result["blocks"])
+            self.assertEqual(expected["more_blocks"], result["more_blocks"])
+
+    def reasons(self, result: dict[str, Any]) -> list[str]:
+        return [gap["reason"] for gap in result["coverage"]["unread"]]
+
+    def kept(self) -> Any:
+        return next(iter(self.state.session_outlines.values())).extras.checkpoint
+
+    def test_a_growing_outline_completes_over_refreshes_while_the_record_keeps_growing(
+        self,
+    ) -> None:
+        transcript = self.large()
+        results = []
+        for n in range(40):
+            result = self.poll(self.small)
+            self.check(result, self.small)
+            results.append(result["coverage"]["complete"])
+            before = len(transcript.rows)
+            transcript.prompt(f"Appended request {n}: {'pad ' * 40}")
+            self.append(transcript, before)
+        self.assertTrue(any(results), "a growing record never completed")
+        self.assertTrue(all(results[results.index(True) :]), "it stopped being complete")
+
+    def test_with_a_short_hash_allowance_a_growing_outline_completes_only_once_growth_stops(
+        self,
+    ) -> None:
+        transcript = self.large()
+        with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 4000):
+            for n in range(30):
+                result = self.poll(self.small)
+                self.check(result, self.small)
+                self.assertFalse(result["coverage"]["complete"], n)
+                before = len(transcript.rows)
+                transcript.prompt(f"Appended request {n}: {'pad ' * 40}")
+                self.append(transcript, before)
+            self.settle(self.small)
+
+    def test_an_append_between_refreshes_completes_with_the_oracle_facts(self) -> None:
+        transcript = self.large(6)
+        first = self.settle()
+        before = len(transcript.rows)
+        transcript.prompt("Another request.")
+        transcript.bash("pytest tests/test_later.py", "1 failed", is_error=True)
+        self.append(transcript, before)
+        later = self.settle()
+        self.assertIsNot(first, later)
+        self.assertEqual(1, sum(b["counts"]["checks_failed"] for b in later["blocks"]))
+
+    def test_a_prompt_rewritten_mid_record_then_more_appended_is_never_shown_old_and_whole(
+        self,
+    ) -> None:
+        # The same-length rewrite leaves every line boundary where it was, so only the digest of
+        # what was consumed can tell it from an append.
+        for config, rewrite in itertools.product(
+            (self.config, self.small),
+            (b"REWRITTEN request number 3 and more:", b"request number 8:"),
+        ):
+            with self.subTest(budget=config.session_outline_max_bytes, rewrite=rewrite):
+                self.state = build_runtime_state(self.config, started=1)
+                transcript = self.large(10)
+                self.settle(config)
+                self.path.write_bytes(self.path.read_bytes().replace(b"request number 3:", rewrite))
+                before = len(transcript.rows)
+                transcript.prompt("A later request.")
+                self.append(transcript, before)
+                final = self.settle(config)
+                titles = [b["prompt"]["title"] for b in final["blocks"] if b["prompt"]]
+                self.assertEqual(2, sum("number 8" in t or "REWRITTEN" in t for t in titles))
+
+    def test_a_prompt_rewritten_in_the_preview_window_is_not_kept_old(self) -> None:
+        config = dataclasses.replace(self.config, session_outline_max_bytes=6000)
+        transcript = self.large()
+        first = self.poll(config)
+        self.assertFalse(first["coverage"]["complete"])
+        # The newest window was read in isolation; one of its prompts is rewritten in place
+        # before the record grows, so what the preview kept is no longer the record's.
+        data = self.path.read_bytes()
+        self.path.write_bytes(
+            data.replace(b"request number 38:", b"REWRITTEN request number 38 and more:")
+        )
+        before = len(transcript.rows)
+        transcript.prompt("A later request.")
+        self.append(transcript, before)
+        final = self.settle(config)
+        titles = [b["prompt"]["title"] for b in final["blocks"] if b["prompt"]]
+        self.assertTrue(any("REWRITTEN" in title for title in titles), titles)
+
+    def test_a_later_failed_result_for_a_call_that_passed_is_not_missed(self) -> None:
+        for config in (self.config, self.small):
+            with self.subTest(budget=config.session_outline_max_bytes):
+                self.state = build_runtime_state(self.config, started=1)
+                transcript = self.large(8)
+                before = len(transcript.rows)
+                call = transcript.bash("pytest tests/test_flip.py", "1 passed")
+                self.append(transcript, before)
+                self.settle(config)
+                before = len(transcript.rows)
+                transcript.prompt("A later request.")
+                transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+                self.append(transcript, before)
+                final = self.settle(config)
+                self.assertEqual(1, sum(b["counts"]["checks_failed"] for b in final["blocks"]))
+
+    def test_a_repeated_call_row_after_the_result_is_not_missed(self) -> None:
+        for config in (self.config, self.small):
+            with self.subTest(budget=config.session_outline_max_bytes):
+                self.state = build_runtime_state(self.config, started=1)
+                transcript = self.large(8)
+                before = len(transcript.rows)
+                call = transcript.bash("pytest tests/test_dup.py", "1 passed")
+                self.append(transcript, before)
+                self.settle(config)
+                before = len(transcript.rows)
+                transcript.prompt("A later request.")
+                # Claude Code re-references a resolved call by appending its row again.
+                repeated = dict(transcript.rows[-3])
+                repeated["uuid"] = "repeated-row"
+                transcript.rows.append(repeated)
+                transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+                self.append(transcript, before)
+                final = self.settle(config)
+                self.assertEqual(1, sum(b["counts"]["checks_failed"] for b in final["blocks"]))
+
+    def test_a_row_naming_a_resolved_call_makes_the_read_fresh_only_until_it_completes(
+        self,
+    ) -> None:
+        transcript = self.large(8)
+        before = len(transcript.rows)
+        call = transcript.bash("pytest tests/test_flip.py", "1 passed")
+        self.append(transcript, before)
+        self.settle(self.small)
+        before = len(transcript.rows)
+        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+        self.append(transcript, before)
+        result = self.poll(self.small)
+        self.check(result, self.small)
+        self.assertTrue(self.kept().fresh_only or result["coverage"]["complete"])
+        self.settle(self.small)
+        self.assertFalse(self.kept().fresh_only)
+
+    def test_a_rewrite_that_keeps_size_and_time_is_invisible_as_it_always_was(self) -> None:
+        self.large(6)
+        first = self.settle()
+        stamp = self.path.stat()
+        self.path.write_bytes(
+            self.path.read_bytes().replace(b"request number 3", b"request number 9")
+        )
+        os.utime(self.path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(self.source._stamp(stamp), self.source._stamp(self.path.stat()))
+        self.assertIs(first, self.poll())
+
+    def test_a_same_stamp_helper_rewrite_is_seen_once_the_main_record_grows(self) -> None:
+        main = self.large(4)
+        child = Transcript(self.root)
+        child.bash("pytest tests/old.py", "1 passed")
+        for row in child.rows:
+            row["isSidechain"] = True
+        helper = self.path.with_suffix("") / "subagents" / "agent-0001.jsonl"
+        child.save(helper)
+        self.settle()
+        stamp = helper.stat()
+        helper.write_bytes(helper.read_bytes().replace(b"old.py", b"new.py"))
+        os.utime(helper, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        before = len(main.rows)
+        main.prompt("Continue.")
+        self.append(main, before)
+        final = self.settle()
+        self.assertEqual(
+            ["pytest tests/new.py"],
+            [c["title"] for b in final["blocks"] for c in b["checks"] if "new" in c["title"]],
+        )
+
+    def test_a_rewrite_between_confirming_and_using_a_record_is_never_shown_whole(self) -> None:
+        transcript = self.large(6)
+        self.settle()
+        for where in ("confirm", "finish"):
+            with self.subTest(where=where):
+                before = len(transcript.rows)
+                transcript.prompt(f"Another request, {where}.")
+                self.append(transcript, before)
+                real_confirm = self.source._outline_confirm
+                real_finish = self.source._outline_finish_stamps
+
+                def touch() -> None:
+                    row = dict(transcript.rows[0])
+                    row["uuid"] = f"interloper-{len(transcript.rows)}"
+                    row["message"] = {
+                        "role": "user",
+                        "content": [{"type": "text", "text": f"Late {len(transcript.rows)}."}],
+                    }
+                    transcript.rows.append(row)
+                    with self.path.open("a", encoding="utf-8") as handle:
+                        handle.write(json.dumps(row) + "\n")
+
+                def rewrites_after_confirming(*args: Any, **kwargs: Any) -> Any:
+                    confirmed = real_confirm(*args, **kwargs)  # noqa: B023 - the patch is applied inside the same iteration
+                    touch()
+                    return confirmed
+
+                def rewrites_before_the_last_check(*args: Any, **kwargs: Any) -> Any:
+                    if "remaining" in kwargs:
+                        touch()
+                    return real_finish(*args, **kwargs)  # noqa: B023 - the patch is applied inside the same iteration
+
+                patched = (
+                    mock.patch.object(self.source, "_outline_confirm", rewrites_after_confirming)
+                    if where == "confirm"
+                    else mock.patch.object(
+                        self.source, "_outline_finish_stamps", rewrites_before_the_last_check
+                    )
+                )
+                with patched:
+                    moved = self.poll()
+                self.assertFalse(moved["coverage"] and moved["coverage"]["complete"])
+                if where == "finish":
+                    self.assertIn("unconfirmed", self.reasons(moved))
+                self.settle()
+
+    def test_a_same_stamp_rewrite_between_confirming_and_using_is_today_s_answer(self) -> None:
+        transcript = self.large(6)
+        self.settle()
+        before = len(transcript.rows)
+        transcript.prompt("Another request.")
+        self.append(transcript, before)
+        expected = self.oracle()
+        real = self.source._outline_confirm
+
+        def rewrites_in_place(*args: Any, **kwargs: Any) -> Any:
+            confirmed = real(*args, **kwargs)
+            stamp = self.path.stat()
+            self.path.write_bytes(
+                self.path.read_bytes().replace(b"request number 3", b"request number 9")
+            )
+            os.utime(self.path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            return confirmed
+
+        with mock.patch.object(self.source, "_outline_confirm", rewrites_in_place):
+            seen = self.poll()
+        # The stamp did not move, which is all today's reader can see too.
+        self.assertTrue(seen["coverage"]["complete"])
+        self.assertEqual(expected["blocks"], seen["blocks"])
+        # The next growth hashes what the answer rested on and finds the rewrite.
+        before = len(transcript.rows)
+        transcript.prompt("One more request.")
+        self.append(transcript, before)
+        self.settle()
+
+    def test_a_record_that_grows_by_a_few_bytes_each_poll_keeps_its_progress(self) -> None:
+        self.large()
+        for config in (self.config, self.small):
+            with self.subTest(budget=config.session_outline_max_bytes):
+                self.state = build_runtime_state(self.config, started=1)
+                completed = []
+                frontiers = []
+                for n in range(30):
+                    result = self.poll(config)
+                    self.check(result, config)
+                    completed.append(result["coverage"]["complete"])
+                    frontiers.append(self.kept().frontier.end_offset)
+                    with self.path.open("a", encoding="utf-8") as handle:
+                        handle.write(json.dumps({"type": "summary", "summary": f"s{n}"}) + "\n")
+                self.assertEqual(sorted(frontiers), frontiers, "progress went backwards")
+                self.assertTrue(any(completed), "progress stalled while the record grew")
+
+    def test_a_helper_that_was_unreadable_and_recovers_completes_without_a_stamp_change(
+        self,
+    ) -> None:
+        self.large(3)
+        child = Transcript(self.root)
+        child.write(str(self.root / "recovered.py"))
+        for row in child.rows:
+            row["isSidechain"] = True
+        helper = self.path.with_suffix("") / "subagents" / "agent-aaaa.jsonl"
+        child.save(helper)
+        open_binary = self.source.runtime_io._open_binary
+
+        def unreadable(name: str, **kwargs: Any) -> Any:
+            if name == str(helper):
+                raise PermissionError(name)
+            return open_binary(name, **kwargs)
+
+        with mock.patch.object(self.source.runtime_io, "_open_binary", unreadable):
+            for _ in range(4):
+                blocked = self.poll()
+        self.assertFalse(blocked["coverage"]["complete"])
+        self.assertIn("unreadable_subagent", self.reasons(blocked))
+        stamp = helper.stat()
+        recovered = self.settle()
+        self.assertEqual(self.source._stamp(stamp), self.source._stamp(helper.stat()))
+        self.assertEqual(1, sum(b["counts"]["subagent_entries"] for b in recovered["blocks"]))
+
+    def test_verification_that_runs_out_of_time_keeps_its_progress_for_an_unchanged_stamp(
+        self,
+    ) -> None:
+        transcript = self.large()
+        self.settle()
+        before = len(transcript.rows)
+        transcript.prompt("Another request.")
+        self.append(transcript, before)
+        real = self.source._outline_confirm_stream
+        cuts = [3]
+
+        def times_out(path: str, checkpoint: Any, budget: Any, left: list[int]) -> Any:
+            ticks = [0]
+
+            def clock() -> float:
+                ticks[0] += 1
+                return budget.deadline + 1 if ticks[0] > cuts[0] else 0.0
+
+            with mock.patch.object(self.source.time, "monotonic", clock):
+                return real(path, checkpoint, budget, left)
+
+        offsets = []
+        facts = []
+        with (
+            mock.patch.object(self.source, "_OUTLINE_VERIFY_CHUNK", 500),
+            mock.patch.object(self.source, "_outline_confirm_stream", times_out),
+        ):
+            for _ in range(3):
+                result = self.poll()
+                self.assertFalse(result["coverage"]["complete"])
+                self.assertIn("unconfirmed", self.reasons(result))
+                verify = self.kept().verify
+                offsets.append(verify.offset if verify else None)
+                facts.append(len(next(iter(self.state.session_outlines.values())).facts))
+        # Three chunks of 500 bytes before each cut, and the next poll carries on from there.
+        self.assertEqual([1500, 3000, 4500], offsets)
+        self.assertEqual(sorted(facts), facts, "forward facts were retired by a time cut")
+        # A changed stamp starts the hashing over rather than crediting what was done.
+        before = len(transcript.rows)
+        transcript.prompt("Yet another request.")
+        self.append(transcript, before)
+        with (
+            mock.patch.object(self.source, "_OUTLINE_VERIFY_CHUNK", 500),
+            mock.patch.object(self.source, "_outline_confirm_stream", times_out),
+        ):
+            self.poll()
+        self.assertEqual(offsets[0], self.kept().verify.offset)
+        self.settle()
+
+    def test_thousands_of_read_only_calls_do_not_refuse_the_outline(self) -> None:
+        transcript = Transcript(self.root)
+        transcript.prompt("Read a great many files.")
+        for n in range(5000):
+            call = transcript.call("Read", {"file_path": f"/synthetic/file_{n}.txt"})
+            transcript.result(call, "contents")
+        transcript.save(self.path)
+        # A small allowance keeps each refresh short: the clock is stopped here, so the poll's
+        # deadline cannot cut a refresh that reads thousands of rows at once.
+        config = dataclasses.replace(self.config, session_outline_max_bytes=96 * 1024)
+        self.settle(config, polls=80)
+        before = len(transcript.rows)
+        transcript.prompt("Now run the checks.")
+        transcript.bash("pytest tests", "1 passed")
+        self.append(transcript, before)
+        final = self.settle(config, polls=80)
+        self.assertNotIn("outline_state_limit", self.reasons(final))
+        size = len(json.dumps(self.source._outline_metadata(self.kept())).encode())
+        self.assertLess(size, self.source._OUTLINE_CHECKPOINT_BYTES)
+
+    def test_a_helper_added_to_a_session_is_read_from_zero_beside_the_kept_main_record(
+        self,
+    ) -> None:
+        main = self.large(4)
+        self.settle()
+        kept = self.kept()
+        child = Transcript(self.root)
+        child.bash("pytest tests/child.py", "1 failed", is_error=True)
+        for row in child.rows:
+            row["isSidechain"] = True
+        child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
+        final = self.settle()
+        self.assertEqual(1, sum(b["counts"]["subagent_entries"] for b in final["blocks"]))
+        self.assertEqual(kept.frontier.end_offset, self.kept().frontier.end_offset)
+        self.assertEqual(len(main.rows), len(self.path.read_bytes().splitlines()))
+
+    def test_a_truncated_or_replaced_record_is_read_from_zero(self) -> None:
+        self.large(8)
+        self.settle()
+        replacement = Transcript(self.root)
+        replacement.prompt("A different, shorter record.")
+        replacement.save(self.path)
+        final = self.settle()
+        self.assertEqual(
+            ["A different, shorter record."], [b["prompt"]["title"] for b in final["blocks"]]
+        )
+        swapped = self.path.with_suffix(".swap")
+        other = Transcript(self.root)
+        other.prompt("Swapped in under the same name, and longer than before. " + "x" * 400)
+        other.save(swapped)
+        swapped.replace(self.path)
+        final = self.settle()
+        self.assertTrue(final["blocks"][0]["prompt"]["title"].startswith("Swapped in"))
+
+    def test_the_outline_says_earlier_work_is_unconfirmed_while_it_is(self) -> None:
+        transcript = self.large(6)
+        self.settle()
+        before = len(transcript.rows)
+        transcript.prompt("Another request.")
+        self.append(transcript, before)
+        with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 0):
+            result = self.poll()
+        self.assertFalse(result["coverage"]["complete"])
+        self.assertIn("unconfirmed", self.reasons(result))
+        self.assertTrue(result["blocks"], "earlier work was hidden while it was unconfirmed")
+
+    def test_a_bounded_fuzz_never_shows_a_whole_outline_with_other_facts(self) -> None:
+        for seed in range(60):
+            with self.subTest(seed=seed):
+                self.fuzz(seed)
+
+    def signature(self, helper: Path) -> tuple[Any, ...]:
+        return (
+            self.source._stamp(self.path.stat()),
+            self.source._stamp(helper.stat()) if helper.exists() else None,
+        )
+
+    def fuzz(self, seed: int) -> None:  # noqa: C901, PLR0912, PLR0915 - one randomized walk over every kind of step
+        rng = random.Random(seed)
+        self.state = build_runtime_state(self.config, started=1)
+        for stale in self.path.parent.glob("session*"):
+            if stale.is_dir():
+                shutil.rmtree(stale)
+            else:
+                stale.unlink()
+        config = rng.choice((self.config, self.small))
+        transcript = self.large(rng.randint(2, 8))
+        helper = self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl"
+        child = Transcript(self.root)
+        child.bash("pytest tests/helper.py", "1 passed")
+        for row in child.rows:
+            row["isSidechain"] = True
+        calls: list[str] = []
+        unreadable = [False]
+        open_binary = self.source.runtime_io._open_binary
+
+        def maybe_unreadable(name: str, **kwargs: Any) -> Any:
+            if unreadable[0] and name == str(helper):
+                raise PermissionError(name)
+            return open_binary(name, **kwargs)
+
+        last: dict[str, Any] | None = None
+        pinned = False
+        trace: list[str] = []
+        with mock.patch.object(self.source.runtime_io, "_open_binary", maybe_unreadable):
+            for step in range(12):
+                op = rng.choice(
+                    (
+                        "append",
+                        "append",
+                        "call",
+                        "result",
+                        "late",
+                        "dup",
+                        "rewrite",
+                        "same",
+                        "truncate",
+                        "add",
+                        "remove",
+                        "unreadable",
+                        "recover",
+                        "poll",
+                        "poll",
+                    )
+                )
+                if config is self.small and op in {"dup", "late"}:
+                    # Today's reader reads a repeated or late result row differently when a
+                    # refresh boundary falls between it and the call it names, whatever this
+                    # design does; it is reported as deferred rather than fuzzed.
+                    op = "poll"
+                signature = self.signature(helper)
+                before = len(transcript.rows)
+                trace.append(op)
+                if op == "append":
+                    transcript.prompt(f"Fuzz request {seed}.{step}")
+                    transcript.bash(f"pytest tests/test_fuzz_{step}.py", "1 passed")
+                    self.append(transcript, before)
+                elif op == "call":
+                    calls.append(transcript.call("Bash", {"command": f"pytest tests/c{step}.py"}))
+                    self.append(transcript, before)
+                elif op == "result" and calls:
+                    transcript.result(calls.pop(0), "1 passed")
+                    self.append(transcript, before)
+                elif op == "late" and calls:
+                    transcript.result(calls[0], "Exit code 1\n1 failed", is_error=True)
+                    self.append(transcript, before)
+                elif op == "dup":
+                    row = dict(next(r for r in transcript.rows if r["type"] == "assistant"))
+                    row["uuid"] = f"dup-{step}"
+                    transcript.rows.append(row)
+                    self.append(transcript, before)
+                elif op == "rewrite":
+                    self.path.write_bytes(
+                        self.path.read_bytes().replace(
+                            b"Synthetic request", b"Edited synthetic request", 1
+                        )
+                    )
+                    transcript.rows = [
+                        json.loads(line) for line in self.path.read_text().splitlines()
+                    ]
+                elif op == "same" and last is not None and last["coverage"]["complete"]:
+                    stamp = self.path.stat()
+                    data = self.path.read_bytes()
+                    self.path.write_bytes(data.replace(b"pad pad", b"pod pad", 1))
+                    os.utime(self.path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+                    transcript.rows = [
+                        json.loads(line) for line in self.path.read_text().splitlines()
+                    ]
+                    pinned = True
+                elif op == "truncate":
+                    lines = self.path.read_bytes().splitlines(keepends=True)
+                    self.path.write_bytes(b"".join(lines[: max(1, len(lines) - 2)]))
+                    transcript.rows = [
+                        json.loads(line) for line in self.path.read_text().splitlines()
+                    ]
+                elif op == "add":
+                    child.save(helper)
+                elif op == "remove" and helper.exists():
+                    helper.unlink()
+                elif op == "unreadable":
+                    unreadable[0] = True
+                elif op == "recover":
+                    unreadable[0] = False
+                if self.signature(helper) != signature and op != "same":
+                    pinned = False
+                result = self.poll(config)
+                if pinned and last is not None:
+                    # Today's reader cannot see a rewrite that keeps the stamp.
+                    self.assertIs(last, result)
+                elif not unreadable[0] or not helper.exists():
+                    try:
+                        self.check(result, config)
+                    except AssertionError as error:
+                        raise AssertionError(
+                            f"seed {seed} budget {config.session_outline_max_bytes}: {trace}"
+                        ) from error
+                last = result

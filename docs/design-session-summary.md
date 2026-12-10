@@ -1646,11 +1646,49 @@ refused work for the same generation. Skipped input or line regions remain perma
 unreadable child leaves its gap while healthy streams continue. Once `done`
 is true, an unchanged generation reuses the answer after bounded inventory and stat checks.
 
-The slot identity combines the resolved session, outline and summary-plan bounds, and a
-fixed-size digest of the ordered inventory. Each record's stamp includes device, inode, size
-and modification time. A changed stamp or inventory starts the outline and its summary plan
-over. This also lets Compass try a previously unreadable helper again after its stamp changes.
-Continuation as a session grows is deferred to #1228.
+The slot identity combines the resolved session and the outline and summary-plan bounds. Each
+stream's stamp (device, inode, size and modification time) lives in the checkpoint rather than in
+the identity, so a record that grows keeps its progress. A growing record resumes under these rules:
+
+1. **Resume.** A stream resumes when its device and inode held, its size did not shrink and no
+   pending call locator lies past its last whole line. Its frontier moves back to that line, and
+   everything the checkpoint kept beyond it (accepted intervals, gaps, dependencies, preview
+   facts) is dropped. Anything else starts the outline over from zero, once, in the same update.
+2. **Confirmation.** Every byte the outline rests on is covered by at most four consumed ranges,
+   each holding the SHA-256 state of exactly the bytes the reader parsed. A resumed outline is
+   unconfirmed until those bytes are hashed again under the new stamp. A digest that differs, or
+   a fifth range, starts the outline over.
+3. **Allowance.** Hashing spends at most 64 MiB per refresh (`_OUTLINE_VERIFY_BYTES`, private to
+   the source beside the other outline limits), inside the existing deadline. Progress is kept
+   for the stamp it was made under; a stamp that moves mid-hash leaves it unconfirmed.
+4. **Complete means confirmed.** `complete` needs confirmation under the current stamp. While
+   earlier work is unconfirmed the outline shows it, marked incomplete, with an `unconfirmed`
+   unread region that the page words as "Compass is checking earlier parts of this record again.
+   The outline may change on a later update."
+5. **A row naming an earlier call.** After a resume, a row that names a call already resolved
+   (a repeated call row, a late result, a hook rewrite) makes the outline start over and read
+   fresh-only until it completes once. Two 32 KiB, five-hash filters of call ids (those held
+   before the resume and those seen since) recognise such a row without keeping the ids; a false
+   positive only costs a restart.
+6. **Unreadable helpers.** Up to eight unreadable helpers are opened again per refresh,
+   round-robin, so one that recovers without its stamp changing is picked up. A recovered helper
+   that never read is replaced with a fresh stream; one that had progress restarts the outline.
+7. **Finish stamps.** If the stamps at the end of an update differ from the start, the candidate
+   is published as unconfirmed rather than withheld.
+8. **Restart is whole-outline.** A restart discards every stream; only an added helper, or a
+   never-read helper that became readable, is handled alone.
+
+| State | Held | Cleared |
+| -- | -- | -- |
+| Stream stamp | In the checkpoint, per stream | On restart |
+| Consumed ranges (4 at most) | Running hash of parsed bytes | Beyond the frontier on resume |
+| Verify progress | Bound to one stamp | When the stamp moves |
+| Call-id filters | 32 KiB each, as integers | When the outline completes |
+
+The limit is today's stamp trust: a rewrite that restores a record's size and modification time
+is invisible to Compass, here as before, because confirmation hashes what the stamp says is
+unchanged. A same-stamp rewrite of a helper is seen once the main record grows, since a stamp
+change anywhere re-hashes every stream.
 
 Compass checks the inventory before and after each update and withholds the answer from an
 update whose inventory check fails.
