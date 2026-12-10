@@ -251,4 +251,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "1f534a10a6601311d4c96c3c067d81ac3b3328e25c34bfa41557f3dd6105a403": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # records.secret_values added for the status screen; no Codex derivation path calls it
+    "21837df02f0fcabd689de1705345cbc352aca29c4f20ecf537b2f6350684f7b0": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "22e1d3f04b2a6c99cfa7cdb4fbbb2c3cf32cdc9af36d67e6c8c67c4b81f3b9f7": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "0d051757fc725b3a56ed785fceb90ab2d51e454bfe3cb0f94623086ca2b365ab": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
