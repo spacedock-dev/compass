@@ -1655,7 +1655,9 @@ the identity, so a record that grows keeps its progress. A growing record resume
    everything the checkpoint kept beyond it (accepted intervals, gaps, dependencies, preview
    facts) is dropped. Anything else starts the outline over from zero, once, in the same update.
    A summary plan from before the growth is dropped too; the resumed read's own plan is partial,
-   so the card quotes none until a fresh read plans the whole record.
+   so the card quotes none until a fresh read plans the whole record. So a record whose streams
+   together fit one refresh's allowance is read again from zero rather than resumed: that read
+   is whole, and the card keeps quoting its plan.
 2. **Confirmation.** Every byte the outline rests on is covered by at most four consumed ranges,
    each holding the SHA-256 state of exactly the bytes the reader parsed. A resumed outline is
    unconfirmed until those bytes are hashed again under the new stamp. A digest that differs, a

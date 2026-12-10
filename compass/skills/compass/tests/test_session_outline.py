@@ -2699,7 +2699,8 @@ class OutlineResumeTest(unittest.TestCase):
 
     Every test compares against an oracle: one fresh read of the final bytes with a large
     allowance. An answer may be incomplete, or complete and equal to it, never complete and
-    different.
+    different. A grown record that fits one refresh is read again from zero, so a test of
+    resuming reads with an allowance its record exceeds.
     """
 
     def setUp(self) -> None:
@@ -2803,12 +2804,12 @@ class OutlineResumeTest(unittest.TestCase):
 
     def test_an_append_between_refreshes_completes_with_the_oracle_facts(self) -> None:
         transcript = self.large(6)
-        first = self.settle()
+        first = self.settle(self.small)
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         transcript.bash("pytest tests/test_later.py", "1 failed", is_error=True)
         self.append(transcript, before)
-        later = self.settle()
+        later = self.settle(self.small)
         self.assertIsNot(first, later)
         self.assertEqual(1, sum(b["counts"]["checks_failed"] for b in later["blocks"]))
 
@@ -2923,14 +2924,14 @@ class OutlineResumeTest(unittest.TestCase):
             row["isSidechain"] = True
         helper = self.path.with_suffix("") / "subagents" / "agent-0001.jsonl"
         child.save(helper)
-        self.settle()
+        self.settle(self.small)
         stamp = helper.stat()
         helper.write_bytes(helper.read_bytes().replace(b"old.py", b"new.py"))
         os.utime(helper, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         before = len(main.rows)
         main.prompt("Continue.")
         self.append(main, before)
-        final = self.settle()
+        final = self.settle(self.small)
         self.assertEqual(
             ["pytest tests/new.py"],
             [c["title"] for b in final["blocks"] for c in b["checks"] if "new" in c["title"]],
@@ -2940,7 +2941,7 @@ class OutlineResumeTest(unittest.TestCase):
         self,
     ) -> None:
         transcript = self.large(6)
-        self.settle()
+        self.settle(self.small)
         for where in ("confirm", "finish"):
             with self.subTest(where=where):
                 before = len(transcript.rows)
@@ -2978,7 +2979,7 @@ class OutlineResumeTest(unittest.TestCase):
                     )
                 )
                 with patched:
-                    moved = self.poll()
+                    moved = self.poll(self.small)
                 if where == "confirm":
                     # The read's own end check sees the growth: the update is withheld.
                     self.assertEqual("stale", moved["state"])
@@ -2987,15 +2988,15 @@ class OutlineResumeTest(unittest.TestCase):
                     self.assertEqual("ok", moved["state"])
                     self.assertFalse(moved["coverage"]["complete"])
                     self.assertIn("unconfirmed", self.reasons(moved))
-                self.settle()
+                self.settle(self.small)
 
     def test_a_same_stamp_rewrite_between_confirming_and_using_is_today_s_answer(self) -> None:
         transcript = self.large(6)
-        self.settle()
+        self.settle(self.small)
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         self.append(transcript, before)
-        expected = self.oracle()
+        expected = self.oracle(self.small)
         real = self.source._outline_confirm
 
         def rewrites_in_place(*args: Any, **kwargs: Any) -> Any:
@@ -3008,7 +3009,7 @@ class OutlineResumeTest(unittest.TestCase):
             return confirmed
 
         with mock.patch.object(self.source, "_outline_confirm", rewrites_in_place):
-            seen = self.poll()
+            seen = self.poll(self.small)
         # The stamp did not move, which is all today's reader can see too.
         self.assertTrue(seen["coverage"]["complete"])
         self.assertEqual(expected["blocks"], seen["blocks"])
@@ -3016,7 +3017,7 @@ class OutlineResumeTest(unittest.TestCase):
         before = len(transcript.rows)
         transcript.prompt("One more request.")
         self.append(transcript, before)
-        self.settle()
+        self.settle(self.small)
 
     def test_a_record_that_grows_by_a_few_bytes_each_poll_keeps_its_progress(self) -> None:
         self.large()
@@ -3066,7 +3067,7 @@ class OutlineResumeTest(unittest.TestCase):
         self,
     ) -> None:
         transcript = self.large()
-        self.settle()
+        self.settle(self.small)
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         self.append(transcript, before)
@@ -3090,7 +3091,7 @@ class OutlineResumeTest(unittest.TestCase):
             mock.patch.object(self.source, "_outline_confirm_stream", times_out),
         ):
             for _ in range(3):
-                result = self.poll()
+                result = self.poll(self.small)
                 self.assertFalse(result["coverage"]["complete"])
                 self.assertIn("unconfirmed", self.reasons(result))
                 verify = self.kept().verify
@@ -3107,9 +3108,9 @@ class OutlineResumeTest(unittest.TestCase):
             mock.patch.object(self.source, "_OUTLINE_VERIFY_CHUNK", 500),
             mock.patch.object(self.source, "_outline_confirm_stream", times_out),
         ):
-            self.poll()
+            self.poll(self.small)
         self.assertEqual(offsets[0], self.kept().verify.offset)
-        self.settle()
+        self.settle(self.small)
 
     def test_thousands_of_read_only_calls_do_not_refuse_the_outline(self) -> None:
         transcript = Transcript(self.root)
@@ -3135,14 +3136,14 @@ class OutlineResumeTest(unittest.TestCase):
         self,
     ) -> None:
         main = self.large(4)
-        self.settle()
+        self.settle(self.small)
         kept = self.kept()
         child = Transcript(self.root)
         child.bash("pytest tests/child.py", "1 failed", is_error=True)
         for row in child.rows:
             row["isSidechain"] = True
         child.save(self.path.with_suffix("") / "subagents" / "agent-ab12.jsonl")
-        final = self.settle()
+        final = self.settle(self.small)
         self.assertEqual(1, sum(b["counts"]["subagent_entries"] for b in final["blocks"]))
         self.assertEqual(kept.frontier.end_offset, self.kept().frontier.end_offset)
         self.assertEqual(len(main.rows), len(self.path.read_bytes().splitlines()))
@@ -3167,22 +3168,24 @@ class OutlineResumeTest(unittest.TestCase):
 
     def test_the_outline_says_earlier_work_is_unconfirmed_while_it_is(self) -> None:
         transcript = self.large(6)
-        self.settle()
+        self.settle(self.small)
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         self.append(transcript, before)
         with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 0):
-            result = self.poll()
+            result = self.poll(self.small)
         self.assertFalse(result["coverage"]["complete"])
         self.assertIn("unconfirmed", self.reasons(result))
         self.assertTrue(result["blocks"], "earlier work was hidden while it was unconfirmed")
 
-    def planned(self, state: Any = None) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    def planned(
+        self, state: Any = None, config: Any = None
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
         """Poll until the outline is whole, returning its answer and summary plan."""
         result: tuple[dict[str, Any], dict[str, Any] | None] = ({}, None)
         for _ in range(60):
             result = self.outline.for_session_with_plan(
-                self.config, state or self.state, "claude", "root"
+                config or self.config, state or self.state, "claude", "root"
             )
             if result[0]["coverage"] and result[0]["coverage"]["complete"]:
                 break
@@ -3190,15 +3193,18 @@ class OutlineResumeTest(unittest.TestCase):
         return result
 
     def test_a_grown_record_never_quotes_the_summary_plan_from_before_it_grew(self) -> None:
+        # The record fits one refresh before it grows and not after, so the growth resumes.
+        config = dataclasses.replace(self.config, session_outline_max_bytes=64 * 1024)
         transcript = self.large(20)
-        _answer, first = self.planned()
+        _answer, first = self.planned(config=config)
         assert first is not None
         self.assertTrue(first["complete"])
         before = len(transcript.rows)
         for n in range(400):
             transcript.prompt(f"Growth request {n}: {'word ' * 60}")
         self.append(transcript, before)
-        _answer, plan = self.planned()
+        self.assertGreater(self.path.stat().st_size, config.session_outline_max_bytes)
+        _answer, plan = self.planned(config=config)
         _answer, fresh = self.planned(build_runtime_state(self.config, started=1))
         assert fresh is not None
         self.assertTrue(fresh["complete"])
@@ -3206,6 +3212,26 @@ class OutlineResumeTest(unittest.TestCase):
         # A plan off a partial read is never quoted; a whole one must be the grown record's.
         if plan is not None and plan["complete"]:
             self.assertEqual(fresh, plan)
+
+    def test_a_grown_record_that_fits_one_refresh_is_reread_and_quotes_its_whole_plan(
+        self,
+    ) -> None:
+        transcript = self.large(20)
+        _answer, first = self.planned()
+        before = len(transcript.rows)
+        for n in range(400):
+            transcript.prompt(f"Growth request {n}: {'word ' * 60}")
+        self.append(transcript, before)
+        self.assertLess(self.path.stat().st_size, self.config.session_outline_max_bytes)
+        _answer, plan = self.planned()
+        _answer, fresh = self.planned(build_runtime_state(self.config, started=1))
+        assert first is not None and fresh is not None
+        self.assertNotEqual(first["parts"], fresh["parts"])
+        self.assertTrue(fresh["complete"])
+        # The whole grown record fits one refresh, so it is read again from zero and its plan
+        # is exact, as before a growing record kept its progress.
+        self.assertEqual(fresh, plan)
+        self.assertFalse(self.kept().fresh_only)
 
     def test_many_helpers_that_made_calls_do_not_refuse_the_outline(self) -> None:
         self.large(1)
@@ -3273,7 +3299,9 @@ class OutlineResumeTest(unittest.TestCase):
             row["isSidechain"] = True
         helper = self.path.with_suffix("") / "subagents" / "agent-0001.jsonl"
         child.save(helper)
-        self.assertEqual(1, sum(b["counts"]["subagent_entries"] for b in self.settle()["blocks"]))
+        self.assertEqual(
+            1, sum(b["counts"]["subagent_entries"] for b in self.settle(self.small)["blocks"])
+        )
         open_binary = self.source.runtime_io._open_binary
 
         def unreadable(name: str, **kwargs: Any) -> Any:
@@ -3287,8 +3315,8 @@ class OutlineResumeTest(unittest.TestCase):
         stamp = self.source._stamp(helper.stat())
         with mock.patch.object(self.source.runtime_io, "_open_binary", unreadable):
             for _ in range(6):
-                result = self.poll()
-                self.check(result)
+                result = self.poll(self.small)
+                self.check(result, self.small)
         self.assertEqual(stamp, self.source._stamp(helper.stat()))
         self.assertIn("unreadable_subagent", self.reasons(result))
         self.assertNotIn("unconfirmed", self.reasons(result))
@@ -3338,12 +3366,12 @@ class OutlineResumeTest(unittest.TestCase):
             for row in child.rows:
                 row["isSidechain"] = True
             child.save(directory / f"agent-{index:04x}.jsonl")
-        self.settle()
+        self.settle(self.small)
         before = len(transcript.rows)
         transcript.prompt("Another request.")
         self.append(transcript, before)
         with mock.patch.object(self.source, "_OUTLINE_VERIFY_BYTES", 0):
-            result = self.poll()
+            result = self.poll(self.small)
         self.assertEqual(["unconfirmed"], sorted(set(self.reasons(result))))
         self.assertEqual(
             {"main_complete": True, "helpers_complete": 3, "helpers_total": 3},

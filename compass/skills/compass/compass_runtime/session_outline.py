@@ -772,9 +772,16 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
     old = previous.extras if previous and isinstance(previous.extras, _Progress) else None
     after = old.checkpoint if old else None
     if old is not None and old.stamps != stamps:
+        # A record one refresh can read whole is read again from zero: only a whole read plans
+        # the summary exactly, and a resumed read never does (design rule 1). The test is the
+        # fresh read's own allowance, the one `_read_outline` gives this refresh.
+        fits = (
+            sum(stamp[2] for _, stamp in stamps if stamp is not None)
+            <= config.session_outline_max_bytes
+        )
         resumed = (
             session_source.resume_outline(after, stamps, harness, sid, request.path)
-            if after is not None and not old.refusal
+            if after is not None and not old.refusal and not fits
             else None
         )
         if resumed is None:
