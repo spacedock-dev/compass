@@ -239,6 +239,17 @@ describe('the outline card model', () => {
     expect(notes.join(' ')).not.toMatch(/read more|not included|complete/);
   });
 
+  it('says earlier parts are being checked again while a grown record is unconfirmed', () => {
+    const notes = coverageNotes(
+      { ...CLAUDE, complete: false, unread: [{ reason: 'unconfirmed' }] },
+      0,
+    );
+    expect(notes).toContain(
+      'Compass is checking earlier parts of this record again. The outline may change on a later update.',
+    );
+    expect(notes.join(' ')).not.toMatch(/partial|read more|not included/);
+  });
+
   it('never treats missing or malformed completeness as a complete outline', () => {
     expect(coverageNotes(null, 0)).toEqual([
       'Compass has not confirmed how much of the record this outline covers.',

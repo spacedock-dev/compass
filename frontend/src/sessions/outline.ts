@@ -115,6 +115,7 @@ export function coverageNotes(coverage: OutlineCoverage | null, more: number): s
   const classification = reasons.has('classification_pending');
   const unfinished = reasons.has('partial_line');
   const unreadable = reasons.has('unreadable_subagent');
+  const unconfirmed = reasons.has('unconfirmed');
   if (coverage?.complete === false && coverage.records) {
     const { mainComplete, helpersComplete, helpersTotal } = coverage.records;
     const helpers = `${String(helpersComplete)} of ${plural(helpersTotal, 'helper record', 'helper records')}`;
@@ -136,13 +137,15 @@ export function coverageNotes(coverage: OutlineCoverage | null, more: number): s
     notes.push("A subagent's record could not be read, so some of its work is not included.");
   if (classification)
     notes.push('Compass is updating recorded checks. Check counts may change on later updates.');
-  if (
-    !resourceLimit &&
-    !readLimit &&
-    !unfinished &&
-    !unreadable &&
-    (!classification || reasons.size > 1)
-  ) {
+  if (unconfirmed)
+    notes.push(
+      'Compass is checking earlier parts of this record again. The outline may change on a later update.',
+    );
+  // These two reasons say everything there is to say; a bare "partial" would add nothing.
+  const explained =
+    (classification || unconfirmed) &&
+    [...reasons].every((reason) => reason === 'classification_pending' || reason === 'unconfirmed');
+  if (!resourceLimit && !readLimit && !unfinished && !unreadable && !explained) {
     if (reasons.size > 0 || coverage?.complete === false) {
       const retryable = ['bytes', 'time', 'before_window', 'children_not_read'].some((reason) =>
         reasons.has(reason),
