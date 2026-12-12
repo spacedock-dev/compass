@@ -330,3 +330,14 @@ code the rebuild introduced, and one fix round took them all:
   finished job of a LANDED or RECONCILED group used now goes.
 - #1377 went red in CI on `YourDataCard.test.tsx`, a contract test the builder never ran because it
   ran only the component's story. Builders now run Vitest on each touched component directory.
+
+## [Code repository](adapters/github.md#prerequisites), 2026-12-12
+
+- The Compass for Paseo board tracks every issue in spacedock-dev/compass, while its plugin code
+  lands in spacedock-dev/paseo-plugins. The adapter refused any issue outside the checkout's
+  repository, and the profile, the landing card and "burned down" all assumed Compass's
+  `origin/main` and merge queue. A group now binds a code repository and runs its scripts under
+  that repository's profile. A profile `extends` Compass's, so the machine limits and delegate
+  arguments stay in one place.
+- A profile with no Codex parser fingerprint would have run `surface_lock.py`'s stamp command as a
+  bare interpreter waiting on stdin. An empty command now lists no files and runs nothing.

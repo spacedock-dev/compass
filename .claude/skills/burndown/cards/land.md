@@ -18,12 +18,11 @@ AGENTS.md "Parallel Work" owns the queue rules; this card is the order of operat
   lands, then restack it onto `main`. Builders commit and stop before any restack.
 - New: `gh stack init --base main <b1>`, commit, `gh stack add <b2>`. Existing branches:
   `gh stack init --base main <b1> <b2>`, then `gh stack rebase`. A PR already in a native stack:
-  `gh stack checkout <pr-url>` (a URL; a bare number is read as a stack number).
+  `gh stack checkout <pr-url>` (a bare number is read as a stack number).
 - `gh stack submit --auto --open` opens a ready PR for every layer without one. Submit a reviewed
   layer before adding an unreviewed one above it, unless it waits for the layer that makes it
   reachable. Afterwards update with `gh stack push`.
-- Push a lower layer and open its PR as soon as its verification passes; walk the board while CI
-  runs.
+- Push a lower layer and open its PR once it verifies; walk the board while CI runs.
 - Open PRs become one stack with `gh stack link <bottom> … <top>`, landed in one queue run. Wait
   for a queued PR to land before linking another onto it.
 - An independent PR: `git push -u origin HEAD`, then `gh pr create --title … --body-file …`.
@@ -69,10 +68,11 @@ missing approval; `DIRTY`: rebase and re-verify); every thread resolved, Copilot
   entries. After a partial landing GitHub retargets the rest: `gh stack sync`, then wait for CI on
   the new heads.
 - Independent PR: `watch_pr.py --arm`, or `gh pr merge <n> --squash` once it reports `ci_green`.
+- No merge queue: see the profile.
 - Done means `MERGED`, not a returned command. Then `gh stack sync --prune`, and
   `surface_lock.py next <run-dir>` names who rebases and regenerates stamps next.
 - An ejected entry is fixed on its branch, re-verified on the new head, and merged again.
-- After a stack lands, check independent PRs that touch the same story files for conflicts.
+- After a stack lands, check independent PRs touching its story files for conflicts.
 
 Never, on a stacked branch: `gh pr merge`, `gh pr update-branch`, a plain rebase onto `main`,
 `--delete-branch`, or the server-side "Rebase stack" button. Never `--admin`. Never approve your own

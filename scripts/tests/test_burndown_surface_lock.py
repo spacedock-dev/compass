@@ -8,6 +8,7 @@ import io
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
 # `python3 -m unittest scripts.tests.<module>` from the repository root needs the support module.
@@ -55,6 +56,16 @@ class ClassifyTest(TempDirTest):
     def test_the_fingerprint_list_comes_from_the_repository_stamp_script(self) -> None:
         files = surface_lock.stamp_files(REPO_ROOT, bdlib.load_profile())
         self.assertIn("compass/skills/compass/compass_runtime/io.py", files)
+
+    def test_a_profile_without_a_fingerprint_runs_nothing_and_lists_no_files(self) -> None:
+        profile = bdlib.load_profile(bdlib.profile_path("paseo-plugins"))
+        with mock.patch("subprocess.run") as run:
+            self.assertEqual(surface_lock.stamp_files(REPO_ROOT, profile), [])
+        run.assert_not_called()
+        self.assertEqual(
+            surface_lock.classify([".github/workflows/ci.yml"], profile, []), ["ci_config"]
+        )
+        self.assertEqual(surface_lock.classify(["compass/index.server.ts"], profile, []), [])
 
 
 class QueueOrderTest(TempDirTest):
