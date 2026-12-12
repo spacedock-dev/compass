@@ -1,45 +1,23 @@
 # Compass for Paseo: plan
 
-A Paseo plugin that adds a Compass tab beside each session in Paseo's Explorer. The tab shows the session's goal, checks its progress against that goal when the reader presses **Check progress**, drafts a message to steer it back, and badges workspaces whose sessions drifted. Paseo already gives an overview of sessions, so the plugin has no overview page of its own.
+See the [plugin design record](../../design-paseo-plugin.md) for the contract with the board,
+the owner's rulings and the measurements behind them. The mockup predates those rulings.
 
 The work is tracked in the private GitHub project [Compass for Paseo](https://github.com/orgs/spacedock-dev/projects/5), in five milestones of this repository. This file is transient: [#1444](https://github.com/spacedock-dev/compass/issues/1444) moves what must last into the design records and deletes it once the plugin is listed.
 
 ## Decided
 
-- **Where the code lives (owner, 2026-12-12).** A new `compass/` folder in [spacedock-dev/paseo-plugins](https://github.com/spacedock-dev/paseo-plugins), the team's repository for Paseo plugins, beside `spacedock-review/`, using its CI, install test, Release Please and release process. [#1416](https://github.com/spacedock-dev/compass/issues/1416) settled how the folder follows the repository's conventions. Issues and milestones stay here, where the Compass runtime changes also land.
-- **The design (owner, 2026-12-12).** The mockup in this folder: a reader-pressed check, Steer back as a draft in the composer, and a workspace row badge. Where it meets Compass's rules, the owner rules in [#1421](https://github.com/spacedock-dev/compass/issues/1421) and [#1422](https://github.com/spacedock-dev/compass/issues/1422).
+On 2026-12-12 the owner chose the folder and id `compass` beside `spacedock-review/`
+in [paseo-plugins](https://github.com/spacedock-dev/paseo-plugins).
+The [folder decision](https://github.com/spacedock-dev/compass/issues/1416) follows that
+repository's conventions, CI, install test, Release Please and release process. Listing
+media use package-relative paths. The six registry checks join the shared release checklist.
+Issues and milestones stay in Compass.
 
-## Owner rulings (2026-12-12)
-
-Answered one by one in a planning session; each issue quotes them in full.
-
-- **Folder** ([#1416](https://github.com/spacedock-dev/compass/issues/1416), closed):
-  - folder and id `compass`;
-  - follow every paseo-plugins convention;
-  - package-relative listing media;
-  - the six registry checks join the shared release checklist.
-- **Compass's rules** ([#1421](https://github.com/spacedock-dev/compass/issues/1421)):
-  - Put in composer is allowed as an amendment to DEC-16. It is never sent and is registered like Copy.
-  - All the owner's paired Paseo apps may read and press. This is recorded as an accepted exposure.
-  - The first release supports Claude Code and Codex. Codex sessions show departures with no level.
-  - The panel never starts the Live monitor and says when it is on.
-  - A press in the panel is a reader's press.
-- **Design** ([#1422](https://github.com/spacedock-dev/compass/issues/1422)):
-  - A workspace panel that follows the focused agent.
-  - Quotes show their number and time, with no Show in conversation button until Paseo ships an entry target.
-  - The composer notes live in the panel.
-  - Two tiles; What happened only if a source needs no model call; no Full activity.
-  - Out of date only after a goal change or when Compass says so.
-  - Badge order: Off course, then Out of date, then On track.
-  - The meter is kept, and the level word carries the meaning.
-  - Goal history is an inline list; the first-press notice shows inline.
-  - Compass's own session words, with new glossary rows.
-- **Contract** ([#1420](https://github.com/spacedock-dev/compass/issues/1420)):
-  - a Compass home setting; the newest healthy board wins;
-  - polling: badge 30 s, open panel 10 s, a running check's job 2 s.
-- **Public posts** ([#1419](https://github.com/spacedock-dev/compass/issues/1419), [#1443](https://github.com/spacedock-dev/compass/issues/1443)):
-  - the owner approves each text first;
-  - registry categories are Workspaces, then Sidebar.
+The owner approves each public post first
+([#1419](https://github.com/spacedock-dev/compass/issues/1419),
+[#1443](https://github.com/spacedock-dev/compass/issues/1443)).
+The registry categories are Workspaces, then Sidebar.
 
 ## The mockup and its reference images
 
@@ -66,27 +44,9 @@ Answered one by one in a planning session; each issue quotes them in full.
 
 ## What the research found (2026-12-12)
 
-**Paseo (0.20.2 installed, 0.21.1 latest).**
+See [what the spikes measured](../../design-paseo-plugin.md#what-the-spikes-measured) for Paseo and Compass.
 
-- The tab must be a workspace panel in the Explorer that follows the focused agent tab. An agent panel never appears in the Explorer's launcher.
-- On the daemon, a plugin reads the provider's own session id through `runtimeInfo.sessionId`.
-- `insertText` puts text in an agent's composer without sending it.
-- Row badges can only poll.
-- A plugin RPC times out at 30 seconds, and a subscription's handler starts again after a reconnect, so a check is pressed by one short call and watched by a poll.
-- No plugin API opens the chat at one entry; [#1419](https://github.com/spacedock-dev/compass/issues/1419) asks upstream.
-- Plugins run unsandboxed and are enabled per daemon.
-- The plugin's server runs where the daemon runs, so Compass must run there too.
-
-**Compass.**
-
-- The board's loopback API answers a local process without a token.
-- The CLI prints text only, so the plugin reads the API.
-- A Paseo-launched Claude Code session is collected like any other, and found by its full session id.
-- One session's panel needs three requests today, one of them the whole board. The Runtime milestone adds a single-session read and a batch read for the badge.
-- A check runs as a job inside Compass and is reader-pressed. It counts against 100 checks a day.
-- Codex sessions show no level, but Steer back ships for them.
-
-**The Paseo registry.**
+### The Paseo registry
 
 - To submit: an issue form taking a GitHub folder URL pinned to a tag.
 - A bot opens a review pull request and a reviewing agent inspects the code.
@@ -112,17 +72,5 @@ The Runtime milestone and the scaffold, bridge and harness run beside it.
 
 ## Where things will last
 
-- The contract between the plugin and Compass: `docs/design-paseo-plugin.md` ([#1420](https://github.com/spacedock-dev/compass/issues/1420)).
-- Rulings on Compass's rules: [docs/design-reading-a-session.md](../../design-reading-a-session.md) and [SECURITY.md](../../../SECURITY.md).
+- The [contract and rulings](../../design-paseo-plugin.md) live here in Compass.
 - The mockup and reference images: the plugin's `design/` folder in paseo-plugins ([#1430](https://github.com/spacedock-dev/compass/issues/1430)).
-
-## Rules the plugin keeps
-
-The design records own these; [#1420](https://github.com/spacedock-dev/compass/issues/1420) links each one.
-
-- A check runs only when the reader presses for it.
-- Compass does not send anything into a session, except as [#1421](https://github.com/spacedock-dev/compass/issues/1421) rules.
-- "On track" means no departure was found in what Compass read, never that the work is done.
-- Every Can't tell gives one next step.
-- First-layer words come from the [glossary](../../design-calm-compass.md#glossary).
-- Evidence shared in public uses demo data only.

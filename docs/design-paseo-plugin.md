@@ -1,0 +1,273 @@
+# The Compass plugin for Paseo
+
+The plugin lives in `compass/` in [spacedock-dev/paseo-plugins](https://github.com/spacedock-dev/paseo-plugins).
+Paseo enables plugins per daemon and runs them without a sandbox.
+The plugin server runs with the Paseo daemon and speaks HTTP to a Compass board on the same machine.
+Paired apps reach the plugin through Paseo. See the [accepted exposure](../SECURITY.md#known-and-accepted).
+The CLI prints text for people. Today a panel would need three requests, including a whole
+board of about 1 MB or more, and a miss can collect the full history. The two reads below
+replace that work. This is a design for the first release.
+
+## Finding the board
+
+Use the plugin's Compass home setting. It defaults to the daemon's `COMPASS_HOME`, then
+`~/.compass`. A desktop or launchd daemon may lack the reader's shell setting. Look at
+`compass-<port>.json` names and file ages only. Never open the files. They contain event tokens.
+Try the newest first at `http://127.0.0.1:<port>/api/health`. Check `ok`, matching `port`
+and the release `version` (all exist in `http_api._health`). The newest board that answers
+its health check wins, even when another is running. Show its port under Show technical details.
+Check compatibility on that board.
+
+## HTTP admission
+
+Follow [the board's admission rules](../SECURITY.md#known-and-accepted). Send one
+`Host: 127.0.0.1:<port>` and no `Forwarded`, `Via`, `X-Real-IP` or `X-Forwarded-*`.
+Send no browser navigation or fetch metadata. POST JSON with `Content-Length` in bytes,
+without transfer coding. Where supplied, the only Origin is `http://127.0.0.1:<port>`.
+
+| Route | Origin on direct numeric loopback |
+|---|---|
+| GET /api/health | May omit |
+| GET /api/data, GET /api/sessions, GET /api/annotations, GET /api/live-monitor and GET /api/project-context (current sources) | May omit for ordinary reads |
+| GET /api/observe (excluded) | Requires the board's Origin for this client. It writes a sidecar. Never poll it. |
+| Single session (#1424) and batch read (#1427) | New. Whether they accept an absent Origin is open. |
+| POST /api/reading and POST /api/reading/cancel | May omit. Both require reader admission. |
+| POST /api/annotate | May omit under the general Host check. |
+| POST /api/correction and POST /api/correction/copied | May omit. Both require reader admission. |
+
+`http_api._local_ok` accepts absent Origin for this literal address. The mandatory Origin for
+named-host POSTs does not apply here. A supplied Origin must match even on loopback.
+No GET passes `refresh=1` or `observer_model=1`. A poll never asks for model work.
+
+## One session for the open panel
+
+Request one harness and the provider's full session id. #1424 adds the lookup and response.
+Resolve the id once on the board. A miss should return without a full history scan.
+Use the returned harness and board `sid` for every action. Never shorten an id in the plugin.
+
+"Exists" means the board already produces the value somewhere. "New" names the work to
+publish a missing answer. The names below identify today's producers in the
+[runtime](design-runtime-architecture.md), without fixing the new response's JSON layout.
+
+| Panel value | Availability and producer |
+|---|---|
+| Identity and session state | Exists. `sessions.base_session` declares `harness`, `sid`, `resume_id`, `state`, `state_detail` and `ended_at`. Collectors and overlays fill them. Claude's full resume id can map to an eight-character board key. Keep `annotation_binding_why` from `aggregate._attach_annotations` visible when goals share a prefix. |
+| Goal, source, time and revision | Exists. `annotations.published` through `aggregate._attach_annotations` gives `annotation_goal`, `annotation_goal_source`, `annotation_goal_source_at`, `annotation_goal_saved_at`, `annotation_at` and `annotation_revision`. Distinguish an unreadable goal from an empty one. `drift_view.intent_draft` derives a possible draft. New in #1424 is the combined answer that distinguishes a draft from saved words. |
+| Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
+| Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale` and `latest_check_withheld`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
+| Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. New in #1424 is the joined quote, number and time for a cited entry. #1426 adds check-specific entry ids. A citation alone cannot recover missing text. |
+| One next step | New on the server in #1425. The page has `frontend/src/drift/nextStep.ts`. |
+| Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
+| Entries read and entries since | New in #1426 as the list of entries read by this check and a count of later entries. Do not assume the selected numbers form a continuous range. `reading` already measures prompt selection (`selection.selected_entries` in optional diagnostics). The view's `entry_count` describes today's evidence. Neither the citations nor `evidence_through` count later entries. Preserve unknown counts. |
+| Prompt size in technical details | Exists when `analyze_diagnostics.validate` accepts the reading diagnostic. Its optional `capacity` has `prompt_bytes` and `maximum_prompt_bytes`. These measure the prompt, not the transcript. |
+| Check route and disclosure | Exists. `aggregate._reading_permissions` publishes `reading_routes` by harness from `reading_route.resolve_all`, including provider, model, destinations, reason, `disclosure` and `disclosure_parts`. Use the selected route even when the provider differs from the harness. |
+| First press | Exists. `reading_policy.notice_due` sets the route flag. `reading_policy.note` supplies the actual `notice` on the press and running job. |
+| Job and progress | Exists. `reading.published_jobs` supplies `reading_jobs` by harness and board sid, with `id`, `phase`, `phase_at`, `started_at`, `steps` and `cancelling`. Show phases for an ordinary check. Numeric long-analysis progress belongs to long jobs. |
+| Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Subtract used from limit (currently 100), floored at zero. `reading.press_eligibility` supplies the session's `reading_eligibility`. |
+| Live monitor | Exists. `http_api._with_lease` attaches `sources.work.live_monitor`. `drift_view.derive` gives `live_on`. |
+| Running for, Files changed and possibly What happened | New in #1428. A start time alone cannot establish running time. What happened depends on a source that needs no model call. |
+
+An entries-since count alone never changes a level. Today `drift_view.result_stale`
+can also return `kind: work` for later evidence, alongside the distinct `intent` and
+`withdrawn` cases. `derive` suppresses the pill for all three. The panel must respect
+withheld levels. The interaction with the owner's new-entry rule is open below.
+
+## Stored checks for workspace badges
+
+Use one shared batch query for the daemon's agents. Group them by Paseo `workspaceId`.
+#1427 adds a stored-only read for their harness and provider id pairs. No transcript
+collection, focused read per agent, model call or live estimate belongs in this poll.
+
+| Badge input | Availability and producer |
+|---|---|
+| Match to the requested pair | New batch mapping in #1427. Session keys exist in `sessions.base_session`. |
+| Whether a stored check exists | New batch answer in #1427 from the annotation store's optional `assessment`. A missing level cannot answer this question. |
+| Stored level or absence, stale or withdrawn state | New batch projection in #1427. `row_progress.token` already handles stale and departing results but omits On track. Its empty value cannot stand for success. |
+
+Apply the owner's badge order below across eligible sessions. A workspace with only
+ineligible answers has no badge.
+
+## Actions and polling
+
+A panel press is the reader's own. Omit `typed_action`. Use the displayed revision for
+`expected_revision`, zero when no revision exists. Never retry a spend on reconnect.
+
+1. For a saved goal, send one short `POST /api/reading` with `{harness, sid, press: true, observer_model: 1, provider, model, expected_revision}`.
+   The plugin RPC times out at 30 seconds, so return the job without waiting for completion.
+   Take provider and model from the check route. Include `model` for the Claude provider
+   and omit it for an ordinary Codex provider check. A 202 returns the job and any notice.
+2. Watch that job on the board. Only a press on Cancel sends `POST /api/reading/cancel`
+   with `{harness, sid, job, press: true, observer_model: 1}`, where `job` is the id.
+   Closing the panel stops observation and leaves the job alone.
+3. Save edited words through `POST /api/annotate` with `{harness, sid, goal, expected_revision}`.
+   Check `outcome`, `persisted` and `saved_revision` even on HTTP 200.
+4. Fetch Steer back through `POST /api/correction` with `{harness, sid, time_zone, utc_offset_minutes}`.
+   `correction.request_clock` uses the reader's zone with the offset as fallback.
+5. Register both Copy and Put in composer through `POST /api/correction/copied`.
+   Claude Code takes `{harness, sid, text}` with the actual correction. For Codex register
+   first with `{harness, sid, receipt}` using the returned `copy_receipt`. Never send the draft.
+
+The [owner's polling decision](https://github.com/spacedock-dev/compass/issues/1420)
+on 2026-12-12 sets the badge interval to 30 seconds. A mounted, visible, active panel
+reads every 10 seconds and again about 2 seconds after the agent's turn ends. Poll a
+running job every 2 seconds until it finishes, then read the result. Only the badge polls
+while the panel is hidden or closed. On return, read Compass again to recover any job.
+
+## When a read or press fails
+
+| Condition | Panel response |
+|---|---|
+| Compass home missing | Point to the plugin setting and the daemon's home. |
+| No healthy board | Ask the reader to start Compass on the daemon machine. Explain unsupported Docker and second-host setups separately. |
+| Several boards | Use the newest healthy one and identify its port in technical details. |
+| Board too old | Explain that Compass needs an update before the plugin can work. |
+| No provider id yet | Show the agent starting. Retry the lookup when the id appears. |
+| Session missing in Compass | Say Compass has not found this session. Do not substitute another session. |
+| Unsupported provider | Say Compass can't check this kind of session yet. |
+| AI use paused or daily cap reached | Distinguish `model-calls-paused` from `daily-cap`. Leave spending off and keep stored results identifiable. |
+| Check failed or cancelled | Show the board's reason or cancellation. A stopped job alone does not prove success. Leave another press to the reader. |
+| Revision conflict | On a refused save check the current revision. Keep the edit for comparison and reload before saving again. A check can also return `revision-changed`. |
+| Check already running | On 409 `in-flight`, follow the returned job if present. A busy slot can have no job. On 409 `not-running` after Cancel, reread before offering Cancel again. |
+
+## Versioning and open questions
+
+Compass must publish a contract version distinct from the release version. Within a
+compatible contract, changes are additive only. Ignore unknown additions on a newer
+compatible board. An older board missing required answers needs an update. #1429 sets
+the minimum Compass release. Both repositories must test against the same request and
+response fixture, including absent values and refusal cases.
+
+- What paths, request encoding, limits, Origin requirements and error shapes will #1424
+  and #1427 use? How will the batch report unavailable or ambiguous matches?
+- Where will Compass publish the contract version, what is its first value and how will
+  the plugin recognize an incompatible newer version? Which repository will publish the
+  shared fixture and how will the other pin it?
+- How should equal file ages break a tie? How should a check on an unsaved draft adopt
+  that goal? Which historical revisions count as distinct goals?
+- When later entries also trigger Compass's `stale.kind: work`, does the stale ruling
+  take precedence, or should the board distinguish those entries for the panel and badge?
+- Can #1428 support What happened without a model call? Which provider follows Claude
+  Code and Codex? The mapping spike measured only those two.
+
+## Rules shared with the board
+
+- [DEC-15](design-reading-a-session.md#dec-15-the-floor-and-the-overlay) requires a reader request.
+  The [Live monitor amendment](design-reading-a-session.md#amended-2026-10-23-owner-the-live-monitor-may-evaluate-on-a-cadence-while-the-session-is-viewed)
+  allows timed checks while viewed. The panel never starts it.
+- [DEC-16](design-reading-a-session.md#dec-16-compass-does-not-write-into-a-session)
+  permits the reader's draft and refuses sending.
+  [Codex Steer back](design-reading-a-session.md#amended-2026-11-30-codex-steer-back-holds-messages)
+  has no level. After Copy or insertion, hold every native user message through the
+  next stored check's completion. A failed or withheld check leaves the hold open.
+- Keep [DEC-17's shape contract](design-reading-a-session.md#dec-17-the-shape-contract).
+  On track means Compass found no departure in what it read. It says nothing about completion.
+  Give [every Can't tell one next step](design-reading-a-session.md#amended-2026-12-01-owner-every-cant-tell-says-one-plain-next-step).
+- Use only the [glossary](design-calm-compass.md#glossary) on the first layer.
+  Keep Check progress again and the Compass session words. #1425 adds the new phrases.
+- Use demo data for public evidence under the [screenshot policy](design-calm-compass.md#screenshot-evidence-policy).
+
+## Owner rulings
+
+### Compass rules
+
+The owner settled [#1421](https://github.com/spacedock-dev/compass/issues/1421) on 2026-12-12.
+
+> 1. **Put in composer: allowed, as an amendment to DEC-16.**
+>    - A reader-pressed insert into a host app's composer is allowed. It is never sent.
+>    - It counts like Copy, so it is registered with Compass as a copied correction.
+>    - SECURITY.md's "What can reach into a session" table gains a row for it.
+>    - Sending stays refused.
+> 2. **Phones and other Paseo apps: all of the owner's paired Paseo apps may read and press.** Paseo's pairing is the trust boundary. Record it as an accepted exposure in SECURITY.md, and say it in the listing.
+> 3. **Providers: Claude Code and Codex in the first release.**
+>    - Other providers show a plain state saying Compass can't check that kind of session yet.
+>    - The #1417 spike decides which provider comes next.
+> 4. **Codex: departures, no level.**
+>    - Lead with "Departs from your goal · N" or "No departure found in what Compass read", with quotes and Steer back.
+>    - Show no level word and no meter.
+>    - Technical details say that Compass gives no level for Codex sessions.
+> 5. **The Live monitor and presses:**
+>    - The panel never starts the Live monitor.
+>    - It shows a quiet line when the Live monitor is on.
+>    - A press in the panel is a reader's press and sends no `typed_action`.
+
+### Panel design and words
+
+The owner settled [#1422](https://github.com/spacedock-dev/compass/issues/1422) on 2026-12-12.
+
+> 1. **Panel shape:** one Compass workspace panel per workspace in the Explorer.
+>    - It follows the focused agent tab, and keeps the last agent while a file or terminal tab has focus.
+>    - On phones it is Paseo's full-screen Explorer overlay.
+> 2. **Show in conversation:** in the first release, a quote shows its number and time (`#41 · 10:58`) with no button. The real jump comes when Paseo ships the request in #1419.
+> 3. **Composer note and Sent:** both live in the panel, with no tint or note on Paseo's composer.
+>    - The panel says "In the composer below. Edit it if you like, then send. Nothing is sent until you do."
+>    - It switches to "Sent…" when the agent's next user message appears in the timeline.
+> 4. **At a glance and What happened:**
+>    - Keep the Running for and Files changed tiles; drop Tests.
+>    - Keep What happened only if #1428 finds a source that needs no model call; otherwise cut it.
+>    - Drop Full activity.
+> 5. **Out of date:** a check is out of date when the goal changed after it, or when Compass marks it stale or withdrawn. New entries only add "· N new entries since", and the level stays.
+> 6. **Badge order:** Off course (danger; also Slightly and Way off course), then Out of date (warning), then On track (success).
+>    - Hidden when no session in the workspace has a stored check.
+>    - Can't tell and departure-only Codex sessions show nothing.
+>    - "Needs you" is Paseo's own and is not drawn by the plugin.
+> 7. **Meter:** four segments map to Compass's four levels.
+>    - Hidden for absence words and for Codex.
+>    - The level word carries the meaning; screen readers hear the word, not the meter.
+> 8. **Goal history:** the Goal card expands to a read-only list of earlier goals, newest first, each with its time and source.
+> 9. **First-press notice and What is sent:**
+>    - The first-press notice shows inside "Is it on track?" while that first check runs, in Compass's own disclosure text.
+>    - "What is sent" expands the same text in place under the privacy line. No dialogs, no browser.
+> 10. **Words:** the follow line uses Compass's session words (Working, Waiting on you, Quiet, Ended). Add glossary rows in both glossaries for the new phrases, worded as in the mockup.
+
+## What the spikes measured
+
+[The agent mapping spike](https://github.com/spacedock-dev/compass/issues/1417#issuecomment-7645154158)
+on 2026-12-12 found the same lookup on Paseo 0.20.2 and 0.21.1 on macOS.
+Use `<provider>:<runtimeInfo.sessionId>` from the agent, never its tab id.
+Read at `agent.turn.after` or refresh after `agent.create.after`.
+
+| Provider | How long the id stayed null | What Compass found |
+|---|---|---|
+| Claude Code SDK | 16 to 30 seconds after creation, into the first turn | `claude:<sessionId>` by transcript name, listed as headless. SessionStart and Stop hooks ran. |
+| Codex app-server | About 0.5 seconds after creation | `codex:<sessionId>` by rollout thread id. Hook firing was unconfirmed. |
+
+Neither lookup used the full-history fallback. Listing agents took 1 to 7 ms.
+Use `workspaceId` from the agent. Two workspaces can share a folder. A Claude Task
+subagent appeared as a tool call. Paseo's own orchestrated subagents were unmeasured.
+
+[The desktop, web and Docker results](https://github.com/spacedock-dev/compass/issues/1418#issuecomment-7645170311)
+and [the iPhone results](https://github.com/spacedock-dev/compass/issues/1418#issuecomment-7645846906)
+explain why the panel manages its own polling.
+
+- Follow `focusedTabId` to the tab's `params.agentId`. Keep the last agent in panel
+  state when the focused tab has none. Desktop web and the native app kept a hidden
+  panel mounted. Safari on the phone unmounted it. Poll only when mounted,
+  `explorer.visible` is true and the Explorer pane's `activeTabId` equals `tab.id`.
+- Plugin reload lost server memory and remounted the panel. Keep job state in Compass.
+  A daemon restart left the subscription in `error` for the 45 seconds observed, until
+  page reload. Poll with retry. Both phone clients reconnected after a lock.
+- `insertText` appended to an existing saved prompt even off screen. Drafts stayed on
+  the device that inserted them. When `layout.compact` is true, insert without
+  `focus()`. Focusing raised the keyboard over half the phone screen.
+- The turn hooks supplied no usable message text. A timeline tail read returned the
+  next `user_message`. Its appearance signals a send without proving which words went
+  out. There was no entry target for [the requested jump](https://github.com/getpaseo/paseo/discussions/13051).
+- Docker's loopback refused the connection. The container lacked the agent stores and
+  reaching the Mac by its host alias failed the board's Host check with 403. Docker
+  and second hosts are unsupported setups. The second host was ruled out without a test.
+
+### Paseo API floor
+
+Set `requirements.paseo` to `>=0.20.2`, the oldest measured release. The spike found
+no need for a separate `requirements.app`. The published `@getpaseo/plugin` types
+gave these floors, with the client SDK row based on observation.
+
+| API | First release with it |
+|---|---|
+| `addWorkspacePanel`, `locations`, `addCommandCenterItem` | 0.12.0 or earlier |
+| `timeline.refetch` | 0.14.0 |
+| `agent.turn.after` hook | 0.15.0 |
+| `addWorkspaceRowBadgeItem`, `useComposers`, `client.composers`, `insertText`, `addComposerItem`, `defineSubscription`, `useSubscription` | 0.16.0 |
+| `useWorkspaceLayout`, `focusedTabId` | 0.19.0 |
+| `minWidth`, `tab.setTitle`, `addComposerPillItem` | 0.20.0 |
+| `runtimeInfo.sessionId` (client SDK) | measured on 0.20.2 |
