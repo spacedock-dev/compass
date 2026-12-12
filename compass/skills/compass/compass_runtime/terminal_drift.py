@@ -1,6 +1,6 @@
 """What `--drift` and `--drift again` do: read a session against the reader's goal, from a shell.
 
-Standard library only, importing no runtime module but the leaf `terminal_sessions`, for the reason
+Standard library only, importing `terminal_sessions` and `drift_steps`, for the reason
 `terminal_client` gives: a short command answers before any collector loads
 ([R-1](docs/design-runtime-architecture.md#r-1-one-responsibility-per-file-and-the-launcher-owns-none)).
 `terminal_client` resolves the session, finds or starts the dashboard and hands this module a
@@ -31,7 +31,7 @@ import time
 from decimal import ROUND_HALF_UP, Decimal
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, TypeGuard
 
-from compass_runtime import terminal_sessions
+from compass_runtime import drift_steps, terminal_sessions
 from compass_runtime.terminal_sessions import format_duration, names, printable, printable_text
 
 if TYPE_CHECKING:
@@ -255,208 +255,52 @@ LEAN_WORDS: Final[dict[str, str]] = {
     "departure": "Leaning: away from your goal · low confidence",
     "consistent": "Leaning: in line with your goal · low confidence",
 }
-# The one plain next step the page gives under each reason it cannot tell (`drift/nextStep.ts`), in
-# the terminal's words: where the page's step names a control, the terminal names the place it
-# is. `terminal-wording.json` holds the page's table, so a reason the page can say has one here.
-# A line's reason is the view's token (`malformed` is the producer's `unreadable`, `route` the
-# limit of a harness that records no checks, and the empty token a line with no reason of its own).
+# The terminal names the place to act when the board would offer a control.
 NEXT_STEP_WORDS: Final[dict[str, str]] = {
+    **{name: step["sentence"] for name, step in drift_steps.STEPS.items()},
     "addGoal": (
-        "Save a goal with the goal command that says what should be true when "
-        "the work is done, then check progress again."
+        "Save a goal with the goal command that says what should be true when the work "
+        "is done, then check progress again."
     ),
-    "adminSettings": (
-        "Nothing on this page changes it. Ask your administrator to "
-        "change the Claude Code managed settings, then check progress "
-        "again."
+    "addLine": (
+        "Add a line on the session page that says what done looks like, then check progress again."
     ),
-    "biggerWindow": (
-        "Nothing on this page changes it. Choose a Claude Code route "
-        "with a larger context window, then check progress again."
+    "checkFolders": (
+        "Look at where the files went. If that is right, name those folders in your goal "
+        "with the goal command, then check progress again."
     ),
-    "checkAgain": "Check progress again.",
-    "checkAiOn": "Make sure AI use is on, then check progress again.",
-    "checkWhileWorking": "Check progress while the session is working, or after it ends.",
-    "finishTurn": "Check progress again once the session finishes a turn.",
-    "fixCheck": "Fix the failing check and run it again, then check progress again.",
-    "installCli": (
-        "Make sure the command that reads this session is installed on "
-        "this machine, then check progress again."
+    "excerptGoal": (
+        "Save new goal words with the goal command that say what done looks like, then "
+        "check progress again. The saved goal is only an excerpt of the first prompt."
     ),
     "loadEntry": (
-        "Open the session page and use Show more under the list of work to "
-        "load the entry this finding cites."
+        "Open the session page and use Show more under the list of work to load the "
+        "entry this finding cites."
     ),
     "lowerPrompt": (
-        "Lower the Prompt size limit in Settings on the board so the "
-        "session fits in one check, then check progress again."
+        "Lower the Prompt size limit in Settings on the board so the session fits in one "
+        "check, then check progress again."
     ),
-    "modelUnavailable": (
-        "Make sure your Claude Code account can use the model "
-        "Compass asked for, then check progress again."
-    ),
-    "moreWork": "Let the session do some more work, then check progress again.",
-    "noChecks": ("Nothing on this page changes it: this harness gives Compass no checks to read."),
-    "noEvents": (
-        "Nothing on this page changes it: this harness sends Compass no "
-        "events, so no check can rest on one."
-    ),
-    "noWorkOnRecord": (
-        "Check progress again once Compass has recorded some work from this session."
+    "nameFolder": (
+        "Name a folder in your goal, with the goal command, or in your lines on the "
+        "session page, if you want Compass to weigh where files went."
     ),
     "raisePrompt": (
-        "Raise the Prompt size limit in Settings on the board so the "
-        "check reads more of the record, then check progress again. A "
-        "larger check uses more of your AI allowance."
+        "Raise the Prompt size limit in Settings on the board so the check reads more of "
+        "the record, then check progress again. A larger check uses more of your AI "
+        "allowance."
     ),
-    "reconnect": "Reconnect to the network, then check progress again.",
-    "rerunCheck": ("Run the check again so it covers the latest work, then check progress again."),
     "resumeAi": "Resume AI use on the board, then check progress again.",
-    "resumeSession": (
-        "Nothing on this page changes it: these words were saved after the session ended. "
-        "Resume the session and let it do some work, then check progress again."
+    "rewriteGoal": (
+        "Save new goal words with the goal command that say what should be true when the "
+        "work is done, then check progress again."
     ),
-    "retryRestart": ("Check progress again in a moment. If it keeps happening, restart Compass."),
     "rewriteLine": (
-        "Reword the line on the session page to say what the work should "
-        "show, not what the agent should tell you, then check progress "
-        "again."
+        "Reword the line on the session page to say what the work should show, not what "
+        "the agent should tell you, then check progress again."
     ),
-    "runCheckLine": (
-        "Run a check that shows this line is done (a test, lint or "
-        "build), then check progress again."
-    ),
-    "settleDirection": ("Settle the direction on the session page, then check progress again."),
-    "signIn": "Sign in to Claude Code on this machine, then check progress again.",
-    "titlesOnly": (
-        "Nothing on this page changes it: Compass reads only the prompts and titles "
-        "from this harness, not its work."
-    ),
-    "checkSmaller": (
-        "Check progress again. Until you change the Prompt size limit, it "
-        "reads less of the session."
-    ),
-    "tryAgain": "Check progress again to try once more.",
-    "updateClaude": "Update Claude Code, then check progress again.",
-    "waitLimit": ("Wait until the Claude Code usage limit lifts, then check progress again."),
-    "waitThenCheck": "Wait a few seconds, then check progress again.",
+    "settleDirection": "Settle the direction on the session page, then check progress again.",
 }
-NEXT_STEP_OF_LINE: Final[dict[str, str]] = {
-    "baseline-open": "settleDirection",
-    "not-asked": "checkAgain",
-    "lines-no-room": "raisePrompt",
-    "malformed": "checkAgain",
-    "uncited": "checkAgain",
-    "no-work-shown": "runCheckLine",
-    "board-quoting-itself": "checkAgain",
-    "uncorroborated": "runCheckLine",
-    "verdict-stated": "checkAgain",
-    "check-does-not-show-it": "runCheckLine",
-    "failed-check-unread": "raisePrompt",
-    "changed-after-check": "rerunCheck",
-    "check-read-incomplete": "raisePrompt",
-    "checks-not-read": "raisePrompt",
-    "tells-the-person": "rewriteLine",
-    "failed-check-on-record": "fixCheck",
-    "claim-uncited": "checkAgain",
-    "claim-record-unread": "raisePrompt",
-    "recorded-write": "loadEntry",
-    "recorded-command": "loadEntry",
-    "long-reconciliation-coverage": "raisePrompt",
-    "route": "noChecks",
-    "": "runCheckLine",
-}
-NEXT_STEP_OF_WITHHELD: Final[dict[str, str]] = {
-    "context-limit": "lowerPrompt",
-    "context-limit-sized": "checkSmaller",
-    "context-admission": "lowerPrompt",
-    "context-small-window": "biggerWindow",
-    "context-config": "adminSettings",
-    "context-no-room": "adminSettings",
-    "context-dynamic": "adminSettings",
-    "context-compaction": "adminSettings",
-    "context-fallback": "adminSettings",
-    "settings-refused": "adminSettings",
-    "context-config-after-reserve": "adminSettings",
-    "long-settings-refused": "adminSettings",
-    "turn-stop": "checkWhileWorking",
-    "idle-unknown": "checkWhileWorking",
-    "after-stop": "finishTurn",
-    "unobservable": "noEvents",
-    "settling": "waitThenCheck",
-    "stop-settling": "waitThenCheck",
-    "revision-after-end": "resumeSession",
-    "window-empty": "moreWork",
-    "ledger-empty": "noWorkOnRecord",
-    "record-unread": "retryRestart",
-    "record-error": "retryRestart",
-    "no-record-reader": "titlesOnly",
-    "model-unavailable": "installCli",
-    "claude-unavailable": "installCli",
-    "model-failed": "tryAgain",
-    "claude-failed": "tryAgain",
-    "codex-failed": "tryAgain",
-    "claude-timed-out": "tryAgain",
-    "interrupted": "tryAgain",
-    "job-unrecorded": "tryAgain",
-    "unstopped": "tryAgain",
-    "stopping": "tryAgain",
-    "oversized": "tryAgain",
-    "unstored": "tryAgain",
-    "cancelled": "tryAgain",
-    "cancelled-unsent": "tryAgain",
-    "long-interrupted": "tryAgain",
-    "long-incomplete": "tryAgain",
-    "long-context-changed": "tryAgain",
-    "long-intent-changed": "tryAgain",
-    "long-fault": "tryAgain",
-    "long-permission-changed": "checkAiOn",
-    "claude-not-logged-in": "signIn",
-    "claude-auth-rejected": "signIn",
-    "claude-rate-limited": "waitLimit",
-    "claude-model-unavailable": "modelUnavailable",
-    "claude-network-error": "reconnect",
-    "claude-option-refused": "updateClaude",
-    "nothing-typed": "addGoal",
-    "discarded": "addGoal",
-}
-# While AI use is paused no press can run, so a plain retry is Resume AI use (the page's step too);
-# a cause the reader fixes first keeps its own step. The table is the page's, held by the fixture.
-NEXT_STEP_OF_WITHHELD_PAUSED: Final[dict[str, str]] = {
-    "context-limit-sized": "resumeAi",
-    "turn-stop": "resumeAi",
-    "idle-unknown": "resumeAi",
-    "after-stop": "resumeAi",
-    "settling": "resumeAi",
-    "stop-settling": "resumeAi",
-    "window-empty": "resumeAi",
-    "ledger-empty": "resumeAi",
-    "record-unread": "resumeAi",
-    "record-error": "resumeAi",
-    "model-failed": "resumeAi",
-    "claude-failed": "resumeAi",
-    "codex-failed": "resumeAi",
-    "claude-timed-out": "resumeAi",
-    "interrupted": "resumeAi",
-    "job-unrecorded": "resumeAi",
-    "unstopped": "resumeAi",
-    "stopping": "resumeAi",
-    "oversized": "resumeAi",
-    "unstored": "resumeAi",
-    "cancelled": "resumeAi",
-    "cancelled-unsent": "resumeAi",
-    "long-interrupted": "resumeAi",
-    "long-incomplete": "resumeAi",
-    "long-context-changed": "resumeAi",
-    "long-intent-changed": "resumeAi",
-    "long-fault": "resumeAi",
-    "long-permission-changed": "resumeAi",
-    "": "resumeAi",
-}
-NEXT_STEP_OF_LEVEL: Final[dict[str, str]] = {
-    "later-direction": "settleDirection",
-}
-NEXT_STEP_FALLBACK: Final = "tryAgain"
 READ_HARNESSES: Final = ("claude", "codex")
 CORRECTION_HARNESSES: Final = ("claude", "codex")
 LEVEL_HARNESSES: Final = ("claude",)
@@ -1321,19 +1165,7 @@ def withheld_step(row: Mapping[str, Any], *, paused: bool = False) -> str:
     again, and while AI use is paused a plain retry is to resume it.
     """
     token = _text(row.get("annotation_reading_withheld_reason"))
-    if paused and token in NEXT_STEP_OF_WITHHELD_PAUSED:
-        return NEXT_STEP_WORDS[NEXT_STEP_OF_WITHHELD_PAUSED[token]]
-    if paused and token not in NEXT_STEP_OF_WITHHELD:
-        return NEXT_STEP_WORDS[NEXT_STEP_OF_WITHHELD_PAUSED[""]]
-    return NEXT_STEP_WORDS[NEXT_STEP_OF_WITHHELD.get(token, NEXT_STEP_FALLBACK)]
-
-
-def _line_reason(line: LineView) -> str:
-    """The key of `NEXT_STEP_OF_LINE` a line's step is chosen by."""
-    if line.limit == "route":
-        return "route"
-    reason = line.limit or line.why
-    return reason if reason in NEXT_STEP_OF_LINE else ""
+    return NEXT_STEP_WORDS[drift_steps.withheld(token, paused=paused)]
 
 
 def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
@@ -1355,7 +1187,12 @@ def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     # The page's order under a "Can't tell": its lean, then its reason, then its next step.
     lean = f"{LEAN_WORDS[line.lean]}. " if line.lean in LEAN_WORDS else ""
     why = WHY_WORDS.get(line.why, "")
-    step = f"Next step: {NEXT_STEP_WORDS[NEXT_STEP_OF_LINE[_line_reason(line)]]}"
+    name = (
+        drift_steps.ABSENCE["goal-unclear"]
+        if line.key == "goal" and line.result == "goal too vague to analyze against"
+        else drift_steps.line(line.why, line.limit)
+    )
+    step = f"Next step: {NEXT_STEP_WORDS[name]}"
     return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
 
 
@@ -1392,9 +1229,9 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
         lines.append(SO_FAR_LINE)
     if view.withheld:
         # `record-changed` already says to check again, so it gets no second sentence; a later
-        # direction says where to settle it.
+        # direction no longer listed has already been answered.
         step = (
-            f" Next step: {NEXT_STEP_WORDS[NEXT_STEP_OF_LEVEL['later-direction']]}"
+            f" Next step: {NEXT_STEP_WORDS['directionSettled']}"
             if view.withheld == LATER_DIRECTION_HELD
             else ""
         )

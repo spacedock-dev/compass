@@ -34,6 +34,9 @@ import {
   UNVERIFIABLE,
 } from './sentences';
 import {
+  ABSENCE_CASES,
+  absenceStep,
+  STEPS,
   STEP_OF_LEVEL,
   STEP_OF_LINE,
   STEP_OF_WITHHELD,
@@ -65,7 +68,11 @@ function terminalNextSteps() {
   }
   line['route'] = 'noChecks';
   line[''] = 'runCheckLine';
-  const level = { 'later-direction': STEP_OF_LEVEL['later-direction'] as StepName };
+  const level = STEP_OF_LEVEL;
+  const names = Object.keys(STEPS) as StepName[];
+  const absence = Object.fromEntries(
+    ABSENCE_CASES.map((kind) => [kind, names.find((name) => STEPS[name] === absenceStep(kind))]),
+  );
   // The step of a check withheld while AI use is paused, where it differs from the unpaused one: the page's
   // Resume AI use, which the terminal words as the board's.
   const paused: Record<string, StepName> = {};
@@ -73,14 +80,9 @@ function terminalNextSteps() {
     const name = withheldStepName(token, true);
     if (name !== withheldStepName(token)) paused[token] = name;
   }
-  const names = new Set<StepName>([
-    ...Object.values(line),
-    ...Object.values(STEP_OF_WITHHELD),
-    ...Object.values(paused),
-    ...Object.values(level),
-    'tryAgain',
-  ]);
   return {
+    panel: STEPS,
+    absence,
     steps: Object.fromEntries([...names].sort().map((name) => [name, terminalStep(name)])),
     line,
     withheld: STEP_OF_WITHHELD,

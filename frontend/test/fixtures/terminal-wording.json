@@ -142,34 +142,270 @@
       "consistent": "Leaning: in line with your goal · low confidence"
     },
     "nextSteps": {
+      "panel": {
+        "settleDirection": {
+          "sentence": "Settle the direction in the question below, then check progress again.",
+          "control": "direction"
+        },
+        "directionSettled": {
+          "sentence": "You have answered it since. Check progress again.",
+          "control": "check-progress"
+        },
+        "checkFirst": {
+          "sentence": "Check progress to read the record against your goal.",
+          "control": "check-progress"
+        },
+        "checkAgain": {
+          "sentence": "Check progress again.",
+          "control": "check-progress"
+        },
+        "checkAgainNow": {
+          "sentence": "Check progress again for a reading of the work and goal as they are now.",
+          "control": "check-progress"
+        },
+        "tryAgain": {
+          "sentence": "Check progress again to try once more.",
+          "control": "check-progress"
+        },
+        "checkSmaller": {
+          "sentence": "Check progress again. Until you change the Prompt size limit, it reads less of the session.",
+          "control": "check-progress"
+        },
+        "waitThenCheck": {
+          "sentence": "Wait a few seconds, then check progress again.",
+          "control": "check-progress"
+        },
+        "retryRestart": {
+          "sentence": "Check progress again in a moment. If it keeps happening, restart Compass.",
+          "control": "check-progress"
+        },
+        "moreWork": {
+          "sentence": "Let the session do some more work, then check progress again.",
+          "control": "check-progress"
+        },
+        "finishTurn": {
+          "sentence": "Check progress again once the session finishes a turn.",
+          "control": "check-progress"
+        },
+        "checkWhileWorking": {
+          "sentence": "Check progress while the session is working, or after it ends.",
+          "control": "check-progress"
+        },
+        "resumeSession": {
+          "sentence": "Nothing on this page changes it: these words were saved after the session ended. Resume the session and let it do some work, then check progress again.",
+          "control": null
+        },
+        "checkAiOn": {
+          "sentence": "Make sure AI use is on, then check progress again.",
+          "control": "check-progress"
+        },
+        "noWorkOnRecord": {
+          "sentence": "Check progress again once Compass has recorded some work from this session.",
+          "control": "check-progress"
+        },
+        "readInFull": {
+          "sentence": "Check progress again once Compass has read the record in full.",
+          "control": "check-progress"
+        },
+        "installCli": {
+          "sentence": "Make sure the command that reads this session is installed on this machine, then check progress again.",
+          "control": "check-progress"
+        },
+        "signIn": {
+          "sentence": "Sign in to Claude Code on this machine, then check progress again.",
+          "control": "check-progress"
+        },
+        "waitLimit": {
+          "sentence": "Wait until the Claude Code usage limit lifts, then check progress again.",
+          "control": "check-progress"
+        },
+        "updateClaude": {
+          "sentence": "Update Claude Code, then check progress again.",
+          "control": "check-progress"
+        },
+        "modelUnavailable": {
+          "sentence": "Make sure your Claude Code account can use the model Compass asked for, then check progress again.",
+          "control": "check-progress"
+        },
+        "reconnect": {
+          "sentence": "Reconnect to the network, then check progress again.",
+          "control": "check-progress"
+        },
+        "runCheck": {
+          "sentence": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
+          "control": "check-progress"
+        },
+        "runCheckLine": {
+          "sentence": "Run a check that shows this line is done (a test, lint or build), then check progress again.",
+          "control": "check-progress"
+        },
+        "recordCheck": {
+          "sentence": "Run the check again where Compass can record its result, then check progress again.",
+          "control": "check-progress"
+        },
+        "foregroundCheck": {
+          "sentence": "Run the check in the foreground so its result is known, then check progress again.",
+          "control": "check-progress"
+        },
+        "rerunCheck": {
+          "sentence": "Run the check again so it covers the latest work, then check progress again.",
+          "control": "check-progress"
+        },
+        "fixCheck": {
+          "sentence": "Fix the failing check and run it again, then check progress again.",
+          "control": "check-progress"
+        },
+        "askToShow": {
+          "sentence": "Ask the agent to back up what it said with a check, then check progress again.",
+          "control": "check-progress"
+        },
+        "raisePrompt": {
+          "sentence": "Raise the Prompt size limit in Settings so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.",
+          "control": "prompt-size"
+        },
+        "lowerPrompt": {
+          "sentence": "Lower the Prompt size limit in Settings so the session fits in one check, then check progress again.",
+          "control": "prompt-size"
+        },
+        "addGoal": {
+          "sentence": "Edit the goal to say what should be true when the work is done, then check progress again.",
+          "control": "goal-editor"
+        },
+        "rewriteGoal": {
+          "sentence": "Edit the goal to say what should be true when the work is done, then check progress again.",
+          "control": "goal-editor"
+        },
+        "excerptGoal": {
+          "sentence": "Edit the goal to say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.",
+          "control": "goal-editor"
+        },
+        "rewriteLine": {
+          "sentence": "Reword the line to say what the work should show, not what the agent should tell you, then check progress again.",
+          "control": "goal-editor"
+        },
+        "nameFolder": {
+          "sentence": "Name a folder in your goal or lines if you want Compass to weigh where files went.",
+          "control": "goal-editor"
+        },
+        "checkFolders": {
+          "sentence": "Look at where the files went. If that is right, name those folders in your goal, then check progress again.",
+          "control": "goal-editor"
+        },
+        "addLine": {
+          "sentence": "Add a line that says what done looks like, then check progress again.",
+          "control": "add-line"
+        },
+        "resumeAi": {
+          "sentence": "Resume AI use, then check progress again.",
+          "control": "resume-ai"
+        },
+        "steerBack": {
+          "sentence": "Use Steer back, below, to send the agent a correction.",
+          "control": null
+        },
+        "loadEntry": {
+          "sentence": "Use Show more under the list of work to load the entry this finding cites, then look again.",
+          "control": null
+        },
+        "adminSettings": {
+          "sentence": "Nothing on this page changes it. Ask your administrator to change the Claude Code managed settings, then check progress again.",
+          "control": null
+        },
+        "biggerWindow": {
+          "sentence": "Nothing on this page changes it. Choose a Claude Code route with a larger context window, then check progress again.",
+          "control": null
+        },
+        "noAction": {
+          "sentence": "Nothing on this page changes it: this only limits how exactly written files are placed.",
+          "control": null
+        },
+        "noEvents": {
+          "sentence": "Nothing on this page changes it: this harness sends Compass no events, so no check can rest on one.",
+          "control": null
+        },
+        "titlesOnly": {
+          "sentence": "Nothing on this page changes it: Compass reads only the prompts and titles from this harness, not its work.",
+          "control": null
+        },
+        "noChecks": {
+          "sentence": "Nothing on this page changes it: this harness gives Compass no checks to read.",
+          "control": null
+        },
+        "noReader": {
+          "sentence": "Nothing on this page changes it: a progress check needs the Claude Code or Codex CLI working on this machine.",
+          "control": null
+        },
+        "reloadUpdate": {
+          "sentence": "Reload the page. If it still shows this, update Compass.",
+          "control": null
+        },
+        "noSavedGoalState": {
+          "sentence": "Reload the page. If Compass still cannot tell, restart it.",
+          "control": null
+        }
+      },
+      "absence": {
+        "out-of-date": "checkAgainNow",
+        "unreadable-reading": "reloadUpdate",
+        "goal-unclear": "rewriteGoal",
+        "too-early": "moreWork",
+        "excerpt-goal": "excerptGoal",
+        "no-lines": "addLine",
+        "cut-short": "raisePrompt",
+        "no-check-shown": "runCheck",
+        "goal-state-unknown": "noSavedGoalState",
+        "check-unreadable": "checkAgainNow",
+        "no-goal": "addGoal",
+        "not-checked": "checkFirst",
+        "harness-limit": "noChecks",
+        "no-reader": "noReader"
+      },
       "steps": {
         "addGoal": "Save a goal with the goal command that says what should be true when the work is done, then check progress again.",
+        "addLine": "Add a line on the session page that says what done looks like, then check progress again.",
         "adminSettings": "Nothing on this page changes it. Ask your administrator to change the Claude Code managed settings, then check progress again.",
+        "askToShow": "Ask the agent to back up what it said with a check, then check progress again.",
         "biggerWindow": "Nothing on this page changes it. Choose a Claude Code route with a larger context window, then check progress again.",
         "checkAgain": "Check progress again.",
+        "checkAgainNow": "Check progress again for a reading of the work and goal as they are now.",
         "checkAiOn": "Make sure AI use is on, then check progress again.",
+        "checkFirst": "Check progress to read the record against your goal.",
+        "checkFolders": "Look at where the files went. If that is right, name those folders in your goal with the goal command, then check progress again.",
         "checkSmaller": "Check progress again. Until you change the Prompt size limit, it reads less of the session.",
         "checkWhileWorking": "Check progress while the session is working, or after it ends.",
+        "directionSettled": "You have answered it since. Check progress again.",
+        "excerptGoal": "Save new goal words with the goal command that say what done looks like, then check progress again. The saved goal is only an excerpt of the first prompt.",
         "finishTurn": "Check progress again once the session finishes a turn.",
         "fixCheck": "Fix the failing check and run it again, then check progress again.",
+        "foregroundCheck": "Run the check in the foreground so its result is known, then check progress again.",
         "installCli": "Make sure the command that reads this session is installed on this machine, then check progress again.",
         "loadEntry": "Open the session page and use Show more under the list of work to load the entry this finding cites.",
         "lowerPrompt": "Lower the Prompt size limit in Settings on the board so the session fits in one check, then check progress again.",
         "modelUnavailable": "Make sure your Claude Code account can use the model Compass asked for, then check progress again.",
         "moreWork": "Let the session do some more work, then check progress again.",
+        "nameFolder": "Name a folder in your goal, with the goal command, or in your lines on the session page, if you want Compass to weigh where files went.",
+        "noAction": "Nothing on this page changes it: this only limits how exactly written files are placed.",
         "noChecks": "Nothing on this page changes it: this harness gives Compass no checks to read.",
         "noEvents": "Nothing on this page changes it: this harness sends Compass no events, so no check can rest on one.",
+        "noReader": "Nothing on this page changes it: a progress check needs the Claude Code or Codex CLI working on this machine.",
+        "noSavedGoalState": "Reload the page. If Compass still cannot tell, restart it.",
         "noWorkOnRecord": "Check progress again once Compass has recorded some work from this session.",
         "raisePrompt": "Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.",
+        "readInFull": "Check progress again once Compass has read the record in full.",
         "reconnect": "Reconnect to the network, then check progress again.",
+        "recordCheck": "Run the check again where Compass can record its result, then check progress again.",
+        "reloadUpdate": "Reload the page. If it still shows this, update Compass.",
         "rerunCheck": "Run the check again so it covers the latest work, then check progress again.",
         "resumeAi": "Resume AI use on the board, then check progress again.",
         "resumeSession": "Nothing on this page changes it: these words were saved after the session ended. Resume the session and let it do some work, then check progress again.",
         "retryRestart": "Check progress again in a moment. If it keeps happening, restart Compass.",
+        "rewriteGoal": "Save new goal words with the goal command that say what should be true when the work is done, then check progress again.",
         "rewriteLine": "Reword the line on the session page to say what the work should show, not what the agent should tell you, then check progress again.",
+        "runCheck": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
         "runCheckLine": "Run a check that shows this line is done (a test, lint or build), then check progress again.",
         "settleDirection": "Settle the direction on the session page, then check progress again.",
         "signIn": "Sign in to Claude Code on this machine, then check progress again.",
+        "steerBack": "Use Steer back, below, to send the agent a correction.",
         "titlesOnly": "Nothing on this page changes it: Compass reads only the prompts and titles from this harness, not its work.",
         "tryAgain": "Check progress again to try once more.",
         "updateClaude": "Update Claude Code, then check progress again.",
@@ -287,7 +523,28 @@
         "": "resumeAi"
       },
       "level": {
-        "later-direction": "settleDirection"
+        "no-passing-check": "runCheck",
+        "check-not-recorded": "recordCheck",
+        "background-run": "foregroundCheck",
+        "command-after-pass": "rerunCheck",
+        "pass-older-than-read": "rerunCheck",
+        "later-direction": "settleDirection",
+        "entries-not-listed": "noAction",
+        "intent-names-no-folder": "nameFolder",
+        "scan-incomplete": "readInFull",
+        "line-not-shown-by-a-check": "runCheckLine",
+        "outcome-not-reached": "moreWork",
+        "no-outcome-line": "addLine",
+        "goal-unclear": "rewriteGoal",
+        "reading-malformed": "checkAgain",
+        "record-changed": "checkAgainNow",
+        "failed-check": "fixCheck",
+        "departure": "steerBack",
+        "pass-then-write": "rerunCheck",
+        "claim-contradicted": "askToShow",
+        "claim-not-shown": "askToShow",
+        "writes-outside-folders": "checkFolders",
+        "most-writes-outside-folders": "checkFolders"
       },
       "fallback": "tryAgain"
     },

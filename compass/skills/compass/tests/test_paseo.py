@@ -28,6 +28,7 @@ from compass_runtime import (
     record_pages,
     row_progress,
     sessions,
+    terminal_drift,
 )
 from compass_runtime import (
     annotations as annotation_store,
@@ -37,6 +38,7 @@ from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
 from . import test_codex as codex_fixture
+from . import test_terminal_drift as terminal_fixture
 from . import test_unasked_spend_caps as caps
 from .reading_pins import cli_on_path, named_machine
 from .support import RuntimeTestCase, make_server, serve_until_closed
@@ -220,6 +222,162 @@ class PaseoTest(RuntimeTestCase):
             json.dumps(self.data).encode(),
             now=self.app.clock() - age,
         )
+
+    def test_a_reader_gets_the_board_and_terminal_step_for_every_abstention(self) -> None:
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
+        row = self.data["sessions"][0]
+        row["annotation_line_1"] = "The queue drains"
+        line = {"key": "line_1", "state": "cant-tell", "cites": [], "numbers": []}
+        view: dict[str, Any] = {"reading": True, "lines": [line], "unsettled": True}
+        context = {"sources": {"work": {"drift_views": [view]}}}
+
+        def panel() -> dict[str, Any]:
+            return paseo.panel(
+                self.app, self.data, row, context, self.page(None, None, "claude", SHORT), None
+            )
+
+        for token, name in words["line"].items():
+            with self.subTest(line=token):
+                line["why"] = token
+                self.assertEqual({"line_1": words["panel"][name]}, panel()["line_steps"])
+                said = terminal_drift.render(
+                    row, self.data, terminal_drift.adapt(view), adopted=None, again_hint=""
+                )
+                self.assertIn("Next step: " + words["steps"][name], "\n".join(said))
+        for token, name in words["level"].items():
+            with self.subTest(level=token):
+                view["analysis"] = {"level": "not_enough", "reasons": [token]}
+                self.assertEqual(words["panel"][name], panel()["next_step"])
+        view["analysis"] = {"level": "not_enough", "reasons": ["later-direction"]}
+        view["analysis"]["reasons"].append("record-changed")
+        self.assertEqual(words["panel"]["checkAgainNow"], panel()["next_step"])
+        view["analysis"]["reasons"].pop()
+        view["unsettled"] = False
+        self.assertEqual(words["panel"]["directionSettled"], panel()["next_step"])
+        view["analysis"] = {
+            "level": "not_enough",
+            "reasons": ["entries-not-listed", "failed-check"],
+        }
+        self.assertEqual(words["panel"]["fixCheck"], panel()["next_step"])
+        view["latest_check_withheld"] = True
+        for paused in (False, True):
+            self.data["reading"]["off"] = paused
+            for token, default in {**words["withheld"], "model supplied text": "tryAgain"}.items():
+                with self.subTest(withheld=token, paused=paused):
+                    row["annotation_reading_withheld_reason"] = token
+                    name = default
+                    if paused:
+                        name = words["withheldPaused"].get(
+                            token, name if token in words["withheld"] else "resumeAi"
+                        )
+                    self.assertEqual(words["panel"][name], panel()["next_step"])
+                    self.assertEqual(
+                        words["steps"][name], terminal_drift.withheld_step(row, paused=paused)
+                    )
+
+    def expect_step(self, view: dict[str, Any], kind: str | None) -> None:
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
+        row = self.data["sessions"][0]
+        context = {"sources": {"work": {"drift_views": [view]}}}
+        panel = paseo.panel(
+            self.app, self.data, row, context, self.page(None, None, "claude", SHORT), None
+        )
+        expected = words["panel"][words["absence"][kind]] if kind else None
+        self.assertEqual(expected, panel["next_step"], kind)
+
+    def test_a_reader_only_gets_a_first_check_step_when_a_check_can_start(self) -> None:
+        row = self.data["sessions"][0]
+        view: dict[str, Any] = {"lines": []}
+        row["annotation_assessment"] = None
+        self.expect_step(view, None)
+        self.data["reading_jobs"] = {}
+        self.data["annotate"] = False
+        self.expect_step(view, None)
+        self.data["annotate"] = True
+        self.data["annotate_unreadable"] = "unavailable"
+        self.expect_step(view, None)
+        self.data["annotate_unreadable"] = ""
+        saved = row.copy()
+        for key in list(row):
+            if key.startswith("annotation_"):
+                del row[key]
+        self.expect_step(view, "goal-state-unknown")
+        row.update(saved)
+        row["annotation_goal_unreadable"] = True
+        self.expect_step(view, None)
+        row["annotation_goal_unreadable"] = False
+        row["annotation_reading_refused"] = True
+        self.expect_step(view, "check-unreadable")
+        row.update(annotation_reading_refused=False, annotation_goal="")
+        self.expect_step(view, "no-goal")
+        row["annotation_goal"] = "Ship the queue"
+        route = self.data["reading_routes"].pop("claude")
+        self.expect_step(view, None)
+        self.data["reading_routes"]["claude"] = {**route, "provider": None}
+        self.expect_step(view, "no-reader")
+        self.data["reading_routes"]["claude"] = {**route, "provider": "claude"}
+        self.expect_step(view, "not-checked")
+        view["estimate"] = {"level": "not_enough"}
+        self.expect_step(view, "too-early")
+
+    def test_a_reader_gets_one_step_for_the_first_missing_part_of_a_check(self) -> None:
+        row = self.data["sessions"][0]
+        view: dict[str, Any] = {"lines": []}
+        coverage = {
+            "tail_truncated": False,
+            "tail_start": None,
+            "unlisted": 0,
+            "unread_checks": 1,
+            "goal_source": "excerpt",
+        }
+        row["annotation_assessment"] = {"coverage": coverage, "evidence_through": 200}
+        view.update(reading=True, malformed="unknown")
+        self.expect_step(view, "unreadable-reading")
+        view.update(malformed="", departures=["goal"])
+        self.expect_step(view, None)
+        view["departures"] = []
+        self.expect_step(view, "excerpt-goal")
+        coverage["goal_source"] = "typed"
+        self.expect_step(view, "no-lines")
+        row["annotation_line_1"] = "The queue drains"
+        view["lines"] = [{"key": "line_1", "state": "cant-tell", "numbers": [], "cites": []}]
+        self.expect_step(view, "too-early")
+        coverage["tail_truncated"] = True
+        self.expect_step(view, "cut-short")
+        coverage["tail_truncated"] = False
+        view["lines"][0]["key"] = "goal"
+        self.expect_step(view, "cut-short")
+        view["lines"][0]["key"] = "line_1"
+        row["annotation_assessment"]["scope"] = "final"
+        self.expect_step(view, "cut-short")
+        coverage["unread_checks"] = 0
+        self.expect_step(view, "no-check-shown")
+        view.update(stale={"kind": "intent"}, latest_check_withheld=True)
+        self.expect_step(view, "out-of-date")
+        view.update(stale=None, latest_check_withheld=False, pill={"level": "medium"})
+        self.expect_step(view, None)
+        view["pill"] = None
+        row["annotation_not_accurate"] = True
+        self.expect_step(view, None)
+
+    def test_a_reader_can_edit_a_vague_goal_from_the_same_reading_in_all_three_views(self) -> None:
+        row = self.data["sessions"][0]
+        row["annotation_assessment"]["criteria"]["goal"] = {
+            "result": reading.RESULT_GOAL_UNCLEAR,
+            "cites": [],
+            "why": "",
+        }
+        status, body = self.get(PANEL + FULL)
+        self.assertEqual(200, status)
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
+        name = words["absence"]["goal-unclear"]
+        self.assertEqual(words["panel"][name], body["next_step"])
+        self.assertEqual({}, body["line_steps"])
+        self.assertEqual("goal-editor", body["next_step"]["control"])
+        said = terminal_drift.render(
+            row, self.data, terminal_drift.adapt(body["drift_view"]), adopted=None, again_hint=""
+        )
+        self.assertIn("Next step: " + words["steps"][name], "\n".join(said))
 
     def test_a_reader_sees_the_same_job_and_capacity_for_full_and_board_ids(self) -> None:
         self.assertEqual(self.get(PANEL + SHORT), self.get(PANEL + FULL))

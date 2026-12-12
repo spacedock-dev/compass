@@ -286,7 +286,16 @@ wording when its redesign ships. Route tokens still belong to the router.
 | {count} sessions working | Plural Working count | More than one session displays Working | Observed subagents | Header pill |
 | Goal | Intent, Intent and drift | Saved intent, source, revision and lines read | An agent's task or a provisional prompt | The `intent` slug and technical names keep their spelling |
 | What "done" looks like | Expected outcome (optional) | An outcome line and its evidence | The goal itself or proof of completion | Technical fields retain their names |
-| Goal history | Intent log | Saved goal revisions and source | A session's current progress | The `#n=intent` fragment survives |
+| Goal history | Intent log | Saved goal revisions and source | A session's current progress | The `#n=intent` fragment survives. Paseo lists earlier goals newest first, read-only |
+| Departs from your goal | New label | A cited finding against the saved goal | A level or a count of changed files | Paseo shows the number of departures |
+| No departure found in what Compass read | New label | No cited departure in the checked record | On track or proof of completion | Codex shows no level |
+| Put in composer | New label | Adds the correction to the saved Paseo prompt on this device | Sending a message | Only the reader can send it |
+| In the composer below. Edit it if you like, then send. Nothing is sent until you do. | New label | Paseo accepted the correction in the composer | A message in the conversation | Shown in the panel |
+| Sent | New label | The next user message appeared in the agent's timeline | Proof the draft went out unchanged | Follow with "Give the agent a turn, then check progress again." |
+| N new entries since | New label | Entries after the last check | A change of level | Show only a known positive count |
+| What is sent | New label | What a check sends and where it goes | Permission to run a check | Expands in the panel |
+| Running for | New label | Recorded running time for this session | Time spent actively working | Paseo session tile |
+| Files changed | New label | Files reported changed in the workspace | Proof the agent changed them | Paseo workspace tile |
 | Check progress | Analyze drift | Drift, read scope and result | Live monitor, tests and builds | Existing CLI flags and skill actions |
 | Check progress again | Analyze again, Check again | Prior reading and its recency | The first check or an Out of date state | Same label for a current or stale prior reading |
 | Progress check | Drift check | The reading and evidence | Tests and builds run by the agent | Terminal flag `--drift` |

@@ -105,6 +105,8 @@
         "stale": null,
         "latest_check_withheld": false
       },
+      "next_step": null,
+      "line_steps": {},
       "citations": [
         {
           "fact_id": "fact:71113d3a631980e1",
@@ -282,6 +284,11 @@
         "stale": null,
         "latest_check_withheld": false
       },
+      "next_step": {
+        "sentence": "Check progress to read the record against your goal.",
+        "control": "check-progress"
+      },
+      "line_steps": {},
       "citations": [],
       "checked_at": null,
       "entries_since": null,
@@ -499,6 +506,11 @@
         "stale": null,
         "latest_check_withheld": false
       },
+      "next_step": {
+        "sentence": "Check progress to read the record against your goal.",
+        "control": "check-progress"
+      },
+      "line_steps": {},
       "citations": [],
       "checked_at": null,
       "entries_since": null,
@@ -642,6 +654,11 @@
         },
         "latest_check_withheld": false
       },
+      "next_step": {
+        "sentence": "Check progress again for a reading of the work and goal as they are now.",
+        "control": "check-progress"
+      },
+      "line_steps": {},
       "citations": [
         {
           "fact_id": "fact:71113d3a631980e1",
@@ -836,6 +853,16 @@
           "before": 1793329205.0
         },
         "latest_check_withheld": false
+      },
+      "next_step": {
+        "sentence": "Check progress again for a reading of the work and goal as they are now.",
+        "control": "check-progress"
+      },
+      "line_steps": {
+        "goal": {
+          "sentence": "Run a check that shows this line is done (a test, lint or build), then check progress again.",
+          "control": "check-progress"
+        }
       },
       "citations": [
         {

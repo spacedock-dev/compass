@@ -12,7 +12,9 @@ from urllib.parse import parse_qs
 from . import (
     analyze_diagnostics,
     board_explanations,
+    drift_steps,
     drift_view,
+    levels,
     observer,
     project_context,
     reading,
@@ -372,6 +374,90 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
     return sum(m[0] >= boundary for m in matches if m) if all(matches) else None
 
 
+def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a missing level
+    view: Row, assessment: Row, has_lines: bool, entries: list[drift_view.Entry]
+) -> str | None:
+    analysis = view.get("analysis") or {}
+    reasons = analysis.get("reasons") or []
+    if analysis.get("level") == levels.NOT_ENOUGH:
+        if "record-changed" in reasons:
+            return drift_steps.LEVEL["record-changed"]
+        if "later-direction" in reasons:
+            return (
+                drift_steps.LEVEL["later-direction"]
+                if view.get("unsettled")
+                else "directionSettled"
+            )
+    if any(line.get("result") == reading.RESULT_GOAL_UNCLEAR for line in view["lines"]):
+        return drift_steps.ABSENCE["goal-unclear"]
+    if view.get("departures"):
+        return None
+    coverage = drift_view.reading_coverage(assessment.get("coverage")) or {}
+    if assessment.get("scope") != "final" and (
+        "outcome-not-reached" in reasons or _early(view, assessment, coverage, entries)
+    ):
+        return drift_steps.ABSENCE["too-early"]
+    if coverage.get("goal_source") in ("excerpt", "unroomed"):
+        return drift_steps.ABSENCE["excerpt-goal"]
+    if not has_lines:
+        return drift_steps.ABSENCE["no-lines"]
+    if coverage.get("unread_checks", 0) > 0:
+        return drift_steps.ABSENCE["cut-short"]
+    return drift_steps.reason(reasons)
+
+
+def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_view.Entry]) -> bool:
+    # Match earlyReadingSeconds on the board. Only a complete tail can establish a short window.
+    through = reading.valid_prompt_time(assessment.get("evidence_through"))
+    if through is None or coverage.get("tail_truncated") is not False:
+        return False
+    intent = [line for line in view["lines"] if line["key"] != "claims"]
+    if not any(line["state"] == "cant-tell" for line in intent) or not any(
+        line["key"] != "goal" for line in intent
+    ):
+        return False
+    times = (reading.valid_prompt_time(entry.at) for entry in entries)
+    first = min((at for at in times if at is not None and at <= through), default=through)
+    return 0 < through - first < 600
+
+
+def _next_step(board: Row, row: Row, view: Row, entries: list[drift_view.Entry]) -> str | None:
+    if view.get("pill") or row.get("annotation_not_accurate"):
+        return None
+    if view.get("stale"):
+        return drift_steps.ABSENCE["out-of-date"]
+    if view.get("latest_check_withheld"):
+        policy = board.get("reading") or {}
+        return drift_steps.withheld(
+            row.get("annotation_reading_withheld_reason") or "",
+            paused=policy.get("off") is True or policy.get("reason") == "model-calls-paused",
+        )
+    if view.get("malformed"):
+        return drift_steps.ABSENCE["unreadable-reading"]
+    has_lines = any(
+        str(row.get(f"annotation_line_{k}") or "").strip()
+        for k in range(1, reading.MAX_OUTCOME_LINES + 1)
+    )
+    if view.get("reading"):
+        return _reading_step(view, row.get("annotation_assessment") or {}, has_lines, entries)
+    return _unchecked_step(board, row, view, has_lines)
+
+
+def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | None:
+    if not drift_view.annotation_of(row):
+        return drift_steps.ABSENCE["goal-state-unknown"]
+    if row.get("annotation_reading_refused"):
+        return drift_steps.ABSENCE["check-unreadable"]
+    if not (row.get("annotation_goal") or "").strip() and not has_lines and not view.get("drafted"):
+        return drift_steps.ABSENCE["no-goal"]
+    if (view.get("estimate") or {}).get("level") == levels.NOT_ENOUGH:
+        return drift_steps.ABSENCE["too-early"]
+    route = board.get("reading_routes", {}).get(row["harness"])
+    if route is None:
+        return None
+    return drift_steps.ABSENCE["not-checked" if route.get("provider") else "no-reader"]
+
+
 def panel(
     app: Application,
     board: Row,
@@ -402,6 +488,8 @@ def panel(
     merged = drift_view.merged_facts(context.get("semantic") or {}, page.get("entries"))
     entries = drift_view.work_entries(session, merged)
     numbers = drift_view.entry_numbering(session, entries, inputs)
+    job = board.get("reading_jobs", {}).get(f"{harness}:{sid}")
+    step = _next_step(board, row, view, entries) if readable and (assessment or not job) else None
     quotes = citations(session, view, entries)
     boundary = (
         _boundary(row, context, page, entry)
@@ -437,7 +525,15 @@ def panel(
         "annotate_unreadable": board.get("annotate_unreadable", ""),
         "goal_history": _history(entry, row) if readable else None,
         "draft": draft,
-        "drift_view": work["drift_views"][0],
+        "drift_view": view,
+        "next_step": drift_steps.STEPS[step] if step else None,
+        "line_steps": {
+            line["key"]: drift_steps.STEPS[
+                drift_steps.line(line.get("why", ""), line.get("limit", ""))
+            ]
+            for line in view.get("lines", [])
+            if step != "rewriteGoal" and line["state"] == "cant-tell"
+        },
         "citations": quotes,
         "checked_at": checked_at,
         "entries_since": _entries_since(app, row, targets, quotes, transcript, boundary),
@@ -446,7 +542,7 @@ def panel(
         if capacity
         else None,
         "reading_route": board.get("reading_routes", {}).get(harness),
-        "reading_job": board.get("reading_jobs", {}).get(f"{harness}:{sid}"),
+        "reading_job": job,
         "checks_left": _checks_left(policy),
         "reading_reason": policy.get("reason"),
         "live_monitor": work.get("live_monitor"),

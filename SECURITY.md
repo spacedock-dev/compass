@@ -3975,10 +3975,10 @@ edit after pasting, a backspace that wipes the paste included, makes a different
 the reader's own. The route is guarded as `POST /api/direction` is: loopback only (or a reader signed in under
 `--login-proxy`), same-origin,
 refused to a document navigation and to a same-site or cross-site fetch, and 503 under
-`--no-annotations`. Every accepted registration answers the same `{"ok": true}`, whether the session
-exists, whether its harness is read and whether that text was copied before, so the route says
-nothing about which sessions exist. Two things remain. Each probe of a real Claude Code session
-stores a digest and takes one of its eight waiting slots, pushing out the oldest copy still waiting.
+`--no-annotations`. For Claude Code, the reply says `registered: true` only when Compass stores a
+new digest. A duplicate, an unknown session or a transcript whose position Compass cannot read
+gets `ok: true` with `registered: false`. A caller can therefore confirm that a session exists
+by registering fresh text. Each successful probe stores a digest and takes one of its eight waiting slots, pushing out the oldest copy still waiting.
 For Claude Code, an unwritable copy store answers 503 only when a write is attempted for a
 published session. The Copy message button sends the box's exact text after writing it to the
 clipboard. The

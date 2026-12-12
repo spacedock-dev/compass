@@ -11128,7 +11128,7 @@ tentative lean. Only this layer is in force.
    [DEC-17](#dec-17-the-shape-contract) and has its own paragraph, now in force:
    [a tentative lean beside Can't tell](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
 
-The reasons and their steps are `frontend/src/drift/nextStep.ts`. `nextStep.test.ts` enumerates the
+The board keeps its steps in `frontend/src/drift/nextStep.ts`. The [Paseo panel](design-paseo-plugin.md#one-session-for-the-open-panel) and terminal share `drift_steps.py`. `nextStep.test.ts` enumerates the
 producer's own vocabulary (every withheld token, line reason and level reason) and fails until a
 reason added there has a step.
 
