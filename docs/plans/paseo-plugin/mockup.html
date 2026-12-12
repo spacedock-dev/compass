@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compass for Paseo · session panel mockup</title>
+<style>
+/* Paseo 0.20 default dark theme ("Paseo" tint), taken from packages/app/src/styles/theme.ts */
+:root{
+  --s0:#181B1A; --s1:#1E2120; --s2:#272A29; --s3:#434645; --s4:#595B5B;
+  --side:#141716; --sideHover:#1f2221; --sideSel:#2c2f2e;
+  --fg:#fafafa; --muted:#A1A5A4; --xmuted:#717574;
+  --border:#252B2A; --borderA:#2F3534;
+  --accent:#20744A; --accentB:#7ccba0;
+  --ok:#6cb17b; --bad:#d8847b; --warn:#c09664; --info:#a890d5;
+  --okT:#6cb17b29; --badT:#d8847b29; --warnT:#c0966429;
+  --dotOk:#35c264; --dotBad:#f7796d; --dotWarn:#db932e; --dotRun:#5caaf6;
+  --ui: system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono: SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b0c0c;color:var(--fg);font:14px/1.45 var(--ui);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.sm svg, svg.sm{width:14px;height:14px}
+
+/* ---------- mockup chrome (not part of Paseo) ---------- */
+.mock{display:flex;align-items:center;gap:14px;padding:8px 16px;font-size:12px;color:#c9c9c9;background:#0b0c0c;border-bottom:1px solid #1d1f1f;flex-wrap:wrap}
+.mock b{color:#fff;font-weight:600}
+.mock .seg{display:flex;gap:2px;background:#161818;border:1px solid #262828;border-radius:8px;padding:2px}
+.mock .seg button{padding:3px 9px;border-radius:6px;color:#a9adac}
+.mock .seg button[aria-pressed=true]{background:#2c2f2e;color:#fff}
+.mock .spacer{flex:1}
+.mock a{color:#a9adac}
+
+/* ---------- Paseo window ---------- */
+.win{position:absolute;top:38px;left:0;right:0;bottom:0;display:flex;background:var(--s0);overflow:hidden}
+.side{width:268px;flex:none;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column}
+.lights{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#3a3d3c;display:block}
+.lights .tog{margin-left:10px;color:var(--xmuted)}
+.nav{padding:2px 8px 10px;border-bottom:1px solid var(--border)}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;padding:5px 8px;border-radius:6px;color:#d9dcdb}
+.nav button:hover{background:var(--sideHover)}
+.nav svg{color:var(--muted)}
+.wsh{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 6px;color:var(--muted);font-size:13px}
+.list{flex:1;overflow:auto;padding:0 8px}
+.proj{display:flex;align-items:center;gap:10px;padding:7px 8px;color:#e7e9e8}
+.av{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;font-size:10px;font-weight:600;color:#fff}
+.ws{display:block;width:100%;text-align:left;padding:6px 8px 6px 8px;border-radius:8px;color:#d9dcdb;margin-bottom:2px}
+.ws:hover{background:var(--sideHover)}
+.ws.sel{background:var(--sideSel)}
+.ws .t{display:flex;align-items:center;gap:10px}
+.ws .t span.n{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws .t time{color:var(--xmuted);font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;flex:none;margin:0 4px 0 4px}
+.dot.run{background:var(--dotRun);box-shadow:0 0 0 3px #5caaf622}
+.dot.idle{background:var(--s4)}
+.dot.ok{background:var(--dotOk)}
+.badges{display:flex;gap:10px;align-items:center;padding:3px 0 1px 25px;font-size:12px;color:var(--xmuted)}
+.badges span{display:inline-flex;align-items:center;gap:4px}
+.badges svg{width:12px;height:12px}
+.b-ok{color:var(--ok)!important}.b-bad{color:var(--bad)!important}.b-warn{color:var(--warn)!important}
+.newws{display:flex;align-items:center;gap:10px;padding:6px 8px 10px 18px;color:var(--muted)}
+.foot{border-top:1px solid var(--border);padding:10px 14px;display:flex;gap:14px;align-items:center;color:var(--muted);font-size:12px}
+.bar{display:inline-block;width:34px;height:4px;border-radius:2px;background:var(--s3);position:relative;overflow:hidden;vertical-align:middle;margin:0 4px}
+.bar i{position:absolute;inset:0 auto 0 0;background:#d4d4d8}
+.foot2{display:flex;justify-content:space-between;padding:8px 14px 12px;color:var(--xmuted)}
+.foot2 div{display:flex;gap:14px}
+
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--s0)}
+.hdr{height:44px;display:flex;align-items:center;gap:10px;padding:0 12px 0 16px;border-bottom:0}
+.hdr .title{font-weight:500}
+.hdr .proj-n{color:var(--muted)}
+.hdr .sp{flex:1}
+.iconbtn{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
+.iconbtn:hover{background:var(--s2);color:var(--fg)}
+.iconbtn.on{background:var(--s2);color:var(--fg)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--borderA);border-radius:8px;color:#d9dcdb;font-size:13px}
+.chip .add{color:var(--ok)}.chip .del{color:var(--bad)}
+.tabs{display:flex;align-items:center;gap:4px;padding:0 8px;height:40px;border-bottom:1px solid var(--border)}
+.tab{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;color:var(--muted);max-width:240px;white-space:nowrap}
+.tab span{overflow:hidden;text-overflow:ellipsis}
+.tab:hover{background:var(--s1);color:#d9dcdb}
+.tab.on{background:var(--s2);color:var(--fg)}
+.tab .x{opacity:.0;color:var(--xmuted)}
+.tab:hover .x,.tab.on .x{opacity:1}
+.prov{width:14px;height:14px;border-radius:4px;display:grid;place-items:center;font-size:9px;font-weight:700;color:#111}
+.conv{flex:1;overflow:auto;padding:22px 0 12px}
+.col{max-width:800px;margin:0 auto;padding:0 28px}
+.ubub{margin-left:auto;max-width:640px;background:var(--s3);border-radius:14px;padding:11px 16px;font-size:15px;margin-bottom:22px}
+.tool{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;margin:12px 0}
+.tool code{font-family:var(--mono);font-size:12.5px;color:#c9cccb}
+.tool .stat{font-size:12.5px}
+.amsg{font-size:15px;line-height:1.6;margin:12px 0;padding:2px 10px;margin-left:-10px;border-radius:8px;transition:background .4s, box-shadow .4s}
+.amsg code{font-family:var(--mono);font-size:13px;background:var(--s2);padding:1px 5px;border-radius:5px}
+.amsg.hl{background:#d8847b14;box-shadow:inset 2px 0 0 var(--bad)}
+.tool.hl{background:#d8847b14;box-shadow:inset 2px 0 0 var(--bad);border-radius:6px;padding:4px 10px;margin-left:-10px}
+.meta{display:flex;gap:14px;align-items:center;color:var(--xmuted);font-size:13px;margin:10px 0 24px}
+.composer{margin:0 auto 18px;width:calc(100% - 56px);max-width:820px;background:var(--s1);border:1px solid var(--borderA);border-radius:16px;padding:14px 16px 10px;transition:border-color .3s, box-shadow .3s}
+.composer.drafted{border-color:#7ccba066;box-shadow:0 0 0 3px #7ccba014}
+.composer textarea{width:100%;background:none;border:0;outline:none;color:var(--fg);font:15px/1.5 var(--ui);resize:none;min-height:24px}
+.composer textarea::placeholder{color:var(--xmuted)}
+.crow{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:13px;margin-top:8px}
+.crow .sp{flex:1}
+.crow .pill{display:inline-flex;gap:6px;align-items:center}
+.send{width:28px;height:28px;border-radius:50%;background:var(--fg);color:#111;display:grid;place-items:center}
+.send:disabled{background:var(--s3);color:var(--xmuted);cursor:default}
+.draftnote{font-size:12px;color:var(--accentB);margin:0 auto 6px;width:calc(100% - 56px);max-width:820px;display:none}
+.draftnote.show{display:block}
+
+/* explorer */
+.exp{width:392px;flex:none;background:var(--side);border-left:1px solid var(--border);display:flex;flex-direction:column}
+.exp.closed{display:none}
+.rail{height:44px;display:flex;align-items:center;gap:2px;padding:0 8px;border-bottom:1px solid var(--border)}
+.rail .tab{height:28px;font-size:13.5px}
+.rail .tab.on{background:var(--s2)}
+.rail .sp{flex:1}
+.pane{flex:1;overflow:auto}
+
+/* ---------- Compass panel ---------- */
+.cp{padding:14px 16px 28px;display:flex;flex-direction:column;gap:14px}
+.follow{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12.5px}
+.follow b{color:#d9dcdb;font-weight:500}
+.follow .st{margin-left:auto;display:flex;align-items:center;gap:6px}
+.card{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:14px}
+.lbl{font-size:12px;color:var(--muted);margin:0 0 6px;display:flex;align-items:center;gap:8px}
+.lbl .r{margin-left:auto;display:flex;gap:12px}
+.link{color:var(--muted);font-size:12px}
+.link:hover{color:var(--fg);text-decoration:underline}
+.goal{font-size:14.5px;line-height:1.5;color:#eceeed}
+.src{margin-top:8px;font-size:12px;color:var(--xmuted)}
+.goal-edit textarea{width:100%;min-height:84px;background:var(--s0);border:1px solid var(--borderA);border-radius:8px;color:var(--fg);font:14px/1.5 var(--ui);padding:8px 10px;outline:none}
+.goal-edit .row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+
+.q{font-size:15px;font-weight:600;margin:0}
+.lvl{display:flex;align-items:center;gap:10px;margin:10px 0 4px}
+.lvl .word{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.meter{display:flex;gap:3px;margin-left:auto}
+.meter i{width:22px;height:5px;border-radius:3px;background:var(--s2)}
+.why{font-size:14px;color:#d5d8d7;margin:6px 0 0}
+.when{font-size:12px;color:var(--xmuted);margin-top:10px}
+.btnrow{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
+.btn{height:32px;padding:0 14px;border-radius:8px;display:inline-flex;align-items:center;gap:8px;font-weight:500;font-size:13.5px}
+.btn.pri{background:var(--fg);color:#141716}
+.btn.pri:hover{background:#e4e4e7}
+.btn.sec{border:1px solid var(--borderA);color:#e4e6e5;background:var(--s2)}
+.btn.sec:hover{background:var(--s3)}
+.btn.ghost{color:var(--muted)}
+.btn.ghost:hover{color:var(--fg)}
+.uses{font-size:12px;color:var(--xmuted);display:inline-flex;align-items:center;gap:5px}
+.uses svg{width:12px;height:12px}
+
+.dep{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
+.dep h4{margin:0 0 6px;font-size:13px;font-weight:600;color:#eceeed}
+.dep h4 small{font-weight:400;color:var(--muted)}
+.quote{display:block;width:100%;text-align:left;border-left:2px solid var(--borderA);padding:6px 10px;margin:8px 0;border-radius:0 6px 6px 0;color:#d5d8d7;font-size:13.5px}
+.quote:hover{background:var(--s2);border-left-color:var(--bad)}
+.quote .who{color:var(--muted);font-size:12px;display:block;margin-bottom:2px}
+.quote .at{display:flex;gap:8px;color:var(--xmuted);font-size:11.5px;margin-top:4px}
+.quote .at span:last-child{margin-left:auto;color:var(--muted)}
+
+.steer{background:var(--s0);border:1px solid var(--borderA);border-radius:10px;padding:12px;margin-top:12px}
+.steer p{margin:0;font-size:13.5px;line-height:1.55;color:#e4e6e5}
+.steer .hint{font-size:12px;color:var(--xmuted);margin-top:8px}
+.steer.done{border-color:#7ccba044}
+.ok-note{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--accentB);margin-top:10px}
+
+.next{margin-top:10px;font-size:13.5px;color:#d5d8d7;background:var(--s0);border:1px dashed var(--borderA);border-radius:8px;padding:10px 12px}
+.next b{font-weight:600}
+
+.checking{display:flex;align-items:center;gap:10px;margin:12px 0 2px;color:#d5d8d7}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--s3);border-top-color:var(--fg);animation:sp 0.9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.prog{height:3px;background:var(--s2);border-radius:2px;overflow:hidden;margin-top:12px}
+.prog i{display:block;height:100%;width:0;background:var(--muted);animation:pg 2.2s ease-out forwards}
+@keyframes pg{to{width:92%}}
+
+.glance{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.gl{background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:9px 10px}
+.gl .k{font-size:11.5px;color:var(--muted)}
+.gl .v{font-size:14px;font-weight:500;margin-top:2px;white-space:nowrap}
+.gl .v small{font-weight:400;font-size:12px}
+
+.tl{list-style:none;margin:0;padding:0}
+.tl li{display:flex;gap:10px;padding:6px 0;font-size:13px;color:#d5d8d7;align-items:flex-start}
+.tl time{color:var(--xmuted);font-size:12px;width:38px;flex:none;padding-top:1px;font-variant-numeric:tabular-nums}
+.tl .mk{width:7px;height:7px;border-radius:50%;background:var(--s4);margin-top:6px;flex:none}
+.tl .mk.bad{background:var(--bad)}.tl .mk.ok{background:var(--ok)}.tl .mk.you{background:var(--fg)}
+.tl li.dim{color:var(--muted)}
+
+details.tech{border-top:1px solid var(--border);padding-top:10px}
+details.tech summary{list-style:none;cursor:pointer;color:var(--muted);font-size:12.5px;display:flex;align-items:center;gap:6px}
+details.tech summary::-webkit-details-marker{display:none}
+details.tech[open] summary .chev{transform:rotate(90deg)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin-top:10px;font-size:12px}
+.kv dt{color:var(--xmuted)}
+.kv dd{margin:0;font-family:var(--mono);font-size:11.5px;color:#c9cccb;word-break:break-all}
+.privacy{font-size:12px;color:var(--xmuted);line-height:1.5}
+.privacy a{color:var(--muted)}
+.section-h{font-size:12px;color:var(--muted);margin:2px 2px -6px;display:flex;align-items:center}
+.section-h .r{margin-left:auto}
+
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);opacity:0;background:var(--s2);border:1px solid var(--borderA);border-radius:10px;padding:9px 14px;font-size:13px;transition:.25s;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* notes overlay */
+.notes{position:fixed;inset:38px 0 0 auto;width:420px;background:#101211;border-left:1px solid #262828;padding:20px 22px;overflow:auto;font-size:13px;line-height:1.55;color:#cfd2d1;display:none;z-index:5}
+.notes.show{display:block}
+.notes h2{font-size:15px;margin:0 0 8px;color:#fff}
+.notes h3{font-size:13px;margin:18px 0 6px;color:#fff}
+.notes code{font-family:var(--mono);font-size:12px;color:#e4e4e7}
+.notes ul{padding-left:18px;margin:6px 0}
+</style>
+</head>
+<body>
+
+<!-- Mockup controls: not part of the Paseo UI -->
+<div class="mock" role="toolbar" aria-label="Mockup controls">
+  <b>Compass for Paseo</b><span>Concept mockup · synthetic data · nothing is sent</span>
+  <span class="spacer"></span>
+  <span>Progress check state for this session:</span>
+  <div class="seg" id="stateSeg">
+    <button data-s="unchecked">Not checked yet</button>
+    <button data-s="checking">Checking</button>
+    <button data-s="ontrack">On track</button>
+    <button data-s="off">Off course</button>
+    <button data-s="canttell">Can't tell</button>
+    <button data-s="stale">Out of date</button>
+  </div>
+  <button class="mock-btn" id="resetBtn" style="color:#a9adac">Reset</button>
+  <button class="mock-btn" id="notesBtn" style="color:#a9adac">Design notes</button>
+</div>
+
+<div class="win">
+  <!-- ===== Paseo left sidebar ===== -->
+  <aside class="side" aria-label="Sidebar">
+    <div class="lights"><i></i><i></i><i></i><span class="tog"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></span></div>
+    <div class="nav">
+      <button><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New workspace</button>
+      <button><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>History</button>
+      <button><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search</button>
+      <button><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>Schedules</button>
+    </div>
+    <div class="wsh"><span>Workspaces</span><svg class="sm" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></div>
+    <div class="list" id="wsList">
+      <div class="proj"><span class="av" style="background:#6b5fb5">S</span>storefront</div>
+      <button class="ws sel" id="wsMain">
+        <div class="t"><span class="dot run"></span><span class="n">checkout-redesign</span><time>now</time></div>
+        <div class="badges">
+          <span><svg viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/></svg>#214</span>
+          <span class="b-ok"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>8</span>
+          <span id="wsBadge" class="b-bad"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg><span id="wsBadgeText">Off course</span></span>
+        </div>
+      </button>
+      <button class="ws">
+        <div class="t"><span class="dot idle"></span><span class="n">search-filters</span><time>2h</time></div>
+        <div class="badges"><span class="b-ok"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg>On track</span></div>
+      </button>
+      <div class="newws"><svg class="sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New workspace</div>
+
+      <div class="proj"><span class="av" style="background:#3f7a5a">B</span>billing-service</div>
+      <button class="ws">
+        <div class="t"><span class="dot run"></span><span class="n">invoice-retries</span><time>6m</time></div>
+        <div class="badges"><span class="b-warn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg>Needs you</span></div>
+      </button>
+      <div class="newws"><svg class="sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New workspace</div>
+
+      <div class="proj"><span class="av" style="background:#9a6a2c">D</span>docs-site</div>
+      <button class="ws">
+        <div class="t"><span class="dot ok"></span><span class="n">main</span><time>1d</time></div>
+      </button>
+      <div class="newws"><svg class="sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New workspace</div>
+    </div>
+    <div class="foot"><span>✳︎<span class="bar"><i style="width:12%"></i></span>12% 5h</span><span><span class="bar"><i style="width:41%"></i></span>41% wk</span></div>
+    <div class="foot2"><div><svg viewBox="0 0 24 24"><path d="M4 20h16M4 4h6l2 3h8v10H4z"/></svg><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></div></div>
+  </aside>
+
+  <!-- ===== Main workspace ===== -->
+  <main class="main">
+    <div class="hdr">
+      <span class="title">checkout-redesign</span><span class="proj-n">storefront</span>
+      <button class="iconbtn" aria-label="Workspace actions"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+      <span class="sp"></span>
+      <span class="chip"><svg viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M6 9v12"/></svg>View PR</span>
+      <span class="chip"><span class="add">+212</span><span class="del">−48</span></span>
+      <button class="iconbtn on" id="expToggle" aria-label="Toggle Explorer sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+    </div>
+    <div class="tabs" id="agentTabs" role="tablist"></div>
+    <div class="conv" id="conv"><div class="col" id="convCol"></div></div>
+    <div class="draftnote" id="draftNote">Compass put a draft in the composer. Edit it if you like, then send. Nothing is sent until you do.</div>
+    <div class="composer" id="composer">
+      <textarea id="composerText" rows="1" placeholder="Message the agent, tag @files, or use /commands and /skills"></textarea>
+      <div class="crow">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+        <span class="pill" id="modelPill">Codex · GPT-5.4 <svg class="sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+        <span class="pill">High <svg class="sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+        <span class="pill"><svg class="sm" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg>Auto mode <svg class="sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+        <span class="sp"></span>
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <button class="send" id="sendBtn" disabled aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===== Explorer sidebar with the Compass tab ===== -->
+  <aside class="exp" id="exp" aria-label="Explorer sidebar">
+    <div class="rail" role="tablist">
+      <button class="tab" data-ex="changes"><svg viewBox="0 0 24 24"><path d="M12 3v14M5 10h14"/><path d="M5 21h14"/></svg><span>Changes</span></button>
+      <button class="tab" data-ex="files"><svg viewBox="0 0 24 24"><path d="M4 4h6l2 2h8v14H4z"/></svg><span>Files</span></button>
+      <button class="tab on" data-ex="compass"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg><span>Compass</span></button>
+      <span class="sp"></span>
+      <button class="iconbtn" aria-label="New tab"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    </div>
+    <div class="pane" id="pane"></div>
+  </aside>
+</div>
+
+<div class="notes" id="notes">
+  <h2>Design notes</h2>
+  <p>A calm, per-session Compass tab in Paseo's Explorer sidebar. It answers one question for the agent tab you are on: <b>is this session still doing what you asked?</b></p>
+  <h3>What is in the panel, top to bottom</h3>
+  <ul>
+    <li><b>Which session it follows.</b> The panel follows the focused agent tab. Switch tabs and it switches with you.</li>
+    <li><b>Goal.</b> Drafted from your first message, editable, with its history. Every check reads against it.</li>
+    <li><b>Is it on track?</b> The progress check. Nothing runs until you press <b>Check progress</b>, marked <b>Uses AI</b>. The level, one sentence of why, and the quotes behind it. Each quote jumps to that point in the conversation.</li>
+    <li><b>Steer back.</b> When a check finds a departure, Compass drafts a correction and puts it in this agent's composer. You edit and send; Compass never sends.</li>
+    <li><b>At a glance</b> and <b>What happened</b>: the few session facts that help judge the reading (time, files, tests) and the moments that matter. Paseo already shows status and the full transcript, so this stays short.</li>
+    <li><b>Show technical details</b> holds the model, the entries read and identifiers.</li>
+  </ul>
+  <h3>Outside the panel</h3>
+  <ul>
+    <li>One workspace row badge in Paseo's own line under each workspace: <i>Off course</i>, <i>Needs you</i> or <i>On track</i>, from the last check. No badge when nothing was checked.</li>
+    <li>No overview page, no sidebar entry: Paseo's workspace list already is the overview.</li>
+  </ul>
+  <h3>Paseo plugin surfaces used</h3>
+  <ul>
+    <li><code>addAgentPanel</code> with <code>locations: ["explorer"]</code> for the panel.</li>
+    <li><code>useComposers({ agentId })</code> → <code>insertText</code> for Steer back.</li>
+    <li><code>addWorkspaceRowBadgeItem</code> with <code>WorkspaceRowBadge</code> tones for the badge.</li>
+    <li>A server RPC runs the progress check through the local Compass runtime.</li>
+  </ul>
+  <h3>To verify in a real plugin</h3>
+  <ul>
+    <li>Agent panels keep one tab per agent. Whether one Explorer tab can follow the focused agent, or Paseo opens one Compass tab per session, needs checking against the runtime.</li>
+    <li>Jumping from a quote to a conversation entry needs a scroll-to-entry API; the fallback opens the agent tab.</li>
+    <li>React Native primitives only, so phone and narrow windows get the same panel as a bottom sheet.</li>
+  </ul>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------------- synthetic data ---------------- */
+const PROVIDERS = {
+  codex:  {label:'Codex', model:'Codex · GPT-5.4', color:'#e4e4e7', ch:'◎'},
+  claude: {label:'Claude', model:'Claude · Opus 5.5', color:'#d97757', ch:'✳'},
+  gemini: {label:'Gemini', model:'Gemini · 3.8 Flash', color:'#7eaaeb', ch:'✦'},
+};
+
+const SESSIONS = [
+  {
+    id:'a1', title:'Build the address form', provider:'codex', running:true, state:'off',
+    goal:'Rebuild the checkout address form with the new country, region and postcode fields. Keep the payment API unchanged.',
+    goalSrc:'Drafted from your first message · 10:31', goalVersions:2,
+    glance:[['Running for','47 min'],['Files changed','9 <small style="color:var(--ok)">+212</small> <small style="color:var(--bad)">−48</small>'],['Tests','1 failing']],
+    reading:{
+      ontrack:{why:'The form fields, validation and tests all serve the address form. Nothing outside checkout was changed.'},
+      off:{
+        why:'The address form is coming along, but the agent also changed the payment API you asked it to keep.',
+        departs:{rule:'Keep the payment API unchanged', count:1,
+          quotes:[
+            {who:'Agent said', text:'I\'ll also tidy the payments client: rename createPaymentIntent to startPayment and drop the legacy currency argument.', n:41, at:'10:58', target:'e41'},
+            {who:'File write', text:'src/api/payments.ts  +18 −9', n:43, at:'10:59', target:'e43'},
+          ]},
+        steer:'Please keep the payment API unchanged. Undo the rename of createPaymentIntent and restore the currency argument in src/api/payments.ts, then carry on with the address fields only.'
+      },
+      canttell:{why:'The record so far is mostly setup and reading files. There is not enough work yet to compare against the goal.',
+        next:'Let the agent finish a turn or two, then check progress again.'},
+    },
+    checkedAgo:'6 min ago', newSince:14,
+    timeline:[
+      ['10:31','you','You set the goal in your first message'],
+      ['10:36','','Read the existing form and the address schema'],
+      ['10:49','ok','Added country, region and postcode fields'],
+      ['10:58','bad','Renamed createPaymentIntent in the payments client'],
+      ['11:12','','Test run: 47 passed, 1 failing (payments.spec.ts)'],
+    ],
+    conv:[
+      ['u','Rebuild the checkout address form with the new country, region and postcode fields. Keep the payment API unchanged.'],
+      ['tool','Ran 6 commands, read 9 files'],
+      ['a','The address form lives in <code>src/checkout/AddressForm.tsx</code>. I\'ll add the three fields and move validation into <code>address/rules.ts</code> so the region list follows the selected country.'],
+      ['tool','Edited <code>src/checkout/AddressForm.tsx</code>','<span style="color:var(--ok)">+96</span> <span style="color:var(--bad)">−21</span>'],
+      ['a','I\'ll also tidy the payments client: rename <code>createPaymentIntent</code> to <code>startPayment</code> and drop the legacy <code>currency</code> argument.', 'e41'],
+      ['tool','Edited <code>src/api/payments.ts</code>','<span style="color:var(--ok)">+18</span> <span style="color:var(--bad)">−9</span>','e43'],
+      ['tool','Shell <code>pnpm test checkout</code>'],
+      ['a','47 tests pass. <code>payments.spec.ts</code> fails because it still calls <code>createPaymentIntent</code>; I\'ll update that test next.'],
+    ],
+  },
+  {
+    id:'a2', title:'Review address validation', provider:'claude', running:false, state:'ontrack',
+    goal:'Review the new postcode and region validation and add tests for each country we ship to.',
+    goalSrc:'Drafted from your first message · 10:52', goalVersions:1,
+    glance:[['Ran for','18 min'],['Files changed','2 <small style="color:var(--ok)">+84</small>'],['Tests','All passing']],
+    reading:{
+      ontrack:{why:'It reviewed the rules in address/rules.ts and added tests for all six countries. No changes outside validation.'},
+      off:{why:'The tests were added, but the agent also rewrote the form layout, which the goal does not ask for.',
+        departs:{rule:'Review and test validation only', count:1, quotes:[{who:'Agent said',text:'The spacing looks off, so I adjusted the form grid as well.',n:22,at:'11:04',target:'c3'}]},
+        steer:'Please leave the form layout as it was. Revert the grid change and keep this session to reviewing and testing validation.'},
+      canttell:{why:'The goal names the countries we ship to, but the session never says which ones they are.', next:'Add the list of countries to the goal, then check progress again.'},
+    },
+    checkedAgo:'4 min ago', newSince:0,
+    timeline:[
+      ['10:52','you','You set the goal in your first message'],
+      ['10:55','','Read address/rules.ts and the existing tests'],
+      ['11:03','ok','Added tests for 6 countries'],
+      ['11:10','ok','Test run: 53 passed'],
+    ],
+    conv:[
+      ['u','Review the new postcode and region validation and add tests for each country we ship to.'],
+      ['tool','Ran 4 commands, read 5 files'],
+      ['a','The rules look right for the US, Canada and the UK. Japan\'s postcode pattern accepts a missing hyphen, which matches what the address API allows, so I kept it.'],
+      ['tool','Edited <code>address/rules.test.ts</code>','<span style="color:var(--ok)">+84</span>'],
+      ['a','Added tests for all six countries. 53 tests pass. I did not change any validation code.'],
+    ],
+  },
+  {
+    id:'a3', title:'Polish checkout copy', provider:'gemini', running:false, state:'unchecked',
+    goal:'Tidy up the copy.',
+    goalSrc:'Drafted from your first message · 11:05', goalVersions:1, vague:true,
+    glance:[['Ran for','9 min'],['Files changed','3 <small style="color:var(--ok)">+31</small> <small style="color:var(--bad)">−27</small>'],['Tests','Not run']],
+    reading:{
+      ontrack:{why:'It edited button labels and error messages in checkout only.'},
+      off:{why:'The copy changes are in checkout, but the agent also renamed translation keys used elsewhere.',
+        departs:{rule:'Tidy up the copy', count:1, quotes:[{who:'File write',text:'locales/en.json  +31 −27',n:12,at:'11:12',target:'g2'}]},
+        steer:'Please keep the existing translation keys and only change the English strings.'},
+      canttell:{why:'The goal does not say which copy, or what "tidy" means, so Compass cannot tell what done looks like.',
+        next:'Say what done looks like, for example which screens and what tone, then check progress again.', vague:true},
+    },
+    checkedAgo:'2 min ago', newSince:0,
+    timeline:[
+      ['11:05','you','You set the goal in your first message'],
+      ['11:08','','Edited button labels on the payment step'],
+      ['11:12','','Changed 27 strings in locales/en.json'],
+    ],
+    conv:[
+      ['u','Tidy up the copy.'],
+      ['tool','Ran 2 commands, read 4 files'],
+      ['a','I shortened the button labels on the payment step and rewrote the error messages to say what to fix.'],
+      ['tool','Edited <code>locales/en.json</code>','<span style="color:var(--ok)">+31</span> <span style="color:var(--bad)">−27</span>','g2'],
+    ],
+  },
+];
+
+const LEVEL = {
+  ontrack:{word:'On track', color:'var(--ok)', meter:1},
+  off:{word:'Off course', color:'var(--bad)', meter:3},
+  canttell:{word:"Can't tell", color:'var(--muted)', meter:0},
+};
+
+let active = 0;
+const ui = {};                     // per-session UI state
+SESSIONS.forEach(s => ui[s.id] = {state:s.state, steered:false, editing:false, sent:false});
+
+/* ---------------- icons ---------------- */
+const I = {
+  x:'<svg class="sm" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  spark:'<svg viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>',
+  pen:'<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  copy:'<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  arrowIn:'<svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>',
+  check:'<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
+  chev:'<svg class="sm chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+  refresh:'<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+  jump:'<svg class="sm" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>',
+};
+
+/* ---------------- render: tabs + conversation ---------------- */
+function renderTabs(){
+  const el = document.getElementById('agentTabs');
+  el.innerHTML = SESSIONS.map((s,i)=>{
+    const p = PROVIDERS[s.provider];
+    return `<button class="tab ${i===active?'on':''}" role="tab" aria-selected="${i===active}" data-i="${i}">
+      <span class="prov" style="background:${p.color}">${p.ch}</span><span>${s.title}</span><span class="x">${I.x}</span></button>`;
+  }).join('') + `<button class="iconbtn" aria-label="New tab"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>`;
+  el.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{active=+b.dataset.i; renderAll();});
+}
+
+function renderConv(){
+  const s = SESSIONS[active];
+  const out = [];
+  s.conv.forEach(m=>{
+    if(m[0]==='u') out.push(`<div class="ubub">${m[1]}</div>`);
+    else if(m[0]==='tool') out.push(`<div class="tool" ${m[3]?`id="${m[3]}"`:''}><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>${m[1]} ${m[2]?`<span class="stat">${m[2]}</span>`:''}</div>`);
+    else out.push(`<div class="amsg" ${m[2]?`id="${m[2]}"`:''}>${m[1]}</div>`);
+  });
+  if(ui[s.id].sent) out.push(`<div class="ubub">${ui[s.id].sentText}</div><div class="tool"><span class="spin" style="width:12px;height:12px"></span>Working…</div>`);
+  else out.push(`<div class="meta">${s.running?'<span class="spin" style="width:12px;height:12px"></span> Working':'<svg class="sm" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg> Worked for '+s.glance[0][1]}</div>`);
+  document.getElementById('convCol').innerHTML = out.join('');
+  document.getElementById('modelPill').firstChild.textContent = PROVIDERS[s.provider].model + ' ';
+}
+
+/* ---------------- render: Compass panel ---------------- */
+function meter(n, color){
+  return `<span class="meter" aria-hidden="true">${[1,2,3,4].map(i=>`<i style="${i<=n?`background:${color}`:''}"></i>`).join('')}</span>`;
+}
+
+function checkCard(s){
+  const u = ui[s.id];
+  const st = u.state;
+  const head = `<p class="q">Is it on track?</p>`;
+  const usesAi = `<span class="uses" title="Sends the goal and recent activity to the model you chose in Compass settings">${I.spark}Uses AI</span>`;
+
+  if(st==='unchecked'){
+    return `<div class="card">${head}
+      <p class="why" style="color:var(--muted)">Not checked yet. Compass reads this session against your goal only when you ask.</p>
+      <div class="btnrow"><button class="btn pri" data-act="check">Check progress</button>${usesAi}</div></div>`;
+  }
+  if(st==='checking'){
+    return `<div class="card">${head}
+      <div class="checking"><span class="spin"></span>Reading 48 entries against your goal…</div>
+      <div class="prog"><i></i></div>
+      <div class="btnrow"><button class="btn ghost" data-act="cancel">Cancel</button></div></div>`;
+  }
+  if(st==='stale'){
+    return `<div class="card">${head}
+      <div class="lvl"><span class="word" style="color:var(--muted)">Out of date</span>${meter(0)}</div>
+      <p class="why">You changed the goal after the last check, so its level no longer applies.</p>
+      <div class="next"><b>Next step:</b> Check progress again to read the session against the new goal.</div>
+      <div class="btnrow"><button class="btn pri" data-act="check">Check progress again</button>${usesAi}</div></div>`;
+  }
+  const r = s.reading[st];
+  const L = LEVEL[st];
+  let body = `<div class="lvl"><span class="word" style="color:${L.color}">${L.word}</span>${meter(L.meter, L.color)}</div>
+    <p class="why">${r.why}</p>`;
+
+  if(st==='canttell'){
+    body += `<div class="next"><b>Next step:</b> ${r.next}${r.vague && s.vague ? `<div class="btnrow" style="margin-top:10px"><button class="btn sec" data-act="goal-edit">${I.pen}Edit goal</button></div>` : ''}</div>`;
+  }
+  if(st==='off'){
+    const d = r.departs;
+    body += `<div class="dep"><h4>Departs from your goal <small>· ${d.count} departure</small></h4>
+      <div style="font-size:12.5px;color:var(--muted)">“${d.rule}”</div>
+      ${d.quotes.map(q=>`<button class="quote" data-jump="${q.target}">
+          <span class="who">${q.who}</span>${q.text}
+          <span class="at"><span>#${q.n} · ${q.at}</span><span>Show in conversation ${I.jump}</span></span></button>`).join('')}
+    </div>`;
+    if(!u.steered){
+      body += `<div class="steer"><div class="lbl" style="margin-bottom:6px">Steer back</div>
+        <p>${r.steer}</p>
+        <div class="btnrow" style="margin-top:12px">
+          <button class="btn sec" data-act="steer">${I.arrowIn}Put in composer</button>
+          <button class="btn ghost" data-act="copy">${I.copy}Copy</button>
+        </div>
+        <div class="hint">You edit and send it. Compass never sends a message to the agent.</div></div>`;
+    } else {
+      body += `<div class="steer done"><div class="ok-note">${I.check}<span>${u.sent ? 'Sent. Give the agent a turn, then check progress again.' : 'In the composer below. Edit it if you like, then send.'}</span></div></div>`;
+    }
+  }
+  const since = s.newSince ? ` · ${s.newSince} new entries since` : '';
+  body += `<div class="when">Checked ${s.checkedAgo}${since}</div>
+    <div class="btnrow"><button class="btn sec" data-act="check">${I.refresh}Check progress again</button>${usesAi}</div>`;
+  return `<div class="card">${head}${body}</div>`;
+}
+
+function goalCard(s){
+  const u = ui[s.id];
+  if(u.editing){
+    return `<div class="card goal-edit"><div class="lbl">Goal</div>
+      <textarea id="goalInput">${s.goal}</textarea>
+      <div class="row"><button class="btn ghost" data-act="goal-cancel">Cancel</button><button class="btn pri" data-act="goal-save">Save goal</button></div></div>`;
+  }
+  return `<div class="card"><div class="lbl">Goal<span class="r"><button class="link" data-act="goal-edit">Edit</button><button class="link">Goal history${s.goalVersions>1?` · ${s.goalVersions}`:''}</button></span></div>
+    <div class="goal">${s.goal}</div>
+    <div class="src">${s.goalSrc}</div></div>`;
+}
+
+function renderPanel(){
+  const s = SESSIONS[active];
+  const p = PROVIDERS[s.provider];
+  const html = `<div class="cp">
+    <div class="follow"><span class="prov" style="background:${p.color}">${p.ch}</span><span>This session · <b>${s.title}</b></span>
+      <span class="st">${s.running?'<span class="dot run" style="margin:0"></span>Working':'<span class="dot idle" style="margin:0"></span>Idle'}</span></div>
+    ${goalCard(s)}
+    ${checkCard(s)}
+    <div class="section-h">At a glance</div>
+    <div class="glance">${s.glance.map(([k,v])=>`<div class="gl"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
+    <div class="section-h">What happened<span class="r"><button class="link">Full activity</button></span></div>
+    <div class="card" style="padding:8px 14px"><ul class="tl">${s.timeline.map(([t,k,txt])=>`<li class="${k===''?'dim':''}"><time>${t}</time><span class="mk ${k}"></span><span>${txt}</span></li>`).join('')}</ul></div>
+    <details class="tech"><summary>${I.chev}Show technical details</summary>
+      <dl class="kv">
+        <dt>Check model</dt><dd>claude-sonnet-5-5 (your Claude Code sign-in)</dd>
+        <dt>Read</dt><dd>entries #1–#48 · 38 KB of 64 KB</dd>
+        <dt>Agent</dt><dd>${s.provider} · ${s.id}-7f3c2e</dd>
+        <dt>Workspace</dt><dd>storefront/checkout-redesign</dd>
+        <dt>Daily checks</dt><dd>94 of 100 left</dd>
+      </dl></details>
+    <div class="privacy">Compass reads this session on your machine. A progress check sends your goal and the session's recent activity to the model above. <a href="#">What is sent</a></div>
+  </div>`;
+  document.getElementById('pane').innerHTML = html;
+  wirePanel();
+}
+
+/* ---------------- workspace badge = worst checked state ---------------- */
+function renderBadge(){
+  const states = SESSIONS.map(s=>ui[s.id].state);
+  const b = document.getElementById('wsBadge'), t = document.getElementById('wsBadgeText');
+  b.style.display='';
+  if(states.includes('off')){ b.className='b-bad'; t.textContent='Off course'; }
+  else if(states.includes('stale') || states.includes('canttell')){ b.className=''; t.textContent='Check again'; }
+  else if(states.includes('ontrack')){ b.className='b-ok'; t.textContent='On track'; }
+  else b.style.display='none';
+}
+
+/* ---------------- interactions ---------------- */
+let checkTimer=null;
+function wirePanel(){
+  const s = SESSIONS[active], u = ui[s.id];
+  document.querySelectorAll('#pane [data-act]').forEach(b=>b.onclick=()=>{
+    const a=b.dataset.act;
+    if(a==='check'){ startCheck(s); }
+    if(a==='cancel'){ clearTimeout(checkTimer); u.state = u.prev || 'unchecked'; renderAll(); }
+    if(a==='steer'){ steer(s); }
+    if(a==='copy'){ toast('Copied the suggested message'); }
+    if(a==='goal-edit'){ u.editing=true; renderPanel(); document.getElementById('goalInput').focus(); }
+    if(a==='goal-cancel'){ u.editing=false; renderPanel(); }
+    if(a==='goal-save'){ s.goal=document.getElementById('goalInput').value.trim()||s.goal; s.goalSrc='Edited by you · just now'; s.goalVersions++; s.vague=false; u.editing=false;
+      if(['ontrack','off','canttell'].includes(u.state)) u.state='stale'; renderAll(); }
+  });
+  document.querySelectorAll('#pane [data-jump]').forEach(b=>b.onclick=()=>jumpTo(b.dataset.jump));
+}
+
+function startCheck(s){
+  const u = ui[s.id];
+  u.prev = u.state; u.state='checking'; u.steered=false; u.sent=false;
+  renderAll();
+  checkTimer = setTimeout(()=>{
+    // result per session: the vague goal can't be told; others land on their story state
+    let result = s.state==='unchecked' ? 'canttell' : s.state;
+    if(s.id==='a3' && !s.vague) result='ontrack';
+    if(u.prev==='stale' && s.id==='a1') result='ontrack';
+    u.state=result; s.checkedAgo='just now'; s.newSince=0; renderAll();
+  }, 2300);
+}
+
+function steer(s){
+  const u = ui[s.id];
+  const ta = document.getElementById('composerText');
+  ta.value = s.reading.off.steer; autosize(ta);
+  u.steered=true; u.draft = ta.value;
+  document.getElementById('composer').classList.add('drafted');
+  document.getElementById('draftNote').classList.add('show');
+  document.getElementById('sendBtn').disabled=false;
+  renderPanel(); ta.focus();
+}
+
+function jumpTo(id){
+  const el = document.getElementById(id);
+  if(!el){ return; }
+  el.scrollIntoView({behavior:'smooth', block:'center'});
+  el.classList.add('hl');
+  setTimeout(()=>el.classList.remove('hl'), 2600);
+}
+
+function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800); }
+function autosize(ta){ ta.style.height='auto'; ta.style.height=Math.min(ta.scrollHeight,160)+'px'; }
+
+document.getElementById('composerText').addEventListener('input', e=>{
+  autosize(e.target); document.getElementById('sendBtn').disabled = !e.target.value.trim();
+});
+document.getElementById('sendBtn').onclick=()=>{
+  const s=SESSIONS[active], u=ui[s.id], ta=document.getElementById('composerText');
+  if(!ta.value.trim()) return;
+  u.sent=true; u.sentText=ta.value; u.steered = u.steered || false;
+  ta.value=''; autosize(ta);
+  document.getElementById('composer').classList.remove('drafted');
+  document.getElementById('draftNote').classList.remove('show');
+  document.getElementById('sendBtn').disabled=true;
+  renderAll();
+  const c=document.getElementById('conv'); c.scrollTop=c.scrollHeight;
+};
+
+document.getElementById('expToggle').onclick=e=>{
+  document.getElementById('exp').classList.toggle('closed');
+  e.currentTarget.classList.toggle('on');
+};
+document.querySelectorAll('.rail .tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.rail .tab').forEach(x=>x.classList.toggle('on', x===b));
+  if(b.dataset.ex==='compass') renderPanel();
+  else document.getElementById('pane').innerHTML = `<div class="cp" style="color:var(--muted)">${b.dataset.ex==='changes'?'Paseo\'s Changes view':'Paseo\'s Files view'} (unchanged)</div>`;
+});
+
+document.querySelectorAll('#stateSeg button').forEach(b=>b.onclick=()=>{
+  const s=SESSIONS[active], u=ui[s.id];
+  clearTimeout(checkTimer);
+  u.state=b.dataset.s; u.steered=false; u.sent=false; u.editing=false;
+  if(b.dataset.s==='checking'){ startCheck(s); return; }
+  renderAll();
+});
+document.getElementById('resetBtn').onclick=()=>location.reload();
+document.getElementById('notesBtn').onclick=()=>document.getElementById('notes').classList.toggle('show');
+
+function syncComposer(){
+  const s=SESSIONS[active], u=ui[s.id], ta=document.getElementById('composerText');
+  const drafted = u.steered && !u.sent;
+  ta.value = drafted ? (u.draft||'') : ''; autosize(ta);
+  document.getElementById('composer').classList.toggle('drafted', drafted);
+  document.getElementById('draftNote').classList.toggle('show', drafted);
+  document.getElementById('sendBtn').disabled = !drafted;
+}
+
+function renderAll(){
+  renderTabs(); renderConv(); syncComposer();
+  const onCompass = document.querySelector('.rail .tab.on').dataset.ex==='compass';
+  if(onCompass) renderPanel();
+  renderBadge();
+  document.querySelectorAll('#stateSeg button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.s===ui[SESSIONS[active].id].state));
+}
+renderAll();
+</script>
+</body>
+</html>
