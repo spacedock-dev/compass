@@ -19,6 +19,10 @@ The owner approves each public post first
 [#1443](https://github.com/spacedock-dev/compass/issues/1443)).
 The registry categories are Workspaces, then Sidebar.
 
+## Owner rulings (2026-12-12)
+
+See the [owner rulings](../../design-paseo-plugin.md#owner-rulings) in the plugin design record.
+
 ## The mockup and its reference images
 
 [mockup.html](mockup.html) is self-contained, with synthetic data; open it in a browser. Its toolbar switches the state of the focused session. Issues show these images pinned to the commit that added them, so they keep working after this folder is deleted.
@@ -74,3 +78,7 @@ The Runtime milestone and the scaffold, bridge and harness run beside it.
 
 - The [contract and rulings](../../design-paseo-plugin.md) live here in Compass.
 - The mockup and reference images: the plugin's `design/` folder in paseo-plugins ([#1430](https://github.com/spacedock-dev/compass/issues/1430)).
+
+## Rules the plugin keeps
+
+See the [rules shared with the board](../../design-paseo-plugin.md#rules-shared-with-the-board).

@@ -10,6 +10,8 @@ replace that work. This is a design for the first release.
 
 ## Finding the board
 
+The owner settled discovery and board selection in [#1420](https://github.com/spacedock-dev/compass/issues/1420) on 2026-12-12.
+
 Use the plugin's Compass home setting. It defaults to the daemon's `COMPASS_HOME`, then
 `~/.compass`. A desktop or launchd daemon may lack the reader's shell setting. Look at
 `compass-<port>.json` names and file ages only. Never open the files. They contain event tokens.
@@ -29,6 +31,7 @@ without transfer coding. Where supplied, the only Origin is `http://127.0.0.1:<p
 |---|---|
 | GET /api/health | May omit |
 | GET /api/data, GET /api/sessions, GET /api/annotations, GET /api/live-monitor and GET /api/project-context (current sources) | May omit for ordinary reads |
+| GET /api/session | May omit on direct loopback. Document navigation is refused. |
 | GET /api/observe (excluded) | Requires the board's Origin for this client. It writes a sidecar. Never poll it. |
 | Single session (#1424) and batch read (#1427) | New. Whether they accept an absent Origin is open. |
 | POST /api/reading and POST /api/reading/cancel | May omit. Both require reader admission. |
@@ -41,8 +44,10 @@ No GET passes `refresh=1` or `observer_model=1`. A poll never asks for model wor
 
 ## One session for the open panel
 
-Request one harness and the provider's full session id. #1424 adds the lookup and response.
-Resolve the id once on the board. A miss should return without a full history scan.
+The existing `GET /api/session` returns one row and collects the full history if the default collection has no match.
+Pass `harness` and the provider's full session id as `sid`.
+#1424 adds the combined panel response for the same identity without that fallback.
+Resolve the id once on the board.
 Use the returned harness and board `sid` for every action. Never shorten an id in the plugin.
 
 "Exists" means the board already produces the value somewhere. "New" names the work to
@@ -51,7 +56,7 @@ publish a missing answer. The names below identify today's producers in the
 
 | Panel value | Availability and producer |
 |---|---|
-| Identity and session state | Exists. `sessions.base_session` declares `harness`, `sid`, `resume_id`, `state`, `state_detail` and `ended_at`. Collectors and overlays fill them. Claude's full resume id can map to an eight-character board key. Keep `annotation_binding_why` from `aggregate._attach_annotations` visible when goals share a prefix. |
+| Identity and session state | Exists. `sessions.base_session` declares `harness`, `sid`, `resume_id`, `state`, `state_detail` and `ended_at`. Collectors and overlays fill them. Claude's full resume id can map to an eight-character board key. Show `annotation_binding_why` from `aggregate._attach_annotations` with the goal whenever supplied. Two session ids can share that prefix. No saved goal or known collision is required. |
 | Goal, source, time and revision | Exists. `annotations.published` through `aggregate._attach_annotations` gives `annotation_goal`, `annotation_goal_source`, `annotation_goal_source_at`, `annotation_goal_saved_at`, `annotation_at` and `annotation_revision`. Distinguish an unreadable goal from an empty one. `drift_view.intent_draft` derives a possible draft. New in #1424 is the combined answer that distinguishes a draft from saved words. |
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
 | Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale` and `latest_check_withheld`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
@@ -63,7 +68,7 @@ publish a missing answer. The names below identify today's producers in the
 | Check route and disclosure | Exists. `aggregate._reading_permissions` publishes `reading_routes` by harness from `reading_route.resolve_all`, including provider, model, destinations, reason, `disclosure` and `disclosure_parts`. Use the selected route even when the provider differs from the harness. |
 | First press | Exists. `reading_policy.notice_due` sets the route flag. `reading_policy.note` supplies the actual `notice` on the press and running job. |
 | Job and progress | Exists. `reading.published_jobs` supplies `reading_jobs` by harness and board sid, with `id`, `phase`, `phase_at`, `started_at`, `steps` and `cancelling`. Show phases for an ordinary check. Numeric long-analysis progress belongs to long jobs. |
-| Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Subtract used from limit (currently 100), floored at zero. `reading.press_eligibility` supplies the session's `reading_eligibility`. |
+| Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Withhold the count for `store-unavailable`, `run-disabled` or missing inputs. Show `max(0, limit - used)` only when both values are safe integers, `used >= 0` and `limit > 0`. `reading.press_eligibility` supplies the session's `reading_eligibility`. |
 | Live monitor | Exists. `http_api._with_lease` attaches `sources.work.live_monitor`. `drift_view.derive` gives `live_on`. |
 | Running for, Files changed and possibly What happened | New in #1428. A start time alone cannot establish running time. What happened depends on a source that needs no model call. |
 
@@ -96,6 +101,9 @@ A panel press is the reader's own. Omit `typed_action`. Use the displayed revisi
    The plugin RPC times out at 30 seconds, so return the job without waiting for completion.
    Take provider and model from the check route. Include `model` for the Claude provider
    and omit it for an ordinary Codex provider check. A 202 returns the job and any notice.
+   For an unchanged prompt draft, the same press requests adoption with the displayed `expected_revision`.
+   Set `adopt` to the draft source, `expected_prompt` to its exact text and `expected_prompt_at` to its time.
+   Include `prompt_fact` when the draft supplies a fact id. A refused adoption returns 422 without starting a check.
 2. Watch that job on the board. Only a press on Cancel sends `POST /api/reading/cancel`
    with `{harness, sid, job, press: true, observer_model: 1}`, where `job` is the id.
    Closing the panel stops observation and leaves the job alone.
@@ -105,7 +113,9 @@ A panel press is the reader's own. Omit `typed_action`. Use the displayed revisi
    `correction.request_clock` uses the reader's zone with the offset as fallback.
 5. Register both Copy and Put in composer through `POST /api/correction/copied`.
    Claude Code takes `{harness, sid, text}` with the actual correction. For Codex register
-   first with `{harness, sid, receipt}` using the returned `copy_receipt`. Never send the draft.
+   first with `{harness, sid, receipt}` using the returned `copy_receipt`. HTTP 200 alone can hide a refusal.
+   Wait for a successful response with both `ok: true` and `registered: true` before copying or inserting.
+   Without registration confirmation, leave the clipboard and composer draft untouched. Never send the draft.
 
 The [owner's polling decision](https://github.com/spacedock-dev/compass/issues/1420)
 on 2026-12-12 sets the badge interval to 30 seconds. A mounted, visible, active panel
@@ -131,19 +141,20 @@ while the panel is hidden or closed. On return, read Compass again to recover an
 
 ## Versioning and open questions
 
-Compass must publish a contract version distinct from the release version. Within a
-compatible contract, changes are additive only. Ignore unknown additions on a newer
-compatible board. An older board missing required answers needs an update. #1429 sets
+#1424 publishes the contract version on the single-session route, separate from the release version.
+Within a compatible contract, changes are additive only. Ignore unknown additions on a newer compatible board.
+For an incompatible newer board, disable actions and ask the reader to update the plugin.
+An older board missing required answers needs a Compass update. #1429 sets
 the minimum Compass release. Both repositories must test against the same request and
 response fixture, including absent values and refusal cases.
 
 - What paths, request encoding, limits, Origin requirements and error shapes will #1424
   and #1427 use? How will the batch report unavailable or ambiguous matches?
-- Where will Compass publish the contract version, what is its first value and how will
+- What is the first contract version and how will
   the plugin recognize an incompatible newer version? Which repository will publish the
   shared fixture and how will the other pin it?
-- How should equal file ages break a tie? How should a check on an unsaved draft adopt
-  that goal? Which historical revisions count as distinct goals?
+- How should equal file ages break a tie? Which draft sources will Paseo offer for adoption?
+  Which historical revisions count as distinct goals?
 - When later entries also trigger Compass's `stale.kind: work`, does the stale ruling
   take precedence, or should the board distinguish those entries for the panel and badge?
 - Can #1428 support What happened without a model call? Which provider follows Claude
