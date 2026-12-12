@@ -25,7 +25,7 @@ See the [owner rulings](../../design-paseo-plugin.md#owner-rulings) in the plugi
 
 ## The mockup and its reference images
 
-[mockup.html](mockup.html) is self-contained, with synthetic data; open it in a browser. Its toolbar switches the state of the focused session. Issues show these images pinned to the commit that added them, so they keep working after this folder is deleted.
+[mockup.html](mockup.html) is self-contained, with synthetic data; open it in a browser. The first images below are the first draft, before the owner rulings. Its toolbar switches the state of the focused session. Issues show these images pinned to the commit that added them, so they keep working after this folder is deleted.
 
 | Image | State |
 |---|---|
@@ -43,6 +43,66 @@ See the [owner rulings](../../design-paseo-plugin.md#owner-rulings) in the plugi
 | [11-show-in-conversation.png](images/11-show-in-conversation.png) | The quoted entry highlighted in the chat |
 | [12-workspace-badge.png](images/12-workspace-badge.png) | The workspace row badge |
 | [13-after-send.png](images/13-after-send.png) | After the reader sent the drafted message |
+
+### Every state, after the rulings
+
+Each state opens directly with `mockup.html?state=<id>&theme=dark|light&layout=desktop|narrow|phone`. Narrow is the Explorer at the panel's 320 px minimum; phone is the Explorer as a full-screen overlay. The images below show the panel in the dark desktop layout unless the name says otherwise. They supersede the first-draft images above where the two differ: the #1422 rulings removed Show in conversation and the composer tint, among others.
+
+| State | Image | What it shows |
+|---|---|---|
+| `off` | [s-off.png](images/s-off.png) | A Claude Code departure with 14 newer entries. |
+| `slightly` | [s-slightly.png](images/s-slightly.png) | The second meter segment. |
+| `way` | [s-way.png](images/s-way.png) | All four meter segments. |
+| `ontrack` | [s-ontrack.png](images/s-ontrack.png) | A stored check with no departure. |
+| `unchecked` | [s-unchecked.png](images/s-unchecked.png) | A saved goal before the first check. |
+| `checking` | [s-checking.png](images/s-checking.png) | An ordinary check in progress. |
+| `canttell` | [s-canttell.png](images/s-canttell.png) | Too little work to compare. |
+| `vague` | [s-vague.png](images/s-vague.png) | The goal needs more detail. |
+| `stale` | [s-stale.png](images/s-stale.png) | The goal changed after the check. |
+| `work-stale` | [s-work-stale.png](images/s-work-stale.png) | Compass marked the result stale. |
+| `withdrawn` | [s-withdrawn.png](images/s-withdrawn.png) | Compass withdrew the result. |
+| `codex` | [s-codex.png](images/s-codex.png) | Codex quotes and Steer back without a level. |
+| `codex-clear` | [s-codex-clear.png](images/s-codex-clear.png) | Codex found no departure. |
+| `unsupported` | [s-unsupported.png](images/s-unsupported.png) | A Gemini session. |
+| `first-press` | [s-first-press.png](images/s-first-press.png) | A first check with the disclosure inside the card. |
+| `privacy` | [s-privacy.png](images/s-privacy.png) | What is sent expanded in place. |
+| `live` | [s-live.png](images/s-live.png) | A viewed Claude Code session with timed checks. |
+| `history` | [s-history.png](images/s-history.png) | Two earlier goals in order. |
+| `edit` | [s-edit.png](images/s-edit.png) | An editable goal. |
+| `composer` | [s-composer.png](images/s-composer.png) | The correction is in the composer. |
+| `sent` | [s-sent.png](images/s-sent.png) | The next user message appeared. |
+| `home-missing` | [s-home-missing.png](images/s-home-missing.png) | The daemon cannot find Compass home. |
+| `no-board` | [s-no-board.png](images/s-no-board.png) | No board answered. |
+| `docker` | [s-docker.png](images/s-docker.png) | Paseo runs in a container. |
+| `second-host` | [s-second-host.png](images/s-second-host.png) | Paseo and Compass run on separate hosts. |
+| `multiple-boards` | [s-multiple-boards.png](images/s-multiple-boards.png) | Technical details show the newest healthy board. |
+| `board-old` | [s-board-old.png](images/s-board-old.png) | The board is too old. |
+| `plugin-old` | [s-plugin-old.png](images/s-plugin-old.png) | The board needs a newer plugin. |
+| `starting` | [s-starting.png](images/s-starting.png) | Paseo has no session ID yet. |
+| `missing` | [s-missing.png](images/s-missing.png) | Compass cannot find this session. |
+| `paused` | [s-paused.png](images/s-paused.png) | A stored result while AI use is paused. |
+| `daily-cap` | [s-daily-cap.png](images/s-daily-cap.png) | The daily allowance is spent. |
+| `failed` | [s-failed.png](images/s-failed.png) | The check failed with a reason. |
+| `cancelled` | [s-cancelled.png](images/s-cancelled.png) | The reader cancelled the check. |
+| `conflict` | [s-conflict.png](images/s-conflict.png) | The saved goal changed during editing. |
+| `revision-changed` | [s-revision-changed.png](images/s-revision-changed.png) | The goal changed before the check started. |
+| `running` | [s-running.png](images/s-running.png) | Follow a known job with Cancel. |
+| `busy` | [s-busy.png](images/s-busy.png) | A check slot is occupied without a job to follow. |
+| `cancel-race` | [s-cancel-race.png](images/s-cancel-race.png) | The job stopped before Cancel arrived. |
+| `no-goal` | [s-no-goal.png](images/s-no-goal.png) | No saved goal or draft. |
+| `draft` | [s-draft.png](images/s-draft.png) | A first message offered as a goal. |
+| `draft-refused` | [s-draft-refused.png](images/s-draft-refused.png) | The draft could not be adopted. |
+| `goal-unavailable` | [s-goal-unavailable.png](images/s-goal-unavailable.png) | Compass cannot read the saved words. |
+| `binding` | [s-binding.png](images/s-binding.png) | A warning about the goal's session match. |
+| `copy-refused` | [s-copy-refused.png](images/s-copy-refused.png) | Registration failed before copy or insertion. |
+| `store-unavailable` | [s-store-unavailable.png](images/s-store-unavailable.png) | The daily count cannot be read. |
+| `run-disabled` | [s-run-disabled.png](images/s-run-disabled.png) | Checks are disabled for this run. |
+| `unknown` | [s-unknown.png](images/s-unknown.png) | An older check lacks time and counts. |
+| `withheld` | [s-withheld.png](images/s-withheld.png) | The latest answer is unavailable. |
+
+Light theme, narrow and phone samples:
+
+[codex-dark-narrow](images/s-codex-dark-narrow.png), [codex-light-desktop](images/s-codex-light-desktop.png), [codex-light-phone](images/s-codex-light-phone.png), [composer-dark-phone](images/s-composer-dark-phone.png), [first-press-dark-narrow](images/s-first-press-dark-narrow.png), [no-board-dark-phone](images/s-no-board-dark-phone.png), [no-board-light-desktop](images/s-no-board-light-desktop.png), [off-dark-narrow](images/s-off-dark-narrow.png), [off-dark-phone](images/s-off-dark-phone.png), [off-light-desktop](images/s-off-light-desktop.png), [off-light-narrow](images/s-off-light-narrow.png), [ontrack-light-desktop](images/s-ontrack-light-desktop.png).
 
 [#1423](https://github.com/spacedock-dev/compass/issues/1423) extends the mockup to the states it does not show yet: setup and errors, Codex, the light theme, narrow widths and phones.
 
