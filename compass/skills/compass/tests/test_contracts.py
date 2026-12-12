@@ -2137,6 +2137,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # question and option text it stores. The register route builds the
         # `PendingAsk` and is therefore the one place that bounding can happen.
         "compass_runtime.http_api": {
+            "compass_runtime.paseo",
             "compass_runtime.context_windows",
             "compass_runtime.codex_goal_sources",
             "compass_runtime.codex_holds",
@@ -2597,6 +2598,16 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.records",
             "compass_runtime.config",
             "compass_runtime.io",
+        },
+        "compass_runtime.paseo": {
+            "compass_runtime.aggregate",  # Application type only.
+            "compass_runtime.analyze_diagnostics",
+            "compass_runtime.annotations",
+            "compass_runtime.board_explanations",
+            "compass_runtime.drift_view",
+            "compass_runtime.reading",
+            "compass_runtime.reading_long_preview",
+            "compass_runtime.row_progress",
         },
         "compass_runtime.probe": {"compass_runtime.config"},
         "compass_runtime.records": set(),

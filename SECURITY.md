@@ -325,6 +325,18 @@ The posture rests on two invariants:
    neither raw checkout paths nor identity keys. Missing Claude worktree layouts publish
    inferred provenance and no measured checkout key.
 
+   `GET /api/paseo/session?harness=...&sid=...` reads one Claude Code or Codex session
+   in the default board window. It exposes the session identifiers and state, your saved and
+   earlier goals or a draft, the progress check and cited excerpts, the check destination and
+   disclosure, checks left, a running job and the Live monitor state. It strips whole message
+   fields. An unknown session returns 404 and an ambiguous one returns 409.
+   `GET /api/paseo/checks` takes up to 50 `session=harness:id` pairs. It returns identifiers,
+   match status and stored check results and times from the published default window, without
+   collecting transcripts. A missing, invalidated or five-minute-old snapshot gives no badge.
+   Both reads refuse document navigation and require a direct loopback reader or a signed-in
+   reader under `--login-proxy`. A local process can omit Origin. A supplied Origin must match.
+   Neither read calls a model or starts the Live monitor. Both reject `refresh` and `observer_model`.
+
    `GET /api/live-monitor?harness=claude&sid=...` reads only one in-memory lease,
    including its disclosure and end reason. It does not collect a session, renew a holder or call
    a model. It has the same loopback, same-origin and document-navigation guards as `/api/session`.

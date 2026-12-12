@@ -35,6 +35,8 @@ GET = {
     "/api/project-context",
     "/api/session-record",
     "/api/reading-long-plan",
+    "/api/paseo/session",
+    "/api/paseo/checks",
     "/api/reading-long-history",
     "/api/overlays",
     "/api/cleared",
@@ -301,6 +303,11 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         port = self.httpd.server_port
         headers = [("Host", f"127.0.0.1:{port}")]
         extra = {
+            "local-navigation": [
+                ("Sec-Fetch-Site", "same-origin"),
+                ("Sec-Fetch-Mode", "navigate"),
+                ("Sec-Fetch-Dest", "document"),
+            ],
             "navigation": [
                 ("Sec-Fetch-Site", "cross-site"),
                 ("Sec-Fetch-Mode", "navigate"),
@@ -424,6 +431,11 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                 differences.append(f"{kind} {method} {path}: expected {expected}, got {status}")
         self.assertEqual([], differences, "\n".join(differences))
 
+    def test_a_reader_cannot_navigate_to_a_panel_or_badge_even_from_the_board(self) -> None:
+        for path in ("/api/paseo/session", "/api/paseo/checks"):
+            with self.subTest(path):
+                self.assertEqual(403, self.request("GET", path, "local-navigation"))
+
     def test_cross_site_top_level_navigation(self) -> None:
         self.check_class("navigation")
 
@@ -546,6 +558,8 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                 "/api/live-monitor",
                 "/api/reading-long-history",
                 "/api/reading-long-plan",
+                "/api/paseo/session",
+                "/api/paseo/checks",
                 "/api/summary",
             )
         }

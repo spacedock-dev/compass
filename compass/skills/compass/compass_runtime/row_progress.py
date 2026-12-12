@@ -43,6 +43,9 @@ _SESSION_FIELDS = frozenset(
         "codex_held_prompt_fields",
         "instruction",
         "first_prompt",
+        "resume_id",
+        "first_prompt_sender",
+        "codex_prompt_sources",
         "first_prompt_at",
         "prompt_states_work",
         "title",
@@ -89,6 +92,15 @@ def eligible(row: Mapping[str, Any]) -> bool:
 
 def published(level: str | None) -> dict[str, str | None]:
     return {"stored_progress": level}
+
+
+def stored_on_track(view: Mapping[str, Any]) -> bool:
+    pill = view.get("pill")
+    return bool(
+        isinstance(pill, dict)
+        and pill.get("source") == "analysis"
+        and pill.get("level") == levels.NONE_OR_LOW
+    )
 
 
 def token(view: Mapping[str, Any]) -> str | None:
@@ -365,6 +377,7 @@ class Memo:
     transcript: Transcript
     token: str | None
     at: float
+    on_track: bool = False
 
     def matches(self, row: Mapping[str, Any], row_key: bytes, current: Transcript | None) -> bool:
         assessment = row.get("annotation_assessment")
@@ -377,13 +390,19 @@ class Memo:
 
 
 def make_memo(
-    row: Mapping[str, Any], row_key: bytes, seen: Transcript, token: str | None, now: float
+    row: Mapping[str, Any],
+    row_key: bytes,
+    seen: Transcript,
+    token: str | None,
+    now: float,
+    *,
+    on_track: bool = False,
 ) -> Memo | None:
     assessment = row.get("annotation_assessment")
     read_at = assessment.get("read_at") if isinstance(assessment, dict) else None
     if not isinstance(read_at, (int, float)) or transcript(seen.path) != seen:
         return None
-    return Memo(row_key, read_at, seen, token, now)
+    return Memo(row_key, read_at, seen, token, now, on_track)
 
 
 def remember(
@@ -424,7 +443,8 @@ class Proof:
             standing.read_at,
             standing.transcript,
             standing.token,
-        ) != (memo.key, memo.read_at, memo.transcript, memo.token):
+            standing.on_track,
+        ) != (memo.key, memo.read_at, memo.transcript, memo.token, memo.on_track):
             return False
         current = current_transcript(state, owner, memo.transcript.path)
         if current is None or current[:4] != memo.transcript[:4]:
@@ -469,6 +489,71 @@ def _proof(
     return Proof(row, entry, memo, annotation_store.direction_floor(entry, row))
 
 
+def badge_levels(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    board: Mapping[str, Any],
+    rows: list[dict[str, Any]],
+    now: float,
+) -> tuple[dict[str, str], set[str]]:
+    """Recheck one set of stored answers, including On track which has no Sessions token."""
+    with state.row_progress_lock:
+        memos = {identity(row): state.row_progress.get(identity(row)) for row in rows}
+    paths = {
+        sid: memo.transcript.path
+        for (harness, sid), memo in memos.items()
+        if harness == "claude" and memo and (memo.on_track or memo.token in DEPARTURES)
+    }
+    # A replaced file makes even checked_at unsafe. Include native matches
+    # without a memo in the same directory check as the stored levels.
+    owners = state.claude_transcript_owners or {}
+    for harness, sid in memos:
+        if harness == "claude" and (path := owners.get(sid)):
+            paths[sid] = path
+    try:
+        unique = ClaudePrefixes(config).unambiguous(paths)
+    except OSError:
+        unique = set()
+    ambiguous = paths.keys() - unique
+    stamp = annotation_stamp(config)
+    if not unique or not stamp or not any(memos.values()):
+        return {}, ambiguous
+    # Another board can replace the file without invalidating this process's cache.
+    entries = {(e["harness"], e["sid"]): e for e in annotation_store.load(config)}
+    active = {(e["harness"], e["sid"]): e for e in annotation_store.active(config, state)}
+    proofs = {}
+    for row in rows:
+        owner = identity(row)
+        memo = memos[owner]
+        if (
+            not memo
+            or owner[1] not in unique
+            or not eligible(row)
+            or paths.get(owner[1]) != memo.transcript.path
+            or not (memo.on_track or memo.token in DEPARTURES)
+        ):
+            continue
+        entry = entries.get(owner)
+        if entry != active.get(owner):
+            continue
+        proof = _proof(row, board, entry, memo)
+        if proof and proof.holds(config, state, now):
+            proofs[owner] = proof
+    if not _stores_hold(config, stamp):
+        return {}, ambiguous
+    return {
+        sid: levels.NONE_OR_LOW if proof.memo.on_track else str(proof.memo.token)
+        for (_, sid), proof in proofs.items()
+    }, ambiguous
+
+
+def _stores_hold(config: RuntimeConfig, stamp: tuple[int, ...]) -> bool:
+    # A chmod need not change the history parser's cached inode, size or mtime.
+    return annotation_stamp(config) == stamp and os.access(
+        semantic_history.store_path(config), os.R_OK
+    )
+
+
 @dataclass(frozen=True)
 class Validation:
     config: RuntimeConfig
@@ -479,10 +564,7 @@ class Validation:
     claude_paths: dict[str, str]
 
     def stores_hold(self) -> bool:
-        # A chmod need not change the history parser's cached inode, size or mtime.
-        return annotation_stamp(self.config) == self.stamp and os.access(
-            semantic_history.store_path(self.config), os.R_OK
-        )
+        return _stores_hold(self.config, self.stamp)
 
     def proofs_hold(self, now: float, owner: tuple[str, str] | None) -> bool:
         selected = self.proofs.values() if owner is None else (self.proofs.get(owner),)

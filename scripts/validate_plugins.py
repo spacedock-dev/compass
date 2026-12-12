@@ -463,6 +463,7 @@ COMPASS_RUNTIME_FILES = (
     "skills/compass/compass_runtime/footer_lines.py",
     "skills/compass/compass_runtime/terminal_sessions.py",
     "skills/compass/compass_runtime/row_progress.py",
+    "skills/compass/compass_runtime/paseo.py",
     "skills/compass/compass_runtime/board_explanations.py",
     "skills/compass/compass_runtime/terminal_project.py",
     "skills/compass/compass_runtime/terminal_goal.py",

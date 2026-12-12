@@ -33,7 +33,7 @@ without transfer coding. Where supplied, the only Origin is `http://127.0.0.1:<p
 | GET /api/data, GET /api/sessions, GET /api/annotations, GET /api/live-monitor and GET /api/project-context (current sources) | May omit for ordinary reads |
 | GET /api/session | May omit on direct loopback. Document navigation is refused. |
 | GET /api/observe (excluded) | Requires the board's Origin for this client. It writes a sidecar. Never poll it. |
-| Single session (#1424) and batch read (#1427) | New. Whether they accept an absent Origin is open. |
+| GET /api/paseo/session and GET /api/paseo/checks | May omit. Both require reader admission and refuse document navigation. |
 | POST /api/reading and POST /api/reading/cancel | May omit. Both require reader admission. |
 | POST /api/annotate | May omit under the general Host check. |
 | POST /api/correction and POST /api/correction/copied | May omit. Both require reader admission. |
@@ -41,18 +41,32 @@ without transfer coding. Where supplied, the only Origin is `http://127.0.0.1:<p
 `http_api._local_ok` accepts absent Origin for this literal address. The mandatory Origin for
 named-host POSTs does not apply here. A supplied Origin must match even on loopback.
 No GET passes `refresh=1` or `observer_model=1`. A poll never asks for model work.
+Both Paseo reads return HTTP 403 before parsing if reader admission fails. A named
+login proxy requires a signed-in reader with the board's same-origin metadata.
+
+Use ordinary URL query encoding. The two harness names are `claude` and `codex`.
+An id takes 1 to 128 ASCII letters, digits, dots, underscores or hyphens.
+Extra or malformed fields, including `refresh`, `observer_model` and `all`, return
+HTTP 400 with `reason: invalid-request`. Match ids case-insensitively within one harness.
+A Claude id must match the whole `resume_id` or the board key. Duplicate matches,
+a shared board key and a reused transcript prefix are ambiguous. So is a Codex id of
+64 characters or more. A saved annotation key ends at 64 characters and cannot prove
+which session owns it.
 
 ## One session for the open panel
 
 The existing `GET /api/session` returns one row and collects the full history if the default collection has no match.
 Pass `harness` and the provider's full session id as `sid`.
-#1424 adds the combined panel response for the same identity without that fallback.
-Resolve the id once on the board.
+Use `GET /api/paseo/session?harness=claude&sid=FULL_ID` with each field exactly once.
+This panel read (#1424) uses only the default board window. It returns HTTP 200 for a
+match, 404 with `reason: not-found` for a miss and 409 with `reason: ambiguous` when
+the board cannot bind a unique session. A change to the Claude transcript during the
+focused read can also cause a 409. Resolve the id once on the board.
 Use the returned harness and board `sid` for every action. Never shorten an id in the plugin.
 
 "Exists" means the board already produces the value somewhere. "New" names the work to
 publish a missing answer. The names below identify today's producers in the
-[runtime](design-runtime-architecture.md), without fixing the new response's JSON layout.
+[runtime](design-runtime-architecture.md), with the exact reply shapes in the [shared fixture](#versioning-and-open-questions).
 
 | Panel value | Availability and producer |
 |---|---|
@@ -72,6 +86,18 @@ publish a missing answer. The names below identify today's producers in the
 | Live monitor | Exists. `http_api._with_lease` attaches `sources.work.live_monitor`. `drift_view.derive` gives `live_on`. |
 | Running for, Files changed and possibly What happened | New in #1428. A start time alone cannot establish running time. What happened depends on a source that needs no model call. |
 
+The panel keeps `draft` separate from saved words. Use its `source`, `text`, `at` and
+optional `fact_id` for adoption. A clipped session goal sets `cut`. A Codex prompt
+needs a native source and uses its time. The `goal_history` list runs newest first.
+Consecutive saves of the same goal count once. Skip the current run and empty goals.
+Returning to earlier words after a change or clear starts a new run. An empty list means
+there are no earlier goals. Null means history is disabled, unreadable or inconsistent
+with the selected revision.
+
+Each available citation gives the fact id, type, board number, time, subject, result
+and up to 180 characters of the published summary or recorded CI check name.
+A missing fact has no quote. A missing number stays null.
+
 An entries-since count alone never changes a level. Today `drift_view.result_stale`
 can also return `kind: work` for later evidence, alongside the distinct `intent` and
 `withdrawn` cases. `derive` suppresses the pill for all three. The panel must respect
@@ -88,6 +114,17 @@ collection, focused read per agent, model call or live estimate belongs in this 
 | Match to the requested pair | New batch mapping in #1427. Session keys exist in `sessions.base_session`. |
 | Whether a stored check exists | New batch answer in #1427 from the annotation store's optional `assessment`. A missing level cannot answer this question. |
 | Stored level or absence, stale or withdrawn state | New batch projection in #1427. `row_progress.token` already handles stale and departing results but omits On track. Its empty value cannot stand for success. |
+
+Send `GET /api/paseo/checks?session=claude:FULL_ID&session=codex:THREAD_ID`.
+Repeat `session` 1 to 50 times. HTTP 200 returns `checks` in request order, including
+duplicates. Each item echoes `session` and a `status` of `ok`, `not-found`, `ambiguous`
+or `unavailable`. A missing, invalid or 300-second-old default snapshot gives
+`unavailable`, as do disabled annotations or an unreadable goal. Polling never rebuilds it.
+
+An `ok` item gives `sid`, `checked`, `checked_at`, `level`, `absence` and `out_of_date`.
+Only a stored analysis with current evidence can supply a level. A missing level can mean
+`not-checked`, `departure-only` for Codex, `withheld` or `cant-tell`. The reasons `intent`,
+`work` and `withdrawn` set `out_of_date` even when there is no level.
 
 Apply the owner's badge order below across eligible sessions. A workspace with only
 ineligible answers has no badge.
@@ -141,20 +178,20 @@ while the panel is hidden or closed. On return, read Compass again to recover an
 
 ## Versioning and open questions
 
-#1424 publishes the contract version on the single-session route, separate from the release version.
+Both reads put the integer `contract_version: 1` at the top of every admitted JSON
+reply, including errors. Check it on the first reply from the selected board.
+A missing or different version is incompatible. The release version stays on health.
 Within a compatible contract, changes are additive only. Ignore unknown additions on a newer compatible board.
 For an incompatible newer board, disable actions and ask the reader to update the plugin.
 An older board missing required answers needs a Compass update. #1429 sets
 the minimum Compass release. Both repositories must test against the same request and
 response fixture, including absent values and refusal cases.
 
-- What paths, request encoding, limits, Origin requirements and error shapes will #1424
-  and #1427 use? How will the batch report unavailable or ambiguous matches?
-- What is the first contract version and how will
-  the plugin recognize an incompatible newer version? Which repository will publish the
-  shared fixture and how will the other pin it?
+Compass publishes the [request and response fixture](../compass/skills/compass/tests/fixtures/paseo-session-v1.json).
+Pin it at the merged Compass commit in the plugin repository and test each
+`path`, `status` and `body` together.
+
 - How should equal file ages break a tie? Which draft sources will Paseo offer for adoption?
-  Which historical revisions count as distinct goals?
 - When later entries also trigger Compass's `stale.kind: work`, does the stale ruling
   take precedence, or should the board distinguish those entries for the panel and badge?
 - Can #1428 support What happened without a model call? Which provider follows Claude

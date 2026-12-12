@@ -599,6 +599,8 @@ SENTINEL = "SENTINEL-READER-WORDS"
 GET_ROUTES = {
     "/api/sessions": "/api/sessions",
     "/api/session": f"/api/session?harness=claude&sid={SHORT}",
+    "/api/paseo/session": f"/api/paseo/session?harness=claude&sid={SHORT}",
+    "/api/paseo/checks": f"/api/paseo/checks?session=claude:{SHORT}",
     "/api/summary": f"/api/summary?harness=claude&sid={SHORT}",
     "/api/session-record": f"/api/session-record?project=billing&session=claude:{SHORT}",
     "/api/data": "/api/data?all=1",
@@ -618,6 +620,7 @@ GET_ROUTES = {
 UNSWEPT_GET = {"/api/stream"}
 # Handlers that read a session's context, each answering something other than the context.
 CONTEXT_READERS = {
+    "_paseo_panel": "only cited subjects and results, filtered through for_page by _paseo",
     "_project_context": "publishes the context, through `for_page`",
     "_compose_reading": "hands the facts to the producer and answers a job",
     "_session_facts": "the bounded fact helper",
@@ -673,7 +676,11 @@ class EveryPageRouteDropsTheWordsTest(_Collected):
                     if route == "/api/sessions":
                         self.assertEqual(200, status, body)
                         self.assertIn(SHORT, [row["sid"] for row in json.loads(body)["sessions"]])
-                    if route in {"/api/session", "/api/summary"}:
+                    if route == "/api/paseo/checks":
+                        self.assertEqual(200, status, body)
+                        (check,) = json.loads(body)["checks"]
+                        self.assertEqual(("ok", SHORT), (check["status"], check["sid"]))
+                    if route in {"/api/session", "/api/summary", "/api/paseo/session"}:
                         self.assertEqual(200, status, body)
                         self.assertEqual(SHORT, json.loads(body)["session"]["sid"])
                     if route in {"/api/reading-long-plan", "/api/reading-long-history"}:
