@@ -372,7 +372,7 @@
       "method": "POST",
       "name": "correction-copied-accepted",
       "route": "/api/correction/copied",
-      "sha256": "d173b7ec5c6f705291ae82109d2b9ebdad5b7e8c75ab6f310bb8413f33ebf403",
+      "sha256": "814e9e0679ccf6b5b683235676bf44f9c62ade92e906e66a3f249e86b9f3825a",
       "status": 200
     },
     {

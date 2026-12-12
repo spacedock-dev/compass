@@ -1667,7 +1667,7 @@ def copy_and_direction_scenarios(recorder: Recorder, scratch: Scratch) -> None:
             rig,
             "correction-copied-accepted",
             post("/api/correction/copied", {**SESSION, "text": "Please keep the diff small."}),
-            "Registering a copy answers one body whatever the session is.",
+            "Claude Code reports whether Compass stored the copied correction.",
         )
         recorder.capture(
             rig,
