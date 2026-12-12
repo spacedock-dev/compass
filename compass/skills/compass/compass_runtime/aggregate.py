@@ -950,10 +950,7 @@ class Application:
             usage.extend(self._usage_for(spec, now, window_hours))
         return out_sessions, harnesses, usage, usage_supported, usage_fetch_active
 
-    def collect(self, *, show_all: bool, notify: bool = True) -> Collection:
-        return self._collect(show_all=show_all, notify=notify, passive=False)
-
-    def _collect(self, *, show_all: bool, notify: bool, passive: bool) -> Collection:
+    def collect(self, *, show_all: bool, notify: bool = True, passive: bool = False) -> Collection:
         config, state, window_hours, now = (
             self.config,
             self.state,
@@ -1866,7 +1863,7 @@ class Application:
                 # Keep the permission local to the request that wins the lock. A panel
                 # may share the bytes, but must never launch the board's background work.
                 collection = (
-                    self._collect(show_all=show_all, notify=False, passive=True)
+                    self.collect(show_all=show_all, notify=False, passive=True)
                     if passive
                     else self.collect(show_all=show_all)
                 )
