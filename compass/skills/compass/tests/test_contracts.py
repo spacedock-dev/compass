@@ -2605,7 +2605,6 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.annotations",
             "compass_runtime.board_explanations",
             "compass_runtime.drift_view",
-            "compass_runtime.levels",
             "compass_runtime.reading",
             "compass_runtime.reading_long_preview",
             "compass_runtime.row_progress",

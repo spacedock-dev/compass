@@ -951,6 +951,9 @@ class Application:
         return out_sessions, harnesses, usage, usage_supported, usage_fetch_active
 
     def collect(self, *, show_all: bool, notify: bool = True) -> Collection:
+        return self._collect(show_all=show_all, notify=notify, passive=False)
+
+    def _collect(self, *, show_all: bool, notify: bool, passive: bool) -> Collection:
         config, state, window_hours, now = (
             self.config,
             self.state,
@@ -1173,7 +1176,7 @@ class Application:
                 # board-wide counts.
                 **self._delivery_fields(out_sessions),
                 **self._copied_fields(out_sessions),
-                **self._unasked_fields(out_sessions, annotation_entries, now=now),
+                **self._unasked_fields(out_sessions, annotation_entries, now=now, passive=passive),
                 **history_fields,
                 # Which page this process serves, so a tab left open across an
                 # upgrade says to reload (regressions major 1, ui5).
@@ -1309,6 +1312,7 @@ class Application:
         entries: tuple[annotation_store.Annotation, ...],
         *,
         now: float,
+        passive: bool = False,
     ) -> dict[str, Any]:
         """Attach what the unasked lane raised, and start at most one reading.
 
@@ -1326,7 +1330,7 @@ class Application:
         stored = departures.load(self.config)
         for row in rows:
             row.update(unasked.published(self.config, stored, row, entries=entries, now=now))
-        if self.unasked_lane is not None:
+        if not passive and self.unasked_lane is not None:
             self.unasked_lane.consider(
                 self.state, [declared_sessions.model_row(row) for row in rows], entries, now=now
             )
@@ -1820,7 +1824,9 @@ class Application:
         """The runtime's published responses. Owned by state, not by this object."""
         return self.state.snapshot
 
-    def collect_json(self, *, show_all: bool) -> tuple[runtime_snapshot.Revision, bytes]:
+    def collect_json(
+        self, *, show_all: bool, passive: bool = False
+    ) -> tuple[runtime_snapshot.Revision, bytes]:
         """The published response for one variant, collecting only if stale.
 
         Two locks, deliberately. `collect_memo_lock` is still held across
@@ -1857,7 +1863,13 @@ class Application:
                     else None,
                 ) as coverage,
             ):
-                collection = self.collect(show_all=show_all)
+                # Keep the permission local to the request that wins the lock. A panel
+                # may share the bytes, but must never launch the board's background work.
+                collection = (
+                    self._collect(show_all=show_all, notify=False, passive=True)
+                    if passive
+                    else self.collect(show_all=show_all)
+                )
             validate = row_progress.publish(collection, self.config, self.state, self.clock, stamp)
             # A footer check can find a collision the collector missed. Use its decision
             # before encoding the response and keep the generation fence for concurrent clears.
@@ -1924,7 +1936,7 @@ class Application:
             # crossed a clear is never served again, so a tab woken for it would
             # fetch the next collection instead (owner, 2026-10-02: two of one
             # save's four GETs). The next kept collection announces.
-            if kept:
+            if kept and not passive:
                 self.state.streams.publish(revision)
                 if self.warm_row_progress is not None:
                     self.warm_row_progress(collection)

@@ -81,6 +81,7 @@ class RuntimeState:
     # Plan file dates use the same lock and a smaller cap because they hold a time per line.
     plan_blame_cache: dict[tuple[str, str, str, str], array[int]] = field(default_factory=dict)
     metadata_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
+    claude_transcript_owners: dict[str, str | None] | None = None
     claude_transcript_collisions: frozenset[str] = frozenset()
     claude_title_cache: dict[str, tuple[int, int, str | None]] = field(default_factory=dict)
     claude_user_event_cache: dict[str, tuple[int, int, str | None]] = field(default_factory=dict)

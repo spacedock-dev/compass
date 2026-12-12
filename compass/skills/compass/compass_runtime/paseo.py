@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
@@ -10,7 +11,6 @@ from . import (
     analyze_diagnostics,
     board_explanations,
     drift_view,
-    levels,
     reading,
     reading_long_preview,
     row_progress,
@@ -82,11 +82,19 @@ def matches(app: Application, board: Row, pairs: list[Pair]) -> dict[Pair, Row |
     found: dict[Pair, Row | None] = {}
     duplicates: set[Pair] = set()
     seen: set[Pair] = set()
+    owners = app.state.claude_transcript_owners
     for row in board["sessions"]:
         harness, sid = row_progress.identity(row)
         key = (harness, sid.lower())
+        # A record exactly at the cap can itself be a clipped longer id.
+        if harness == "codex" and len(sid) >= annotation_store.KEY_CAP_CHARS:
+            duplicates.add(key)
         if key in seen or (harness == "claude" and sid in app.state.claude_transcript_collisions):
             duplicates.add(key)
+        if harness == "claude" and owners is not None and row.get("resume_id"):
+            path = owners.get(sid)
+            if not path or os.path.basename(path) != row["resume_id"] + ".jsonl":
+                duplicates.add(key)
         seen.add(key)
         # A row without a native id cannot prove that a longer id with this prefix is its own.
         keys = {key}
@@ -110,15 +118,20 @@ def citations(row: Row, view: Row, semantic: Any, record: list[Row] | None) -> l
         for line in view.get(section, [])
         for fact_id, number in zip(line["cites"], line["numbers"], strict=True)
     }
+    entries = drift_view.work_entries(row, drift_view.merged_facts(semantic, record))
+    assessment = row.get("annotation_assessment") or {}
+    entries.extend(drift_view.ci_entries(drift_view.reading_ci(assessment.get("ci"))))
     return [
         {
             "fact_id": fact.id,
+            "type": fact.type,
+            "summary": fact.summary,
             "number": labels[fact.id],
             "at": fact.at,
             "subject": fact.subject,
             "result": fact.result,
         }
-        for fact in drift_view.work_entries(row, drift_view.merged_facts(semantic, record))
+        for fact in entries
         if fact.id in labels
     ]
 
@@ -181,14 +194,27 @@ def panel(app: Application, board: Row, row: Row, context: Row, quotes: list[Row
     diagnostic = analyze_diagnostics.validate(row.get("annotation_reading_diagnostic"))
     capacity = diagnostic.get("capacity") if diagnostic else None
     session, inputs = row_progress.derive_inputs(row, board)
+    draft = (
+        drift_view.intent_draft(inputs, session, drift_view.annotation_of(session))
+        if readable
+        else None
+    )
+    if draft and (
+        annotation_store.prompt_candidate(session, draft["source"]) != (draft["text"], draft["at"])
+        or (board.get("generated") is not None and draft["at"] > board["generated"])
+        or (
+            harness == "codex"
+            and draft["source"] != reading.SESSION_GOAL
+            and not draft.get("fact_id")
+        )
+    ):
+        draft = None
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
         "annotate": board.get("annotate", False),
         "annotate_unreadable": board.get("annotate_unreadable", ""),
         "goal_history": _history(app, row) if readable else None,
-        "draft": drift_view.intent_draft(inputs, session, drift_view.annotation_of(session))
-        if readable
-        else None,
+        "draft": draft,
         "drift_view": work["drift_views"][0],
         "citations": quotes,
         "checked_at": reading.valid_prompt_time(assessment.get("read_at")),
@@ -222,7 +248,7 @@ def _absence(row: Row, assessment: Row) -> str | None:
     return "withheld" if withheld else None
 
 
-def _check(app: Application, board: Row, row: Row) -> Row:
+def _check(board: Row, row: Row, levels_by_sid: dict[str, str]) -> Row:
     if (
         not board.get("annotate")
         or board.get("annotate_unreadable")
@@ -233,12 +259,8 @@ def _check(app: Application, board: Row, row: Row) -> Row:
     absence = _absence(row, assessment)
     level = None
     if absence is None:
-        progress = row.get("stored_progress")
-        if progress in row_progress.DEPARTURES:
-            level = progress
-        elif row_progress.on_track(app.config, app.state, board, row, app.clock()):
-            level = levels.NONE_OR_LOW
-        else:
+        level = levels_by_sid.get(row["sid"])
+        if level is None:
             absence = "cant-tell"
     return {
         "status": "ok",
@@ -261,6 +283,13 @@ def checks(app: Application, pairs: list[Pair]) -> Row:
     )
     board = board_explanations.expand(json.loads(snapshot[1])) if snapshot else None
     found = matches(app, board, pairs) if board else {}
+    levels_by_sid, ambiguous = (
+        row_progress.badge_levels(
+            app.config, app.state, board, [row for row in found.values() if row], app.clock()
+        )
+        if board
+        else ({}, set())
+    )
     answers = []
     for pair in pairs:
         row = found.get(pair)
@@ -268,7 +297,9 @@ def checks(app: Application, pairs: list[Pair]) -> Row:
             result = {"status": "unavailable"}
         elif row is None:
             result = {"status": "ambiguous" if pair in found else "not-found"}
+        elif pair[0] == "claude" and row["sid"] in ambiguous:
+            result = {"status": "ambiguous"}
         else:
-            result = _check(app, board, row)
+            result = _check(board, row, levels_by_sid)
         answers.append({"session": ":".join(pair), **result})
     return {"checks": answers}

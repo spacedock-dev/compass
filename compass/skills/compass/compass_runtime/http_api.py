@@ -2718,7 +2718,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _paseo_panel(self, pair: paseo.Pair) -> tuple[int, dict[str, Any]]:
         app = self.server.application
-        _, body = app.collect_json(show_all=False)
+        _, body = app.collect_json(show_all=False, passive=True)
         board = board_explanations.expand(json.loads(body))
         found = paseo.matches(app, board, [pair])
         if pair not in found:
@@ -2726,6 +2726,28 @@ class _RequestHandler(BaseHTTPRequestHandler):
         row = found[pair]
         if row is None:
             return 409, {"reason": "ambiguous"}
+        # The focused pass resolves the short key several times. Fence all of
+        # those reads, including the lease and the final record page, with the
+        # collector's native file and its version.
+        owner = row_progress.identity(row)
+
+        def current() -> row_progress.Transcript | None:
+            path = runtime_observer.resolve_transcript(app.config, app.state, *owner)
+            return row_progress.current_transcript(app.state, owner, path) if path else None
+
+        seen = None
+        if owner[0] == "claude":
+            seen = current()
+            paths = app.state.claude_transcript_owners
+            if paths is not None and (
+                (seen and (not row.get("resume_id") or paths.get(owner[1]) != seen.path))
+                or (not seen and row.get("resume_id"))
+            ):
+                return 409, {"reason": "ambiguous"}
+
+        def keep_badges() -> None:
+            app.collect_json(show_all=False, passive=True)
+
         quotes: list[dict[str, Any]] = []
         context = assemble_project_drift(
             app,
@@ -2734,7 +2756,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
             row_progress.identity(row),
             self.server.record_cursor_key,
             panel_quotes=quotes,
+            # Badges can prove a newly discovered memo against these same bytes.
+            # If an older published proof no longer holds, replace it passively.
+            on_progress_change=keep_badges,
         )
+        if owner[0] == "claude" and current() != seen:
+            return 409, {"reason": "ambiguous"}
         return 200, paseo.panel(app, board, row, context, quotes)
 
     def _session(self, url: ParseResult) -> None:

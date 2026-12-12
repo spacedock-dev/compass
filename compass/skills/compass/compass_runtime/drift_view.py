@@ -204,6 +204,7 @@ class Entry:
     ordinal: int | None
     ordinal_sub: int | None
     source: str
+    summary: str = ""
     ci_counts: bool = False
     compass_turn: bool = False
     codex_held: bool = False
@@ -308,6 +309,7 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             at=fact.get("at"),
             result_at=fact.get("result_at"),
             subject=_text(fact.get("subject")),
+            summary=_text(fact.get("summary"))[: reading.LEDGER_SUMMARY_CAP_CHARS],
             copied=fact.get("copied") is True,
             codex_held=fact.get(codex_holds.HELD_FLAG) is True
             or (
@@ -420,12 +422,18 @@ def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] 
     elif session.get("prompt_states_work") is True:
         text = _text(session.get("title"))
         at = _number(session.get("prompt_at"))
+    native = None
     if harness == "codex" and codex_holds.NATIVE_FIELDS in session:
         native = codex_holds.prompt_reference(session, source)
         at = native["at"] if native is not None else None
     if not text:
         return None
-    return {"text": text, "at": at if at is not None and at > 0 else None}
+    return {
+        "text": text,
+        "at": at if at is not None and at > 0 else None,
+        "source": records.first_prompt_source(session) if source == "first-prompt" else source,
+        **({"fact_id": native["fact_id"]} if native else {}),
+    }
 
 
 def _session_goal(session: dict[str, Json]) -> dict[str, Json] | None:
@@ -438,7 +446,11 @@ def _session_goal(session: dict[str, Json]) -> dict[str, Json] | None:
     words = stated.get("offered") if cut else stated.get("text")
     text = _strip(words) if isinstance(words, str) else ""
     at = _number(stated.get("at"))
-    return {"text": text, "at": at} if text and at is not None and at > 0 else None
+    return (
+        {"text": text, "at": at, "source": reading.SESSION_GOAL, "cut": cut}
+        if text and at is not None and at > 0
+        else None
+    )
 
 
 def _opened_with_control(session: dict[str, Json]) -> bool:
@@ -1306,6 +1318,7 @@ def ci_entries(ci: dict[str, Json] | None) -> list[Entry]:
             at=ci["read_at"],
             result_at=None,
             subject="ci",
+            summary=check["name"][: reading.LEDGER_SUMMARY_CAP_CHARS],
             copied=False,
             work=True,
             result=_CI_RESULT.get(check["bucket"], ""),

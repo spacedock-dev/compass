@@ -2,30 +2,44 @@
 
 from __future__ import annotations
 
+import dataclasses
 import http.client
 import json
+import os
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 from compass_runtime import (
+    aggregate,
     analyze_capacity,
     drift_view,
     focused_reading,
     http_api,
     levels,
+    live_lease,
     observer,
     project_context,
+    reading,
     reading_policy,
     row_progress,
+    sessions,
 )
 from compass_runtime import (
     annotations as annotation_store,
 )
+from compass_runtime.collectors import claude, codex
+from compass_runtime.config import build_runtime_config
+from compass_runtime.state import build_runtime_state
 
+from . import test_codex as codex_fixture
+from . import test_unasked_spend_caps as caps
+from .reading_pins import cli_on_path, named_machine
 from .support import RuntimeTestCase, make_server, serve_until_closed
+from .test_analysis_result import _reading, _RowProgress, _unverifiable
 from .test_analyze_diagnostics import diagnostic
-from .test_claude_checks import SID
+from .test_claude_checks import SID, START
 from .test_drift_views_published import _context, _payload, _row
 from .test_live_estimate import GOAL
 from .test_live_lease_http import LeaseRoute
@@ -203,15 +217,14 @@ class PaseoTest(RuntimeTestCase):
             now=self.app.clock() - age,
         )
 
-    def test_a_reader_gets_the_pinned_panel_for_each_provider_and_refusal(self) -> None:
-        for case in json.loads(FIXTURE.read_text(encoding="utf-8")):
-            self.app.state.claude_transcript_collisions = (
-                frozenset({SHORT}) if case["status"] == 409 else frozenset()
-            )
-            with self.subTest(case["path"]):
-                self.assertEqual((case["status"], case["body"]), self.get(case["path"]))
-        self.app.state.claude_transcript_collisions = frozenset()
+    def test_a_reader_sees_the_same_job_and_capacity_for_full_and_board_ids(self) -> None:
         self.assertEqual(self.get(PANEL + SHORT), self.get(PANEL + FULL))
+        answer = self.get(PANEL + FULL)[1]
+        self.assertEqual("job", answer["reading_job"]["id"])
+        self.assertEqual("Goals share a prefix.", answer["session"]["annotation_binding_why"])
+        codex_panel = self.get("/api/paseo/session?harness=codex&sid=" + FULL)[1]
+        self.assertIsNone(codex_panel["reading_job"])
+        self.assertEqual(10, codex_panel["prompt_size"]["prompt_bytes"])
 
     def test_a_reader_never_spends_or_refreshes_by_polling(self) -> None:
         self.publish()
@@ -234,7 +247,7 @@ class PaseoTest(RuntimeTestCase):
 
     def test_a_reader_cannot_open_a_neighbour_or_search_history_on_a_miss(self) -> None:
         self.assertEqual(404, self.get(PANEL + FULL[:-1] + "f")[0])
-        self.collect.assert_called_once_with(show_all=False)
+        self.collect.assert_called_once_with(show_all=False, passive=True)
         self.data["sessions"].append(_row("claude", SHORT, resume_id=FULL[:-1] + "f"))
         for sid in (SHORT, FULL):
             self.assertEqual(
@@ -254,7 +267,7 @@ class PaseoTest(RuntimeTestCase):
         self.data["reading"].update(used=101, reason="daily-cap")
         status, answer = self.get(PANEL + SHORT)
         self.assertEqual(200, status)
-        self.assertEqual({"text": "Plan this", "at": 8}, answer["draft"])
+        self.assertEqual({"text": "Plan this", "at": 8, "source": "first-prompt"}, answer["draft"])
         self.assertEqual([], answer["goal_history"])
         self.assertEqual((0, "daily-cap"), (answer["checks_left"], answer["reading_reason"]))
         for key, value in (("annotation_goal_unreadable", True), ("annotation_discarded_at", 10)):
@@ -265,6 +278,64 @@ class PaseoTest(RuntimeTestCase):
         answer = self.get(PANEL + SHORT)[1]
         self.assertIsNone(answer["draft"])
         self.assertIsNone(answer["goal_history"])
+
+    def test_a_reader_can_adopt_only_the_draft_and_moment_the_board_verified(self) -> None:
+        claude_row, codex_row = self.data["sessions"]
+        for row in (claude_row, codex_row):
+            row.update(
+                annotation_goal="",
+                annotation_revision=None,
+                annotation_assessment=None,
+                first_prompt="Start",
+                first_prompt_at=100,
+            )
+        codex_row["codex_prompt_sources"] = {"first_prompt": None, "title": None}
+        path = "/api/paseo/session?harness=codex&sid=" + FULL
+        with self.subTest("no native prompt"):
+            self.assertIsNone(self.get(path)[1]["draft"])
+        with self.subTest("native time the press cannot yet accept"):
+            codex_row["codex_prompt_sources"] = {"first_prompt": {"at": 1001, "fact_id": "future"}}
+            self.assertIsNone(self.get(path)[1]["draft"])
+        for row, request, updates, expected in (
+            (
+                codex_row,
+                path,
+                {"codex_prompt_sources": {"first_prompt": {"fact_id": "u1", "at": 105.5}}},
+                {"source": "first-prompt", "text": "Start", "at": 105.5, "fact_id": "u1"},
+            ),
+            (
+                codex_row,
+                path,
+                {
+                    "codex_prompt_sources": {"title": {"fact_id": "u2", "at": 600.001}},
+                    "title": "Fix",
+                    "prompt_states_work": True,
+                    "prompt_at": 600,
+                },
+                {"source": "latest-prompt", "text": "Fix", "at": 600.001, "fact_id": "u2"},
+            ),
+            (
+                claude_row,
+                PANEL + FULL,
+                {"first_prompt_sender": "helper"},
+                {"source": "sent-prompt", "text": "Start", "at": 100},
+            ),
+            (
+                claude_row,
+                PANEL + FULL,
+                {"session_goal": {"text": "Full goal", "offered": "Full", "cut": True, "at": 50}},
+                {"source": "session-goal", "text": "Full", "cut": True, "at": 50},
+            ),
+        ):
+            with self.subTest(expected=expected):
+                row.update(updates)
+                draft = self.get(request)[1]["draft"]
+                self.assertEqual(expected, draft)
+                self.assertIsNotNone(
+                    annotation_store._adoption(
+                        row, draft["source"], draft["text"], draft["at"], self.app.clock()
+                    )
+                )
 
     def test_a_reader_never_receives_whole_message_fields_or_another_sessions_evidence(
         self,
@@ -278,6 +349,65 @@ class PaseoTest(RuntimeTestCase):
         self.assertEqual(200, status)
         self.assertNotIn("private", json.dumps(answer))
         self.assertEqual([], answer["citations"])
+
+    def test_a_reader_can_follow_scoped_quotes_to_messages_failures_and_stored_ci(self) -> None:
+        assessment = self.data["sessions"][0]["annotation_assessment"]
+        assessment["criteria"]["goal"]["cites"] = ["m1", "command", "ci:42:0", "missing", "foreign"]
+        assessment["ci"] = {
+            "read_at": 195,
+            "error": "",
+            "source": "goal",
+            "repository": "owner/project",
+            "number": 42,
+            "head": "a" * 40,
+            "session_head": "a" * 40,
+            "head_matches": True,
+            "required_only": False,
+            "caution": False,
+            "counts": {"pass": 0, "fail": 1, "pending": 0, "skipping": 0, "cancel": 0},
+            "checks": [{"name": "unit-suite", "bucket": "fail"}],
+        }
+        fact = _context("claude", SHORT)["semantic"]["facts"][0]
+        self.record.side_effect = None
+        self.record.return_value = {
+            "state": "ok",
+            "entries": [
+                {
+                    **fact,
+                    "ordinal": 41,
+                    "summary": "a" * 500,
+                    "agent_words": "private",
+                    "reader_words": "private",
+                },
+                {
+                    **fact,
+                    "fact_id": "command",
+                    "ordinal": 41,
+                    "ordinal_sub": 1,
+                    "type": "tool_report",
+                    "at": 160,
+                    "subject": "check",
+                    "result": "failed",
+                    "summary": "pytest tests/test_queue.py",
+                },
+                {
+                    **fact,
+                    "fact_id": "foreign",
+                    "source_session": {"harness": "codex", "sid": SHORT},
+                    "summary": "private",
+                },
+            ],
+        }
+        answer = self.get(PANEL + FULL)[1]
+        self.assertNotIn("private", json.dumps(answer))
+        self.assertEqual(
+            [
+                ("m1", "41", 150, "a" * 180),
+                ("command", "41.1", 160, "pytest tests/test_queue.py"),
+                ("ci:42:0", None, 195, "unit-suite"),
+            ],
+            [(q["fact_id"], q["number"], q["at"], q.get("summary")) for q in answer["citations"]],
+        )
 
     def test_a_reader_cannot_match_a_long_id_to_an_unidentified_prefix(self) -> None:
         self.data["sessions"][0]["resume_id"] = None
@@ -304,6 +434,45 @@ class PaseoTest(RuntimeTestCase):
                 self.assertIsNone(self.get(PANEL + SHORT)[1]["checks_left"])
         self.data["reading"] = {"reason": "model-calls-paused"}
         self.assertIsNone(self.get(PANEL + SHORT)[1]["checks_left"])
+
+    def test_a_reader_sees_previous_goal_runs_newest_first_including_a_return_after_a_clear(
+        self,
+    ) -> None:
+        revisions = self.entries[0]["revisions"]
+        revisions[2:2] = [
+            {"n": n, "at": at, "goal": goal, "lines": []}
+            for n, (at, goal) in enumerate(((30, "Build"), (40, ""), (50, "Build")), 3)
+        ]
+        revisions[-1]["n"] = 6
+        self.data["sessions"][0]["annotation_revision"] = 6
+        history = self.get(PANEL + SHORT)[1]["goal_history"]
+        self.assertEqual(
+            [("Build", 50), ("Build", 30), ("Plan", 10)], [(r["goal"], r["at"]) for r in history]
+        )
+
+    def test_a_reader_gets_no_check_metadata_when_annotations_are_off_or_unreadable(self) -> None:
+        for field, value in (("annotate", False), ("annotate_unreadable", "Unreadable")):
+            with self.subTest(field=field), mock.patch.dict(self.data, {field: value}):
+                self.publish()
+                self.assertEqual(
+                    [{"session": KEY, "status": "unavailable"}], self.get(BATCH + KEY)[1]["checks"]
+                )
+                self.assertIsNone(self.get(PANEL + SHORT)[1]["goal_history"])
+
+    def test_a_reader_sees_a_marked_current_check_withheld_without_a_stale_warning(self) -> None:
+        self.data["sessions"][0].update(annotation_not_accurate=True, stored_progress="high")
+        self.publish()
+        item = self.get(BATCH + KEY)[1]["checks"][0]
+        self.assertEqual(
+            (True, None, "withheld", False),
+            (item["checked"], item["level"], item["absence"], item["out_of_date"]),
+        )
+
+    def test_a_reader_cannot_poll_with_a_trailing_empty_query_field(self) -> None:
+        for path in (PANEL + SHORT, BATCH + KEY):
+            self.assertEqual(
+                (400, {"contract_version": 1, "reason": "invalid-request"}), self.get(path + "&")
+            )
 
     def test_a_reader_only_gets_history_consistent_with_the_selected_goal(self) -> None:
         self.entries[0]["revisions"][-1]["goal"] = "other session"
@@ -395,10 +564,10 @@ class PaseoTest(RuntimeTestCase):
                 "sid": SHORT,
                 "status": "ok",
                 "checked": True,
-                "level": "high",
+                "level": None,
                 "checked_at": 200,
                 "out_of_date": False,
-                "absence": None,
+                "absence": "cant-tell",
             },
             items[0],
         )
@@ -445,23 +614,363 @@ class PaseoTest(RuntimeTestCase):
         with (
             mock.patch.object(row_progress, "transcript", return_value=mock.Mock(path="record")),
             mock.patch.object(observer, "resolve_transcript", return_value="record"),
+            mock.patch.object(row_progress, "annotation_stamp", return_value=(1,)),
+            mock.patch.object(row_progress, "_stores_hold", return_value=True),
+            mock.patch.object(row_progress.ClaudePrefixes, "unambiguous", return_value={SHORT}),
+            mock.patch.object(annotation_store, "load", return_value=self.entries),
             mock.patch.object(row_progress.Proof, "holds", return_value=True) as proof,
             mock.patch.object(drift_view, "derive") as derive,
         ):
             self.entries[0]["assessment"] = self.data["sessions"][0]["annotation_assessment"]
-            for source in ("estimate", "analysis"):
-                derive.return_value = {"pill": {"source": source, "level": levels.NONE_OR_LOW}}
+            for source, level, available in (
+                ("estimate", levels.NONE_OR_LOW, True),
+                ("analysis", None, True),
+                ("analysis", levels.NONE_OR_LOW, False),
+                ("analysis", levels.NONE_OR_LOW, True),
+            ):
+                self.record.side_effect = self.page if available else None
+                self.record.return_value = {"state": "unavailable"}
+                derive.return_value = {"pill": {"source": source, "level": level}}
                 self.app.state.drift_view_cache.clear()
                 self.assertEqual(200, self.get(PANEL + SHORT)[0])
                 self.assertEqual(
-                    levels.NONE_OR_LOW if source == "analysis" else None,
+                    level if source == "analysis" and available else None,
                     self.get(BATCH + KEY)[1]["checks"][0]["level"],
                 )
             proof.return_value = False
             self.assertIsNone(self.get(BATCH + KEY)[1]["checks"][0]["level"])
 
 
+class PaseoProgressTest(_RowProgress):
+    def on_track(self) -> dict[str, Any]:
+        through = START.timestamp() + self.session.seconds
+        return _reading(
+            {
+                "goal": {
+                    "result": reading.RESULT_CONSISTENT,
+                    "cites": [self.passing_check()],
+                    "why": reading.WHY_STANDS,
+                }
+            },
+            read_at=through + 1,
+            evidence_through=through,
+        )
+
+    def fixture_cases(self) -> list[dict[str, Any]]:
+        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
+        self.save_goal(lines=())
+        self.record(self.on_track())
+        app = self.cold(resume_id=SID)
+        row = sessions.base_session("codex", FULL, "other")
+        row.update(
+            state="idle",
+            last_activity=self.now,
+            first_prompt="Review the queue",
+            first_prompt_at=self.now - 5,
+            codex_prompt_sources={
+                "first_prompt": {"at": self.now - 5, "fact_id": "u1"},
+                "title": None,
+            },
+        )
+        app.harnesses += (
+            aggregate.HarnessSpec(
+                key="codex",
+                label="Codex",
+                discover=lambda *_: True,
+                collect=lambda *_: [row.copy()],
+            ),
+        )
+        key = "claude:" + SID[:8]
+        job = reading.start_job(
+            self.config,
+            key,
+            provider="claude",
+            label="Claude",
+            now=self.now,
+            prepared_job_id="1" * 32,
+        )
+        assert job is not None
+        self.addCleanup(reading.end_job, self.config, key, expected_job=job)
+        job.notice = reading_policy.note(
+            self.config,
+            kind="reading",
+            provider="claude",
+            destination="api.anthropic.com",
+            content=reading_policy.CONTENT_VERSION,
+            tool_output="api.anthropic.com",
+            now=self.now,
+        )
+        cases = []
+        with named_machine(), cli_on_path("claude", "codex"), self.serving(app) as port:
+            app.warm_row_progress = None
+
+            def read(path: str) -> None:
+                status, body = LeaseRoute.call(port, "GET", path)
+                cases.append({"path": path, "status": status, "body": body})
+
+            read(BATCH + key)
+            read(PANEL + SID)
+            read("/api/paseo/session?harness=codex&sid=" + FULL)
+            read(
+                BATCH
+                + key
+                + "&session=codex:"
+                + FULL
+                + "&session="
+                + key
+                + "&session=claude:missing"
+            )
+            read(PANEL + "unknown")
+            read(PANEL + SID + "&refresh=1")
+            read(BATCH + key + "&observer_model=1")
+            app.state.claude_transcript_collisions = frozenset({SID[:8]})
+            read(PANEL + SID[:8])
+            read(BATCH + key + "&session=codex:" + FULL)
+            app.snapshot.clear()
+            app.config = dataclasses.replace(self.config, model_calls_disabled=True)
+            read("/api/paseo/session?harness=codex&sid=" + FULL)
+        return cases
+
+    def test_a_reader_gets_the_pinned_panel_for_each_provider_and_refusal(self) -> None:
+        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), self.fixture_cases())
+
+    def check(self, port: int) -> dict[str, Any]:
+        return cast("dict[str,Any]", self.get(port, BATCH + "claude:" + SID[:8])["checks"][0])
+
+    def test_a_reader_keeps_both_badges_when_a_panel_discovers_a_departure(self) -> None:
+        rows = self.seed_projects(held=2)
+        app = self.projects_app(rows)
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            keys = ["claude:" + r["sid"] for r in rows]
+            batch = BATCH + "&session=".join(keys)
+            self.get(port, "/api/project-context?project=fixture-0&session=" + keys[0])
+            self.get(port, "/api/data")
+            self.assertEqual(levels.MEDIUM, self.get(port, batch)["checks"][0]["level"])
+            panel = self.get(port, PANEL + rows[1]["sid"])
+            self.assertEqual(levels.MEDIUM, panel["drift_view"]["pill"]["level"])
+            with mock.patch.object(app, "collect") as collect:
+                self.assertEqual(
+                    [levels.MEDIUM] * 2,
+                    [item.get("level") for item in self.get(port, batch)["checks"]],
+                )
+                collect.assert_not_called()
+
+    def test_a_reader_loses_on_track_when_another_board_saves_a_goal(self) -> None:
+        self.check_proof("save")
+
+    def test_a_reader_loses_on_track_when_the_annotation_file_disappears(self) -> None:
+        self.check_proof("delete")
+
+    def test_a_reader_loses_on_track_when_a_second_transcript_claims_the_prefix(self) -> None:
+        self.check_proof("collision")
+
+    def test_a_reader_loses_a_departure_when_a_second_transcript_claims_the_prefix(self) -> None:
+        self.check_proof("collision", departure=True)
+
+    def check_proof(self, change: str, *, departure: bool = False) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure() if departure else self.on_track())
+        app = self.cold(resume_id=self.path.stem)
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.page(port)
+            self.poll(port)
+            self.assertEqual(
+                levels.MEDIUM if departure else levels.NONE_OR_LOW, self.check(port)["level"]
+            )
+            if change == "save":
+                other = build_runtime_state(self.config, started=self.now)
+                self.assertEqual(
+                    "stored",
+                    annotation_store.annotate(
+                        self.config,
+                        other,
+                        "claude",
+                        SID[:8],
+                        goal="New goal",
+                        lines=[],
+                        expected_revision=1,
+                        now=self.now + 1,
+                    ),
+                )
+            elif change == "delete":
+                Path(annotation_store.store_path(self.config)).unlink()
+            else:
+                self.path.with_name(SID + ".jsonl").write_bytes(self.path.read_bytes())
+            self.now += 31
+            with mock.patch.object(app, "collect") as collect:
+                self.assertIsNone(self.check(port).get("level"))
+                collect.assert_not_called()
+
+
 class PaseoTranscriptTest(LeaseRoute):
+    def test_a_reader_polling_a_cold_board_never_starts_an_automatic_check(self) -> None:
+        for path, expected in (
+            (PANEL + "missing", 404),
+            (PANEL + caps.SID, 200),
+            (BATCH + "claude:target", 200),
+            ("/api/data", 200),
+        ):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                scenario = caps._Scenario(Path(tmp))
+                scenario.grant()
+                scenario.save_intent(caps.SID)
+                scenario.poll("working")
+                row = sessions.base_session("claude", caps.SID, "synthetic/project")
+                row.update(state="idle", last_activity=scenario.now)
+                app = scenario.app()
+                app.harnesses = (
+                    aggregate.HarnessSpec(
+                        key="claude",
+                        label="Claude",
+                        discover=lambda *_: True,
+                        collect=lambda *_, row=row: [row.copy()],
+                    ),
+                )
+                warmer = mock.Mock()
+                with (
+                    scenario.models(),
+                    mock.patch.object(
+                        reading_policy, "reserve", wraps=reading_policy.reserve
+                    ) as reserve,
+                    mock.patch.object(live_lease.Leases, "step") as tick,
+                    self.serving(app) as port,
+                ):
+                    app.warm_row_progress = warmer
+                    for _ in range(2):
+                        self.assertEqual(expected, self.call(port, "GET", path)[0])
+                    count = int(path == "/api/data")
+                    self.assertEqual((count,) * 4, scenario.totals())
+                    reserve.assert_not_called()
+                    self.assertEqual(count, warmer.call_count)
+                    tick.assert_not_called()
+
+    def test_a_reader_cannot_follow_a_warm_claude_prefix_to_another_transcript(self) -> None:
+        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
+        self.now = START.timestamp() + 60
+        os.utime(self.path, (self.now, self.now))
+        app = self.app()
+        app.harnesses = (dataclasses.replace(app.harnesses[0], collect=claude.collect),)
+        with self.serving(app) as port:
+            app.collect_json(show_all=False)
+            self.assertTrue(self.lease(port, "start", visible=False)[1]["ok"])
+            status, panel = self.call(port, "GET", PANEL + SID)
+            self.assertEqual(200, status)
+            self.assertTrue(panel["live_monitor"]["on"])
+            self.assertIsNotNone(panel["drift_view"]["estimate"])
+            other = SID[:-1] + "2"
+            replacement = self.path.with_name(other + ".jsonl")
+            replacement.write_text(self.path.read_text().replace(SID, other))
+            os.utime(replacement, (self.now, self.now))
+            refused = (409, {"contract_version": 1, "reason": "ambiguous"})
+            with self.subTest("both files"):
+                self.assertEqual(refused, self.call(port, "GET", PANEL + SID))
+            self.path.unlink()
+            with self.subTest("badge after replacement"):
+                self.assertEqual(
+                    "ambiguous",
+                    self.call(port, "GET", BATCH + "claude:" + SID)[1]["checks"][0]["status"],
+                )
+            self.assertEqual(refused, self.call(port, "GET", PANEL + SID))
+            replacement.rename(self.path)
+            self.session.save(self.path)
+
+            def replace_during_read(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+                self.path.rename(replacement)
+                return {"state": "ok", "entries": []}
+
+            with mock.patch.object(
+                http_api, "_record_page", side_effect=replace_during_read
+            ) as record:
+                self.assertEqual(refused, self.call(port, "GET", PANEL + SID))
+                record.assert_called_once()
+            replacement.write_text(replacement.read_text().replace(SID, other))
+            os.utime(replacement, (self.now, self.now))
+            app.snapshot.clear()
+            self.assertEqual(refused, self.call(port, "GET", PANEL + other))
+            self.assertEqual(
+                "ambiguous",
+                self.call(port, "GET", BATCH + "claude:" + other)[1]["checks"][0]["status"],
+            )
+
+    def test_a_reader_cannot_inherit_another_codex_sessions_goals_or_check(self) -> None:
+        rollouts = self.root / "rollouts"
+        config = build_runtime_config(
+            environ={"HOME": str(self.root), "COMPASS_HOME": str(self.root / "codex-state")},
+            platform_name="linux",
+            os_name="posix",
+            launcher_path=self.root / "server.py",
+            store_root_overrides={"codex.sessions": str(rollouts)},
+        )
+        state = build_runtime_state(config, started=self.now)
+        first = "a" * 64
+        second = first + "-other"
+        for sid in (first, second):
+            codex_fixture.CodexUsageTest()._rollout(
+                rollouts,
+                f"rollout-{sid}.jsonl",
+                self.now - 1,
+                [
+                    {
+                        "type": "session_meta",
+                        "payload": {"id": sid, "cwd": str(self.root), "source": "cli"},
+                    },
+                    {
+                        "type": "event_msg",
+                        "timestamp": "2026-09-24T03:00:05Z",
+                        "payload": {"type": "user_message", "message": "Plan"},
+                    },
+                ],
+            )
+        for n, goal in enumerate(("Earlier", "Current")):
+            self.assertEqual(
+                "stored",
+                annotation_store.annotate(
+                    config,
+                    state,
+                    "codex",
+                    first,
+                    goal=goal,
+                    lines=[],
+                    expected_revision=n,
+                    now=self.now - 30 + n,
+                ),
+            )
+        assessment = _reading({"goal": _unverifiable()}, revision_read=2, read_at=self.now - 10)
+        self.assertEqual(
+            "stored",
+            annotation_store.record_reading(
+                config, state, "codex", first, assessment=cast("reading.Assessment", assessment)
+            ),
+        )
+        spec = aggregate.HarnessSpec(
+            key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
+        )
+        app = aggregate.Application(
+            config,
+            state,
+            (spec,),
+            native_notifier=lambda _: "",
+            popup_notifier=lambda *_: None,
+            diagnostic_sink=lambda _: None,
+            clock=lambda: self.now,
+        )
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            rows = json.loads(app.collect_json(show_all=False)[1])["sessions"]
+            self.assertCountEqual([first, second], [row["sid"] for row in rows])
+            for sid in (first, second):
+                with self.subTest(sid=sid):
+                    self.assertEqual(
+                        (409, {"contract_version": 1, "reason": "ambiguous"}),
+                        self.call(port, "GET", "/api/paseo/session?harness=codex&sid=" + sid),
+                    )
+                    self.assertEqual(
+                        [{"session": "codex:" + sid, "status": "ambiguous"}],
+                        self.call(port, "GET", BATCH + "codex:" + sid)[1]["checks"],
+                    )
+
     def test_a_reader_gets_the_saved_goal_and_page_view_without_starting_a_check(self) -> None:
         with (
             mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
