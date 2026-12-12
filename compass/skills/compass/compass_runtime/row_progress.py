@@ -91,6 +91,15 @@ def published(level: str | None) -> dict[str, str | None]:
     return {"stored_progress": level}
 
 
+def stored_on_track(view: Mapping[str, Any]) -> bool:
+    pill = view.get("pill")
+    return bool(
+        isinstance(pill, dict)
+        and pill.get("source") == "analysis"
+        and pill.get("level") == levels.NONE_OR_LOW
+    )
+
+
 def token(view: Mapping[str, Any]) -> str | None:
     if view.get("stale"):
         return OUT_OF_DATE
@@ -365,6 +374,7 @@ class Memo:
     transcript: Transcript
     token: str | None
     at: float
+    on_track: bool = False
 
     def matches(self, row: Mapping[str, Any], row_key: bytes, current: Transcript | None) -> bool:
         assessment = row.get("annotation_assessment")
@@ -377,13 +387,19 @@ class Memo:
 
 
 def make_memo(
-    row: Mapping[str, Any], row_key: bytes, seen: Transcript, token: str | None, now: float
+    row: Mapping[str, Any],
+    row_key: bytes,
+    seen: Transcript,
+    token: str | None,
+    now: float,
+    *,
+    on_track: bool = False,
 ) -> Memo | None:
     assessment = row.get("annotation_assessment")
     read_at = assessment.get("read_at") if isinstance(assessment, dict) else None
     if not isinstance(read_at, (int, float)) or transcript(seen.path) != seen:
         return None
-    return Memo(row_key, read_at, seen, token, now)
+    return Memo(row_key, read_at, seen, token, now, on_track)
 
 
 def remember(
@@ -424,7 +440,8 @@ class Proof:
             standing.read_at,
             standing.transcript,
             standing.token,
-        ) != (memo.key, memo.read_at, memo.transcript, memo.token):
+            standing.on_track,
+        ) != (memo.key, memo.read_at, memo.transcript, memo.token, memo.on_track):
             return False
         current = current_transcript(state, owner, memo.transcript.path)
         if current is None or current[:4] != memo.transcript[:4]:
@@ -467,6 +484,23 @@ def _proof(
     ):
         return None
     return Proof(row, entry, memo, annotation_store.direction_floor(entry, row))
+
+
+def on_track(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    board: Mapping[str, Any],
+    row: dict[str, Any],
+    now: float,
+) -> bool:
+    # Sessions intentionally omits success. Its empty token is never proof of On track.
+    with state.row_progress_lock:
+        memo = state.row_progress.get(identity(row))
+    if not memo or not memo.on_track:
+        return False
+    entry = annotation_store.find(annotation_store.active(config, state), *identity(row))
+    proof = _proof(row, board, entry, memo)
+    return proof is not None and proof.holds(config, state, now)
 
 
 @dataclass(frozen=True)

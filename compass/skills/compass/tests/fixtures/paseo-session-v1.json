@@ -1,0 +1,297 @@
+[
+  {
+    "path": "/api/paseo/session?harness=claude&sid=abcde123-1234-4234-abcd-0123456789ab",
+    "status": 200,
+    "body": {
+      "contract_version": 1,
+      "session": {
+        "harness": "claude",
+        "sid": "abcde123",
+        "resume_id": "abcde123-1234-4234-abcd-0123456789ab",
+        "state": "working",
+        "state_detail": "Checking",
+        "ended_at": null,
+        "annotation_binding_why": "Goals share a prefix.",
+        "annotation_goal": "Ship the queue",
+        "annotation_goal_why": null,
+        "annotation_goal_unreadable": null,
+        "annotation_goal_source": "typed",
+        "annotation_goal_source_at": null,
+        "annotation_goal_saved_at": 100,
+        "annotation_at": 100,
+        "annotation_revision": 3,
+        "annotation_discarded_at": null,
+        "annotation_reading_refused": null,
+        "annotation_not_accurate": null,
+        "annotation_reading_withheld": null,
+        "annotation_reading_withheld_reason": null,
+        "annotation_reading_withheld_at": null,
+        "reading_eligibility": {
+          "sentence": "Ready soon."
+        }
+      },
+      "annotate": true,
+      "annotate_unreadable": "",
+      "goal_history": [
+        {
+          "goal": "Plan",
+          "at": 10,
+          "source": "first-prompt",
+          "source_at": 5
+        }
+      ],
+      "draft": null,
+      "drift_view": {
+        "harness": "claude",
+        "sid": "abcde123",
+        "annotate": true,
+        "reading": true,
+        "malformed": "",
+        "unsettled": false,
+        "unsettled_count": 0,
+        "drafted": false,
+        "limited": false,
+        "entry_count": 1,
+        "window_count": null,
+        "lines": [
+          {
+            "key": "goal",
+            "state": "departs",
+            "result": "departure",
+            "why": "",
+            "lean": "",
+            "rests_on": "",
+            "limit": "",
+            "clause": "Ship the queue",
+            "detail": "It went elsewhere",
+            "cites": [
+              "m1"
+            ],
+            "numbers": [
+              "41"
+            ],
+            "unloaded": 0,
+            "partial": false
+          }
+        ],
+        "departures": [
+          "goal"
+        ],
+        "cited": [
+          "m1"
+        ],
+        "priors": [],
+        "live_on": true,
+        "revision": 3,
+        "analysis": {
+          "level": "high",
+          "reasons": [
+            "departure"
+          ],
+          "withheld": false
+        },
+        "estimate": null,
+        "pill": {
+          "level": "high",
+          "source": "analysis",
+          "so_far": true
+        },
+        "so_far": false,
+        "stale": null,
+        "latest_check_withheld": false
+      },
+      "citations": [
+        {
+          "fact_id": "m1",
+          "number": "41",
+          "at": 150,
+          "subject": "Checking storage",
+          "result": "failed"
+        }
+      ],
+      "checked_at": 200.0,
+      "revision_read": 3,
+      "prompt_size": null,
+      "reading_route": {
+        "provider": "claude",
+        "model": "test",
+        "disclosure": "Sent to Claude.",
+        "disclosure_parts": [
+          "Sent to Claude."
+        ],
+        "words_destination": "example",
+        "destination": "example",
+        "notice_due": false,
+        "reason": ""
+      },
+      "reading_job": {
+        "id": "job",
+        "phase": "reading",
+        "phase_at": 150,
+        "started_at": 120,
+        "cancelling": false,
+        "steps": [
+          {
+            "phase": "reading",
+            "text": "Checking"
+          }
+        ],
+        "notice": {
+          "provider": "claude",
+          "at": 120
+        }
+      },
+      "checks_left": 98,
+      "reading_reason": "",
+      "live_monitor": {
+        "on": true
+      }
+    }
+  },
+  {
+    "path": "/api/paseo/session?harness=codex&sid=abcde123-1234-4234-abcd-0123456789ab",
+    "status": 200,
+    "body": {
+      "contract_version": 1,
+      "session": {
+        "harness": "codex",
+        "sid": "abcde123-1234-4234-abcd-0123456789ab",
+        "resume_id": "abcde123-1234-4234-abcd-0123456789ab",
+        "state": "idle",
+        "state_detail": null,
+        "ended_at": null,
+        "annotation_binding_why": null,
+        "annotation_goal": "Ship the queue",
+        "annotation_goal_why": null,
+        "annotation_goal_unreadable": null,
+        "annotation_goal_source": "typed",
+        "annotation_goal_source_at": null,
+        "annotation_goal_saved_at": 100,
+        "annotation_at": 100,
+        "annotation_revision": 3,
+        "annotation_discarded_at": null,
+        "annotation_reading_refused": null,
+        "annotation_not_accurate": null,
+        "annotation_reading_withheld": null,
+        "annotation_reading_withheld_reason": null,
+        "annotation_reading_withheld_at": null,
+        "reading_eligibility": null
+      },
+      "annotate": true,
+      "annotate_unreadable": "",
+      "goal_history": [
+        {
+          "goal": "Plan",
+          "at": 10,
+          "source": "first-prompt",
+          "source_at": 5
+        }
+      ],
+      "draft": null,
+      "drift_view": {
+        "harness": "codex",
+        "sid": "abcde123-1234-4234-abcd-0123456789ab",
+        "annotate": true,
+        "reading": true,
+        "malformed": "",
+        "unsettled": false,
+        "unsettled_count": 0,
+        "drafted": false,
+        "limited": false,
+        "entry_count": 1,
+        "window_count": null,
+        "lines": [
+          {
+            "key": "goal",
+            "state": "departs",
+            "result": "departure",
+            "why": "",
+            "lean": "",
+            "rests_on": "",
+            "limit": "",
+            "clause": "Ship the queue",
+            "detail": "It went elsewhere",
+            "cites": [
+              "m1"
+            ],
+            "numbers": [
+              "41"
+            ],
+            "unloaded": 0,
+            "partial": false
+          }
+        ],
+        "departures": [
+          "goal"
+        ],
+        "cited": [
+          "m1"
+        ],
+        "priors": [],
+        "live_on": false,
+        "revision": 3,
+        "analysis": null,
+        "estimate": null,
+        "pill": null,
+        "so_far": false,
+        "stale": null,
+        "latest_check_withheld": false
+      },
+      "citations": [
+        {
+          "fact_id": "m1",
+          "number": "41",
+          "at": 150,
+          "subject": "Checking storage",
+          "result": "failed"
+        }
+      ],
+      "checked_at": 200.0,
+      "revision_read": 3,
+      "prompt_size": {
+        "prompt_bytes": 10,
+        "maximum_prompt_bytes": 524288
+      },
+      "reading_route": {
+        "provider": "claude",
+        "model": "test",
+        "disclosure": "Sent to Claude.",
+        "disclosure_parts": [
+          "Sent to Claude."
+        ],
+        "words_destination": "example",
+        "destination": "example",
+        "notice_due": true,
+        "reason": "fallback"
+      },
+      "reading_job": null,
+      "checks_left": 98,
+      "reading_reason": "",
+      "live_monitor": null
+    }
+  },
+  {
+    "path": "/api/paseo/session?harness=claude&sid=unknown",
+    "status": 404,
+    "body": {
+      "contract_version": 1,
+      "reason": "not-found"
+    }
+  },
+  {
+    "path": "/api/paseo/session?harness=claude&sid=abcde123&refresh=1",
+    "status": 400,
+    "body": {
+      "contract_version": 1,
+      "reason": "invalid-request"
+    }
+  },
+  {
+    "path": "/api/paseo/session?harness=claude&sid=abcde123",
+    "status": 409,
+    "body": {
+      "contract_version": 1,
+      "reason": "ambiguous"
+    }
+  }
+]

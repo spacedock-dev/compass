@@ -48,6 +48,7 @@ from compass_runtime import (
     live_lease,
     live_monitor,
     notifications,
+    paseo,
     quota,
     reading_evidence,
     reading_goal_proof,
@@ -1036,7 +1037,7 @@ def _remember_progress(
         on_progress_change()
 
 
-def _with_drift_view(
+def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page used for numbering
     application: Any,
     context: dict[str, Any],
     payload: dict[str, Any],
@@ -1045,6 +1046,7 @@ def _with_drift_view(
     cursor_key: bytes,
     transcript_at_start: row_progress.Transcript | None = None,
     *,
+    panel_quotes: list[dict[str, Any]] | None = None,
     on_progress_change: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """The focused session's Drift card answer and the source of the Sessions progress memo.
@@ -1143,6 +1145,8 @@ def _with_drift_view(
                     view,
                     limit=min(128, application.config.max_cache_entries),
                 )
+        if panel_quotes is not None:
+            panel_quotes.extend(paseo.citations(session, view, semantic, record))
         memo = None
         if transcript_at_start is not None:
             memo = row_progress.make_memo(
@@ -1151,6 +1155,7 @@ def _with_drift_view(
                 transcript_at_start,
                 row_progress.token(view) if record is not None else None,
                 application.clock(),
+                on_track=record is not None and row_progress.stored_on_track(view),
             )
         _remember_progress(application, row, memo, on_progress_change)
         return attach(view)
@@ -1235,6 +1240,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
     refresh: bool = False,
     model_consent: bool = False,
     with_lease: bool = True,
+    panel_quotes: list[dict[str, Any]] | None = None,
     on_progress_change: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Assemble the page context, including its focused reading view when requested.
@@ -1260,7 +1266,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         refresh=refresh,
         focus=focus,
         model_consent=model_consent,
-        update_history=with_lease,
+        update_history=with_lease and panel_quotes is None,
     )
     result = copied_corrections.mark(result, rows)
     result = codex_holds.mark(application.config, result, publish_versions=True)
@@ -1283,6 +1289,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
             project,
             cursor_key,
             transcript_at_start,
+            panel_quotes=panel_quotes,
             on_progress_change=on_progress_change,
         )
     return result
@@ -2351,6 +2358,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         with_url = {
             "/api/data": self._data,
             "/api/session": self._session,
+            "/api/paseo/session": self._paseo,
+            "/api/paseo/checks": self._paseo,
             "/api/live-monitor": self._live_monitor_state,
             "/api/summary": self._summary_get,
             "/api/sessions": self._sessions,
@@ -2687,6 +2696,46 @@ class _RequestHandler(BaseHTTPRequestHandler):
             }
         )
         self._send(json.dumps({"state": state}, separators=(",", ":")).encode(), "application/json")
+
+    def _paseo(self, url: ParseResult) -> None:
+        if self._is_document_navigation() or not self._reader_resource_ok():
+            self._reject(403)
+            return
+        batch = url.path == "/api/paseo/checks"
+        pairs = paseo.request(url.query, batch=batch)
+        if not pairs:
+            status, answer = 400, {"reason": "invalid-request"}
+        elif batch:
+            status, answer = 200, paseo.checks(self.server.application, pairs)
+        else:
+            status, answer = self._paseo_panel(pairs[0])
+        body = {"contract_version": paseo.CONTRACT_VERSION, **answer}
+        self._send(
+            json.dumps(runtime_project_context.for_page(body), separators=(",", ":")).encode(),
+            "application/json",
+            status,
+        )
+
+    def _paseo_panel(self, pair: paseo.Pair) -> tuple[int, dict[str, Any]]:
+        app = self.server.application
+        _, body = app.collect_json(show_all=False)
+        board = board_explanations.expand(json.loads(body))
+        found = paseo.matches(app, board, [pair])
+        if pair not in found:
+            return 404, {"reason": "not-found"}
+        row = found[pair]
+        if row is None:
+            return 409, {"reason": "ambiguous"}
+        quotes: list[dict[str, Any]] = []
+        context = assemble_project_drift(
+            app,
+            board,
+            str(row.get("project_key") or row.get("project") or ""),
+            row_progress.identity(row),
+            self.server.record_cursor_key,
+            panel_quotes=quotes,
+        )
+        return 200, paseo.panel(app, board, row, context, quotes)
 
     def _session(self, url: ParseResult) -> None:
         if not self._loopback_resource_ok() or self._is_document_navigation():
