@@ -446,6 +446,17 @@ evidence and the board's saved file-based states. This lets it work with the boa
 [SECURITY.md](../SECURITY.md#what-can-reach-into-a-session) lists the fields, their destinations
 and the off switch.
 
+### Owner amendment on 2026-12-12 for a draft in a host app
+
+A reader can press Put in composer to insert a correction into a host app's composer.
+The insert counts like Copy. The plugin registers it with Compass as a copied correction,
+including the [message hold for Codex](#amended-2026-11-30-codex-steer-back-holds-messages).
+The host can save the draft. The reader can edit it, discard it or send it.
+
+This amends DEC-16 for the draft alone. Compass and the plugin never send it. The conditions
+for sending into a session remain unmet. See the [owner's ruling for Paseo](design-paseo-plugin.md#owner-rulings)
+and [what can reach into a session](../SECURITY.md#what-can-reach-into-a-session).
+
 ## DEC-17: the shape contract
 
 DEC-15 requires an evaluation rubric "before automatic assessments are enabled". A reader requested
