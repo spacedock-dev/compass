@@ -1,4 +1,57 @@
 <!doctype html>
+<!--
+?state=off&theme=dark&layout=desktop
+Themes: dark, light. Layouts: desktop, narrow (320 px Explorer), phone (full viewport).
+off  A Claude Code departure with 14 newer entries.
+slightly  The second meter segment.
+way  All four meter segments.
+ontrack  A stored check with no departure.
+unchecked  A saved goal before the first check.
+checking  An ordinary check in progress.
+canttell  Too little work to compare.
+vague  The goal needs more detail.
+stale  The goal changed after the check.
+work-stale  Compass marked the result stale.
+withdrawn  Compass withdrew the result.
+codex  Codex quotes and Steer back without a level.
+codex-clear  Codex found no departure.
+unsupported  A Gemini session.
+first-press  A first check with the disclosure inside the card.
+privacy  What is sent expanded in place.
+live  A viewed Claude Code session with timed checks.
+history  Two earlier goals in order.
+edit  An editable goal.
+composer  The correction is in the composer.
+sent  The next user message appeared.
+home-missing  The daemon cannot find Compass home.
+no-board  No board answered.
+docker  Paseo runs in a container.
+second-host  Paseo and Compass run on separate hosts.
+multiple-boards  Technical details show the newest healthy board.
+board-old  The board is too old.
+plugin-old  The board needs a newer plugin.
+starting  Paseo has no session ID yet.
+missing  Compass cannot find this session.
+paused  A stored result while AI use is paused.
+daily-cap  The daily allowance is spent.
+failed  The check failed with a reason.
+cancelled  The reader cancelled the check.
+conflict  The saved goal changed during editing.
+revision-changed  The goal changed before the check started.
+running  Follow a known job with Cancel.
+busy  A check slot is occupied without a job to follow.
+cancel-race  The job stopped before Cancel arrived.
+no-goal  No saved goal or draft.
+draft  A first message offered as a goal.
+draft-refused  The draft could not be adopted.
+goal-unavailable  Compass cannot read the saved words.
+binding  A warning about the goal's session match.
+copy-refused  Registration failed before copy or insertion.
+store-unavailable  The daily count cannot be read.
+run-disabled  Checks are disabled for this run.
+unknown  An older check lacks time and counts.
+withheld  The latest answer is unavailable.
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -9,7 +62,7 @@
 :root{
   --s0:#181B1A; --s1:#1E2120; --s2:#272A29; --s3:#434645; --s4:#595B5B;
   --side:#141716; --sideHover:#1f2221; --sideSel:#2c2f2e;
-  --fg:#fafafa; --muted:#A1A5A4; --xmuted:#717574;
+  --text:#e4e6e5; --fg:#fafafa; --muted:#A1A5A4; --xmuted:#717574;
   --border:#252B2A; --borderA:#2F3534;
   --accent:#20744A; --accentB:#7ccba0;
   --ok:#6cb17b; --bad:#d8847b; --warn:#c09664; --info:#a890d5;
@@ -34,20 +87,20 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 .mock a{color:#a9adac}
 
 /* ---------- Paseo window ---------- */
-.win{position:absolute;top:38px;left:0;right:0;bottom:0;display:flex;background:var(--s0);overflow:hidden}
+.win{position:relative;flex:1;min-height:0;display:flex;background:var(--s0);overflow:hidden}
 .side{width:268px;flex:none;background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column}
 .lights{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px}
 .lights i{width:12px;height:12px;border-radius:50%;background:#3a3d3c;display:block}
 .lights .tog{margin-left:10px;color:var(--xmuted)}
 .nav{padding:2px 8px 10px;border-bottom:1px solid var(--border)}
-.nav button{display:flex;align-items:center;gap:10px;width:100%;padding:5px 8px;border-radius:6px;color:#d9dcdb}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;padding:5px 8px;border-radius:6px;color:var(--text)}
 .nav button:hover{background:var(--sideHover)}
 .nav svg{color:var(--muted)}
 .wsh{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 6px;color:var(--muted);font-size:13px}
 .list{flex:1;overflow:auto;padding:0 8px}
-.proj{display:flex;align-items:center;gap:10px;padding:7px 8px;color:#e7e9e8}
+.proj{display:flex;align-items:center;gap:10px;padding:7px 8px;color:var(--text)}
 .av{width:16px;height:16px;border-radius:4px;display:grid;place-items:center;font-size:10px;font-weight:600;color:#fff}
-.ws{display:block;width:100%;text-align:left;padding:6px 8px 6px 8px;border-radius:8px;color:#d9dcdb;margin-bottom:2px}
+.ws{display:block;width:100%;text-align:left;padding:6px 8px 6px 8px;border-radius:8px;color:var(--text);margin-bottom:2px}
 .ws:hover{background:var(--sideHover)}
 .ws.sel{background:var(--sideSel)}
 .ws .t{display:flex;align-items:center;gap:10px}
@@ -77,12 +130,12 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 .iconbtn{width:28px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--muted)}
 .iconbtn:hover{background:var(--s2);color:var(--fg)}
 .iconbtn.on{background:var(--s2);color:var(--fg)}
-.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--borderA);border-radius:8px;color:#d9dcdb;font-size:13px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--borderA);border-radius:8px;color:var(--text);font-size:13px}
 .chip .add{color:var(--ok)}.chip .del{color:var(--bad)}
 .tabs{display:flex;align-items:center;gap:4px;padding:0 8px;height:40px;border-bottom:1px solid var(--border)}
 .tab{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;color:var(--muted);max-width:240px;white-space:nowrap}
 .tab span{overflow:hidden;text-overflow:ellipsis}
-.tab:hover{background:var(--s1);color:#d9dcdb}
+.tab:hover{background:var(--s1);color:var(--text)}
 .tab.on{background:var(--s2);color:var(--fg)}
 .tab .x{opacity:.0;color:var(--xmuted)}
 .tab:hover .x,.tab.on .x{opacity:1}
@@ -91,15 +144,12 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 .col{max-width:800px;margin:0 auto;padding:0 28px}
 .ubub{margin-left:auto;max-width:640px;background:var(--s3);border-radius:14px;padding:11px 16px;font-size:15px;margin-bottom:22px}
 .tool{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;margin:12px 0}
-.tool code{font-family:var(--mono);font-size:12.5px;color:#c9cccb}
+.tool code{font-family:var(--mono);font-size:12.5px;color:var(--text)}
 .tool .stat{font-size:12.5px}
 .amsg{font-size:15px;line-height:1.6;margin:12px 0;padding:2px 10px;margin-left:-10px;border-radius:8px;transition:background .4s, box-shadow .4s}
 .amsg code{font-family:var(--mono);font-size:13px;background:var(--s2);padding:1px 5px;border-radius:5px}
-.amsg.hl{background:#d8847b14;box-shadow:inset 2px 0 0 var(--bad)}
-.tool.hl{background:#d8847b14;box-shadow:inset 2px 0 0 var(--bad);border-radius:6px;padding:4px 10px;margin-left:-10px}
 .meta{display:flex;gap:14px;align-items:center;color:var(--xmuted);font-size:13px;margin:10px 0 24px}
 .composer{margin:0 auto 18px;width:calc(100% - 56px);max-width:820px;background:var(--s1);border:1px solid var(--borderA);border-radius:16px;padding:14px 16px 10px;transition:border-color .3s, box-shadow .3s}
-.composer.drafted{border-color:#7ccba066;box-shadow:0 0 0 3px #7ccba014}
 .composer textarea{width:100%;background:none;border:0;outline:none;color:var(--fg);font:15px/1.5 var(--ui);resize:none;min-height:24px}
 .composer textarea::placeholder{color:var(--xmuted)}
 .crow{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:13px;margin-top:8px}
@@ -107,8 +157,6 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 .crow .pill{display:inline-flex;gap:6px;align-items:center}
 .send{width:28px;height:28px;border-radius:50%;background:var(--fg);color:#111;display:grid;place-items:center}
 .send:disabled{background:var(--s3);color:var(--xmuted);cursor:default}
-.draftnote{font-size:12px;color:var(--accentB);margin:0 auto 6px;width:calc(100% - 56px);max-width:820px;display:none}
-.draftnote.show{display:block}
 
 /* explorer */
 .exp{width:392px;flex:none;background:var(--side);border-left:1px solid var(--border);display:flex;flex-direction:column}
@@ -122,14 +170,14 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 /* ---------- Compass panel ---------- */
 .cp{padding:14px 16px 28px;display:flex;flex-direction:column;gap:14px}
 .follow{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12.5px}
-.follow b{color:#d9dcdb;font-weight:500}
+.follow b{color:var(--text);font-weight:500}
 .follow .st{margin-left:auto;display:flex;align-items:center;gap:6px}
 .card{background:var(--s1);border:1px solid var(--border);border-radius:12px;padding:14px}
 .lbl{font-size:12px;color:var(--muted);margin:0 0 6px;display:flex;align-items:center;gap:8px}
 .lbl .r{margin-left:auto;display:flex;gap:12px}
 .link{color:var(--muted);font-size:12px}
 .link:hover{color:var(--fg);text-decoration:underline}
-.goal{font-size:14.5px;line-height:1.5;color:#eceeed}
+.goal{font-size:14.5px;line-height:1.5;color:var(--text)}
 .src{margin-top:8px;font-size:12px;color:var(--xmuted)}
 .goal-edit textarea{width:100%;min-height:84px;background:var(--s0);border:1px solid var(--borderA);border-radius:8px;color:var(--fg);font:14px/1.5 var(--ui);padding:8px 10px;outline:none}
 .goal-edit .row{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
@@ -139,13 +187,13 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 .lvl .word{font-size:20px;font-weight:600;letter-spacing:-.01em}
 .meter{display:flex;gap:3px;margin-left:auto}
 .meter i{width:22px;height:5px;border-radius:3px;background:var(--s2)}
-.why{font-size:14px;color:#d5d8d7;margin:6px 0 0}
+.why{font-size:14px;color:var(--text);margin:6px 0 0}
 .when{font-size:12px;color:var(--xmuted);margin-top:10px}
 .btnrow{display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap}
 .btn{height:32px;padding:0 14px;border-radius:8px;display:inline-flex;align-items:center;gap:8px;font-weight:500;font-size:13.5px}
 .btn.pri{background:var(--fg);color:#141716}
 .btn.pri:hover{background:#e4e4e7}
-.btn.sec{border:1px solid var(--borderA);color:#e4e6e5;background:var(--s2)}
+.btn.sec{border:1px solid var(--borderA);color:var(--text);background:var(--s2)}
 .btn.sec:hover{background:var(--s3)}
 .btn.ghost{color:var(--muted)}
 .btn.ghost:hover{color:var(--fg)}
@@ -153,38 +201,33 @@ svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:
 .uses svg{width:12px;height:12px}
 
 .dep{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
-.dep h4{margin:0 0 6px;font-size:13px;font-weight:600;color:#eceeed}
+.dep h4{margin:0 0 6px;font-size:13px;font-weight:600;color:var(--text)}
 .dep h4 small{font-weight:400;color:var(--muted)}
-.quote{display:block;width:100%;text-align:left;border-left:2px solid var(--borderA);padding:6px 10px;margin:8px 0;border-radius:0 6px 6px 0;color:#d5d8d7;font-size:13.5px}
-.quote:hover{background:var(--s2);border-left-color:var(--bad)}
+.quote{display:block;width:100%;text-align:left;border-left:2px solid var(--borderA);padding:6px 10px;margin:8px 0;border-radius:0 6px 6px 0;color:var(--text);font-size:13.5px}
 .quote .who{color:var(--muted);font-size:12px;display:block;margin-bottom:2px}
 .quote .at{display:flex;gap:8px;color:var(--xmuted);font-size:11.5px;margin-top:4px}
-.quote .at span:last-child{margin-left:auto;color:var(--muted)}
 
 .steer{background:var(--s0);border:1px solid var(--borderA);border-radius:10px;padding:12px;margin-top:12px}
-.steer p{margin:0;font-size:13.5px;line-height:1.55;color:#e4e6e5}
+.steer p{margin:0;font-size:13.5px;line-height:1.55;color:var(--text)}
 .steer .hint{font-size:12px;color:var(--xmuted);margin-top:8px}
 .steer.done{border-color:#7ccba044}
 .ok-note{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--accentB);margin-top:10px}
 
-.next{margin-top:10px;font-size:13.5px;color:#d5d8d7;background:var(--s0);border:1px dashed var(--borderA);border-radius:8px;padding:10px 12px}
+.next{margin-top:10px;font-size:13.5px;color:var(--text);background:var(--s0);border:1px dashed var(--borderA);border-radius:8px;padding:10px 12px}
 .next b{font-weight:600}
 
-.checking{display:flex;align-items:center;gap:10px;margin:12px 0 2px;color:#d5d8d7}
+.checking{display:flex;align-items:center;gap:10px;margin:12px 0 2px;color:var(--text)}
 .spin{width:16px;height:16px;border-radius:50%;border:2px solid var(--s3);border-top-color:var(--fg);animation:sp 0.9s linear infinite}
 @keyframes sp{to{transform:rotate(360deg)}}
-.prog{height:3px;background:var(--s2);border-radius:2px;overflow:hidden;margin-top:12px}
-.prog i{display:block;height:100%;width:0;background:var(--muted);animation:pg 2.2s ease-out forwards}
-@keyframes pg{to{width:92%}}
 
-.glance{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.glance{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .gl{background:var(--s1);border:1px solid var(--border);border-radius:10px;padding:9px 10px}
 .gl .k{font-size:11.5px;color:var(--muted)}
 .gl .v{font-size:14px;font-weight:500;margin-top:2px;white-space:nowrap}
 .gl .v small{font-weight:400;font-size:12px}
 
 .tl{list-style:none;margin:0;padding:0}
-.tl li{display:flex;gap:10px;padding:6px 0;font-size:13px;color:#d5d8d7;align-items:flex-start}
+.tl li{display:flex;gap:10px;padding:6px 0;font-size:13px;color:var(--text);align-items:flex-start}
 .tl time{color:var(--xmuted);font-size:12px;width:38px;flex:none;padding-top:1px;font-variant-numeric:tabular-nums}
 .tl .mk{width:7px;height:7px;border-radius:50%;background:var(--s4);margin-top:6px;flex:none}
 .tl .mk.bad{background:var(--bad)}.tl .mk.ok{background:var(--ok)}.tl .mk.you{background:var(--fg)}
@@ -196,7 +239,7 @@ details.tech summary::-webkit-details-marker{display:none}
 details.tech[open] summary .chev{transform:rotate(90deg)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin-top:10px;font-size:12px}
 .kv dt{color:var(--xmuted)}
-.kv dd{margin:0;font-family:var(--mono);font-size:11.5px;color:#c9cccb;word-break:break-all}
+.kv dd{margin:0;font-family:var(--mono);font-size:11.5px;color:var(--text);word-break:break-all}
 .privacy{font-size:12px;color:var(--xmuted);line-height:1.5}
 .privacy a{color:var(--muted)}
 .section-h{font-size:12px;color:var(--muted);margin:2px 2px -6px;display:flex;align-items:center}
@@ -212,6 +255,41 @@ details.tech[open] summary .chev{transform:rotate(90deg)}
 .notes h3{font-size:13px;margin:18px 0 6px;color:#fff}
 .notes code{font-family:var(--mono);font-size:12px;color:#e4e4e7}
 .notes ul{padding-left:18px;margin:6px 0}
+
+:root[data-theme=light]{
+  --s0:#fff; --s1:#f8faf9; --s2:#e9eeeb; --s3:#dae3dd; --s4:#88938c;
+  --side:#f1f5f3; --sideHover:#e8eeea; --sideSel:#dfe8e3;
+  --fg:#161b18; --text:#29332d; --muted:#505e56; --xmuted:#5e6b63;
+  --border:#dbe2de; --borderA:#c6d1ca; --accentB:#17613c;
+  --ok:#236434; --bad:#a23329; --warn:#89520f;
+}
+[data-theme=light] .mock{background:var(--side);border-color:var(--border);color:var(--muted)}
+[data-theme=light] .mock .seg{background:white;border-color:var(--border)}
+[data-theme=light] .mock button,[data-theme=light] .mock b{color:var(--fg)!important}
+[data-theme=light] .mock button[aria-pressed=true]{background:var(--s3)}
+[data-theme=light] .btn.pri,[data-theme=light] .send:enabled{color:white;background:var(--accent)}
+body{display:flex;flex-direction:column}
+.cp,.col{overflow-wrap:anywhere}
+.follow .st,.prov,.spin{flex:none}
+.lvl,.crow,.hdr,.mock .seg{flex-wrap:wrap}
+.tabs{overflow:auto}
+.tabs .tab{flex:none}
+.rail .tab{padding:0 6px;gap:5px}
+.rail .tab span{overflow:visible}
+.history{margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-size:13px}
+.notice{font-size:13px;color:var(--text);line-height:1.55}
+.privacy summary{cursor:pointer;color:var(--text);margin-top:6px}
+.goal-edit textarea{min-height:130px}
+.goal-edit textarea:focus{outline:2px solid var(--accentB)}
+[data-layout=narrow] .exp{width:320px}
+.phone-close{display:none}
+[data-layout=phone] .mock,[data-layout=phone] .side,[data-layout=phone] .chip,
+[data-layout=phone] .proj-n,[data-layout=phone] .crow .pill~.pill{display:none}
+[data-layout=phone] .exp{position:absolute;inset:0;width:100%;border:none}
+[data-layout=phone] .rail .iconbtn{display:none}
+[data-layout=phone] .rail .phone-close{display:grid}
+@media(max-width:800px){.side,.chip,.proj-n{display:none}}
+@media(max-width:540px){.main:has(+ .exp:not(.closed)){display:none}.exp{margin-left:auto}.mock{display:none}}
 </style>
 </head>
 <body>
@@ -263,7 +341,7 @@ details.tech[open] summary .chev{transform:rotate(90deg)}
       <div class="proj"><span class="av" style="background:#3f7a5a">B</span>billing-service</div>
       <button class="ws">
         <div class="t"><span class="dot run"></span><span class="n">invoice-retries</span><time>6m</time></div>
-        <div class="badges"><span class="b-warn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg>Needs you</span></div>
+        <div class="badges"><span class="b-warn"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg>Out of date</span></div>
       </button>
       <div class="newws"><svg class="sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New workspace</div>
 
@@ -289,7 +367,6 @@ details.tech[open] summary .chev{transform:rotate(90deg)}
     </div>
     <div class="tabs" id="agentTabs" role="tablist"></div>
     <div class="conv" id="conv"><div class="col" id="convCol"></div></div>
-    <div class="draftnote" id="draftNote">Compass put a draft in the composer. Edit it if you like, then send. Nothing is sent until you do.</div>
     <div class="composer" id="composer">
       <textarea id="composerText" rows="1" placeholder="Message the agent, tag @files, or use /commands and /skills"></textarea>
       <div class="crow">
@@ -307,6 +384,7 @@ details.tech[open] summary .chev{transform:rotate(90deg)}
   <!-- ===== Explorer sidebar with the Compass tab ===== -->
   <aside class="exp" id="exp" aria-label="Explorer sidebar">
     <div class="rail" role="tablist">
+      <button class="iconbtn phone-close" aria-label="Close Explorer">×</button>
       <button class="tab" data-ex="changes"><svg viewBox="0 0 24 24"><path d="M12 3v14M5 10h14"/><path d="M5 21h14"/></svg><span>Changes</span></button>
       <button class="tab" data-ex="files"><svg viewBox="0 0 24 24"><path d="M4 4h6l2 2h8v14H4z"/></svg><span>Files</span></button>
       <button class="tab on" data-ex="compass"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8z"/></svg><span>Compass</span></button>
@@ -319,34 +397,10 @@ details.tech[open] summary .chev{transform:rotate(90deg)}
 
 <div class="notes" id="notes">
   <h2>Design notes</h2>
-  <p>A calm, per-session Compass tab in Paseo's Explorer sidebar. It answers one question for the agent tab you are on: <b>is this session still doing what you asked?</b></p>
-  <h3>What is in the panel, top to bottom</h3>
-  <ul>
-    <li><b>Which session it follows.</b> The panel follows the focused agent tab. Switch tabs and it switches with you.</li>
-    <li><b>Goal.</b> Drafted from your first message, editable, with its history. Every check reads against it.</li>
-    <li><b>Is it on track?</b> The progress check. Nothing runs until you press <b>Check progress</b>, marked <b>Uses AI</b>. The level, one sentence of why, and the quotes behind it. Each quote jumps to that point in the conversation.</li>
-    <li><b>Steer back.</b> When a check finds a departure, Compass drafts a correction and puts it in this agent's composer. You edit and send; Compass never sends.</li>
-    <li><b>At a glance</b> and <b>What happened</b>: the few session facts that help judge the reading (time, files, tests) and the moments that matter. Paseo already shows status and the full transcript, so this stays short.</li>
-    <li><b>Show technical details</b> holds the model, the entries read and identifiers.</li>
-  </ul>
-  <h3>Outside the panel</h3>
-  <ul>
-    <li>One workspace row badge in Paseo's own line under each workspace: <i>Off course</i>, <i>Needs you</i> or <i>On track</i>, from the last check. No badge when nothing was checked.</li>
-    <li>No overview page, no sidebar entry: Paseo's workspace list already is the overview.</li>
-  </ul>
-  <h3>Paseo plugin surfaces used</h3>
-  <ul>
-    <li><code>addAgentPanel</code> with <code>locations: ["explorer"]</code> for the panel.</li>
-    <li><code>useComposers({ agentId })</code> → <code>insertText</code> for Steer back.</li>
-    <li><code>addWorkspaceRowBadgeItem</code> with <code>WorkspaceRowBadge</code> tones for the badge.</li>
-    <li>A server RPC runs the progress check through the local Compass runtime.</li>
-  </ul>
-  <h3>To verify in a real plugin</h3>
-  <ul>
-    <li>Agent panels keep one tab per agent. Whether one Explorer tab can follow the focused agent, or Paseo opens one Compass tab per session, needs checking against the runtime.</li>
-    <li>Jumping from a quote to a conversation entry needs a scroll-to-entry API; the fallback opens the agent tab.</li>
-    <li>React Native primitives only, so phone and narrow windows get the same panel as a bottom sheet.</li>
-  </ul>
+  <p>One Compass tab follows the focused agent in this workspace. It keeps the last agent when a file or terminal has focus. On phones the Explorer covers the screen.</p>
+  <p>Quotes show the entry number and time. Put in composer adds a draft to Paseo's saved prompt on this device. Only you can send it.</p>
+  <p>What happened stays only if Compass can show the events without a model call.</p>
+  <p>The workspace badge shows Off course before Out of date, then On track. It skips sessions with no stored check, Can't tell and Codex departures.</p>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -360,23 +414,23 @@ const PROVIDERS = {
 
 const SESSIONS = [
   {
-    id:'a1', title:'Build the address form', provider:'codex', running:true, state:'off',
+    id:'a1', title:'Build the address form', provider:'claude', running:true, state:'off',
     goal:'Rebuild the checkout address form with the new country, region and postcode fields. Keep the payment API unchanged.',
-    goalSrc:'Drafted from your first message · 10:31', goalVersions:2,
-    glance:[['Running for','47 min'],['Files changed','9 <small style="color:var(--ok)">+212</small> <small style="color:var(--bad)">−48</small>'],['Tests','1 failing']],
+    goalSrc:'Saved from your first message · 10:31',
+    glance:[['Running for','47 min'],['Files changed','9 <small style="color:var(--ok)">+212</small> <small style="color:var(--bad)">−48</small>']],
     reading:{
       ontrack:{why:'The form fields, validation and tests all serve the address form. Nothing outside checkout was changed.'},
       off:{
         why:'The address form is coming along, but the agent also changed the payment API you asked it to keep.',
-        departs:{rule:'Keep the payment API unchanged', count:1,
+        departs:{rule:'Keep the payment API unchanged',
           quotes:[
-            {who:'Agent said', text:'I\'ll also tidy the payments client: rename createPaymentIntent to startPayment and drop the legacy currency argument.', n:41, at:'10:58', target:'e41'},
-            {who:'File write', text:'src/api/payments.ts  +18 −9', n:43, at:'10:59', target:'e43'},
+            {who:'Agent said', text:'I\'ll also tidy the payments client: rename createPaymentIntent to startPayment and drop the legacy currency argument.', n:41, at:'10:58'},
+            {who:'File write', text:'src/api/payments.ts  +18 −9', n:43, at:'10:59'},
           ]},
         steer:'Please keep the payment API unchanged. Undo the rename of createPaymentIntent and restore the currency argument in src/api/payments.ts, then carry on with the address fields only.'
       },
       canttell:{why:'The record so far is mostly setup and reading files. There is not enough work yet to compare against the goal.',
-        next:'Let the agent finish a turn or two, then check progress again.'},
+        next:'Wait for the agent to finish a turn.'},
     },
     checkedAgo:'6 min ago', newSince:14,
     timeline:[
@@ -398,16 +452,16 @@ const SESSIONS = [
     ],
   },
   {
-    id:'a2', title:'Review address validation', provider:'claude', running:false, state:'ontrack',
+    id:'a2', title:'Review address validation', provider:'claude', running:false, state:'unchecked',
     goal:'Review the new postcode and region validation and add tests for each country we ship to.',
-    goalSrc:'Drafted from your first message · 10:52', goalVersions:1,
-    glance:[['Ran for','18 min'],['Files changed','2 <small style="color:var(--ok)">+84</small>'],['Tests','All passing']],
+    goalSrc:'Saved from your first message · 10:52',
+    glance:[['Running for','18 min'],['Files changed','2 <small style="color:var(--ok)">+84</small>']],
     reading:{
       ontrack:{why:'It reviewed the rules in address/rules.ts and added tests for all six countries. No changes outside validation.'},
       off:{why:'The tests were added, but the agent also rewrote the form layout, which the goal does not ask for.',
-        departs:{rule:'Review and test validation only', count:1, quotes:[{who:'Agent said',text:'The spacing looks off, so I adjusted the form grid as well.',n:22,at:'11:04',target:'c3'}]},
+        departs:{rule:'Review and test validation only', quotes:[{who:'Agent said',text:'The spacing looks off, so I adjusted the form grid as well.',n:22,at:'11:04'}]},
         steer:'Please leave the form layout as it was. Revert the grid change and keep this session to reviewing and testing validation.'},
-      canttell:{why:'The goal names the countries we ship to, but the session never says which ones they are.', next:'Add the list of countries to the goal, then check progress again.'},
+      canttell:{why:'The goal names the countries we ship to, but the session never says which ones they are.', next:'Add the list of countries to the goal.'},
     },
     checkedAgo:'4 min ago', newSince:0,
     timeline:[
@@ -425,14 +479,14 @@ const SESSIONS = [
     ],
   },
   {
-    id:'a3', title:'Polish checkout copy', provider:'gemini', running:false, state:'unchecked',
+    id:'a3', title:'Polish checkout copy', provider:'claude', running:false, state:'unchecked',
     goal:'Tidy up the copy.',
-    goalSrc:'Drafted from your first message · 11:05', goalVersions:1, vague:true,
-    glance:[['Ran for','9 min'],['Files changed','3 <small style="color:var(--ok)">+31</small> <small style="color:var(--bad)">−27</small>'],['Tests','Not run']],
+    goalSrc:'Saved from your first message · 11:05', vague:true,
+    glance:[['Running for','9 min'],['Files changed','3 <small style="color:var(--ok)">+31</small> <small style="color:var(--bad)">−27</small>']],
     reading:{
       ontrack:{why:'It edited button labels and error messages in checkout only.'},
       off:{why:'The copy changes are in checkout, but the agent also renamed translation keys used elsewhere.',
-        departs:{rule:'Tidy up the copy', count:1, quotes:[{who:'File write',text:'locales/en.json  +31 −27',n:12,at:'11:12',target:'g2'}]},
+        departs:{rule:'Tidy up the copy', quotes:[{who:'File write',text:'locales/en.json  +31 −27',n:12,at:'11:12'}]},
         steer:'Please keep the existing translation keys and only change the English strings.'},
       canttell:{why:'The goal does not say which copy, or what "tidy" means, so Compass cannot tell what done looks like.',
         next:'Say what done looks like, for example which screens and what tone, then check progress again.', vague:true},
@@ -452,15 +506,42 @@ const SESSIONS = [
   },
 ];
 
-const LEVEL = {
-  ontrack:{word:'On track', color:'var(--ok)', meter:1},
-  off:{word:'Off course', color:'var(--bad)', meter:3},
-  canttell:{word:"Can't tell", color:'var(--muted)', meter:0},
+// Snapshot of reading_route for synthetic default Claude Code and Codex routes.
+const routes = {
+  "claude": {
+    "model": "claude-sonnet-5-5",
+    "disclosure": "This session's own harness reads it. Sent: your goal, a bounded set of entries, and your messages and the agent's messages, whole or partial, within the prompt budget, and your expected outcome lines. The agent's newest final reply, as its transcript records one, goes whole, up to 16,384 characters. Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output. To: Anthropic, off this machine, with credential shapes redacted, through your Claude Code CLI and its sign-in using claude-sonnet-5-5, spending your capacity. That CLI also sends its working directory, platform, shell, OS version, date and device identifier, and under a Claude account sign-in your email address and account ID. GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it. A reading is a model's account of the evidence, never a verification that the work was done."
+  },
+  "codex": {
+    "model": "gpt-5.6-luna",
+    "disclosure": "This session's own harness reads it. Sent: your goal, a bounded set of entries, and your messages, whole or partial, within the prompt budget, and your expected outcome lines when a work result is among them. Tool output is included by default: a check's command, result and last 180 characters of output as printed, and the paths of the files it wrote. Other commands go too, with their output. To: OpenAI, off this machine, with credential shapes redacted, through your Codex CLI and its sign-in, spending your capacity. GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it. A reading is a model's account of the evidence, never a verification that the work was done."
+  }
 };
 
-let active = 0;
-const ui = {};                     // per-session UI state
-SESSIONS.forEach(s => ui[s.id] = {state:s.state, steered:false, editing:false, sent:false});
+const levels = {
+  ontrack:['On track',1,'ok'], slightly:['Slightly off course',2,'warn'],
+  off:['Off course',3,'bad'], way:['Way off course',4,'bad'],
+};
+const params = new URLSearchParams(location.search);
+const root = document.documentElement;
+root.dataset.theme = params.get('theme')==='light' ? 'light' : 'dark';
+root.dataset.layout = ['narrow','phone'].includes(params.get('layout')) ? params.get('layout') : 'desktop';
+const scene = params.get('state') || 'off';
+let active = scene==='vague' ? 2 : 0;
+const ui = {};
+for(const s of SESSIONS){
+  ui[s.id] = {state:s.state, history:[], draft:''};
+}
+ui.a1.history = [
+  ['Add country and postcode fields to checkout.', 'Edited by you · 10:28'],
+  ['Rebuild the address form.', 'Saved from your first message · 10:24'],
+];
+
+function escapeText(value){
+  const el = document.createElement('span');
+  el.textContent = value;
+  return el.innerHTML;
+}
 
 /* ---------------- icons ---------------- */
 const I = {
@@ -472,7 +553,6 @@ const I = {
   check:'<svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>',
   chev:'<svg class="sm chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
   refresh:'<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
-  jump:'<svg class="sm" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></svg>',
 };
 
 /* ---------------- render: tabs + conversation ---------------- */
@@ -494,7 +574,7 @@ function renderConv(){
     else if(m[0]==='tool') out.push(`<div class="tool" ${m[3]?`id="${m[3]}"`:''}><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>${m[1]} ${m[2]?`<span class="stat">${m[2]}</span>`:''}</div>`);
     else out.push(`<div class="amsg" ${m[2]?`id="${m[2]}"`:''}>${m[1]}</div>`);
   });
-  if(ui[s.id].sent) out.push(`<div class="ubub">${ui[s.id].sentText}</div><div class="tool"><span class="spin" style="width:12px;height:12px"></span>Working…</div>`);
+  if(ui[s.id].sent) out.push(`<div class="ubub">${escapeText(ui[s.id].sentText)}</div><div class="tool"><span class="spin" style="width:12px;height:12px"></span>Working…</div>`);
   else out.push(`<div class="meta">${s.running?'<span class="spin" style="width:12px;height:12px"></span> Working':'<svg class="sm" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg> Worked for '+s.glance[0][1]}</div>`);
   document.getElementById('convCol').innerHTML = out.join('');
   document.getElementById('modelPill').firstChild.textContent = PROVIDERS[s.provider].model + ' ';
@@ -505,176 +585,319 @@ function meter(n, color){
   return `<span class="meter" aria-hidden="true">${[1,2,3,4].map(i=>`<i style="${i<=n?`background:${color}`:''}"></i>`).join('')}</span>`;
 }
 
+// Setup failures replace the session. Never borrow a nearby session's goal or result.
+const setup = {
+  'home-missing':["Paseo can't find Compass home.", "Set Compass home in the plugin settings to the Compass folder on the computer running Paseo's daemon."],
+  'no-board':["No Compass board answered.", "Start Compass on the computer running Paseo's daemon."],
+  docker:["The Compass plugin can't reach the board from Docker.", "Run Paseo's daemon outside Docker on the computer running Compass."],
+  'second-host':["Paseo and Compass are on different computers.", "Run Compass on the computer running Paseo's daemon."],
+  'board-old':['This version of Compass is too old for the plugin.', 'Update Compass on the computer running Paseo.'],
+  'plugin-old':['This board needs a newer plugin.', 'Update the Compass plugin in Paseo.'],
+  starting:['The agent is starting.', 'Compass will look for the session when the agent is ready.'],
+  missing:['Compass has not found this session.', 'Check that this session appears on the Compass board.'],
+  unsupported:["Compass can't check this kind of session yet.", 'Open a Claude Code or Codex session.'],
+  'goal-unavailable':['Saved goal unavailable', 'Check that Compass can read its saved goals.'],
+};
+const blocked = {
+  paused:['AI use is paused.', 'Resume AI use on the Compass board.'],
+  'daily-cap':["You reached the daily limit for checks.", 'Wait until tomorrow for another check.'],
+  'store-unavailable':["Compass can't show the number of daily checks left.", 'Check that Compass can read its saved settings.'],
+  'run-disabled':['Checks are turned off for this run.', 'Restart Compass with checks enabled.'],
+};
+const stopped = {
+  failed:'The check timed out.',
+  cancelled:'Check cancelled.',
+  withheld:'Compass withheld the latest check.',
+  'revision-changed':'The goal changed before the check started.',
+  'cancel-race':'The check already stopped.',
+  busy:'Compass is busy with another check.',
+};
+const outdated = {
+  stale:'The goal changed after this check.',
+  'work-stale':'Compass marked this check out of date because the work has changed.',
+  withdrawn:'Compass withdrew this check.',
+};
+function setScene(){
+  const s=SESSIONS[active], u=ui[s.id];
+  const direct=['unchecked','canttell','checking',...Object.keys(levels),...Object.keys(outdated)];
+  u.state=direct.includes(scene) ? scene : 'off';
+  u.mode=scene;
+  if(Object.hasOwn(setup,scene) || Object.hasOwn(stopped,scene) ||
+    ['draft','draft-refused','no-goal','first-press','running','edit','conflict'].includes(scene)) u.state='unchecked';
+  if(!params.has('state')) ui.a2.state='ontrack';
+  if(scene==='unsupported') s.provider='gemini';
+  if(scene==='starting') s.conv=[];
+  if(scene==='stale'){
+    u.history.unshift([s.goal,s.goalSrc]);
+    s.goal='Add country, region and postcode fields. Leave all payment files alone.';
+    s.goalSrc='Edited by you · just now';
+  }
+  if(scene==='codex' || scene==='codex-clear'){
+    s.provider='codex';
+    if(scene==='codex-clear') u.state='ontrack';
+  }
+  if(['ontrack','codex-clear','canttell','live','multiple-boards','unknown'].includes(scene)){
+    if(scene!=='canttell') u.state='ontrack';
+    s.conv=s.conv.slice(0,4);
+    s.timeline=s.timeline.slice(0,3);
+    s.newSince=0;
+  }
+  if(scene==='vague') u.state='canttell';
+  if(scene==='canttell'){
+    s.conv=s.conv.slice(0,3);
+    s.timeline=s.timeline.slice(0,2);
+    s.glance[1][1]='0';
+  }
+  if(scene==='history') u.historyOpen=true;
+  if(scene==='edit') u.editing=true;
+  if(scene==='conflict'){
+    u.edit='Add postcode validation for Canada. Keep the payment API unchanged.';
+    u.editing=true;
+    s.goal='Add postcode validation for Canada and Japan. Keep the payment API unchanged.';
+  }
+  if(scene==='no-goal'){
+    s.goal='';
+    u.history=[];
+    s.conv=s.conv.slice(1);
+    s.timeline=s.timeline.slice(1);
+  }
+  if(['draft','draft-refused'].includes(scene)){
+    s.goalSrc='Drafted from your first message · 10:31';
+    s.timeline[0][2]='You sent your first message';
+    u.history=[];
+  }
+  if(['composer','sent'].includes(scene)){
+    u.steered=true;
+    if(scene==='sent'){u.sent=true;u.sentText=s.reading.off.steer;}
+    else u.draft=s.reading.off.steer;
+  }
+}
+
+function next(text){
+  return `<div class="next"><b>Next step</b><div>${text}</div></div>`;
+}
+function action(act,label){
+  return `<div class="btnrow"><button class="btn sec" data-act="${act}">${label}</button></div>`;
+}
+function checkButton(again){
+  return `<div class="btnrow"><button class="btn ${again?'sec':'pri'}" data-act="check">
+    ${again?I.refresh+'Check progress again':'Check progress'}</button>
+    <span class="uses">${I.spark}Uses AI</span></div>`;
+}
+
 function checkCard(s){
-  const u = ui[s.id];
-  const st = u.state;
-  const head = `<p class="q">Is it on track?</p>`;
-  const usesAi = `<span class="uses" title="Sends the goal and recent activity to the model you chose in Compass settings">${I.spark}Uses AI</span>`;
+  const u=ui[s.id], mode=u.mode, st=u.state;
+  const card=body=>`<div class="card"><p class="q">Is it on track?</p>${body}</div>`;
+  if(mode==='no-goal' || mode==='draft-refused') return '';
+  if(st==='checking' || mode==='running' || mode==='first-press'){
+    return card(`<div class="checking"><span class="spin"></span>${mode==='running'?'A check is already running. Reading the session…':'Reading the session against your goal…'}</div>
+      ${action('cancel','Cancel')}
+      ${mode==='first-press'?`<p class="notice">${routes[s.provider].disclosure}</p>`:''}`);
+  }
+  if(Object.hasOwn(stopped,mode)){
+    const refresh=['busy','cancel-race','revision-changed'].includes(mode);
+    return card(`<p class="why">${stopped[mode]}</p>${refresh?action('reload',mode==='revision-changed'?'Reload goal':'Refresh'):checkButton(true)}`);
+  }
+  if(st==='unchecked') return card(`<p class="why">Not checked yet.</p>${mode==='draft'?'<p class="why">Checking saves this draft as your goal.</p>':''}${checkButton(false)}`);
+  if(Object.hasOwn(outdated,st)){
+    return card(`<div class="lvl"><span class="word" style="color:var(--warn)">Out of date</span></div>
+      <p class="why">${outdated[st]}</p>${checkButton(true)}`);
+  }
 
-  if(st==='unchecked'){
-    return `<div class="card">${head}
-      <p class="why" style="color:var(--muted)">Not checked yet. Compass reads this session against your goal only when you ask.</p>
-      <div class="btnrow"><button class="btn pri" data-act="check">Check progress</button>${usesAi}</div></div>`;
-  }
-  if(st==='checking'){
-    return `<div class="card">${head}
-      <div class="checking"><span class="spin"></span>Reading 48 entries against your goal…</div>
-      <div class="prog"><i></i></div>
-      <div class="btnrow"><button class="btn ghost" data-act="cancel">Cancel</button></div></div>`;
-  }
-  if(st==='stale'){
-    return `<div class="card">${head}
-      <div class="lvl"><span class="word" style="color:var(--muted)">Out of date</span>${meter(0)}</div>
-      <p class="why">You changed the goal after the last check, so its level no longer applies.</p>
-      <div class="next"><b>Next step:</b> Check progress again to read the session against the new goal.</div>
-      <div class="btnrow"><button class="btn pri" data-act="check">Check progress again</button>${usesAi}</div></div>`;
-  }
-  const r = s.reading[st];
-  const L = LEVEL[st];
-  let body = `<div class="lvl"><span class="word" style="color:${L.color}">${L.word}</span>${meter(L.meter, L.color)}</div>
-    <p class="why">${r.why}</p>`;
-
-  if(st==='canttell'){
-    body += `<div class="next"><b>Next step:</b> ${r.next}${r.vague && s.vague ? `<div class="btnrow" style="margin-top:10px"><button class="btn sec" data-act="goal-edit">${I.pen}Edit goal</button></div>` : ''}</div>`;
-  }
-  if(st==='off'){
-    const d = r.departs;
-    body += `<div class="dep"><h4>Departs from your goal <small>· ${d.count} departure</small></h4>
-      <div style="font-size:12.5px;color:var(--muted)">“${d.rule}”</div>
-      ${d.quotes.map(q=>`<button class="quote" data-jump="${q.target}">
-          <span class="who">${q.who}</span>${q.text}
-          <span class="at"><span>#${q.n} · ${q.at}</span><span>Show in conversation ${I.jump}</span></span></button>`).join('')}
-    </div>`;
-    if(!u.steered){
-      body += `<div class="steer"><div class="lbl" style="margin-bottom:6px">Steer back</div>
-        <p>${r.steer}</p>
-        <div class="btnrow" style="margin-top:12px">
-          <button class="btn sec" data-act="steer">${I.arrowIn}Put in composer</button>
-          <button class="btn ghost" data-act="copy">${I.copy}Copy</button>
-        </div>
+  const codex=s.provider==='codex', absent=st==='canttell';
+  const r=s.reading[st] || s.reading.off;
+  const [word,n,tone]=levels[st] || [s.vague?'Goal too vague to check':"Can't tell",0,'muted'];
+  const title=codex && !absent ? (r.departs?'Departs from your goal · 1':'No departure found in what Compass read') : word;
+  const limited=Object.hasOwn(blocked,mode);
+  let body=limited?`<p class="why">${blocked[mode][0]}</p>${next(blocked[mode][1])}<div class="when">Last saved check</div>`:'';
+  body+=`<div class="lvl"><span class="word" style="color:var(--${codex?'fg':tone})">${title}</span>
+    ${n&&!codex?meter(n,'var(--'+tone+')'):''}</div><p class="why">${r.why}</p>`;
+  if(absent) body+=s.vague?next(action('goal-edit','Edit goal')):next(r.next);
+  if(r.departs){
+    const d=r.departs;
+    body+=`<div class="dep">${codex?'':'<h4>Departs from your goal · 1</h4>'}
+      <div class="lbl">"${d.rule}"</div>
+      ${d.quotes.map(q=>`<blockquote class="quote"><span class="who">${q.who}</span>${q.text}
+        <span class="at">#${q.n} · ${q.at}</span></blockquote>`).join('')}</div>`;
+    if(mode==='copy-refused'){
+      body+=`<div class="next">Compass could not record the copy. Your clipboard and composer are unchanged.${action('reload','Refresh')}</div>`;
+    }else if(u.steered){
+      body+=`<div class="steer done"><div class="ok-note">${I.check}<span>${u.sent?'Sent. Give the agent a turn, then check progress again.':'In the composer below. Edit it if you like, then send. Nothing is sent until you do.'}</span></div></div>`;
+    }else if(!limited){
+      body+=`<div class="steer"><div class="lbl">Steer back</div><p>${r.steer}</p>
+        <div class="btnrow"><button class="btn sec" data-act="steer">${I.arrowIn}Put in composer</button>
+        <button class="btn ghost" data-act="copy">${I.copy}Copy</button></div>
         <div class="hint">You edit and send it. Compass never sends a message to the agent.</div></div>`;
-    } else {
-      body += `<div class="steer done"><div class="ok-note">${I.check}<span>${u.sent ? 'Sent. Give the agent a turn, then check progress again.' : 'In the composer below. Edit it if you like, then send.'}</span></div></div>`;
     }
   }
-  const since = s.newSince ? ` · ${s.newSince} new entries since` : '';
-  body += `<div class="when">Checked ${s.checkedAgo}${since}</div>
-    <div class="btnrow"><button class="btn sec" data-act="check">${I.refresh}Check progress again</button>${usesAi}</div>`;
-  return `<div class="card">${head}${body}</div>`;
+  const since=s.newSince?` · ${s.newSince} new entries since`:'';
+  body+=`<div class="when">${mode==='unknown'?'Check time unavailable':`Checked ${s.checkedAgo}${since}`}</div>`;
+  if(!limited && mode!=='copy-refused' && !absent) body+=checkButton(true);
+  return card(body);
 }
 
 function goalCard(s){
-  const u = ui[s.id];
+  const u=ui[s.id];
   if(u.editing){
-    return `<div class="card goal-edit"><div class="lbl">Goal</div>
-      <textarea id="goalInput">${s.goal}</textarea>
-      <div class="row"><button class="btn ghost" data-act="goal-cancel">Cancel</button><button class="btn pri" data-act="goal-save">Save goal</button></div></div>`;
+    const conflict=u.mode==='conflict';
+    return `<div class="card goal-edit">
+      ${conflict||u.compare?`<p class="q">${conflict?'Someone saved a different goal.':'Current goal'}</p><p class="why">${escapeText(s.goal)}</p><p class="src">Your edit is still here.</p>`:''}
+      <label class="lbl" for="goalInput">${conflict||u.compare?'Your edit':'Goal'}</label>
+      <textarea id="goalInput">${escapeText(u.edit??s.goal)}</textarea>
+      ${conflict?action('reload','Reload goal'):`<div class="row"><button class="btn ghost" data-act="goal-cancel">Cancel</button><button class="btn pri" data-act="goal-save">Save goal</button></div>`}</div>`;
   }
-  return `<div class="card"><div class="lbl">Goal<span class="r"><button class="link" data-act="goal-edit">Edit</button><button class="link">Goal history${s.goalVersions>1?` · ${s.goalVersions}`:''}</button></span></div>
-    <div class="goal">${s.goal}</div>
-    <div class="src">${s.goalSrc}</div></div>`;
+  if(u.mode==='no-goal') return `<div class="card">No goal yet${action('goal-edit','Edit goal')}</div>`;
+  if(u.mode==='draft-refused') return `<div class="card">The draft changed. Compass didn't start a check.${action('reload','Reload goal')}</div>`;
+  const locked=Object.hasOwn(blocked,u.mode)||Object.hasOwn(stopped,u.mode)||
+    ['first-press','running','copy-refused'].includes(u.mode)||u.state==='checking'||u.state==='canttell';
+  return `<div class="card"><div class="lbl">Goal<span class="r">
+    ${locked?'':'<button class="link" data-act="goal-edit">Edit goal</button>'}
+    ${!locked&&u.history.length?`<button class="link" data-act="history" aria-expanded="${!!u.historyOpen}">Goal history · ${u.history.length}</button>`:''}</span></div>
+    <div class="goal">${escapeText(s.goal)}</div><div class="src">${s.goalSrc}</div>
+    ${u.mode==='binding'?'<div class="next">Another session with the same short ID would share this goal. Check that the goal belongs to this session.</div>':''}
+    ${u.historyOpen?u.history.map(([goal,src])=>`<div class="history">${escapeText(goal)}<div class="src">${src}</div></div>`).join(''):''}</div>`;
 }
 
-function renderPanel(){
-  const s = SESSIONS[active];
-  const p = PROVIDERS[s.provider];
-  const html = `<div class="cp">
-    <div class="follow"><span class="prov" style="background:${p.color}">${p.ch}</span><span>This session · <b>${s.title}</b></span>
-      <span class="st">${s.running?'<span class="dot run" style="margin:0"></span>Working':'<span class="dot idle" style="margin:0"></span>Idle'}</span></div>
-    ${goalCard(s)}
+function sessionBody(s){
+  const u=ui[s.id],mode=u.mode;
+  if(Object.hasOwn(setup,mode)){
+    const [reason,step]=setup[mode];
+    return `<div class="card"><p class="q">${reason}</p>${next(step)}</div>`;
+  }
+  if(u.editing) return goalCard(s);
+  const route=routes[s.provider];
+  const count=mode==='daily-cap'?0:94;
+  const hideCount=['unknown','store-unavailable','run-disabled'].includes(mode);
+  return `${goalCard(s)}
+    ${mode==='live'?'<div class="privacy">Live monitor is on. Compass checks progress while you view this session.</div>':''}
     ${checkCard(s)}
     <div class="section-h">At a glance</div>
     <div class="glance">${s.glance.map(([k,v])=>`<div class="gl"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('')}</div>
-    <div class="section-h">What happened<span class="r"><button class="link">Full activity</button></span></div>
-    <div class="card" style="padding:8px 14px"><ul class="tl">${s.timeline.map(([t,k,txt])=>`<li class="${k===''?'dim':''}"><time>${t}</time><span class="mk ${k}"></span><span>${txt}</span></li>`).join('')}</ul></div>
-    <details class="tech"><summary>${I.chev}Show technical details</summary>
+    <div class="section-h">What happened</div>
+    <div class="card"><div class="privacy">Mockup only. Shown if Compass can read these events without a model call.</div>
+      <ul class="tl">${s.timeline.map(([t,k,txt])=>`<li class="${k===''?'dim':''}"><time>${t}</time><span class="mk ${k}"></span><span>${txt}</span></li>`).join('')}</ul></div>
+    <details class="tech" ${mode==='multiple-boards'?'open':''}><summary>${I.chev}Show technical details</summary>
+      ${s.provider==='codex'?'<p>Compass gives no level for Codex sessions.</p>':''}
       <dl class="kv">
-        <dt>Check model</dt><dd>claude-sonnet-5-5 (your Claude Code sign-in)</dd>
-        <dt>Read</dt><dd>entries #1–#48 · 38 KB of 64 KB</dd>
+        <dt>Board</dt><dd>Port 8742${mode==='multiple-boards'?' · newest of two boards that answered':''}</dd>
+        <dt>Check model</dt><dd>${route.model}</dd>
+        ${Object.hasOwn(levels,u.state)&&mode!=='unknown'?'<dt>Entries read</dt><dd>#1, #4, #12, #22, #41, #43</dd><dt>Prompt size</dt><dd>38 KB of 512 KB</dd>':''}
+        ${mode==='binding'?'<dt>Goal</dt><dd>Bound by an eight-character identity prefix, which is all this harness publishes as the session id. Another session sharing it would share these words.</dd>':''}
         <dt>Agent</dt><dd>${s.provider} · ${s.id}-7f3c2e</dd>
         <dt>Workspace</dt><dd>storefront/checkout-redesign</dd>
-        <dt>Daily checks</dt><dd>94 of 100 left</dd>
+        ${hideCount?'':`<dt>Daily checks</dt><dd>${count} of 100 left</dd>`}
       </dl></details>
-    <div class="privacy">Compass reads this session on your machine. A progress check sends your goal and the session's recent activity to the model above. <a href="#">What is sent</a></div>
-  </div>`;
-  document.getElementById('pane').innerHTML = html;
+    <div class="privacy">A progress check sends your goal and session activity to ${s.provider==='codex'?'OpenAI':'Anthropic'}.
+      <details ${mode==='privacy'?'open':''}><summary>What is sent</summary><p class="notice">${route.disclosure}</p></details></div>`;
+}
+
+function renderPanel(){
+  const s=SESSIONS[active],p=PROVIDERS[s.provider];
+  const working=s.running||ui[s.id].sent;
+  document.getElementById('pane').innerHTML=`<div class="cp">
+    <div class="follow"><span class="prov" style="background:${p.color}">${p.ch}</span>
+      <span>This session · <b>${s.title}</b></span>
+      <span class="st"><span class="dot ${working?'run':'idle'}"></span>${working?'Working':'Quiet'}</span></div>
+    ${sessionBody(s)}</div>`;
   wirePanel();
 }
 
-/* ---------------- workspace badge = worst checked state ---------------- */
 function renderBadge(){
-  const states = SESSIONS.map(s=>ui[s.id].state);
-  const b = document.getElementById('wsBadge'), t = document.getElementById('wsBadgeText');
-  b.style.display='';
-  if(states.includes('off')){ b.className='b-bad'; t.textContent='Off course'; }
-  else if(states.includes('stale') || states.includes('canttell')){ b.className=''; t.textContent='Check again'; }
-  else if(states.includes('ontrack')){ b.className='b-ok'; t.textContent='On track'; }
-  else b.style.display='none';
+  const states=SESSIONS.filter(s=>s.provider==='claude').map(s=>{
+    const u=ui[s.id];
+    return u.state==='checking'?u.prev:u.state;
+  });
+  const badge=document.getElementById('wsBadge');
+  const answer=states.some(st=>['slightly','off','way'].includes(st))?['Off course','bad']:
+    states.some(st=>Object.hasOwn(outdated,st))?['Out of date','warn']:
+    states.includes('ontrack')?['On track','ok']:null;
+  badge.style.display=answer?'':'none';
+  badge.className=answer?'b-'+answer[1]:'';
+  document.getElementById('wsBadgeText').textContent=answer?answer[0]:'';
 }
 
-/* ---------------- interactions ---------------- */
-let checkTimer=null;
 function wirePanel(){
-  const s = SESSIONS[active], u = ui[s.id];
+  const s=SESSIONS[active],u=ui[s.id];
+  const input=document.getElementById('goalInput');
+  if(input) input.oninput=()=>{u.edit=input.value;};
   document.querySelectorAll('#pane [data-act]').forEach(b=>b.onclick=()=>{
-    const a=b.dataset.act;
-    if(a==='check'){ startCheck(s); }
-    if(a==='cancel'){ clearTimeout(checkTimer); u.state = u.prev || 'unchecked'; renderAll(); }
-    if(a==='steer'){ steer(s); }
-    if(a==='copy'){ toast('Copied the suggested message'); }
-    if(a==='goal-edit'){ u.editing=true; renderPanel(); document.getElementById('goalInput').focus(); }
-    if(a==='goal-cancel'){ u.editing=false; renderPanel(); }
-    if(a==='goal-save'){ s.goal=document.getElementById('goalInput').value.trim()||s.goal; s.goalSrc='Edited by you · just now'; s.goalVersions++; s.vague=false; u.editing=false;
-      if(['ontrack','off','canttell'].includes(u.state)) u.state='stale'; renderAll(); }
+    switch(b.dataset.act){
+      case 'check': startCheck(s); return;
+      case 'cancel':
+        clearTimeout(u.timer);
+        u.state=u.prev||'unchecked';
+        u.prev=undefined;
+        u.mode='cancelled';
+        break;
+      case 'reload':
+        if(u.mode==='conflict') u.compare=true;
+        u.mode=u.mode==='draft-refused'?'draft':'';
+        break;
+      case 'steer': {
+        const ta=document.getElementById('composerText');
+        u.draft+=(u.draft?'\n':'')+s.reading.off.steer;
+        u.steered=true;
+        u.sent=false;
+        syncComposer();
+        renderPanel();
+        if(root.dataset.layout!=='phone') ta.focus();
+        return;
+      }
+      case 'copy': toast('Copied the suggested message'); return;
+      case 'history': u.historyOpen=!u.historyOpen; break;
+      case 'goal-edit':
+        u.editing=true;
+        renderPanel();
+        document.getElementById('goalInput').focus();
+        return;
+      case 'goal-cancel': u.editing=false; u.edit=undefined; u.compare=false; break;
+      case 'goal-save': {
+        const value=input.value.trim();
+        if(!value){ input.focus(); return; }
+        if(s.goal && u.mode!=='draft') u.history.unshift([s.goal,s.goalSrc]);
+        s.goal=value;
+        s.goalSrc='Edited by you · just now';
+        s.vague=false;
+        u.editing=false;
+        u.compare=false;
+        u.edit=undefined;
+        u.mode='';
+        if(u.state!=='unchecked') u.state='stale';
+        break;
+      }
+    }
+    renderAll();
   });
-  document.querySelectorAll('#pane [data-jump]').forEach(b=>b.onclick=()=>jumpTo(b.dataset.jump));
 }
 
 function startCheck(s){
-  const u = ui[s.id];
-  u.prev = u.state; u.state='checking'; u.steered=false; u.sent=false;
+  const u=ui[s.id];
+  if(u.mode==='draft') s.goalSrc='Saved from your first message · 10:31';
+  u.prev=u.state;
+  u.state='checking';
+  u.mode='';
+  u.historyOpen=false;
   renderAll();
-  checkTimer = setTimeout(()=>{
-    // result per session: the vague goal can't be told; others land on their story state
-    let result = s.state==='unchecked' ? 'canttell' : s.state;
-    if(s.id==='a3' && !s.vague) result='ontrack';
-    if(u.prev==='stale' && s.id==='a1') result='ontrack';
-    u.state=result; s.checkedAgo='just now'; s.newSince=0; renderAll();
-  }, 2300);
-}
-
-function steer(s){
-  const u = ui[s.id];
-  const ta = document.getElementById('composerText');
-  ta.value = s.reading.off.steer; autosize(ta);
-  u.steered=true; u.draft = ta.value;
-  document.getElementById('composer').classList.add('drafted');
-  document.getElementById('draftNote').classList.add('show');
-  document.getElementById('sendBtn').disabled=false;
-  renderPanel(); ta.focus();
-}
-
-function jumpTo(id){
-  const el = document.getElementById(id);
-  if(!el){ return; }
-  el.scrollIntoView({behavior:'smooth', block:'center'});
-  el.classList.add('hl');
-  setTimeout(()=>el.classList.remove('hl'), 2600);
+  u.timer=setTimeout(()=>{
+    u.state=s.vague?'canttell':s.id==='a1'&&u.prev!=='stale'?'off':'ontrack';
+    u.steered=false;
+    s.checkedAgo='just now';
+    s.newSince=0;
+    renderAll();
+  },2300);
 }
 
 function toast(msg){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1800); }
 function autosize(ta){ ta.style.height='auto'; ta.style.height=Math.min(ta.scrollHeight,160)+'px'; }
 
 document.getElementById('composerText').addEventListener('input', e=>{
-  autosize(e.target); document.getElementById('sendBtn').disabled = !e.target.value.trim();
+  ui[SESSIONS[active].id].draft=e.target.value; autosize(e.target); document.getElementById('sendBtn').disabled = !e.target.value.trim();
 });
 document.getElementById('sendBtn').onclick=()=>{
   const s=SESSIONS[active], u=ui[s.id], ta=document.getElementById('composerText');
   if(!ta.value.trim()) return;
-  u.sent=true; u.sentText=ta.value; u.steered = u.steered || false;
+  u.sent=true; u.sentText=ta.value; u.draft='';
   ta.value=''; autosize(ta);
-  document.getElementById('composer').classList.remove('drafted');
-  document.getElementById('draftNote').classList.remove('show');
   document.getElementById('sendBtn').disabled=true;
   renderAll();
   const c=document.getElementById('conv'); c.scrollTop=c.scrollHeight;
@@ -692,9 +915,11 @@ document.querySelectorAll('.rail .tab').forEach(b=>b.onclick=()=>{
 
 document.querySelectorAll('#stateSeg button').forEach(b=>b.onclick=()=>{
   const s=SESSIONS[active], u=ui[s.id];
-  clearTimeout(checkTimer);
-  u.state=b.dataset.s; u.steered=false; u.sent=false; u.editing=false;
-  if(b.dataset.s==='checking'){ startCheck(s); return; }
+  clearTimeout(u.timer);
+  if(s.provider==='gemini') s.provider='claude';
+  if(!s.goal){s.goal='Build the address form.';s.goalSrc='Edited by you · just now';}
+  Object.assign(u,{state:b.dataset.s,mode:'',steered:false,sent:false,editing:false,draft:'',historyOpen:false,prev:undefined,compare:false,edit:undefined});
+  if(u.state==='checking'){ u.state='unchecked'; startCheck(s); return; }
   renderAll();
 });
 document.getElementById('resetBtn').onclick=()=>location.reload();
@@ -702,11 +927,9 @@ document.getElementById('notesBtn').onclick=()=>document.getElementById('notes')
 
 function syncComposer(){
   const s=SESSIONS[active], u=ui[s.id], ta=document.getElementById('composerText');
-  const drafted = u.steered && !u.sent;
-  ta.value = drafted ? (u.draft||'') : ''; autosize(ta);
-  document.getElementById('composer').classList.toggle('drafted', drafted);
-  document.getElementById('draftNote').classList.toggle('show', drafted);
-  document.getElementById('sendBtn').disabled = !drafted;
+  ta.value = u.draft;
+  autosize(ta);
+  document.getElementById('sendBtn').disabled = !ta.value.trim();
 }
 
 function renderAll(){
@@ -714,9 +937,20 @@ function renderAll(){
   const onCompass = document.querySelector('.rail .tab.on').dataset.ex==='compass';
   if(onCompass) renderPanel();
   renderBadge();
-  document.querySelectorAll('#stateSeg button').forEach(b=>b.setAttribute('aria-pressed', b.dataset.s===ui[SESSIONS[active].id].state));
+  const s=SESSIONS[active], u=ui[s.id];
+  const hideLevel=s.provider==='codex' && Object.hasOwn(levels,u.state);
+  const selected=['first-press','running'].includes(u.mode)?'checking':u.state;
+  document.querySelectorAll('#stateSeg button').forEach(b=>{
+    b.setAttribute('aria-pressed',!hideLevel && !Object.hasOwn(setup,u.mode) && b.dataset.s===selected);
+  });
 }
+document.querySelector('.phone-close').onclick=()=>document.getElementById('expToggle').click();
+setScene();
 renderAll();
+if(['privacy','multiple-boards','sent','composer'].includes(scene)){
+  document.querySelector('.privacy details[open],.tech[open],.steer.done')?.scrollIntoView({block:'center'});
+}
+if(scene==='sent') document.getElementById('conv').scrollTop=document.getElementById('conv').scrollHeight;
 </script>
 </body>
 </html>
