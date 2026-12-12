@@ -285,6 +285,26 @@ class PaseoTest(RuntimeTestCase):
         self.publish()
         self.assertEqual("not-found", self.get(BATCH + "claude:" + FULL)[1]["checks"][0]["status"])
 
+    def test_a_reader_gets_no_invented_checks_left_when_usage_is_unknown(self) -> None:
+        for reason in ("store-unavailable", "run-disabled"):
+            self.data["reading"]["reason"] = reason
+            answer = self.get(PANEL + SHORT)[1]
+            self.assertEqual(reason, answer["reading_reason"])
+            self.assertIsNone(answer["checks_left"])
+        for field, bad in (
+            ("limit", 0),
+            ("limit", True),
+            ("limit", 2**53),
+            ("used", -1),
+            ("used", 0.5),
+            ("used", 2**53),
+        ):
+            with self.subTest(field=field, bad=bad):
+                self.data["reading"] = {"limit": 100, "used": 0, "reason": "", field: bad}
+                self.assertIsNone(self.get(PANEL + SHORT)[1]["checks_left"])
+        self.data["reading"] = {"reason": "model-calls-paused"}
+        self.assertIsNone(self.get(PANEL + SHORT)[1]["checks_left"])
+
     def test_a_reader_only_gets_history_consistent_with_the_selected_goal(self) -> None:
         self.entries[0]["revisions"][-1]["goal"] = "other session"
         status, answer = self.get(PANEL + SHORT)

@@ -156,6 +156,18 @@ def _history(app: Application, row: Row) -> list[Row] | None:
     return history[::-1]
 
 
+def _checks_left(policy: Row) -> int | None:
+    # The policy can still carry the default limit when no ledger could be read.
+    if policy.get("reason") in {"store-unavailable", "run-disabled"}:
+        return None
+    limit, used = policy.get("limit"), policy.get("used")
+    if type(limit) is not int or type(used) is not int:
+        return None
+    if not 0 < limit < 2**53 or not 0 <= used < 2**53:
+        return None
+    return max(0, limit - used)
+
+
 def panel(app: Application, board: Row, row: Row, context: Row, quotes: list[Row]) -> Row:
     harness, sid = row_progress.identity(row)
     work = context["sources"]["work"]
@@ -186,7 +198,7 @@ def panel(app: Application, board: Row, row: Row, context: Row, quotes: list[Row
         else None,
         "reading_route": board.get("reading_routes", {}).get(harness),
         "reading_job": board.get("reading_jobs", {}).get(f"{harness}:{sid}"),
-        "checks_left": max(0, policy["limit"] - policy["used"]) if policy else None,
+        "checks_left": _checks_left(policy),
         "reading_reason": policy.get("reason"),
         "live_monitor": work.get("live_monitor"),
     }
