@@ -223,9 +223,23 @@ def set_path(data: dict[str, Any], dotted: str, value: object) -> None:
     node[parts[-1]] = value
 
 
-def load_profile(path: Path | None = None) -> dict[str, Any]:
-    """Read the fenced JSON block in the repository profile."""
-    source = path or Path(os.environ.get("BURNDOWN_PROFILE", SKILL_DIR / "profile" / "compass.md"))
+def profile_path(name: str) -> Path:
+    """A bare name is a file under profile/; anything with a separator or suffix is a path."""
+    if "/" in name or name.endswith(".md"):
+        return Path(name)
+    return SKILL_DIR / "profile" / f"{name}.md"
+
+
+def load_profile(path: Path | None = None, _seen: tuple[Path, ...] = ()) -> dict[str, Any]:
+    """Read the fenced JSON block in a repository profile, merged over the profile it extends.
+
+    `BURNDOWN_PROFILE` names the profile (a bare name or a path); the default is Compass's. A
+    profile for another repository extends Compass's, so the machine and harness settings stay in
+    one place, and replaces any top-level key it names, `surfaces` included, whole.
+    """
+    source = path or profile_path(os.environ.get("BURNDOWN_PROFILE") or "compass")
+    if source.resolve() in _seen:
+        raise BurndownError(f"{source} extends itself")
     text = source.read_text(encoding="utf-8")
     match = re.search(r"```json\n(.*?)\n```", text, re.DOTALL)
     if not match:
@@ -233,7 +247,13 @@ def load_profile(path: Path | None = None) -> dict[str, Any]:
     data = json.loads(match.group(1))
     if not isinstance(data, dict):
         raise BurndownError(f"{source} json block is not an object")
-    return data
+    parent = data.pop("extends", None)
+    if parent is None:
+        return data
+    if not isinstance(parent, str) or not parent:
+        raise BurndownError(f"{source} extends must name a profile")
+    base = load_profile(source.parent / f"{parent}.md", (*_seen, source.resolve()))
+    return {**base, **data}
 
 
 def work_seconds(state: dict[str, Any], now: float) -> float:

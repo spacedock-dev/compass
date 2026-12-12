@@ -4,11 +4,14 @@ link, script and template it names exists."""
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / ".claude/skills/burndown/scripts"))
@@ -179,8 +182,12 @@ class SkillShapeTest(unittest.TestCase):
                 self.assertIn("Unexplained failures", text)
                 self.assertIn("{{RUN_DIR}}", text)
 
-    def test_the_profile_block_holds_every_key_the_scripts_read(self) -> None:
-        data = bdlib.load_profile()
+    def test_every_profile_holds_every_key_the_scripts_read(self) -> None:
+        for name in ("compass", "paseo-plugins"):
+            with self.subTest(profile=name):
+                self.assert_profile_keys(bdlib.load_profile(bdlib.profile_path(name)))
+
+    def assert_profile_keys(self, data: dict[str, Any]) -> None:
         for key in (
             "seed_minutes",
             "weights",
@@ -198,9 +205,46 @@ class SkillShapeTest(unittest.TestCase):
         ):
             with self.subTest(key=key):
                 self.assertIn(key, data)
+        self.assertNotIn("extends", data)
         self.assertNotIn("danger-full-access", json.dumps(data))
         self.assertIn("GH_TOKEN", data["strip_env"])
         self.assertIn("SSH_AUTH_SOCK", data["strip_env"])
+
+
+class ProfileLoadTest(unittest.TestCase):
+    def test_the_default_is_compass_and_the_environment_names_another_by_name_or_path(self) -> None:
+        compass = bdlib.load_profile(SKILL_DIR / "profile" / "compass.md")
+        paseo = bdlib.load_profile(SKILL_DIR / "profile" / "paseo-plugins.md")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("BURNDOWN_PROFILE", None)
+            self.assertEqual(bdlib.load_profile(), compass)
+            os.environ["BURNDOWN_PROFILE"] = "paseo-plugins"
+            self.assertEqual(bdlib.load_profile(), paseo)
+            os.environ["BURNDOWN_PROFILE"] = str(SKILL_DIR / "profile" / "paseo-plugins.md")
+            self.assertEqual(bdlib.load_profile(), paseo)
+
+    def test_an_extending_profile_keeps_the_machine_settings_and_replaces_surfaces_whole(
+        self,
+    ) -> None:
+        compass = bdlib.load_profile(bdlib.profile_path("compass"))
+        paseo = bdlib.load_profile(bdlib.profile_path("paseo-plugins"))
+        for key in ("admission", "weights", "codex_args", "strip_env", "failure_strings"):
+            with self.subTest(key=key):
+                self.assertEqual(paseo[key], compass[key])
+        self.assertEqual(paseo["surfaces"]["serial"], ["ci_config", "release_config"])
+        self.assertNotIn("web", paseo["surfaces"]["globs"])
+        self.assertEqual(paseo["surfaces"]["fingerprint_command"], [])
+
+    def test_a_profile_that_extends_itself_or_names_nothing_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            loop = Path(tmp) / "loop.md"
+            loop.write_text('```json\n{"extends": "loop"}\n```\n', encoding="utf-8")
+            with self.assertRaisesRegex(bdlib.BurndownError, "extends itself"):
+                bdlib.load_profile(loop)
+            blank = Path(tmp) / "blank.md"
+            blank.write_text('```json\n{"extends": ""}\n```\n', encoding="utf-8")
+            with self.assertRaisesRegex(bdlib.BurndownError, "must name a profile"):
+                bdlib.load_profile(blank)
 
 
 if __name__ == "__main__":

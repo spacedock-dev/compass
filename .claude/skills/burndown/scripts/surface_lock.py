@@ -24,7 +24,10 @@ from bdlib import BurndownError
 
 def stamp_files(repo: Path, profile: dict[str, Any]) -> list[str]:
     """Files in the Codex parser fingerprint, read from the repository's own stamp script."""
-    command = profile["surfaces"]["fingerprint_command"]
+    command = profile["surfaces"].get("fingerprint_command") or []
+    if not command:
+        # A repository with no fingerprint; an empty argv would start an interactive Python.
+        return []
     try:
         done = subprocess.run(
             [sys.executable, *command],
