@@ -6,8 +6,40 @@ The work is tracked in the private GitHub project [Compass for Paseo](https://gi
 
 ## Decided
 
-- **Where the code lives (owner, 2026-12-12).** A new `compass/` folder in [spacedock-dev/paseo-plugins](https://github.com/spacedock-dev/paseo-plugins), the team's repository for Paseo plugins, beside `spacedock-review/`, using its CI, install test, Release Please and release process. [#1416](https://github.com/spacedock-dev/compass/issues/1416) settles how the folder follows the repository's conventions. Issues and milestones stay here, where the Compass runtime changes also land.
+- **Where the code lives (owner, 2026-12-12).** A new `compass/` folder in [spacedock-dev/paseo-plugins](https://github.com/spacedock-dev/paseo-plugins), the team's repository for Paseo plugins, beside `spacedock-review/`, using its CI, install test, Release Please and release process. [#1416](https://github.com/spacedock-dev/compass/issues/1416) settled how the folder follows the repository's conventions. Issues and milestones stay here, where the Compass runtime changes also land.
 - **The design (owner, 2026-12-12).** The mockup in this folder: a reader-pressed check, Steer back as a draft in the composer, and a workspace row badge. Where it meets Compass's rules, the owner rules in [#1421](https://github.com/spacedock-dev/compass/issues/1421) and [#1422](https://github.com/spacedock-dev/compass/issues/1422).
+
+## Owner rulings (2026-12-12)
+
+Answered one by one in a planning session; each issue quotes them in full.
+
+- **Folder** ([#1416](https://github.com/spacedock-dev/compass/issues/1416), closed):
+  - folder and id `compass`;
+  - follow every paseo-plugins convention;
+  - package-relative listing media;
+  - the six registry checks join the shared release checklist.
+- **Compass's rules** ([#1421](https://github.com/spacedock-dev/compass/issues/1421)):
+  - Put in composer is allowed as an amendment to DEC-16. It is never sent and is registered like Copy.
+  - All the owner's paired Paseo apps may read and press. This is recorded as an accepted exposure.
+  - The first release supports Claude Code and Codex. Codex sessions show departures with no level.
+  - The panel never starts the Live monitor and says when it is on.
+  - A press in the panel is a reader's press.
+- **Design** ([#1422](https://github.com/spacedock-dev/compass/issues/1422)):
+  - A workspace panel that follows the focused agent.
+  - Quotes show their number and time, with no Show in conversation button until Paseo ships an entry target.
+  - The composer notes live in the panel.
+  - Two tiles; What happened only if a source needs no model call; no Full activity.
+  - Out of date only after a goal change or when Compass says so.
+  - Badge order: Off course, then Out of date, then On track.
+  - The meter is kept, and the level word carries the meaning.
+  - Goal history is an inline list; the first-press notice shows inline.
+  - Compass's own session words, with new glossary rows.
+- **Contract** ([#1420](https://github.com/spacedock-dev/compass/issues/1420)):
+  - a Compass home setting; the newest healthy board wins;
+  - polling: badge 30 s, open panel 10 s, a running check's job 2 s.
+- **Public posts** ([#1419](https://github.com/spacedock-dev/compass/issues/1419), [#1443](https://github.com/spacedock-dev/compass/issues/1443)):
+  - the owner approves each text first;
+  - registry categories are Workspaces, then Sidebar.
 
 ## The mockup and its reference images
 
