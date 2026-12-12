@@ -20,9 +20,12 @@ from compass_runtime import (
     levels,
     live_lease,
     observer,
+    paseo,
     project_context,
     reading,
+    reading_evidence,
     reading_policy,
+    record_pages,
     row_progress,
     sessions,
 )
@@ -40,6 +43,7 @@ from .support import RuntimeTestCase, make_server, serve_until_closed
 from .test_analysis_result import _reading, _RowProgress, _unverifiable
 from .test_analyze_diagnostics import diagnostic
 from .test_claude_checks import SID, START
+from .test_codex_checks import Rollout
 from .test_drift_views_published import _context, _payload, _row
 from .test_live_estimate import GOAL
 from .test_live_lease_http import LeaseRoute
@@ -225,6 +229,452 @@ class PaseoTest(RuntimeTestCase):
         codex_panel = self.get("/api/paseo/session?harness=codex&sid=" + FULL)[1]
         self.assertIsNone(codex_panel["reading_job"])
         self.assertEqual(10, codex_panel["prompt_size"]["prompt_bytes"])
+
+    def quoted_transcript(self, harness: str) -> tuple[Path, str, dict[str, Any]]:
+        claude_session = harness == "claude"
+        sid = SHORT if claude_session else FULL
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / (FULL + ".jsonl")
+        self.enterContext(mock.patch.object(observer, "resolve_transcript", return_value=str(path)))
+        stamp = "1970-01-01T00:03:20Z"
+        message: dict[str, Any] = (
+            {
+                "type": "user",
+                "sessionId": FULL,
+                "uuid": SID,
+                "timestamp": stamp,
+                "message": {"role": "user", "content": "Review this"},
+            }
+            if claude_session
+            else {
+                "type": "response_item",
+                "timestamp": stamp,
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "Review this"}],
+                },
+            }
+        )
+        rows = [] if claude_session else [{"type": "session_meta", "payload": {"id": FULL}}]
+        path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, message]))
+        fact = record_pages._fact(self.app.config, json.dumps(message).encode(), harness, sid)
+        assert fact
+        self.record.side_effect = None
+        self.record.return_value = {
+            "state": "ok",
+            "reached_start": True,
+            "entries": [{**fact, "ordinal": 41}],
+        }
+        self.context.side_effect = None
+        self.context.return_value = {"semantic": {"facts": []}, "sources": {"work": {}}}
+        assessment = self.data["sessions"][0 if claude_session else 1]["annotation_assessment"]
+        assessment["criteria"]["goal"]["cites"] = [fact["fact_id"]]
+        return path, f"/api/paseo/session?harness={harness}&sid={FULL}", message
+
+    def test_a_reader_gets_no_position_or_count_beyond_the_read_budget(self) -> None:
+        path, url, _ = self.quoted_transcript("claude")
+        self.stamp(path, "claude")
+        config = self.app.config
+        size = path.stat().st_size
+        for limit, value in (
+            ("session_source_page_max_bytes", size - 1),
+            ("session_source_line_max_bytes", size - 1),
+            ("session_source_page_max_seconds", 0),
+        ):
+            with self.subTest(limit=limit):
+                self.app.config = dataclasses.replace(config, **{limit: value})
+                answer = self.get(url)[1]
+                self.assertIsNone(answer["entries_since"])
+                self.assertIsNone(answer["citations"][0]["uuid"])
+        self.app.config = config
+        with mock.patch.object(paseo, "time") as clock:
+            clock.monotonic.side_effect = [0, 0, 10]
+            self.assertIsNone(self.get(url)[1]["entries_since"])
+        stamp = row_progress.transcript(str(path))
+        assert stamp
+        with mock.patch.object(
+            row_progress, "current_transcript", return_value=stamp._replace(size=44)
+        ):
+            self.assertIsNone(self.get(url)[1]["citations"][0]["uuid"])
+
+        with (
+            mock.patch.object(
+                row_progress, "current_transcript", return_value=stamp._replace(size=size + 1)
+            ),
+            mock.patch.object(paseo, "json", wraps=json) as parser,
+        ):
+            self.assertIsNone(self.get(url)[1]["citations"][0]["uuid"])
+            self.assertEqual([size], [len(c.args[0]) for c in parser.loads.call_args_list])
+        self.data["sessions"][0]["annotation_assessment"] = None
+        with mock.patch.object(paseo, "_transcript_rows", return_value=[]) as scan:
+            self.assertIsNone(self.get(url)[1]["entries_since"])
+            scan.assert_not_called()
+
+    def test_a_reader_can_locate_one_claude_message_without_receiving_arbitrary_ids(self) -> None:
+        path, url, message = self.quoted_transcript("claude")
+        message.pop("sessionId")
+        path.write_text(json.dumps(message) + "\n")
+        (quote,) = self.get(url)[1]["citations"]
+        self.assertEqual(
+            (SID, "41", "user_message", 200),
+            (quote["uuid"], quote["number"], quote["type"], quote["at"]),
+        )
+        self.assertNotIn("line", quote)
+        queued = {
+            "type": "attachment",
+            "uuid": FULL,
+            "timestamp": "bad",
+            "attachment": {
+                "type": "queued_command",
+                "commandMode": "prompt",
+                "origin": {"kind": "human"},
+                "prompt": "Review this",
+                "timestamp": message["timestamp"],
+            },
+        }
+        for other in (
+            {**message, "uuid": FULL},
+            {**message, "uuid": SID.upper(), "timestamp": "1970-01-01T00:03:21Z"},
+            queued,
+        ):
+            with self.subTest(other=other):
+                path.write_text(json.dumps(message) + "\n" + json.dumps(other) + "\n")
+                self.assertIsNone(self.get(url)[1]["citations"][0]["uuid"])
+        path.write_text(
+            path.read_text().splitlines()[0].replace(SID, SID.upper())
+            + "\n"
+            + json.dumps({**message, "timestamp": "1970-01-01T00:03:21Z"})
+            + "\n"
+        )
+        self.assertIsNone(self.get(url)[1]["citations"][0]["uuid"])
+        with path.open("w") as dest:
+            dest.write(
+                json.dumps(message) + "\n" + json.dumps({"type": "system", "uuid": 123}) + "\n"
+            )
+        self.assertEqual(SID, self.get(url)[1]["citations"][0]["uuid"])
+        unrelated = {
+            **message,
+            "uuid": FULL,
+            "timestamp": "1970-01-01T00:03:21Z",
+            "message": {"role": "user", "content": "Review this too"},
+        }
+        path.write_text(json.dumps(message) + "\n" + json.dumps(unrelated) + "\n")
+        self.add_message(unrelated, "claude")
+        with mock.patch.object(project_context, "PRESS_TEXT_MAX_CHARS", 12):
+            self.assertEqual(SID, self.get(url)[1]["citations"][0]["uuid"])
+        for value in ("private words", 123):
+            path.write_text(json.dumps({**message, "uuid": value}) + "\n")
+            body = self.get(url)[1]
+            self.assertNotIn("private words", json.dumps(body))
+            self.assertIsNone(body["citations"][0]["uuid"])
+
+    def test_a_reader_keeps_the_panel_while_either_agent_appends(self) -> None:
+        for harness in ("claude", "codex"):
+            path, url, message = self.quoted_transcript(harness)
+
+            def append(
+                *_args: Any, path: Path = path, message: dict[str, Any] = message, **_kwargs: Any
+            ) -> dict[str, Any]:
+                with path.open("a") as dest:
+                    dest.write(json.dumps(message) + "\n")
+                return cast("dict[str, Any]", self.record.return_value)
+
+            self.record.side_effect = append
+            with self.subTest(harness=harness):
+                self.assertEqual(200, self.get(url)[0])
+
+    def test_a_reader_never_gets_a_neighbours_codex_draft_or_check(self) -> None:
+        path, url, message = self.quoted_transcript("codex")
+        original = path.read_text()
+        with path.open("a") as dest:
+            dest.write(original.splitlines()[0] + "\n")
+        self.assertIsNone(self.get(url)[1]["citations"][0]["line"])
+        path.write_text(original.replace('"id":', '"session_id":'))
+        self.assertEqual(2, self.get(url)[1]["citations"][0]["line"])
+        path.write_text(original)
+
+        def replace_header(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+            path.write_text(original.replace(FULL, SID))
+            return cast("dict[str, Any]", self.record.return_value)
+
+        self.record.side_effect = replace_header
+        self.assertEqual(409, self.get(url)[0])
+        self.record.side_effect = None
+        for head in (
+            {"type": "session_meta", "payload": {"session_id": SID, "id": FULL}},
+            {"type": "response_item", "payload": {"id": FULL}},
+            {"type": "session_meta", "payload": {"id": SID}},
+        ):
+            with self.subTest(head=head):
+                path.write_text(json.dumps(head) + "\n" + json.dumps(message) + "\n")
+                self.assertEqual((409, {"contract_version": 1, "reason": "changed"}), self.get(url))
+                self.data["sessions"][1].update(
+                    annotation_assessment=None,
+                    annotation_goal="",
+                    first_prompt="Foreign instruction",
+                    first_prompt_at=150,
+                )
+                self.assertEqual(409, self.get(url)[0])
+
+    def test_a_reader_never_gets_a_position_from_a_replaced_rollout(self) -> None:
+        path, url, _ = self.quoted_transcript("codex")
+        stamp = row_progress.transcript(str(path))
+        assert stamp
+        for other in (
+            stamp._replace(device=stamp.device + 1),
+            stamp._replace(inode=stamp.inode + 1),
+            stamp._replace(size=stamp.size - 1),
+        ):
+            with mock.patch.object(row_progress, "current_transcript", side_effect=[stamp, other]):
+                self.assertEqual((409, {"contract_version": 1, "reason": "changed"}), self.get(url))
+        for other in (
+            stamp._replace(device=stamp.device + 1),
+            stamp._replace(inode=stamp.inode + 1),
+            stamp._replace(size=stamp.size + 1),
+        ):
+            with mock.patch.object(row_progress, "current_transcript", return_value=other):
+                self.assertIsNone(self.get(url)[1]["citations"][0]["line"])
+
+    def test_a_reader_keeps_the_codex_line_after_an_earlier_dated_append(self) -> None:
+        path, url, message = self.quoted_transcript("codex")
+        (quote,) = self.get(url)[1]["citations"]
+        self.assertEqual((2, "41"), (quote["line"], quote["number"]))
+        self.assertNotIn("ordinal", quote)
+        self.assertNotIn("uuid", quote)
+        with path.open("a") as dest:
+            dest.write(json.dumps({**message, "timestamp": "1970-01-01T00:03:19Z"}) + "\n")
+        self.assertEqual(2, self.get(url)[1]["citations"][0]["line"])
+
+    def test_a_reader_can_locate_the_completed_codex_call_by_its_start_time(self) -> None:
+        path, url, _ = self.quoted_transcript("codex")
+        base = path.read_text()
+        item = {"id": "call", "type": "CommandExecution"}
+        payload = {
+            "type": "item_completed",
+            "started_at_ms": 150000,
+            "completed_at_ms": 151000,
+            "item": item,
+        }
+        command = {"type": "event_msg", "payload": payload}
+        other = {**command, "timestamp": "1970-01-01T00:03:21Z"}
+        context = self.context.return_value = _context("codex", FULL)
+        self.context.side_effect = None
+        fact = context["semantic"]["facts"][0]
+        branch = {"harness": "codex", "sid": FULL, "record_id": "call"}
+        fact.update(type="tool_report", branch=branch, ordinal=41, ordinal_sub=1)
+        self.data["sessions"][1]["annotation_assessment"]["criteria"]["goal"]["cites"] = ["m1"]
+        for invalid in (
+            {**other, "type": "response_item"},
+            {**other, "payload": {**payload, "type": "other"}},
+            {**other, "payload": {**payload, "item": {**item, "type": "Reasoning"}}},
+            {**other, "payload": {**payload, "item": {**item, "id": []}}},
+        ):
+            path.write_text(base + json.dumps(command) + "\n" + json.dumps(invalid) + "\n")
+            self.assertEqual(3, self.get(url)[1]["citations"][0]["line"])
+        payload.pop("started_at_ms")
+        fact["at"] = 151
+        path.write_text(base + json.dumps(other) + "\n")
+        self.assertEqual(3, self.get(url)[1]["citations"][0]["line"])
+        with path.open("a") as dest:
+            dest.write(
+                json.dumps(
+                    {
+                        "type": "response_item",
+                        "timestamp": "1970-01-01T00:02:31Z",
+                        "payload": {
+                            "type": "function_call",
+                            "name": "write_stdin",
+                            "call_id": "call",
+                            "arguments": "invalid",
+                        },
+                    }
+                )
+                + "\n"
+            )
+        self.assertEqual(3, self.get(url)[1]["citations"][0]["line"])
+        fact["type"] = "agent_message"
+        self.assertIsNone(self.get(url)[1]["citations"][0]["line"])
+        fact["type"] = "tool_report"
+        fact["branch"] = {**branch, "record_id": []}
+        self.assertIsNone(self.get(url)[1]["citations"][0]["line"])
+        fact["branch"] = branch
+        branch["sid"] = SID
+        self.assertIsNone(self.get(url)[1]["citations"][0]["line"])
+
+    def test_a_reader_never_follows_a_duplicate_call_hidden_by_oversized_text(self) -> None:
+        path, url, message = self.quoted_transcript("claude")
+        context = self.context.return_value = _context("claude", SHORT)
+        self.context.side_effect = None
+        fact = context["semantic"]["facts"][0]
+        fact.update(
+            type="tool_report",
+            at=200,
+            branch={"harness": "claude", "sid": SHORT, "record_id": "call"},
+            ordinal=41,
+            ordinal_sub=1,
+        )
+        self.data["sessions"][0]["annotation_assessment"]["criteria"]["goal"]["cites"].append("m1")
+        block = {"type": "tool_use", "id": "call", "name": "Bash", "input": {"command": "pytest"}}
+        call = {
+            **message,
+            "type": "assistant",
+            "uuid": FULL,
+            "message": {"role": "assistant", "content": [block]},
+        }
+        base = path.read_text() + json.dumps(call) + "\n"
+        for content in ([{**block, "type": "text"}], [None], None, [{**block, "id": []}], [block]):
+            other = {**call, "uuid": None, "message": {"role": "assistant", "content": content}}
+            if content == [block]:
+                other["type"] = "user"
+            path.write_text(base + json.dumps(other) + "\n")
+            self.assertEqual(
+                FULL,
+                next(
+                    q["uuid"] for q in self.get(url)[1]["citations"] if q["type"] == "tool_report"
+                ),
+            )
+        with mock.patch.object(project_context, "PRESS_TEXT_MAX_CHARS", 12):
+            for duplicate in (False, True):
+                blocks: list[dict[str, Any]] = [
+                    {"type": "text", "text": "Review this with more detail"}
+                ]
+                if duplicate:
+                    blocks.append(block)
+                path.write_text(
+                    base
+                    + json.dumps(
+                        {**call, "uuid": None, "message": {"role": "assistant", "content": blocks}}
+                    )
+                    + "\n"
+                )
+                ids = {q["type"]: q["uuid"] for q in self.get(url)[1]["citations"]}
+                self.assertEqual(
+                    {"user_message": None, "tool_report": None if duplicate else FULL}, ids
+                )
+
+    def test_a_reader_sees_only_numbered_entries_beyond_the_saved_byte_boundary(self) -> None:
+        for harness in ("claude", "codex"):
+            path, url, message = self.quoted_transcript(harness)
+            with self.subTest(no_stamp=harness):
+                self.assertIsNone(self.get(url)[1]["entries_since"])
+            self.stamp(path, harness)
+            self.assertEqual(0, self.get(url)[1]["entries_since"])
+            later = {**message, "timestamp": "1970-01-01T00:03:19Z", "uuid": FULL}
+            with path.open("a") as dest:
+                dest.write(json.dumps(later) + "\n")
+            self.add_message(later, harness)
+            with self.subTest(harness=harness):
+                self.assertEqual(1, self.get(url)[1]["entries_since"])
+            with path.open("a") as dest:
+                dest.write(
+                    json.dumps({"type": "system", "timestamp": "1970-01-01T00:03:21Z"}) + "\n"
+                )
+                dest.write(
+                    json.dumps(
+                        {
+                            "type": "event_msg",
+                            "timestamp": "1970-01-01T00:03:22Z",
+                            "payload": {"type": "token_count"},
+                        }
+                    )
+                    + "\n"
+                )
+            self.assertEqual(1, self.get(url)[1]["entries_since"])
+
+    def test_a_reader_counts_the_codex_prompt_without_its_echo_or_unnumbered_reply(self) -> None:
+        path, url, _ = self.quoted_transcript("codex")
+        self.stamp(path, "codex")
+        rollout = Rollout(path.parent)
+        rollout.prompt("Now add tests")
+        rollout.rows += [
+            {
+                "type": "event_msg",
+                "timestamp": rollout.rows[1]["timestamp"],
+                "payload": {"type": "user_message", "message": "Now add tests"},
+            },
+            {
+                "type": "response_item",
+                "timestamp": rollout.rows[1]["timestamp"],
+                "payload": {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "Done"}],
+                },
+            },
+        ]
+        rollout.item({"type": "CommandExecution"})
+        with path.open("a") as dest:
+            dest.writelines(json.dumps(r) + "\n" for r in rollout.rows[1:])
+        self.add_message(rollout.rows[1], "codex")
+        self.assertEqual(1, self.get(url)[1]["entries_since"])
+
+    def stamp(self, path: Path, harness: str) -> None:
+        index = int(harness == "codex")
+        row = self.data["sessions"][index]
+        entry = self.entries[index]
+        entry["assessment"] = row["annotation_assessment"]
+        entry["reading_evidence"] = reading_evidence.capture(
+            row,
+            [],
+            entry["assessment"],
+            floor=None,
+            transcript_bytes=path.stat().st_size,
+            mark={"key": "p", "lineage": "a" * 32, "generation": 1},
+        )
+
+    def add_message(self, record: dict[str, Any], harness: str) -> None:
+        fact = record_pages._fact(
+            self.app.config,
+            json.dumps(record).encode(),
+            harness,
+            SHORT if harness == "claude" else FULL,
+        )
+        assert fact
+        self.record.return_value["entries"].append({**fact, "ordinal": 42})
+
+    def test_a_reader_gets_no_count_for_an_undated_or_incomplete_read(self) -> None:
+        path, url, _ = self.quoted_transcript("claude")
+        self.stamp(path, "claude")
+        base = path.read_text()
+        for extra in (
+            "[]",
+            '{"type":"user"}',
+            '{"timestamp":"bad"}',
+            '{"type":"attachment","attachment":{"type":"queued_command","commandMode":"prompt","origin":{"kind":"human"},"prompt":"Continue"}}',
+            '{"sessionId":"other","timestamp":"1970-01-01T00:03:21Z"}',
+            "{",
+        ):
+            path.write_text(base + extra + "\n")
+            with self.subTest(extra=extra):
+                answer = self.get(url)[1]
+                self.assertIsNone(answer["entries_since"])
+                if extra in ("[]", "{"):
+                    self.assertIsNone(answer["citations"][0]["uuid"])
+        path.write_text(base.rstrip())
+        self.assertIsNone(self.get(url)[1]["entries_since"])
+        path.write_text(base)
+        self.record.return_value["bound"] = "time"
+        self.assertIsNone(self.get(url)[1]["entries_since"])
+        self.record.return_value.pop("bound")
+        source = {"harness": "claude", "sid": SHORT}
+        for work in (
+            {"omitted": [source]},
+            {"tool_reports": [{**source, "reads_from": 123}]},
+            {"tool_reports": [{**source, "subagent_transcripts_unread": 1}]},
+        ):
+            self.context.return_value["sources"]["work"] = work
+            with self.subTest(work=work):
+                self.assertIsNone(self.get(url)[1]["entries_since"])
+        self.context.return_value["sources"]["work"] = {}
+        self.record.return_value["reached_start"] = False
+        self.assertIsNone(self.get(url)[1]["entries_since"])
+        self.record.return_value["reached_start"] = True
+        stored = self.entries[0]
+        for change in ({"read_at": 199}, {"project": "f" * 32}, {"transcript_bytes": 1}):
+            with mock.patch.dict(stored["reading_evidence"], change):
+                self.assertIsNone(self.get(url)[1]["entries_since"])
+        stored["assessment"] = {**stored["assessment"], "read_at": 199}
+        self.assertIsNone(self.get(url)[1]["entries_since"])
 
     def test_a_reader_never_spends_or_refreshes_by_polling(self) -> None:
         self.publish()
@@ -656,8 +1106,54 @@ class PaseoProgressTest(_RowProgress):
             evidence_through=through,
         )
 
+    def checked_codex(self, app: aggregate.Application) -> None:
+        root = self.root / "rollouts"
+        rollout = Rollout(self.root, thread=FULL)
+        rollout.rows[0]["payload"]["session_id"] = FULL
+        rollout.prompt("Review the queue")
+        codex_fixture.CodexUsageTest()._rollout(root, "rollout-test.jsonl", self.now, rollout.rows)
+        app.config = dataclasses.replace(
+            self.config, store_roots={**self.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        fact = record_pages._fact(app.config, json.dumps(rollout.rows[1]).encode(), "codex", FULL)
+        assert fact
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                app.config,
+                app.state,
+                "codex",
+                FULL,
+                goal="Review the queue",
+                lines=[],
+                expected_revision=0,
+                now=START.timestamp(),
+            ),
+        )
+        check = _reading(
+            {
+                "goal": {
+                    "result": reading.RESULT_CONSISTENT,
+                    "cites": [fact["fact_id"]],
+                    "why": reading.WHY_STANDS,
+                }
+            },
+            read_at=START.timestamp() + 10,
+        )
+        self.assertEqual(
+            "stored",
+            annotation_store.record_reading(
+                app.config,
+                app.state,
+                "codex",
+                FULL,
+                assessment=cast("reading.Assessment", check),
+            ),
+        )
+
     def fixture_cases(self) -> list[dict[str, Any]]:
         self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
+        self.session.rows[1]["uuid"] = FULL
         self.save_goal(lines=())
         self.record(self.on_track())
         app = self.cold(resume_id=SID)
@@ -729,10 +1225,27 @@ class PaseoProgressTest(_RowProgress):
             app.snapshot.clear()
             app.config = dataclasses.replace(self.config, model_calls_disabled=True)
             read("/api/paseo/session?harness=codex&sid=" + FULL)
+            app.state.claude_transcript_collisions = frozenset()
+            self.session.prompt("Now add tests")
+            self.session.bash("pytest -q", "1 passed")
+            self.session._entry("assistant", [{"type": "text", "text": "Done"}])
+            self.session.save(self.path)
+            app.snapshot.clear()
+            read(PANEL + SID)
+            self.checked_codex(app)
+            app.snapshot.clear()
+            read("/api/paseo/session?harness=codex&sid=" + FULL)
         return cases
 
     def test_a_reader_gets_the_pinned_panel_for_each_provider_and_refusal(self) -> None:
-        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), self.fixture_cases())
+        cases = self.fixture_cases()
+        self.assertEqual(FULL, cases[1]["body"]["citations"][0]["uuid"])
+        self.assertEqual(0, cases[1]["body"]["entries_since"])
+        self.assertEqual(3, cases[-2]["body"]["entries_since"])
+        self.assertEqual(2, cases[-1]["body"]["citations"][0]["line"])
+        self.assertIsNotNone(cases[-1]["body"]["checked_at"])
+        self.assertIsNone(cases[-1]["body"]["entries_since"])
+        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), cases)
 
     def check(self, port: int) -> dict[str, Any]:
         return cast("dict[str,Any]", self.get(port, BATCH + "claude:" + SID[:8])["checks"][0])
@@ -893,6 +1406,37 @@ class PaseoTranscriptTest(LeaseRoute):
                 "ambiguous",
                 self.call(port, "GET", BATCH + "claude:" + other)[1]["checks"][0]["status"],
             )
+
+    def test_a_reader_cannot_reopen_a_foreign_draft_after_a_header_conflict(self) -> None:
+        app = self.app()
+        root = self.root / "rollouts"
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        app.harnesses = (
+            aggregate.HarnessSpec(
+                key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
+            ),
+        )
+        rollout = Rollout(self.root, thread=FULL)
+        rollout.rows[0]["payload"].update(session_id=FULL, source="cli")
+        rollout.prompt("Original")
+        path = codex_fixture.CodexUsageTest()._rollout(
+            root, "rollout-test.jsonl", self.now, rollout.rows
+        )
+        url = "/api/paseo/session?harness=codex&sid=" + FULL
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertEqual(200, self.call(port, "GET", url)[0])
+            replacement = path.with_suffix(".new")
+            replacement.write_text(
+                path.read_text().replace(FULL, SID).replace("Original", "Foreign")
+            )
+            os.utime(replacement, (self.now, self.now))
+            replacement.replace(path)
+            app.snapshot.clear()
+            self.assertEqual(409, self.call(port, "GET", url)[0])
+            self.assertEqual(404, self.call(port, "GET", url)[0])
 
     def test_a_reader_cannot_inherit_another_codex_sessions_goals_or_check(self) -> None:
         rollouts = self.root / "rollouts"

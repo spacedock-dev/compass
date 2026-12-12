@@ -1046,7 +1046,7 @@ def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page u
     cursor_key: bytes,
     transcript_at_start: row_progress.Transcript | None = None,
     *,
-    panel_quotes: list[dict[str, Any]] | None = None,
+    panel_page: dict[str, Any] | None = None,
     on_progress_change: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """The focused session's Drift card answer and the source of the Sessions progress memo.
@@ -1098,6 +1098,8 @@ def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page u
             before=None,
         )
         record = page["entries"] if page.get("state") == "ok" else None
+        if panel_page is not None and record is not None:
+            panel_page.update(page)
     except Exception as exc:  # noqa: BLE001 - the page without its record still shows the context
         runtime_io.diag(
             f"Compass: the session record could not be read for the drift view "
@@ -1145,8 +1147,6 @@ def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page u
                     view,
                     limit=min(128, application.config.max_cache_entries),
                 )
-        if panel_quotes is not None:
-            panel_quotes.extend(paseo.citations(session, view, semantic, record))
         memo = None
         if transcript_at_start is not None:
             memo = row_progress.make_memo(
@@ -1240,7 +1240,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
     refresh: bool = False,
     model_consent: bool = False,
     with_lease: bool = True,
-    panel_quotes: list[dict[str, Any]] | None = None,
+    panel_page: dict[str, Any] | None = None,
     on_progress_change: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     """Assemble the page context, including its focused reading view when requested.
@@ -1266,7 +1266,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
         refresh=refresh,
         focus=focus,
         model_consent=model_consent,
-        update_history=with_lease and panel_quotes is None,
+        update_history=with_lease and panel_page is None,
     )
     result = copied_corrections.mark(result, rows)
     result = codex_holds.mark(application.config, result, publish_versions=True)
@@ -1289,7 +1289,7 @@ def assemble_project_drift(  # noqa: PLR0913 - the background pass batches progr
             project,
             cursor_key,
             transcript_at_start,
-            panel_quotes=panel_quotes,
+            panel_page=panel_page,
             on_progress_change=on_progress_change,
         )
     return result
@@ -2728,16 +2728,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
             return 409, {"reason": "ambiguous"}
         # The focused pass resolves the short key several times. Fence all of
         # those reads, including the lease and the final record page, with the
-        # collector's native file and its version.
+        # collector's native file. Both harnesses append during a focused read.
         owner = row_progress.identity(row)
 
         def current() -> row_progress.Transcript | None:
             path = runtime_observer.resolve_transcript(app.config, app.state, *owner)
             return row_progress.current_transcript(app.state, owner, path) if path else None
 
-        seen = None
+        seen = current()
+        if owner[0] == "codex" and seen and not paseo.codex_owner(app, seen, owner[1]):
+            return 409, {"reason": "changed"}
         if owner[0] == "claude":
-            seen = current()
             paths = app.state.claude_transcript_owners
             if paths is not None and (
                 (seen and (not row.get("resume_id") or paths.get(owner[1]) != seen.path))
@@ -2748,21 +2749,32 @@ class _RequestHandler(BaseHTTPRequestHandler):
         def keep_badges() -> None:
             app.collect_json(show_all=False, passive=True)
 
-        quotes: list[dict[str, Any]] = []
+        page: dict[str, Any] = {}
         context = assemble_project_drift(
             app,
             board,
             str(row.get("project_key") or row.get("project") or ""),
             row_progress.identity(row),
             self.server.record_cursor_key,
-            panel_quotes=quotes,
+            panel_page=page,
             # Badges can prove a newly discovered memo against these same bytes.
             # If an older published proof no longer holds, replace it passively.
             on_progress_change=keep_badges,
         )
-        if owner[0] == "claude" and current() != seen:
-            return 409, {"reason": "ambiguous"}
-        return 200, paseo.panel(app, board, row, context, quotes)
+        answer = paseo.panel(app, board, row, context, page, seen)
+        after = current()
+        if seen and (
+            not after
+            or (seen.device, seen.inode) != (after.device, after.inode)
+            or after.size < seen.size
+            or (owner[0] == "codex" and not paseo.codex_owner(app, after, owner[1]))
+        ):
+            return 409, {"reason": "changed"}
+        return (
+            (409, {"reason": "ambiguous"})
+            if after and (not seen or after.path != seen.path)
+            else (200, answer)
+        )
 
     def _session(self, url: ParseResult) -> None:
         if not self._loopback_resource_ok() or self._is_document_navigation():
