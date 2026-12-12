@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
@@ -11,13 +13,18 @@ from . import (
     analyze_diagnostics,
     board_explanations,
     drift_view,
+    project_context,
     reading,
     reading_long_preview,
+    records,
     row_progress,
 )
 from . import annotations as annotation_store
+from . import io as runtime_io
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from .aggregate import Application
 
 CONTRACT_VERSION = 1
@@ -181,7 +188,169 @@ def _checks_left(policy: Row) -> int | None:
     return max(0, limit - used)
 
 
-def panel(app: Application, board: Row, row: Row, context: Row, quotes: list[Row]) -> Row:
+_UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
+
+
+def _calls(record: Row, harness: str, at: float) -> list[tuple[str, float]]:
+    if harness == "codex":
+        payload = records.as_dict(record.get("payload"))
+        item = records.as_dict(payload.get("item"))
+        if (
+            record.get("type") != "event_msg"
+            or payload.get("type") != "item_completed"
+            or not isinstance(item.get("id"), str)
+        ):
+            return []
+        start = project_context._codex_ms(payload.get("started_at_ms"))  # noqa: SLF001
+        end = project_context._codex_ms(payload.get("completed_at_ms"))  # noqa: SLF001
+        return [(item["id"], start or end or at)]
+    content = records.message_dict(record).get("content")
+    if record.get("type") != "assistant" or not isinstance(content, list):
+        return []
+    return [
+        (block["id"], at)
+        for block in content
+        if isinstance(block, dict)
+        and block.get("type") == "tool_use"
+        and isinstance(block.get("id"), str)
+    ]
+
+
+def _tool_quotes(row: Row, context: Row, wanted: set[str]) -> dict[tuple[str, float], list[str]]:
+    calls: dict[tuple[str, float], list[str]] = {}
+    for fact in context.get("semantic", {}).get("facts", []):
+        if fact.get("type") != "tool_report" or fact.get("fact_id") not in wanted:
+            continue
+        branch = records.as_dict(fact.get("branch"))
+        call = branch.get("record_id")
+        if isinstance(call, str) and row_progress.identity(branch) == row_progress.identity(row):
+            calls.setdefault((call, fact["at"]), []).append(fact["fact_id"])
+    return calls
+
+
+def _transcript_rows(
+    app: Application, row: Row, transcript: row_progress.Transcript
+) -> Iterator[tuple[int, Row]]:
+    harness, sid = row_progress.identity(row)
+    config = app.config
+    deadline = time.monotonic() + config.session_source_page_max_seconds
+    with os.fdopen(runtime_io.open_harness(transcript.path), "rb") as source:
+        info = os.fstat(source.fileno())
+        if (info.st_dev, info.st_ino) != (transcript.device, transcript.inode):
+            raise ValueError
+        # Board numbers sort by time. A late write with an earlier date can move them.
+        line = 0
+        while source.tell() < transcript.size:
+            raw = source.readline(config.session_source_line_max_bytes + 1)
+            if (
+                not raw
+                or len(raw) > config.session_source_line_max_bytes
+                or time.monotonic() > deadline
+            ):
+                raise ValueError
+            line += 1
+            record = json.loads(raw)
+            if not isinstance(record, dict):
+                raise TypeError
+            if harness == "codex" and (line == 1 or record.get("type") == "session_meta"):
+                payload = records.as_dict(record.get("payload"))
+                if (
+                    line != 1
+                    or record.get("type") != "session_meta"
+                    or (payload.get("id") or payload.get("session_id")) != sid
+                ):
+                    raise ValueError
+                continue
+            if harness == "claude" and record.get("sessionId", row.get("resume_id")) != row.get(
+                "resume_id"
+            ):
+                raise ValueError
+            yield line, record
+
+
+def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answers
+    app: Application,
+    row: Row,
+    context: Row,
+    quotes: list[Row],
+    transcript: row_progress.Transcript | None,
+    checked_at: float | None,
+) -> int | None:
+    harness, sid = row_progress.identity(row)
+    field = "uuid" if harness == "claude" else "ordinal"
+    for quote in quotes:
+        quote[field] = None
+    config = app.config
+    if (
+        (not quotes and checked_at is None)
+        or not transcript
+        or transcript.size > config.session_source_page_max_bytes
+    ):
+        return None
+    wanted = {q["fact_id"] for q in quotes}
+    calls = _tool_quotes(row, context, wanted)
+    times = {q["at"] for q in quotes if q["type"] in ("user_message", "agent_message")}
+    found: dict[str, str | int | None] = {}
+    uuids: set[str] = set()
+    repeated: set[str] = set()
+    count = 0
+    dated = False
+    messages_complete = True
+    try:
+        for line, record in _transcript_rows(app, row, transcript):
+            uuid = record.get("uuid")
+            if isinstance(uuid, str) and _UUID.fullmatch(uuid):
+                if uuid.lower() in uuids:
+                    repeated.add(uuid.lower())
+                uuids.add(uuid.lower())
+            else:
+                uuid = None
+            at = project_context._record_timestamp(record)  # noqa: SLF001
+            if at is None:
+                if "timestamp" in record or record.get("type") in (
+                    "user",
+                    "assistant",
+                    "response_item",
+                    "event_msg",
+                ):
+                    checked_at = None
+                continue
+            dated = True
+            count += int(checked_at is not None and at > checked_at)
+            ids = [key for call in _calls(record, harness, at) for key in calls.get(call, [])]
+            if at in times or (times and "attachment" in record):
+                shape = {"message": record.get("payload")} if harness == "codex" else record
+                if (
+                    project_context._message_text_chars(shape)  # noqa: SLF001
+                    > project_context.PRESS_TEXT_MAX_CHARS
+                ):
+                    messages_complete = False
+                    continue
+                fact = project_context._ordinary_word_fact(config, record, harness, sid)  # noqa: SLF001
+                if fact and fact["fact_id"] in wanted:
+                    ids.append(fact["fact_id"])
+            for key in ids:
+                identity = uuid if harness == "claude" else line
+                found[key] = None if key in found else identity
+    except (OSError, TypeError, ValueError, RecursionError, OverflowError):
+        return None
+    for quote in quotes:
+        if not messages_complete and quote["type"] in ("user_message", "agent_message"):
+            continue
+        value = found.get(quote["fact_id"])
+        if not isinstance(value, str) or value.lower() not in repeated:
+            quote[field] = value
+    return count if checked_at is not None and dated else None
+
+
+def panel(
+    app: Application,
+    board: Row,
+    row: Row,
+    context: Row,
+    quotes: list[Row],
+    transcript: row_progress.Transcript | None,
+) -> Row:
     harness, sid = row_progress.identity(row)
     work = context["sources"]["work"]
     readable = (
@@ -190,6 +359,7 @@ def panel(app: Application, board: Row, row: Row, context: Row, quotes: list[Row
         and not row.get("annotation_goal_unreadable")
     )
     assessment = row.get("annotation_assessment") or {}
+    checked_at = reading.valid_prompt_time(assessment.get("read_at"))
     policy = board.get("reading") or {}
     diagnostic = analyze_diagnostics.validate(row.get("annotation_reading_diagnostic"))
     capacity = diagnostic.get("capacity") if diagnostic else None
@@ -217,7 +387,8 @@ def panel(app: Application, board: Row, row: Row, context: Row, quotes: list[Row
         "draft": draft,
         "drift_view": work["drift_views"][0],
         "citations": quotes,
-        "checked_at": reading.valid_prompt_time(assessment.get("read_at")),
+        "checked_at": checked_at,
+        "entries_since": _entries_since(app, row, context, quotes, transcript, checked_at),
         "revision_read": assessment.get("revision_read"),
         "prompt_size": {name: capacity[name] for name in ("prompt_bytes", "maximum_prompt_bytes")}
         if capacity

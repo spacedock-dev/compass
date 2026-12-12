@@ -23,6 +23,7 @@ from compass_runtime import (
     project_context,
     reading,
     reading_policy,
+    record_pages,
     row_progress,
     sessions,
 )
@@ -225,6 +226,156 @@ class PaseoTest(RuntimeTestCase):
         codex_panel = self.get("/api/paseo/session?harness=codex&sid=" + FULL)[1]
         self.assertIsNone(codex_panel["reading_job"])
         self.assertEqual(10, codex_panel["prompt_size"]["prompt_bytes"])
+
+    def quoted_transcript(self, harness: str) -> tuple[Path, str, dict[str, Any]]:
+        claude_session = harness == "claude"
+        sid = SHORT if claude_session else FULL
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / (FULL + ".jsonl")
+        self.enterContext(mock.patch.object(observer, "resolve_transcript", return_value=str(path)))
+        stamp = "1970-01-01T00:03:20Z"
+        message: dict[str, Any] = (
+            {
+                "type": "user",
+                "sessionId": FULL,
+                "uuid": SID,
+                "timestamp": stamp,
+                "message": {"role": "user", "content": "Review this"},
+            }
+            if claude_session
+            else {
+                "type": "response_item",
+                "timestamp": stamp,
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "Review this"}],
+                },
+            }
+        )
+        rows = [] if claude_session else [{"type": "session_meta", "payload": {"id": FULL}}]
+        path.write_text("".join(json.dumps(r) + "\n" for r in [*rows, message]))
+        fact = record_pages._fact(self.app.config, json.dumps(message).encode(), harness, sid)
+        assert fact
+        self.record.side_effect = None
+        self.record.return_value = {"state": "ok", "entries": [{**fact, "ordinal": 41}]}
+        assessment = self.data["sessions"][0 if claude_session else 1]["annotation_assessment"]
+        assessment["criteria"]["goal"]["cites"] = [fact["fact_id"]]
+        return path, f"/api/paseo/session?harness={harness}&sid={FULL}", message
+
+    def test_a_reader_can_locate_one_claude_message_without_receiving_arbitrary_ids(self) -> None:
+        path, url, message = self.quoted_transcript("claude")
+        (quote,) = self.get(url)[1]["citations"]
+        self.assertEqual(
+            (SID, "41", "user_message", 200),
+            (quote["uuid"], quote["number"], quote["type"], quote["at"]),
+        )
+        for other in ({"uuid": FULL}, {"message": {"role": "user", "content": "Other"}}):
+            path.write_text(json.dumps(message) + "\n" + json.dumps({**message, **other}) + "\n")
+            self.assertIsNone(self.get(url)[1]["citations"][0]["uuid"])
+        path.write_text(json.dumps({**message, "uuid": "private words"}) + "\n")
+        body = self.get(url)[1]
+        self.assertNotIn("private words", json.dumps(body))
+        self.assertIsNone(body["citations"][0]["uuid"])
+
+    def test_a_reader_keeps_the_codex_ordinal_after_an_earlier_dated_append(self) -> None:
+        path, url, message = self.quoted_transcript("codex")
+        self.assertEqual(2, self.get(url)[1]["citations"][0]["ordinal"])
+        with path.open("a") as dest:
+            dest.write(json.dumps({**message, "timestamp": "1970-01-01T00:03:19Z"}) + "\n")
+        self.assertEqual(2, self.get(url)[1]["citations"][0]["ordinal"])
+
+    def test_a_reader_sees_only_entries_after_the_check_and_no_guess_for_a_gap(self) -> None:
+        self.assertIsNone(self.get(PANEL + FULL)[1]["entries_since"])
+        path, url, message = self.quoted_transcript("claude")
+        self.assertEqual(0, self.get(url)[1]["entries_since"])
+        with path.open("a") as dest:
+            for n in range(1, 4):
+                dest.write(
+                    json.dumps({**message, "uuid": f"u{n}", "timestamp": f"1970-01-01T00:03:2{n}Z"})
+                    + "\n"
+                )
+        self.assertEqual(3, self.get(url)[1]["entries_since"])
+        assessment = self.data["sessions"][0]["annotation_assessment"]
+        assessment["read_at"] = None
+        self.assertIsNone(self.get(url)[1]["entries_since"])
+        assessment["read_at"] = 200
+        for extra in (
+            "[]",
+            '{"type":"user"}',
+            '{"sessionId":"another","timestamp":"1970-01-01T00:03:21Z"}',
+            "{",
+        ):
+            with self.subTest(extra=extra):
+                path.write_text(json.dumps(message) + "\n" + extra + "\n")
+                self.assertIsNone(self.get(url)[1]["entries_since"])
+
+    def test_a_reader_gets_no_position_or_count_from_a_partial_or_foreign_rollout(self) -> None:
+        path, url, message = self.quoted_transcript("codex")
+        config = self.app.config
+        for limit in (
+            "session_source_page_max_bytes",
+            "session_source_line_max_bytes",
+            "session_source_page_max_seconds",
+        ):
+            with self.subTest(limit=limit):
+                self.app.config = dataclasses.replace(config, **{limit: 0})
+                answer = self.get(url)[1]
+                self.assertIsNone(answer["entries_since"])
+                self.assertIsNone(answer["citations"][0]["ordinal"])
+        self.app.config = config
+        path.write_text("")
+        self.assertIsNone(self.get(url)[1]["entries_since"])
+        for head in ("", json.dumps({"type": "session_meta", "payload": {"id": SID}}) + "\n"):
+            path.write_text(head + json.dumps(message) + "\n")
+            answer = self.get(url)[1]
+            self.assertIsNone(answer["entries_since"])
+            self.assertIsNone(answer["citations"][0]["ordinal"])
+
+    def test_a_reader_never_gets_a_position_from_a_replaced_rollout(self) -> None:
+        path, url, _ = self.quoted_transcript("codex")
+        stamp = row_progress.transcript(str(path))
+        assert stamp
+        other = stamp._replace(inode=stamp.inode + 1)
+        with mock.patch.object(row_progress, "current_transcript", return_value=other):
+            self.assertIsNone(self.get(url)[1]["citations"][0]["ordinal"])
+        with mock.patch.object(row_progress, "current_transcript", side_effect=[stamp, other]):
+            self.assertEqual(409, self.get(url)[0])
+
+    def test_a_reader_keeps_the_count_when_a_quote_is_too_large_to_match(self) -> None:
+        path, url, message = self.quoted_transcript("codex")
+        message["payload"]["content"][0]["text"] = "Review this with more detail"
+        with path.open("a") as dest:
+            dest.write(json.dumps(message) + "\n")
+        with mock.patch.object(project_context, "PRESS_TEXT_MAX_CHARS", 12):
+            answer = self.get(url)[1]
+        self.assertIsNone(answer["citations"][0]["ordinal"])
+        self.assertEqual(0, answer["entries_since"])
+
+    def test_a_reader_can_locate_the_completed_codex_call_by_its_start_time(self) -> None:
+        path, url, _ = self.quoted_transcript("codex")
+        completed = {
+            "type": "event_msg",
+            "timestamp": "1970-01-01T00:03:21Z",
+            "payload": {
+                "type": "item_completed",
+                "started_at_ms": 150000,
+                "item": {"id": "call", "type": "CommandExecution"},
+            },
+        }
+        with path.open("a") as dest:
+            dest.write(json.dumps(completed) + "\n")
+        context = _context("codex", FULL)
+        fact = context["semantic"]["facts"][0]
+        branch = {"harness": "codex", "sid": FULL, "record_id": "call"}
+        fact.update(type="tool_report", branch=branch)
+        self.context.side_effect = None
+        self.context.return_value = context
+        self.data["sessions"][1]["annotation_assessment"]["criteria"]["goal"]["cites"] = ["m1"]
+        answer = self.get(url)[1]
+        self.assertEqual(3, answer["citations"][0]["ordinal"])
+        self.assertEqual(1, answer["entries_since"])
+        branch["sid"] = SID
+        self.assertIsNone(self.get(url)[1]["citations"][0]["ordinal"])
 
     def test_a_reader_never_spends_or_refreshes_by_polling(self) -> None:
         self.publish()
@@ -658,6 +809,7 @@ class PaseoProgressTest(_RowProgress):
 
     def fixture_cases(self) -> list[dict[str, Any]]:
         self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
+        self.session.rows[1]["uuid"] = FULL
         self.save_goal(lines=())
         self.record(self.on_track())
         app = self.cold(resume_id=SID)
@@ -732,7 +884,10 @@ class PaseoProgressTest(_RowProgress):
         return cases
 
     def test_a_reader_gets_the_pinned_panel_for_each_provider_and_refusal(self) -> None:
-        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), self.fixture_cases())
+        cases = self.fixture_cases()
+        self.assertEqual(FULL, cases[1]["body"]["citations"][0]["uuid"])
+        self.assertEqual(0, cases[1]["body"]["entries_since"])
+        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), cases)
 
     def check(self, port: int) -> dict[str, Any]:
         return cast("dict[str,Any]", self.get(port, BATCH + "claude:" + SID[:8])["checks"][0])

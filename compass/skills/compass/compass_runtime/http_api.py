@@ -2735,9 +2735,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             path = runtime_observer.resolve_transcript(app.config, app.state, *owner)
             return row_progress.current_transcript(app.state, owner, path) if path else None
 
-        seen = None
+        seen = current()
         if owner[0] == "claude":
-            seen = current()
             paths = app.state.claude_transcript_owners
             if paths is not None and (
                 (seen and (not row.get("resume_id") or paths.get(owner[1]) != seen.path))
@@ -2760,9 +2759,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             # If an older published proof no longer holds, replace it passively.
             on_progress_change=keep_badges,
         )
-        if owner[0] == "claude" and current() != seen:
+        answer = paseo.panel(app, board, row, context, quotes, seen)
+        if current() != seen:
             return 409, {"reason": "ambiguous"}
-        return 200, paseo.panel(app, board, row, context, quotes)
+        return 200, answer
 
     def _session(self, url: ParseResult) -> None:
         if not self._loopback_resource_ok() or self._is_document_navigation():

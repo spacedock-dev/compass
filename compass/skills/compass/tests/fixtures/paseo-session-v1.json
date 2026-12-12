@@ -113,10 +113,12 @@
           "number": "1.1",
           "at": 1790218810.0,
           "subject": "check",
-          "result": "passed"
+          "result": "passed",
+          "uuid": "abcde123-1234-4234-abcd-0123456789ab"
         }
       ],
       "checked_at": 1790218816.0,
+      "entries_since": 0,
       "revision_read": 1,
       "prompt_size": null,
       "reading_route": {
@@ -282,6 +284,7 @@
       },
       "citations": [],
       "checked_at": null,
+      "entries_since": null,
       "revision_read": null,
       "prompt_size": null,
       "reading_route": {
@@ -498,6 +501,7 @@
       },
       "citations": [],
       "checked_at": null,
+      "entries_since": null,
       "revision_read": null,
       "prompt_size": null,
       "reading_route": {

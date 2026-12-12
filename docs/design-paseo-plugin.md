@@ -74,10 +74,10 @@ publish a missing answer. The names below identify today's producers in the
 | Goal, source, time and revision | Exists. `annotations.published` through `aggregate._attach_annotations` gives `annotation_goal`, `annotation_goal_source`, `annotation_goal_source_at`, `annotation_goal_saved_at`, `annotation_at` and `annotation_revision`. Distinguish an unreadable goal from an empty one. `drift_view.intent_draft` derives a possible draft. New in #1424 is the combined answer that distinguishes a draft from saved words. |
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
 | Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale` and `latest_check_withheld`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
-| Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. New in #1424 is the joined quote, number and time for a cited entry. #1426 adds check-specific entry ids. A citation alone cannot recover missing text. |
+| Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
 | One next step | New on the server in #1425. The page has `frontend/src/drift/nextStep.ts`. |
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
-| Entries read and entries since | New in #1426 as the list of entries read by this check and a count of later entries. Do not assume the selected numbers form a continuous range. `reading` already measures prompt selection (`selection.selected_entries` in optional diagnostics). The view's `entry_count` describes today's evidence. Neither the citations nor `evidence_through` count later entries. Preserve unknown counts. |
+| Entries since the check | The panel counts later transcript records in `entries_since`. The optional diagnostic `selection.selected_entries` measures prompt selection. The selected numbers can have gaps. |
 | Prompt size in technical details | Exists when `analyze_diagnostics.validate` accepts the reading diagnostic. Its optional `capacity` has `prompt_bytes` and `maximum_prompt_bytes`. These measure the prompt, not the transcript. |
 | Check route and disclosure | Exists. `aggregate._reading_permissions` publishes `reading_routes` by harness from `reading_route.resolve_all`, including provider, model, destinations, reason, `disclosure` and `disclosure_parts`. Use the selected route even when the provider differs from the harness. |
 | First press | Exists. `reading_policy.notice_due` sets the route flag. `reading_policy.note` supplies the actual `notice` on the press and running job. |
@@ -96,7 +96,22 @@ with the selected revision.
 
 Each available citation gives the fact id, type, board number, time, subject, result
 and up to 180 characters of the published summary or recorded CI check name.
-A missing fact has no quote. A missing number stays null.
+A missing fact has no quote. A missing number stays null. The message type identifies
+the speaker. A Claude Code citation gives the entry's unique `uuid`. A Codex citation gives
+its one-based `ordinal` in the rollout file, counting the header as line 1. Appending a
+record with an earlier timestamp can move the board number without moving that line.
+
+The panel matches messages by fact id and tool reports by the session's call id and start
+time. A tool quote points to the Claude call or the Codex completed item. A stored CI check,
+an ambiguous match or a missing source has a null identity. Only a UUID in the standard
+hyphenated form can cross from a Claude record.
+
+`entries_since` counts timestamped records in the selected transcript strictly after
+`checked_at`. It skips the Codex header and undated metadata. Zero means a complete read
+found no later records. An absent check time, no dated records or a missing time on a
+message leaves the count null. The panel reads within the session source byte, line and
+time limits. An incomplete read leaves both the count and the identities null. A file
+change during the focused read returns 409.
 
 An entries-since count alone never changes a level. Today `drift_view.result_stale`
 can also return `kind: work` for later evidence, alongside the distinct `intent` and
