@@ -549,5 +549,354 @@
       "reading_reason": "run-disabled",
       "live_monitor": null
     }
+  },
+  {
+    "path": "/api/paseo/session?harness=claude&sid=4a1c9e7d-0000-4000-8000-000000000001",
+    "status": 200,
+    "body": {
+      "contract_version": 1,
+      "session": {
+        "harness": "claude",
+        "sid": "4a1c9e7d",
+        "resume_id": "4a1c9e7d-0000-4000-8000-000000000001",
+        "state": "working",
+        "state_detail": "awaiting your message",
+        "ended_at": null,
+        "annotation_binding_why": "Bound by an eight-character identity prefix, which is all this harness publishes as the session id. Another session sharing it would share these words.",
+        "annotation_goal": "Ship the placeholder parser",
+        "annotation_goal_why": "",
+        "annotation_goal_unreadable": false,
+        "annotation_goal_source": "typed",
+        "annotation_goal_source_at": null,
+        "annotation_goal_saved_at": 1790218816.0,
+        "annotation_at": 1790218816.0,
+        "annotation_revision": 1,
+        "annotation_discarded_at": null,
+        "annotation_reading_refused": false,
+        "annotation_not_accurate": false,
+        "annotation_reading_withheld": "",
+        "annotation_reading_withheld_reason": "",
+        "annotation_reading_withheld_at": null,
+        "reading_eligibility": {
+          "ok": true,
+          "reason": null,
+          "until": null,
+          "sentence": null
+        }
+      },
+      "annotate": true,
+      "annotate_unreadable": "",
+      "goal_history": [],
+      "draft": null,
+      "drift_view": {
+        "harness": "claude",
+        "sid": "4a1c9e7d",
+        "annotate": true,
+        "reading": true,
+        "malformed": "",
+        "unsettled": true,
+        "unsettled_count": 1,
+        "drafted": false,
+        "limited": false,
+        "entry_count": 5,
+        "window_count": 3,
+        "lines": [
+          {
+            "key": "goal",
+            "state": "consistent",
+            "result": "consistent with the evidence read",
+            "why": "",
+            "lean": "",
+            "rests_on": "tool",
+            "limit": "",
+            "clause": "Ship the placeholder parser",
+            "detail": "",
+            "cites": [
+              "fact:71113d3a631980e1"
+            ],
+            "numbers": [
+              "1.1"
+            ],
+            "unloaded": 0,
+            "partial": false
+          }
+        ],
+        "departures": [],
+        "cited": [],
+        "priors": [],
+        "live_on": false,
+        "revision": 1,
+        "analysis": {
+          "level": "none_or_low",
+          "reasons": [
+            "floor-met"
+          ],
+          "withheld": false
+        },
+        "estimate": null,
+        "pill": null,
+        "so_far": true,
+        "stale": {
+          "kind": "work",
+          "before": 1790218820.0
+        },
+        "latest_check_withheld": false
+      },
+      "citations": [
+        {
+          "fact_id": "fact:71113d3a631980e1",
+          "type": "tool_report",
+          "summary": "pytest",
+          "number": "1.1",
+          "at": 1790218810.0,
+          "subject": "check",
+          "result": "passed",
+          "uuid": "abcde123-1234-4234-abcd-0123456789ab"
+        }
+      ],
+      "checked_at": 1790218816.0,
+      "entries_since": 3,
+      "revision_read": 1,
+      "prompt_size": null,
+      "reading_route": {
+        "harness": "claude",
+        "provider": "claude",
+        "label": "Claude Code",
+        "vendor": "Anthropic",
+        "model": "claude-sonnet-5-5",
+        "reason": "own-harness",
+        "note": "This session's own harness reads it.",
+        "disclosure": "This session's own harness reads it. Sent: your goal, a bounded set of entries, and your messages and the agent's messages, whole or partial, within the prompt budget, and your expected outcome lines. The agent's newest final reply, as its transcript records one, goes whole, up to 16,384 characters. Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output. To: Anthropic, off this machine, with credential shapes redacted, through your Claude Code CLI and its sign-in using claude-sonnet-5-5, spending your capacity. That CLI also sends its working directory, platform, shell, OS version, date and device identifier, and under a Claude account sign-in your email address and account ID. GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it. A reading is a model's account of the evidence, never a verification that the work was done.",
+        "disclosure_parts": [
+          "This session's own harness reads it.",
+          "Sent: your goal, a bounded set of entries, and your messages and the agent's messages, whole or partial, within the prompt budget, and your expected outcome lines.",
+          "The agent's newest final reply, as its transcript records one, goes whole, up to 16,384 characters.",
+          "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
+          "To: Anthropic, off this machine, with credential shapes redacted, through your Claude Code CLI and its sign-in using claude-sonnet-5-5, spending your capacity.",
+          "That CLI also sends its working directory, platform, shell, OS version, date and device identifier, and under a Claude account sign-in your email address and account ID.",
+          "GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it.",
+          "A reading is a model's account of the evidence, never a verification that the work was done."
+        ],
+        "fallback": false,
+        "destination": "Anthropic",
+        "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
+        "words_destination": "Anthropic",
+        "ci_read": "on",
+        "capacity": {
+          "kind": "capacity-preview",
+          "policy": "analyze-context-v1",
+          "maximum_prompt_bytes": 2097152,
+          "window_tokens": 1000000,
+          "window_source": "documented",
+          "generation_reserve_tokens": 128000,
+          "cli_reserve_tokens": 16384,
+          "estimated_system_tokens": 58,
+          "estimate_method": "utf8-bytes-div-3",
+          "fit_verified": false,
+          "policy_verified": false,
+          "configuration_reason": "",
+          "reason": "estimated",
+          "can_lower_prompt_setting": true
+        },
+        "notice_due": false
+      },
+      "reading_job": {
+        "id": "11111111111111111111111111111111",
+        "phase": "preparing",
+        "phase_at": 1790222400.0,
+        "started_at": 1790222400.0,
+        "provider": "claude",
+        "notice": {
+          "kind": "reading",
+          "provider": "claude",
+          "destination": "api.anthropic.com",
+          "content": 6,
+          "tool_output": "api.anthropic.com",
+          "at": 1790222400.0
+        },
+        "cancelling": false,
+        "steps": [
+          {
+            "phase": "preparing",
+            "text": "Preparing what is sent"
+          },
+          {
+            "phase": "waiting",
+            "text": "Waiting for Claude"
+          },
+          {
+            "phase": "checking",
+            "text": "Checking the reply"
+          }
+        ]
+      },
+      "checks_left": null,
+      "reading_reason": "run-disabled",
+      "live_monitor": {
+        "on": false,
+        "episode": null,
+        "started_at": null,
+        "banner_due_at": null,
+        "deadline": null,
+        "confirm_by": null,
+        "visible": false,
+        "last_end": null,
+        "level": null,
+        "label": "Live monitor · Haiku",
+        "destination": null,
+        "disclosure": null,
+        "model": "claude-haiku-5-5",
+        "interval_sec": 60.0,
+        "now": 1790222400.0
+      }
+    }
+  },
+  {
+    "path": "/api/paseo/session?harness=codex&sid=abcde123-1234-4234-abcd-0123456789ab",
+    "status": 200,
+    "body": {
+      "contract_version": 1,
+      "session": {
+        "harness": "codex",
+        "sid": "abcde123-1234-4234-abcd-0123456789ab",
+        "resume_id": null,
+        "state": "idle",
+        "state_detail": "awaiting your message",
+        "ended_at": null,
+        "annotation_binding_why": "",
+        "annotation_goal": "Review the queue",
+        "annotation_goal_why": "",
+        "annotation_goal_unreadable": false,
+        "annotation_goal_source": "typed",
+        "annotation_goal_source_at": null,
+        "annotation_goal_saved_at": 1790218800.0,
+        "annotation_at": 1790218800.0,
+        "annotation_revision": 1,
+        "annotation_discarded_at": null,
+        "annotation_reading_refused": false,
+        "annotation_not_accurate": false,
+        "annotation_reading_withheld": "",
+        "annotation_reading_withheld_reason": "",
+        "annotation_reading_withheld_at": null,
+        "reading_eligibility": {
+          "ok": true,
+          "reason": null,
+          "until": null,
+          "sentence": null
+        }
+      },
+      "annotate": true,
+      "annotate_unreadable": "",
+      "goal_history": [],
+      "draft": null,
+      "drift_view": {
+        "harness": "codex",
+        "sid": "abcde123-1234-4234-abcd-0123456789ab",
+        "annotate": true,
+        "reading": true,
+        "malformed": "",
+        "unsettled": true,
+        "unsettled_count": 1,
+        "drafted": false,
+        "limited": false,
+        "entry_count": 1,
+        "window_count": null,
+        "lines": [
+          {
+            "key": "goal",
+            "state": "cant-tell",
+            "result": "not verifiable from available evidence",
+            "why": "uncorroborated",
+            "lean": "",
+            "rests_on": "",
+            "limit": "",
+            "clause": "Review the queue",
+            "detail": "",
+            "cites": [
+              "fact:16724e9208bf1b82"
+            ],
+            "numbers": [
+              "1"
+            ],
+            "unloaded": 0,
+            "partial": false
+          }
+        ],
+        "departures": [],
+        "cited": [],
+        "priors": [],
+        "live_on": false,
+        "revision": 1,
+        "analysis": null,
+        "estimate": null,
+        "pill": null,
+        "so_far": true,
+        "stale": {
+          "kind": "work",
+          "before": 1793329205.0
+        },
+        "latest_check_withheld": false
+      },
+      "citations": [
+        {
+          "fact_id": "fact:16724e9208bf1b82",
+          "type": "user_message",
+          "summary": "Review the queue",
+          "number": "1",
+          "at": 1793329205.0,
+          "subject": "",
+          "result": "",
+          "line": 2
+        }
+      ],
+      "checked_at": 1790218810.0,
+      "entries_since": null,
+      "revision_read": 1,
+      "prompt_size": null,
+      "reading_route": {
+        "harness": "codex",
+        "provider": "codex",
+        "label": "Codex",
+        "vendor": "OpenAI",
+        "model": "gpt-5.6-luna",
+        "reason": "own-harness",
+        "note": "This session's own harness reads it.",
+        "disclosure": "This session's own harness reads it. Sent: your goal, a bounded set of entries, and your messages, whole or partial, within the prompt budget, and your expected outcome lines when a work result is among them. Tool output is included by default: a check's command, result and last 180 characters of output as printed, and the paths of the files it wrote. Other commands go too, with their output. To: OpenAI, off this machine, with credential shapes redacted, through your Codex CLI and its sign-in, spending your capacity. GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it. A reading is a model's account of the evidence, never a verification that the work was done.",
+        "disclosure_parts": [
+          "This session's own harness reads it.",
+          "Sent: your goal, a bounded set of entries, and your messages, whole or partial, within the prompt budget, and your expected outcome lines when a work result is among them.",
+          "Tool output is included by default: a check's command, result and last 180 characters of output as printed, and the paths of the files it wrote. Other commands go too, with their output.",
+          "To: OpenAI, off this machine, with credential shapes redacted, through your Codex CLI and its sign-in, spending your capacity.",
+          "GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it.",
+          "A reading is a model's account of the evidence, never a verification that the work was done."
+        ],
+        "fallback": false,
+        "destination": "OpenAI",
+        "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, and the paths of the files it wrote. Other commands go too, with their output.",
+        "words_destination": "OpenAI",
+        "ci_read": "on",
+        "capacity": {
+          "kind": "capacity-preview",
+          "policy": "analyze-context-v1",
+          "maximum_prompt_bytes": 524288,
+          "window_tokens": null,
+          "window_source": "unknown",
+          "generation_reserve_tokens": 128000,
+          "cli_reserve_tokens": 16384,
+          "estimated_system_tokens": 0,
+          "estimate_method": "legacy-byte-cap",
+          "fit_verified": false,
+          "policy_verified": false,
+          "configuration_reason": "",
+          "reason": "estimated",
+          "can_lower_prompt_setting": true
+        },
+        "notice_due": true
+      },
+      "reading_job": null,
+      "checks_left": 100,
+      "reading_reason": "",
+      "live_monitor": null
+    }
   }
 ]

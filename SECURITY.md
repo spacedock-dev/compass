@@ -327,11 +327,12 @@ The posture rests on two invariants:
 
    `GET /api/paseo/session?harness=...&sid=...` reads one Claude Code or Codex session
    in the default board window. It exposes the session identifiers and state, your saved and
-   earlier goals or a draft, the progress check, the count of later transcript entries and
+   earlier goals or a draft, the progress check, the count of later numbered entries and
    cited excerpts with their Claude entry UUID or Codex rollout line number when known.
    It also shows the check destination and disclosure, checks left, a running job and
    the Live monitor state. It strips whole message
-   fields. An unknown session returns 404 and an ambiguous one returns 409.
+   fields. An unknown session returns 404. An ambiguous session or a transcript that
+   changes identity or shrinks during the read returns 409.
    `GET /api/paseo/checks` takes up to 50 `session=harness:id` pairs. It returns identifiers,
    match status and stored check results and times from the published default window, without
    collecting transcripts. A missing, invalidated or five-minute-old snapshot gives no badge.

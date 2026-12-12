@@ -13,9 +13,12 @@ from . import (
     analyze_diagnostics,
     board_explanations,
     drift_view,
+    observer,
     project_context,
     reading,
+    reading_evidence,
     reading_long_preview,
+    record_pages,
     records,
     row_progress,
 )
@@ -118,14 +121,13 @@ def matches(app: Application, board: Row, pairs: list[Pair]) -> dict[Pair, Row |
     return result
 
 
-def citations(row: Row, view: Row, semantic: Any, record: list[Row] | None) -> list[Row]:
+def citations(row: Row, view: Row, entries: list[drift_view.Entry]) -> list[Row]:
     labels = {
         fact_id: number or None
         for section in ("lines", "priors")
         for line in view.get(section, [])
         for fact_id, number in zip(line["cites"], line["numbers"], strict=True)
     }
-    entries = drift_view.work_entries(row, drift_view.merged_facts(semantic, record))
     assessment = row.get("annotation_assessment") or {}
     entries.extend(drift_view.ci_entries(drift_view.reading_ci(assessment.get("ci"))))
     return [
@@ -143,12 +145,9 @@ def citations(row: Row, view: Row, semantic: Any, record: list[Row] | None) -> l
     ]
 
 
-def _history(app: Application, row: Row) -> list[Row] | None:
+def _history(entry: annotation_store.Annotation | None, row: Row) -> list[Row] | None:
     if not row.get("annotation_revision"):
         return []
-    entry = annotation_store.find(
-        annotation_store.active(app.config, app.state), *row_progress.identity(row)
-    )
     revisions = entry["revisions"] if entry else ()
     # Another save or discard can land between snapshot publication and this lookup.
     if not revisions or (revisions[-1]["n"], revisions[-1]["at"], revisions[-1]["goal"]) != (
@@ -191,57 +190,44 @@ def _checks_left(policy: Row) -> int | None:
 _UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 
 
-def _calls(record: Row, harness: str, at: float) -> list[tuple[str, float]]:
-    if harness == "codex":
-        payload = records.as_dict(record.get("payload"))
-        item = records.as_dict(payload.get("item"))
+def codex_owner(app: Application, transcript: row_progress.Transcript, sid: str) -> bool:
+    # The collector caches metadata by path. A replacement can keep the thread
+    # id while changing the root session id, even when there is no saved goal.
+    try:
+        with os.fdopen(runtime_io.open_harness(transcript.path), "rb") as source:
+            head = json.loads(
+                source.readline(min(transcript.size, app.config.first_line_json_cap_bytes))
+            )
+        payload = records.as_dict(records.as_dict(head).get("payload"))
+        root = payload.get("session_id") or payload.get("id")
         if (
-            record.get("type") != "event_msg"
-            or payload.get("type") != "item_completed"
-            or not isinstance(item.get("id"), str)
+            records.as_dict(head).get("type") == "session_meta"
+            and (payload.get("id") if payload.get("thread_source") == "subagent" else root) == sid
         ):
-            return []
-        start = project_context._codex_ms(payload.get("started_at_ms"))  # noqa: SLF001
-        end = project_context._codex_ms(payload.get("completed_at_ms"))  # noqa: SLF001
-        return [(item["id"], start or end or at)]
-    content = records.message_dict(record).get("content")
-    if record.get("type") != "assistant" or not isinstance(content, list):
-        return []
-    return [
-        (block["id"], at)
-        for block in content
-        if isinstance(block, dict)
-        and block.get("type") == "tool_use"
-        and isinstance(block.get("id"), str)
-    ]
-
-
-def _tool_quotes(row: Row, context: Row, wanted: set[str]) -> dict[tuple[str, float], list[str]]:
-    calls: dict[tuple[str, float], list[str]] = {}
-    for fact in context.get("semantic", {}).get("facts", []):
-        if fact.get("type") != "tool_report" or fact.get("fact_id") not in wanted:
-            continue
-        branch = records.as_dict(fact.get("branch"))
-        call = branch.get("record_id")
-        if isinstance(call, str) and row_progress.identity(branch) == row_progress.identity(row):
-            calls.setdefault((call, fact["at"]), []).append(fact["fact_id"])
-    return calls
+            return True
+    except (OSError, ValueError, RecursionError):
+        pass
+    with app.state.cache_lock:
+        app.state.metadata_cache.pop(transcript.path, None)
+    # A second poll could otherwise reuse the first poll's draft without a matching path.
+    app.snapshot.clear()
+    return False
 
 
 def _transcript_rows(
     app: Application, row: Row, transcript: row_progress.Transcript
-) -> Iterator[tuple[int, Row]]:
-    harness, sid = row_progress.identity(row)
+) -> Iterator[tuple[int, int, bytes, Row]]:
     config = app.config
     deadline = time.monotonic() + config.session_source_page_max_seconds
     with os.fdopen(runtime_io.open_harness(transcript.path), "rb") as source:
         info = os.fstat(source.fileno())
         if (info.st_dev, info.st_ino) != (transcript.device, transcript.inode):
             raise ValueError
-        # Board numbers sort by time. A late write with an earlier date can move them.
         line = 0
-        while source.tell() < transcript.size:
-            raw = source.readline(config.session_source_line_max_bytes + 1)
+        while (offset := source.tell()) < transcript.size:
+            raw = source.readline(
+                min(config.session_source_line_max_bytes + 1, transcript.size - offset)
+            )
             if (
                 not raw
                 or len(raw) > config.session_source_line_max_bytes
@@ -252,52 +238,87 @@ def _transcript_rows(
             record = json.loads(raw)
             if not isinstance(record, dict):
                 raise TypeError
-            if harness == "codex" and (line == 1 or record.get("type") == "session_meta"):
-                payload = records.as_dict(record.get("payload"))
-                if (
-                    line != 1
-                    or record.get("type") != "session_meta"
-                    or (payload.get("id") or payload.get("session_id")) != sid
-                ):
+            if row["harness"] == "codex":
+                if line == 1:
+                    continue
+                if record.get("type") == "session_meta":
                     raise ValueError
-                continue
-            if harness == "claude" and record.get("sessionId", row.get("resume_id")) != row.get(
-                "resume_id"
-            ):
+            elif record.get("sessionId", row.get("resume_id")) != row.get("resume_id"):
                 raise ValueError
-            yield line, record
+            yield offset, line, raw, record
+        if time.monotonic() > deadline:
+            raise ValueError
+
+
+def _boundary(
+    row: Row, context: Row, page: Row, entry: annotation_store.Annotation | None
+) -> int | None:
+    evidence = reading_evidence.validate(entry.get("reading_evidence")) if entry else None
+    checked = (row.get("annotation_assessment") or {}).get("read_at")
+    scan = project_context.scan_of(context, *row_progress.identity(row))
+    if (
+        not evidence
+        or not entry
+        or evidence["read_at"] != checked
+        or not entry.get("assessment")
+        or entry["assessment"].get("read_at") != checked
+        or evidence["project"] != reading_evidence.project_digest(reading_evidence.project_key(row))
+        or not page.get("reached_start")
+        or page.get("bound")
+        or drift_view.source_state([], context, row) == "partial"
+        or scan.get("reads_from") is not None
+        or scan.get("subagent_transcripts_unread")
+    ):
+        return None
+    return evidence["transcript_bytes"]
+
+
+def _quote_keys(
+    row: Row, targets: dict[str, tuple[Row, bool]]
+) -> tuple[dict[tuple[str, float], list[str]], set[float]]:
+    calls: dict[tuple[str, float], list[str]] = {}
+    owner = row_progress.identity(row)
+    times: set[float] = set()
+    for key, (fact, _) in targets.items():
+        if fact["type"] in record_pages.KINDS:
+            times.add(fact["at"])
+        elif fact["type"] == "tool_report":
+            branch = records.as_dict(fact.get("branch"))
+            call = branch.get("record_id")
+            if isinstance(call, str) and row_progress.identity(branch) == owner:
+                calls.setdefault((call, fact["at"]), []).append(key)
+    return calls, times
 
 
 def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answers
     app: Application,
     row: Row,
-    context: Row,
+    targets: dict[str, tuple[Row, bool]],
     quotes: list[Row],
     transcript: row_progress.Transcript | None,
-    checked_at: float | None,
+    boundary: int | None,
 ) -> int | None:
     harness, sid = row_progress.identity(row)
-    field = "uuid" if harness == "claude" else "ordinal"
+    field = "uuid" if harness == "claude" else "line"
     for quote in quotes:
         quote[field] = None
     config = app.config
     if (
-        (not quotes and checked_at is None)
+        (not quotes and boundary is None)
         or not transcript
         or transcript.size > config.session_source_page_max_bytes
     ):
         return None
-    wanted = {q["fact_id"] for q in quotes}
-    calls = _tool_quotes(row, context, wanted)
-    times = {q["at"] for q in quotes if q["type"] in ("user_message", "agent_message")}
-    found: dict[str, str | int | None] = {}
+    calls, times = _quote_keys(row, targets)
+    found: dict[str, tuple[int, str | int | None] | None] = {}
     uuids: set[str] = set()
     repeated: set[str] = set()
-    count = 0
     dated = False
+    aligned = boundary == transcript.size
     messages_complete = True
     try:
-        for line, record in _transcript_rows(app, row, transcript):
+        for offset, line, raw, record in _transcript_rows(app, row, transcript):
+            aligned |= offset == boundary
             uuid = record.get("uuid")
             if isinstance(uuid, str) and _UUID.fullmatch(uuid):
                 if uuid.lower() in uuids:
@@ -306,41 +327,49 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
             else:
                 uuid = None
             at = project_context._record_timestamp(record)  # noqa: SLF001
-            if at is None:
-                if "timestamp" in record or record.get("type") in (
-                    "user",
-                    "assistant",
-                    "response_item",
-                    "event_msg",
-                ):
-                    checked_at = None
-                continue
-            dated = True
-            count += int(checked_at is not None and at > checked_at)
-            ids = [key for call in _calls(record, harness, at) for key in calls.get(call, [])]
+            if at is not None:
+                dated = True
+            elif (
+                "timestamp" in record
+                or record.get("type") in ("user", "assistant", "response_item", "event_msg")
+                or observer.reader_record_candidate(record)
+            ):
+                boundary = None
+            ids: set[str] = set()
+            if calls and (harness == "claude" or record.get("type") == "event_msg"):
+                events = (
+                    project_context.codex_calls([record]).calls
+                    if harness == "codex"
+                    else project_context._claude_tool_uses([record])  # noqa: SLF001
+                )
+                for start, _, call_id, *_ in events:
+                    ids.update(calls.get((call_id, start), ()))
             if at in times or (times and "attachment" in record):
                 shape = {"message": record.get("payload")} if harness == "codex" else record
-                if (
-                    project_context._message_text_chars(shape)  # noqa: SLF001
-                    > project_context.PRESS_TEXT_MAX_CHARS
-                ):
+                chars = project_context._message_text_chars(shape)  # noqa: SLF001
+                if chars > project_context.PRESS_TEXT_MAX_CHARS:
                     messages_complete = False
-                    continue
-                fact = project_context._ordinary_word_fact(config, record, harness, sid)  # noqa: SLF001
-                if fact and fact["fact_id"] in wanted:
-                    ids.append(fact["fact_id"])
+                else:
+                    message = record_pages._fact(config, raw, harness, sid, title_only=True)  # noqa: SLF001
+                    if message and message["fact_id"] in targets:
+                        ids.add(message["fact_id"])
             for key in ids:
                 identity = uuid if harness == "claude" else line
-                found[key] = None if key in found else identity
+                found[key] = None if key in found else (offset, identity)
     except (OSError, TypeError, ValueError, RecursionError, OverflowError):
         return None
     for quote in quotes:
         if not messages_complete and quote["type"] in ("user_message", "agent_message"):
             continue
-        value = found.get(quote["fact_id"])
+        match = found.get(quote["fact_id"])
+        value = match[1] if match else None
         if not isinstance(value, str) or value.lower() not in repeated:
             quote[field] = value
-    return count if checked_at is not None and dated else None
+    if boundary is None or not aligned or not dated or not messages_complete:
+        return None
+    # A quoted fact can be unnumbered. Only the board's labels contribute to the count.
+    matches = [found.get(key) for key, (_, numbered) in targets.items() if numbered]
+    return sum(m[0] >= boundary for m in matches if m) if all(matches) else None
 
 
 def panel(
@@ -348,7 +377,7 @@ def panel(
     board: Row,
     row: Row,
     context: Row,
-    quotes: list[Row],
+    page: Row,
     transcript: row_progress.Transcript | None,
 ) -> Row:
     harness, sid = row_progress.identity(row)
@@ -364,6 +393,29 @@ def panel(
     diagnostic = analyze_diagnostics.validate(row.get("annotation_reading_diagnostic"))
     capacity = diagnostic.get("capacity") if diagnostic else None
     session, inputs = row_progress.derive_inputs(row, board)
+    entry = (
+        annotation_store.find(annotation_store.active(app.config, app.state), harness, sid)
+        if readable and row.get("annotation_revision")
+        else None
+    )
+    view = work["drift_views"][0]
+    merged = drift_view.merged_facts(context.get("semantic") or {}, page.get("entries"))
+    entries = drift_view.work_entries(session, merged)
+    numbers = drift_view.entry_numbering(session, entries, inputs)
+    quotes = citations(session, view, entries)
+    boundary = (
+        _boundary(row, context, page, entry)
+        if view.get("entry_count") == len(numbers.labels)
+        else None
+    )
+    wanted = set(numbers.labels) if boundary is not None else set()
+    wanted.update(q["fact_id"] for q in quotes)
+    targets = {
+        f["fact_id"]: (f, f["fact_id"] in numbers.labels)
+        for f in merged.get("facts", [])
+        if f.get("fact_id") in wanted
+        and f.get("source_session") == {"harness": harness, "sid": sid}
+    }
     draft = (
         drift_view.intent_draft(inputs, session, drift_view.annotation_of(session))
         if readable
@@ -383,12 +435,12 @@ def panel(
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
         "annotate": board.get("annotate", False),
         "annotate_unreadable": board.get("annotate_unreadable", ""),
-        "goal_history": _history(app, row) if readable else None,
+        "goal_history": _history(entry, row) if readable else None,
         "draft": draft,
         "drift_view": work["drift_views"][0],
         "citations": quotes,
         "checked_at": checked_at,
-        "entries_since": _entries_since(app, row, context, quotes, transcript, checked_at),
+        "entries_since": _entries_since(app, row, targets, quotes, transcript, boundary),
         "revision_read": assessment.get("revision_read"),
         "prompt_size": {name: capacity[name] for name in ("prompt_bytes", "maximum_prompt_bytes")}
         if capacity
