@@ -11,5 +11,5 @@ pyinstaller==6.22.3
 pyinstaller-hooks-contrib==2026.10
 altgraph==0.17.5
 macholib==1.16.4; sys_platform == "darwin"
-packaging==26.3
+packaging==26.4
 setuptools==84.2.1
