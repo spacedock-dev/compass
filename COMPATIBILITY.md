@@ -36,7 +36,7 @@ The populated 2.x store was measured on OpenCode 2.4.6 on macOS.
 | Requirement | Supported |
 |---|---|
 | Paseo | 0.20.2 or newer, the plugin's declared floor. The daemon and each Paseo app check it separately. Measured on 0.20.2 and 0.21.1. |
-| Compass | 3.8.0 or newer, the first release with the board routes the plugin reads. The panel asks you to update an older board. A board whose replies carry a newer version asks you to update the plugin instead. |
+| Compass | 3.8.1 or newer. 3.8.0 was the first release with the board routes the plugin reads, but on a long Claude Code history it answered every new session as ambiguous. The panel asks you to update an older board. A board whose replies carry a newer version asks you to update the plugin instead. |
 | Sessions | Claude Code and Codex. A Codex session gets its departures and no level. Other providers show that Compass can't check that kind of session yet. |
 | Where it runs | Compass, the Paseo daemon and the sessions on one computer. A daemon in Docker is unsupported: the container's loopback is not the host's, and reaching the host by name is refused by the board's Host check. A daemon on a second computer is unsupported and was not tested. |
 | Platforms | Measured with the daemon on macOS, from the desktop app, a desktop browser and an iPhone in both the native app and Safari. A daemon on Linux or Windows, and Android, have not been tried. |

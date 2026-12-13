@@ -284,8 +284,9 @@ reply, including errors. Check it on the first reply from the selected board.
 A missing or different version is incompatible. The release version stays on health.
 Within a compatible contract, changes are additive only. Ignore unknown additions on a newer compatible board.
 For an incompatible newer board, disable actions and ask the reader to update the plugin.
-An older board missing required answers needs a Compass update. #1429 sets
-the minimum Compass release. Both repositories must test against the same request and
+An older board missing required answers needs a Compass update. The minimum
+is 3.8.1: 3.8.0 had the routes, but on a long Claude Code history it answered every
+new session as ambiguous, so the plugin refuses it with the same update step. Both repositories must test against the same request and
 response fixture, including absent values and refusal cases.
 
 Compass publishes the [request and response fixture](../compass/skills/compass/tests/fixtures/paseo-session-v1.json).
