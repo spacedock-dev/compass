@@ -578,7 +578,10 @@ pnpm 12.23.0. The page bound follows the measured build.
 On 2026-12-13, clarifying which files count for one Paseo session in the glossary adds
 28 bytes on Node 26.13.1 and pnpm 12.23.0. The page bound follows the measured build.
 
-The packaged page may be at most **2,654,435 bytes**.
+On 2026-12-13, telling the reader a check failed in place of asking for a check adds 264 bytes
+on Node 26.13.1 and pnpm 12.23.0. The page bound follows the measured build.
+
+The packaged page may be at most **2,654,699 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
