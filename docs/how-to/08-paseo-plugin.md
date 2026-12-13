@@ -81,7 +81,9 @@ check progress again." Compass doesn't compare what you sent with the suggestion
 
 Each press first records the suggestion with Compass, as Copy message on the board does. If
 Compass can't record it, the panel says "Compass could not record the copy. Your clipboard and
-composer are unchanged." Press Refresh to read the session again.
+composer are unchanged." Press Refresh to read the session again. If Compass has marked the check
+out of date or withdrawn it, neither button changes your clipboard or composer, and the panel reads
+Compass again.
 
 ## Read the workspace badge
 
