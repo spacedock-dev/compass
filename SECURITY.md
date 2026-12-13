@@ -6685,6 +6685,47 @@ connection. Its upgrade response carries the same framing header as ordinary res
 output is a separate exposure from the redacted session summaries: a person or local process that
 can read the registered terminal can see its captured text.
 
+## The Compass plugin for Paseo
+
+The [Compass plugin for Paseo](docs/how-to/08-paseo-plugin.md) is a loopback client of the board.
+Its server part runs inside Paseo's daemon as trusted code with no sandbox, so Paseo, not Compass,
+decides what it may touch on the machine. Compass neither installs it nor starts it. This section
+says what the plugin reads and what it asks the board to do. [Known and accepted](#known-and-accepted)
+records which Paseo apps can reach it, and the connection it keeps for writes.
+
+The plugin finds the board without opening a Compass file. It lists the Compass home named by the
+daemon's `PASEO_COMPASS_HOME`, then `COMPASS_HOME`, then `~/.compass`, and reads only the names and
+modification times of the `compass-<port>.json` files there. Those files hold event tokens, and the
+plugin never opens them. A paired app cannot change the folder, because only the daemon's
+environment sets it. From Paseo the plugin reads the focused agent's workspace and its provider
+session id.
+
+Every request goes to the literal address `127.0.0.1`, with no proxy and no cookies, and the plugin
+refuses a redirect. It asks `GET /api/health` to choose the newest board that answers and to check
+its release. It then reads `GET /api/paseo/session` for the open panel and `GET /api/paseo/checks`
+for the workspace badges, both described in [Scope](#scope). Neither read calls a model, starts the
+Live monitor or collects a transcript for the badges.
+
+Each write follows a reader's press in the panel. Check progress sends `POST /api/reading`, Cancel
+sends `POST /api/reading/cancel`, saving a goal sends `POST /api/annotate`, Steer back sends
+`POST /api/correction`, and Copy or Put in composer first registers the correction with
+`POST /api/correction/copied`. Before each write the plugin checks that the same board, by port,
+start time, process id and release, still answers on its open connection, and it sends the write
+once on that connection. If the connection closed, it refuses the write.
+
+The plugin sends nothing off the machine itself. A Check progress press asks the board for the same
+progress check as the board's own button. The board sends session content through the Claude Code
+or Codex CLI it starts, to the model provider of that session's check route
+([Observer model calls](#observer-model-calls)). The press counts as yours: it carries `press: true`
+and no `typed_action`, it is charged to the same
+[rolling allowance](#reader-requested-permission-and-rolling-budget), and Pause all AI use and
+`--no-observer-model` refuse it as they refuse a press on the board. The panel shows the route's
+own disclosure under What is sent, and the first press shows the same notice as the board.
+
+The plugin never sends a message to an agent. Put in composer adds the correction to the agent's
+draft on the device you pressed it on, and only you can send it
+([What can reach into a session](#what-can-reach-into-a-session)).
+
 ## Published text (credential redaction)
 
 A harness transcript records what the operator typed, verbatim, so if a key was ever pasted into a
@@ -6947,7 +6988,7 @@ that was.
 
 ## Known and accepted
 
-The planned [Compass plugin for Paseo](docs/design-paseo-plugin.md) accepts Paseo's pairing as
+The [Compass plugin for Paseo](#the-compass-plugin-for-paseo) accepts Paseo's pairing as
 the trust boundary. When you enable the plugin, all your paired Paseo apps, including phones,
 can read goals, quotes and correction text over Paseo's connection. They can save goals,
 request checks that send session content to the model provider and spend your daily allowance,

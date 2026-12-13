@@ -49,6 +49,43 @@ if TYPE_CHECKING:
 from .test_first_layer_words import PUBLIC_TRACKER_TOKENS, _glossary_words
 
 
+class PaseoPluginGuideTest(unittest.TestCase):
+    # The routes the Compass plugin for Paseo calls, from the admission table in
+    # docs/design-paseo-plugin.md. SECURITY.md is where a reader learns what the
+    # plugin can ask the board, so each must be named there and served here.
+    PLUGIN_ROUTES = (
+        ("GET", "/api/health"),
+        ("GET", "/api/paseo/session"),
+        ("GET", "/api/paseo/checks"),
+        ("POST", "/api/reading"),
+        ("POST", "/api/reading/cancel"),
+        ("POST", "/api/annotate"),
+        ("POST", "/api/correction"),
+        ("POST", "/api/correction/copied"),
+    )
+
+    def test_every_setup_guide_is_listed_in_the_how_to_index(self) -> None:
+        how_to = SERVER_PATH.parents[3] / "docs/how-to"
+        index = (how_to / "README.md").read_text(encoding="utf-8")
+        for guide in sorted(how_to.glob("*.md")):
+            if guide.name == "README.md":
+                continue
+            with self.subTest(guide=guide.name):
+                self.assertIn(f"]({guide.name})", index)
+
+    def test_a_reader_finds_every_board_route_the_paseo_plugin_calls(self) -> None:
+        root = SERVER_PATH.parents[3]
+        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        section = security.split("\n## The Compass plugin for Paseo\n", 1)[1].split("\n## ", 1)[0]
+        served = (root / "compass/skills/compass/compass_runtime/http_api.py").read_text(
+            encoding="utf-8"
+        )
+        for method, route in self.PLUGIN_ROUTES:
+            with self.subTest(route=route):
+                self.assertIn(f"`{method} {route}`", section)
+                self.assertIn(f'"{route}": self._', served)
+
+
 class TrackerPlanGuideTest(unittest.TestCase):
     def test_a_reader_can_find_the_issue_text_publication_boundary(self) -> None:
         root = SERVER_PATH.parents[3]

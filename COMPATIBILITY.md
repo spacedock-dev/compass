@@ -31,6 +31,19 @@ Compass reads the OpenCode 1.x SQLite schema and the OpenCode 2.x schema introdu
 The populated 2.x store was measured on OpenCode 2.4.6 on macOS.
 [Store capture](docs/captures/README.md#files).
 
+## The Compass plugin for Paseo
+
+| Requirement | Supported |
+|---|---|
+| Paseo | 0.20.2 or newer, the plugin's declared floor. The daemon and each Paseo app check it separately. Measured on 0.20.2 and 0.21.1. |
+| Compass | A Compass release newer than 3.7.1. The panel asks you to update an older board. A board whose replies carry a newer version asks you to update the plugin instead. |
+| Sessions | Claude Code and Codex. A Codex session gets its departures and no level. Other providers show that Compass can't check that kind of session yet. |
+| Where it runs | Compass, the Paseo daemon and the sessions on one computer. A daemon in Docker is unsupported: the container's loopback is not the host's, and reaching the host by name is refused by the board's Host check. A daemon on a second computer is unsupported and was not tested. |
+| Platforms | Measured with the daemon on macOS, from the desktop app, a desktop browser and an iPhone in both the native app and Safari. A daemon on Linux or Windows, and Android, have not been tried. |
+
+[Use Compass in Paseo](docs/how-to/08-paseo-plugin.md) is the setup guide. Why each row reads as
+it does is in [the plugin's design record](docs/design-paseo-plugin.md#what-the-spikes-measured).
+
 ## Platform-specific behavior
 
 CI exercises the dashboard unit suite and the frontend development checks on Linux for every
