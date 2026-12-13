@@ -753,6 +753,23 @@ class CopiedRouteTest(_App):
         )
         self.assertEqual(1, len(copies.load(self.config)[("claude", SHORT)].copies))
 
+    def test_a_copy_that_can_no_longer_match_is_replaced_and_only_a_kept_one_is_confirmed(
+        self,
+    ) -> None:
+        # Held at an inode the transcript no longer has, the copy could never match. The repeat
+        # press replaces it, and a newer session filling the store then drops the replacement:
+        # the reader gets the bare answer, never `unchanged`, so the panel does not paste.
+        self.config = dataclasses.replace(self.config, annotation_max_sessions=2)
+        stale = (self.position()[0] + 1, 0)
+        for sid, moment in ((SHORT, NOW - 10), ("other", NOW + 1)):
+            copies.register(self.config, "claude", sid, COPIED, now=moment, position=stale)
+        self.config = dataclasses.replace(self.config, annotation_max_sessions=1)
+        before = copies.load(self.config)
+        with self.serving() as port:
+            answer = self.post(port, self.body())
+        self.assertEqual((200, {"ok": True, "registered": False}), answer)
+        self.assertEqual(before, copies.load(self.config))
+
     def test_a_refusal_after_an_earlier_copy_is_never_reported_as_still_held(self) -> None:
         with self.serving() as port:
             self.assertEqual((200, {"ok": True, "registered": True}), self.post(port, self.body()))
