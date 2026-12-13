@@ -53,4 +53,8 @@ The guides are moving here one at a time. Until a guide moves, its link opens it
 - [Turn a feature off](../../HOW_TO_USE.md#turn-a-feature-off)
 - [Troubleshooting](../../HOW_TO_USE.md#troubleshooting)
 
+## 8. Use Compass in Paseo
+
+- [Use Compass in Paseo](08-paseo-plugin.md)
+
 Using Compass from a terminal day to day is in [HOW_TO_USE_TERMINAL.md](../../HOW_TO_USE_TERMINAL.md).

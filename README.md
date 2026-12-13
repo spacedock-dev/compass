@@ -213,6 +213,9 @@ to each item. Links written in your plan text show only their host name. Work ma
 browser on the Compass computer.
 [Set up Work map](docs/how-to/05-plan-board.md).
 
+The Compass plugin for Paseo shows a session's goal and progress check in Paseo's Explorer, from a
+dashboard on the computer running Paseo's daemon. [Use Compass in Paseo](docs/how-to/08-paseo-plugin.md).
+
 The [skill body](compass/skills/compass/SKILL.md) holds terminal actions and start, status and stop.
 Its bundled references cover [data sources and session states](compass/skills/compass/reference/dashboard.md),
 [Goals and progress checks](compass/skills/compass/reference/intent-and-drift.md),

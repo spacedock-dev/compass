@@ -669,7 +669,7 @@ binds this compatibility behavior. Pause all AI use and `--no-observer-model` st
 | The skill's `monitor on` and `monitor off` actions | The command's short result is printed into this session as data. `monitor on` can start the [Live monitor](#the-live-monitor), which sends the session's saved goal and recent turns to its model provider. | Only the person's typed `monitor on` admits an in-session start, once per accepted run; refused admission releases it. `monitor off` stops this terminal holder and spends nothing. | `test_typed_press.MonitorRouteTest` and `test_terminal_monitor_process.ProcessTest` cover admission and holder cleanup. |
 | The skill's `goal` action, or `--goal` from a shell | Reads this session's effective goal, provenance, saved revision, outcome lines, binding caveat and page URL. Its output can enter the invoking session's context and transcript and reach that model provider. Starts nothing and calls no model. | Only exact `--goal` without text or flags is pre-approved. Goal writes are outside the skill: text, `--clear` and `--adopt` require an explicit `--session` and terminal stdout before any POST. Clear saves an empty goal and keeps bounded history; adoption rechecks source words, time and revision on the server. This terminal check is an invocation guard; arbitrary local code can still call the loopback API. | `test_terminal_goal.APersonUsesTheirGoal`, `test_documentation.TerminalActionsMatchTheClientTest` |
 | The skill's `pause` action, or `--pause-model-calls` from any shell | Sends the page's existing pause request to the selected running dashboard. Starts no dashboard, reads no session and sends no session text. The short acknowledgment can enter the invoking session's context and transcript. Stops that dashboard's ordinary readings, long analyses, unasked checks, summaries and Live monitor holders. Other processes sharing the permission store refuse later calls; this is not immediate cross-process termination. | No session or typed-command guard is needed to stop spending. Resume stays on the board. A missing dashboard or unconfirmed pause returns a failure. | `test_terminal_client.PauseCommandTest`, `test_live_lease_http.PauseAndShutdown`, `test_http_api.SummaryJobHTTPTest.test_a_person_pausing_from_a_shell_stops_the_running_summary`, `test_reading_jobs.CancelAnAnalysisTest` |
-| Put in composer in the planned Compass plugin for Paseo | When you press, the plugin appends the correction to the chosen agent's saved draft on this device and registers it like Copy. Only you can send it. For Codex the insert starts the same message hold as Copy. | Leave the draft out by skipping the press. You can edit or discard it after insertion. | The [Paseo measurements](docs/design-paseo-plugin.md#what-the-spikes-measured) cover insertion without sending. The board's tests do not exercise the host composer. |
+| Put in composer in the Compass plugin for Paseo | When you press, the plugin registers the correction with the board as Copy does, and only after the board confirms it adds the correction to the chosen agent's composer draft on this device. Only you can send it. For Codex the registration starts the same message hold as Copy. | Leave the draft out by skipping the press. You can edit or discard it after insertion. | The [Paseo measurements](docs/design-paseo-plugin.md#what-the-spikes-measured) cover insertion without sending. The board's tests do not exercise the host composer. |
 | Keystrokes into a terminal | None. The optional terminal is read-only, and `control` and `input` always refuse. | The terminal's own two flags, which leave it off | `test_interaction_prototype.InteractionPrototypeHTTPTest.test_stale_unregistered_spoofed_and_keyboard_paths_are_refused` |
 | The answer to an ask | The option you chose, returned to the session that asked, which wrote the options. This is the only path by which what you do in Compass reaches a running session. | `--no-ask` | `test_http_api.AskEndpointTest.test_the_rollback_switch_answers_503_on_all_four_routes`; an answer outside the asker's options is refused: `test_asks.AskRegistryTest.test_answer_refuses_an_out_of_range_index` |
 | The hand-off request | Not built. [Hand-off requests](#hand-off-requests-one-verb-into-a-session) states the one shape it may take. | Not applicable | None for the verb itself, because no code sends it. `test_launch_and_send_pins.ThePostRoutesAreTheListedOnesTest` pins the exact set of POST routes, so adding one fails a test and sends its author here. The journey test above adds a check for a Unix-domain socket connection, the path a hand-off would take, on the routes it calls only. |
@@ -6685,6 +6685,58 @@ connection. Its upgrade response carries the same framing header as ordinary res
 output is a separate exposure from the redacted session summaries: a person or local process that
 can read the registered terminal can see its captured text.
 
+## The Compass plugin for Paseo
+
+The [Compass plugin for Paseo](docs/how-to/08-paseo-plugin.md) is a loopback client of the board.
+Its server part runs inside Paseo's daemon as trusted code with no sandbox, so Paseo, not Compass,
+decides what it may touch on the machine. Compass neither installs it nor starts it. This section
+says what the plugin reads and what it asks the board to do. [Known and accepted](#known-and-accepted)
+records which Paseo apps can reach it, and the connection it keeps for writes.
+
+The plugin finds the board without opening a Compass file. It lists the Compass home named by the
+daemon's `PASEO_COMPASS_HOME`, then `COMPASS_HOME`, then `~/.compass`, and reads only the names and
+modification times of the `compass-<port>.json` files there. Those files hold event tokens, and the
+plugin never opens them. A paired app cannot change the folder, because only the daemon's
+environment sets it.
+
+From Paseo the plugin reads:
+
+- For the panel, the focused agent's workspace, provider, status, archived state and provider
+  session id, and when that agent finishes a turn, so the panel reads the board again. The app
+  part shows the agent's title, which it reads in the Paseo app.
+- For the workspace badges, every agent on the daemon, page by page, using the same fields. That
+  list includes agents whose panel nobody opened.
+- After Put in composer, the focused agent's timeline from the moment of the insert, every two
+  seconds while the panel is visible, until a later message from you appears. It looks only for
+  that message, so the panel can say "Sent". It keeps that position in memory on the device for up
+  to 100 checks and sends nothing from the timeline to the board.
+
+Every request goes to the literal address `127.0.0.1`, with no proxy and no cookies, and the plugin
+refuses a redirect. It asks `GET /api/health` to choose the newest board that answers and to check
+its release. It then reads `GET /api/paseo/session` for the open panel and `GET /api/paseo/checks`
+for the workspace badges, both described in [Scope](#scope). Neither read calls a model, starts the
+Live monitor or collects a transcript for the badges.
+
+Each write follows a reader's press in the panel. Check progress sends `POST /api/reading`, Cancel
+sends `POST /api/reading/cancel`, saving a goal sends `POST /api/annotate`, Steer back sends
+`POST /api/correction`, and Copy or Put in composer first registers the correction with
+`POST /api/correction/copied`. Before each write the plugin checks that the same board, by port,
+start time, process id and release, still answers on its open connection, and it sends the write
+once on that connection. If the connection closed, it refuses the write.
+
+The plugin sends nothing off the machine itself. A Check progress press asks the board for the same
+progress check as the board's own button. The board sends session content through the Claude Code
+or Codex CLI it starts, to the model provider of that session's check route
+([Observer model calls](#observer-model-calls)). The press counts as yours: it carries `press: true`
+and no `typed_action`, it is charged to the same
+[rolling allowance](#reader-requested-permission-and-rolling-budget), and Pause all AI use and
+`--no-observer-model` refuse it as they refuse a press on the board. The panel shows the route's
+own disclosure under What is sent, and the first press shows the same notice as the board.
+
+The plugin never sends a message to an agent. Put in composer adds the correction to the agent's
+draft on the device you pressed it on, and only you can send it
+([What can reach into a session](#what-can-reach-into-a-session)).
+
 ## Published text (credential redaction)
 
 A harness transcript records what the operator typed, verbatim, so if a key was ever pasted into a
@@ -6947,7 +6999,7 @@ that was.
 
 ## Known and accepted
 
-The planned [Compass plugin for Paseo](docs/design-paseo-plugin.md) accepts Paseo's pairing as
+The [Compass plugin for Paseo](#the-compass-plugin-for-paseo) accepts Paseo's pairing as
 the trust boundary. When you enable the plugin, all your paired Paseo apps, including phones,
 can read goals, quotes and correction text over Paseo's connection. They can save goals,
 request checks that send session content to the model provider and spend your daily allowance,
