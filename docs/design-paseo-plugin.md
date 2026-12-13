@@ -91,8 +91,20 @@ publish a missing answer. The names below identify today's producers in the
 The server chooses each step from the same closed reasons as the board. No model
 writes the sentence. The optional control names a board action (`direction`,
 `goal-editor`, `add-line`, `prompt-size`, `check-progress` or `resume-ai`) or is null.
-A vague goal offers `goal-editor` once, with no line actions. Polling only reads these
-steps. It never presses a control.
+The panel shows the supplied sentence. For `goal-editor` it can open the goal editor.
+For `check-progress` it can focus an available Check progress button. Only a separate
+press runs a check. For `direction`, `add-line`, `prompt-size` and `resume-ai` the
+sentence directs the reader to the Compass board. Draw no local control for these
+four or for null. In particular, show "Resume AI use on the Compass board." Polling
+only reads the steps.
+
+The whole answer comes first. A failed check after the reader's words still counts
+in a short window unless the same check later passed. Only a Can't tell answer can
+be too early on the strength of the window alone. An unavailable view has no actions.
+A current vague goal offers `goal-editor` once. Out of date takes precedence after a
+goal change. Neither case shows lines from the refused reading. Evidence omits an
+unverifiable claim and never repeats the card's Check progress button on a line.
+If a later direction disappears, it may have aged out without an answer.
 
 The panel keeps `draft` separate from saved words. Use its `source`, `text`, `at` and
 optional `fact_id` for adoption. A clipped session goal sets `cut`. A Codex prompt
@@ -182,8 +194,9 @@ A panel press is the reader's own. Omit `typed_action`. Use the displayed revisi
 5. Register both Copy and Put in composer through `POST /api/correction/copied`.
    Claude Code takes `{harness, sid, text}` with the actual correction. For Codex register
    first with `{harness, sid, receipt}` using the returned `copy_receipt`. HTTP 200 alone can hide a refusal.
-   Under the 2026-12-12 ruling, Claude Code returns `registered: true` only for a new write.
-   A waiting duplicate or a refusal (including an unreadable transcript position) returns
+   Under the 2026-12-12 ruling, Claude Code returns `registered: true` only if the new
+   digest survives the limits on waiting copies and sessions and the write succeeds.
+   A waiting duplicate, an immediate eviction or an unreadable transcript position returns
    `ok: true` and `registered: false`. A failed write returns 503 with both flags false.
    Wait for a successful response with both `ok: true` and `registered: true` before copying or inserting.
    Without registration confirmation, leave the clipboard and composer draft untouched. Never send the draft.

@@ -96,7 +96,7 @@ export const ALaterDirectionPointsAtTheQuestion: Story = {
       within(progress).getAllByText(/A later direction of yours is unsettled\./)[0],
     ).toBeVisible();
     await expect(wordsOf(line)).toBe(
-      'Next step · Settle the direction in the question below, then check progress again.',
+      'Next step · Settle the direction on the Compass board, then check progress again.',
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'direction');
     await userEvent.click(within(line).getByRole('button', { name: 'Go to the question' }));
@@ -108,9 +108,8 @@ export const ALaterDirectionPointsAtTheQuestion: Story = {
   },
 };
 
-/* The same reading after the reader has answered the question: nothing is unsettled, so the step says so and
-   points at the press. */
-export const ADirectionSettledSinceSaysCheckAgain: Story = {
+/* An older question can leave the window without an answer. */
+export const AMissingDirectionOffersAnotherCheck: Story = {
   ...scenario({
     session: READ(),
     facts: FACTS,
@@ -128,7 +127,7 @@ export const ADirectionSettledSinceSaysCheckAgain: Story = {
   play: async ({ canvasElement }) => {
     const line = await stepOf(canvasElement);
     await expect(wordsOf(line)).toBe(
-      'Next step · You have answered it since. Check progress again.',
+      'Next step · Check progress again to see whether the later direction still matters.',
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
     await userEvent.click(within(line).getByRole('button', { name: 'Go to Check progress' }));
@@ -146,7 +145,7 @@ export const NoDoneLinesAsksForOne: Story = {
   play: async ({ canvasElement }) => {
     const line = await stepOf(canvasElement);
     await expect(wordsOf(line)).toBe(
-      'Next step · Add a line that says what done looks like, then check progress again.',
+      'Next step · On the Compass board, add a line that says what done looks like, then check progress again.',
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'add-line');
     await userEvent.click(within(line).getByRole('button', { name: 'Add a line' }));
@@ -248,6 +247,23 @@ export const ATooLargeCheckSaysToLowerThePromptSizeLimit: Story = {
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'prompt-size');
     await expect(within(line).getByRole('link', { name: 'Open Settings' })).toBeVisible();
+  },
+};
+
+export const APausedCheckPointsToTheBoard: Story = {
+  ...scenario({
+    session: {
+      annotation_reading_withheld: 'The progress check failed.',
+      annotation_reading_withheld_reason: 'claude-failed',
+      annotation_reading_withheld_at: 1100,
+    },
+    payload: { reading: { off: true, reason: 'model-calls-paused' } },
+    facts: FACTS,
+  }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe('Next step · Resume AI use on the Compass board.');
+    await expect(line).toHaveAttribute('data-next-step-control', 'resume-ai');
   },
 };
 

@@ -8,7 +8,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 from compass_runtime import (
@@ -49,6 +49,9 @@ from .test_codex_checks import Rollout
 from .test_drift_views_published import _context, _payload, _row
 from .test_live_estimate import GOAL
 from .test_live_lease_http import LeaseRoute
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 FIXTURE = Path(__file__).parent / "fixtures" / "paseo-session-v1.json"
 FULL = "abcde123-1234-4234-abcd-0123456789ab"
@@ -223,6 +226,84 @@ class PaseoTest(RuntimeTestCase):
             now=self.app.clock() - age,
         )
 
+    @staticmethod
+    def readings() -> list[tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]]:
+        """The records mounted by paseoSteps.test.tsx, including the work rows behind the card."""
+        matrix = json.loads(
+            (terminal_fixture.ROOT / "frontend/test/fixtures/paseo-steps.json").read_text()
+        )
+        base = matrix["base"]
+        cases = []
+        for case in matrix["cases"]:
+            data = base | case
+            row = base["row"] | case.get("row", {})
+            row["annotation_assessment"] = (
+                None if case.get("unchecked") else base["assessment"] | case.get("assessment", {})
+            )
+            board = {
+                "sessions": [row],
+                "annotate": True,
+                "generated": 1000,
+                "reading_routes": data["routes"],
+                "reading": data["reading"],
+            }
+            context = {
+                "semantic": {"facts": data["facts"]},
+                "sources": {"work": dict(data["work"])},
+            }
+            view = drift_view.derive(*row_progress.derive_inputs(row, board), context, [])
+            context["sources"]["work"]["drift_views"] = [view]
+            cases.append((case, row, board, context))
+        return cases
+
+    def test_a_reader_gets_the_rendered_cards_advice_and_only_visible_line_actions(self) -> None:
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
+        for case, row, board, context in self.readings():
+            with self.subTest(reading=case["name"]):
+                body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                control = case["control"]
+                expected = words["panel"][case["step"]] | {
+                    "control": None if control == "none" else control
+                }
+                self.assertEqual(expected, body["next_step"])
+                expected_lines = {
+                    key: words["panel"][name] | {"control": None}
+                    for key, name in case["lines"].items()
+                }
+                self.assertEqual(expected_lines, body["line_steps"])
+                said = terminal_drift.render(
+                    row,
+                    board,
+                    terminal_drift.adapt(context["sources"]["work"]["drift_views"][0]),
+                    adopted=None,
+                    again_hint="",
+                )
+                for key, name in case["lines"].items():
+                    label = "Goal" if key == "goal" else "Line 1"
+                    self.assertTrue(
+                        any(
+                            label in line and line.endswith("Next step: " + words["steps"][name])
+                            for line in said
+                        ),
+                        said,
+                    )
+
+    def test_only_a_reader_with_a_current_vague_goal_is_told_to_save_new_words(self) -> None:
+        for case, row, board, context in self.readings():
+            if "vague" not in case["name"]:
+                continue
+            with self.subTest(reading=case["name"]):
+                view = context["sources"]["work"]["drift_views"][0]
+                said = terminal_drift.render(
+                    row, board, terminal_drift.adapt(view), adopted=None, again_hint="Check again"
+                )
+                if case["name"] == "vague":
+                    self.assertEqual(1, sum("Next step:" in line for line in said))
+                    self.assertIn("goal command", " ".join(said))
+                else:
+                    self.assertIn("Out of date", said)
+                    self.assertNotIn("goal command", " ".join(said))
+
     def test_a_reader_gets_the_board_and_terminal_step_for_every_abstention(self) -> None:
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
         row = self.data["sessions"][0]
@@ -232,14 +313,25 @@ class PaseoTest(RuntimeTestCase):
         context = {"sources": {"work": {"drift_views": [view]}}}
 
         def panel() -> dict[str, Any]:
+            context["sources"]["work"]["analysis_levels"] = [
+                {**view.get("analysis", {}), "harness": row["harness"], "sid": row["sid"]}
+            ]
             return paseo.panel(
                 self.app, self.data, row, context, self.page(None, None, "claude", SHORT), None
             )
 
+        line.update(why="uncited", limit="route")
+        self.assertEqual(
+            words["panel"]["checkAgain"]["sentence"], panel()["line_steps"]["line_1"]["sentence"]
+        )
+        line.pop("limit")
         for token, name in words["line"].items():
             with self.subTest(line=token):
                 line["why"] = token
-                self.assertEqual({"line_1": words["panel"][name]}, panel()["line_steps"])
+                expected = words["panel"][name].copy()
+                if expected["control"] == "check-progress":
+                    expected["control"] = None
+                self.assertEqual({"line_1": expected}, panel()["line_steps"])
                 said = terminal_drift.render(
                     row, self.data, terminal_drift.adapt(view), adopted=None, again_hint=""
                 )
@@ -248,16 +340,20 @@ class PaseoTest(RuntimeTestCase):
             with self.subTest(level=token):
                 view["analysis"] = {"level": "not_enough", "reasons": [token]}
                 self.assertEqual(words["panel"][name], panel()["next_step"])
-        view["analysis"] = {"level": "not_enough", "reasons": ["later-direction"]}
+        view["analysis"] = {"level": "high", "reasons": ["failed-check", "later-direction"]}
+        self.assertEqual(words["panel"]["fixCheck"], panel()["next_step"])
+        view["analysis"].update(level="not_enough", reasons=["later-direction"])
         view["analysis"]["reasons"].append("record-changed")
         self.assertEqual(words["panel"]["checkAgainNow"], panel()["next_step"])
         view["analysis"]["reasons"].pop()
         view["unsettled"] = False
-        self.assertEqual(words["panel"]["directionSettled"], panel()["next_step"])
+        self.assertEqual(words["panel"]["directionUnavailable"], panel()["next_step"])
         view["analysis"] = {
             "level": "not_enough",
             "reasons": ["entries-not-listed", "failed-check"],
         }
+        self.assertEqual(words["panel"]["fixCheck"], panel()["next_step"])
+        view["analysis"]["reasons"] = ["unrecognised", "intent-names-no-folder", "failed-check"]
         self.assertEqual(words["panel"]["fixCheck"], panel()["next_step"])
         view["latest_check_withheld"] = True
         for paused in (False, True):
@@ -279,13 +375,16 @@ class PaseoTest(RuntimeTestCase):
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
         row = self.data["sessions"][0]
         context = {"sources": {"work": {"drift_views": [view]}}}
+        context["sources"]["work"]["analysis_levels"] = [
+            {**view.get("analysis", {}), "harness": row["harness"], "sid": row["sid"]}
+        ]
         panel = paseo.panel(
             self.app, self.data, row, context, self.page(None, None, "claude", SHORT), None
         )
         expected = words["panel"][words["absence"][kind]] if kind else None
         self.assertEqual(expected, panel["next_step"], kind)
 
-    def test_a_reader_only_gets_a_first_check_step_when_a_check_can_start(self) -> None:
+    def test_a_reader_sees_which_goal_or_reader_is_missing_before_the_first_check(self) -> None:
         row = self.data["sessions"][0]
         view: dict[str, Any] = {"lines": []}
         row["annotation_assessment"] = None
@@ -317,6 +416,11 @@ class PaseoTest(RuntimeTestCase):
         self.expect_step(view, "no-reader")
         self.data["reading_routes"]["claude"] = {**route, "provider": "claude"}
         self.expect_step(view, "not-checked")
+        row.update(annotation_goal="", annotation_line_6="Ships")
+        self.expect_step(view, "not-checked")
+        row["annotation_line_6"] = "  "
+        self.expect_step(view, "no-goal")
+        row["annotation_goal"] = "Ship"
         view["estimate"] = {"level": "not_enough"}
         self.expect_step(view, "too-early")
 
@@ -342,8 +446,25 @@ class PaseoTest(RuntimeTestCase):
         row["annotation_line_1"] = "The queue drains"
         view["lines"] = [{"key": "line_1", "state": "cant-tell", "numbers": [], "cites": []}]
         self.expect_step(view, "too-early")
+        view["lines"][0]["state"] = "consistent"
+        view["lines"].append({"key": "claims", "state": "cant-tell", "numbers": [], "cites": []})
+        self.expect_step(view, "cut-short")
+        view["lines"].pop()
+        view["lines"][0]["state"] = "not-reached"
+        self.expect_step(view, "cut-short")
+        view["lines"][0]["state"] = "cant-tell"
+        row["annotation_assessment"].pop("evidence_through")
+        self.expect_step(view, "cut-short")
+        row["annotation_assessment"]["evidence_through"] = 200
+        coverage.pop("tail_truncated")
+        self.expect_step(view, "no-check-shown")
         coverage["tail_truncated"] = True
         self.expect_step(view, "cut-short")
+        view["analysis"] = {"level": "not_enough", "reasons": ["outcome-not-reached"]}
+        self.expect_step(view, "too-early")
+        view["analysis"]["level"] = "high"
+        self.expect_step(view, "cut-short")
+        view.pop("analysis")
         coverage["tail_truncated"] = False
         view["lines"][0]["key"] = "goal"
         self.expect_step(view, "cut-short")
@@ -1093,11 +1214,14 @@ class PaseoTest(RuntimeTestCase):
         self.record.return_value = {"state": "ok", "entries": []}
         self.context.side_effect = None
         self.context.return_value = {"semantic": {"facts": []}}
+        self.data["reading_jobs"] = {}
         self.assertEqual([], self.get(PANEL + SHORT)[1]["citations"])
         with mock.patch.object(drift_view, "derive", side_effect=ValueError):
             self.app.state.drift_view_cache.clear()
             answer = self.get(PANEL + SHORT)[1]
             self.assertEqual("unavailable", answer["drift_view"].get("state"))
+            self.assertIsNone(answer["next_step"])
+            self.assertEqual({}, answer["line_steps"])
             self.assertEqual([], answer["citations"])
 
     def test_a_reader_cannot_poll_more_than_fifty_or_smuggle_another_identity(self) -> None:
@@ -1393,16 +1517,56 @@ class PaseoProgressTest(_RowProgress):
             self.checked_codex(app)
             app.snapshot.clear()
             read("/api/paseo/session?harness=codex&sid=" + FULL)
+            reading.end_job(self.config, key, expected_job=job)
+            app.config = self.config
+            self.abstentions(app, read)
         return cases
+
+    def abstentions(self, app: aggregate.Application, read: Callable[[str], None]) -> None:
+        through = START.timestamp() + self.session.seconds
+        for index, criterion in enumerate(
+            (
+                _unverifiable(),
+                {"result": reading.RESULT_GOAL_UNCLEAR, "why": reading.WHY_STANDS, "cites": []},
+            )
+        ):
+            self.record(
+                _reading({"goal": criterion}, read_at=through + 2 + index, evidence_through=through)
+            )
+            app.snapshot.clear()
+            read(PANEL + SID)
+        with mock.patch("compass_runtime.annotations.time.time", return_value=through + 4):
+            annotation_store.record_withheld(
+                self.config,
+                self.state,
+                "claude",
+                SID[:8],
+                reason=reading.WITHHELD_JOB_UNRECORDED,
+                spent=False,
+                job_id="a" * 32,
+            )
+        reading_policy.pause(self.config, now=self.now)
+        app.snapshot.clear()
+        read(PANEL + SID)
 
     def test_a_reader_gets_the_pinned_panel_for_each_provider_and_refusal(self) -> None:
         cases = self.fixture_cases()
         self.assertEqual(FULL, cases[1]["body"]["citations"][0]["uuid"])
         self.assertEqual(0, cases[1]["body"]["entries_since"])
-        self.assertEqual(3, cases[-2]["body"]["entries_since"])
-        self.assertEqual(2, cases[-1]["body"]["citations"][0]["line"])
-        self.assertIsNotNone(cases[-1]["body"]["checked_at"])
-        self.assertIsNone(cases[-1]["body"]["entries_since"])
+        uncertain, vague, paused = [c["body"] for c in cases[-3:]]
+        self.assertEqual("not_enough", uncertain["drift_view"]["analysis"]["level"])
+        self.assertEqual({"goal"}, set(uncertain["line_steps"]))
+        self.assertIsNone(uncertain["line_steps"]["goal"]["control"])
+        self.assertEqual(reading.RESULT_GOAL_UNCLEAR, vague["drift_view"]["lines"][0]["result"])
+        self.assertEqual("goal-editor", vague["next_step"]["control"])
+        self.assertEqual({}, vague["line_steps"])
+        self.assertEqual("model-calls-paused", paused["reading_reason"])
+        self.assertTrue(paused["drift_view"]["latest_check_withheld"])
+        self.assertEqual("Resume AI use on the Compass board.", paused["next_step"]["sentence"])
+        self.assertEqual(3, cases[-5]["body"]["entries_since"])
+        self.assertEqual(2, cases[-4]["body"]["citations"][0]["line"])
+        self.assertIsNotNone(cases[-4]["body"]["checked_at"])
+        self.assertIsNone(cases[-4]["body"]["entries_since"])
         self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), cases)
 
     def check(self, port: int) -> dict[str, Any]:

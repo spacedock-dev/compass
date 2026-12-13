@@ -287,9 +287,9 @@ function withheldReason(model: ReturnType<typeof useDrift>['model']): string {
   return token ? (BLOCKER_LINES[token] ?? '') : '';
 }
 
-/* A later direction settled since the check read it: the question is gone, so the step is to check again. */
+/* An absent question may have aged out without an answer. */
 const afterDirection = (step: NextStep, unsettled: boolean): NextStep =>
-  step === STEPS.settleDirection && !unsettled ? STEPS.directionSettled : step;
+  step === STEPS.settleDirection && !unsettled ? STEPS.directionUnavailable : step;
 
 /* Why a reading says Can't tell and found nothing: the causes the page can name from what the reading stored,
    most to least fundamental. The goal is only an excerpt of the prompt, no done line was saved, the record

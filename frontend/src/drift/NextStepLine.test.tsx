@@ -89,7 +89,7 @@ describe('Can’t tell says its next step', () => {
     const page = reading({}, { lines: [] });
     await open(page);
     expect(stepText()).toBe(
-      'Next step · Add a line that says what done looks like, then check progress again.',
+      'Next step · On the Compass board, add a line that says what done looks like, then check progress again.',
     );
     expect(controlOf()).toBe('add-line');
     await press(within(step() as HTMLElement).getByRole('button', { name: 'Add a line' }));
@@ -213,7 +213,7 @@ describe('a later direction that is unsettled', () => {
       'A later direction of yours is unsettled.',
     );
     expect(stepText()).toBe(
-      'Next step · Settle the direction in the question below, then check progress again.',
+      'Next step · Settle the direction on the Compass board, then check progress again.',
     );
     expect(controlOf()).toBe('direction');
     await press(within(step() as HTMLElement).getByRole('button', { name: 'Go to the question' }));
@@ -222,10 +222,12 @@ describe('a later direction that is unsettled', () => {
     ).not.toBeNull();
   });
 
-  it('says it was answered since, and points at the press, once the question is gone', async () => {
+  it('lets the reader check again without assuming a missing question was answered', async () => {
     await open(withRow(FACTS));
     expect(document.querySelector('[data-next-cockpit-direction-question]')).toBeNull();
-    expect(stepText()).toBe('Next step · You have answered it since. Check progress again.');
+    expect(stepText()).toBe(
+      'Next step · Check progress again to see whether the later direction still matters.',
+    );
     expect(controlOf()).toBe('check-progress');
   });
 });
@@ -286,7 +288,7 @@ describe('a check withheld while AI use is paused', () => {
         },
       }),
     );
-    expect(stepText()).toBe('Next step · Resume AI use, then check progress again.');
+    expect(stepText()).toBe('Next step · Resume AI use on the Compass board.');
     expect(controlOf()).toBe('resume-ai');
   });
 });

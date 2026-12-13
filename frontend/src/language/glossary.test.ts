@@ -59,6 +59,9 @@ describe('the first-layer glossary', () => {
   it('gives readers one definition for each phrase kept in the Paseo panel', () => {
     for (const phrase of [
       'Goal history',
+      'Last saved check',
+      'Check time unavailable',
+      'Reload goal',
       'Departs from your goal',
       'No departure found in what Compass read',
       'Put in composer',

@@ -13,11 +13,12 @@ class Step(TypedDict):
 # Keep the board's controls even where a client can only point to them on the board.
 STEPS: Final[dict[str, Step]] = {
     "settleDirection": Step(
-        sentence="Settle the direction in the question below, then check progress again.",
+        sentence="Settle the direction on the Compass board, then check progress again.",
         control="direction",
     ),
-    "directionSettled": Step(
-        sentence="You have answered it since. Check progress again.", control="check-progress"
+    "directionUnavailable": Step(
+        sentence="Check progress again to see whether the later direction still matters.",
+        control="check-progress",
     ),
     "checkFirst": Step(
         sentence="Check progress to read the record against your goal.", control="check-progress"
@@ -193,10 +194,13 @@ STEPS: Final[dict[str, Step]] = {
         control="goal-editor",
     ),
     "addLine": Step(
-        sentence="Add a line that says what done looks like, then check progress again.",
+        sentence=(
+            "On the Compass board, add a line that says what done looks like, then check progress "
+            "again."
+        ),
         control="add-line",
     ),
-    "resumeAi": Step(sentence="Resume AI use, then check progress again.", control="resume-ai"),
+    "resumeAi": Step(sentence="Resume AI use on the Compass board.", control="resume-ai"),
     "steerBack": Step(
         sentence="Use Steer back, below, to send the agent a correction.", control=None
     ),
@@ -260,6 +264,47 @@ STEPS: Final[dict[str, Step]] = {
         sentence="Reload the page. If Compass still cannot tell, restart it.", control=None
     ),
 }
+
+
+# The panel has its own goal editor and composer. Other actions live on the board.
+PANEL_WORDS: Final[dict[str, str]] = {
+    "raisePrompt": (
+        "Raise the Prompt size limit in Settings on the board so the check reads more of the "
+        "record, then check progress again. A larger check uses more of your AI allowance."
+    ),
+    "lowerPrompt": (
+        "Lower the Prompt size limit in Settings on the board so the session fits in one check, "
+        "then check progress again."
+    ),
+    "rewriteLine": (
+        "On the Compass board, reword the line to say what the work should show, then check "
+        "progress again."
+    ),
+    "nameFolder": "Name a folder in your goal if you want Compass to weigh where files went.",
+    "loadEntry": (
+        "Open the session on the Compass board and use Show more to load the entry this finding "
+        "cites."
+    ),
+    "steerBack": "Use Put in composer to prepare a correction. Review it before you send it.",
+    "reloadUpdate": "Reload the panel. If it still shows this, update Compass.",
+    "noSavedGoalState": "Reload the panel. If Compass still cannot tell, restart it.",
+}
+
+
+def panel_step(name: str, *, press: bool, paused: bool) -> Step:
+    """NextStepLine omits the card's own press and never repeats it on a row."""
+    step = STEPS[name]
+    control = step["control"]
+    if (
+        (control == "check-progress" and (not press or name == "checkFirst"))
+        or (control == "resume-ai" and not paused)
+        or name == "rewriteLine"
+    ):
+        control = None
+    sentence = PANEL_WORDS.get(name, step["sentence"]).replace("on this page", "in this panel")
+    return Step(sentence=sentence, control=control)
+
+
 ABSENCE: Final[dict[str, str]] = {
     "out-of-date": "checkAgainNow",
     "unreadable-reading": "reloadUpdate",

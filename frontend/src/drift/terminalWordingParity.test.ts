@@ -80,8 +80,33 @@ function terminalNextSteps() {
     const name = withheldStepName(token, true);
     if (name !== withheldStepName(token)) paused[token] = name;
   }
+  // Paseo can edit a goal and prepare a correction. Other actions point back to the board.
+  const panelWords: Partial<Record<StepName, string>> = {
+    raisePrompt:
+      'Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
+    lowerPrompt:
+      'Lower the Prompt size limit in Settings on the board so the session fits in one check, then check progress again.',
+    rewriteLine:
+      'On the Compass board, reword the line to say what the work should show, then check progress again.',
+    nameFolder: 'Name a folder in your goal if you want Compass to weigh where files went.',
+    loadEntry:
+      'Open the session on the Compass board and use Show more to load the entry this finding cites.',
+    steerBack: 'Use Put in composer to prepare a correction. Review it before you send it.',
+    reloadUpdate: 'Reload the panel. If it still shows this, update Compass.',
+    noSavedGoalState: 'Reload the panel. If Compass still cannot tell, restart it.',
+  };
   return {
-    panel: STEPS,
+    board: STEPS,
+    panel: Object.fromEntries(
+      names.map((name) => [
+        name,
+        {
+          sentence:
+            panelWords[name] ?? STEPS[name].sentence.replace('on this page', 'in this panel'),
+          control: name === 'rewriteLine' || name === 'checkFirst' ? null : STEPS[name].control,
+        },
+      ]),
+    ),
     absence,
     steps: Object.fromEntries([...names].sort().map((name) => [name, terminalStep(name)])),
     line,

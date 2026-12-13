@@ -1168,6 +1168,10 @@ def withheld_step(row: Mapping[str, Any], *, paused: bool = False) -> str:
     return NEXT_STEP_WORDS[drift_steps.withheld(token, paused=paused)]
 
 
+def _vague_goal(line: LineView) -> bool:
+    return line.key == "goal" and line.result == "goal too vague to analyze against"
+
+
 def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     source = _line_source(row, line.key)
     named = f"{_label(line.key)} ({source})" if source else _label(line.key)
@@ -1189,11 +1193,24 @@ def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     why = WHY_WORDS.get(line.why, "")
     name = (
         drift_steps.ABSENCE["goal-unclear"]
-        if line.key == "goal" and line.result == "goal too vague to analyze against"
+        if _vague_goal(line)
         else drift_steps.line(line.why, line.limit)
     )
     step = f"Next step: {NEXT_STEP_WORDS[name]}"
     return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
+
+
+def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
+    # A refused goal has no assessed lines. Only the current goal can invite a rewrite.
+    vague = next(
+        (line for line in view.lines if _vague_goal(line)),
+        None,
+    )
+    if vague is not None:
+        return [_outcome_line(row, vague)] if view.stale is None else []
+    if not view.lines:
+        return []
+    return ["Outcome lines:", *(_outcome_line(row, line) for line in view.lines)]
 
 
 def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed
@@ -1228,10 +1245,9 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
     elif view.so_far:
         lines.append(SO_FAR_LINE)
     if view.withheld:
-        # `record-changed` already says to check again, so it gets no second sentence; a later
-        # direction no longer listed has already been answered.
+        # An absent direction may have aged out without an answer.
         step = (
-            f" Next step: {NEXT_STEP_WORDS['directionSettled']}"
+            f" Next step: {NEXT_STEP_WORDS['directionUnavailable']}"
             if view.withheld == LATER_DIRECTION_HELD
             else ""
         )
@@ -1241,9 +1257,7 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
     lines.append(PROVENANCE)
     if view.level is not None:
         lines.append(f"Level: {LEVEL_NAMES[view.level]}{' so far' if view.level_so_far else ''}")
-    if view.lines:
-        lines.append("Outcome lines:")
-        lines.extend(_outcome_line(row, line) for line in view.lines)
+    lines.extend(_outcomes(row, view))
     by_key = {line.key: line for line in view.lines}
     departed = [by_key[key] for key in view.departures if key in by_key]
     if departed:

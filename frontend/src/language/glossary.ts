@@ -440,6 +440,36 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       ],
       null,
     ),
+    lastSavedCheck: ruled(
+      [
+        'Last saved check',
+        'New label',
+        'The most recent check Compass saved',
+        'A check running now',
+        'Paseo check card',
+      ],
+      null,
+    ),
+    checkTimeUnavailable: ruled(
+      [
+        'Check time unavailable',
+        'New label',
+        'Compass cannot tell when the check ran',
+        'No check was saved',
+        'Paseo check card',
+      ],
+      null,
+    ),
+    reloadGoal: ruled(
+      [
+        'Reload goal',
+        'New label',
+        'Read the latest saved goal after a conflicting edit',
+        'Save over a newer goal',
+        'Paseo goal editor',
+      ],
+      null,
+    ),
     checkProgress: ruled(
       [
         'Check progress',

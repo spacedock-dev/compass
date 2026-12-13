@@ -37,9 +37,12 @@ function step(control: NextControl | null, sentence: string): NextStep {
 export const STEPS = {
   settleDirection: step(
     'direction',
-    'Settle the direction in the question below, then check progress again.',
+    'Settle the direction on the Compass board, then check progress again.',
   ),
-  directionSettled: step('check-progress', 'You have answered it since. Check progress again.'),
+  directionUnavailable: step(
+    'check-progress',
+    'Check progress again to see whether the later direction still matters.',
+  ),
   checkFirst: step('check-progress', 'Check progress to read the record against your goal.'),
   checkAgain: step('check-progress', 'Check progress again.'),
   checkAgainNow: step(
@@ -155,9 +158,9 @@ export const STEPS = {
   ),
   addLine: step(
     'add-line',
-    'Add a line that says what done looks like, then check progress again.',
+    'On the Compass board, add a line that says what done looks like, then check progress again.',
   ),
-  resumeAi: step('resume-ai', 'Resume AI use, then check progress again.'),
+  resumeAi: step('resume-ai', 'Resume AI use on the Compass board.'),
   steerBack: step(null, 'Use Steer back, below, to send the agent a correction.'),
   loadEntry: step(
     null,

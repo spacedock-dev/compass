@@ -355,7 +355,18 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(expected["lean"], terminal_drift.LEAN_WORDS)
         steps = expected["nextSteps"]
         self.assertEqual(steps["steps"], terminal_drift.NEXT_STEP_WORDS)
-        self.assertEqual(steps["panel"], drift_steps.STEPS)
+        self.assertEqual(steps["board"], drift_steps.STEPS)
+        for action in steps["panel"].values():
+            self.assertNotRegex(
+                action["sentence"], r"this page|the page|below|in Settings(?! on the board)"
+            )
+        self.assertEqual(
+            steps["panel"],
+            {
+                name: drift_steps.panel_step(name, press=True, paused=True)
+                for name in drift_steps.STEPS
+            },
+        )
         self.assertEqual(steps["absence"], drift_steps.ABSENCE)
         self.assertEqual(steps["line"], drift_steps.LINE)
         self.assertEqual(steps["withheld"], drift_steps.WITHHELD)
@@ -452,7 +463,7 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
         (said,) = [line for line in out.splitlines() if line.startswith("- Can't tell")]
         self.assertTrue(said.endswith(f" Next step: {self.step('runCheckLine')}"), said)
 
-    def test_a_reader_who_answered_the_direction_can_check_again(self) -> None:
+    def test_a_reader_can_check_again_when_the_direction_disappears(self) -> None:
         board = stored()
         board.view = a_view(
             pill=None,
@@ -460,7 +471,7 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
         )
         _code, out, _err = drift(board)
         (said,) = [line for line in out.splitlines() if terminal_drift.LATER_DIRECTION_HELD in line]
-        self.assertIn(f"Next step: {self.step('directionSettled')}", said)
+        self.assertIn(f"Next step: {self.step('directionUnavailable')}", said)
 
     def test_a_person_whose_check_was_withheld_reads_the_step_for_its_reason(self) -> None:
         for token, name in self.words()["withheld"].items():

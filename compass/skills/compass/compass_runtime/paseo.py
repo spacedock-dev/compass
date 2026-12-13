@@ -375,9 +375,13 @@ def _entries_since(  # noqa: C901, PLR0912 - one bounded pass proves both answer
 
 
 def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a missing level
-    view: Row, assessment: Row, has_lines: bool, entries: list[drift_view.Entry]
+    view: Row,
+    assessment: Row,
+    has_lines: bool,
+    entries: list[drift_view.Entry],
+    answer: str,
+    analysis: Row,
 ) -> str | None:
-    analysis = view.get("analysis") or {}
     reasons = analysis.get("reasons") or []
     if analysis.get("level") == levels.NOT_ENOUGH:
         if "record-changed" in reasons:
@@ -386,15 +390,20 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
             return (
                 drift_steps.LEVEL["later-direction"]
                 if view.get("unsettled")
-                else "directionSettled"
+                else "directionUnavailable"
             )
-    if any(line.get("result") == reading.RESULT_GOAL_UNCLEAR for line in view["lines"]):
+    if answer == "goal-unclear":
         return drift_steps.ABSENCE["goal-unclear"]
-    if view.get("departures"):
+    if answer == "departs":
         return None
     coverage = drift_view.reading_coverage(assessment.get("coverage")) or {}
     if assessment.get("scope") != "final" and (
-        "outcome-not-reached" in reasons or _early(view, assessment, coverage, entries)
+        (
+            analysis.get("level") == levels.NOT_ENOUGH
+            and (view.get("analysis") or {}).get("level") == levels.NOT_ENOUGH
+            and "outcome-not-reached" in reasons
+        )
+        or (answer == "cant-tell" and _early(view, assessment, coverage, entries))
     ):
         return drift_steps.ABSENCE["too-early"]
     if coverage.get("goal_source") in ("excerpt", "unroomed"):
@@ -411,26 +420,31 @@ def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_view.E
     through = reading.valid_prompt_time(assessment.get("evidence_through"))
     if through is None or coverage.get("tail_truncated") is not False:
         return False
-    intent = [line for line in view["lines"] if line["key"] != "claims"]
-    if not any(line["state"] == "cant-tell" for line in intent) or not any(
-        line["key"] != "goal" for line in intent
-    ):
+    if not any(reading.is_outcome_line(line["key"]) for line in view["lines"]):
         return False
     times = (reading.valid_prompt_time(entry.at) for entry in entries)
     first = min((at for at in times if at is not None and at <= through), default=through)
     return 0 < through - first < 600
 
 
-def _next_step(board: Row, row: Row, view: Row, entries: list[drift_view.Entry]) -> str | None:
+def _next_step(
+    board: Row,
+    row: Row,
+    view: Row,
+    entries: list[drift_view.Entry],
+    answer: str,
+    published: Row,
+    *,
+    paused: bool,
+) -> str | None:
     if view.get("pill") or row.get("annotation_not_accurate"):
         return None
     if view.get("stale"):
         return drift_steps.ABSENCE["out-of-date"]
     if view.get("latest_check_withheld"):
-        policy = board.get("reading") or {}
         return drift_steps.withheld(
             row.get("annotation_reading_withheld_reason") or "",
-            paused=policy.get("off") is True or policy.get("reason") == "model-calls-paused",
+            paused=paused,
         )
     if view.get("malformed"):
         return drift_steps.ABSENCE["unreadable-reading"]
@@ -439,7 +453,9 @@ def _next_step(board: Row, row: Row, view: Row, entries: list[drift_view.Entry])
         for k in range(1, reading.MAX_OUTCOME_LINES + 1)
     )
     if view.get("reading"):
-        return _reading_step(view, row.get("annotation_assessment") or {}, has_lines, entries)
+        return _reading_step(
+            view, row.get("annotation_assessment") or {}, has_lines, entries, answer, published
+        )
     return _unchecked_step(board, row, view, has_lines)
 
 
@@ -489,7 +505,17 @@ def panel(
     entries = drift_view.work_entries(session, merged)
     numbers = drift_view.entry_numbering(session, entries, inputs)
     job = board.get("reading_jobs", {}).get(f"{harness}:{sid}")
-    step = _next_step(board, row, view, entries) if readable and (assessment or not job) else None
+    available = readable and view.get("state") != "unavailable"
+    route = board.get("reading_routes", {}).get(harness)
+    paused = policy.get("off") is True or policy.get("reason") == "model-calls-paused"
+    scan = drift_view.work_row(context, "tool_reports", session) or {}
+    published = drift_view.work_row(context, "analysis_levels", session) or {}
+    answer = drift_view.reading_answer(view, assessment, entries, scan)
+    step = (
+        _next_step(board, row, view, entries, answer, published, paused=paused)
+        if available and (assessment or not job)
+        else None
+    )
     quotes = citations(session, view, entries)
     boundary = (
         _boundary(row, context, page, entry)
@@ -526,13 +552,22 @@ def panel(
         "goal_history": _history(entry, row) if readable else None,
         "draft": draft,
         "drift_view": view,
-        "next_step": drift_steps.STEPS[step] if step else None,
+        "next_step": drift_steps.panel_step(
+            step, press=bool(route and route.get("provider")), paused=paused
+        )
+        if step
+        else None,
         "line_steps": {
-            line["key"]: drift_steps.STEPS[
-                drift_steps.line(line.get("why", ""), line.get("limit", ""))
-            ]
+            line["key"]: drift_steps.panel_step(
+                drift_steps.line(line.get("why", ""), line.get("limit", "")),
+                press=False,
+                paused=paused,
+            )
             for line in view.get("lines", [])
-            if step != "rewriteGoal" and line["state"] == "cant-tell"
+            if available
+            and answer != "goal-unclear"
+            and line["state"] == "cant-tell"
+            and not (line["key"] == "claims" and line.get("result") == reading.RESULT_UNVERIFIABLE)
         },
         "citations": quotes,
         "checked_at": checked_at,
@@ -541,7 +576,7 @@ def panel(
         "prompt_size": {name: capacity[name] for name in ("prompt_bytes", "maximum_prompt_bytes")}
         if capacity
         else None,
-        "reading_route": board.get("reading_routes", {}).get(harness),
+        "reading_route": route,
         "reading_job": job,
         "checks_left": _checks_left(policy),
         "reading_reason": policy.get("reason"),
