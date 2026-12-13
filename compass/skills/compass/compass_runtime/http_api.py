@@ -990,6 +990,13 @@ def _lease_inputs(
     return live_lease.Inputs(transcript, facts, words if saved.saved else "", estimate)
 
 
+def _held_leases(application: Any, keys: frozenset[str]) -> None:
+    """Tell the transcript owner map which Claude ids a lease holds, so their history stays."""
+    application.state.claude_lease_sids = frozenset(
+        sid for harness, _, sid in (key.partition(":") for key in keys) if harness == "claude"
+    )
+
+
 def _live_leases(application: Any) -> live_lease.Leases:
     """The application's lease table, made on first use."""
     with _LEASES_LOCK:
@@ -1002,6 +1009,7 @@ def _live_leases(application: Any) -> live_lease.Leases:
                 diagnostic_sink=application.diagnostic_sink,
                 # A table made after the server closed runs no ticker.
                 start_thread=not application.live_leases_closed,
+                on_held=lambda keys: _held_leases(application, keys),
             )
         leases: live_lease.Leases = application.live_leases
         return leases

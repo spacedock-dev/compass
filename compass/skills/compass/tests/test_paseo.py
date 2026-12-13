@@ -2026,3 +2026,144 @@ class PaseoTranscriptTest(LeaseRoute):
             self.assertIsNone(panel["reading_job"])
             self.assertFalse(panel["live_monitor"]["on"])
             self.assertEqual(0, attempts.call_count)
+
+
+class ReusedPrefixAfterChurnTest(LeaseRoute):
+    """A new transcript reusing a short id never opens as the earlier session.
+
+    The owner map bounds the ids whose file is gone. An id Compass still holds state under keeps
+    its history past that bound: once it lost it, a new file with the same eight characters
+    opened on the panel with the earlier session's saved goal.
+    """
+
+    REFUSED = (409, "ambiguous", "ambiguous")
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
+        self.now = START.timestamp() + 60
+        os.utime(self.path, (self.now, self.now))
+        self.raw = self.path.read_text()
+        self.board = self.app()
+        self.board.config = dataclasses.replace(self.board.config, max_cache_entries=2)
+        self.board.harnesses = (
+            dataclasses.replace(self.board.harnesses[0], collect=claude.collect),
+        )
+
+    def make(self, sid: str) -> Path:
+        path = self.path.with_name(sid + ".jsonl")
+        path.write_text(self.raw.replace(SID, sid))
+        os.utime(path, (self.now, self.now))
+        return path
+
+    def churn(self, count: int = 2) -> None:
+        """Files that come and go, enough to fill the allowance for ids without a file."""
+        fillers = [self.path.with_name(f"{n:08x}{SID[8:]}.jsonl") for n in range(count)]
+        for path in fillers:
+            path.touch()
+            os.utime(path, (1, 1))
+        self.refresh()
+        for path in fillers:
+            path.unlink()
+        self.refresh()
+
+    def refresh(self) -> None:
+        self.board.snapshot.clear()
+        self.board.collect_json(show_all=False, passive=True)
+
+    def answer(self, port: int, sid: str) -> tuple[int, Any, str]:
+        """The panel's status and reason, or its goal when it opens, and the badge's status."""
+        self.board.snapshot.clear()
+        status, panel = self.call(port, "GET", PANEL + sid)
+        said = panel["session"]["annotation_goal"] if status == 200 else panel.get("reason")
+        badge = self.call(port, "GET", BATCH + "claude:" + sid)[1]["checks"][0]["status"]
+        return status, said, badge
+
+    def test_a_new_session_never_opens_with_a_goal_saved_before_churn(self) -> None:
+        with self.serving(self.board) as port:
+            self.assertEqual((200, GOAL, "ok"), self.answer(port, SID))
+            self.path.unlink()
+            self.refresh()
+            self.churn()
+            self.make(SID[:-1] + "2")
+            self.assertEqual(self.REFUSED, self.answer(port, SID[:-1] + "2"))
+
+    def test_a_sessions_own_file_coming_back_after_churn_still_opens(self) -> None:
+        # A volume unmounted or a synced folder evicted, then restored: the same file, so
+        # the history kept under the saved goal names it as the owner.
+        with self.serving(self.board) as port:
+            self.assertEqual((200, GOAL, "ok"), self.answer(port, SID))
+            away = self.path.with_suffix(".away")
+            self.path.rename(away)
+            self.refresh()
+            self.churn()
+            away.rename(self.path)
+            self.assertEqual((200, GOAL, "ok"), self.answer(port, SID))
+
+    def test_a_vanished_collision_stays_refused_after_churn(self) -> None:
+        with self.serving(self.board) as port:
+            self.assertEqual((200, GOAL, "ok"), self.answer(port, SID))
+            twin = self.make(SID[:-1] + "3")
+            self.refresh()
+            twin.unlink()
+            self.path.unlink()
+            self.refresh()
+            self.churn()
+            self.make(SID[:-1] + "2")
+            self.assertEqual(self.REFUSED, self.answer(port, SID[:-1] + "2"))
+
+    def test_saved_state_with_no_owner_on_record_is_refused(self) -> None:
+        # The goal's own file is gone before this board ever saw it, so nothing says which
+        # file it belonged to. Only the first collection accepts every file it finds.
+        self.path.unlink()
+        with self.serving(self.board) as port:
+            self.refresh()
+            self.make(SID[:-1] + "2")
+            self.assertEqual(self.REFUSED, self.answer(port, SID[:-1] + "2"))
+
+    def test_a_file_still_on_disk_does_not_use_the_allowance(self) -> None:
+        # Neither id holds any state, so only the allowance keeps their history. The
+        # fixture's own file stays on disk throughout and must not take a slot.
+        gone = ["a1a1a1a1" + SID[8:-1] + "1", "b2b2b2b2" + SID[8:-1] + "1"]
+        with self.serving(self.board) as port:
+            paths = [self.make(sid) for sid in gone]
+            self.refresh()
+            for path in paths:
+                path.unlink()
+            self.refresh()
+            for sid in gone:
+                reused = sid[:-1] + "2"
+                self.make(reused)
+                self.assertEqual(self.REFUSED, self.answer(port, reused), reused)
+
+    def test_a_collision_without_saved_state_stays_refused_once_both_files_go(self) -> None:
+        pair = ["c3c3c3c3" + SID[8:-1] + "1", "c3c3c3c3" + SID[8:-1] + "3"]
+        with self.serving(self.board) as port:
+            paths = [self.make(sid) for sid in pair]
+            self.refresh()
+            for path in paths:
+                path.unlink()
+            self.refresh()
+            self.make(pair[0][:-1] + "2")
+            self.assertEqual(self.REFUSED, self.answer(port, pair[0][:-1] + "2"))
+
+    def test_a_new_session_past_the_cap_opens(self) -> None:
+        with self.serving(self.board) as port:
+            self.assertEqual((200, GOAL, "ok"), self.answer(port, SID))
+            for n in range(4):
+                self.make(f"d{n}d{n}d{n}d{n}" + SID[8:])
+            self.refresh()
+            self.churn()
+            fresh = "abababab" + SID[8:]
+            self.make(fresh)
+            self.assertEqual((200, "", "ok"), self.answer(port, fresh))
+
+    def test_a_lease_holds_its_short_id_until_it_ends(self) -> None:
+        with self.serving(self.board) as port:
+            self.board.collect_json(show_all=False)
+            self.assertNotIn(SID[:8], self.board.state.claude_lease_sids)
+            self.assertTrue(self.lease(port, "start", visible=False)[1]["ok"])
+            self.assertEqual(frozenset({SID[:8]}), self.board.state.claude_lease_sids)
+            self.assertIn(SID[:8], claude.retained_keys(self.board.state))
+            self.lease(port, "stop")
+            self.assertEqual(frozenset(), self.board.state.claude_lease_sids)

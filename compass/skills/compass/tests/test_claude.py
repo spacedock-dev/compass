@@ -1953,6 +1953,80 @@ class ClaudeGlobTest(unittest.TestCase):
         self.assertEqual("hostile path prompt", sessions[0]["title"])
 
 
+class TranscriptOwnerMapTest(RuntimeTestCase):
+    """Every transcript on disk has an owner; only ids without a file are bounded.
+
+    The cap once applied to the whole map and kept old ids forever, so past it a new
+    session never got an entry and the Paseo panel refused it as ambiguous.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.projects = self.root / "projects"
+        self.project = self.projects / "-w-proj"
+        self.project.mkdir(parents=True)
+
+    def transcript(self, short: str, rest: str = "0000-4000-8000-000000000000") -> Path:
+        path = self.project / f"{short}-{rest}.jsonl"
+        path.write_text("")
+        return path
+
+    def owners(self, cap: int) -> dict[str, str | None]:
+        with (
+            store_patch(PROJECTS_DIR=str(self.projects)),
+            store_patch(TASKS_DIR=str(self.root / "tasks")),
+            config_patch(max_cache_entries=cap),
+        ):
+            collect_claude(time.time(), 24, False)
+        owners = state_of().claude_transcript_owners
+        assert owners is not None
+        return owners
+
+    def test_a_new_transcript_gets_an_owner_past_the_cap(self) -> None:
+        paths = {f"{index:08x}": self.transcript(f"{index:08x}") for index in range(6)}
+        self.owners(4)
+        paths["0000000f"] = self.transcript("0000000f")
+        owners = self.owners(4)
+        for short, path in paths.items():
+            self.assertEqual(str(path), owners.get(short), short)
+
+    def test_two_current_files_with_one_short_id_stay_ambiguous(self) -> None:
+        self.transcript("aaaaaaaa", "1111-4000-8000-000000000000")
+        self.transcript("aaaaaaaa", "2222-4000-8000-000000000000")
+        self.assertIsNone(self.owners(4)["aaaaaaaa"])
+        # One of the two going away does not make the survivor the owner.
+        next(self.project.glob("aaaaaaaa-1111-*")).unlink()
+        self.assertIsNone(self.owners(4)["aaaaaaaa"])
+
+    def test_a_vanished_files_short_id_stays_ambiguous_when_reused(self) -> None:
+        first = self.transcript("bbbbbbbb", "1111-4000-8000-000000000000")
+        self.assertEqual(str(first), self.owners(4)["bbbbbbbb"])
+        first.unlink()
+        self.assertEqual(str(first), self.owners(4)["bbbbbbbb"])
+        self.transcript("bbbbbbbb", "2222-4000-8000-000000000000")
+        self.assertIsNone(self.owners(4)["bbbbbbbb"])
+
+    def test_entries_without_a_current_file_are_bounded_newest_first(self) -> None:
+        old = [self.transcript(f"a000000{index}") for index in range(3)]
+        self.owners(2)
+        for path in old:
+            path.unlink()
+        recent = [self.transcript(f"b000000{index}") for index in range(3)]
+        self.owners(2)
+        for path in recent:
+            path.unlink()
+        self.transcript("c0000000")
+        owners = self.owners(2)
+        self.assertIn("c0000000", owners)
+        carried = owners.keys() - {"c0000000"}
+        self.assertEqual(2, len(carried))
+        # The files that vanished most recently are the ones kept.
+        self.assertLessEqual(carried, {f"b000000{index}" for index in range(3)})
+
+
 class SubagentGlobCostTest(RuntimeTestCase):
     """One subagent scan per session, not two.
 

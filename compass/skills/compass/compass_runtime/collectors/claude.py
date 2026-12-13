@@ -889,6 +889,26 @@ def session_groups(
     return rows
 
 
+def retained_keys(state: RuntimeState) -> frozenset[str]:
+    """Short ids Compass holds state under: saved words or a reading, a stored check, a lease.
+
+    Each is keyed on the eight-character id, so a new transcript reusing that id would be
+    handed the earlier session's goal, level or monitor.
+    """
+    with state.annotation_lock:
+        entries = state.annotations or ()
+        held = state.annotations_held
+    with state.row_progress_lock:
+        memos = list(state.row_progress)
+    return frozenset(
+        chain(
+            (str(entry.get("sid")) for entry in entries if entry.get("harness") == "claude"),
+            (sid for harness, sid in chain(held, memos) if harness == "claude"),
+            state.claude_lease_sids,
+        )
+    )
+
+
 def collect(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -908,14 +928,35 @@ def collect(
     )
     # A lease or a saved goal may still refer to the previous owner after its file
     # disappears. Keep a reused prefix ambiguous for the panel across board refreshes.
+    # Every current file gets an entry, because the panel refuses an id without one.
+    # Ids with no file left are capped, most recently seen first, except those Compass
+    # still holds state under: losing their history would hand that state to a new file.
+    retained = retained_keys(state)
     with state.cache_lock:
-        owners = dict(state.claude_transcript_owners or {})
+        previous = state.claude_transcript_owners
+        history = previous or {}
+        owners: dict[str, str | None] = {}
         for path in paths:
             key = os.path.basename(path).removesuffix(".jsonl")[:8]
-            if key not in owners and len(owners) >= config.max_cache_entries:
-                continue
             if owners.setdefault(key, path) != path:
                 owners[key] = None
+        for key, owner in owners.items():
+            if key in history:
+                if history[key] != owner:
+                    owners[key] = None
+            # Held state and no record of which file it belonged to. The first collection
+            # has no record of anything and accepts every file, as it always has.
+            elif previous is not None and key in retained:
+                owners[key] = None
+        kept = 0
+        for key, owner in history.items():
+            if key in owners:
+                continue
+            if key in retained:
+                owners[key] = owner
+            elif kept < config.max_cache_entries:
+                owners[key] = owner
+                kept += 1
         state.claude_transcript_owners = owners
     groups = session_groups(config, state, now, window_sec, show_all, paths)
     team_members = load_team_members(config)

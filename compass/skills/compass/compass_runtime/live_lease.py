@@ -106,9 +106,12 @@ class Leases:
         binary_resolver: Callable[[str], str | None] | None = None,
         diagnostic_sink: Callable[[str], None] = print,
         start_thread: bool = True,
+        on_held: Callable[[frozenset[str]], None] | None = None,
     ) -> None:
         self.config = config
         self._clock = clock
+        # Told the held session ids after each lease starts or ends, under the lease lock.
+        self._on_held = on_held
         # The row as the board publishes it, which is after `_apply_overlays`: only that pass
         # writes `ended_at`, so a row read before it always reads None and a session that ended
         # would be monitored for ever (AGENTS.md, Measured Invariants).
@@ -168,6 +171,7 @@ class Leases:
                     # Browser consent times can be null or renewed within a standing lease.
                     self._episode += 1
                     self._leases[key] = _Lease(self._episode, resume_id=resume_id)
+                    self._held_changed_locked()
                 lease = self._leases[key]
                 holder = lease.holders.setdefault(tab_id, _Holder(now, kind=holder_kind))
                 holder.last_beat, holder.hidden = now, not visible
@@ -483,10 +487,15 @@ class Leases:
     def _end_locked(self, key: str, reason: str, now: float) -> None:
         if self._leases.pop(key, None) is None:
             return
+        self._held_changed_locked()
         self._ended[key] = {"reason": reason, "at": now}
         while len(self._ended) > _ENDED_KEPT:
             del self._ended[next(iter(self._ended))]
         live_monitor.end(self.config, key)
+
+    def _held_changed_locked(self) -> None:
+        if self._on_held is not None:
+            self._on_held(frozenset(self._leases))
 
     def _start_refusal(self, harness: str, sid: str, now: float) -> tuple[str, str]:
         if self.config.model_calls_disabled:
