@@ -47,6 +47,7 @@ from compass_runtime import (
 from compass_runtime import annotations as annotation_store
 from compass_runtime import asks as runtime_asks
 from compass_runtime import ci_read as runtime_ci_read
+from compass_runtime import config as runtime_config
 from compass_runtime import git_status as runtime_git_status
 from compass_runtime import io as runtime_io
 from compass_runtime import observation as observation_module
@@ -3534,8 +3535,7 @@ class TransferEncodingTest(unittest.TestCase):
     """A POST body is framed by Content-Length alone; a transfer coding is refused.
 
     Read as the old route read it, a chunked body counted as zero bytes and the route ran on
-    an empty payload. The server speaks HTTP/1.0 and closes after each request, so the chunk
-    bytes were never parsed as a second request, but the handler must not guess at framing.
+    an empty payload. Closing on refusal keeps chunk bytes out of the next request.
     """
 
     def _responses(self, request: bytes) -> tuple[list[int], Any]:
@@ -3686,6 +3686,290 @@ class ConnectionBoundTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 10.0)
 
 
+class PaseoConnectionTest(RuntimeTestCase):
+    # Measures idle expiry and the read deadline on a reused socket.
+    REAL_TIME_TESTS = True
+    MARK = b"X-Compass-Client: paseo\r\n"
+    KEEP = b"Connection: keep-alive\r\n"
+    OPT_IN = MARK + KEEP
+    SAVE = b'{"harness":"claude","sid":"aaaaaaaa","goal":"Ship it","expected_revision":0}'
+
+    def setUp(self) -> None:
+        super().setUp()
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        config, state = make_runtime(
+            state_home=home, state_dir=Path(home), annotations_enabled=True
+        )
+        self.httpd = make_server(application=cli.build_application(config, state, clock=time.time))
+        thread = threading.Thread(target=poll_fast(self.httpd), daemon=True)
+        thread.start()
+        self.addCleanup(self.httpd.server_close)
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(self.httpd.shutdown)
+        self.host = f"Host: 127.0.0.1:{self.httpd.server_port}\r\n".encode()
+
+    def connect(self) -> socket.socket:
+        client = socket.create_connection(("127.0.0.1", self.httpd.server_port), timeout=2)
+        self.addCleanup(client.close)
+        return client
+
+    def health(self, headers: bytes = OPT_IN) -> bytes:
+        return b"GET /api/health HTTP/1.1\r\n" + self.host + headers + b"\r\n"
+
+    def save(self, framing: bytes, headers: bytes = OPT_IN) -> bytes:
+        return (
+            b"POST /api/annotate HTTP/1.1\r\n"
+            + self.host
+            + headers
+            + b"Content-Type: application/json\r\n"
+            + framing
+            + b"\r\n"
+            + self.SAVE
+        )
+
+    def reply(self, client: socket.socket, *, kept: bool = True, status: int = 200) -> Any:
+        with http.client.HTTPResponse(client) as response:
+            response.begin()
+            self.assertEqual(status, response.status)
+            self.assertEqual(10, response.version)
+            self.assertEqual(kept, response.getheader("Connection") == "keep-alive")
+            body = response.read()
+            self.assertEqual([str(len(body))], response.headers.get_all("Content-Length"))
+            return json.loads(body)
+
+    def verified(self) -> socket.socket:
+        client = self.connect()
+        client.sendall(self.health())
+        self.assertTrue(self.reply(client)["ok"])
+        return client
+
+    def test_a_reader_changing_consent_does_not_see_the_previous_keep_result(self) -> None:
+        client = self.verified()
+
+        def reading(status: int, **fields: Any) -> Any:
+            body = json.dumps({"press": True, "observer_model": 1, **fields}).encode()
+            client.sendall(
+                b"POST /api/reading HTTP/1.1\r\n"
+                + self.host
+                + self.OPT_IN
+                + b"Content-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode()
+                + body
+            )
+            return self.reply(client, status=status)
+
+        keep = reading(422, harness="claude", sid="aaaaaaaa", settle_through=1)
+        self.assertEqual("refused", keep["settled"])
+        setting = reading(200, consent="on")
+        self.assertTrue(setting["reading"]["consent"])
+        self.assertNotIn("settled", setting)
+
+    def test_a_reader_cannot_start_a_request_while_the_board_is_stopping(self) -> None:
+        client = self.verified()
+        self.httpd.shutdown()
+        self.assertGreaterEqual(self.httpd.socket.fileno(), 0)
+        client.sendall(self.health())
+        self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_saves_a_goal_on_the_board_the_plugin_checked(self) -> None:
+        client = self.verified()
+        client.sendall(
+            b"GET /api/paseo/checks?session=claude%3Aaaaaaaaa HTTP/1.1\r\n"
+            + self.host
+            + self.OPT_IN
+            + b"\r\n"
+        )
+        self.assertEqual("claude:aaaaaaaa", self.reply(client)["checks"][0]["session"])
+        client.sendall(self.health())
+        self.assertEqual(self.httpd.server_port, self.reply(client)["port"])
+        client.sendall(self.save(f"Content-Length: {len(self.SAVE)}\r\n".encode()))
+        self.assertEqual(1, self.reply(client)["saved_revision"])
+        client.sendall(self.health())
+        self.assertTrue(self.reply(client)["ok"])
+
+    def test_a_browser_or_a_reader_without_both_headers_gets_one_response(self) -> None:
+        for headers in (
+            self.KEEP,
+            self.MARK,
+            self.MARK + b"Connection: close\r\n",
+            self.KEEP + b"X-Compass-Client: other\r\n",
+            self.OPT_IN + self.MARK,
+            self.OPT_IN + b"Connection: close\r\n",
+            self.OPT_IN + b"Sec-Fetch-Mode: cors\r\n",
+            self.OPT_IN + b"Origin: http://" + self.host.removeprefix(b"Host: "),
+            self.OPT_IN + b"User-Agent: Mozilla/5.0\r\n",
+            self.OPT_IN + b"Via: proxy\r\n",
+        ):
+            with self.subTest(headers=headers), self.connect() as client:
+                client.sendall(self.health(headers))
+                self.assertTrue(self.reply(client, kept=False)["ok"])
+                self.assertEqual(b"", client.recv(1))
+        # A later request must opt in again, even when it was already buffered.
+        client = self.connect()
+        client.sendall(self.health() + self.health(self.KEEP))
+        with client.makefile("rb") as stream:
+            responses = stream.read(8192)
+        self.assertEqual(2, responses.count(b"HTTP/1.0 200 "))
+        self.assertEqual(1, responses.count(b"Connection: keep-alive"))
+
+    def test_a_remote_reader_cannot_reuse_a_connection_with_a_loopback_host(self) -> None:
+        self.httpd.bound_host = "0.0.0.0"
+        finish = self.httpd.finish_request
+
+        def remote(request: Any, address: Any) -> None:
+            finish(request, ("192.0.2.10", address[1]))
+
+        with mock.patch.object(self.httpd, "finish_request", remote), self.connect() as client:
+            client.sendall(self.health())
+            self.assertTrue(self.reply(client, kept=False)["ok"])
+            self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_cannot_reuse_a_connection_via_a_different_host_or_http_version(self) -> None:
+        request = self.health()
+        for other in (
+            request.replace(b"127.0.0.1:", b"localhost:"),
+            request.replace(b"HTTP/1.1", b"HTTP/1.0"),
+        ):
+            with self.subTest(other=other), self.connect() as client:
+                client.sendall(other)
+                self.assertTrue(self.reply(client, kept=False)["ok"])
+                self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_cannot_pass_a_body_with_a_health_check(self) -> None:
+        for framing in (b"Content-Length: 1\r\n", b"Transfer-Encoding: chunked\r\n"):
+            with self.subTest(framing=framing), self.verified() as client:
+                client.sendall(self.health(self.OPT_IN + framing) + b"x")
+                with http.client.HTTPResponse(client) as response:
+                    response.begin()
+                    self.assertEqual(400, response.status)
+                    response.read()
+                self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_gets_no_further_replies_after_the_board_stops(self) -> None:
+        client = self.verified()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        client.sendall(self.health())
+        self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_gets_one_reply_when_the_route_skips_the_body_or_stops_the_board(self) -> None:
+        app = self.httpd.application
+        app.config = dataclasses.replace(app.config, ask_enabled=False)
+        for path, body, code in ((b"/api/ask", b"{}", 503), (b"/api/shutdown", b"", 200)):
+            with self.subTest(path=path), self.verified() as client:
+                client.sendall(
+                    b"POST "
+                    + path
+                    + b" HTTP/1.1\r\n"
+                    + self.host
+                    + self.OPT_IN
+                    + f"Content-Length: {len(body)}\r\n\r\n".encode()
+                    + body
+                )
+                with http.client.HTTPResponse(client) as response:
+                    response.begin()
+                    self.assertEqual(code, response.status)
+                    self.assertTrue(response.will_close)
+                    response.read()
+                self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_gets_a_new_slot_after_an_idle_plugin_disconnects(self) -> None:
+        self.assertEqual(5, runtime_config.PASEO_IDLE_SEC)
+        with (
+            mock.patch.object(runtime_config, "PASEO_IDLE_SEC", 0.25),
+            mock.patch.object(self.httpd, "handle_error") as error,
+        ):
+            clients = [self.verified() for _ in range(8)]
+            for client in clients:
+                self.assertEqual(b"", client.recv(1))
+            error.assert_not_called()
+            self.verified()
+
+    def test_many_plugin_readers_hold_at_most_eight_sockets_and_threads(self) -> None:
+        threads: list[threading.Thread] = []
+        serve = self.httpd.process_request_thread
+
+        def tracked(request: Any, address: Any) -> None:
+            threads.append(threading.current_thread())
+            serve(request, address)
+
+        with mock.patch.object(self.httpd, "process_request_thread", tracked):
+            clients = [self.verified() for _ in range(8)]
+            for _ in range(16):
+                client = self.connect()
+                client.sendall(self.health())
+                self.assertTrue(self.reply(client, kept=False)["ok"])
+                self.assertEqual(b"", client.recv(1))
+                clients.append(client)
+            for thread in threads[8:]:
+                thread.join(1)
+            self.assertEqual(8, sum(thread.is_alive() for thread in threads))
+            ended, _, _ = select.select(clients, [], [], 0)
+            self.assertEqual(8, len(clients) - len(ended))
+            clients[0].sendall(self.health())
+            self.assertTrue(self.reply(clients[0])["ok"])
+            clients[0].close()
+            threads[0].join(1)
+            self.verified()
+
+    def assert_save_refused(self, client: socket.socket, request: bytes, status: int) -> None:
+        client.sendall(request)
+        client.shutdown(socket.SHUT_WR)
+        with http.client.HTTPResponse(client) as response:
+            response.begin()
+            self.assertEqual(status, response.status)
+            self.assertTrue(response.will_close)
+            response.read()
+        self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_cannot_save_a_short_or_ambiguously_framed_goal(self) -> None:
+        length = f"Content-Length: {len(self.SAVE)}\r\n".encode()
+        for framing in (
+            f"Content-Length: {len(self.SAVE) + 1}\r\n".encode(),
+            length + length,
+            length.replace(b": ", b": +"),
+            b"",
+        ):
+            for connect, headers in (
+                (self.connect, self.OPT_IN),
+                (self.verified, self.OPT_IN),
+                (self.verified, b""),
+            ):
+                with (
+                    self.subTest(framing=framing, start=connect.__name__, headers=headers),
+                    connect() as client,
+                ):
+                    self.assert_save_refused(client, self.save(framing, headers), 400)
+        app = self.httpd.application
+        self.assertEqual((), annotation_store.active(app.config, app.state))
+
+    def test_a_reader_gets_a_transfer_coding_refusal_before_or_after_health(self) -> None:
+        for length in (b"", f"Content-Length: {len(self.SAVE)}\r\n".encode()):
+            request = self.save(b"Transfer-Encoding: chunked\r\n" + length)
+            for connect in (self.connect, self.verified):
+                with self.subTest(length=length, start=connect.__name__), connect() as client:
+                    self.assert_save_refused(client, request, 501)
+        app = self.httpd.application
+        self.assertEqual((), annotation_store.active(app.config, app.state))
+
+    def test_a_readers_next_request_still_has_header_and_body_deadlines(self) -> None:
+        with mock.patch.object(http_api._RequestHandler, "REQUEST_DEADLINE_SEC", 0.4):
+            for opening in (
+                b"GET /api/health HTTP/1.1\r\nX-Slow: ",
+                self.save(b"Content-Length: 4096\r\n"),
+            ):
+                with self.subTest(opening=opening), self.verified() as client:
+                    client.sendall(opening)
+                    self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_still_gets_a_full_read_deadline_after_waiting_between_requests(self) -> None:
+        with mock.patch.object(http_api._RequestHandler, "REQUEST_DEADLINE_SEC", 0.4):
+            client = self.verified()
+            time.sleep(0.6)
+            client.sendall(self.health())
+            self.assertTrue(self.reply(client)["ok"])
+
+
 class RequestDeadlineTest(unittest.TestCase):
     """The whole request, line, headers and body, arrives within one deadline or its slot goes.
 
@@ -3816,11 +4100,6 @@ class RequestDeadlineTest(unittest.TestCase):
             client.sendall(piece)
             time.sleep(self.TRICKLE_EVERY)
         self.assertIn(b" 200 ", client.recv(256).split(b"\r\n", 1)[0])
-
-    def test_the_server_closes_after_every_response(self) -> None:
-        # The request deadline is armed once per connection, which holds only while no second
-        # request can follow on it: HTTP/1.0 closes after every response.
-        self.assertEqual("HTTP/1.0", http_api._RequestHandler.protocol_version)
 
     def test_an_event_stream_outlives_the_deadline(self) -> None:
         # The deadline bounds reading the request. A stream only writes after that, so it

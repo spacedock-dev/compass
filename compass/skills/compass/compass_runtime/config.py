@@ -18,6 +18,15 @@ if TYPE_CHECKING:
 
     from .frontend_dev import DevelopmentFrontend
 
+# The plugin marks each request so browser connections still close after one response.
+PASEO_CLIENT_HEADER = "X-Compass-Client"
+# A fixed, public value distinguishes the plugin's transport choice without granting access.
+PASEO_CLIENT_VALUE = "paseo"
+# Leave time for the daemon to look up the agent again before the final health check.
+PASEO_IDLE_SEC = 5.0
+# Eight concurrent actions leave at least 56 of the 64 handler slots outside this pool.
+PASEO_CONNECTION_LIMIT = 8
+
 RECORD_PAGE_MAX_BYTES = 64 * 1024 * 1024
 RECORD_PAGE_MAX_SECONDS = 5.0
 DIRECTION_SCAN_MAX_BYTES = 64 * 1024 * 1024

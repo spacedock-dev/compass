@@ -7119,7 +7119,7 @@ busy dashboard does not end a lease: the holder counts it against its failure bu
 client keeps trying until its lease would have lapsed. A connection that sends nothing for 10
 seconds, or stops partway through its request for as long, is closed and its slot returned. The
 10 seconds bound each wait on the socket, and the whole request (its request line, headers and
-any body) must also arrive within 30 seconds of the connection being accepted, so a peer that
+any body) must arrive within 30 seconds of accepting the connection, so a peer that
 sends a byte inside every wait is closed at 30 seconds and its slot returned. The 30 seconds bound
 reading the request only: an event stream, the terminal socket and an ask poll's hold all begin
 after it. Responses are written 64 KiB at a time, so the same 10 seconds bound each slice rather
@@ -7127,6 +7127,23 @@ than the whole page, and a slow reader still receives all of it while one that s
 dropped. Anything that can reach the port can still fill the 64 slots, and by opening a new
 connection as each one is returned it can keep the board unavailable for as long as it keeps
 connecting; like the local-process exposure below, that is accepted rather than defended.
+
+The [Compass plugin for Paseo](docs/design-paseo-plugin.md#one-connection-per-action)
+needs the same socket from its first health check through its write. A different process
+could take the port between the two. The plugin asks for reuse on each direct loopback request with
+`X-Compass-Client: paseo` and `Connection: keep-alive`. Any local process can send those
+headers. They grant no access. The board checks admission again on every request.
+Browser requests still close after one response, so the browser's six connections per
+origin work as before.
+
+At most eight of the 64 handlers can keep a connection for another request. At that limit
+the board answers the next request and closes its socket. A local process can hold all
+eight connections by sending requests often enough, and the plugin refuses writes until
+a slot opens. Each reply that permits reuse carries the exact `Content-Length`. The board
+waits five seconds for the next request to start. Its first byte starts a fresh 30-second
+deadline for the request line, headers and body together. For requests that ask for reuse
+or arrive on a kept connection, a short POST body or an ambiguous length ends the
+connection without applying the write.
 
 An allowed name is a trust grant, not authentication. Whoever controls its DNS and web content
 could serve a hostile page on that name and then rebind it to Compass; that exact name has been

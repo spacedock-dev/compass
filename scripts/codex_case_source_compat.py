@@ -261,4 +261,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "0d051757fc725b3a56ed785fceb90ab2d51e454bfe3cb0f94623086ca2b365ab": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # Paseo HTTP marker, idle timeout and connection cap are used only by the board listener.
+    "3a8af3a8b0e0d6c7a8ed6843cf49fb99609a511fb05d518dcf1e065bed11257c": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "4842430c980880ba3c1b9a9507a64b6ef7e7cc38191be3228c0a10d6d0fa3e15": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "1714a67d6bae728599fd4b11184595e1d51c54af4ac58338ef207107e4c036f0": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
