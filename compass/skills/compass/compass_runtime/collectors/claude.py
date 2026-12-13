@@ -908,14 +908,26 @@ def collect(
     )
     # A lease or a saved goal may still refer to the previous owner after its file
     # disappears. Keep a reused prefix ambiguous for the panel across board refreshes.
+    # Every current file gets an entry, because the panel refuses an id without one;
+    # only ids with no file left are capped, most recently seen first.
     with state.cache_lock:
-        owners = dict(state.claude_transcript_owners or {})
+        previous = state.claude_transcript_owners or {}
+        owners: dict[str, str | None] = {}
         for path in paths:
             key = os.path.basename(path).removesuffix(".jsonl")[:8]
-            if key not in owners and len(owners) >= config.max_cache_entries:
-                continue
             if owners.setdefault(key, path) != path:
                 owners[key] = None
+        for key, owner in owners.items():
+            if key in previous and previous[key] != owner:
+                owners[key] = None
+        current = set(owners)
+        kept = 0
+        for key, owner in previous.items():
+            if kept >= config.max_cache_entries:
+                break
+            if key not in current:
+                owners[key] = owner
+                kept += 1
         state.claude_transcript_owners = owners
     groups = session_groups(config, state, now, window_sec, show_all, paths)
     team_members = load_team_members(config)
