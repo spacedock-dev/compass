@@ -299,7 +299,9 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         }.get(kind, [])
         return [("Host", f"127.0.0.1:{local_port}"), ("Origin", origin), *extra]
 
-    def request(self, method: str, path: str, kind: str, payload: Any = None) -> int:
+    def request(
+        self, method: str, path: str, kind: str, payload: Any = None, *, after_health: bool = False
+    ) -> int:
         port = self.httpd.server_port
         headers = [("Host", f"127.0.0.1:{port}")]
         extra = {
@@ -396,6 +398,14 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                 mock.patch.object(http_api._RequestHandler, "__init__", handler),
                 mock.patch.object(self.httpd, "shutdown"),
             ):
+                if after_health:
+                    plugin = {"X-Compass-Client": "paseo", "Connection": "keep-alive"}
+                    conn.request("GET", "/api/health", headers=plugin)
+                    health = conn.getresponse()
+                    self.assertTrue(json.loads(health.read())["ok"])
+                    self.assertIsNotNone(conn.sock)
+                    conn.auto_open = 0
+                    headers.extend(plugin.items())
                 conn.putrequest(method, path, skip_host=True)
                 for name, value in headers:
                     conn.putheader(name, value)
@@ -430,6 +440,18 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             if status != expected:
                 differences.append(f"{kind} {method} {path}: expected {expected}, got {status}")
         self.assertEqual([], differences, "\n".join(differences))
+
+    def test_a_reader_must_pass_admission_again_on_the_verified_connection(self) -> None:
+        for method, path in (("GET", "/api/paseo/checks"), ("POST", "/api/reading")):
+            for kind, status in (
+                ("duplicate", 403),
+                ("cross-port-cors", 403),
+                ("proxy", 403),
+                ("local-navigation", 403),
+                ("malformed", 400),
+            ):
+                with self.subTest(path=path, kind=kind):
+                    self.assertEqual(status, self.request(method, path, kind, after_health=True))
 
     def test_a_reader_cannot_navigate_to_a_panel_or_badge_even_from_the_board(self) -> None:
         for path in ("/api/paseo/session", "/api/paseo/checks"):

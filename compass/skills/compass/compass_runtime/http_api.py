@@ -150,6 +150,9 @@ class _DeadlineSocketIO(socket.SocketIO):
         # `socket.socket` annotation as opening a connection, which this reader never does.
         super().__init__(cast("socket.socket", sock), "rb")
         self._connection = sock
+        self.restart(seconds)
+
+    def restart(self, seconds: float) -> None:
         self._deadline = time.monotonic() + seconds
 
     def readinto(self, b: WriteableBuffer) -> int | None:
@@ -430,6 +433,7 @@ class CompassHTTPServer(ThreadingHTTPServer):
         # (--host 0.0.0.0) rather than a DNS-rebinding probe.
         self.bound_host = address[0]
         self.connection_slots = threading.BoundedSemaphore(self.CONNECTION_LIMIT)
+        self.paseo_slots = threading.BoundedSemaphore(runtime_config.PASEO_CONNECTION_LIMIT)
         self.interaction_stream_slots = threading.BoundedSemaphore(self.INTERACTION_STREAM_LIMIT)
         self._row_progress_start = threading.Lock()
         self._row_progress_closed = threading.Event()
@@ -1645,15 +1649,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     # Per socket operation, not per request: `StreamRequestHandler.setup` applies it, so a
     # connection that sends nothing, or stops partway through its request, ends and returns
-    # its slot. Nothing legitimate waits on the socket this long. The server speaks HTTP/1.0
-    # and closes after every response, so there is no idle keep-alive to cut short; the two
+    # its slot. Between Paseo requests the shorter idle limit applies. The two
     # long-lived routes only write (SSE sets its own equal `stream_write_timeout_sec`, the
     # terminal socket reads only when `select` says a frame arrived); and an ask poll's
     # 10-second hold is a wait on a condition, off the socket.
     timeout = 10.0
 
     # The whole request, line, headers and any body, must arrive within this many seconds of
-    # the connection being accepted, or the read times out and the slot is returned. `timeout`
+    # acceptance or the first byte after a kept response. `timeout`
     # alone bounds each wait, so a peer sending a byte inside every wait kept its slot for as
     # long as it liked, and 64 of them held the board. Every caller writes its request at once:
     # hooks, the MCP server, the terminal client and the status line's 128 KiB usage receipt over
@@ -1699,17 +1702,63 @@ class _RequestHandler(BaseHTTPRequestHandler):
     # still has it.
     _body_consumed: int = 0
 
-    def setup(self) -> None:
-        """Set the connection up as the standard library does, reading under the deadline.
+    _paseo_slot = False
+    _paseo_requested = False
 
-        One deadline per connection serves one request: the server speaks HTTP/1.0 and closes
-        after every response, so no second request follows on the same reader.
-        """
+    class _ShortBodyError(Exception):
+        """EOF before Content-Length, even if the prefix parses as valid JSON."""
+
+    def setup(self) -> None:
         super().setup()
         self.rfile.close()  # the plain reader, never read from; the socket stays open
-        self.rfile = io.BufferedReader(
-            _DeadlineSocketIO(self.connection, self.REQUEST_DEADLINE_SEC)
+        self._reader = _DeadlineSocketIO(self.connection, self.REQUEST_DEADLINE_SEC)
+        self.rfile = io.BufferedReader(self._reader)
+
+    def handle(self) -> None:
+        try:
+            while True:
+                # Only a framed reply can opt back in through send_header. The default
+                # stays HTTP/1.0 even on the second request, including errors and streams.
+                self.close_connection = True
+                self.handle_one_request()
+                if self.close_connection:
+                    return
+                # The next line may already be buffered. Replacing the reader or
+                # waiting on the socket alone would lose it or time it out.
+                self._reader.restart(runtime_config.PASEO_IDLE_SEC)
+                try:
+                    if not cast("io.BufferedReader", self.rfile).peek(1):
+                        return
+                except OSError:
+                    return
+                self._reader.restart(self.REQUEST_DEADLINE_SEC)
+        except self._ShortBodyError:
+            self.send_error(400, "Incomplete request body")
+        finally:
+            if self._paseo_slot:
+                self.server.paseo_slots.release()
+
+    def _paseo_keep_alive(self) -> bool:
+        return (
+            self.headers.get_all(runtime_config.PASEO_CLIENT_HEADER)
+            == [runtime_config.PASEO_CLIENT_VALUE]
+            and self.request_version == "HTTP/1.1"
+            and [v.lower() for v in self.headers.get_all("Connection", [])] == ["keep-alive"]
+            and self.headers.get_all("Host") == [f"127.0.0.1:{self.server.server_port}"]
+            and self._direct_loopback()
+            and "Origin" not in self.headers
+            and "User-Agent" not in self.headers
+            and not any(name.lower().startswith("sec-fetch-") for name in self.headers)
         )
+
+    def _framed_request(self) -> bool:
+        lengths = self.headers.get_all("Content-Length", [])
+        if self.command == "POST":
+            # do_POST refuses transfer coding before dispatch, including on reuse.
+            return "Transfer-Encoding" in self.headers or (
+                len(lengths) == 1 and re.fullmatch(r"[0-9]+", lengths[0]) is not None
+            )
+        return "Transfer-Encoding" not in self.headers and lengths in ([], ["0"])
 
     def _read_body(self, length: int) -> bytes:
         """Read a declared body, remembering how much of it is now gone.
@@ -1724,6 +1773,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         body: bytes = self.rfile.read(length)
         self._body_consumed += len(body)
+        if (self._paseo_slot or self._paseo_requested) and len(body) != length:
+            raise self._ShortBodyError
         return body
 
     def _drain_body(self) -> None:
@@ -1950,9 +2001,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         if not super().parse_request():
             return False
+        # Closing a ThreadingHTTPServer leaves its daemon handlers alive.
+        if self._paseo_slot and self.server.socket.fileno() < 0:
+            return False
         if self.headers.defects or self.headers.get_payload():
             self.close_connection = True
             self.send_error(400, "Unreadable header block")
+            return False
+        self._body_consumed = 0
+        self._paseo_requested = self._paseo_keep_alive()
+        if (self._paseo_slot or self._paseo_requested) and not self._framed_request():
+            self._reject(400, "Invalid request framing")
             return False
         return True
 
@@ -2090,6 +2149,17 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        # A route can answer without consuming the body. Never treat the rest
+        # of that body as a request line.
+        if (
+            self._paseo_requested
+            and self.headers.get("Content-Length", "0") == str(self._body_consumed)
+            and urlparse(self.path).path != "/api/shutdown"
+        ):
+            if not self._paseo_slot:
+                self._paseo_slot = self.server.paseo_slots.acquire(blocking=False)
+            if self._paseo_slot:
+                self.send_header("Connection", "keep-alive")
         self.send_header("Cache-Control", "no-store")
         # No default-src: the core script, stylesheet and fonts use data: URLs.
         # These directives close framing, plugins and base-URL rewriting without
