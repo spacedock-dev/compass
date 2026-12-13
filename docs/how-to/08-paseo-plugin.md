@@ -11,7 +11,7 @@ and Codex sessions.
   `127.0.0.1` on the daemon's computer. A daemon inside Docker, or on a different computer from
   Compass, can't reach the dashboard.
 - Use Paseo 0.20.2 or newer on the daemon and on every Paseo app you open it from.
-- Use Compass 3.8.1 or newer.
+- Use Compass 3.9.0 or newer.
 - Paseo plugins are trusted code with no sandbox. The plugin's server part runs with the daemon and
   can use that computer's files, processes and network. Its app part runs inside each Paseo app.
 - A plugin is turned on for the whole daemon. Every Paseo app paired with that daemon, phones
