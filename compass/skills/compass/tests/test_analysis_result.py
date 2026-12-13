@@ -1337,6 +1337,25 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
                 for poll, seen in self.served_after_history_is(damage):
                     self.assertIsNone(seen["shown"], f"{name} {poll}: {seen}")
 
+    def test_a_reader_is_never_told_an_expired_direction_was_answered(self) -> None:
+        self.direction_and_departure()
+        self.now += 25 * 3600
+        with self.serving(self.cold()) as port:
+            data = self.get(port, "/api/data")
+            row = next(r for r in data["sessions"] if r["sid"] == SHORT)
+            self.get(port, FOCUSED)
+            body = self.get(port, "/api/paseo/session?harness=claude&sid=" + SHORT)
+            view = body["drift_view"]
+            self.assertFalse(view["unsettled_count"])
+            self.assertFalse(row.get("annotation_settled_through"))
+            said = terminal_drift.render(
+                row, data, terminal_drift.adapt(view), adopted=None, again_hint=""
+            )
+            for advice in (body["next_step"]["sentence"], "\n".join(said)):
+                with self.subTest(advice=advice):
+                    self.assertNotIn("answered", advice)
+                    self.assertIn("Check progress again", advice)
+
     def test_an_aged_out_direction_shows_no_level(self) -> None:
         self.direction_and_departure()
         with self.serving(self.cold()) as port:

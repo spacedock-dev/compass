@@ -1152,6 +1152,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # The page's derivation of a reading's shape, ported for the terminal: the closed vocabularies
         # and the stored reading's validators are spelt where the reading and the CI read own them.
+        "compass_runtime.drift_steps": set(),
         "compass_runtime.drift_view": {
             "compass_runtime.codex_holds",
             "compass_runtime.declared_sessions",
@@ -1315,7 +1316,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # Standard library only, so a short command answers before any collector is imported.
         # `--sessions` prints through `terminal_sessions`, which is the one rule for what waits on the
         # reader and imports nothing from the runtime either. `--drift` runs through
-        # `terminal_drift`, a leaf over `terminal_sessions` for its one `printable`.
+        # `terminal_drift`, over the leaves `terminal_sessions` and `drift_steps`.
         "compass_runtime.loopback_transport": set(),
         "compass_runtime.monitor_store": {"compass_runtime.io"},
         "compass_runtime.terminal_monitor": {
@@ -1345,7 +1346,10 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.terminal_drift",
             "compass_runtime.terminal_sessions",
         },
-        "compass_runtime.terminal_drift": {"compass_runtime.terminal_sessions"},
+        "compass_runtime.terminal_drift": {
+            "compass_runtime.terminal_sessions",
+            "compass_runtime.drift_steps",
+        },
         "compass_runtime.terminal_sessions": set(),
         "compass_runtime.board_explanations": set(),
         # One small file per Claude session for the status line, written through the owner-only
@@ -2604,7 +2608,9 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.annotations",
             "compass_runtime.board_explanations",
+            "compass_runtime.drift_steps",
             "compass_runtime.drift_view",
+            "compass_runtime.levels",
             "compass_runtime.io",
             "compass_runtime.observer",
             "compass_runtime.project_context",

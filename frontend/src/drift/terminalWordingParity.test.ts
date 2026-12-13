@@ -34,6 +34,9 @@ import {
   UNVERIFIABLE,
 } from './sentences';
 import {
+  ABSENCE_CASES,
+  absenceStep,
+  STEPS,
   STEP_OF_LEVEL,
   STEP_OF_LINE,
   STEP_OF_WITHHELD,
@@ -65,7 +68,11 @@ function terminalNextSteps() {
   }
   line['route'] = 'noChecks';
   line[''] = 'runCheckLine';
-  const level = { 'later-direction': STEP_OF_LEVEL['later-direction'] as StepName };
+  const level = STEP_OF_LEVEL;
+  const names = Object.keys(STEPS) as StepName[];
+  const absence = Object.fromEntries(
+    ABSENCE_CASES.map((kind) => [kind, names.find((name) => STEPS[name] === absenceStep(kind))]),
+  );
   // The step of a check withheld while AI use is paused, where it differs from the unpaused one: the page's
   // Resume AI use, which the terminal words as the board's.
   const paused: Record<string, StepName> = {};
@@ -73,14 +80,34 @@ function terminalNextSteps() {
     const name = withheldStepName(token, true);
     if (name !== withheldStepName(token)) paused[token] = name;
   }
-  const names = new Set<StepName>([
-    ...Object.values(line),
-    ...Object.values(STEP_OF_WITHHELD),
-    ...Object.values(paused),
-    ...Object.values(level),
-    'tryAgain',
-  ]);
+  // Paseo can edit a goal and prepare a correction. Other actions point back to the board.
+  const panelWords: Partial<Record<StepName, string>> = {
+    raisePrompt:
+      'Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
+    lowerPrompt:
+      'Lower the Prompt size limit in Settings on the board so the session fits in one check, then check progress again.',
+    rewriteLine:
+      'On the Compass board, reword the line to say what the work should show, then check progress again.',
+    nameFolder: 'Name a folder in your goal if you want Compass to weigh where files went.',
+    loadEntry:
+      'Open the session on the Compass board and use Show more to load the entry this finding cites.',
+    steerBack: 'Use Put in composer to prepare a correction. Review it before you send it.',
+    reloadUpdate: 'Reload the panel. If it still shows this, update Compass.',
+    noSavedGoalState: 'Reload the panel. If Compass still cannot tell, restart it.',
+  };
   return {
+    board: STEPS,
+    panel: Object.fromEntries(
+      names.map((name) => [
+        name,
+        {
+          sentence:
+            panelWords[name] ?? STEPS[name].sentence.replace('on this page', 'in this panel'),
+          control: name === 'rewriteLine' || name === 'checkFirst' ? null : STEPS[name].control,
+        },
+      ]),
+    ),
+    absence,
     steps: Object.fromEntries([...names].sort().map((name) => [name, terminalStep(name)])),
     line,
     withheld: STEP_OF_WITHHELD,

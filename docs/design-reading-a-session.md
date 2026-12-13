@@ -11094,8 +11094,9 @@ tentative lean. Only this layer is in force.
    sentence. The evidence floor of 2026-10-23 stands: a step never moves a level, a pill, the footer
    or a notification, and never turns an abstention into a verdict.
 3. **The step names the control that does it, and says so where none does.** A later direction
-   points at the question "Is this part of your goal?" and focuses it; once the reader has
-   answered it since, the step says "You have answered it since. Check progress again." A goal
+   points at the question "Is this part of your goal?" and focuses it. A missing question can
+   have aged out without an answer. The step then says "Check progress again to see whether the
+   later direction still matters." A goal
    that is only an excerpt of the first prompt, an unclear goal, and a withdrawn check for no goal
    open Edit goal; no done line opens Add a line; a record read that was cut short, a prompt
    that did not fit, and a line whose checks were not read link Settings, and the sentence says
@@ -11128,7 +11129,7 @@ tentative lean. Only this layer is in force.
    [DEC-17](#dec-17-the-shape-contract) and has its own paragraph, now in force:
    [a tentative lean beside Can't tell](#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
 
-The reasons and their steps are `frontend/src/drift/nextStep.ts`. `nextStep.test.ts` enumerates the
+The board keeps its steps in `frontend/src/drift/nextStep.ts`. The [Paseo panel](design-paseo-plugin.md#one-session-for-the-open-panel) and terminal share `drift_steps.py`. `nextStep.test.ts` enumerates the
 producer's own vocabulary (every withheld token, line reason and level reason) and fails until a
 reason added there has a step.
 

@@ -77,7 +77,7 @@ publish a missing answer. The names below identify today's producers in the
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
 | Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale` and `latest_check_withheld`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
 | Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
-| One next step | New on the server in #1425. The page has `frontend/src/drift/nextStep.ts`. |
+| One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both use `{sentence, control}` from `drift_steps.py`. |
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
 | Entries since the check | The panel counts later numbered work entries in `entries_since`. The optional diagnostic `selection.selected_entries` measures prompt selection. The selected numbers can have gaps. |
 | Prompt size in technical details | Exists when `analyze_diagnostics.validate` accepts the reading diagnostic. Its optional `capacity` has `prompt_bytes` and `maximum_prompt_bytes`. These measure the prompt, not the transcript. |
@@ -87,6 +87,24 @@ publish a missing answer. The names below identify today's producers in the
 | Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Withhold the count for `store-unavailable`, `run-disabled` or missing inputs. Show `max(0, limit - used)` only when both values are safe integers, `used >= 0` and `limit > 0`. `reading.press_eligibility` supplies the session's `reading_eligibility`. |
 | Live monitor | Exists. `http_api._with_lease` attaches `sources.work.live_monitor`. `drift_view.derive` gives `live_on`. |
 | Running for, Files changed and possibly What happened | New in #1428. A start time alone cannot establish running time. What happened depends on a source that needs no model call. |
+
+The server chooses each step from the same closed reasons as the board. No model
+writes the sentence. The optional control names a board action (`direction`,
+`goal-editor`, `add-line`, `prompt-size`, `check-progress` or `resume-ai`) or is null.
+The panel shows the supplied sentence. For `goal-editor` it can open the goal editor.
+For `check-progress` it can focus an available Check progress button. Only a separate
+press runs a check. For `direction`, `add-line`, `prompt-size` and `resume-ai` the
+sentence directs the reader to the Compass board. Draw no local control for these
+four or for null. In particular, show "Resume AI use on the Compass board." Polling
+only reads the steps.
+
+The whole answer comes first. A failed check after the reader's words still counts
+in a short window unless the same check later passed. Only a Can't tell answer can
+be too early on the strength of the window alone. An unavailable view has no actions.
+A current vague goal offers `goal-editor` once. Out of date takes precedence after a
+goal change. Neither case shows lines from the refused reading. Evidence omits an
+unverifiable claim and never repeats the card's Check progress button on a line.
+If a later direction disappears, it may have aged out without an answer.
 
 The panel keeps `draft` separate from saved words. Use its `source`, `text`, `at` and
 optional `fact_id` for adoption. A clipped session goal sets `cut`. A Codex prompt
@@ -176,6 +194,10 @@ A panel press is the reader's own. Omit `typed_action`. Use the displayed revisi
 5. Register both Copy and Put in composer through `POST /api/correction/copied`.
    Claude Code takes `{harness, sid, text}` with the actual correction. For Codex register
    first with `{harness, sid, receipt}` using the returned `copy_receipt`. HTTP 200 alone can hide a refusal.
+   Under the 2026-12-12 ruling, Claude Code returns `registered: true` only if the new
+   digest survives the limits on waiting copies and sessions and the write succeeds.
+   A waiting duplicate, an immediate eviction or an unreadable transcript position returns
+   `ok: true` and `registered: false`. A failed write returns 503 with both flags false.
    Wait for a successful response with both `ok: true` and `registered: true` before copying or inserting.
    Without registration confirmation, leave the clipboard and composer draft untouched. Never send the draft.
 

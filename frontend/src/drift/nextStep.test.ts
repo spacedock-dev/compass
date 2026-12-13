@@ -34,9 +34,9 @@ const sorted = (list: readonly string[]) => [...list].sort();
 /* The words a step must say for the control it names, so a sentence cannot point at one control and link
    another. */
 const CUES: Readonly<Record<NextControl, RegExp>> = {
-  direction: /question below|direction on the session page/,
+  direction: /direction on the Compass board|direction on the session page/,
   'goal-editor': /goal|line/,
-  'add-line': /Add a line/,
+  'add-line': /[Aa]dd a line/,
   'prompt-size': /Prompt size limit/,
   'check-progress': /[Cc]heck progress/,
   'resume-ai': /Resume AI use/,
@@ -119,15 +119,15 @@ describe('every reason has one plain next step', () => {
 });
 
 describe('the control each step names', () => {
-  it('sends a later direction to the question and a settled one back to the press', () => {
+  it('sends a later direction to the question and a missing one back to the press', () => {
     expect(levelStep('later-direction')?.control).toBe('direction');
     expect(lineStep('baseline-open').control).toBe('direction');
     expect(STEPS.settleDirection.sentence).toBe(
-      'Settle the direction in the question below, then check progress again.',
+      'Settle the direction on the Compass board, then check progress again.',
     );
-    expect(STEPS.directionSettled).toEqual({
+    expect(STEPS.directionUnavailable).toEqual({
       control: 'check-progress',
-      sentence: 'You have answered it since. Check progress again.',
+      sentence: 'Check progress again to see whether the later direction still matters.',
     });
   });
 
@@ -182,7 +182,7 @@ describe('the steps that were right stay right', () => {
     expect(levelStep('later-direction')).toBe(STEPS.settleDirection);
     expect(absenceStep('excerpt-goal').control).toBe('goal-editor');
     expect(absenceStep('no-lines').control).toBe('add-line');
-    expect(absenceStep('no-lines').sentence).toMatch(/^Add a line/);
+    expect(absenceStep('no-lines').sentence).toMatch(/add a line/);
     expect(withheldStep('context-limit').control).toBe('prompt-size');
     expect(withheldStep('context-limit').sentence).toMatch(
       /^Lower the Prompt size limit in Settings/,
@@ -191,7 +191,7 @@ describe('the steps that were right stay right', () => {
       'Sign in to Claude Code on this machine, then check progress again.',
     );
     expect(withheldStep('long-permission-changed', true).sentence).toBe(
-      'Resume AI use, then check progress again.',
+      'Resume AI use on the Compass board.',
     );
     expect(withheldStep('long-permission-changed', true).control).toBe('resume-ai');
     expect(absenceStep('harness-limit').sentence).toMatch(

@@ -640,6 +640,26 @@ class MarkTest(unittest.TestCase):
 
 
 class CopiedRouteTest(_App):
+    def test_a_reader_gets_no_confirmation_when_newer_copies_fill_the_session(self) -> None:
+        for n in range(copies.COPIES_PER_SESSION):
+            self.assertEqual(copies.OUTCOME_STORED, self.register(f"later {n}", now=NOW + 1 + n))
+        text = "earlier arrival"
+        with self.serving() as port:
+            answer = self.post(port, self.body(text=text))
+        held = copies.load(self.config)[("claude", SHORT)]
+        self.assertNotIn(copies.digest(text), [c["digest"] for c in held.copies])
+        self.assertEqual((200, {"ok": True, "registered": False}), answer)
+
+    def test_a_reader_gets_no_confirmation_when_a_newer_session_fills_the_store(self) -> None:
+        self.config = dataclasses.replace(self.config, annotation_max_sessions=1)
+        self.assertEqual(
+            copies.OUTCOME_STORED, self.register("later session", sid="other", now=NOW + 1)
+        )
+        with self.serving() as port:
+            answer = self.post(port, self.body(text="earlier session"))
+        self.assertNotIn(("claude", SHORT), copies.load(self.config))
+        self.assertEqual((200, {"ok": True, "registered": False}), answer)
+
     """`POST /api/correction/copied` over a real socket."""
 
     ROUTE = "/api/correction/copied"
@@ -691,7 +711,7 @@ class CopiedRouteTest(_App):
     def test_a_copy_through_the_route_recognises_the_paste_that_follows(self) -> None:
         with self.serving() as port:
             status, answer = self.post(port, self.body())
-        self.assertEqual((200, {"ok": True}), (status, answer))
+        self.assertEqual((200, {"ok": True, "registered": True}), (status, answer))
         self.assertEqual(NOW, copies.load(self.config)[("claude", SHORT)].copies[0]["copied_at"])
 
     def test_a_correction_at_the_cap_in_four_byte_characters_registers(self) -> None:
@@ -700,7 +720,9 @@ class CopiedRouteTest(_App):
         text = "\U0001f600" * copies.CORRECTION_CAP_CHARS
         for wide in (text, "中" * copies.CORRECTION_CAP_CHARS):
             with self.subTest(first=wide[0]), self.serving() as port:
-                self.assertEqual((200, {"ok": True}), self.post(port, self.body(text=wide)))
+                self.assertEqual(
+                    (200, {"ok": True, "registered": True}), self.post(port, self.body(text=wide))
+                )
         self.assertEqual(2, len(copies.load(self.config)[("claude", SHORT)].copies))
 
     def test_the_body_bound_is_derived_from_the_cap(self) -> None:
@@ -716,30 +738,34 @@ class CopiedRouteTest(_App):
             12 * (copies.CORRECTION_CAP_CHARS + 2 * 64) + 256, copies.COPY_BODY_CAP_BYTES
         )
 
-    def test_a_second_registration_answers_the_same_body_and_stores_nothing_new(self) -> None:
+    def test_the_board_shows_no_waiting_copy_before_the_reader_pastes_it(self) -> None:
+        self.assertEqual(copies.OUTCOME_STORED, self.register("waiting draft", now=NOW))
+        row = next(r for r in self.app().collect(show_all=True)["sessions"] if r["sid"] == SHORT)
+        self.assertEqual([], row["copied_prompts"])
+        self.assertNotIn("waiting draft", json.dumps(row))
+
+    def test_a_reader_cannot_register_a_waiting_copy_twice(self) -> None:
         with self.serving() as port:
             self.post(port, self.body())
             status, answer = self.post(port, self.body())
-        self.assertEqual((200, {"ok": True}), (status, answer))
+        self.assertEqual((200, {"ok": True, "registered": False}), (status, answer))
         self.assertEqual(1, len(copies.load(self.config)[("claude", SHORT)].copies))
 
-    def test_an_unknown_session_answers_one_body_and_stores_nothing(self) -> None:
+    def test_a_reader_gets_no_confirmation_for_an_unknown_session(self) -> None:
         with self.serving() as port:
             unknown = self.post(port, self.body(sid="unknown-session"))
             codex = self.post(port, self.body(harness="codex"))
-        self.assertEqual((200, {"ok": True}), unknown)
+        self.assertEqual((200, {"ok": True, "registered": False}), unknown)
         self.assertEqual((200, {"ok": False}), codex)
         self.assertFalse(os.path.lexists(copies.store_path(self.config)))
 
-    def test_every_claude_registration_answers_one_body(self) -> None:
-        with self.serving() as port:
-            answers = {
-                self.post(port, self.body())[1].__repr__(),
-                self.post(port, self.body())[1].__repr__(),
-                self.post(port, self.body(text="A new text."))[1].__repr__(),
-                self.post(port, self.body(sid="unknown-session"))[1].__repr__(),
-            }
-        self.assertEqual({repr({"ok": True})}, answers)
+    def test_a_reader_gets_no_confirmation_without_a_transcript_position(self) -> None:
+        with (
+            mock.patch.object(copies, "transcript_position", return_value=None),
+            self.serving() as port,
+        ):
+            self.assertEqual((200, {"ok": True, "registered": False}), self.post(port, self.body()))
+        self.assertFalse(os.path.lexists(copies.store_path(self.config)))
 
     def test_a_forged_cross_origin_copy_is_refused_and_stores_nothing(self) -> None:
         cases = (
@@ -782,7 +808,9 @@ class CopiedRouteTest(_App):
         # A directory where the store's file belongs: the rename over it fails.
         os.makedirs(copies.store_path(self.config))
         with self.serving() as port:
-            self.assertEqual((503, {"ok": False}), self.post(port, self.body()))
+            self.assertEqual(
+                (503, {"ok": False, "registered": False}), self.post(port, self.body())
+            )
 
     def test_the_copy_is_timed_when_it_arrives_not_after_the_board_is_collected(self) -> None:
         arrived = self.now
@@ -884,7 +912,7 @@ class CopiedRouteTest(_App):
             mock.patch.object(copies, "transcript_position", position_then_paste),
             self.serving() as port,
         ):
-            self.assertEqual((200, {"ok": True}), self.post(port, self.body()))
+            self.assertEqual((200, {"ok": True, "registered": True}), self.post(port, self.body()))
             conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
             # The all-sessions view, which is the board the lookup collected and memoised.
             conn.request("GET", "/api/data?all=1")

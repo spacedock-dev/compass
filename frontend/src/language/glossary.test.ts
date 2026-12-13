@@ -56,6 +56,29 @@ const moduleColumns = Object.values(GLOSSARY).map(
 );
 
 describe('the first-layer glossary', () => {
+  it('gives readers one definition for each phrase kept in the Paseo panel', () => {
+    for (const phrase of [
+      'Goal history',
+      'Last saved check',
+      'Check time unavailable',
+      'Reload goal',
+      'Departs from your goal',
+      'No departure found in what Compass read',
+      'Put in composer',
+      'In the composer below. Edit it if you like, then send. Nothing is sent until you do.',
+      'Sent',
+      'N new entries since',
+      'What is sent',
+      'Running for',
+      'Files changed',
+    ]) {
+      expect(
+        moduleColumns.filter(([plain]) => plain === phrase),
+        phrase,
+      ).toHaveLength(1);
+    }
+  });
+
   it('matches every row of the design record in order', () => {
     expect(designColumns(design)).toEqual(moduleColumns);
   });

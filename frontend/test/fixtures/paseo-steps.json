@@ -1,0 +1,1438 @@
+{
+  "base": {
+    "row": {
+      "harness": "claude",
+      "sid": "s1",
+      "project": "alpha/app",
+      "project_key": "/repo/alpha",
+      "title": "Alpha work",
+      "state": "idle",
+      "first_prompt": "Ship the queue worker",
+      "first_prompt_at": 100,
+      "annotation_goal": "Ship the queue",
+      "annotation_goal_why": "",
+      "annotation_lines_why": "",
+      "annotation_revision": 3,
+      "annotation_revision_count": 1,
+      "annotation_at": 990,
+      "annotation_goal_source": "",
+      "annotation_goal_source_at": null,
+      "annotation_settled_through": null,
+      "annotation_line_1": "Tests pass",
+      "turn_end_at": 990,
+      "annotation_window_start": 100
+    },
+    "assessment": {
+      "revision_read": 3,
+      "revision_read_at": 990,
+      "window_start": 100,
+      "read_at": 1000,
+      "evidence_through": 1000,
+      "goal_source": "typed",
+      "scope": "last-turn",
+      "coverage": {
+        "tail_truncated": false,
+        "tail_start": null,
+        "unlisted": 0,
+        "unread_checks": 0,
+        "goal_source": "typed"
+      },
+      "criteria": {
+        "goal": {
+          "result": "not verifiable from available evidence",
+          "why": "",
+          "cites": [],
+          "detail": "",
+          "clause": "Ship the queue"
+        },
+        "line_1": {
+          "result": "not verifiable from available evidence",
+          "why": "",
+          "cites": [],
+          "detail": "",
+          "clause": "Tests pass"
+        }
+      }
+    },
+    "facts": [
+      {
+        "fact_id": "p1",
+        "type": "user_message",
+        "by": "person:me",
+        "summary": "Entry p1",
+        "at": 510,
+        "source_session": {
+          "harness": "claude",
+          "sid": "s1"
+        },
+        "evidence": {
+          "source": "transcript",
+          "confidence": "exact"
+        }
+      },
+      {
+        "fact_id": "c1",
+        "type": "tool_report",
+        "by": "agent",
+        "summary": "pytest",
+        "at": 850,
+        "source_session": {
+          "harness": "claude",
+          "sid": "s1"
+        },
+        "evidence": {
+          "source": "transcript",
+          "confidence": "exact"
+        },
+        "subject": "check",
+        "result": "passed",
+        "result_source": "passed flag"
+      }
+    ],
+    "work": {
+      "tool_reports": []
+    },
+    "reading": {
+      "consent": true,
+      "off": false,
+      "reason": "",
+      "providers": {
+        "claude": true
+      },
+      "words": {
+        "claude": true
+      },
+      "tool_output": {
+        "claude": [
+          "api"
+        ]
+      },
+      "used": 1,
+      "limit": 100
+    },
+    "routes": {
+      "claude": {
+        "provider": "claude",
+        "harness": "claude",
+        "destination": "api",
+        "words_destination": "api",
+        "label": "Claude Code",
+        "model": "m",
+        "disclosure": "This sends the session to Claude Code.",
+        "disclosure_parts": [
+          "Your saved words.",
+          "The agent messages."
+        ],
+        "tool_output": "Tool output goes to the api."
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "failed-level",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "work": {
+        "tool_reports": [],
+        "analysis_levels": [
+          {
+            "harness": "claude",
+            "sid": "s1",
+            "level": "high",
+            "read_at": 1000,
+            "revision_read": 3,
+            "computed_at": 1000,
+            "reasons": [
+              "failed-check"
+            ],
+            "cites": [
+              "c1"
+            ]
+          }
+        ]
+      },
+      "step": "fixCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "failed-codex",
+      "row": {
+        "harness": "codex"
+      },
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "codex",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "codex",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "routes": {
+        "codex": {
+          "provider": "codex",
+          "harness": "codex",
+          "destination": "codex",
+          "words_destination": "api",
+          "label": "Claude Code",
+          "model": "m",
+          "disclosure": "This sends the session to Claude Code.",
+          "disclosure_parts": [
+            "Your saved words.",
+            "The agent messages."
+          ],
+          "tool_output": "Tool output goes to the api."
+        }
+      },
+      "step": "runCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "failed",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "step": "runCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "passed",
+      "step": "moreWork",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "claims",
+      "assessment": {
+        "scope": "final",
+        "criteria": {
+          "goal": {
+            "result": "not verifiable from available evidence",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Ship the queue"
+          },
+          "line_1": {
+            "result": "not verifiable from available evidence",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Tests pass"
+          },
+          "claims": {
+            "result": "not verifiable from available evidence",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": ""
+          }
+        }
+      },
+      "step": "runCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "open",
+      "row": {
+        "annotation_at": 500,
+        "annotation_goal_saved_at": 500
+      },
+      "assessment": {
+        "scope": "final"
+      },
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag"
+        },
+        {
+          "fact_id": "d1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Also do the docs",
+          "at": 995,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "work": {
+        "tool_reports": [],
+        "analysis_levels": [
+          {
+            "harness": "claude",
+            "sid": "s1",
+            "level": "not_enough",
+            "read_at": 1000,
+            "revision_read": 3,
+            "computed_at": 1000,
+            "reasons": [
+              "later-direction"
+            ],
+            "cites": []
+          }
+        ]
+      },
+      "step": "settleDirection",
+      "control": "direction",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "unroomed",
+      "assessment": {
+        "scope": "final",
+        "coverage": {
+          "tail_truncated": false,
+          "tail_start": null,
+          "unlisted": 0,
+          "unread_checks": 0,
+          "goal_source": "unroomed"
+        }
+      },
+      "step": "excerptGoal",
+      "control": "goal-editor",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "paused-reason",
+      "row": {
+        "annotation_reading_withheld": "Check stopped.",
+        "annotation_reading_withheld_at": 1100,
+        "annotation_reading_withheld_reason": "model-failed"
+      },
+      "assessment": {
+        "scope": "final"
+      },
+      "reading": {
+        "reason": "model-calls-paused"
+      },
+      "step": "resumeAi",
+      "control": "resume-ai",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "mixed",
+      "assessment": {
+        "coverage": {
+          "tail_truncated": true,
+          "tail_start": null,
+          "unlisted": 0,
+          "unread_checks": 0,
+          "goal_source": "typed"
+        }
+      },
+      "work": {
+        "tool_reports": [],
+        "analysis_levels": [
+          {
+            "harness": "claude",
+            "sid": "s1",
+            "level": "not_enough",
+            "read_at": 1000,
+            "revision_read": 3,
+            "computed_at": 1000,
+            "reasons": [
+              "line-not-shown-by-a-check",
+              "outcome-not-reached"
+            ],
+            "cites": []
+          }
+        ]
+      },
+      "step": "moreWork",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "zero-span",
+      "facts": [
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 1000,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag"
+        }
+      ],
+      "step": "runCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "vague",
+      "assessment": {
+        "scope": "final",
+        "criteria": {
+          "goal": {
+            "result": "goal too vague to analyze against",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Ship the queue"
+          },
+          "line_1": {
+            "result": "not verifiable from available evidence",
+            "why": "not-asked",
+            "cites": [],
+            "detail": "",
+            "clause": "Tests pass"
+          }
+        }
+      },
+      "step": "rewriteGoal",
+      "control": "goal-editor",
+      "lines": {}
+    },
+    {
+      "name": "stale-vague",
+      "assessment": {
+        "scope": "final",
+        "criteria": {
+          "goal": {
+            "result": "goal too vague to analyze against",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Ship the queue"
+          },
+          "line_1": {
+            "result": "not verifiable from available evidence",
+            "why": "not-asked",
+            "cites": [],
+            "detail": "",
+            "clause": "Tests pass"
+          }
+        }
+      },
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag"
+        },
+        {
+          "fact_id": "later",
+          "type": "agent_message",
+          "by": "agent",
+          "summary": "Entry later",
+          "at": 1010,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "step": "checkAgainNow",
+      "control": "check-progress",
+      "lines": {}
+    },
+    {
+      "name": "replaced-vague",
+      "assessment": {
+        "revision_read": 2,
+        "scope": "final",
+        "criteria": {
+          "goal": {
+            "result": "goal too vague to analyze against",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Look into it"
+          },
+          "line_1": {
+            "result": "not verifiable from available evidence",
+            "why": "not-asked",
+            "cites": [],
+            "detail": "",
+            "clause": "Tests pass"
+          }
+        }
+      },
+      "step": "checkAgainNow",
+      "control": "check-progress",
+      "lines": {}
+    },
+    {
+      "name": "no-lines",
+      "row": {
+        "annotation_lines_why": "No expected outcome typed.",
+        "annotation_line_1": ""
+      },
+      "assessment": {
+        "scope": "final",
+        "criteria": {
+          "goal": {
+            "result": "not verifiable from available evidence",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Ship the queue"
+          }
+        }
+      },
+      "step": "addLine",
+      "control": "add-line",
+      "lines": {
+        "goal": "runCheckLine"
+      }
+    },
+    {
+      "name": "no-reader",
+      "assessment": {
+        "scope": "final"
+      },
+      "routes": {
+        "claude": {
+          "provider": null,
+          "harness": "claude",
+          "destination": "api",
+          "words_destination": "api",
+          "label": "Claude Code",
+          "model": "m",
+          "disclosure": "This sends the session to Claude Code.",
+          "disclosure_parts": [
+            "Your saved words.",
+            "The agent messages."
+          ],
+          "tool_output": "Tool output goes to the api."
+        }
+      },
+      "step": "runCheck",
+      "control": "none",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "noChecks"
+      }
+    },
+    {
+      "name": "held",
+      "row": {
+        "annotation_reading_withheld": "Check stopped.",
+        "annotation_reading_withheld_at": 1100,
+        "annotation_reading_withheld_reason": "model-failed"
+      },
+      "assessment": {
+        "scope": "final"
+      },
+      "step": "tryAgain",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "paused",
+      "row": {
+        "annotation_reading_withheld": "Check stopped.",
+        "annotation_reading_withheld_at": 1100,
+        "annotation_reading_withheld_reason": "model-failed"
+      },
+      "assessment": {
+        "scope": "final"
+      },
+      "reading": {
+        "reason": "model-calls-paused",
+        "off": true
+      },
+      "step": "resumeAi",
+      "control": "resume-ai",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "settled",
+      "assessment": {
+        "scope": "final"
+      },
+      "work": {
+        "tool_reports": [],
+        "analysis_levels": [
+          {
+            "harness": "claude",
+            "sid": "s1",
+            "level": "not_enough",
+            "read_at": 1000,
+            "revision_read": 3,
+            "computed_at": 1000,
+            "reasons": [
+              "later-direction"
+            ],
+            "cites": []
+          }
+        ]
+      },
+      "step": "directionUnavailable",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "changed",
+      "assessment": {
+        "scope": "final"
+      },
+      "work": {
+        "tool_reports": [],
+        "analysis_levels": [
+          {
+            "harness": "claude",
+            "sid": "s1",
+            "level": "not_enough",
+            "read_at": 1000,
+            "revision_read": 3,
+            "computed_at": 1000,
+            "reasons": [
+              "later-direction",
+              "record-changed"
+            ],
+            "cites": []
+          }
+        ]
+      },
+      "step": "checkAgainNow",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "boundary",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 400,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag"
+        }
+      ],
+      "step": "runCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "late-result",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 450,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag",
+          "check_id": "a",
+          "result_at": 620
+        }
+      ],
+      "work": {},
+      "step": "runCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "later-pass",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 450,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag",
+          "check_id": "a",
+          "result_at": 620
+        },
+        {
+          "fact_id": "p2",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag",
+          "check_id": "a"
+        }
+      ],
+      "work": {},
+      "step": "moreWork",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "other-pass",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 450,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag",
+          "check_id": "a",
+          "result_at": 620
+        },
+        {
+          "fact_id": "p2",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag",
+          "check_id": "b"
+        }
+      ],
+      "work": {},
+      "step": "runCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "later-message",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 450,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag",
+          "check_id": "a",
+          "result_at": 620
+        },
+        {
+          "fact_id": "p2",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 650,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        }
+      ],
+      "work": {},
+      "step": "moreWork",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "last-message-in-scan",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 450,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag",
+          "check_id": "a",
+          "result_at": 620
+        }
+      ],
+      "work": {
+        "tool_reports": [
+          {
+            "harness": "claude",
+            "sid": "s1",
+            "last_user_at": 700
+          }
+        ]
+      },
+      "step": "moreWork",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "just-under-ten-minutes",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 401,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag"
+        }
+      ],
+      "work": {},
+      "step": "moreWork",
+      "control": "check-progress",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "line-only",
+      "unchecked": true,
+      "row": {
+        "annotation_goal": "",
+        "first_prompt": "",
+        "first_prompt_at": null
+      },
+      "step": "checkFirst",
+      "control": "none",
+      "lines": {}
+    },
+    {
+      "name": "no-user-message",
+      "facts": [
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "assessment": {},
+      "control": "check-progress",
+      "step": "moreWork",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "failure-on-boundary",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "assessment": {
+        "window_start": 850
+      },
+      "control": "check-progress",
+      "step": "moreWork",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "unidentified-pass",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 550,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        },
+        {
+          "fact_id": "p2",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag"
+        }
+      ],
+      "assessment": {},
+      "control": "check-progress",
+      "step": "runCheck",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    },
+    {
+      "name": "no-route",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "assessment": {},
+      "control": "none",
+      "step": "runCheck",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "noChecks"
+      },
+      "routes": {}
+    },
+    {
+      "name": "no-result-time",
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "assessment": {
+        "evidence_through": null
+      },
+      "control": "check-progress",
+      "step": "runCheck",
+      "lines": {
+        "goal": "runCheckLine",
+        "line_1": "runCheckLine"
+      }
+    }
+  ]
+}

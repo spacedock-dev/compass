@@ -345,10 +345,130 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
         'Intent log',
         'Saved goal revisions and source',
         "A session's current progress",
-        'The `#n=intent` fragment survives',
+        'The `#n=intent` fragment survives. Paseo lists earlier goals newest first, read-only',
       ],
       SHOWN.intent,
       'phrase',
+    ),
+    departsGoal: ruled(
+      [
+        'Departs from your goal',
+        'New label',
+        'A cited finding against the saved goal',
+        'A level or a count of changed files',
+        'Paseo shows the number of departures',
+      ],
+      null,
+    ),
+    noDepartureFound: ruled(
+      [
+        'No departure found in what Compass read',
+        'New label',
+        'No cited departure in the checked record',
+        'On track or proof of completion',
+        'Codex shows no level',
+      ],
+      null,
+    ),
+    putInComposer: ruled(
+      [
+        'Put in composer',
+        'New label',
+        'Adds the correction to the saved Paseo prompt on this device',
+        'Sending a message',
+        'Only the reader can send it',
+      ],
+      null,
+    ),
+    composerNote: ruled(
+      [
+        'In the composer below. Edit it if you like, then send. Nothing is sent until you do.',
+        'New label',
+        'Paseo accepted the correction in the composer',
+        'A message in the conversation',
+        'Shown in the panel',
+      ],
+      null,
+    ),
+    sent: ruled(
+      [
+        'Sent',
+        'New label',
+        "The next user message appeared in the agent's timeline",
+        'Proof the draft went out unchanged',
+        'Follow with "Give the agent a turn, then check progress again."',
+      ],
+      null,
+    ),
+    newEntriesSince: ruled(
+      [
+        'N new entries since',
+        'New label',
+        'Entries after the last check',
+        'A change of level',
+        'Show only a known positive count',
+      ],
+      null,
+    ),
+    whatIsSent: ruled(
+      [
+        'What is sent',
+        'New label',
+        'What a check sends and where it goes',
+        'Permission to run a check',
+        'Expands in the panel',
+      ],
+      null,
+    ),
+    runningFor: ruled(
+      [
+        'Running for',
+        'New label',
+        'Recorded running time for this session',
+        'Time spent actively working',
+        'Paseo session tile',
+      ],
+      null,
+    ),
+    filesChanged: ruled(
+      [
+        'Files changed',
+        'New label',
+        'Files reported changed in the workspace',
+        'Proof the agent changed them',
+        'Paseo workspace tile',
+      ],
+      null,
+    ),
+    lastSavedCheck: ruled(
+      [
+        'Last saved check',
+        'New label',
+        'The most recent check Compass saved',
+        'A check running now',
+        'Paseo check card',
+      ],
+      null,
+    ),
+    checkTimeUnavailable: ruled(
+      [
+        'Check time unavailable',
+        'New label',
+        'Compass cannot tell when the check ran',
+        'No check was saved',
+        'Paseo check card',
+      ],
+      null,
+    ),
+    reloadGoal: ruled(
+      [
+        'Reload goal',
+        'New label',
+        'Read the latest saved goal after a conflicting edit',
+        'Save over a newer goal',
+        'Paseo goal editor',
+      ],
+      null,
     ),
     checkProgress: ruled(
       [

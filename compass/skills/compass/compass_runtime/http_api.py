@@ -5633,7 +5633,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         unwritable = outcome == copied_corrections.OUTCOME_UNWRITABLE
         self._send(
-            json.dumps({"ok": not unwritable}, separators=(",", ":")).encode(),
+            json.dumps(
+                {"ok": not unwritable, "registered": outcome == copied_corrections.OUTCOME_STORED},
+                separators=(",", ":"),
+            ).encode(),
             "application/json",
             503 if unwritable else 200,
         )

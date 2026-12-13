@@ -20,7 +20,7 @@ import unittest
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import terminal_client, terminal_drift
+from compass_runtime import drift_steps, terminal_client, terminal_drift
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -355,11 +355,24 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(expected["lean"], terminal_drift.LEAN_WORDS)
         steps = expected["nextSteps"]
         self.assertEqual(steps["steps"], terminal_drift.NEXT_STEP_WORDS)
-        self.assertEqual(steps["line"], terminal_drift.NEXT_STEP_OF_LINE)
-        self.assertEqual(steps["withheld"], terminal_drift.NEXT_STEP_OF_WITHHELD)
-        self.assertEqual(steps["withheldPaused"], terminal_drift.NEXT_STEP_OF_WITHHELD_PAUSED)
-        self.assertEqual(steps["level"], terminal_drift.NEXT_STEP_OF_LEVEL)
-        self.assertEqual(steps["fallback"], terminal_drift.NEXT_STEP_FALLBACK)
+        self.assertEqual(steps["board"], drift_steps.STEPS)
+        for action in steps["panel"].values():
+            self.assertNotRegex(
+                action["sentence"], r"this page|the page|below|in Settings(?! on the board)"
+            )
+        self.assertEqual(
+            steps["panel"],
+            {
+                name: drift_steps.panel_step(name, press=True, paused=True)
+                for name in drift_steps.STEPS
+            },
+        )
+        self.assertEqual(steps["absence"], drift_steps.ABSENCE)
+        self.assertEqual(steps["line"], drift_steps.LINE)
+        self.assertEqual(steps["withheld"], drift_steps.WITHHELD)
+        self.assertEqual(steps["withheldPaused"], drift_steps.WITHHELD_PAUSED)
+        self.assertEqual(steps["level"], drift_steps.LEVEL)
+        self.assertEqual(steps["fallback"], drift_steps.withheld("", paused=False))
         self.assertEqual(expected["clause"], terminal_drift.CLAUSE_UNRETAINED)
         self.assertEqual(expected["unverifiable"], terminal_drift.UNVERIFIABLE)
 
@@ -450,7 +463,7 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
         (said,) = [line for line in out.splitlines() if line.startswith("- Can't tell")]
         self.assertTrue(said.endswith(f" Next step: {self.step('runCheckLine')}"), said)
 
-    def test_a_person_whose_direction_holds_the_level_reads_where_to_settle_it(self) -> None:
+    def test_a_reader_can_check_again_when_the_direction_disappears(self) -> None:
         board = stored()
         board.view = a_view(
             pill=None,
@@ -458,8 +471,7 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
         )
         _code, out, _err = drift(board)
         (said,) = [line for line in out.splitlines() if terminal_drift.LATER_DIRECTION_HELD in line]
-        self.assertIn(f"Next step: {self.step('settleDirection')}", said)
-        self.assertIn("on the session page", said)
+        self.assertIn(f"Next step: {self.step('directionUnavailable')}", said)
 
     def test_a_person_whose_check_was_withheld_reads_the_step_for_its_reason(self) -> None:
         for token, name in self.words()["withheld"].items():

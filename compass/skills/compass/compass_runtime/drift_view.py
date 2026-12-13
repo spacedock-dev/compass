@@ -208,6 +208,7 @@ class Entry:
     ci_counts: bool = False
     compass_turn: bool = False
     codex_held: bool = False
+    check_id: str = ""
 
 
 def _position(value: Json) -> int | None:
@@ -308,6 +309,7 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             by=_text(fact.get("by")),
             at=fact.get("at"),
             result_at=fact.get("result_at"),
+            check_id=_text(fact.get("check_id")),
             subject=_text(fact.get("subject")),
             summary=_text(fact.get("summary"))[: reading.LEDGER_SUMMARY_CAP_CHARS],
             copied=fact.get("copied") is True,
@@ -1415,6 +1417,58 @@ def _window_partial(coverage: dict[str, Json] | None, window_start: float | None
     )
 
 
+def _reading_start(source: dict[str, Json]) -> float | None:
+    explicit = _number(source.get("window_start"))
+    return (
+        explicit
+        if explicit is not None
+        else _number(
+            source.get("goal_source_at")
+            if source.get("goal_source") in records.PROMPT_SOURCES
+            else source.get("revision_read_at")
+        )
+    )
+
+
+def _failed_after_person(entries: list[Entry], scan: dict[str, Json], start: float | None) -> bool:
+    """The page's failedChecksAfterPerson. A later pass fixes only the same check."""
+    last = _number(scan.get("last_user_at")) or 0
+    passed: dict[str, float] = {}
+    failures = []
+    for entry in entries:
+        if entry.type == "user_message":
+            last = max(last, _number(entry.at) or 0)
+        elif entry.type == "tool_report" and entry.subject == "check":
+            at = _evidence_at(entry) or 0
+            if entry.result == "passed" and entry.check_id:
+                passed[entry.check_id] = max(passed.get(entry.check_id, 0), at)
+            elif entry.result == "failed":
+                failures.append((entry.check_id, at))
+    boundary = max(last, start or 0)
+    return last > 0 and any(at > boundary and passed.get(key, 0) <= at for key, at in failures)
+
+
+def reading_answer(
+    view: dict[str, Json], assessment: dict[str, Json], entries: list[Entry], scan: dict[str, Json]
+) -> str:
+    """The whole card's driftAnswer, before earlyReadingSeconds can qualify a Can't tell."""
+    intent = [line for line in view.get("lines", []) if line["key"] != "claims"]
+    if any(
+        line["key"] == "goal" and line.get("result") == reading.RESULT_GOAL_UNCLEAR
+        for line in intent
+    ):
+        return "goal-unclear"
+    if view.get("departures"):
+        return "departs"
+    if _failed_after_person(entries, scan, _reading_start(assessment)):
+        return "failed-check"
+    if not intent or any(line["state"] == "cant-tell" for line in intent):
+        return "cant-tell"
+    if any(line["state"] == "not-reached" for line in intent):
+        return "not-reached"
+    return "nothing-found"
+
+
 def reading_shape(
     raw: Json,
     annotation: dict[str, Json] | None,
@@ -1451,16 +1505,7 @@ def reading_shape(
     revision_read = _number(source.get("revision_read"))
     current = _number(_get(annotation, "revision"))
     historical = revision_read is not None and current is not None and revision_read != current
-    explicit = _number(source.get("window_start"))
-    window_start = (
-        explicit
-        if explicit is not None
-        else _number(
-            source.get("goal_source_at")
-            if source.get("goal_source") in records.PROMPT_SOURCES
-            else source.get("revision_read_at")
-        )
-    )
+    window_start = _reading_start(source)
     read_at = _number(source.get("read_at"))
     if read_at is not None and read_at > 0 and unsettled:
         unsettled = any(
@@ -1749,7 +1794,7 @@ REASON_LINE_NOT_SHOWN = "line-not-shown-by-a-check"
 REASON_CLAIM_NOT_SHOWN = "claim-not-shown"
 
 
-def _work_rows(context: Json, field: str, session: dict[str, Json]) -> dict[str, Json] | None:
+def work_row(context: Json, field: str, session: dict[str, Json]) -> dict[str, Json] | None:
     """The first row of `sources.work.<field>` that names this session, as `workOf` reads it."""
     rows = _work_block(context).get(field)
     key = _session_key(session)
@@ -1806,7 +1851,7 @@ def analysis_level(
     ):
         return None
     read_at = _number(raw.get("read_at"))
-    row = _work_rows(context, "analysis_levels", session)
+    row = work_row(context, "analysis_levels", session)
     if (
         read_at is None
         or row is None
@@ -1871,7 +1916,7 @@ def live_estimate(
         return None
     if monitor:
         return {"level": monitor, "source": "monitor"}
-    row = _work_rows(context, "live_levels", session)
+    row = work_row(context, "live_levels", session)
     if row is None:
         return None
     level = _text(row.get("level"))
