@@ -271,4 +271,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "1714a67d6bae728599fd4b11184595e1d51c54af4ac58338ef207107e4c036f0": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # Only tool reports expose parent read failures. Frozen cases use the unchanged tally.
+    "34ae8997812f0c6249027eafaf4fa03bf987971b121274c9adf96d350668ca8b": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "94c115ac42e6c4500fbc8240485b7e44c797ee93696011caf5cb70b4b6b99193": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "003a95da8162012042ede3388c004ba1729e8f873e7b093a8ecc46a9326c7b80": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }

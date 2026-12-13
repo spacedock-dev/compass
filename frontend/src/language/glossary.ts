@@ -434,9 +434,9 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       [
         'Files changed',
         'New label',
-        'Files reported changed in the workspace',
+        "Distinct workspace paths this session's tools reported writing",
         'Proof the agent changed them',
-        'Paseo workspace tile',
+        'Paseo session tile',
       ],
       null,
     ),

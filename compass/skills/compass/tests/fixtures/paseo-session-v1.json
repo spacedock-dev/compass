@@ -46,6 +46,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": 3595,
+      "files_changed": 0,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
@@ -250,6 +252,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": null,
+      "files_changed": null,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
@@ -472,6 +476,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": null,
+      "files_changed": null,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
@@ -596,6 +602,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": 3595,
+      "files_changed": 0,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
@@ -802,6 +810,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": null,
+      "files_changed": 1,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
@@ -816,7 +826,7 @@
         "unsettled_count": 1,
         "drafted": false,
         "limited": false,
-        "entry_count": 1,
+        "entry_count": 2,
         "window_count": null,
         "lines": [
           {
@@ -960,6 +970,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": 3595,
+      "files_changed": 0,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
@@ -1125,6 +1137,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": 3595,
+      "files_changed": 0,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
@@ -1284,6 +1298,8 @@
           "sentence": null
         }
       },
+      "running_for_seconds": 3595,
+      "files_changed": 0,
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],

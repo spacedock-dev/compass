@@ -29,6 +29,7 @@ from compass_runtime import (
     row_progress,
     sessions,
     terminal_drift,
+    turns,
 )
 from compass_runtime import (
     annotations as annotation_store,
@@ -955,6 +956,83 @@ class PaseoTest(RuntimeTestCase):
         stored["assessment"] = {**stored["assessment"], "read_at": 199}
         self.assertIsNone(self.get(url)[1]["entries_since"])
 
+    def test_a_reader_sees_elapsed_session_time_until_the_snapshot_or_the_observed_end(
+        self,
+    ) -> None:
+        row = self.data["sessions"][0]
+        row.update(started_at=750.5, finished_at=900)
+        self.app.clock = lambda: 1050
+        for state, end, seconds in (
+            ("working", None, 249),
+            ("needs_input", None, 249),
+            ("idle", 800, 49),
+            ("idle", 750.5, 0),
+        ):
+            with self.subTest(state=state, end=end):
+                row.update(state=state, ended_at=end)
+                self.assertEqual(seconds, self.get(PANEL + FULL)[1]["running_for_seconds"])
+
+    def test_a_reader_never_sees_a_running_clock_from_a_start_alone_or_invalid_dates(self) -> None:
+        row = self.data["sessions"][0]
+        row.update(started_at=750, last_activity=950, finished_at=900)
+        for change in (
+            {"state": "idle"},
+            {"state": "needs_input", "wait_unconfirmed": True},
+            {"declared_native_state": {"state": "idle", "active": False, "state_detail": ""}},
+            {"started_at": None},
+            {"started_at": True},
+            {"started_at": 1001},
+            {"ended_at": 749},
+            {"ended_at": 1001},
+            {"ended_at": 0},
+        ):
+            with self.subTest(change=change), mock.patch.dict(row, change):
+                self.assertIsNone(self.get(PANEL + SHORT)[1]["running_for_seconds"])
+        self.data.pop("generated")
+        self.assertIsNone(self.get(PANEL + SHORT)[1]["running_for_seconds"])
+        row["ended_at"] = 800
+        self.assertIsNone(self.get(PANEL + SHORT)[1]["running_for_seconds"])
+
+    def test_a_reader_gets_no_duration_from_an_invalid_snapshot_time(self) -> None:
+        self.data["sessions"][0].update(started_at=0.5, ended_at=1)
+        for generated in (0, True, float("inf"), "bad"):
+            with self.subTest(generated=generated):
+                self.data["generated"] = generated
+                self.assertIsNone(self.get(PANEL + SHORT)[1]["running_for_seconds"])
+
+    def test_a_reader_gets_only_durations_the_panel_can_represent_exactly(self) -> None:
+        for start, generated, expected in (
+            (1, 2**53, 2**53 - 1),
+            (2, 2**53 + 2, None),
+            (1, 2**54, None),
+        ):
+            with self.subTest(start=start, generated=generated):
+                self.data["sessions"][0]["started_at"] = start
+                self.data["generated"] = generated
+                self.assertEqual(expected, self.get(PANEL + SHORT)[1]["running_for_seconds"])
+
+    def test_a_reader_gets_no_file_total_from_a_partial_or_unreadable_scan(self) -> None:
+        self.data["sessions"][0]["changed"] = 42
+        context = _context("claude", SHORT)
+        self.context.side_effect = None
+        self.context.return_value = context
+        for report in (
+            {"commands_unreadable": True},
+            {"written_paths": 0, "reads_from": 300},
+            {"written_paths": 0, "reads_from": 0},
+            {"written_paths": 2, "subagent_transcripts_unread": 1},
+            {"written_paths": 1, "unread_calls": 1},
+            {"written_paths": True},
+            {"written_paths": -1},
+            {"written_paths": 2**53},
+        ):
+            with self.subTest(report=report):
+                context["sources"]["work"]["tool_reports"] = [
+                    {"harness": "claude", "sid": "other", "written_paths": 8},
+                    {"harness": "claude", "sid": SHORT, **report},
+                ]
+                self.assertIsNone(self.get(PANEL + SHORT)[1]["files_changed"])
+
     def test_a_reader_never_spends_or_refreshes_by_polling(self) -> None:
         self.publish()
         with (
@@ -1393,6 +1471,7 @@ class PaseoProgressTest(_RowProgress):
         rollout = Rollout(self.root, thread=FULL)
         rollout.rows[0]["payload"]["session_id"] = FULL
         rollout.prompt("Review the queue")
+        rollout.patch({str(self.root / "queue.py"): {"type": "add", "content": "pass"}})
         codex_fixture.CodexUsageTest()._rollout(root, "rollout-test.jsonl", self.now, rollout.rows)
         app.config = dataclasses.replace(
             self.config, store_roots={**self.config.store_roots, "codex.sessions": (str(root),)}
@@ -1438,7 +1517,8 @@ class PaseoProgressTest(_RowProgress):
         self.session.rows[1]["uuid"] = FULL
         self.save_goal(lines=())
         self.record(self.on_track())
-        app = self.cold(resume_id=SID)
+        scan = turns.scan_turns(self.config, self.state, str(self.path), "claude")
+        app = self.cold(resume_id=SID, started_at=turns.started_at(scan))
         row = sessions.base_session("codex", FULL, "other")
         row.update(
             state="idle",
@@ -1515,6 +1595,7 @@ class PaseoProgressTest(_RowProgress):
             app.snapshot.clear()
             read(PANEL + SID)
             self.checked_codex(app)
+            row["active"] = True
             app.snapshot.clear()
             read("/api/paseo/session?harness=codex&sid=" + FULL)
             reading.end_job(self.config, key, expected_job=job)
@@ -1551,6 +1632,11 @@ class PaseoProgressTest(_RowProgress):
 
     def test_a_reader_gets_the_pinned_panel_for_each_provider_and_refusal(self) -> None:
         cases = self.fixture_cases()
+        self.assertEqual(3595, cases[1]["body"]["running_for_seconds"])
+        self.assertEqual(0, cases[1]["body"]["files_changed"])
+        self.assertIsNone(cases[2]["body"]["running_for_seconds"])
+        self.assertIsNone(cases[2]["body"]["files_changed"])
+        self.assertEqual(1, cases[-4]["body"]["files_changed"])
         self.assertEqual(FULL, cases[1]["body"]["citations"][0]["uuid"])
         self.assertEqual(0, cases[1]["body"]["entries_since"])
         uncertain, vague, paused = [c["body"] for c in cases[-3:]]
@@ -1836,6 +1922,94 @@ class PaseoTranscriptTest(LeaseRoute):
                         [{"session": "codex:" + sid, "status": "ambiguous"}],
                         self.call(port, "GET", BATCH + "codex:" + sid)[1]["checks"],
                     )
+
+    def link_transcript(self, link: Path, target: Path) -> None:
+        try:
+            link.symlink_to(target)
+        except OSError:
+            self.skipTest("symlink creation not permitted")
+
+    def test_a_reader_gets_no_file_total_for_a_claude_task_whose_transcript_link_is_broken(
+        self,
+    ) -> None:
+        self.path.unlink()
+        self.link_transcript(self.path, self.root / "missing.jsonl")
+        tasks = self.root / "tasks"
+        task = tasks / f"session-{SID[:8]}" / "1.json"
+        task.parent.mkdir(parents=True)
+        task.write_text(json.dumps({"id": "1", "subject": "Edit the parser"}))
+        os.utime(task, (self.now, self.now))
+        app = self.app()
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "claude.tasks": (str(tasks),)}
+        )
+        app.harnesses = (dataclasses.replace(app.harnesses[0], collect=claude.collect),)
+        with self.serving(app) as port:
+            status, body = self.call(port, "GET", PANEL + SID[:8])
+            self.assertEqual(200, status)
+            self.assertIsNone(body["session"]["resume_id"])
+            self.assertIsNone(body["files_changed"])
+
+    def test_a_reader_gets_no_file_total_when_a_collected_codex_rollout_target_vanishes(
+        self,
+    ) -> None:
+        root = self.root / "rollouts"
+        rollout = Rollout(self.root, thread=FULL)
+        rollout.rows[0]["payload"]["session_id"] = FULL
+        rollout.prompt("Edit two files")
+        rollout.patch(
+            {str(self.root / name): {"type": "add", "content": "pass"} for name in ("a.py", "b.py")}
+        )
+        link = codex_fixture.CodexUsageTest()._rollout(
+            root, f"rollout-{FULL}.jsonl", self.now, rollout.rows
+        )
+        target = link.rename(self.root / "target.jsonl")
+        self.link_transcript(link, target)
+        app = self.app()
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        app.harnesses = (
+            aggregate.HarnessSpec(
+                key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
+            ),
+        )
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            _, board = app.collect_json(show_all=False, passive=True)
+            self.assertEqual([FULL], [row["sid"] for row in json.loads(board)["sessions"]])
+            target.unlink()
+            status, body = self.call(port, "GET", "/api/paseo/session?harness=codex&sid=" + FULL)
+            self.assertEqual(200, status)
+            self.assertIsNone(body["files_changed"])
+
+    def test_a_reader_counts_distinct_workspace_writes_beyond_the_list_without_a_check(
+        self,
+    ) -> None:
+        paths = [
+            str(Path(self.session.cwd) / f"private-{i}.py")
+            for i in range(project_context.TOOL_REPORT_MAX_ENTRIES + 1)
+        ]
+        for path in paths:
+            self.session.write(path)
+        self.session.edit(paths[0])
+        self.session.write(str(self.root / "outside.py"))
+        self.session.call("Write", {"file_path": "unfinished.py"})
+        self.session.save(self.path)
+        with (
+            mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts,
+            mock.patch.object(reading_policy, "reserve") as spend,
+            self.serving(self.app(resume_id=SID)) as port,
+        ):
+            for _ in range(2):
+                status, panel = self.call(port, "GET", PANEL + SID)
+                self.assertEqual(200, status)
+                self.assertEqual(len(paths), panel["files_changed"])
+                self.assertNotIn("private-", json.dumps(panel))
+                self.assertNotIn("what_happened", panel)
+                self.assertIsNone(panel["checked_at"])
+            attempts.assert_not_called()
+            spend.assert_not_called()
 
     def test_a_reader_gets_the_saved_goal_and_page_view_without_starting_a_check(self) -> None:
         with (

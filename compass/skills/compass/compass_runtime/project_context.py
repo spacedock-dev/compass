@@ -6908,6 +6908,10 @@ class _ToolReportTally:
         ]
         return max(times) if times else None
 
+    def report_scan(self) -> dict[str, Any]:
+        # A failed open can also lose the mtime, leaving no reads_from horizon.
+        return {**self.scan, "parent_failed": True} if self.parent_failed else self.scan
+
     def entries(
         self,
         sid: str,
@@ -9278,7 +9282,9 @@ def codex_tool_reports(  # noqa: PLR0913 - each is one keyword its caller names
         if tally is None:
             return None
         listing = tally.listing(listed_cap)
-        return _CodexReport(listing, tally.scan, tuple(w["at"] for w in tally.writes.values()))
+        return _CodexReport(
+            listing, tally.report_scan(), tuple(w["at"] for w in tally.writes.values())
+        )
 
     report = _codex_cached(
         cache,
@@ -9727,7 +9733,7 @@ def claude_tool_reports(  # noqa: PLR0913 - each is one keyword its caller names
             write["at"] > 0 and (window_start is None or write["at"] >= window_start)
             for write in tally.writes.values()
         )
-    return entries, tally.scan
+    return entries, tally.report_scan()
 
 
 def claude_open_call_at(config: RuntimeConfig, transcript_path: str) -> float | None:
