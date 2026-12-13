@@ -18,6 +18,7 @@
     "so_far": false,
     "stale": null,
     "latest_check_withheld": false,
+    "failed_check": false,
     "harness": "claude",
     "sid": "a1b2c3d4",
     "annotate": true,
@@ -75,6 +76,7 @@
     "so_far": false,
     "stale": null,
     "latest_check_withheld": false,
+    "failed_check": false,
     "harness": "claude",
     "sid": "a1b2c3d4",
     "annotate": true,
@@ -346,8 +348,8 @@
       },
       "panel": {
         "settleDirection": {
-          "sentence": "Settle the direction on the Compass board, then check progress again.",
-          "control": "direction"
+          "sentence": "Your later message changed the direction. Edit the goal to include it, then check progress again.",
+          "control": "goal-editor"
         },
         "directionUnavailable": {
           "sentence": "Check progress again to see whether the later direction still matters.",
@@ -494,8 +496,8 @@
           "control": "goal-editor"
         },
         "addLine": {
-          "sentence": "On the Compass board, add a line that says what done looks like, then check progress again.",
-          "control": "add-line"
+          "sentence": "Edit the goal to say what done looks like, then check progress again.",
+          "control": "goal-editor"
         },
         "resumeAi": {
           "sentence": "Resume AI use on the Compass board.",
@@ -545,6 +547,14 @@
           "sentence": "Reload the panel. If Compass still cannot tell, restart it.",
           "control": null
         }
+      },
+      "panelLevelNote": {
+        "sentence": "Compass gives a level only when a test, lint or build shows the work done.",
+        "steps": [
+          "runCheck",
+          "runCheckLine",
+          "addLine"
+        ]
       },
       "absence": {
         "out-of-date": "checkAgainNow",

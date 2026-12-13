@@ -422,7 +422,17 @@ function QuietRow({
             <CitedText text={reason} />
           </span>
         ) : null}
-        {cantTell ? <NextStepLine step={lineStepOf(row.why, row.limit)} inRow /> : null}
+        {cantTell ? (
+          <NextStepLine
+            step={lineStepOf(
+              row.why,
+              row.limit,
+              model.shape !== null &&
+                driftAnswer(model.shape, model.entries, model.source.scan).kind === 'failed-check',
+            )}
+            inRow
+          />
+        ) : null}
         {claimDeparts ? (
           <span className="next-cockpit-reading-detail">{detail || NO_DETAIL}</span>
         ) : null}

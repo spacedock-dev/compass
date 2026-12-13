@@ -25,6 +25,7 @@ from compass_runtime import (
     reading,
     reading_evidence,
     reading_policy,
+    reading_route,
     record_pages,
     row_progress,
     sessions,
@@ -56,6 +57,18 @@ if TYPE_CHECKING:
 
 FIXTURE = Path(__file__).parent / "fixtures" / "paseo-session-v1.json"
 FULL = "abcde123-1234-4234-abcd-0123456789ab"
+
+
+def card_words(words: dict[str, Any], name: str, harness: str = "claude") -> dict[str, Any]:
+    """The panel card's step: the panel's words, and the level note where no check shows the
+    work done on a harness that gets a level."""
+    step = dict(words["panel"][name])
+    note = words["panelLevelNote"]
+    if harness != "codex" and name in note["steps"]:
+        step["sentence"] = f"{step['sentence']} {note['sentence']}"
+    return step
+
+
 SHORT = FULL[:8]
 PANEL = "/api/paseo/session?harness=claude&sid="
 BATCH = "/api/paseo/checks?session="
@@ -262,10 +275,10 @@ class PaseoTest(RuntimeTestCase):
         for case, row, board, context in self.readings():
             with self.subTest(reading=case["name"]):
                 body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
-                control = case["control"]
-                expected = words["panel"][case["step"]] | {
-                    "control": None if control == "none" else control
-                }
+                # The board's control unless the panel does it in its own goal editor.
+                expected = card_words(words, case["step"], row["harness"]) | (
+                    {"control": None} if case["control"] == "none" else {}
+                )
                 self.assertEqual(expected, body["next_step"])
                 expected_lines = {
                     key: words["panel"][name] | {"control": None}
@@ -288,6 +301,44 @@ class PaseoTest(RuntimeTestCase):
                         ),
                         said,
                     )
+
+    def test_a_panel_reader_is_told_a_check_failed_and_edits_the_goal_in_the_panel(self) -> None:
+        cases = {case["name"]: (case, row, board, ctx) for case, row, board, ctx in self.readings()}
+        for name in ("failed-level", "failed-codex", "failed"):
+            with self.subTest(reading=name):
+                _case, row, board, context = cases[name]
+                body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                said = [body["next_step"]["sentence"]]
+                said.extend(step["sentence"] for step in body["line_steps"].values())
+                self.assertTrue(all("failing check" in sentence for sentence in said), said)
+                printed = terminal_drift.render(
+                    row,
+                    board,
+                    terminal_drift.adapt(context["sources"]["work"]["drift_views"][0]),
+                    adopted=None,
+                    again_hint="",
+                )
+                steps = [line for line in printed if "Next step:" in line]
+                self.assertTrue(steps and all("failing check" in line for line in steps), printed)
+        for name, words in (("open", "later message"), ("no-lines", "what done looks like")):
+            with self.subTest(reading=name):
+                _case, row, board, context = cases[name]
+                step = paseo.panel(self.app, board, row, context, {"entries": []}, None)[
+                    "next_step"
+                ]
+                self.assertEqual("goal-editor", step["control"])
+                self.assertIn(words, step["sentence"])
+                self.assertNotIn("Compass board", step["sentence"])
+        _case, row, board, context = cases["no-lines"]
+        step = paseo.panel(self.app, board, row, context, {"entries": []}, None)["next_step"]
+        self.assertTrue(step["sentence"].endswith("a test, lint or build shows the work done."))
+        # Codex gets no level, so the panel never says when Compass gives one.
+        row = row | {"harness": "codex"}
+        step = paseo.panel(self.app, board, row, context, {"entries": []}, None)["next_step"]
+        self.assertEqual(
+            "Edit the goal to say what done looks like, then check progress again.",
+            step["sentence"],
+        )
 
     def test_only_a_reader_with_a_current_vague_goal_is_told_to_save_new_words(self) -> None:
         for case, row, board, context in self.readings():
@@ -340,7 +391,7 @@ class PaseoTest(RuntimeTestCase):
         for token, name in words["level"].items():
             with self.subTest(level=token):
                 view["analysis"] = {"level": "not_enough", "reasons": [token]}
-                self.assertEqual(words["panel"][name], panel()["next_step"])
+                self.assertEqual(card_words(words, name), panel()["next_step"])
         view["analysis"] = {"level": "high", "reasons": ["failed-check", "later-direction"]}
         self.assertEqual(words["panel"]["fixCheck"], panel()["next_step"])
         view["analysis"].update(level="not_enough", reasons=["later-direction"])
@@ -382,7 +433,7 @@ class PaseoTest(RuntimeTestCase):
         panel = paseo.panel(
             self.app, self.data, row, context, self.page(None, None, "claude", SHORT), None
         )
-        expected = words["panel"][words["absence"][kind]] if kind else None
+        expected = card_words(words, words["absence"][kind]) if kind else None
         self.assertEqual(expected, panel["next_step"], kind)
 
     def test_a_reader_sees_which_goal_or_reader_is_missing_before_the_first_check(self) -> None:
@@ -1074,7 +1125,9 @@ class PaseoTest(RuntimeTestCase):
         self.data["reading"].update(used=101, reason="daily-cap")
         status, answer = self.get(PANEL + SHORT)
         self.assertEqual(200, status)
-        self.assertEqual({"text": "Plan this", "at": 8, "source": "first-prompt"}, answer["draft"])
+        self.assertEqual(
+            {"text": "Plan this", "at": 8, "source": "first-prompt", "cut": False}, answer["draft"]
+        )
         self.assertEqual([], answer["goal_history"])
         self.assertEqual((0, "daily-cap"), (answer["checks_left"], answer["reading_reason"]))
         for key, value in (("annotation_goal_unreadable", True), ("annotation_discarded_at", 10)):
@@ -1108,7 +1161,13 @@ class PaseoTest(RuntimeTestCase):
                 codex_row,
                 path,
                 {"codex_prompt_sources": {"first_prompt": {"fact_id": "u1", "at": 105.5}}},
-                {"source": "first-prompt", "text": "Start", "at": 105.5, "fact_id": "u1"},
+                {
+                    "source": "first-prompt",
+                    "text": "Start",
+                    "at": 105.5,
+                    "fact_id": "u1",
+                    "cut": False,
+                },
             ),
             (
                 codex_row,
@@ -1119,13 +1178,19 @@ class PaseoTest(RuntimeTestCase):
                     "prompt_states_work": True,
                     "prompt_at": 600,
                 },
-                {"source": "latest-prompt", "text": "Fix", "at": 600.001, "fact_id": "u2"},
+                {
+                    "source": "latest-prompt",
+                    "text": "Fix",
+                    "at": 600.001,
+                    "fact_id": "u2",
+                    "cut": False,
+                },
             ),
             (
                 claude_row,
                 PANEL + FULL,
                 {"first_prompt_sender": "helper"},
-                {"source": "sent-prompt", "text": "Start", "at": 100},
+                {"source": "sent-prompt", "text": "Start", "at": 100, "cut": False},
             ),
             (
                 claude_row,
@@ -2167,3 +2232,225 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
             self.assertIn(SID[:8], claude.retained_keys(self.board.state))
             self.lease(port, "stop")
             self.assertEqual(frozenset(), self.board.state.claude_lease_sids)
+
+
+class FirstMessageDraftTest(LeaseRoute):
+    """The panel drafts a goal from the first message's words, not the board's 140-character
+    preview, and adopting that draft stores those words (DEC-24 item 2)."""
+
+    WORDS = " ".join(
+        f"Step {n}: move the invoice export to the new queue and keep the old CSV columns."
+        for n in range(1, 7)
+    )
+
+    def setUp(self) -> None:
+        # The route's setUp without its saved goal: a draft shows only over no goal.
+        super(LeaseRoute, self).setUp()
+        patch = mock.patch.object(reading_route, "destination", return_value="api.anthropic.com")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def claude_app(self, words: str) -> aggregate.Application:
+        self.session = type(self.session)(Path(self.session.cwd))
+        self.session.prompt(words)
+        self.session.bash("pytest -q", "1 passed")
+        self.path.unlink()
+        self.path = self.path.with_name(SID + ".jsonl")
+        self.session.save(self.path)
+        self.now = START.timestamp() + 60
+        os.utime(self.path, (self.now, self.now))
+        app = self.app()
+        app.harnesses = (dataclasses.replace(app.harnesses[0], collect=claude.collect),)
+        return app
+
+    def codex_app(self, words: str) -> aggregate.Application:
+        app = self.app()
+        root = self.root / "rollouts"
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        app.harnesses = (
+            aggregate.HarnessSpec(
+                key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
+            ),
+        )
+        rollout = Rollout(self.root, thread=FULL, start_ms=int((self.now - 30) * 1000))
+        rollout.rows[0]["payload"].update(session_id=FULL, source="cli")
+        rollout.prompt(words)
+        codex_fixture.CodexUsageTest()._rollout(root, "rollout-test.jsonl", self.now, rollout.rows)
+        return app
+
+    def drafted(self, port: int, harness: str, sid: str) -> dict[str, Any]:
+        self.application.snapshot.clear()
+        status, panel = self.call(port, "GET", f"/api/paseo/session?harness={harness}&sid={sid}")
+        self.assertEqual(200, status, panel)
+        self.assertIsNotNone(panel["draft"], panel)
+        return cast("dict[str, Any]", panel["draft"])
+
+    def adopt(self, port: int, harness: str, sid: str, draft: dict[str, Any]) -> str:
+        key = SID[:8] if harness == "claude" else sid
+        body = {
+            "harness": harness,
+            "sid": key,
+            "adopt": draft["source"],
+            "expected_prompt": draft["text"],
+            "expected_prompt_at": draft["at"],
+            "expected_revision": 0,
+            **({"prompt_fact": draft["fact_id"]} if draft.get("fact_id") else {}),
+        }
+        status, answer = self.call(port, "POST", "/api/annotate", body)
+        self.assertEqual(200, status, answer)
+        entry = annotation_store.find(annotation_store.load(self.config), harness, key)
+        assert entry is not None, answer
+        return str(entry["revisions"][-1]["goal"])
+
+    def test_a_reader_adopts_the_first_messages_words_not_its_preview(self) -> None:
+        for harness in ("claude", "codex"):
+            with self.subTest(harness=harness):
+                app = (
+                    self.claude_app(self.WORDS)
+                    if harness == "claude"
+                    else self.codex_app(self.WORDS)
+                )
+                sid = SID if harness == "claude" else FULL
+                with self.serving(app) as port:
+                    app.warm_row_progress = None
+                    draft = self.drafted(port, harness, sid)
+                    self.assertEqual("first-prompt", draft["source"])
+                    self.assertEqual(self.WORDS, draft["text"])
+                    self.assertIs(False, draft["cut"])
+                    self.assertEqual(self.WORDS, self.adopt(port, harness, sid, draft))
+
+    def test_a_reader_sees_a_first_message_past_the_goals_bound_marked_as_cut(self) -> None:
+        words = (self.WORDS + " ") * 4
+        self.assertGreater(len(words), self.config.annotation_goal_cap_chars)
+        app = self.claude_app(words)
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            draft = self.drafted(port, "claude", SID)
+            self.assertIs(True, draft["cut"])
+            self.assertLessEqual(len(draft["text"]), self.config.annotation_goal_cap_chars)
+            self.assertTrue(words.startswith(draft["text"].rstrip("…").rstrip()))
+            saved = self.adopt(port, "claude", SID, draft)
+            self.assertEqual(draft["text"], saved)
+
+    def test_the_boards_preview_draft_still_adopts(self) -> None:
+        app = self.claude_app(self.WORDS)
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            (row,) = self.call(port, "GET", "/api/data")[1]["sessions"]
+            preview = {"source": "first-prompt", "text": row["first_prompt"]}
+            preview["at"] = row["first_prompt_at"]
+            self.assertNotEqual(self.WORDS, preview["text"])
+            self.assertEqual(preview["text"], self.adopt(port, "claude", SID, preview))
+
+
+class SettledCheckTest(LeaseRoute):
+    """A check stored on a settled session stays current until a real entry arrives after it.
+
+    A Codex rollout's file time lands after its `task_complete`, measured 62 ms on a real one, and
+    the agent's final answer was dated at that file time, so a last-turn check, whose newest entry
+    stops at the turn's stop, read as out of date the moment it was stored.
+    """
+
+    def setUp(self) -> None:
+        super(LeaseRoute, self).setUp()
+
+    def codex_app(self, rollout: Rollout, mtime: float) -> aggregate.Application:
+        app = self.app()
+        root = self.root / "rollouts"
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        app.harnesses = (
+            aggregate.HarnessSpec(
+                key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
+            ),
+        )
+        codex_fixture.CodexUsageTest()._rollout(root, "rollout-test.jsonl", mtime, rollout.rows)
+        return app
+
+    def settled(self) -> tuple[Rollout, float]:
+        rollout = Rollout(self.root, thread=FULL, start_ms=int((self.now - 60) * 1000))
+        rollout.rows[0]["payload"].update(session_id=FULL, source="cli")
+        rollout.prompt("Run the tests")
+        rollout.command("pytest -q", "1 passed")
+        for kind, payload in (
+            (
+                "response_item",
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": "The tests pass."}],
+                },
+            ),
+            ("event_msg", {"type": "task_complete", "turn_id": "turn-1"}),
+        ):
+            rollout.ms += 2000
+            rollout.rows.append({"timestamp": rollout._iso(), "type": kind, "payload": payload})
+        return rollout, rollout.ms / 1000
+
+    def check(self, app: aggregate.Application, port: int) -> dict[str, Any]:
+        (row,) = self.call(port, "GET", "/api/data")[1]["sessions"]
+        stop = reading.observed_stop(row)
+        assert stop is not None, row
+        facts = http_api._facts_of(http_api._session_context(app, dict(row)))
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                app.config,
+                app.state,
+                "codex",
+                FULL,
+                goal="Run the tests",
+                lines=[],
+                expected_revision=0,
+                now=self.now - 70,
+            ),
+        )
+        # Dated as the press dates a last-turn check: its newest entry at or before the stop.
+        check = _reading(
+            {"goal": {"result": reading.RESULT_CONSISTENT, "cites": [], "why": reading.WHY_STANDS}},
+            read_at=self.now,
+            evidence_through=reading._newest(facts, "codex", FULL, until=stop[0]),
+            scope=reading.SCOPE_LAST_TURN,
+        )
+        self.assertEqual(
+            "stored",
+            annotation_store.record_reading(
+                app.config, app.state, "codex", FULL, assessment=cast("reading.Assessment", check)
+            ),
+        )
+        app.snapshot.clear()
+        app.state.drift_view_cache.clear()
+        status, panel = self.call(port, "GET", f"/api/paseo/session?harness=codex&sid={FULL}")
+        self.assertEqual(200, status, panel)
+        return cast("dict[str, Any]", panel)
+
+    def test_a_codex_check_is_current_over_trailing_bookkeeping(self) -> None:
+        rollout, stop = self.settled()
+        self.now = stop + 30
+        app = self.codex_app(rollout, stop + 0.062)
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            panel = self.check(app, port)
+            self.assertIsNone(panel["drift_view"]["stale"], panel["drift_view"])
+
+    def test_a_codex_check_goes_out_of_date_when_a_real_entry_arrives(self) -> None:
+        rollout, stop = self.settled()
+        self.now = stop + 30
+        app = self.codex_app(rollout, stop + 0.062)
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.check(app, port)
+            rollout.prompt("Now the linter")
+            rollout.command("ruff check .", "All checks passed!")
+            codex_fixture.CodexUsageTest()._rollout(
+                self.root / "rollouts", "rollout-test.jsonl", rollout.ms / 1000, rollout.rows
+            )
+            self.now = rollout.ms / 1000 + 5
+            app.snapshot.clear()
+            app.state.drift_view_cache.clear()
+            panel = self.call(port, "GET", f"/api/paseo/session?harness=codex&sid={FULL}")[1]
+            self.assertEqual("work", (panel["drift_view"]["stale"] or {}).get("kind"), panel)

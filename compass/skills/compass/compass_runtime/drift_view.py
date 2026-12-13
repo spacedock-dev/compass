@@ -2021,6 +2021,17 @@ def derive(
     )
     withheld = latest_check_withheld(parts.annotation)
     owned = _truthy(raw) or _get(parts.annotation, "reading_refused") is True
+    # The answer `ReadingResult` heads with "A check failed", so a client that prints a row's next
+    # step names the failure as the page does.
+    failed_check = (
+        parts.shape is not None
+        and not parts.shape.malformed
+        and _is_record(raw)
+        and reading_answer(
+            view, raw, parts.entries, work_row(context, "tool_reports", session) or {}
+        )
+        == "failed-check"
+    )
     shown = analysis if owned else estimate
     pill = None
     if (
@@ -2061,6 +2072,7 @@ def derive(
         "so_far": parts.shape is not None and parts.shape.scope == "mid-flight",
         "stale": stale,
         "latest_check_withheld": withheld,
+        "failed_check": failed_check,
     }
 
 

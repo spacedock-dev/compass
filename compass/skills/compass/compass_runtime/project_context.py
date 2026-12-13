@@ -10685,6 +10685,31 @@ def transcript_user_facts(
     return copy.deepcopy(facts)
 
 
+def first_prompt_words(
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str, sid: str
+) -> tuple[str, float, str, bool] | None:
+    """The first prompt's fact id, time, whole words and cut flag, or None.
+
+    From the record `transcripts.first_prompt` already read at the opening, through the same
+    parse, masking and bound as the goal menu's words (`_transcript_user_scan`), so the words a
+    first-prompt draft offers are the words that menu would offer for the same message.
+    """
+    raw = transcripts.first_prompt_line(config, state, path, harness, sid=sid)
+    item = next(iter(_instruction_facts(config, raw, harness, sid)), None) if raw else None
+    if item is None:
+        return None
+    record, fact, _ = item
+    at = fact.get("at")
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return None
+    source_words = _direction_words(config, record, harness)
+    folded = " ".join(records.mask_prose(source_words.text).split())
+    words = records.safe_text(folded, READER_WORDS_CAP_CHARS)
+    # `safe_text` bounds without a mark, so words past the bound say so here.
+    cut = source_words.cut or len(folded) > READER_WORDS_CAP_CHARS
+    return str(fact["fact_id"]), float(at), words, cut
+
+
 def _failed_user_read(coverage: dict[str, Any] | None) -> list[dict[str, Any]]:
     if coverage is not None:
         coverage.update(state="unavailable", bound=None)

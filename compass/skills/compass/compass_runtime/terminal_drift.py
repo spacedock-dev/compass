@@ -460,6 +460,8 @@ class View(NamedTuple):
     unsettled_count: int | None
     # The page's sentence for a stored level the server withheld as a whole, or "".
     withheld: str = ""
+    # The reading's answer is a failed check: a row's run-a-check step names the failure.
+    failed_check: bool = False
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1096,6 +1098,7 @@ def adapt(view: Mapping[str, Any]) -> View:
         unsettled=unsettled,
         unsettled_count=count if type(count) is int and count >= 0 else None,
         withheld=withheld,
+        failed_check=view.get("failed_check") is True,
     )
 
 
@@ -1172,7 +1175,7 @@ def _vague_goal(line: LineView) -> bool:
     return line.key == "goal" and line.result == "goal too vague to analyze against"
 
 
-def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
+def _outcome_line(row: Mapping[str, Any], line: LineView, *, failed_check: bool = False) -> str:
     source = _line_source(row, line.key)
     named = f"{_label(line.key)} ({source})" if source else _label(line.key)
     # The claims row carries no words of the reader's, so the page draws it with no clause.
@@ -1194,7 +1197,7 @@ def _outcome_line(row: Mapping[str, Any], line: LineView) -> str:
     name = (
         drift_steps.ABSENCE["goal-unclear"]
         if _vague_goal(line)
-        else drift_steps.line(line.why, line.limit)
+        else drift_steps.line(line.why, line.limit, failed_check=failed_check)
     )
     step = f"Next step: {NEXT_STEP_WORDS[name]}"
     return f"{text} — {lean}{why} {step}" if why else f"{text} — {lean}{step}"
@@ -1210,7 +1213,10 @@ def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
         return [_outcome_line(row, vague)] if view.stale is None else []
     if not view.lines:
         return []
-    return ["Outcome lines:", *(_outcome_line(row, line) for line in view.lines)]
+    return [
+        "Outcome lines:",
+        *(_outcome_line(row, line, failed_check=view.failed_check) for line in view.lines),
+    ]
 
 
 def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed

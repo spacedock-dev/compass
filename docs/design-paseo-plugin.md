@@ -99,7 +99,7 @@ publish a missing answer. The names below identify today's producers in the
 | Identity and session state | Exists. `sessions.base_session` declares `harness`, `sid`, `resume_id`, `state`, `state_detail` and `ended_at`. Collectors and overlays fill them. Claude's full resume id can map to an eight-character board key. Show `annotation_binding_why` from `aggregate._attach_annotations` with the goal whenever supplied. Two session ids can share that prefix. No saved goal or known collision is required. |
 | Goal, source, time and revision | Exists. `annotations.published` through `aggregate._attach_annotations` gives `annotation_goal`, `annotation_goal_source`, `annotation_goal_source_at`, `annotation_goal_saved_at`, `annotation_at` and `annotation_revision`. Distinguish an unreadable goal from an empty one. `drift_view.intent_draft` derives a possible draft. New in #1424 is the combined answer that distinguishes a draft from saved words. |
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
-| Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale` and `latest_check_withheld`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
+| Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale`, `latest_check_withheld` and `failed_check`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
 | Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
 | One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both use `{sentence, control}` from `drift_steps.py`. |
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
@@ -123,6 +123,19 @@ sentence directs the reader to the Compass board. Draw no local control for thes
 four or for null. In particular, show "Resume AI use on the Compass board." Polling
 only reads the steps.
 
+The panel's own goal editor takes two of those steps, so the server sends `goal-editor`
+instead of `direction` or `add-line`. A later direction reads "Your later message
+changed the direction. Edit the goal to include it, then check progress again." New
+typed goal words move the floor a later direction is measured from, which settles it, as
+the board's Keep does. Keep posts `settle_through` to `POST /api/annotate`, or keeps
+through `POST /api/reading`; the panel calls neither. A missing done line reads "Edit the
+goal to say what done looks like, then check progress again.", because the panel saves
+no outcome lines. Where no check shows the work done on a harness that gets a level, the
+card's step ends "Compass gives a level only when a test, lint or build shows the work
+done." Codex gets no level, so its card never says that. Where the check failed, the
+card and each line say "Fix the failing check and run it again, then check progress
+again." The drift view's `failed_check` carries that answer.
+
 The whole answer comes first. A failed check after the reader's words still counts
 in a short window unless the same check later passed. Only a Can't tell answer can
 be too early on the strength of the window alone. An unavailable view has no actions.
@@ -132,7 +145,10 @@ unverifiable claim and never repeats the card's Check progress button on a line.
 If a later direction disappears, it may have aged out without an answer.
 
 The panel keeps `draft` separate from saved words. Use its `source`, `text`, `at` and
-optional `fact_id` for adoption. A clipped session goal sets `cut`. A Codex prompt
+optional `fact_id` for adoption. Every draft carries `cut`. A clipped session goal sets
+it. A first-message draft holds that message's words up to the goal store's
+1,000-character bound, not the board's 140-character preview, and sets `cut` past the
+bound. Adopting it stores those words; the preview still adopts. A Codex prompt
 needs a native source and uses its time. The `goal_history` list runs newest first.
 Consecutive saves of the same goal count once. Skip the current run and empty goals.
 Returning to earlier words after a change or clear starts a new run. An empty list means

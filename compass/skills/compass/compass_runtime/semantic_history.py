@@ -12,7 +12,7 @@ import stat
 from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
-from . import records
+from . import reading, records
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -524,6 +524,14 @@ def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str
         )[:RESULT_DETAIL_CAP_CHARS]
         summary = records.safe_text(" ".join(exact.split()), 112)
         event_id = f"final:{harness}:{sid}:{float(at):.6f}"
+        # `last_activity` is the file's mtime, which a Codex rollout's trailing bookkeeping moves
+        # past `task_complete`: measured 62 ms on a real rollout. Dated there, the answer read as
+        # work after every last-turn check, whose newest entry stops at the turn's stop, so a
+        # check was out of date the moment it was stored. The answer ended that turn, so it takes
+        # the stop. The id keeps the mtime, so a history written before this re-dates in place.
+        stop = reading.observed_stop(session)
+        if stop is not None and stop[0] <= at:
+            at = stop[0]
         work_item_id = f"session:{harness}:{sid}"
         fact = {
             "fact_id": event_id,

@@ -190,6 +190,7 @@
               "drafted": false,
               "entry_count": 2,
               "estimate": null,
+              "failed_check": false,
               "harness": "codex",
               "latest_check_withheld": false,
               "limited": true,
@@ -231,7 +232,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "3738",
+      "Content-Length": "3759",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

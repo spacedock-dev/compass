@@ -13,7 +13,7 @@ import { analysisRow, workObject } from './level';
 import { conflictCandidates } from '../intent/work';
 import { buildModel } from './model';
 import { monitorLevel, parseLease } from './monitor';
-import { resultStale, resultState } from './result';
+import { driftAnswer, resultStale, resultState } from './result';
 import {
   ASSISTANT_ONLY,
   BASELINE_OPEN,
@@ -152,6 +152,10 @@ export function pageView(item: DriftCase): unknown {
     so_far: shape?.scope === 'mid-flight',
     stale: stale ? { kind: stale.kind, before: stale.before } : null,
     latest_check_withheld: model.latestCheckWithheld,
+    failed_check:
+      shape !== null && !shape.malformed && model.raw
+        ? driftAnswer(shape, model.entries, model.source.scan).kind === 'failed-check'
+        : false,
     harness: model.harness,
     sid: String(session['sid']),
     annotate: model.annotate,

@@ -41,6 +41,7 @@ import {
   STEP_OF_LINE,
   STEP_OF_WITHHELD,
   withheldStepName,
+  type NextControl,
   type StepName,
 } from './nextStep';
 import { terminalStep } from './terminalNextStep';
@@ -82,6 +83,9 @@ function terminalNextSteps() {
   }
   // Paseo can edit a goal and prepare a correction. Other actions point back to the board.
   const panelWords: Partial<Record<StepName, string>> = {
+    settleDirection:
+      'Your later message changed the direction. Edit the goal to include it, then check progress again.',
+    addLine: 'Edit the goal to say what done looks like, then check progress again.',
     raisePrompt:
       'Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
     lowerPrompt:
@@ -95,6 +99,11 @@ function terminalNextSteps() {
     reloadUpdate: 'Reload the panel. If it still shows this, update Compass.',
     noSavedGoalState: 'Reload the panel. If Compass still cannot tell, restart it.',
   };
+  // The panel's own goal editor settles a later direction and says what done looks like.
+  const panelControls: Partial<Record<StepName, NextControl>> = {
+    settleDirection: 'goal-editor',
+    addLine: 'goal-editor',
+  };
   return {
     board: STEPS,
     panel: Object.fromEntries(
@@ -103,10 +112,19 @@ function terminalNextSteps() {
         {
           sentence:
             panelWords[name] ?? STEPS[name].sentence.replace('on this page', 'in this panel'),
-          control: name === 'rewriteLine' || name === 'checkFirst' ? null : STEPS[name].control,
+          control:
+            name === 'rewriteLine' || name === 'checkFirst'
+              ? null
+              : (panelControls[name] ?? STEPS[name].control),
         },
       ]),
     ),
+    // Said once, after the panel card's step where no check shows the work done, on a harness that gets a
+    // level. Codex gets none.
+    panelLevelNote: {
+      sentence: 'Compass gives a level only when a test, lint or build shows the work done.',
+      steps: ['runCheck', 'runCheckLine', 'addLine'],
+    },
     absence,
     steps: Object.fromEntries([...names].sort().map((name) => [name, terminalStep(name)])),
     line,

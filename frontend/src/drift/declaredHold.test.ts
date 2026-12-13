@@ -33,7 +33,11 @@ it('a serialized display hold preserves the terminal reading with the board’s 
       payload: heldData,
       context: heldContext,
     });
-  expect(view(nativeParent)).toMatchObject({ reading: true, stale: { kind: 'work' }, pill: null });
+  expect(view(nativeParent)).toMatchObject({
+    reading: true,
+    stale: null,
+    pill: { level: 'medium' },
+  });
   expect(view(heldParent)).toEqual(view(nativeParent));
   expect(
     pageView({
@@ -49,8 +53,9 @@ it('a serialized display hold preserves the terminal reading with the board’s 
     unknown
   >;
   const [recorded] = work['drift_views'] as unknown[];
-  /* Completed, so never "so far"; out of date once the session worked on, so it draws no level. */
-  expect(recorded).toMatchObject({ pill: null, so_far: false, stale: { kind: 'work' } });
+  /* Completed, so never "so far". The final answer ended the turn the check read and is dated at that stop, so
+     it is no work after the check and the level stands. */
+  expect(recorded).toMatchObject({ pill: { level: 'medium' }, so_far: false, stale: null });
   expect(recorded).toEqual(view(heldParent));
 });
 

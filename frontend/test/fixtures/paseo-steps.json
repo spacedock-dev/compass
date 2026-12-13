@@ -187,8 +187,8 @@
       "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -247,11 +247,11 @@
           "tool_output": "Tool output goes to the api."
         }
       },
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -291,11 +291,11 @@
           "result_source": "failed flag"
         }
       ],
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -888,11 +888,11 @@
         }
       ],
       "work": {},
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -1020,11 +1020,11 @@
         }
       ],
       "work": {},
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -1335,10 +1335,10 @@
       ],
       "assessment": {},
       "control": "check-progress",
-      "step": "runCheck",
+      "step": "fixCheck",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -1380,9 +1380,9 @@
       ],
       "assessment": {},
       "control": "none",
-      "step": "runCheck",
+      "step": "fixCheck",
       "lines": {
-        "goal": "runCheckLine",
+        "goal": "fixCheck",
         "line_1": "noChecks"
       },
       "routes": {}
@@ -1428,10 +1428,10 @@
         "evidence_through": null
       },
       "control": "check-progress",
-      "step": "runCheck",
+      "step": "fixCheck",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     }
   ]

@@ -190,7 +190,7 @@ export const ARecordReadCutShortSaysSoAndLinksSettings: Story = {
 };
 
 export const NoCheckShownAsksForOne: Story = {
-  ...scenario({ session: READ(), facts: FACTS }),
+  ...scenario({ session: READ(), facts: [PERSON, PASSED] }),
   play: async ({ canvasElement }) => {
     const line = await stepOf(canvasElement);
     await expect(wordsOf(line)).toBe(
@@ -198,6 +198,29 @@ export const NoCheckShownAsksForOne: Story = {
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
     await expect(within(line).getByRole('button', { name: 'Go to Check progress' })).toBeVisible();
+  },
+};
+
+/* A check failed after your message and never passed again: the card and every Can't tell line say to fix
+   it, not to run some other check. */
+export const AFailedCheckSaysToFixIt: Story = {
+  ...scenario({ session: READ(), facts: FACTS }),
+  play: async ({ canvasElement }) => {
+    const fix = 'Next step · Fix the failing check and run it again, then check progress again.';
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(fix);
+    await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
+    await openSessionTechnicalTab('Evidence');
+    const rows = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[data-next-result-row]')].filter(
+        (row) => row.querySelector('[data-next-step-line]'),
+      );
+      expect(found).not.toHaveLength(0);
+      return found;
+    });
+    for (const row of rows) {
+      await expect(wordsOf(row.querySelector('[data-next-step-line]') as HTMLElement)).toBe(fix);
+    }
   },
 };
 

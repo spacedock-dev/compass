@@ -4371,6 +4371,7 @@ def adopt(  # noqa: PLR0913
     chosen: PromptChoice | None = None,
     native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
     latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
+    whole_first_prompt: Callable[[], PromptChoice | None] | None = None,
     receipt: MutableMapping[str, int] | None = None,
     read_from_now: bool = False,
     empty_intent_only: bool = False,
@@ -4381,6 +4382,10 @@ def adopt(  # noqa: PLR0913
     `chosen` is the server's own `prompt_choices` entry for a `chosen-prompt`
     adoption, found by the fact id the page sent; it is the only source that
     resolves that token, so a page cannot name its own words.
+
+    `whole_first_prompt` is the server's own read of the first prompt's whole words, up to the
+    goal's cap (`paseo.first_prompt_choice`). A first-prompt adoption naming those words instead
+    of the row's 140-character preview stores them; the preview is still accepted.
 
     `reject_discarded` keeps Analyze from reviving words discarded meanwhile,
     checked under the writer lock without forbidding saved outcome lines.
@@ -4402,6 +4407,7 @@ def adopt(  # noqa: PLR0913
         now,
         chosen=chosen,
         latest_source_lookup=latest_source_lookup,
+        whole_first_prompt=whole_first_prompt,
     )
     keep = settle_through is not None
     if (
@@ -4442,6 +4448,7 @@ def _adoption(
     *,
     chosen: PromptChoice | None = None,
     latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
+    whole_first_prompt: Callable[[], PromptChoice | None] | None = None,
 ) -> dict[str, Any] | None:
     """The source this adoption resolves to from the server's own row, or None to refuse."""
     verify_latest = (
@@ -4454,6 +4461,16 @@ def _adoption(
         text, at = (chosen["text"], chosen["at"]) if chosen else ("", None)
     else:
         text, at = prompt_candidate(dict(row), source)
+        whole = (
+            whole_first_prompt()
+            if whole_first_prompt is not None
+            and text
+            and expected_text != text
+            and source == records.first_prompt_source(row)
+            else None
+        )
+        if whole is not None and whole["at"] == at:
+            text = whole["text"]
     if (
         not text
         or at is None

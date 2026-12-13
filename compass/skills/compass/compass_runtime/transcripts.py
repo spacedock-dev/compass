@@ -1587,7 +1587,37 @@ def first_prompt(
         cached = state.metadata_cache.get(key)
     if cached is not None and cached.get("stamp") == stamp:
         return dict(cached["result"])
-    result = empty
+    found = _scan_first_prompt(config, state, path, harness, sid, refs=True)
+    if found is None:
+        return empty
+    result = found[0] or empty
+    with state.cache_lock:
+        runtime_state.bounded_put(
+            state.metadata_cache,
+            key,
+            {"stamp": stamp, "result": result},
+            limit=config.max_cache_entries,
+        )
+    return result
+
+
+def first_prompt_line(
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str, *, sid: str = ""
+) -> bytes | None:
+    """The raw record `first_prompt` finds, read again through the same bounded scan, or None.
+
+    Not cached: one line can be the whole 2 MiB scan, and the metadata cache holds thousands of
+    entries. Only the Paseo panel's first-message draft and its adoption ask, for one session.
+    """
+    found = _scan_first_prompt(config, state, path, harness, sid, refs=False)
+    return found[1] if found is not None else None
+
+
+def _scan_first_prompt(
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str, sid: str, *, refs: bool
+) -> tuple[dict[str, Any] | None, bytes | None] | None:
+    """The first prompt's fields and its record line, both None where there is none, or None
+    when the transcript cannot be read. `refs` also reads a Codex prompt's native reference."""
     try:
         with os.fdopen(runtime_io.open_harness(path), "rb") as source:
             remaining = 2 * 1024 * 1024
@@ -1612,7 +1642,7 @@ def first_prompt(
                 if sender and (harness_control_prompt(config, body) or not named):
                     continue
                 rendered = prompt_title(config, body, records.INSTRUCTION_CAP_CHARS)
-                result = {
+                result: dict[str, Any] = {
                     "first_prompt": records.safe_text(rendered, records.INSTRUCTION_CAP_CHARS + 1),
                     "first_prompt_at": at if at > 0 else None,
                     # The raw body, as the shared rule requires: only its
@@ -1620,21 +1650,14 @@ def first_prompt(
                     "first_prompt_control": harness_control_prompt(config, body),
                     "first_prompt_sender": named or None,
                 }
-                if harness == "codex" and sid:
+                if refs and harness == "codex" and sid:
                     result["native_first_prompt"] = _codex_prompt_ref(
                         config, state, path, record, sid
                     )
-                break
+                return result, raw
     except OSError:
-        return empty
-    with state.cache_lock:
-        runtime_state.bounded_put(
-            state.metadata_cache,
-            key,
-            {"stamp": stamp, "result": result},
-            limit=config.max_cache_entries,
-        )
-    return result
+        return None
+    return None, None
 
 
 def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, float, str] | None:

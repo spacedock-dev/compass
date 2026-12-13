@@ -7169,6 +7169,12 @@ and each was settled on the withholding side.
   2026-09-24 are, counts from its `read_at` instead, so work after it still says so. "Analyze again"
   is drawn in the banner only where a press would run: a reader, no refusal, no job, and no question
   before the press standing, which Keep answers.
+  Clarified 2026-12-13: the agent's final answer on a stopped session (the `result` entry
+  `semantic_history` adds from a row's `last_output`) is dated at the turn's observed stop, not at
+  the row's `last_activity`. `last_activity` is the transcript's file time, and a Codex rollout's
+  trailing bookkeeping moves it past `task_complete` (62 ms on the rollout that showed it). A
+  last-turn reading's `evidence_through` stops at that stop, so the answer dated after it marked
+  every such reading "New work since this analysis" the moment it was stored.
 - Not accurate is a toggle on the reading shown, posted through `POST /api/annotate` with the
   reading's `read_at`, and the store refuses a mark naming any other reading. Only the token is
   stored. A press the store does not take says so under the button until the next press.
@@ -11132,6 +11138,14 @@ tentative lean. Only this layer is in force.
 The board keeps its steps in `frontend/src/drift/nextStep.ts`. The [Paseo panel](design-paseo-plugin.md#one-session-for-the-open-panel) and terminal share `drift_steps.py`. `nextStep.test.ts` enumerates the
 producer's own vocabulary (every withheld token, line reason and level reason) and fails until a
 reason added there has a step.
+
+Added 2026-12-13: the reading's answer is one more input. Where it is "A check failed" (a check
+failed after the reader's last message and has not passed since), the generic "Run a check that
+shows …" step on the card and under each Can't tell line becomes "Fix the failing check and run it
+again, then check progress again." The board, the Paseo panel and `--drift` all say it. The server
+publishes that answer as `failed_check` in the drift view, so the terminal can say it without the
+page's entries. Before this, the card answered "A check failed" and the step under it asked for a
+check, and on Codex, which has no level reason, the card's step asked for one too.
 
 ## Owner ruling 2026-12-01: a tentative lean beside Can't tell
 

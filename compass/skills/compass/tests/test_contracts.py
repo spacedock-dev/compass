@@ -2436,9 +2436,11 @@ class RuntimeImportGraphTest(unittest.TestCase):
         },
         # Semantic history is a pure reducer over bounded records and process
         # state. Project composition owns the higher-level joins.
+        # `reading.observed_stop` dates a stopped session's final answer at its turn stop.
         "compass_runtime.semantic_history": {
             "compass_runtime.config",
             "compass_runtime.io",
+            "compass_runtime.reading",
             "compass_runtime.records",
             "compass_runtime.state",
         },

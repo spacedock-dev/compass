@@ -444,7 +444,7 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
         return drift_steps.ABSENCE["no-lines"]
     if coverage.get("unread_checks", 0) > 0:
         return drift_steps.ABSENCE["cut-short"]
-    return drift_steps.reason(reasons)
+    return drift_steps.reason(reasons, failed_check=answer == "failed-check")
 
 
 def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_view.Entry]) -> bool:
@@ -506,6 +506,38 @@ def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | N
     return drift_steps.ABSENCE["not-checked" if route.get("provider") else "no-reader"]
 
 
+def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptChoice | None:
+    """The first prompt's whole words up to the goal store's bound, with `cut` past it, or None.
+
+    The row's `first_prompt` is a 140-character preview of the first line. A draft adopted
+    from it stored the preview as the goal, so the panel drafts these words instead, and
+    `first-prompt` adoption accepts them. A clipped excerpt is marked as such, item 2 of
+    [DEC-24](docs/design-reading-a-session.md#dec-24-your-intent-is-a-drafted-goal-and-a-checklist-and-a-correction-is-yours-to-copy).
+    """
+    source = records.first_prompt_source(row)
+    text, at = annotation_store.prompt_candidate(dict(row), source)
+    harness, sid = row_progress.identity(row)
+    config, state = app.config, app.state
+    path = observer.resolve_transcript(config, state, harness, sid) if text and at else None
+    found = project_context.first_prompt_words(config, state, path, harness, sid) if path else None
+    if at is None or found is None or reading.valid_prompt_time(found[1]) != at:
+        return None
+    fact_id, _, words, cut = found
+    return annotation_store.prompt_choice(
+        fact_id, at, words, config.annotation_goal_cap_chars, cut=cut
+    )
+
+
+def _whole_draft(app: Application, session: Row, draft: Row) -> Row:
+    if draft["source"] != records.first_prompt_source(session):
+        return {"cut": False, **draft}
+    whole = first_prompt_choice(app, session)
+    if whole is None:
+        # Unread whole words leave the preview, which is an excerpt when the preview was clipped.
+        return {**draft, "cut": str(draft["text"]).endswith("\u2026")}
+    return {**draft, "text": whole["text"], "cut": whole["cut"]}
+
+
 def panel(
     app: Application,
     board: Row,
@@ -543,6 +575,9 @@ def panel(
     scan = drift_view.work_row(context, "tool_reports", session) or {}
     published = drift_view.work_row(context, "analysis_levels", session) or {}
     answer = drift_view.reading_answer(view, assessment, entries, scan)
+    # Codex gets departures and no level, owner ruling 4 in
+    # [the Paseo record](docs/design-paseo-plugin.md#compass-rules).
+    levelled = harness != "codex"
     step = (
         _next_step(board, row, view, entries, answer, published, paused=paused)
         if available and (assessment or not job)
@@ -577,6 +612,8 @@ def panel(
         )
     ):
         draft = None
+    if draft:
+        draft = _whole_draft(app, session, draft)
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
         "running_for_seconds": _running_for_seconds(row, board, session.get("state")),
@@ -587,13 +624,17 @@ def panel(
         "draft": draft,
         "drift_view": view,
         "next_step": drift_steps.panel_step(
-            step, press=bool(route and route.get("provider")), paused=paused
+            step, press=bool(route and route.get("provider")), paused=paused, levels=levelled
         )
         if step
         else None,
         "line_steps": {
             line["key"]: drift_steps.panel_step(
-                drift_steps.line(line.get("why", ""), line.get("limit", "")),
+                drift_steps.line(
+                    line.get("why", ""),
+                    line.get("limit", ""),
+                    failed_check=answer == "failed-check",
+                ),
                 press=False,
                 paused=paused,
             )

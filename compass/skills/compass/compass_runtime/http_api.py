@@ -5289,6 +5289,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             latest_source_lookup=(lambda: _latest_codex_source(application, rows[0]))
             if harness == "codex" and source == "latest-prompt"
             else None,
+            whole_first_prompt=lambda: paseo.first_prompt_choice(application, rows[0]),
             chosen=(
                 self._chosen_prompt(rows[0], payload.get("prompt_fact"))
                 if source == runtime_reading.PROMPT_CHOSEN

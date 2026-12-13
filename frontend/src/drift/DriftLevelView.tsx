@@ -21,6 +21,7 @@ import { readingRoute, readingsOff, routeRefusal } from './route';
 import {
   absenceStep,
   levelStep,
+  failedStep,
   reasonsStep,
   STEPS,
   withheldStep,
@@ -298,6 +299,7 @@ const afterDirection = (step: NextStep, unsettled: boolean): NextStep =>
 function noEvidence(
   model: ReturnType<typeof useDrift>['model'],
   reasons: readonly unknown[],
+  failed: boolean,
 ): readonly [string, NextStep] {
   const generic = 'The record did not give Compass enough evidence to place the work on the scale.';
   const { shape, annotation } = model;
@@ -317,7 +319,7 @@ function noEvidence(
   // Only a check that did not fit is something the Prompt size limit changes: a message tail cut short or
   // passes left unlisted are not bound by it, so they say what was missed and leave the step to the reason.
   if (cut && coverage.unread_checks > 0) return [sentence, absenceStep('cut-short')];
-  return [sentence, reasonsStep(reasons) ?? absenceStep('no-check-shown')];
+  return [sentence, failedStep(reasonsStep(reasons) ?? absenceStep('no-check-shown'), failed)];
 }
 
 /* The word, the sentence under it and the one next step, for every absence the card draws, and the lean that
@@ -381,7 +383,7 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
           : `The check covered only the first ${formatDurationWords(early)} of the session.`,
         absenceStep('too-early'),
       ];
-    const [sentence, step] = noEvidence(model, reasons);
+    const [sentence, step] = noEvidence(model, reasons, answer.kind === 'failed-check');
     // Only here, where the rows themselves found nothing: a lean qualifies that Can't tell and sets nothing.
     return [
       GLOSSARY.cantTell.plain,
