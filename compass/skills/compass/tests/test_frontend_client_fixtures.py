@@ -157,9 +157,11 @@ class ClientContractFixtureTest(unittest.TestCase):
             held_context["sources"]["work"]["drift_views"],
         )
         (view,) = held_context["sources"]["work"]["drift_views"]
-        # Completed, so not "so far"; and out of date once the session worked on, so no level.
+        # Completed, so not "so far". The final answer ended the turn the check read, dated at the
+        # stop, so it is no work after the check and the level stands.
         self.assertFalse(view["so_far"])
-        self.assertEqual(("work", None), (view["stale"]["kind"], view["pill"]))
+        self.assertIsNone(view["stale"])
+        self.assertEqual("medium", view["pill"]["level"])
         results = [fact for fact in held_context["semantic"]["facts"] if fact["type"] == "result"]
         self.assertTrue(results)
         self.assertEqual(

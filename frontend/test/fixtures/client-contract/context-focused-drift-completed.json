@@ -52,7 +52,7 @@
         "facts": [
           {
             "actor_claim": "assistant final-answer record",
-            "at": 1899999995.0,
+            "at": 1899999400.0,
             "detail": "The local parser checks passed.",
             "evidence": {
               "confidence": "exact",
@@ -116,14 +116,14 @@
         "history": {
           "cursors": {
             "claude:a1b2c3d4": {
-              "at": 1899999995.0,
+              "at": 1899999400.0,
               "event_id": "final:claude:a1b2c3d4:1899999995.000000"
             }
           },
           "event_count": 2,
           "events": [
             {
-              "at": 1899999995.0,
+              "at": 1899999400.0,
               "event_id": "final:claude:a1b2c3d4:1899999995.000000",
               "event_type": "final_output",
               "source_identity": "claude:a1b2c3d4",
@@ -346,6 +346,7 @@
               "drafted": false,
               "entry_count": 2,
               "estimate": null,
+              "failed_check": false,
               "harness": "claude",
               "latest_check_withheld": false,
               "limited": true,
@@ -372,16 +373,17 @@
               ],
               "live_on": false,
               "malformed": "",
-              "pill": null,
+              "pill": {
+                "level": "medium",
+                "so_far": false,
+                "source": "analysis"
+              },
               "priors": [],
               "reading": true,
               "revision": 1,
               "sid": "a1b2c3d4",
               "so_far": false,
-              "stale": {
-                "before": null,
-                "kind": "work"
-              },
+              "stale": null,
               "unsettled": false,
               "unsettled_count": 0,
               "window_count": null
@@ -488,7 +490,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "8261",
+      "Content-Length": "8306",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

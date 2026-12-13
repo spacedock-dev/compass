@@ -83,6 +83,10 @@ HARNESSES = frozenset({"claude"})
 
 OUTCOME_STORED = "stored"
 OUTCOME_UNCHANGED = "unchanged"
+# This exact copy is still waiting for its message at a position that can match, so a repeat
+# press changes nothing. Unlike `unchanged`, which also answers a copy a bound dropped, it says
+# the copy is held. A recognised copy has left the waiting list, so copying it again is new.
+OUTCOME_HELD = "held"
 OUTCOME_REFUSED = "refused"
 OUTCOME_UNWRITABLE = "unwritable"
 
@@ -285,6 +289,16 @@ def transcript_position(
     return (info.st_ino, info.st_size)
 
 
+def _usable(copy: Copy, ino: int, size: int) -> bool:
+    """Whether a copy can still match in the transcript at `ino`, now `size` bytes long.
+
+    A replaced transcript (a new inode) or one now shorter than where the copy was made is
+    skipped. One cut short and regrown past that point on the same inode can still match;
+    Claude Code only appends, and the digest must still be exact.
+    """
+    return copy["ino"] == ino and copy["offset"] <= size
+
+
 def _locked_update(
     config: RuntimeConfig,
     change: Any,
@@ -335,8 +349,9 @@ def register(
 
     `position` is where the session's transcript ended when the copy was made
     (`transcript_position`); only a message written past it can match, whatever its clock says.
-    A digest still waiting for its message answers `unchanged` and keeps its first position, so
-    a second registration cannot move where it matches from or earn a second match.
+    A digest still waiting at a position the matcher can use (`_usable`) answers `held` and
+    keeps its first position, so a second registration cannot move where it matches from or
+    earn a second match. One waiting at a position it cannot use is replaced.
     """
     key = _key(harness, sid)
     moment = reading.valid_prompt_time(now)
@@ -359,14 +374,23 @@ def register(
         "folded": folded_digest(text),
     }
 
+    held_already = False
+
     def change(stored: dict[tuple[str, str], Held]) -> dict[tuple[str, str], Held] | None:
+        nonlocal held_already
         prior = stored.get(key, Held((), ()))
-        if any(held["digest"] == copy["digest"] for held in prior.copies):
+        same = [held for held in prior.copies if held["digest"] == copy["digest"]]
+        if any(_usable(held, copy["ino"], copy["offset"]) for held in same):
+            held_already = True
             return None
-        stored[key] = _held((*prior.copies, copy), prior.matches)
+        # A held copy the matcher would skip, made before the transcript was replaced or cut
+        # short, can never match, so it gives way to this one at where the record ends now.
+        kept = tuple(held for held in prior.copies if held["digest"] != copy["digest"])
+        stored[key] = _held((*kept, copy), prior.matches)
         return stored
 
-    return _locked_update(config, change, diagnostic_sink, required_copy=(key, copy))
+    outcome = _locked_update(config, change, diagnostic_sink, required_copy=(key, copy))
+    return OUTCOME_HELD if held_already and outcome == OUTCOME_UNCHANGED else outcome
 
 
 def register_codex(config: RuntimeConfig, sid: str, *, now: float) -> str:
@@ -599,10 +623,7 @@ def _recognise(
     taken = {match["fact_id"] for match in held.matches}
     found: list[tuple[str, Match]] = []
     for copy in held.copies:
-        # A replaced transcript (a new inode) or one now shorter than where the copy was made is
-        # skipped. One cut short and regrown past that point on the same inode can still match;
-        # Claude Code only appends, and the digest must still be exact.
-        if copy["ino"] != ino or copy["offset"] > size:
+        if not _usable(copy, ino, size):
             continue
         for message in messages:
             if (

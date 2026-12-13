@@ -187,8 +187,8 @@
       "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -247,11 +247,11 @@
           "tool_output": "Tool output goes to the api."
         }
       },
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -291,11 +291,11 @@
           "result_source": "failed flag"
         }
       ],
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -680,6 +680,165 @@
       }
     },
     {
+      "name": "failed-no-lines",
+      "row": {
+        "annotation_lines_why": "No expected outcome typed.",
+        "annotation_line_1": ""
+      },
+      "assessment": {
+        "scope": "final",
+        "criteria": {
+          "goal": {
+            "result": "not verifiable from available evidence",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Ship the queue"
+          }
+        }
+      },
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag"
+        }
+      ],
+      "work": {
+        "tool_reports": [],
+        "analysis_levels": [
+          {
+            "harness": "claude",
+            "sid": "s1",
+            "level": "high",
+            "read_at": 1000,
+            "revision_read": 3,
+            "computed_at": 1000,
+            "reasons": [
+              "failed-check"
+            ],
+            "cites": [
+              "c1"
+            ]
+          }
+        ]
+      },
+      "step": "fixCheck",
+      "control": "check-progress",
+      "lines": {
+        "goal": "fixCheck"
+      }
+    },
+    {
+      "name": "retried-no-lines",
+      "row": {
+        "annotation_lines_why": "No expected outcome typed.",
+        "annotation_line_1": ""
+      },
+      "assessment": {
+        "scope": "final",
+        "criteria": {
+          "goal": {
+            "result": "not verifiable from available evidence",
+            "why": "",
+            "cites": [],
+            "detail": "",
+            "clause": "Ship the queue"
+          }
+        }
+      },
+      "facts": [
+        {
+          "fact_id": "p1",
+          "type": "user_message",
+          "by": "person:me",
+          "summary": "Entry p1",
+          "at": 510,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          }
+        },
+        {
+          "fact_id": "c1",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 450,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "failed",
+          "result_source": "failed flag",
+          "check_id": "a",
+          "result_at": 620
+        },
+        {
+          "fact_id": "p2",
+          "type": "tool_report",
+          "by": "agent",
+          "summary": "pytest",
+          "at": 850,
+          "source_session": {
+            "harness": "claude",
+            "sid": "s1"
+          },
+          "evidence": {
+            "source": "transcript",
+            "confidence": "exact"
+          },
+          "subject": "check",
+          "result": "passed",
+          "result_source": "passed flag",
+          "check_id": "a"
+        }
+      ],
+      "work": {},
+      "step": "addLine",
+      "control": "add-line",
+      "lines": {
+        "goal": "runCheckLine"
+      }
+    },
+    {
       "name": "no-reader",
       "assessment": {
         "scope": "final"
@@ -888,11 +1047,11 @@
         }
       ],
       "work": {},
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -1020,11 +1179,11 @@
         }
       ],
       "work": {},
-      "step": "runCheck",
+      "step": "fixCheck",
       "control": "check-progress",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -1335,10 +1494,10 @@
       ],
       "assessment": {},
       "control": "check-progress",
-      "step": "runCheck",
+      "step": "fixCheck",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     },
     {
@@ -1380,9 +1539,9 @@
       ],
       "assessment": {},
       "control": "none",
-      "step": "runCheck",
+      "step": "fixCheck",
       "lines": {
-        "goal": "runCheckLine",
+        "goal": "fixCheck",
         "line_1": "noChecks"
       },
       "routes": {}
@@ -1428,10 +1587,10 @@
         "evidence_through": null
       },
       "control": "check-progress",
-      "step": "runCheck",
+      "step": "fixCheck",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "fixCheck",
+        "line_1": "fixCheck"
       }
     }
   ]

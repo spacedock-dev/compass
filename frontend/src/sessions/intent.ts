@@ -112,6 +112,8 @@ export interface PromptCandidate {
   readonly text: string;
   readonly at: number | null;
   readonly source: string;
+  /** The words are an excerpt of the prompt: the server's `first_prompt_cut`, absent from an older one. */
+  readonly cut?: boolean;
 }
 
 export function canVerifyLatestPrompt(session: Row): boolean {
@@ -176,7 +178,11 @@ export function promptCandidate(
     if (!at) return null;
   }
   const named = source === 'first-prompt' ? firstPromptSource(session) : source;
-  return text ? { text, at: at !== null && at > 0 ? at : null, source: named } : null;
+  // The preview is the first line, bounded: the server says when it leaves words out (#1474).
+  const cut = source === 'first-prompt' && session['first_prompt_cut'] === true;
+  return text
+    ? { text, at: at !== null && at > 0 ? at : null, source: named, ...(cut ? { cut } : {}) }
+    : null;
 }
 
 export interface SessionGoalCandidate extends PromptCandidate {

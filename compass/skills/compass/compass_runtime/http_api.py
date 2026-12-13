@@ -5289,6 +5289,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             latest_source_lookup=(lambda: _latest_codex_source(application, rows[0]))
             if harness == "codex" and source == "latest-prompt"
             else None,
+            whole_first_prompt=lambda: paseo.first_prompt_choice(application, rows[0]),
+            expected_fact=payload.get("prompt_fact")
+            if source == records.first_prompt_source(rows[0])
+            else None,
             chosen=(
                 self._chosen_prompt(rows[0], payload.get("prompt_fact"))
                 if source == runtime_reading.PROMPT_CHOSEN
@@ -5727,11 +5731,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
             else copied_corrections.OUTCOME_REFUSED
         )
         unwritable = outcome == copied_corrections.OUTCOME_UNWRITABLE
+        answer: dict[str, bool] = {
+            "ok": not unwritable,
+            "registered": outcome == copied_corrections.OUTCOME_STORED,
+        }
+        # Only a copy the store already holds says so. A refusal and a dropped copy keep the
+        # bare answer, so an older client and a refused press read the same as before.
+        if outcome == copied_corrections.OUTCOME_HELD:
+            answer["unchanged"] = True
         self._send(
-            json.dumps(
-                {"ok": not unwritable, "registered": outcome == copied_corrections.OUTCOME_STORED},
-                separators=(",", ":"),
-            ).encode(),
+            json.dumps(answer, separators=(",", ":")).encode(),
             "application/json",
             503 if unwritable else 200,
         )

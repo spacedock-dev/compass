@@ -99,7 +99,7 @@ publish a missing answer. The names below identify today's producers in the
 | Identity and session state | Exists. `sessions.base_session` declares `harness`, `sid`, `resume_id`, `state`, `state_detail` and `ended_at`. Collectors and overlays fill them. Claude's full resume id can map to an eight-character board key. Show `annotation_binding_why` from `aggregate._attach_annotations` with the goal whenever supplied. Two session ids can share that prefix. No saved goal or known collision is required. |
 | Goal, source, time and revision | Exists. `annotations.published` through `aggregate._attach_annotations` gives `annotation_goal`, `annotation_goal_source`, `annotation_goal_source_at`, `annotation_goal_saved_at`, `annotation_at` and `annotation_revision`. Distinguish an unreadable goal from an empty one. `drift_view.intent_draft` derives a possible draft. New in #1424 is the combined answer that distinguishes a draft from saved words. |
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
-| Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale` and `latest_check_withheld`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
+| Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale`, `latest_check_withheld` and `failed_check`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
 | Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
 | One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both use `{sentence, control}` from `drift_steps.py`. |
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
@@ -123,6 +123,24 @@ sentence directs the reader to the Compass board. Draw no local control for thes
 four or for null. In particular, show "Resume AI use on the Compass board." Polling
 only reads the steps.
 
+The panel's own goal editor takes two of those steps, so the server sends `goal-editor`
+instead of `direction` or `add-line`. A later direction reads "You sent a later message.
+If it changes your goal, edit the goal to include it. If it doesn't, keep the goal on the
+Compass board. Then check progress again." Whether the message changed the goal is the
+reader's call, so the panel never says it did. New typed goal words move the floor a later
+direction is measured from, which settles it, as the board's Keep does; saving the same
+words leaves it open. Keep posts `settle_through` to `POST /api/annotate`, or keeps through
+`POST /api/reading`; the panel calls neither, so a reader whose message leaves the goal as
+it was keeps it on the board. A missing done line reads "Edit the goal to say what done
+looks like, then check progress again.", because the panel saves no outcome lines. Where no
+check shows the work done on a harness that gets a level, the card's step ends "Compass
+needs recorded evidence of the outcome, such as a passing test, before it gives a level."
+Codex gets no level, so its card never says that. Where the check failed, the card and
+each line say "Fix the failing check and run it again, then check progress again.", with
+or without a done line, and the card goes back to its usual step once the check passes.
+The drift view's `failed_check` carries that answer. A line whose step would repeat the
+card's, sentence and control alike, is left out of `line_steps`, so one step is asked once.
+
 The whole answer comes first. A failed check after the reader's words still counts
 in a short window unless the same check later passed. Only a Can't tell answer can
 be too early on the strength of the window alone. An unavailable view has no actions.
@@ -132,8 +150,20 @@ unverifiable claim and never repeats the card's Check progress button on a line.
 If a later direction disappears, it may have aged out without an answer.
 
 The panel keeps `draft` separate from saved words. Use its `source`, `text`, `at` and
-optional `fact_id` for adoption. A clipped session goal sets `cut`. A Codex prompt
-needs a native source and uses its time. The `goal_history` list runs newest first.
+optional `fact_id` for adoption. Every draft carries `cut`, and `cut: false` only where the
+words are shown whole. A session goal carries its own flag. A first-message draft holds that
+message's words up to the goal store's 1,000-character bound, not the board's 140-character
+preview, from whichever record holds them: a Codex mirror line, a message another session sent,
+or an ordinary prompt. Nothing bounds the text before it is masked and folded except that record's
+own line, so padding cannot hide a clip. `cut` is set past the bound. Words that cannot be read
+whole, or that belong to another record than the row's preview (a first prompt rewritten between
+the two reads, or on Codex another native message), leave the preview with `cut: true`, as does a
+latest-prompt draft. Adopting the whole words stores them; the preview still adopts. A first-prompt
+adoption that names a `prompt_fact` must name the row's own, and one that names none is the
+older client's preview request. A Codex prompt needs a native source and uses its time. The words
+are kept per transcript stamp, never the record, so polling unchanged bytes reads the opening once.
+The board's `/api/data` row carries `first_prompt_cut`, true where its preview leaves words out, and
+the board then marks its first-prompt draft as an excerpt. The `goal_history` list runs newest first.
 Consecutive saves of the same goal count once. Skip the current run and empty goals.
 Returning to earlier words after a change or clear starts a new run. An empty list means
 there are no earlier goals. Null means history is disabled, unreadable or inconsistent
@@ -250,9 +280,16 @@ A panel press is the reader's own. Omit `typed_action`. Use the displayed revisi
    first with `{harness, sid, receipt}` using the returned `copy_receipt`. HTTP 200 alone can hide a refusal.
    Under the 2026-12-12 ruling, Claude Code returns `registered: true` only if the new
    digest survives the limits on waiting copies and sessions and the write succeeds.
-   A waiting duplicate, an immediate eviction or an unreadable transcript position returns
-   `ok: true` and `registered: false`. A failed write returns 503 with both flags false.
-   Wait for a successful response with both `ok: true` and `registered: true` before copying or inserting.
+   An immediate eviction or an unreadable transcript position returns `ok: true` and
+   `registered: false`. A failed write returns 503 with both flags false. From 3.8.2, the same
+   words pressed again for a copy still waiting for its message return `ok: true`,
+   `registered: false` and `unchanged: true`; no refusal carries `unchanged`. A waiting copy
+   that can no longer match, because the transcript was replaced or cut short below where the
+   copy was made, is replaced by the new press and answers as a fresh registration. A copy
+   whose message was already recognised is no longer waiting, so copying it again is new.
+   Wait for a successful response with `ok: true` and either `registered: true` or, for Claude Code,
+   `unchanged: true` before copying or inserting. Before 3.8.2 a repeat press read as a refusal,
+   because the board answered a held copy and a refused one alike.
    Without registration confirmation, leave the clipboard and composer draft untouched. Never send the draft.
 
 The [owner's polling decision](https://github.com/spacedock-dev/compass/issues/1420)

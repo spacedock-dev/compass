@@ -680,6 +680,9 @@ def base_session(harness: str, sid: Any, project: str) -> Session:
         # The name of the local Claude Code session that sent the first prompt, or None when the
         # reader typed it (`records.peer_prompt`, #1354).
         "first_prompt_sender": None,
+        # True when `first_prompt`, a bounded first line, leaves any of the message's words out,
+        # so a goal drafted from it is marked as an excerpt (#1474).
+        "first_prompt_cut": False,
         # The `/goal` a Claude Code session holds, `{"text", "at"}`, or None. None is also what a
         # session from before `/goal` publishes, so absence reads the same as "never set one".
         "session_goal": None,

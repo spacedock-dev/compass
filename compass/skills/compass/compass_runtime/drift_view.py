@@ -430,11 +430,14 @@ def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] 
         at = native["at"] if native is not None else None
     if not text:
         return None
+    # The preview is the first line, bounded: the server says when it leaves words out (#1474).
+    cut = source == "first-prompt" and session.get("first_prompt_cut") is True
     return {
         "text": text,
         "at": at if at is not None and at > 0 else None,
         "source": records.first_prompt_source(session) if source == "first-prompt" else source,
         **({"fact_id": native["fact_id"]} if native else {}),
+        **({"cut": True} if cut else {}),
     }
 
 
@@ -2021,6 +2024,17 @@ def derive(
     )
     withheld = latest_check_withheld(parts.annotation)
     owned = _truthy(raw) or _get(parts.annotation, "reading_refused") is True
+    # The answer `ReadingResult` heads with "A check failed", so a client that prints a row's next
+    # step names the failure as the page does.
+    failed_check = (
+        parts.shape is not None
+        and not parts.shape.malformed
+        and _is_record(raw)
+        and reading_answer(
+            view, raw, parts.entries, work_row(context, "tool_reports", session) or {}
+        )
+        == "failed-check"
+    )
     shown = analysis if owned else estimate
     pill = None
     if (
@@ -2061,6 +2075,7 @@ def derive(
         "so_far": parts.shape is not None and parts.shape.scope == "mid-flight",
         "stale": stale,
         "latest_check_withheld": withheld,
+        "failed_check": failed_check,
     }
 
 

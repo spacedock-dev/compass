@@ -140,8 +140,9 @@ export const AMissingDirectionOffersAnotherCheck: Story = {
 };
 
 /* "Not enough evidence", split by what the reading itself says was missing. */
+/* No failed check: a failed one comes first (AFailedCheckComesBeforeAMissingDoneLine below). */
 export const NoDoneLinesAsksForOne: Story = {
-  ...scenario({ session: { ...READ(), annotation_line_1: '' }, facts: FACTS }),
+  ...scenario({ session: { ...READ(), annotation_line_1: '' }, facts: [PERSON, PASSED] }),
   play: async ({ canvasElement }) => {
     const line = await stepOf(canvasElement);
     await expect(wordsOf(line)).toBe(
@@ -150,6 +151,19 @@ export const NoDoneLinesAsksForOne: Story = {
     await expect(line).toHaveAttribute('data-next-step-control', 'add-line');
     await userEvent.click(within(line).getByRole('button', { name: 'Add a line' }));
     await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'));
+  },
+};
+
+/* A goal with no done line whose check failed: fixing the failure comes first, and once the check passes the
+   card asks for a done line again. */
+export const AFailedCheckComesBeforeAMissingDoneLine: Story = {
+  ...scenario({ session: { ...READ(), annotation_line_1: '' }, facts: [PERSON, FAILED] }),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(
+      'Next step · Fix the failing check and run it again, then check progress again.',
+    );
+    await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
   },
 };
 
@@ -190,7 +204,7 @@ export const ARecordReadCutShortSaysSoAndLinksSettings: Story = {
 };
 
 export const NoCheckShownAsksForOne: Story = {
-  ...scenario({ session: READ(), facts: FACTS }),
+  ...scenario({ session: READ(), facts: [PERSON, PASSED] }),
   play: async ({ canvasElement }) => {
     const line = await stepOf(canvasElement);
     await expect(wordsOf(line)).toBe(
@@ -198,6 +212,29 @@ export const NoCheckShownAsksForOne: Story = {
     );
     await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
     await expect(within(line).getByRole('button', { name: 'Go to Check progress' })).toBeVisible();
+  },
+};
+
+/* A check failed after your message and never passed again: the card and every Can't tell line say to fix
+   it, not to run some other check. */
+export const AFailedCheckSaysToFixIt: Story = {
+  ...scenario({ session: READ(), facts: FACTS }),
+  play: async ({ canvasElement }) => {
+    const fix = 'Next step · Fix the failing check and run it again, then check progress again.';
+    const line = await stepOf(canvasElement);
+    await expect(wordsOf(line)).toBe(fix);
+    await expect(line).toHaveAttribute('data-next-step-control', 'check-progress');
+    await openSessionTechnicalTab('Evidence');
+    const rows = await waitFor(() => {
+      const found = [...document.querySelectorAll<HTMLElement>('[data-next-result-row]')].filter(
+        (row) => row.querySelector('[data-next-step-line]'),
+      );
+      expect(found).not.toHaveLength(0);
+      return found;
+    });
+    for (const row of rows) {
+      await expect(wordsOf(row.querySelector('[data-next-step-line]') as HTMLElement)).toBe(fix);
+    }
   },
 };
 

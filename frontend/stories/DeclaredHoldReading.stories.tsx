@@ -90,7 +90,9 @@ export const CompletedReadingAndFinalResult: Story = {
     const canvas = within(canvasElement);
     const drift = await canvas.findByRole('region', { name: 'Is it on track?' });
     const progress = within(drift);
-    await expect(await progress.findByText('Out of date')).toBeVisible();
+    /* The final answer ended the turn the check read, so the reading stays current and keeps its level. */
+    await expect((await progress.findAllByText('Slightly off course'))[0]).toBeVisible();
+    await expect(progress.queryByText('Out of date')).toBeNull();
     const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
     const medium = /^Medium: 1 departure/;
     await expect(await evidence.findByText(medium)).toBeVisible();

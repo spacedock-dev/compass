@@ -282,6 +282,7 @@
           "first_prompt": "Synthetic task for Wire the parser.",
           "first_prompt_at": 1899999370.0,
           "first_prompt_control": false,
+          "first_prompt_cut": false,
           "first_prompt_sender": null,
           "focusable": false,
           "group": null,
@@ -455,6 +456,7 @@
           "first_prompt": "Synthetic task for Document the endpoint.",
           "first_prompt_at": 1899999310.0,
           "first_prompt_control": false,
+          "first_prompt_cut": false,
           "first_prompt_sender": null,
           "focusable": false,
           "group": null,
@@ -622,6 +624,7 @@
           "first_prompt": "Synthetic task for Review the diff.",
           "first_prompt_at": 1899999160.0,
           "first_prompt_control": false,
+          "first_prompt_cut": false,
           "first_prompt_sender": null,
           "focusable": false,
           "group": null,
@@ -726,7 +729,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "24540",
+      "Content-Length": "24621",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.2"

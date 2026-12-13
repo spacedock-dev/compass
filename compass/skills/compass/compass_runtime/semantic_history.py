@@ -12,7 +12,7 @@ import stat
 from typing import TYPE_CHECKING, Any
 
 from . import io as runtime_io
-from . import records
+from . import reading, records
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -508,6 +508,19 @@ def _event_from_fact(
     }
 
 
+def _answer_stop(session: Mapping[str, Any]) -> float | None:
+    """The newest stop the row holds, hook or transcript, or None."""
+    fields = ["finished_at"]
+    if str(session.get("harness") or "") in reading.TURN_STOP_HARNESSES:
+        fields.append("turn_end_at")
+    stops = [
+        float(stop)
+        for stop in (session.get(field) for field in fields)
+        if not isinstance(stop, bool) and isinstance(stop, (int, float)) and stop > 0
+    ]
+    return max(stops, default=None)
+
+
 def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     for session in sessions:
@@ -524,6 +537,18 @@ def _final_output_events(sessions: Iterable[Mapping[str, Any]]) -> list[dict[str
         )[:RESULT_DETAIL_CAP_CHARS]
         summary = records.safe_text(" ".join(exact.split()), 112)
         event_id = f"final:{harness}:{sid}:{float(at):.6f}"
+        # `last_activity` is the file's mtime, which a Codex rollout's trailing bookkeeping moves
+        # past `task_complete`: measured 62 ms on a real rollout. Dated there, the answer read as
+        # work after every last-turn check, whose newest entry stops at the turn's stop, so a
+        # check was out of date the moment it was stored. The answer ended the newest turn, so it
+        # takes the newest stop the row holds. Not simply the hook's, which `observed_stop` would
+        # prefer: with a later turn's hooks missed, the hook is an earlier turn's, older than the
+        # stop the transcript records, and dating the later answer there hid it from every check
+        # made between the two. The id keeps the mtime, so a history written before this
+        # re-dates in place.
+        stop = _answer_stop(session)
+        if stop is not None and stop <= at:
+            at = stop
         work_item_id = f"session:{harness}:{sid}"
         fact = {
             "fact_id": event_id,

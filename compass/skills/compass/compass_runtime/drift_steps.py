@@ -11,6 +11,7 @@ class Step(TypedDict):
 
 
 # Keep the board's controls even where a client can only point to them on the board.
+# `PANEL_CONTROLS` names the two the panel does in its own goal editor instead.
 STEPS: Final[dict[str, Step]] = {
     "settleDirection": Step(
         sentence="Settle the direction on the Compass board, then check progress again.",
@@ -268,6 +269,16 @@ STEPS: Final[dict[str, Step]] = {
 
 # The panel has its own goal editor and composer. Other actions live on the board.
 PANEL_WORDS: Final[dict[str, str]] = {
+    # Typed goal words move the floor a later direction is measured from, so editing the goal
+    # settles it, as the board's Keep does. Whether the message changed the goal is the
+    # reader's call, never Compass's (`docs/design-reading-a-session.md`), and the panel has no
+    # Keep of its own, so both answers are offered.
+    "settleDirection": (
+        "You sent a later message. If it changes your goal, edit the goal to include it. If it "
+        "doesn't, keep the goal on the Compass board. Then check progress again."
+    ),
+    # The panel saves no outcome lines, so done goes in the goal.
+    "addLine": "Edit the goal to say what done looks like, then check progress again.",
     "raisePrompt": (
         "Raise the Prompt size limit in Settings on the board so the check reads more of the "
         "record, then check progress again. A larger check uses more of your AI allowance."
@@ -291,10 +302,23 @@ PANEL_WORDS: Final[dict[str, str]] = {
 }
 
 
-def panel_step(name: str, *, press: bool, paused: bool) -> Step:
+PANEL_CONTROLS: Final[dict[str, str]] = {"settleDirection": "goal-editor", "addLine": "goal-editor"}
+
+# Said once, after the card's step, where no check shows the work done and the harness gets a
+# level, so a reader learns why the answer stays Can't tell. A level can also rest on a
+# departure or a failed check (`levels.analysis_level`), so the note names evidence of the
+# outcome, a passing test being one kind, never a test as the only way. Codex gets no level.
+LEVEL_NOTE: Final = (
+    "Compass needs recorded evidence of the outcome, such as a passing test, before it gives a "
+    "level."
+)
+LEVEL_NOTE_STEPS: Final = ("runCheck", "runCheckLine", "addLine")
+
+
+def panel_step(name: str, *, press: bool, paused: bool, levels: bool = False) -> Step:
     """NextStepLine omits the card's own press and never repeats it on a row."""
     step = STEPS[name]
-    control = step["control"]
+    control = PANEL_CONTROLS.get(name, step["control"])
     if (
         (control == "check-progress" and (not press or name == "checkFirst"))
         or (control == "resume-ai" and not paused)
@@ -302,6 +326,8 @@ def panel_step(name: str, *, press: bool, paused: bool) -> Step:
     ):
         control = None
     sentence = PANEL_WORDS.get(name, step["sentence"]).replace("on this page", "in this panel")
+    if levels and name in LEVEL_NOTE_STEPS:
+        sentence = f"{sentence} {LEVEL_NOTE}"
     return Step(sentence=sentence, control=control)
 
 
@@ -463,14 +489,23 @@ def withheld(token: str, *, paused: bool) -> str:
     return WITHHELD.get(token, "tryAgain")
 
 
-def line(why: str, limit: str) -> str:
-    return LINE.get(why or limit, LINE[""])
+def failed(name: str, *, failed_check: bool) -> str:
+    """`failedStep`: where the reading's answer is a failed check, fixing it comes before running
+    one, so the generic run-a-check step names the failure instead."""
+    return "fixCheck" if failed_check and name in ("runCheck", "runCheckLine") else name
 
 
-def reason(reasons: list[str]) -> str:
+def line(why: str, limit: str, *, failed_check: bool = False) -> str:
+    return failed(LINE.get(why or limit, LINE[""]), failed_check=failed_check)
+
+
+def reason(reasons: list[str], *, failed_check: bool = False) -> str:
     # A fix takes precedence over a description of what the record lacks.
     names = [LEVEL[token] for token in reasons if token in LEVEL]
-    return next(
-        (name for name in names if name not in ("noAction", "nameFolder")),
-        names[0] if names else ABSENCE["no-check-shown"],
+    return failed(
+        next(
+            (name for name in names if name not in ("noAction", "nameFolder")),
+            names[0] if names else ABSENCE["no-check-shown"],
+        ),
+        failed_check=failed_check,
     )

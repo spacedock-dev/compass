@@ -539,7 +539,9 @@ _CODEX_SCAN_MARKERS: Final = (
 )
 
 
-def _codex_scan_record(record: dict[str, Any]) -> tuple[str, str, float]:
+def _codex_scan_record(
+    record: dict[str, Any], *, cap: int = records.EXTRACT_TEXT_CAP_CHARS
+) -> tuple[str, str, float]:
     """Classify one Codex rollout record for the instruction scan.
 
     BOTH shapes of each thing are read, and that is not belt-and-braces. The
@@ -609,7 +611,7 @@ def _codex_scan_record(record: dict[str, Any]) -> tuple[str, str, float]:
     # Apply it to both captured Codex user shapes, never to agent commentary or other output.
     if found[0] == "prompt" and records.codex_compass_command(found[1]):
         return ("", "", at)
-    return (found[0], records.extract_text(found[1]), at)
+    return (found[0], records.extract_text(found[1], cap=cap), at)
 
 
 _CodexCandidates = tuple[
@@ -1576,6 +1578,7 @@ def first_prompt(
         "first_prompt_at": None,
         "first_prompt_control": False,
         "first_prompt_sender": None,
+        "first_prompt_cut": False,
     }
     try:
         stat = os.stat(path)
@@ -1587,7 +1590,56 @@ def first_prompt(
         cached = state.metadata_cache.get(key)
     if cached is not None and cached.get("stamp") == stamp:
         return dict(cached["result"])
-    result = empty
+    found = _scan_first_prompt(config, state, path, harness, sid, refs=True)
+    if found is None:
+        return empty
+    result = found[0] or empty
+    with state.cache_lock:
+        runtime_state.bounded_put(
+            state.metadata_cache,
+            key,
+            {"stamp": stamp, "result": result},
+            limit=config.max_cache_entries,
+        )
+    return result
+
+
+def first_prompt_record(
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str, *, sid: str = ""
+) -> tuple[dict[str, Any], dict[str, Any], int] | None:
+    """What `first_prompt` publishes, read again through the same bounded scan, with the record
+    it came from and that record's length in bytes, or None.
+
+    The record is never cached here: one line can be the whole 2 MiB scan. Only the Paseo
+    panel's first-message words ask (`project_context.first_prompt_words`), which keeps its
+    bounded, masked result instead.
+    """
+    found = _scan_first_prompt(config, state, path, harness, sid, refs=True)
+    if found is None or found[0] is None or found[1] is None:
+        return None
+    try:
+        record = json.loads(found[1])
+    except (ValueError, RecursionError):
+        return None
+    return (found[0], record, len(found[1])) if isinstance(record, dict) else None
+
+
+def _preview_cut(config: RuntimeConfig, body: str, preview: str) -> bool:
+    """Whether the first prompt's preview leaves any of its words out: the character bound,
+    a line after the first, or a body the record reader bounded without a mark."""
+    if len(body) >= records.EXTRACT_TEXT_CAP_CHARS:
+        return True
+    if _COMMAND_NAME_RE.search(body):
+        return preview != (prompt_title(config, body, None) or "")
+    untagged = _PROMPT_TAG_RE.sub("", records.redact_secrets(body))
+    return preview != " ".join(shorten_paths(config, untagged).split())
+
+
+def _scan_first_prompt(
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str, sid: str, *, refs: bool
+) -> tuple[dict[str, Any] | None, bytes | None] | None:
+    """The first prompt's fields and its record line, both None where there is none, or None
+    when the transcript cannot be read. `refs` also reads a Codex prompt's native reference."""
     try:
         with os.fdopen(runtime_io.open_harness(path), "rb") as source:
             remaining = 2 * 1024 * 1024
@@ -1612,37 +1664,37 @@ def first_prompt(
                 if sender and (harness_control_prompt(config, body) or not named):
                     continue
                 rendered = prompt_title(config, body, records.INSTRUCTION_CAP_CHARS)
-                result = {
-                    "first_prompt": records.safe_text(rendered, records.INSTRUCTION_CAP_CHARS + 1),
+                preview = records.safe_text(rendered, records.INSTRUCTION_CAP_CHARS + 1)
+                result: dict[str, Any] = {
+                    "first_prompt": preview,
                     "first_prompt_at": at if at > 0 else None,
                     # The raw body, as the shared rule requires: only its
                     # opening tag says a command was a local one (DRC-4764).
                     "first_prompt_control": harness_control_prompt(config, body),
                     "first_prompt_sender": named or None,
+                    # The preview is the first line, bounded, so a draft made from it says when
+                    # it is an excerpt (#1474).
+                    "first_prompt_cut": _preview_cut(config, body, preview),
                 }
-                if harness == "codex" and sid:
+                if refs and harness == "codex" and sid:
                     result["native_first_prompt"] = _codex_prompt_ref(
                         config, state, path, record, sid
                     )
-                break
+                return result, raw
     except OSError:
-        return empty
-    with state.cache_lock:
-        runtime_state.bounded_put(
-            state.metadata_cache,
-            key,
-            {"stamp": stamp, "result": result},
-            limit=config.max_cache_entries,
-        )
-    return result
+        return None
+    return None, None
 
 
-def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, float, str] | None:
+def _first_prompt_record(
+    record: dict[str, Any], harness: str, *, cap: int = records.EXTRACT_TEXT_CAP_CHARS
+) -> tuple[str, float, str] | None:
     """A record's prompt as (text, time, sender), or None. The sender is "" unless the text is
-    a verified local peer's (`records.peer_prompt`), which only a Claude Code transcript has."""
+    a verified local peer's (`records.peer_prompt`), which only a Claude Code transcript has.
+    The text is bounded at `cap`, without a mark; a verified peer's body is never bounded."""
     sender = ""
     if harness == "codex":
-        kind, body, at = _codex_scan_record(record)
+        kind, body, at = _codex_scan_record(record, cap=cap)
         if kind != "prompt":
             return None
     elif harness == "claude":
@@ -1655,7 +1707,7 @@ def _first_prompt_record(record: dict[str, Any], harness: str) -> tuple[str, flo
             signal = records._turn_signal(record, "claude")  # noqa: SLF001
             if not signal or signal[0] != "prompt":
                 return None
-            body = records.extract_text(records.message_dict(record).get("content"))
+            body = records.extract_text(records.message_dict(record).get("content"), cap=cap)
         at = records.parse_ts(record.get("timestamp") or "") or 0.0
     else:
         return None

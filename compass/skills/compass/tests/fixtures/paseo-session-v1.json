@@ -105,7 +105,8 @@
         },
         "so_far": true,
         "stale": null,
-        "latest_check_withheld": false
+        "latest_check_withheld": false,
+        "failed_check": false
       },
       "next_step": null,
       "line_steps": {},
@@ -261,7 +262,8 @@
         "text": "Review the queue",
         "at": 1790222395.0,
         "source": "first-prompt",
-        "fact_id": "u1"
+        "fact_id": "u1",
+        "cut": true
       },
       "drift_view": {
         "harness": "codex",
@@ -286,7 +288,8 @@
         "pill": null,
         "so_far": false,
         "stale": null,
-        "latest_check_withheld": false
+        "latest_check_withheld": false,
+        "failed_check": false
       },
       "next_step": {
         "sentence": "Check progress to read the record against your goal.",
@@ -485,7 +488,8 @@
         "text": "Review the queue",
         "at": 1790222395.0,
         "source": "first-prompt",
-        "fact_id": "u1"
+        "fact_id": "u1",
+        "cut": true
       },
       "drift_view": {
         "harness": "codex",
@@ -510,7 +514,8 @@
         "pill": null,
         "so_far": false,
         "stale": null,
-        "latest_check_withheld": false
+        "latest_check_withheld": false,
+        "failed_check": false
       },
       "next_step": {
         "sentence": "Check progress to read the record against your goal.",
@@ -660,7 +665,8 @@
           "kind": "work",
           "before": 1790218820.0
         },
-        "latest_check_withheld": false
+        "latest_check_withheld": false,
+        "failed_check": false
       },
       "next_step": {
         "sentence": "Check progress again for a reading of the work and goal as they are now.",
@@ -862,7 +868,8 @@
           "kind": "work",
           "before": 1793329205.0
         },
-        "latest_check_withheld": false
+        "latest_check_withheld": false,
+        "failed_check": false
       },
       "next_step": {
         "sentence": "Check progress again for a reading of the work and goal as they are now.",
@@ -1022,11 +1029,12 @@
         "pill": null,
         "so_far": true,
         "stale": null,
-        "latest_check_withheld": false
+        "latest_check_withheld": false,
+        "failed_check": false
       },
       "next_step": {
-        "sentence": "Settle the direction on the Compass board, then check progress again.",
-        "control": "direction"
+        "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal on the Compass board. Then check progress again.",
+        "control": "goal-editor"
       },
       "line_steps": {
         "goal": {
@@ -1188,7 +1196,8 @@
         "pill": null,
         "so_far": true,
         "stale": null,
-        "latest_check_withheld": false
+        "latest_check_withheld": false,
+        "failed_check": false
       },
       "next_step": {
         "sentence": "Edit the goal to say what should be true when the work is done, then check progress again.",
@@ -1349,7 +1358,8 @@
         "pill": null,
         "so_far": true,
         "stale": null,
-        "latest_check_withheld": true
+        "latest_check_withheld": true,
+        "failed_check": false
       },
       "next_step": {
         "sentence": "Resume AI use on the Compass board.",

@@ -4371,6 +4371,8 @@ def adopt(  # noqa: PLR0913
     chosen: PromptChoice | None = None,
     native_source_lookup: Callable[[], Sequence[Mapping[str, Any]]] | None = None,
     latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
+    whole_first_prompt: Callable[[], PromptChoice | None] | None = None,
+    expected_fact: Any = None,
     receipt: MutableMapping[str, int] | None = None,
     read_from_now: bool = False,
     empty_intent_only: bool = False,
@@ -4381,6 +4383,12 @@ def adopt(  # noqa: PLR0913
     `chosen` is the server's own `prompt_choices` entry for a `chosen-prompt`
     adoption, found by the fact id the page sent; it is the only source that
     resolves that token, so a page cannot name its own words.
+
+    `whole_first_prompt` is the server's own read of the first prompt's whole words, up to the
+    goal's cap (`paseo.first_prompt_choice`). A first-prompt adoption naming those words instead
+    of the row's 140-character preview stores them; the preview is still accepted. A first-prompt
+    adoption that names a fact (`expected_fact`, the page's `prompt_fact`) must name the row's
+    own; one that names none is the older page's preview request and is read as before.
 
     `reject_discarded` keeps Analyze from reviving words discarded meanwhile,
     checked under the writer lock without forbidding saved outcome lines.
@@ -4402,6 +4410,8 @@ def adopt(  # noqa: PLR0913
         now,
         chosen=chosen,
         latest_source_lookup=latest_source_lookup,
+        whole_first_prompt=whole_first_prompt,
+        expected_fact=expected_fact,
     )
     keep = settle_through is not None
     if (
@@ -4433,7 +4443,7 @@ def adopt(  # noqa: PLR0913
     )
 
 
-def _adoption(
+def _adoption(  # noqa: PLR0913 - one keyword per source an adoption may resolve through
     row: Mapping[str, Any],
     source: str,
     expected_text: Any,
@@ -4442,6 +4452,8 @@ def _adoption(
     *,
     chosen: PromptChoice | None = None,
     latest_source_lookup: Callable[[], Mapping[str, Any] | None] | None = None,
+    whole_first_prompt: Callable[[], PromptChoice | None] | None = None,
+    expected_fact: Any = None,
 ) -> dict[str, Any] | None:
     """The source this adoption resolves to from the server's own row, or None to refuse."""
     verify_latest = (
@@ -4453,7 +4465,24 @@ def _adoption(
     elif source == reading.PROMPT_CHOSEN:
         text, at = (chosen["text"], chosen["at"]) if chosen else ("", None)
     else:
+        if expected_fact is not None and source == records.first_prompt_source(row):
+            native = (
+                codex_holds.prompt_reference(row, source) if row.get("harness") == "codex" else None
+            )
+            # The words a page drafted belong to the fact it names, so another fact refuses.
+            if native is None or expected_fact != native["fact_id"]:
+                return None
         text, at = prompt_candidate(dict(row), source)
+        whole = (
+            whole_first_prompt()
+            if whole_first_prompt is not None
+            and text
+            and expected_text != text
+            and source == records.first_prompt_source(row)
+            else None
+        )
+        if whole is not None and whole["at"] == at:
+            text = whole["text"]
     if (
         not text
         or at is None

@@ -21,12 +21,24 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from compass_runtime import annotations as annotation_store
+from compass_runtime import copied_corrections as copies
 from compass_runtime import history, project_context, records
 from compass_runtime import reading as runtime_reading
 
+from . import test_copied_corrections as copied_tests
 from .support import make_runtime, make_server, serve_until_closed
 from .test_claude_checks import SHORT, START
-from .test_copied_corrections import FIRST, NOW, OWN, STORED, _App, _row, _Store
+from .test_copied_corrections import (
+    COPIED,
+    FIRST,
+    NOW,
+    OWN,
+    STORED,
+    _App,
+    _paste,
+    _row,
+    _Store,
+)
 
 CAP = 240
 
@@ -294,6 +306,40 @@ class TheMenuOverARealSocket(_App):
         self.assertIsNone(
             annotation_store.find(annotation_store.load(self.config), "claude", SHORT)
         )
+
+    def test_a_repeat_press_after_the_record_was_replaced_or_cut_keeps_the_paste_out(
+        self,
+    ) -> None:
+        # The panel copies only after a `registered` or `unchanged` answer. A copy made before
+        # the transcript was replaced (a new inode) or cut short can never match, so a repeat
+        # press must not be told it is held: the paste would then read as the reader's own.
+        def replaced() -> None:
+            other = self.path.with_suffix(".new")
+            self.session.save(other)
+            other.replace(self.path)
+
+        def cut() -> None:
+            self.session.rows = self.session.rows[:1]
+            self.session.save(self.path)
+
+        for name, change in (("replaced", replaced), ("cut short", cut)):
+            with self.subTest(name):
+                self.setUp()
+                body = {"harness": "claude", "sid": SHORT, "text": COPIED}
+                with self.serving() as port:
+                    first = copied_tests.CopiedRouteTest.post(port, body)
+                    self.assertEqual((200, {"ok": True, "registered": True}), first)
+                    change()
+                    status, answer = copied_tests.CopiedRouteTest.post(port, body)
+                    # The unusable copy is replaced by this one, at where the record ends now.
+                    self.assertEqual((200, {"ok": True, "registered": True}), (status, answer))
+                    (held,) = copies.load(self.config)[("claude", SHORT)].copies
+                    self.assertEqual(self.position(), (held["ino"], held["offset"]))
+                    pasted_at = _paste(self.session, STORED)
+                    self.session.save(self.path)
+                    self.state.snapshot.clear()
+                    offered = [choice["at"] for choice in self._choices(port)]
+                self.assertNotIn(pasted_at, offered)
 
 
 class ALongSessionsEarliestChoiceIsNotItsFirstPrompt(_Store):

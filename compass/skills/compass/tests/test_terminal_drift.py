@@ -782,7 +782,8 @@ class FreeReadTest(unittest.TestCase):
                 if changes.get("unsettled"):
                     self.assertIn("1 message you sent after your goal was left unsettled", out)
 
-    def test_the_recorded_completed_reading_is_out_of_date_when_new_work_arrives(self) -> None:
+    def test_the_recorded_completed_reading_stays_current_over_its_own_final_answer(self) -> None:
+        # The final answer ended the turn the check read, so it is no work after the check.
         fixtures = ROOT / "frontend/test/fixtures/client-contract"
 
         def recorded(prefix: str) -> dict[str, Any]:
@@ -815,7 +816,7 @@ class FreeReadTest(unittest.TestCase):
             "drift"
         ]
         self.assertEqual(
-            [words["outOfDate"]],
+            ["Level: " + terminal_drift.LEVEL_NAMES["medium"]],
             [
                 line
                 for line in lines

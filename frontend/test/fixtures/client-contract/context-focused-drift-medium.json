@@ -287,6 +287,7 @@
               "drafted": false,
               "entry_count": 2,
               "estimate": null,
+              "failed_check": false,
               "harness": "claude",
               "latest_check_withheld": false,
               "limited": true,
@@ -424,7 +425,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "6943",
+      "Content-Length": "6964",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

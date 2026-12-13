@@ -357,10 +357,15 @@ const TOKEN_OF_SENTENCE: ReadonlyMap<string, string> = new Map([
 
 /* The step for a criterion, from the sentences its `why` and `limit` hold. A limit that is not a stored
    reason is the harness's own: it records no checks, so nothing the reader does would add one. */
-export function lineStepOf(why: string, limit: string): NextStep {
+export function lineStepOf(why: string, limit: string, failed = false): NextStep {
   const token = TOKEN_OF_SENTENCE.get(why) ?? TOKEN_OF_SENTENCE.get(limit);
-  if (token) return lineStep(token);
-  return lineStep('', limit !== '');
+  return failedStep(token ? lineStep(token) : lineStep('', limit !== ''), failed);
+}
+
+/* Where the reading's answer is a failed check, fixing it comes before running one, so the generic
+   run-a-check step names the failure instead. `drift_steps.failed` is the panel's and terminal's copy. */
+export function failedStep(step: NextStep, failed: boolean): NextStep {
+  return failed && (step === STEPS.runCheck || step === STEPS.runCheckLine) ? STEPS.fixCheck : step;
 }
 
 /* Why a line reads "Can't tell". An empty `why` is a line the reading could neither show nor contradict: run
