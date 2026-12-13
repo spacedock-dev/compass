@@ -72,6 +72,11 @@ a shared board key and a reused transcript prefix are ambiguous. So is a Codex i
 64 characters or more. A saved annotation key ends at 64 characters and cannot prove
 which session owns it.
 
+A reused Claude prefix stays ambiguous across board refreshes. The board keeps that history
+without a bound for every prefix it holds a saved goal, a stored check or a Live monitor
+lease under. It refuses a new file under such a prefix when it has no record of the earlier
+one. Only the first collection after the board starts accepts every file it finds.
+
 ## One session for the open panel
 
 The existing `GET /api/session` returns one row and collects the full history if the default collection has no match.

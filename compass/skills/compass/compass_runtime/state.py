@@ -83,6 +83,9 @@ class RuntimeState:
     metadata_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
     claude_transcript_owners: dict[str, str | None] | None = None
     claude_transcript_collisions: frozenset[str] = frozenset()
+    # Claude short ids with a Live monitor lease, replaced whole by the lease table on each change,
+    # so the transcript owner map keeps their history (`collectors.claude.retained_keys`).
+    claude_lease_sids: frozenset[str] = frozenset()
     claude_title_cache: dict[str, tuple[int, int, str | None]] = field(default_factory=dict)
     claude_user_event_cache: dict[str, tuple[int, int, str | None]] = field(default_factory=dict)
     # One message index per transcript (`entry_numbers.MessageIndex`), keyed by its path, harness
