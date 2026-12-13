@@ -571,7 +571,11 @@ adds 128 bytes on Node 26.12.1 and pnpm 12.23.0. The page bound follows the meas
 On 2026-12-10, the session page's sentence for an outline whose earlier parts are being checked
 again adds 268 bytes on Node 26.12.1 and pnpm 12.23.0. The page bound follows the measured build.
 
-The packaged page may be at most **2,651,691 bytes**.
+On 2026-12-13, the next step for each Can't tell answer, chosen from the rendered answer and
+worded for the Paseo panel, and the panel's glossary rows add 2,716 bytes on Node 26.13.1 and
+pnpm 12.23.0. The page bound follows the measured build.
+
+The packaged page may be at most **2,654,407 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
