@@ -640,6 +640,26 @@ class MarkTest(unittest.TestCase):
 
 
 class CopiedRouteTest(_App):
+    def test_a_reader_gets_no_confirmation_when_newer_copies_fill_the_session(self) -> None:
+        for n in range(copies.COPIES_PER_SESSION):
+            self.assertEqual(copies.OUTCOME_STORED, self.register(f"later {n}", now=NOW + 1 + n))
+        text = "earlier arrival"
+        with self.serving() as port:
+            answer = self.post(port, self.body(text=text))
+        held = copies.load(self.config)[("claude", SHORT)]
+        self.assertNotIn(copies.digest(text), [c["digest"] for c in held.copies])
+        self.assertEqual((200, {"ok": True, "registered": False}), answer)
+
+    def test_a_reader_gets_no_confirmation_when_a_newer_session_fills_the_store(self) -> None:
+        self.config = dataclasses.replace(self.config, annotation_max_sessions=1)
+        self.assertEqual(
+            copies.OUTCOME_STORED, self.register("later session", sid="other", now=NOW + 1)
+        )
+        with self.serving() as port:
+            answer = self.post(port, self.body(text="earlier session"))
+        self.assertNotIn(("claude", SHORT), copies.load(self.config))
+        self.assertEqual((200, {"ok": True, "registered": False}), answer)
+
     """`POST /api/correction/copied` over a real socket."""
 
     ROUTE = "/api/correction/copied"
@@ -717,6 +737,12 @@ class CopiedRouteTest(_App):
         self.assertEqual(
             12 * (copies.CORRECTION_CAP_CHARS + 2 * 64) + 256, copies.COPY_BODY_CAP_BYTES
         )
+
+    def test_the_board_shows_no_waiting_copy_before_the_reader_pastes_it(self) -> None:
+        self.assertEqual(copies.OUTCOME_STORED, self.register("waiting draft", now=NOW))
+        row = next(r for r in self.app().collect(show_all=True)["sessions"] if r["sid"] == SHORT)
+        self.assertEqual([], row["copied_prompts"])
+        self.assertNotIn("waiting draft", json.dumps(row))
 
     def test_a_reader_cannot_register_a_waiting_copy_twice(self) -> None:
         with self.serving() as port:

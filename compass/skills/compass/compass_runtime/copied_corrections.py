@@ -285,7 +285,13 @@ def transcript_position(
     return (info.st_ino, info.st_size)
 
 
-def _locked_update(config: RuntimeConfig, change: Any, diagnostic_sink: Any) -> str:
+def _locked_update(
+    config: RuntimeConfig,
+    change: Any,
+    diagnostic_sink: Any,
+    *,
+    required_copy: tuple[tuple[str, str], Copy] | None = None,
+) -> str:
     """Apply `change` to the store under both locks and write it; returns an outcome token.
 
     This process's threads first, then the OS lock another dashboard on this home takes, for the
@@ -304,7 +310,13 @@ def _locked_update(config: RuntimeConfig, change: Any, diagnostic_sink: Any) -> 
             stored = change(_read(config))
             if stored is None:
                 return OUTCOME_UNCHANGED
-            return _write(config, _bounded(stored, config.annotation_max_sessions), diagnostic_sink)
+            bounded = _bounded(stored, config.annotation_max_sessions)
+            # A later arrival can take the lock first. Either bound can then drop this copy.
+            if required_copy is not None:
+                key, copy = required_copy
+                if copy not in bounded.get(key, Held((), ())).copies:
+                    return OUTCOME_UNCHANGED
+            return _write(config, bounded, diagnostic_sink)
     finally:
         _WRITE_LOCK.release()
 
@@ -354,7 +366,7 @@ def register(
         stored[key] = _held((*prior.copies, copy), prior.matches)
         return stored
 
-    return _locked_update(config, change, diagnostic_sink)
+    return _locked_update(config, change, diagnostic_sink, required_copy=(key, copy))
 
 
 def register_codex(config: RuntimeConfig, sid: str, *, now: float) -> str:
