@@ -20,6 +20,25 @@ and the release `version` (all exist in `http_api._health`). The newest board th
 its health check wins, even when another is running. Show its port under Show technical details.
 Check compatibility on that board.
 
+### One connection per action
+
+The owner reserved connection reuse for the plugin on 2026-12-13. Send one
+`X-Compass-Client: paseo` and one `Connection: keep-alive` on each HTTP/1.1 request
+in the action, including the first health check. Send `Host: 127.0.0.1:<port>` and omit
+`Origin`, `User-Agent`, `Sec-Fetch-*` and forwarding headers. Send no body on GET.
+
+Use one private Node HTTP agent for the action. Once health selects the board, prevent
+the agent from opening another connection. Read the panel or checks, then repeat discovery
+just before writing. The selected board must answer health on that socket with the same
+port, start time, process ID and release version. Send the write once on the reused socket.
+If the socket closes, refuse the write. Another process may already own the port.
+
+The board replies in HTTP/1.0. A reply that permits reuse carries `Connection: keep-alive`
+and the exact `Content-Length` in bytes. The board keeps at most eight connections and
+waits five seconds for the next request to start. When all eight are taken, the next client
+gets its usual answer and the connection closes. The marker grants no access. The board
+checks admission and request framing again on every request.
+
 ## HTTP admission
 
 Follow [the board's admission rules](../SECURITY.md#known-and-accepted). Send one
