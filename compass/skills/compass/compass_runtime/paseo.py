@@ -674,9 +674,14 @@ def panel(
         "draft": draft,
         "drift_view": view,
         "next_step": next_step,
-        # A row that would repeat the card's step, sentence and control alike, says nothing:
-        # one question gets one answer in the panel (#1477). Different advice stays on its row.
-        "line_steps": {key: said for key, said in line_steps.items() if said != next_step},
+        # A row that would repeat the card's sentence says nothing: one question gets one answer
+        # in the panel (#1477). A row step never carries a control, so comparing whole steps let
+        # every card with a control repeat itself. Different advice stays on its row.
+        "line_steps": {
+            key: said
+            for key, said in line_steps.items()
+            if next_step is None or said.get("sentence") != next_step.get("sentence")
+        },
         "citations": quotes,
         "checked_at": checked_at,
         "entries_since": _entries_since(app, row, targets, quotes, transcript, boundary),
