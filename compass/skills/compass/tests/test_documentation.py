@@ -73,6 +73,30 @@ class PaseoPluginGuideTest(unittest.TestCase):
             with self.subTest(guide=guide.name):
                 self.assertIn(f"]({guide.name})", index)
 
+    # The handler methods whose dispatch tables serve each HTTP method.
+    DISPATCHERS: ClassVar[dict[str, str]] = {"GET": "_get_api", "POST": "do_POST"}
+
+    @staticmethod
+    def _dispatched(source: str, function: str) -> set[str]:
+        """Return the routes a handler method's dispatch tables map to a ``self._`` handler."""
+        routes: set[str] = set()
+        for node in ast.walk(ast.parse(source)):
+            if not (isinstance(node, ast.FunctionDef) and node.name == function):
+                continue
+            for table in ast.walk(node):
+                if not isinstance(table, ast.Dict):
+                    continue
+                for key, value in zip(table.keys, table.values, strict=True):
+                    if (
+                        isinstance(key, ast.Constant)
+                        and isinstance(key.value, str)
+                        and isinstance(value, ast.Attribute)
+                        and isinstance(value.value, ast.Name)
+                        and value.value.id == "self"
+                    ):
+                        routes.add(key.value)
+        return routes
+
     def test_a_reader_finds_every_board_route_the_paseo_plugin_calls(self) -> None:
         root = SERVER_PATH.parents[3]
         security = (root / "SECURITY.md").read_text(encoding="utf-8")
@@ -80,10 +104,14 @@ class PaseoPluginGuideTest(unittest.TestCase):
         served = (root / "compass/skills/compass/compass_runtime/http_api.py").read_text(
             encoding="utf-8"
         )
+        by_method = {
+            method: self._dispatched(served, function)
+            for method, function in self.DISPATCHERS.items()
+        }
         for method, route in self.PLUGIN_ROUTES:
             with self.subTest(route=route):
                 self.assertIn(f"`{method} {route}`", section)
-                self.assertIn(f'"{route}": self._', served)
+                self.assertIn(route, by_method[method])
 
 
 class TrackerPlanGuideTest(unittest.TestCase):
