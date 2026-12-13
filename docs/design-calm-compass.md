@@ -295,7 +295,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | N new entries since | New label | Entries after the last check | A change of level | Show only a known positive count |
 | What is sent | New label | What a check sends and where it goes | Permission to run a check | Expands in the panel |
 | Running for | New label | Recorded running time for this session | Time spent actively working | Paseo session tile |
-| Files changed | New label | Files reported changed in the workspace | Proof the agent changed them | Paseo workspace tile |
+| Files changed | New label | Distinct workspace paths this session's tools reported writing | Proof the agent changed them | Paseo session tile |
 | Last saved check | New label | The most recent check Compass saved | A check running now | Paseo check card |
 | Check time unavailable | New label | Compass cannot tell when the check ran | No check was saved | Paseo check card |
 | Reload goal | New label | Read the latest saved goal after a conflicting edit | Save over a newer goal | Paseo goal editor |

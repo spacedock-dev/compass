@@ -993,6 +993,24 @@ class PaseoTest(RuntimeTestCase):
         row["ended_at"] = 800
         self.assertIsNone(self.get(PANEL + SHORT)[1]["running_for_seconds"])
 
+    def test_a_reader_gets_no_duration_from_an_invalid_snapshot_time(self) -> None:
+        self.data["sessions"][0].update(started_at=0.5, ended_at=1)
+        for generated in (0, True, float("inf"), "bad"):
+            with self.subTest(generated=generated):
+                self.data["generated"] = generated
+                self.assertIsNone(self.get(PANEL + SHORT)[1]["running_for_seconds"])
+
+    def test_a_reader_gets_only_durations_the_panel_can_represent_exactly(self) -> None:
+        for start, generated, expected in (
+            (1, 2**53, 2**53 - 1),
+            (2, 2**53 + 2, None),
+            (1, 2**54, None),
+        ):
+            with self.subTest(start=start, generated=generated):
+                self.data["sessions"][0]["started_at"] = start
+                self.data["generated"] = generated
+                self.assertEqual(expected, self.get(PANEL + SHORT)[1]["running_for_seconds"])
+
     def test_a_reader_gets_no_file_total_from_a_partial_or_unreadable_scan(self) -> None:
         self.data["sessions"][0]["changed"] = 42
         context = _context("claude", SHORT)
@@ -1001,6 +1019,7 @@ class PaseoTest(RuntimeTestCase):
         for report in (
             {"commands_unreadable": True},
             {"written_paths": 0, "reads_from": 300},
+            {"written_paths": 0, "reads_from": 0},
             {"written_paths": 2, "subagent_transcripts_unread": 1},
             {"written_paths": 1, "unread_calls": 1},
             {"written_paths": True},
@@ -1903,6 +1922,66 @@ class PaseoTranscriptTest(LeaseRoute):
                         [{"session": "codex:" + sid, "status": "ambiguous"}],
                         self.call(port, "GET", BATCH + "codex:" + sid)[1]["checks"],
                     )
+
+    def link_transcript(self, link: Path, target: Path) -> None:
+        try:
+            link.symlink_to(target)
+        except OSError:
+            self.skipTest("symlink creation not permitted")
+
+    def test_a_reader_gets_no_file_total_for_a_claude_task_whose_transcript_link_is_broken(
+        self,
+    ) -> None:
+        self.path.unlink()
+        self.link_transcript(self.path, self.root / "missing.jsonl")
+        tasks = self.root / "tasks"
+        task = tasks / f"session-{SID[:8]}" / "1.json"
+        task.parent.mkdir(parents=True)
+        task.write_text(json.dumps({"id": "1", "subject": "Edit the parser"}))
+        os.utime(task, (self.now, self.now))
+        app = self.app()
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "claude.tasks": (str(tasks),)}
+        )
+        app.harnesses = (dataclasses.replace(app.harnesses[0], collect=claude.collect),)
+        with self.serving(app) as port:
+            status, body = self.call(port, "GET", PANEL + SID[:8])
+            self.assertEqual(200, status)
+            self.assertIsNone(body["session"]["resume_id"])
+            self.assertIsNone(body["files_changed"])
+
+    def test_a_reader_gets_no_file_total_when_a_collected_codex_rollout_target_vanishes(
+        self,
+    ) -> None:
+        root = self.root / "rollouts"
+        rollout = Rollout(self.root, thread=FULL)
+        rollout.rows[0]["payload"]["session_id"] = FULL
+        rollout.prompt("Edit two files")
+        rollout.patch(
+            {str(self.root / name): {"type": "add", "content": "pass"} for name in ("a.py", "b.py")}
+        )
+        link = codex_fixture.CodexUsageTest()._rollout(
+            root, f"rollout-{FULL}.jsonl", self.now, rollout.rows
+        )
+        target = link.rename(self.root / "target.jsonl")
+        self.link_transcript(link, target)
+        app = self.app()
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        app.harnesses = (
+            aggregate.HarnessSpec(
+                key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
+            ),
+        )
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            _, board = app.collect_json(show_all=False, passive=True)
+            self.assertEqual([FULL], [row["sid"] for row in json.loads(board)["sessions"]])
+            target.unlink()
+            status, body = self.call(port, "GET", "/api/paseo/session?harness=codex&sid=" + FULL)
+            self.assertEqual(200, status)
+            self.assertIsNone(body["files_changed"])
 
     def test_a_reader_counts_distinct_workspace_writes_beyond_the_list_without_a_check(
         self,

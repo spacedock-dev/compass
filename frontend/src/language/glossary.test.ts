@@ -79,6 +79,13 @@ describe('the first-layer glossary', () => {
     }
   });
 
+  it('tells readers which writes count for the selected Paseo session', () => {
+    expect(GLOSSARY.filesChanged.technical).toBe(
+      "Distinct workspace paths this session's tools reported writing",
+    );
+    expect(GLOSSARY.filesChanged.exceptions).toBe('Paseo session tile');
+  });
+
   it('matches every row of the design record in order', () => {
     expect(designColumns(design)).toEqual(moduleColumns);
   });

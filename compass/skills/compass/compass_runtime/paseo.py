@@ -188,6 +188,8 @@ def _running_for_seconds(row: Row, board: Row, native_state: str | None) -> int 
     through = generated if end is None and live else reading.valid_prompt_time(end)
     if start is None or through is None or generated is None or not start <= through <= generated:
         return None
+    if through - start >= 2**53:
+        return None
     return int(through - start)
 
 
@@ -199,6 +201,7 @@ def _files_changed(scan: Row) -> int | None:
         type(count) is not int
         or not 0 <= count < 2**53
         or scan.get("reads_from") is not None
+        or scan.get("parent_failed")
         or scan.get("subagent_transcripts_unread")
         or scan.get("unread_calls")
     ):

@@ -168,7 +168,8 @@ withheld levels. The interaction with the owner's new-entry rule is open below.
 
 ### At a glance
 
-Both values are top-level integers or null. Leave out a tile when its value is null.
+Both values are top-level integers from zero through `2**53 - 1` or null.
+Leave out a tile when its value is null.
 Neither tile needs a progress check or a model call.
 
 Running for measures whole seconds from the first timestamp in a transcript read
@@ -177,13 +178,16 @@ waiting for input with a confirmed wait, use the board's snapshot time. This inc
 pauses. An idle session without an observed end has no duration, even if a linked
 child is working. Missing, reversed or future times also give null.
 
-Files changed counts distinct paths the tools reported writing in the workspace,
-including subagent writes. `project_context._ToolReportTally.listing` counts the
-paths before it limits the visible list. A second write to the same path counts
-once. Zero means the scan found no such writes. A missing scan, a cut read, an
-unread subagent transcript or an unread call gives null. The count cannot establish
-authorship or a net diff. Git's end-of-session count can treat a directory as one
-entry. Leave out line totals.
+Files changed counts distinct workspace paths this session's tools reported writing,
+including subagent writes. A deletion alone adds no path. Shell edits count only
+when Compass records a write through output redirection.
+`project_context._ToolReportTally.listing` counts the paths before it limits the
+visible list. A second write to the same path counts once.
+
+Zero means the scan found no such writes. A missing scan, a failed parent read
+(`parent_failed`), a cut read, an unread subagent transcript or an unread call
+gives null. The count cannot establish authorship or a net diff. Git's
+end-of-session count can treat a directory as one entry. Leave out line totals.
 
 Leave out What happened (#1428). The [outline](design-session-summary.md#what-a-reader-can-find-outline-against-summary)
 groups work by prompt. Tool reports give paths and check results, but a write to
