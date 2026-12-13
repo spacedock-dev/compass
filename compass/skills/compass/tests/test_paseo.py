@@ -284,12 +284,15 @@ class PaseoTest(RuntimeTestCase):
                     {"control": None} if case["control"] == "none" else {}
                 )
                 self.assertEqual(expected, body["next_step"])
-                # A row that would repeat the card exactly says nothing in the panel (#1477).
+                # A row that would repeat the card's sentence says nothing in the panel (#1477),
+                # even though the row carries no control of its own.
                 expected_lines = {
                     key: words["panel"][name] | {"control": None}
                     for key, name in case["lines"].items()
-                    if words["panel"][name] | {"control": None} != expected
+                    if words["panel"][name]["sentence"] != expected["sentence"]
                 }
+                for step in body["line_steps"].values():
+                    self.assertNotEqual(expected["sentence"], step["sentence"])
                 self.assertEqual(expected_lines, body["line_steps"])
                 said = terminal_drift.render(
                     row,

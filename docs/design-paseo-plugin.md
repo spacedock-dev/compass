@@ -139,7 +139,8 @@ Codex gets no level, so its card never says that. Where the check failed, the ca
 each line say "Fix the failing check and run it again, then check progress again.", with
 or without a done line, and the card goes back to its usual step once the check passes.
 The drift view's `failed_check` carries that answer. A line whose step would repeat the
-card's, sentence and control alike, is left out of `line_steps`, so one step is asked once.
+card's sentence is left out of `line_steps`, so one step is asked once. The sentence alone
+decides it: a line step never carries a control, so a card with one would otherwise repeat.
 
 The whole answer comes first. A failed check after the reader's words still counts
 in a short window unless the same check later passed. Only a Can't tell answer can
