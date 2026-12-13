@@ -281,14 +281,14 @@ A panel press is the reader's own. Omit `typed_action`. Use the displayed revisi
    Under the 2026-12-12 ruling, Claude Code returns `registered: true` only if the new
    digest survives the limits on waiting copies and sessions and the write succeeds.
    An immediate eviction or an unreadable transcript position returns `ok: true` and
-   `registered: false`. A failed write returns 503 with both flags false. From 3.8.2, the same
+   `registered: false`. A failed write returns 503 with both flags false. From 3.9.0, the same
    words pressed again for a copy still waiting for its message return `ok: true`,
    `registered: false` and `unchanged: true`; no refusal carries `unchanged`. A waiting copy
    that can no longer match, because the transcript was replaced or cut short below where the
    copy was made, is replaced by the new press and answers as a fresh registration. A copy
    whose message was already recognised is no longer waiting, so copying it again is new.
    Wait for a successful response with `ok: true` and either `registered: true` or, for Claude Code,
-   `unchanged: true` before copying or inserting. Before 3.8.2 a repeat press read as a refusal,
+   `unchanged: true` before copying or inserting. Before 3.9.0 a repeat press read as a refusal,
    because the board answered a held copy and a refused one alike.
    Without registration confirmation, leave the clipboard and composer draft untouched. Never send the draft.
 
@@ -322,8 +322,9 @@ A missing or different version is incompatible. The release version stays on hea
 Within a compatible contract, changes are additive only. Ignore unknown additions on a newer compatible board.
 For an incompatible newer board, disable actions and ask the reader to update the plugin.
 An older board missing required answers needs a Compass update. The minimum
-is 3.8.1: 3.8.0 had the routes, but on a long Claude Code history it answered every
-new session as ambiguous, so the plugin refuses it with the same update step. Both repositories must test against the same request and
+is 3.9.0, the first release that tells a repeated copy apart from a refused one. 3.8.0
+had the routes, but on a long Claude Code history it answered every new session as
+ambiguous, and 3.8.1 fixed that. The plugin refuses an older board with the same update step. Both repositories must test against the same request and
 response fixture, including absent values and refusal cases.
 
 Compass publishes the [request and response fixture](../compass/skills/compass/tests/fixtures/paseo-session-v1.json).

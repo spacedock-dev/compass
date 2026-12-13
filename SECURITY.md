@@ -3991,7 +3991,7 @@ copy. The explicit acknowledgement required on 2026-12-12 lets an admitted calle
 session exists by registering fresh text. For a known session where registration would otherwise
 succeed, the caller can also test a guess about an unsent correction. A copy still waiting gives
 `unchanged: true` and fresh text gives true. The reply returns no text and no history of recognised
-messages. Other refusals give false without `unchanged`. That flag, added in 3.8.2, separates a
+messages. Other refusals give false without `unchanged`. That flag, added in 3.9.0, separates a
 held guess from those refusals; a held guess and fresh text were already told apart. A held guess
 writes nothing and consumes no slot, and it is answered even when the store is full of newer
 sessions or copies, so that every fresh registration would be dropped. Each
