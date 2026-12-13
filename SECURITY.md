@@ -326,8 +326,9 @@ The posture rests on two invariants:
    inferred provenance and no measured checkout key.
 
    `GET /api/paseo/session?harness=...&sid=...` reads one Claude Code or Codex session
-   in the default board window. It exposes the session identifiers and state, your saved and
-   earlier goals or a draft, the progress check, the count of later numbered entries and
+   in the default board window. It exposes the session identifiers and state, elapsed time,
+   the count of workspace files reported written, your saved and earlier goals or a draft,
+   the progress check, the count of later numbered entries and
    cited excerpts with their Claude entry UUID or Codex rollout line number when known.
    It also shows the check destination and disclosure, checks left, a running job and
    the Live monitor state. It strips whole message

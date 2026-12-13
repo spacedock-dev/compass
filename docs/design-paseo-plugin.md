@@ -105,7 +105,8 @@ publish a missing answer. The names below identify today's producers in the
 | Job and progress | Exists. `reading.published_jobs` supplies `reading_jobs` by harness and board sid, with `id`, `phase`, `phase_at`, `started_at`, `steps` and `cancelling`. Show phases for an ordinary check. Numeric long-analysis progress belongs to long jobs. |
 | Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Withhold the count for `store-unavailable`, `run-disabled` or missing inputs. Show `max(0, limit - used)` only when both values are safe integers, `used >= 0` and `limit > 0`. `reading.press_eligibility` supplies the session's `reading_eligibility`. |
 | Live monitor | Exists. `http_api._with_lease` attaches `sources.work.live_monitor`. `drift_view.derive` gives `live_on`. |
-| Running for, Files changed and possibly What happened | New in #1428. A start time alone cannot establish running time. What happened depends on a source that needs no model call. |
+| Running for | `running_for_seconds` uses the collector's `turns.started_at`, the session's observed `ended_at` and the board's `generated` time. |
+| Files changed | `files_changed` uses `written_paths` from the selected harness and session in `sources.work.tool_reports`. |
 
 The server chooses each step from the same closed reasons as the board. No model
 writes the sentence. The optional control names a board action (`direction`,
@@ -164,6 +165,31 @@ An entries-since count alone never changes a level. Today `drift_view.result_sta
 can also return `kind: work` for later evidence, alongside the distinct `intent` and
 `withdrawn` cases. `derive` suppresses the pill for all three. The panel must respect
 withheld levels. The interaction with the owner's new-entry rule is open below.
+
+### At a glance
+
+Both values are top-level integers or null. Leave out a tile when its value is null.
+Neither tile needs a progress check or a model call.
+
+Running for measures whole seconds from the first timestamp in a transcript read
+from the start. Stop at the observed session end. For a session still working or
+waiting for input with a confirmed wait, use the board's snapshot time. This includes
+pauses. An idle session without an observed end has no duration, even if a linked
+child is working. Missing, reversed or future times also give null.
+
+Files changed counts distinct paths the tools reported writing in the workspace,
+including subagent writes. `project_context._ToolReportTally.listing` counts the
+paths before it limits the visible list. A second write to the same path counts
+once. Zero means the scan found no such writes. A missing scan, a cut read, an
+unread subagent transcript or an unread call gives null. The count cannot establish
+authorship or a net diff. Git's end-of-session count can treat a directory as one
+entry. Leave out line totals.
+
+Leave out What happened (#1428). The [outline](design-session-summary.md#what-a-reader-can-find-outline-against-summary)
+groups work by prompt. Tool reports give paths and check results, but a write to
+a form cannot tell us which fields the agent added. The agent's own words are
+claims. The [summary phases](design-session-summary.md#the-closed-summary-shape)
+need a model and may be missing or out of date. Polling never requests them.
 
 ## Stored checks for workspace badges
 
@@ -260,8 +286,7 @@ Pin it at the merged Compass commit in the plugin repository and test each
 - How should equal file ages break a tie? Which draft sources will Paseo offer for adoption?
 - When later entries also trigger Compass's `stale.kind: work`, does the stale ruling
   take precedence, or should the board distinguish those entries for the panel and badge?
-- Can #1428 support What happened without a model call? Which provider follows Claude
-  Code and Codex? The mapping spike measured only those two.
+- Which provider follows Claude Code and Codex? The mapping spike measured only those two.
 
 ## Rules shared with the board
 
