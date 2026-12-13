@@ -312,6 +312,22 @@ export const FromPromptSource: Story = {
   },
 };
 
+/* The row's first prompt is only the message's first line: the draft says it is an excerpt (#1474). */
+export const FromAClippedFirstPromptSaysItIsAnExcerpt: Story = {
+  args: { setup: { session: { first_prompt_cut: true } } },
+  play: async ({ canvasElement }) => {
+    const view = within(await within(canvasElement).findByRole('region', { name: 'Goal' }));
+    await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(
+      'Keep the parser small and pure',
+    );
+    await expect(
+      view.getByText(
+        'Drafted from your first prompt · not saved · Shown as an excerpt. A progress check can read up to the first 1,000 characters of the original prompt',
+      ),
+    ).toBeVisible();
+  },
+};
+
 export const AdoptedThenEditedSource: Story = {
   args: {
     setup: {

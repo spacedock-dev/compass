@@ -45,6 +45,7 @@ _SESSION_FIELDS = frozenset(
         "first_prompt",
         "resume_id",
         "first_prompt_sender",
+        "first_prompt_cut",
         "codex_prompt_sources",
         "first_prompt_at",
         "prompt_states_work",

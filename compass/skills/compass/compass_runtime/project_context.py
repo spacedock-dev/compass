@@ -10687,27 +10687,68 @@ def transcript_user_facts(
 
 def first_prompt_words(
     config: RuntimeConfig, state: RuntimeState, path: str, harness: str, sid: str
-) -> tuple[str, float, str, bool] | None:
-    """The first prompt's fact id, time, whole words and cut flag, or None.
+) -> tuple[dict[str, Any], str, bool] | None:
+    """The first prompt's whole words, masked, folded and bounded as the goal menu bounds them,
+    whether they were cut, and what `transcripts.first_prompt` published for the same record,
+    or None.
 
-    From the record `transcripts.first_prompt` already read at the opening, through the same
-    parse, masking and bound as the goal menu's words (`_transcript_user_scan`), so the words a
-    first-prompt draft offers are the words that menu would offer for the same message.
+    The words come from the record the opening scan found, whichever shape carries it: a Codex
+    mirror line, a verified Claude Code peer's body, or an ordinary message. Nothing bounds the
+    text before it is masked and folded except that record's own line, so whitespace cannot
+    hide a clip (#1474). Kept per file stamp, words and published fields only and never the
+    record, so a panel polling unchanged bytes reads the opening once.
     """
-    raw = transcripts.first_prompt_line(config, state, path, harness, sid=sid)
-    item = next(iter(_instruction_facts(config, raw, harness, sid)), None) if raw else None
-    if item is None:
+    try:
+        info = os.stat(path)
+    except OSError:
         return None
-    record, fact, _ = item
-    at = fact.get("at")
-    if isinstance(at, bool) or not isinstance(at, (int, float)):
+    key = f"first-prompt-words:{harness}:{sid}:{path}"
+    stamp = (info.st_ino, info.st_mtime_ns, info.st_size)
+    with state.cache_lock:
+        cached = state.metadata_cache.get(key)
+    if cached is not None and cached.get("stamp") == stamp:
+        found = cached["result"]
+        return (dict(found[0]), found[1], found[2]) if found else None
+    result = _read_first_prompt_words(config, state, path, harness, sid)
+    with state.cache_lock:
+        runtime_state.bounded_put(
+            state.metadata_cache,
+            key,
+            {"stamp": stamp, "result": result},
+            limit=config.max_cache_entries,
+        )
+    return (dict(result[0]), result[1], result[2]) if result else None
+
+
+def _read_first_prompt_words(
+    config: RuntimeConfig, state: RuntimeState, path: str, harness: str, sid: str
+) -> tuple[dict[str, Any], str, bool] | None:
+    found = transcripts.first_prompt_record(config, state, path, harness, sid=sid)
+    if found is None:
         return None
-    source_words = _direction_words(config, record, harness)
-    folded = " ".join(records.mask_prose(source_words.text).split())
+    published, record, bound = found
+    if harness == "codex":
+        kind, text, _ = transcripts._codex_scan_record(record, cap=bound)  # noqa: SLF001
+        if kind != "prompt":
+            return None
+        cut = False
+    else:
+        peer = records.peer_prompt(record)
+        message = None if peer is not None else observer.parse_reader_record(record, cap=bound)
+        text = peer[0] if peer is not None else str((message or {}).get("text") or "")
+        command = transcripts.command_direction(config, text) if peer is None else None
+        cut = transcripts.command_cut(text) if command else False
+        text = command or text
+    folded = " ".join(records.mask_prose(text).split())
     words = records.safe_text(folded, READER_WORDS_CAP_CHARS)
+    if not words:
+        return None
+    fields = {
+        name: published.get(name)
+        for name in ("first_prompt", "first_prompt_at", "native_first_prompt")
+    }
     # `safe_text` bounds without a mark, so words past the bound say so here.
-    cut = source_words.cut or len(folded) > READER_WORDS_CAP_CHARS
-    return str(fact["fact_id"]), float(at), words, cut
+    return fields, words, cut or len(folded) > READER_WORDS_CAP_CHARS
 
 
 def _failed_user_read(coverage: dict[str, Any] | None) -> list[dict[str, Any]]:

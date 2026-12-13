@@ -84,7 +84,7 @@ function terminalNextSteps() {
   // Paseo can edit a goal and prepare a correction. Other actions point back to the board.
   const panelWords: Partial<Record<StepName, string>> = {
     settleDirection:
-      'Your later message changed the direction. Edit the goal to include it, then check progress again.',
+      "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal on the Compass board. Then check progress again.",
     addLine: 'Edit the goal to say what done looks like, then check progress again.',
     raisePrompt:
       'Raise the Prompt size limit in Settings on the board so the check reads more of the record, then check progress again. A larger check uses more of your AI allowance.',
@@ -122,7 +122,8 @@ function terminalNextSteps() {
     // Said once, after the panel card's step where no check shows the work done, on a harness that gets a
     // level. Codex gets none.
     panelLevelNote: {
-      sentence: 'Compass gives a level only when a test, lint or build shows the work done.',
+      sentence:
+        'Compass needs recorded evidence of the outcome, such as a passing test, before it gives a level.',
       steps: ['runCheck', 'runCheckLine', 'addLine'],
     },
     absence,

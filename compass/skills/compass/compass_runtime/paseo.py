@@ -12,6 +12,7 @@ from urllib.parse import parse_qs
 from . import (
     analyze_diagnostics,
     board_explanations,
+    codex_holds,
     drift_steps,
     drift_view,
     levels,
@@ -441,7 +442,8 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
     if coverage.get("goal_source") in ("excerpt", "unroomed"):
         return drift_steps.ABSENCE["excerpt-goal"]
     if not has_lines:
-        return drift_steps.ABSENCE["no-lines"]
+        # An established failure is the thing to fix first, with or without a done line.
+        return "fixCheck" if answer == "failed-check" else drift_steps.ABSENCE["no-lines"]
     if coverage.get("unread_checks", 0) > 0:
         return drift_steps.ABSENCE["cut-short"]
     return drift_steps.reason(reasons, failed_check=answer == "failed-check")
@@ -513,28 +515,53 @@ def first_prompt_choice(app: Application, row: Row) -> annotation_store.PromptCh
     from it stored the preview as the goal, so the panel drafts these words instead, and
     `first-prompt` adoption accepts them. A clipped excerpt is marked as such, item 2 of
     [DEC-24](docs/design-reading-a-session.md#dec-24-your-intent-is-a-drafted-goal-and-a-checklist-and-a-correction-is-yours-to-copy).
+
+    The words must come from the record the row's preview came from: the same preview and
+    time, and on Codex the same native message. A first prompt rewritten between the two
+    reads gives None, never one record's words under the other's identity.
     """
     source = records.first_prompt_source(row)
     text, at = annotation_store.prompt_candidate(dict(row), source)
+    if not text or at is None:
+        return None
     harness, sid = row_progress.identity(row)
     config, state = app.config, app.state
-    path = observer.resolve_transcript(config, state, harness, sid) if text and at else None
+    path = observer.resolve_transcript(config, state, harness, sid)
     found = project_context.first_prompt_words(config, state, path, harness, sid) if path else None
-    if at is None or found is None or reading.valid_prompt_time(found[1]) != at:
+    if found is None:
         return None
-    fact_id, _, words, cut = found
+    published, words, cut = found
+    if published.get("first_prompt") != row.get("first_prompt") or reading.valid_prompt_time(
+        published.get("first_prompt_at")
+    ) != reading.valid_prompt_time(row.get("first_prompt_at")):
+        return None
+    fact_id = ""
+    if harness == "codex":
+        native = codex_holds.prompt_reference(row, "first-prompt")
+        if (
+            native is None
+            or codex_holds.native_reference(published.get("native_first_prompt")) != native
+        ):
+            return None
+        fact_id = native["fact_id"]
     return annotation_store.prompt_choice(
         fact_id, at, words, config.annotation_goal_cap_chars, cut=cut
     )
 
 
 def _whole_draft(app: Application, session: Row, draft: Row) -> Row:
+    """The draft as the panel offers it, with `cut` true unless its words are shown whole."""
+    if draft["source"] == reading.SESSION_GOAL:
+        # The session goal carries its own excerpt flag (`drift_view._session_goal`).
+        return {**draft, "cut": draft.get("cut") is True}
     if draft["source"] != records.first_prompt_source(session):
-        return {"cut": False, **draft}
+        # A latest prompt is the row's own excerpt of it, which nothing here can show whole.
+        return {**draft, "cut": True}
     whole = first_prompt_choice(app, session)
     if whole is None:
-        # Unread whole words leave the preview, which is an excerpt when the preview was clipped.
-        return {**draft, "cut": str(draft["text"]).endswith("\u2026")}
+        # Words that cannot be read whole leave the preview, which may be part of the message
+        # whatever its last character is.
+        return {**draft, "cut": True}
     return {**draft, "text": whole["text"], "cut": whole["cut"]}
 
 
@@ -614,6 +641,29 @@ def panel(
         draft = None
     if draft:
         draft = _whole_draft(app, session, draft)
+    next_step = (
+        drift_steps.panel_step(
+            step, press=bool(route and route.get("provider")), paused=paused, levels=levelled
+        )
+        if step
+        else None
+    )
+    line_steps = {
+        line["key"]: drift_steps.panel_step(
+            drift_steps.line(
+                line.get("why", ""),
+                line.get("limit", ""),
+                failed_check=answer == "failed-check",
+            ),
+            press=False,
+            paused=paused,
+        )
+        for line in view.get("lines", [])
+        if available
+        and answer != "goal-unclear"
+        and line["state"] == "cant-tell"
+        and not (line["key"] == "claims" and line.get("result") == reading.RESULT_UNVERIFIABLE)
+    }
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
         "running_for_seconds": _running_for_seconds(row, board, session.get("state")),
@@ -623,27 +673,10 @@ def panel(
         "goal_history": _history(entry, row) if readable else None,
         "draft": draft,
         "drift_view": view,
-        "next_step": drift_steps.panel_step(
-            step, press=bool(route and route.get("provider")), paused=paused, levels=levelled
-        )
-        if step
-        else None,
-        "line_steps": {
-            line["key"]: drift_steps.panel_step(
-                drift_steps.line(
-                    line.get("why", ""),
-                    line.get("limit", ""),
-                    failed_check=answer == "failed-check",
-                ),
-                press=False,
-                paused=paused,
-            )
-            for line in view.get("lines", [])
-            if available
-            and answer != "goal-unclear"
-            and line["state"] == "cant-tell"
-            and not (line["key"] == "claims" and line.get("result") == reading.RESULT_UNVERIFIABLE)
-        },
+        "next_step": next_step,
+        # A row that would repeat the card's step, sentence and control alike, says nothing:
+        # one question gets one answer in the panel (#1477). Different advice stays on its row.
+        "line_steps": {key: said for key, said in line_steps.items() if said != next_step},
         "citations": quotes,
         "checked_at": checked_at,
         "entries_since": _entries_since(app, row, targets, quotes, transcript, boundary),

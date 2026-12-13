@@ -307,7 +307,9 @@ function noEvidence(
   const kind = (name: AbsenceCase): readonly [string, NextStep] => [generic, absenceStep(name)];
   if (coverage && ['excerpt', 'unroomed'].includes(coverage.goal_source))
     return kind('excerpt-goal');
-  if (!annotationLines(annotation).length) return kind('no-lines');
+  // An established failure is the thing to fix first, with or without a done line.
+  if (!annotationLines(annotation).length)
+    return failed ? [generic, STEPS.fixCheck] : kind('no-lines');
   const cut =
     shape &&
     coverage &&

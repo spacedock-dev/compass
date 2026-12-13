@@ -90,6 +90,7 @@ class APeerMessageDraftsTheFirstPromptTest(unittest.TestCase):
                 "first_prompt_at": WHEN,
                 "first_prompt_control": False,
                 "first_prompt_sender": "board-47",
+                "first_prompt_cut": False,
             },
             _first([_peer(WHEN), _user(WHEN + 10, TYPED)]),
         )

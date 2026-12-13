@@ -348,7 +348,7 @@
       },
       "panel": {
         "settleDirection": {
-          "sentence": "Your later message changed the direction. Edit the goal to include it, then check progress again.",
+          "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal on the Compass board. Then check progress again.",
           "control": "goal-editor"
         },
         "directionUnavailable": {
@@ -549,7 +549,7 @@
         }
       },
       "panelLevelNote": {
-        "sentence": "Compass gives a level only when a test, lint or build shows the work done.",
+        "sentence": "Compass needs recorded evidence of the outcome, such as a passing test, before it gives a level.",
         "steps": [
           "runCheck",
           "runCheckLine",

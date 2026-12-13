@@ -23,6 +23,7 @@
         "first_prompt_at": 1899999370,
         "first_prompt_control": false,
         "first_prompt_sender": null,
+        "first_prompt_cut": false,
         "session_goal": null,
         "headless": null,
         "session_goal_cleared": null,
@@ -207,6 +208,7 @@
         "first_prompt_at": 1899999370,
         "first_prompt_control": false,
         "first_prompt_sender": null,
+        "first_prompt_cut": false,
         "session_goal": null,
         "headless": null,
         "session_goal_cleared": null,
@@ -391,6 +393,7 @@
         "first_prompt_at": 1899999370,
         "first_prompt_control": false,
         "first_prompt_sender": null,
+        "first_prompt_cut": false,
         "session_goal": {
           "text": "The placeholder parser handles every token type and its tests pass",
           "at": 1899999900
@@ -578,6 +581,7 @@
         "first_prompt_at": 1899999370,
         "first_prompt_control": false,
         "first_prompt_sender": null,
+        "first_prompt_cut": false,
         "session_goal": {
           "text": "The placeholder parser handles every token type and its tests pass",
           "at": 1899999900
@@ -765,6 +769,7 @@
         "first_prompt_at": 1899999370,
         "first_prompt_control": false,
         "first_prompt_sender": "boardwalk-47",
+        "first_prompt_cut": false,
         "session_goal": null,
         "headless": null,
         "session_goal_cleared": null,
@@ -949,6 +954,7 @@
         "first_prompt_at": 1899999370,
         "first_prompt_control": false,
         "first_prompt_sender": "boardwalk-47",
+        "first_prompt_cut": false,
         "session_goal": null,
         "headless": null,
         "session_goal_cleared": null,
@@ -1133,6 +1139,7 @@
         "first_prompt_at": 1899999370,
         "first_prompt_control": false,
         "first_prompt_sender": null,
+        "first_prompt_cut": false,
         "session_goal": null,
         "headless": null,
         "session_goal_cleared": null,

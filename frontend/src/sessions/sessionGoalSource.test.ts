@@ -8,6 +8,7 @@ import { projectGoal } from '../project/goal';
 import { goalCell, sessionsContext } from './rows';
 import { firstPromptSource, PROMPT_SENT, PROMPT_SOURCES, SESSION_GOAL } from './intent';
 import { goalSourceLine } from '../intent/derive';
+import { EXCERPT_READ_WHOLE } from '../intent/sentences';
 import { createHeld } from '../intent/held';
 import { createAnnouncer } from '../shell/announcer';
 import { createFakeClock } from '../transport/testing';
@@ -194,5 +195,40 @@ describe('the sent-prompt source', () => {
     } as never);
     const shape = readingShape(raw, annotation, [] as never, '', false, () => 'typed');
     expect(shape.criteria[0]?.label).toBe('GOAL SENT BY ANOTHER SESSION');
+  });
+});
+
+/* The board drafts from the row's first-message preview, its first line under 140 characters. A message the
+   preview leaves words out of says it is an excerpt, so a reader does not adopt half a goal unawares (#1474).
+   A server that does not publish the flag leaves the line as it was. */
+describe('a first-message draft the preview clips', () => {
+  const row = {
+    harness: 'claude',
+    sid: 's',
+    first_prompt: 'Fix the build.',
+    first_prompt_at: 100,
+    first_prompt_control: false,
+    first_prompt_sender: null,
+  };
+  const line = (session: Record<string, unknown>) =>
+    goalSourceLine({
+      held: createHeld({ clock: createFakeClock(), announcer: createAnnouncer() }),
+      payload: { annotate: true },
+      session: session as never,
+      annotation: annotationOf(session as never),
+      contexts: new Map(),
+    });
+
+  it('says the draft is an excerpt when the row says words were left out', () => {
+    expect(line({ ...row, first_prompt_cut: true })).toBe(
+      `Drafted from your first prompt · not saved${EXCERPT_READ_WHOLE}`,
+    );
+  });
+
+  it('says nothing more for a whole message or a row from an older server', () => {
+    expect(line({ ...row, first_prompt_cut: false })).toBe(
+      'Drafted from your first prompt · not saved',
+    );
+    expect(line(row)).toBe('Drafted from your first prompt · not saved');
   });
 });

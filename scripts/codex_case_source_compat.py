@@ -292,4 +292,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "938d50716af410f217f83948c49f862e93410c37959c62e3896941b6870af641": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # Paseo fix round: first-message words from the opening record, first_prompt_cut and final-
+    # answer dating at the newest stop; no Codex case derivation path calls them
+    "6d3d8a561b1f3d3156d49b17826066bc8884ae94eea190e00162baeaa54b875e": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "a3b617ef898ea55275756275576479cf04a5e321eac021fb4f5445e493f869e7": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "80a142b395c03870e2d4f7ed3c58bba87836099b505ebe6b490f844b993990fa": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }

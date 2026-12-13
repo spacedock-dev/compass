@@ -7170,11 +7170,15 @@ and each was settled on the withholding side.
   is drawn in the banner only where a press would run: a reader, no refusal, no job, and no question
   before the press standing, which Keep answers.
   Clarified 2026-12-13: the agent's final answer on a stopped session (the `result` entry
-  `semantic_history` adds from a row's `last_output`) is dated at the turn's observed stop, not at
-  the row's `last_activity`. `last_activity` is the transcript's file time, and a Codex rollout's
-  trailing bookkeeping moves it past `task_complete` (62 ms on the rollout that showed it). A
-  last-turn reading's `evidence_through` stops at that stop, so the answer dated after it marked
-  every such reading "New work since this analysis" the moment it was stored.
+  `semantic_history` adds from a row's `last_output`) is dated at the stop the transcript records
+  for its newest turn, not at the row's `last_activity`, and never later than it. That stop is the
+  newer of the delivered stop hook (`finished_at`) and the transcript's own (`turn_end_at`).
+  `last_activity` is the transcript's file time, and a Codex rollout's trailing bookkeeping moves it
+  past `task_complete` (62 ms on the rollout that showed it). A last-turn reading's
+  `evidence_through` stops at that stop, so the answer dated after it marked every such reading
+  "New work since this analysis" the moment it was stored. A hook older than the transcript's stop
+  is not used: with a later turn's hooks missed, it is an earlier turn's, and dating that later
+  answer at the earlier stop hid it from every reading made between the two turns.
 - Not accurate is a toggle on the reading shown, posted through `POST /api/annotate` with the
   reading's `read_at`, and the store refuses a mark naming any other reading. Only the token is
   stored. A press the store does not take says so under the button until the next press.

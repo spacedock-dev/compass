@@ -430,11 +430,14 @@ def _prompt_candidate(session: dict[str, Json], source: str) -> dict[str, Json] 
         at = native["at"] if native is not None else None
     if not text:
         return None
+    # The preview is the first line, bounded: the server says when it leaves words out (#1474).
+    cut = source == "first-prompt" and session.get("first_prompt_cut") is True
     return {
         "text": text,
         "at": at if at is not None and at > 0 else None,
         "source": records.first_prompt_source(session) if source == "first-prompt" else source,
         **({"fact_id": native["fact_id"]} if native else {}),
+        **({"cut": True} if cut else {}),
     }
 
 

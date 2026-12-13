@@ -2610,6 +2610,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.analyze_diagnostics",
             "compass_runtime.annotations",
             "compass_runtime.board_explanations",
+            "compass_runtime.codex_holds",  # The first message's native fact.
             "compass_runtime.drift_steps",
             "compass_runtime.drift_view",
             "compass_runtime.levels",

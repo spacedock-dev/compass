@@ -271,6 +271,7 @@
           "first_prompt": "Add retry with backoff to the webhook handler.",
           "first_prompt_at": 1899996400.0,
           "first_prompt_control": false,
+          "first_prompt_cut": false,
           "first_prompt_sender": null,
           "focusable": false,
           "group": null,
@@ -375,7 +376,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "15361",
+      "Content-Length": "15388",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

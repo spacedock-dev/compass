@@ -270,10 +270,12 @@ STEPS: Final[dict[str, Step]] = {
 # The panel has its own goal editor and composer. Other actions live on the board.
 PANEL_WORDS: Final[dict[str, str]] = {
     # Typed goal words move the floor a later direction is measured from, so editing the goal
-    # settles it, as the board's Keep does.
+    # settles it, as the board's Keep does. Whether the message changed the goal is the
+    # reader's call, never Compass's (`docs/design-reading-a-session.md`), and the panel has no
+    # Keep of its own, so both answers are offered.
     "settleDirection": (
-        "Your later message changed the direction. Edit the goal to include it, then check "
-        "progress again."
+        "You sent a later message. If it changes your goal, edit the goal to include it. If it "
+        "doesn't, keep the goal on the Compass board. Then check progress again."
     ),
     # The panel saves no outcome lines, so done goes in the goal.
     "addLine": "Edit the goal to say what done looks like, then check progress again.",
@@ -303,9 +305,13 @@ PANEL_WORDS: Final[dict[str, str]] = {
 PANEL_CONTROLS: Final[dict[str, str]] = {"settleDirection": "goal-editor", "addLine": "goal-editor"}
 
 # Said once, after the card's step, where no check shows the work done and the harness gets a
-# level, so a reader whose goal no test, lint or build can show learns why the answer stays
-# Can't tell. Codex gets no level.
-LEVEL_NOTE: Final = "Compass gives a level only when a test, lint or build shows the work done."
+# level, so a reader learns why the answer stays Can't tell. A level can also rest on a
+# departure or a failed check (`levels.analysis_level`), so the note names evidence of the
+# outcome, a passing test being one kind, never a test as the only way. Codex gets no level.
+LEVEL_NOTE: Final = (
+    "Compass needs recorded evidence of the outcome, such as a passing test, before it gives a "
+    "level."
+)
 LEVEL_NOTE_STEPS: Final = ("runCheck", "runCheckLine", "addLine")
 
 

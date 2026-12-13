@@ -263,7 +263,7 @@
         "at": 1790222395.0,
         "source": "first-prompt",
         "fact_id": "u1",
-        "cut": false
+        "cut": true
       },
       "drift_view": {
         "harness": "codex",
@@ -489,7 +489,7 @@
         "at": 1790222395.0,
         "source": "first-prompt",
         "fact_id": "u1",
-        "cut": false
+        "cut": true
       },
       "drift_view": {
         "harness": "codex",
@@ -1033,7 +1033,7 @@
         "failed_check": false
       },
       "next_step": {
-        "sentence": "Your later message changed the direction. Edit the goal to include it, then check progress again.",
+        "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal on the Compass board. Then check progress again.",
         "control": "goal-editor"
       },
       "line_steps": {
