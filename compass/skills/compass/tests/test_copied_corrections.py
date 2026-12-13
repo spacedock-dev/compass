@@ -163,7 +163,7 @@ class CopyStoreTest(_Store):
 
     def test_a_copy_is_stored_once_and_a_second_registration_changes_nothing(self) -> None:
         self.assertEqual(copies.OUTCOME_STORED, self.register(now=100.0))
-        self.assertEqual(copies.OUTCOME_UNCHANGED, self.register(now=200.0))
+        self.assertEqual(copies.OUTCOME_HELD, self.register(now=200.0))
         held = copies.load(self.config)[("claude", SHORT)].copies
         self.assertEqual(1, len(held))
         # The first copy's time stands: a second registration cannot move where it matches from.
@@ -352,7 +352,7 @@ class MatchingTest(_Store):
         self.register(now=START.timestamp() + self.session.seconds + 1)
         first = _paste(self.session, STORED)
         self.session.save(self.path)
-        self.assertEqual(copies.OUTCOME_UNCHANGED, self.register(now=first + 1))
+        self.assertEqual(copies.OUTCOME_HELD, self.register(now=first + 1))
         second = _paste(self.session, STORED)
         self.session.save(self.path)
         self.assertEqual([first], [entry["at"] for entry in self.matched()])
@@ -744,12 +744,22 @@ class CopiedRouteTest(_App):
         self.assertEqual([], row["copied_prompts"])
         self.assertNotIn("waiting draft", json.dumps(row))
 
-    def test_a_reader_cannot_register_a_waiting_copy_twice(self) -> None:
+    def test_a_reader_copying_the_same_words_again_is_told_they_are_already_held(self) -> None:
         with self.serving() as port:
             self.post(port, self.body())
             status, answer = self.post(port, self.body())
-        self.assertEqual((200, {"ok": True, "registered": False}), (status, answer))
+        self.assertEqual(
+            (200, {"ok": True, "registered": False, "unchanged": True}), (status, answer)
+        )
         self.assertEqual(1, len(copies.load(self.config)[("claude", SHORT)].copies))
+
+    def test_a_refusal_after_an_earlier_copy_is_never_reported_as_still_held(self) -> None:
+        with self.serving() as port:
+            self.assertEqual((200, {"ok": True, "registered": True}), self.post(port, self.body()))
+            with mock.patch.object(copies, "transcript_position", return_value=None):
+                self.assertEqual(
+                    (200, {"ok": True, "registered": False}), self.post(port, self.body())
+                )
 
     def test_a_reader_gets_no_confirmation_for_an_unknown_session(self) -> None:
         with self.serving() as port:

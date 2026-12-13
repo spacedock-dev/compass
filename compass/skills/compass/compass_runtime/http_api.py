@@ -5728,11 +5728,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
             else copied_corrections.OUTCOME_REFUSED
         )
         unwritable = outcome == copied_corrections.OUTCOME_UNWRITABLE
+        answer: dict[str, bool] = {
+            "ok": not unwritable,
+            "registered": outcome == copied_corrections.OUTCOME_STORED,
+        }
+        # Only a copy the store already holds says so. A refusal and a dropped copy keep the
+        # bare answer, so an older client and a refused press read the same as before.
+        if outcome == copied_corrections.OUTCOME_HELD:
+            answer["unchanged"] = True
         self._send(
-            json.dumps(
-                {"ok": not unwritable, "registered": outcome == copied_corrections.OUTCOME_STORED},
-                separators=(",", ":"),
-            ).encode(),
+            json.dumps(answer, separators=(",", ":")).encode(),
             "application/json",
             503 if unwritable else 200,
         )

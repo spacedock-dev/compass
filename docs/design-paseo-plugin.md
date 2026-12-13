@@ -266,9 +266,13 @@ A panel press is the reader's own. Omit `typed_action`. Use the displayed revisi
    first with `{harness, sid, receipt}` using the returned `copy_receipt`. HTTP 200 alone can hide a refusal.
    Under the 2026-12-12 ruling, Claude Code returns `registered: true` only if the new
    digest survives the limits on waiting copies and sessions and the write succeeds.
-   A waiting duplicate, an immediate eviction or an unreadable transcript position returns
-   `ok: true` and `registered: false`. A failed write returns 503 with both flags false.
-   Wait for a successful response with both `ok: true` and `registered: true` before copying or inserting.
+   An immediate eviction or an unreadable transcript position returns `ok: true` and
+   `registered: false`. A failed write returns 503 with both flags false. From 3.8.2, the same
+   words pressed again for a copy the store already holds return `ok: true`,
+   `registered: false` and `unchanged: true`; no refusal carries `unchanged`.
+   Wait for a successful response with `ok: true` and either `registered: true` or, for Claude Code,
+   `unchanged: true` before copying or inserting. Before 3.8.2 a repeat press read as a refusal,
+   because the board answered a held copy and a refused one alike.
    Without registration confirmation, leave the clipboard and composer draft untouched. Never send the draft.
 
 The [owner's polling decision](https://github.com/spacedock-dev/compass/issues/1420)

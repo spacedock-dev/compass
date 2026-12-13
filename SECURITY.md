@@ -3956,8 +3956,8 @@ beside the annotation store, owner-only through a temp file and a rename, under 
 and 32 recognised messages per session, the oldest of each dropped. Dropping the oldest waiting
 digest drops only a copy whose message never arrived: a message already recognised keeps its mark
 until 32 later recognised messages in that session push it out, and then it reads as the reader's
-own words again. `--forget` deletes the file, and `--no-annotations` turns it off. A digest still
-waiting answers without storing anything, so registering one twice earns no second match. Only
+own words again. `--forget` deletes the file, and `--no-annotations` turns it off. A digest the
+store already holds answers without storing anything, so registering one twice earns no second match. Only
 Claude Code sessions are read for a match. A user message written after the point the transcript
 had reached when the text was copied, whose digest computed from its raw text before any redaction
 or clipping matches exactly (or by the whitespace-folded digest), is Compass-assisted, whatever either
@@ -3977,15 +3977,18 @@ the reader's own. The route is guarded as `POST /api/direction` is: loopback onl
 `--login-proxy`), same-origin,
 refused to a document navigation and to a same-site or cross-site fetch, and 503 under
 `--no-annotations`. For Claude Code, the reply says `registered: true` only when Compass stores a
-new digest that survives both the per-session and session-count limits. A duplicate, an
-immediately evicted copy, an unknown session or an unreadable transcript position gets
-`ok: true` with `registered: false`.
+new digest that survives both the per-session and session-count limits. A digest the store
+already holds gets `ok: true`, `registered: false` and `unchanged: true`, so a repeat press can
+finish. An immediately evicted copy, an unknown session or an unreadable transcript position gets
+`ok: true` with `registered: false` and no `unchanged`.
 
 The board lists recognised pastes. It shows neither the text nor the existence of a waiting
 copy. The explicit acknowledgement required on 2026-12-12 lets an admitted caller confirm a
 session exists by registering fresh text. For a known session where registration would otherwise
-succeed, the caller can also test a guess about an unsent correction. A waiting copy gives false
-and fresh text gives true. The reply returns no text. Other refusals also give false. Each
+succeed, the caller can also test a guess about an unsent correction. A held copy gives
+`unchanged: true` and fresh text gives true. The reply returns no text. Other refusals give false
+without `unchanged`. That flag, added in 3.8.2, separates a held guess from those refusals; a held
+guess and fresh text were already told apart. Each
 successful registration stores a digest and takes one of the session's eight waiting
 slots, displacing the oldest waiting copy if all eight are full.
 For Claude Code, an unwritable copy store answers 503 only when a write is attempted for a

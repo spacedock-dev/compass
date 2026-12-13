@@ -83,6 +83,9 @@ HARNESSES = frozenset({"claude"})
 
 OUTCOME_STORED = "stored"
 OUTCOME_UNCHANGED = "unchanged"
+# The store already holds this exact copy, waiting or matched once, so a repeat press changes
+# nothing. Unlike `unchanged`, which also answers a copy a bound dropped, it says the copy is held.
+OUTCOME_HELD = "held"
 OUTCOME_REFUSED = "refused"
 OUTCOME_UNWRITABLE = "unwritable"
 
@@ -335,8 +338,8 @@ def register(
 
     `position` is where the session's transcript ended when the copy was made
     (`transcript_position`); only a message written past it can match, whatever its clock says.
-    A digest still waiting for its message answers `unchanged` and keeps its first position, so
-    a second registration cannot move where it matches from or earn a second match.
+    A digest the store already holds answers `held` and keeps its first position, so a second
+    registration cannot move where it matches from or earn a second match.
     """
     key = _key(harness, sid)
     moment = reading.valid_prompt_time(now)
@@ -359,14 +362,19 @@ def register(
         "folded": folded_digest(text),
     }
 
+    held_already = False
+
     def change(stored: dict[tuple[str, str], Held]) -> dict[tuple[str, str], Held] | None:
+        nonlocal held_already
         prior = stored.get(key, Held((), ()))
         if any(held["digest"] == copy["digest"] for held in prior.copies):
+            held_already = True
             return None
         stored[key] = _held((*prior.copies, copy), prior.matches)
         return stored
 
-    return _locked_update(config, change, diagnostic_sink, required_copy=(key, copy))
+    outcome = _locked_update(config, change, diagnostic_sink, required_copy=(key, copy))
+    return OUTCOME_HELD if held_already and outcome == OUTCOME_UNCHANGED else outcome
 
 
 def register_codex(config: RuntimeConfig, sid: str, *, now: float) -> str:
