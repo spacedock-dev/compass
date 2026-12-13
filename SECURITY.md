@@ -7137,11 +7137,13 @@ Browser requests still close after one response, so the browser's six connection
 origin work as before.
 
 At most eight of the 64 handlers can keep a connection for another request. At that limit
-the board answers the next request and closes its socket. Each reply that keeps the socket
-open carries the exact `Content-Length`. The board waits five seconds for the next request
-to start. Its first byte starts a fresh 30-second deadline for the request line, headers
-and body together. A short POST body or an ambiguous length ends the connection without
-applying the write.
+the board answers the next request and closes its socket. A local process can hold all
+eight connections by sending requests often enough, and the plugin refuses writes until
+a slot opens. Each reply that permits reuse carries the exact `Content-Length`. The board
+waits five seconds for the next request to start. Its first byte starts a fresh 30-second
+deadline for the request line, headers and body together. For requests that ask for reuse
+or arrive on a kept connection, a short POST body or an ambiguous length ends the
+connection without applying the write.
 
 An allowed name is a trust grant, not authentication. Whoever controls its DNS and web content
 could serve a hostile page on that name and then rebind it to Compass; that exact name has been

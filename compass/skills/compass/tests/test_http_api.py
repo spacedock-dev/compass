@@ -3701,7 +3701,9 @@ class PaseoConnectionTest(RuntimeTestCase):
             state_home=home, state_dir=Path(home), annotations_enabled=True
         )
         self.httpd = make_server(application=cli.build_application(config, state, clock=time.time))
-        thread = serve_until_closed(self.httpd)
+        thread = threading.Thread(target=poll_fast(self.httpd), daemon=True)
+        thread.start()
+        self.addCleanup(self.httpd.server_close)
         self.addCleanup(thread.join, 2)
         self.addCleanup(self.httpd.shutdown)
         self.host = f"Host: 127.0.0.1:{self.httpd.server_port}\r\n".encode()
@@ -3714,21 +3716,21 @@ class PaseoConnectionTest(RuntimeTestCase):
     def health(self, headers: bytes = OPT_IN) -> bytes:
         return b"GET /api/health HTTP/1.1\r\n" + self.host + headers + b"\r\n"
 
-    def save(self, framing: bytes) -> bytes:
+    def save(self, framing: bytes, headers: bytes = OPT_IN) -> bytes:
         return (
             b"POST /api/annotate HTTP/1.1\r\n"
             + self.host
-            + self.OPT_IN
+            + headers
             + b"Content-Type: application/json\r\n"
             + framing
             + b"\r\n"
             + self.SAVE
         )
 
-    def reply(self, client: socket.socket, *, kept: bool = True) -> Any:
+    def reply(self, client: socket.socket, *, kept: bool = True, status: int = 200) -> Any:
         with http.client.HTTPResponse(client) as response:
             response.begin()
-            self.assertEqual(200, response.status)
+            self.assertEqual(status, response.status)
             self.assertEqual(10, response.version)
             self.assertEqual(kept, response.getheader("Connection") == "keep-alive")
             body = response.read()
@@ -3740,6 +3742,34 @@ class PaseoConnectionTest(RuntimeTestCase):
         client.sendall(self.health())
         self.assertTrue(self.reply(client)["ok"])
         return client
+
+    def test_a_reader_changing_consent_does_not_see_the_previous_keep_result(self) -> None:
+        client = self.verified()
+
+        def reading(status: int, **fields: Any) -> Any:
+            body = json.dumps({"press": True, "observer_model": 1, **fields}).encode()
+            client.sendall(
+                b"POST /api/reading HTTP/1.1\r\n"
+                + self.host
+                + self.OPT_IN
+                + b"Content-Type: application/json\r\n"
+                + f"Content-Length: {len(body)}\r\n\r\n".encode()
+                + body
+            )
+            return self.reply(client, status=status)
+
+        keep = reading(422, harness="claude", sid="aaaaaaaa", settle_through=1)
+        self.assertEqual("refused", keep["settled"])
+        setting = reading(200, consent="on")
+        self.assertTrue(setting["reading"]["consent"])
+        self.assertNotIn("settled", setting)
+
+    def test_a_reader_cannot_start_a_request_while_the_board_is_stopping(self) -> None:
+        client = self.verified()
+        self.httpd.shutdown()
+        self.assertGreaterEqual(self.httpd.socket.fileno(), 0)
+        client.sendall(self.health())
+        self.assertEqual(b"", client.recv(1))
 
     def test_a_reader_saves_a_goal_on_the_board_the_plugin_checked(self) -> None:
         client = self.verified()
@@ -3781,6 +3811,18 @@ class PaseoConnectionTest(RuntimeTestCase):
             responses = stream.read(8192)
         self.assertEqual(2, responses.count(b"HTTP/1.0 200 "))
         self.assertEqual(1, responses.count(b"Connection: keep-alive"))
+
+    def test_a_remote_reader_cannot_reuse_a_connection_with_a_loopback_host(self) -> None:
+        self.httpd.bound_host = "0.0.0.0"
+        finish = self.httpd.finish_request
+
+        def remote(request: Any, address: Any) -> None:
+            finish(request, ("192.0.2.10", address[1]))
+
+        with mock.patch.object(self.httpd, "finish_request", remote), self.connect() as client:
+            client.sendall(self.health())
+            self.assertTrue(self.reply(client, kept=False)["ok"])
+            self.assertEqual(b"", client.recv(1))
 
     def test_a_reader_cannot_reuse_a_connection_via_a_different_host_or_http_version(self) -> None:
         request = self.health()
@@ -3833,10 +3875,14 @@ class PaseoConnectionTest(RuntimeTestCase):
 
     def test_a_reader_gets_a_new_slot_after_an_idle_plugin_disconnects(self) -> None:
         self.assertEqual(5, runtime_config.PASEO_IDLE_SEC)
-        with mock.patch.object(runtime_config, "PASEO_IDLE_SEC", 0.25):
+        with (
+            mock.patch.object(runtime_config, "PASEO_IDLE_SEC", 0.25),
+            mock.patch.object(self.httpd, "handle_error") as error,
+        ):
             clients = [self.verified() for _ in range(8)]
             for client in clients:
                 self.assertEqual(b"", client.recv(1))
+            error.assert_not_called()
             self.verified()
 
     def test_many_plugin_readers_hold_at_most_eight_sockets_and_threads(self) -> None:
@@ -3866,6 +3912,16 @@ class PaseoConnectionTest(RuntimeTestCase):
             threads[0].join(1)
             self.verified()
 
+    def assert_save_refused(self, client: socket.socket, request: bytes, status: int) -> None:
+        client.sendall(request)
+        client.shutdown(socket.SHUT_WR)
+        with http.client.HTTPResponse(client) as response:
+            response.begin()
+            self.assertEqual(status, response.status)
+            self.assertTrue(response.will_close)
+            response.read()
+        self.assertEqual(b"", client.recv(1))
+
     def test_a_reader_cannot_save_a_short_or_ambiguously_framed_goal(self) -> None:
         length = f"Content-Length: {len(self.SAVE)}\r\n".encode()
         for framing in (
@@ -3874,14 +3930,25 @@ class PaseoConnectionTest(RuntimeTestCase):
             length.replace(b": ", b": +"),
             b"",
         ):
-            with self.subTest(framing=framing), self.verified() as client:
-                client.sendall(self.save(framing))
-                client.shutdown(socket.SHUT_WR)
-                with http.client.HTTPResponse(client) as response:
-                    response.begin()
-                    self.assertEqual(400, response.status)
-                    response.read()
-                self.assertEqual(b"", client.recv(1))
+            for connect, headers in (
+                (self.connect, self.OPT_IN),
+                (self.verified, self.OPT_IN),
+                (self.verified, b""),
+            ):
+                with (
+                    self.subTest(framing=framing, start=connect.__name__, headers=headers),
+                    connect() as client,
+                ):
+                    self.assert_save_refused(client, self.save(framing, headers), 400)
+        app = self.httpd.application
+        self.assertEqual((), annotation_store.active(app.config, app.state))
+
+    def test_a_reader_gets_a_transfer_coding_refusal_before_or_after_health(self) -> None:
+        for length in (b"", f"Content-Length: {len(self.SAVE)}\r\n".encode()):
+            request = self.save(b"Transfer-Encoding: chunked\r\n" + length)
+            for connect in (self.connect, self.verified):
+                with self.subTest(length=length, start=connect.__name__), connect() as client:
+                    self.assert_save_refused(client, request, 501)
         app = self.httpd.application
         self.assertEqual((), annotation_store.active(app.config, app.state))
 

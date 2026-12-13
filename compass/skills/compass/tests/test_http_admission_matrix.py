@@ -7,6 +7,7 @@ import dataclasses
 import http.client
 import json
 import os
+import socket
 import tempfile
 import threading
 import unittest
@@ -452,6 +453,34 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
             ):
                 with self.subTest(path=path, kind=kind):
                     self.assertEqual(status, self.request(method, path, kind, after_health=True))
+
+    def test_a_reader_addressing_another_host_gets_a_refusal_and_a_closed_socket(self) -> None:
+        port = self.httpd.server_port
+        headers = (
+            f"Host: 127.0.0.1:{port}\r\nX-Compass-Client: paseo\r\nConnection: keep-alive\r\n"
+        ).encode()
+        for after_health in (False, True):
+            with (
+                self.subTest(after_health=after_health),
+                socket.create_connection(("127.0.0.1", port), timeout=2) as client,
+            ):
+                if after_health:
+                    client.sendall(b"GET /api/health HTTP/1.1\r\n" + headers + b"\r\n")
+                    with http.client.HTTPResponse(client) as health:
+                        health.begin()
+                        self.assertFalse(health.will_close)
+                        self.assertTrue(json.loads(health.read())["ok"])
+                client.sendall(
+                    b"POST http://other.example/api/reading HTTP/1.1\r\n"
+                    + headers
+                    + b"Content-Length: 0\r\n\r\n"
+                )
+                with http.client.HTTPResponse(client) as response:
+                    response.begin()
+                    self.assertEqual(403, response.status)
+                    self.assertEqual("admission-refused", json.loads(response.read())["reason"])
+                    self.assertTrue(response.will_close)
+                self.assertEqual(b"", client.recv(1))
 
     def test_a_reader_cannot_navigate_to_a_panel_or_badge_even_from_the_board(self) -> None:
         for path in ("/api/paseo/session", "/api/paseo/checks"):

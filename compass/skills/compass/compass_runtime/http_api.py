@@ -386,9 +386,10 @@ class CompassHTTPServer(ThreadingHTTPServer):
 
     # Every connection costs a thread and a descriptor for as long as it lives. Most of the
     # long-lived ones are bounded already: 8 SSE streams (`stream_max_clients`),
-    # INTERACTION_STREAM_LIMIT terminal sockets, and one browser's 6-socket pool per origin.
+    # 8 terminal sockets (INTERACTION_STREAM_LIMIT), 8 kept Paseo connections
+    # (PASEO_CONNECTION_LIMIT) and one browser's 6-socket pool per origin.
     # Ask polls are not: each asking session holds one for up to `ask_poll_timeout_sec`, and
-    # nothing bounds how many sessions ask at once. 64 is several times the bounded sum, and
+    # nothing bounds how many sessions ask at once. 64 is more than twice the bounded sum, and
     # well under macOS's default soft limit of 256 descriptors, which the collection's own file
     # reads share. The refusal carries Retry-After, and the MCP poll and the two health probes
     # wait it out rather than reading it as an answer.
@@ -433,6 +434,7 @@ class CompassHTTPServer(ThreadingHTTPServer):
         # (--host 0.0.0.0) rather than a DNS-rebinding probe.
         self.bound_host = address[0]
         self.connection_slots = threading.BoundedSemaphore(self.CONNECTION_LIMIT)
+        self.stopping = threading.Event()
         self.paseo_slots = threading.BoundedSemaphore(runtime_config.PASEO_CONNECTION_LIMIT)
         self.interaction_stream_slots = threading.BoundedSemaphore(self.INTERACTION_STREAM_LIMIT)
         self._row_progress_start = threading.Lock()
@@ -555,6 +557,13 @@ class CompassHTTPServer(ThreadingHTTPServer):
         finally:
             if changed:
                 app.snapshot.clear()
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:
+        try:
+            super().serve_forever(poll_interval)
+        finally:
+            # The listener stays open while lifecycle.serve stops workers and removes state.
+            self.stopping.set()
 
     def process_request(self, request: Any, client_address: Any) -> None:
         # Refused on the accept thread rather than queued: a waiting connection would hold
@@ -1696,6 +1705,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
     # this handler for the next one.
     _keep_outcome: str | None = None
     _reading_adoption_receipt: dict[str, int] | None = None
+    _keep_at: float | None = None
+    _press_revision: int | None = None
+    _long_press_row: dict[str, Any] | None = None
 
     # Body bytes this request has already taken off the wire. Reset per request,
     # and a class default so a handler-level test that calls one method directly
@@ -2002,12 +2014,19 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if not super().parse_request():
             return False
         # Closing a ThreadingHTTPServer leaves its daemon handlers alive.
-        if self._paseo_slot and self.server.socket.fileno() < 0:
-            return False
+        if self._paseo_slot:
+            stopping = getattr(self.server, "stopping", None)
+            if self.server.socket.fileno() < 0 or (stopping is not None and stopping.is_set()):
+                return False
         if self.headers.defects or self.headers.get_payload():
             self.close_connection = True
             self.send_error(400, "Unreadable header block")
             return False
+        self._keep_outcome = None
+        self._reading_adoption_receipt = None
+        self._keep_at = None
+        self._press_revision = None
+        self._long_press_row = None
         self._body_consumed = 0
         self._paseo_requested = self._paseo_keep_alive()
         if (self._paseo_slot or self._paseo_requested) and not self._framed_request():
@@ -2354,6 +2373,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if self._is_document_navigation() or self._direct_loopback():
             self._reject(403)
             return
+        self._paseo_requested = False
         self._drain_body()
         self._send(
             json.dumps(
@@ -4393,10 +4413,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
     def _reading_press(self, harness: str, sid: str, payload: dict[str, Any]) -> None:
         """An admitted press on one session: Keep's settlement, route, permission, job."""
-        self._keep_outcome = None
         self._reading_adoption_receipt = {}
-        self._keep_at: float | None = None
-        self._press_revision: int | None = None
         if "settle_through" in payload:
             if not self._keep(harness, sid, payload):
                 return
@@ -6718,6 +6735,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
 
     def _post_admission_refusal(self) -> None:
+        self._paseo_requested = False
         if not self._tunnel_port_mismatch():
             self._drain_body()
             self._send(
