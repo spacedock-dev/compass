@@ -5334,7 +5334,14 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 raise KeyError(name)
             return getitem(environ, name)
 
+        # The caller's shell may already export GIT_CONFIG_COUNT with its keys (some
+        # agent harnesses do); this test owns that variable, so it starts from a copy
+        # of the environment without any GIT_CONFIG_* variable (#1486).
+        without_command_config = {
+            name: value for name, value in os.environ.items() if not name.startswith("GIT_CONFIG_")
+        }
         with (
+            mock.patch.dict(os.environ, without_command_config, clear=True),
             mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": str(2**31)}),
             mock.patch.object(type(os.environ), "__getitem__", observe),
         ):
