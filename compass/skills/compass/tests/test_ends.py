@@ -773,6 +773,22 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
             "the refusal does not name the annotation store it also kept",
         )
 
+    def test_a_reader_is_told_which_codex_discard_records_survive_forget(self) -> None:
+        capped = {"harness": "codex", "sid": "a" * 64, "revisions": [], "discarded": 6}
+        path = Path(annotation_store.store_path(self.config))
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                markers = [capped, {**capped, "sid": "short"}] if mixed else [capped]
+                self.assertTrue(annotation_store.save(self.config, (), raw=markers))
+                with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
+                    self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
+                said = " ".join(str(call.args[0]) for call in diag.call_args_list)
+                self.assertIn("kept Codex discard records it could not match safely", said)
+                self.assertIn(
+                    "removed the other discard records" if mixed else "nothing else to remove", said
+                )
+                self.assertEqual([capped], json.loads(path.read_bytes())["entries"])
+
     def test_forget_removes_a_discard_record_and_not_the_reader_words(self) -> None:
         """DRC-4565. `--forget` removes the machine's memory of what it
         observed, and a record that Compass deleted something is squarely

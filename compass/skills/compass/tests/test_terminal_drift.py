@@ -2153,6 +2153,27 @@ class RefusalTest(unittest.TestCase):
             FakeBoard(a_payload(row)), f"{KEY} · {PAGE} · {terminal_drift.PROMPT_TIME_UNPUBLISHED}"
         )
 
+    def test_a_reader_checks_a_withheld_goal_without_adopting_a_prompt(self) -> None:
+        reason = "Compass cannot match this goal safely. Keep a copy outside Compass."
+        for prompt in ("", "Ship it"):
+            with self.subTest(prompt=prompt):
+                row = a_row(
+                    harness="codex",
+                    annotation_goal="",
+                    annotation_line_1="",
+                    annotation_goal_unreadable=True,
+                    annotation_binding_why=reason,
+                    first_prompt=prompt,
+                    first_prompt_at=NOW,
+                )
+                payload = a_payload(row, reading_routes={"codex": CODEX_ROUTE})
+                board = FakeBoard(payload, view=a_codex_view())
+                board.key = CODEX_KEY
+                code, out, err = drift(board, harness="codex")
+                self.assertEqual((1, "", reason), (code, out, err.strip()))
+                self.assertEqual([], board.posts)
+                self.assertIsNone(terminal_drift.draft(row, payload))
+
     def test_nothing_typed_and_no_prompt_to_draft(self) -> None:
         row = a_row(annotation_goal="", annotation_line_1="")
         self.refuse(FakeBoard(a_payload(row)), f"{KEY} · {PAGE} · {terminal_drift.NO_WORDS}")

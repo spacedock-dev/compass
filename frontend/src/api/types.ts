@@ -162,7 +162,7 @@ export type AnnotateRefusal =
       readonly cap: number;
     }
   | { readonly code: 'too_many_lines'; readonly count: number; readonly max: number }
-  | { readonly code: 'unmatchable_session' }
+  | { readonly code: 'unmatchable_session'; readonly message?: string }
   | { readonly code: 'stale_found_goal' };
 
 export interface AnnotateReceipt {

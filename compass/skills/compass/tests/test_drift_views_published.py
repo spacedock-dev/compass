@@ -93,6 +93,24 @@ def _payload(*rows: dict[str, Any]) -> dict[str, Any]:
 
 
 class WhereTheViewRidesTest(unittest.TestCase):
+    def test_a_reader_gets_no_focused_draft_over_a_withheld_goal(self) -> None:
+        sid = "a" * 64
+        row = _row(
+            "codex",
+            sid,
+            annotation_goal="",
+            annotation_revision=None,
+            annotation_assessment=None,
+            annotation_goal_unreadable=True,
+            first_prompt="Ship it",
+            first_prompt_at=100,
+        )
+        attached = http_api._with_drift_view(
+            _application(), _context("codex", sid), _payload(row), ("codex", sid), "p", b"k"
+        )
+        (view,) = attached["sources"]["work"]["drift_views"]
+        self.assertIs(False, view["drafted"])
+
     def test_a_codex_session_gets_its_departure_and_no_level(self) -> None:
         row = _row("codex")
         context = _context("codex")

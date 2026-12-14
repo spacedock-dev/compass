@@ -300,6 +300,60 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertEqual((1, ""), (code, out))
         self.assertIn("not saved", err)
 
+    def test_a_reader_sees_a_withheld_goal_without_a_draft_or_absence_claims(self) -> None:
+        sid = "a" * 64
+        app = self.app(
+            harness="codex", sid=sid, first_prompt="Ship it", first_prompt_at=START.timestamp()
+        )
+        with self.serving(app) as port:
+            code, out, err = self.command(port, "--goal", "--session", "codex:" + sid)
+        self.assertEqual((0, ""), (code, err))
+        self.assertEqual(
+            ["Goal: Saved goal unavailable", annotation_store.CODEX_ID_UNPROVEN],
+            out.splitlines()[:-1],
+        )
+
+    def test_a_reader_trying_to_adopt_over_a_withheld_goal_gets_the_ownership_step(self) -> None:
+        sid = "a" * 64
+        with (
+            self.serving(self.app(harness="codex", sid=sid)) as port,
+            mock.patch.object(terminal_client, "post") as post,
+        ):
+            code, out, err = self.command(port, "--goal", "--adopt", "--session", "codex:" + sid)
+        self.assertEqual((1, ""), (code, out))
+        self.assertIn(annotation_store.CODEX_ID_UNPROVEN, err)
+        post.assert_not_called()
+
+    def test_a_reader_grouping_a_visible_codex_session_learns_why_it_cannot_be_saved(self) -> None:
+        sid = "a" * 64
+        with self.serving(self.app(harness="codex", sid=sid)) as port:
+            code, out, err = self.command(port, "--set-group", "Work", "--session", "codex:" + sid)
+        self.assertEqual((1, ""), (code, out))
+        self.assertEqual(f"Group not saved. {annotation_store.CODEX_ID_UNPROVEN}", err.strip())
+
+    def test_a_reader_keeps_the_usual_retry_step_without_an_ownership_message(self) -> None:
+        with self.serving() as port:
+            for answer in (
+                None,
+                {"reason": {"code": "unmatchable_session"}},
+                {"reason": {"code": "other", "message": "Unrelated"}},
+            ):
+                with (
+                    self.subTest(answer=answer),
+                    mock.patch.object(
+                        terminal_client, "post", return_value=mock.Mock(status=200, data=answer)
+                    ),
+                ):
+                    code, out, err = self.command(
+                        port, "--goal", "Edit", "--session", "claude:" + SID
+                    )
+                    self.assertEqual((1, ""), (code, out))
+                    self.assertEqual(
+                        "Goal not saved: the source or revision changed, or the store could not save it. "
+                        "Read again before retrying.",
+                        err.strip(),
+                    )
+
     def test_a_reader_saving_a_goal_for_a_capped_codex_id_knows_where_to_keep_it(self) -> None:
         sid = "a" * 64
         with self.serving(self.app(harness="codex", sid=sid)) as port:

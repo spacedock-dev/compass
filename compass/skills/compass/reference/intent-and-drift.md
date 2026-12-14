@@ -32,9 +32,10 @@ whole checklist) does the same thing without the page. Use the `harness` and `si
 `/api/data` or `/api/session`: Claude Code's `sid` is the eight-character transcript prefix,
 and saving words under a full native session UUID is refused rather than stored under a key
 no row can show. Discard and settle can still reach entries an earlier build stored under one.
-For a Codex session id of 64 characters or more, Compass cannot tell whether another
-session saved a goal under the same id. It leaves existing notes intact and refuses to
-show, save or discard them. Keep a copy of your goal outside Compass.
+If a Codex session id reaches 64 characters before trimming or after redaction, Compass
+cannot tell whether another session saved a goal under the same id. It leaves existing
+notes intact and refuses to show, save or discard them. Keep a copy of your goal outside
+Compass.
 
 `expected_revision` refuses a goal or a list
 saved from a view of an older revision (the page sends it with both and keeps what you typed), and

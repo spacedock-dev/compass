@@ -438,9 +438,11 @@ OUTCOMES = (
 
 # What one `--forget` sweep of this store did (DRC-4565). A closed vocabulary
 # for `OUTCOMES`' reason and not the wire's: these never leave the process, and
-# `cli` picks one of three sentences from them.
+# `cli` picks a receipt from them.
 FORGET_SWEPT = "swept"
 FORGET_NOTHING = "nothing"
+FORGET_KEPT_CODEX = "kept_codex"
+FORGET_SWEPT_EXCEPT_CODEX = "swept_except_codex"
 FORGET_UNWRITABLE = "unwritable"
 # The store exists and could not be read, so the sweep wrote nothing.
 FORGET_UNTRUSTED = "untrusted"
@@ -2309,7 +2311,9 @@ def published(
         if not goal and not held
         else "",
         "goal_unreadable": held,
-        "lines_why": (DISCARDED_LINES if discarded else NO_LINES_TYPED) if not lines else "",
+        "lines_why": (DISCARDED_LINES if discarded else NO_LINES_TYPED)
+        if not lines and not held
+        else "",
         **_published_lines(lines),
         # When the act happened, and the record's own sentence. Two keys, for
         # the reason `annotation_at` is not folded into the revision line: the
@@ -2410,22 +2414,22 @@ def _published_lines(lines: tuple[OutcomeLine, ...]) -> dict[str, Any]:
     return fields
 
 
+def _key_part(value: Any) -> str:
+    return records.safe_text(value, KEY_CAP_CHARS).strip()
+
+
 def codex_id_capped(harness: Any, sid: Any) -> bool:
-    """Even an exact fit could be a longer id clipped by an earlier writer."""
-    return (
-        len(str(sid or "")) >= KEY_CAP_CHARS
-        and records.safe_text(harness, KEY_CAP_CHARS).strip() == "codex"
+    """An exact fit can be a clipped id. Trimming can hide the cap and redaction can reach it."""
+    return _key_part(harness) == "codex" and (
+        len(str(sid or "")) >= KEY_CAP_CHARS or len(_key_part(sid)) >= KEY_CAP_CHARS
     )
 
 
 def _key(harness: Any, sid: Any) -> tuple[str, str]:
-    """Every writer rejects an empty key. Check before clipping or stripping the id."""
+    """Every writer rejects an empty key."""
     if codex_id_capped(harness, sid):
         return "", ""
-    return (
-        records.safe_text(harness, KEY_CAP_CHARS).strip(),
-        records.safe_text(sid, KEY_CAP_CHARS).strip(),
-    )
+    return _key_part(harness), _key_part(sid)
 
 
 def _carried(existing: Annotation, updated: Annotation) -> Annotation:
@@ -4058,7 +4062,6 @@ def forget(config: RuntimeConfig) -> str:
     records is exactly that state: measured under `--no-annotations`, the sweep
     reported nothing to remove over a file that still held one.
 
-    Three answers and not two, because the caller prints a sentence per answer.
     A bool folded "there was nothing to remove" together with "the store could
     not be written", in the one command whose whole product is telling the
     reader what went. `_write`'s own failure line is silenced here because it
@@ -4083,12 +4086,18 @@ def forget(config: RuntimeConfig) -> str:
         kept = tuple(
             replacement for entry in entries if (replacement := _forget_discard(entry)) is not None
         )
+        kept_codex = any(
+            raw.get("revisions") == []
+            and reading.valid_prompt_time(raw.get("discarded")) is not None
+            and codex_id_capped(raw.get("harness"), raw.get("sid"))
+            for raw in store.kept_raw
+        )
         if not any(is_discarded(entry) for entry in entries):
-            return FORGET_NOTHING
+            return FORGET_KEPT_CODEX if kept_codex else FORGET_NOTHING
         if not store.writable:
             return FORGET_UNWRITABLE
         if _write(config, kept, diagnostic_sink=silent, raw=store.kept_raw):
-            return FORGET_SWEPT
+            return FORGET_SWEPT_EXCEPT_CODEX if kept_codex else FORGET_SWEPT
         return FORGET_UNWRITABLE
 
 

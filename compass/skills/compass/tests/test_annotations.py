@@ -95,6 +95,35 @@ class AnnotationStoreTest(unittest.TestCase):
                 self.assertEqual("refused", annotation_store.clear(*args))
                 self.assertFalse(Path(annotation_store.store_path(self.config)).exists())
 
+    def test_a_reader_keeps_the_short_goal_when_the_next_id_ends_in_a_space(self) -> None:
+        sid = "a" * 63
+        args = (self.config, self.state, "codex")
+        self.assertEqual("stored", annotation_store.annotate(*args, sid, goal="Mine"))
+        outcome = annotation_store.annotate(*args, sid + " ", goal="Other")
+        (entry,) = annotation_store.load(self.config)
+        self.assertEqual(("refused", "Mine"), (outcome, entry["revisions"][-1]["goal"]))
+
+    def test_a_reader_cannot_attach_a_goal_when_redaction_fills_the_codex_key(self) -> None:
+        sid = "token=1234567 " + "a" * 47 + "1"
+        legacy = {
+            "harness": "codex",
+            "sid": sid,
+            "revisions": [{"n": 1, "at": 5, "goal": "Original", "lines": []}],
+        }
+        self.assertTrue(annotation_store.save(self.config, (), raw=[legacy]))
+        self.assertEqual((), annotation_store.load(self.config))
+        self.assertEqual(
+            "refused", annotation_store.annotate(self.config, self.state, "codex", sid, goal="New")
+        )
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(self.config, self.state, "pi", "p" * 64, goal="Mine"),
+        )
+        (entry,) = annotation_store.load(self.config)
+        self.assertEqual("Mine", entry["revisions"][-1]["goal"])
+        path = Path(annotation_store.store_path(self.config))
+        self.assertIn(legacy, json.loads(path.read_bytes())["entries"])
+
     def test_a_reader_saving_another_goal_keeps_all_unbound_codex_records_intact(self) -> None:
         legacy = [
             {
@@ -117,7 +146,9 @@ class AnnotationStoreTest(unittest.TestCase):
         self.assertEqual(
             "stored", annotation_store.clear(self.config, self.state, "codex", "a" * 63)
         )
-        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
+        self.assertEqual(
+            annotation_store.FORGET_SWEPT_EXCEPT_CODEX, annotation_store.forget(self.config)
+        )
         self.assertEqual(legacy, json.loads(path.read_bytes())["entries"])
 
     def test_a_typed_line_break_is_stored_as_one_space(self) -> None:

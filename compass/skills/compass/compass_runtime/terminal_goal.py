@@ -21,8 +21,9 @@ class Board(Protocol):
     def post(self, path: str, body: Mapping[str, Any]) -> tuple[int, Any]: ...
 
 
-def render(payload: Mapping[str, Any], *, port: int) -> list[str]:
-    row = payload["session"]
+def _goal_lines(row: Mapping[str, Any], payload: Mapping[str, Any]) -> list[str]:
+    if row.get("annotation_goal_unreadable"):
+        return ["Goal: Saved goal unavailable"]
     lines = ["Goal: " + (terminal_drift.goal_text(row, payload) or "No goal offered.")]
     source = terminal_drift.goal_source_line(row, payload)
     if source:
@@ -37,6 +38,12 @@ def render(payload: Mapping[str, Any], *, port: int) -> list[str]:
     )
     if not any(isinstance(text, str) and text.strip() for text in outcomes):
         lines.append("No expected outcome lines saved.")
+    return lines
+
+
+def render(payload: Mapping[str, Any], *, port: int) -> list[str]:
+    row = payload["session"]
+    lines = _goal_lines(row, payload)
     lines.extend(
         note
         for note in (payload.get("annotate_unreadable"), row.get("annotation_binding_why"))
@@ -74,8 +81,12 @@ def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | 
     body = {"harness": row["harness"], "sid": row["sid"], "expected_revision": revision or 0}
     if request.adopt:
         candidate = terminal_drift.session_goal_candidate(row) or terminal_drift.draft(row, payload)
-        if candidate is None:
-            return "No goal candidate is offered to adopt."
+        if candidate is None or row.get("annotation_goal_unreadable"):
+            return (
+                terminal_drift.unavailable_goal_reason(row)
+                if row.get("annotation_goal_unreadable")
+                else "No goal candidate is offered to adopt."
+            )
         body.update(
             adopt=candidate.source, expected_prompt=candidate.text, expected_prompt_at=candidate.at
         )
@@ -92,6 +103,17 @@ def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | 
             return f"Goal not saved: use at most {cap:,} characters."
         body["goal"] = text
     return body
+
+
+def _save_refusal(answer: Any, subject: str, fallback: str) -> str:
+    refusal = answer.get("reason") if isinstance(answer, dict) else None
+    if (
+        isinstance(refusal, dict)
+        and refusal.get("code") == "unmatchable_session"
+        and (message := printable(refusal.get("message")))
+    ):
+        return f"{subject} not saved. {message}"
+    return fallback
 
 
 def run(request: GoalRequest, *, named: Session, board: Board, out: TextIO, err: TextIO) -> int:
@@ -124,14 +146,7 @@ def run(request: GoalRequest, *, named: Session, board: Board, out: TextIO, err:
                     else "Goal not saved: the source or revision changed, "
                     "or the store could not save it. Read again before retrying."
                 )
-                refusal = answer.get("reason") if isinstance(answer, dict) else None
-                if (
-                    isinstance(refusal, dict)
-                    and refusal.get("code") == "unmatchable_session"
-                    and (message := printable(refusal.get("message")))
-                ):
-                    reason = f"Goal not saved. {message}"
-                print(reason, file=err)
+                print(_save_refusal(answer, "Goal", reason), file=err)
                 return 1
             saved = answer["saved_revision"]
             notices.append(
@@ -191,7 +206,11 @@ def set_group(label: str, *, named: Session, board: Board, out: TextIO, err: Tex
             or answer.get("outcome") not in ("stored", "unchanged")
         ):
             print(
-                "Group not saved: use at most 40 characters and an available annotation store.",
+                _save_refusal(
+                    answer,
+                    "Group",
+                    "Group not saved: use at most 40 characters and an available annotation store.",
+                ),
                 file=err,
             )
             return 1

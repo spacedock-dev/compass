@@ -13,7 +13,8 @@ import { fakeBackend } from '../test/storage_backends';
 import { settledRect } from './settled-layout';
 
 /* The session route for the harness a story's session names, Claude Code unless it says otherwise. */
-const sessionRoute = (harness: string) => `#n=session:alpha%2Fapp:${harness}:s1`;
+const sessionKey = (session?: Record<string, unknown>) =>
+  `${String(session?.['harness'] ?? 'claude')}:${String(session?.['sid'] ?? 's1')}`;
 /* The reader's latest message in the stories that move a reading's start, after the start they open at. */
 const LATEST_MESSAGE = 1_760_000_700;
 const FIRST_START = 1_760_000_200;
@@ -60,7 +61,7 @@ function buildPayload(
       {
         project: 'alpha/app',
         project_key: '/repo/alpha',
-        sessions: [`${String(sessionOverrides['harness'] ?? 'claude')}:s1`],
+        sessions: [sessionKey(sessionOverrides)],
       },
     ],
     sessions: [
@@ -96,9 +97,7 @@ function buildPayload(
 function IntentCardHarness({ setup }: { readonly setup?: CardSetup }) {
   const [shell] = useState(() => {
     const clock = createFakeClock();
-    const history = fakeRouterEnvironment(
-      sessionRoute(String(setup?.session?.['harness'] ?? 'claude')),
-    );
+    const history = fakeRouterEnvironment(`#n=session:alpha%2Fapp:${sessionKey(setup?.session)}`);
     let generation = 1_760_001_000;
     let currentSession: Record<string, unknown> = { ...(setup?.session ?? {}) };
     const prompts = setup?.prompts ?? [
@@ -580,6 +579,48 @@ export const RefusedStatus: Story = {
         'Not saved. The server refused the write, and your words are still in the box.',
       ),
     ).toBeVisible();
+  },
+};
+
+const ownershipMessage =
+  'This Codex session ID is too long for Compass to match a goal safely. Keep a copy of your goal outside Compass.';
+
+export const UnprovenCodexGoal: Story = {
+  args: {
+    setup: {
+      session: {
+        harness: 'codex',
+        sid: 'a'.repeat(64),
+        annotation_goal_unreadable: true,
+        annotation_goal_why: '',
+        annotation_lines_why: '',
+        annotation_binding_why: ownershipMessage,
+        annotation_revision: null,
+      },
+      onAnnotate: () =>
+        Response.json({
+          ok: true,
+          outcome: 'refused',
+          persisted: false,
+          reason: { code: 'unmatchable_session', message: ownershipMessage },
+        }),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const view = within(card);
+    await enterGoalEditor(view);
+    const goal = view.getByRole('textbox', { name: 'Goal' });
+    await userEvent.type(goal, 'Ship the parser');
+    await userEvent.click(view.getByRole('button', { name: 'Save goal' }));
+    const cue = `Not saved. ${ownershipMessage}`;
+    await waitFor(async () => {
+      await expect(
+        card.querySelector('.next-cockpit-held-footer .next-cockpit-held-cue'),
+      ).toHaveTextContent(cue);
+      await expect(canvasElement.querySelector('#next-cockpit-cue-status')).toHaveTextContent(cue);
+    });
+    await expect(goal).toHaveValue('Ship the parser');
   },
 };
 

@@ -316,8 +316,10 @@ Earlier builds kept only the first 64 characters of a session id in the annotati
 A 64-character id and a 70-character id with that prefix shared one goal. Even if only
 one session appears on the board today, the other could have written the record.
 
-For Codex ids of 64 characters or more, Compass needs independent proof of the full id
-before it can attach or change an annotation. The current store has no such proof.
+If the original Codex id or the stored key reaches 64 characters, Compass needs
+independent proof of the full id before it can attach or change an annotation.
+Trimming can hide the original length, and redaction can expand a shorter id to
+fill the key. The current store has no independent proof.
 The board and session page mark the saved goal unavailable. Compass keeps the whole
 record, including group labels and discard records, across other saves and `--forget`.
 
