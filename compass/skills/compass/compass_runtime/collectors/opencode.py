@@ -81,9 +81,7 @@ def _session_rows(
     """Session rows from either layout, tolerating optional 1.x columns."""
     sqlite3 = runtime_io.sqlite_module
     last: Exception | None = None
-    answered_empty = False
-    v2_select = _SESSION_SELECTS[-1]
-    v2_read = False
+    empty_layouts: set[str] = set()
     for select in _SESSION_SELECTS:
         try:
             rows = list(
@@ -97,31 +95,34 @@ def _session_rows(
             continue
         if rows:
             return rows
-        # An empty table is not an answer yet: a 1.x table left empty beside a
-        # populated `session_v2` would read as "No session found".
-        answered_empty = True
-        v2_read = v2_read or select is v2_select
-    # `not v2_read` only saves a query: an empty v2 select already proved no rows.
-    if answered_empty and not v2_read and _v2_has_rows(con):
-        # `session_v2` holds rows this build cannot select, so the empty 1.x table
-        # is not evidence that there are no sessions.
-        answered_empty = False
-    if answered_empty or _empty_v2_store(con):
+        empty_layouts.add("session_v2" if select == _SESSION_SELECTS[-1] else "session")
+    # An empty read rules out sessions only in its own layout. The other table
+    # may hold rows that none of our column lists can select, so it is probed
+    # unless it has already answered empty itself.
+    if empty_layouts == {"session", "session_v2"}:
         return []
+    if empty_layouts:
+        (answered,) = empty_layouts
+        other = "session_v2" if answered == "session" else "session"
+        empty = _empty_or_missing(con, f"SELECT 1 FROM {other} LIMIT 1")  # noqa: S608 -- fixed table names
+    else:
+        empty = _empty_v2_store(con)
+    if empty:
+        return []
+    # Not every layout answered, so a select failed and `last` is set.
     if last is not None:
         store_coverage.record_database_error(state, db, last, check_empty=con)
     return None
 
 
-def _v2_has_rows(con: Any) -> bool:
-    """Whether a `session_v2` table exists and has any row; an unreadable one counts as yes."""
+def _empty_or_missing(con: Any, probe: str) -> bool:
+    """A missing or empty table has no rows. A failed probe leaves rows possible."""
     try:
-        return con.execute("SELECT 1 FROM session_v2 LIMIT 1").fetchone() is not None
+        return con.execute(probe).fetchone() is None
     except runtime_io.sqlite_module.OperationalError as exc:
-        # A missing table is the common 1.x-only store. Any other failure is unknown.
-        return "no such table" not in str(exc)
+        return "no such table" in str(exc)
     except runtime_io.sqlite_module.Error:
-        return True
+        return False
 
 
 def _empty_v2_store(con: Any) -> bool:
