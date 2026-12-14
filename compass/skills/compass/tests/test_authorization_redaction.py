@@ -5,6 +5,7 @@ Every credential below is made up for this test; no credential store is read.
 
 from __future__ import annotations
 
+import base64
 import unittest
 
 from compass_runtime import records
@@ -825,6 +826,16 @@ class APersonSharingAuthorization(unittest.TestCase):
                     masked = mask(raw)
                     self.assertNotIn(value, masked)
                     self.assertIn("…REDACTED", masked)
+
+    def test_a_person_can_share_basic_when_only_the_first_letter_is_uppercase(self) -> None:
+        value = base64.b64encode(b"g:ozYb").decode("ascii")
+        self.assertRegex(value, r"^[A-Z][a-z]{7}$")
+        self.assert_shared_text(f"Basic {value}", "Basic …REDACTED")
+
+    def test_a_person_can_share_basic_with_a_case_variant_in_the_scheme(self) -> None:
+        value = base64.b64encode(b"user:pass").decode("ascii")
+        for scheme in ("Ba\u017fic", "Bas\u0130c", "Bas\u0131c"):
+            self.assert_shared_text(f"{scheme} {value}", f"{scheme} …REDACTED")
 
     def test_a_person_can_name_basic_authentication_in_prose(self) -> None:
         for raw in ("Authorization: Basic Authentication is deprecated here",):

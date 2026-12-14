@@ -564,39 +564,24 @@ _SECRET_OPENER_RE: Final = re.compile(
 )
 _SECRET_HINTS: Final = (
     *_SECRET_OPENERS,
-    # A pre-signed URL's signature parameter, in the spellings the vendors use.
-    "sig=",
-    "Sig=",
-    "SIG=",
-    "ignature=",
-    "IGNATURE=",
-    # The AWS secret key's cue, in the three spellings the vendor's own tooling
-    # writes: the CLI's config file, the environment variable, and the SDKs'
-    # camel case. Both cases spelled out rather than one case-insensitive scan,
-    # because the gate is `str.__contains__` and lowering the string first would
-    # cost more than the extra scan.
     "secret_access_key",
     "SECRET_ACCESS_KEY",
     "secretAccessKey",
-    # The `cued` shape's cues, each in both cases and cut to a tail every
-    # capitalisation shares (`Password` holds `assw`). `key` is the broad one:
-    # it sends any line naming a key through the alternation, which is the
-    # price of catching `OPENAI_API_KEY=`.
-    "earer",
-    "EARER",
-    "assw",
-    "ASSW",
-    "assph",
-    "ASSPH",
-    "wd",
-    "WD",
-    "ecret",
-    "ECRET",
-    "oken",
-    "OKEN",
+)
+_SECRET_CUE_HINTS: Final = (
+    "sig=",
+    "signature=",
+    "authorization",
+    "basic",
+    "token",
+    "negotiate",
+    "ntlm",
+    "bearer",
+    "passw",
+    "passphrase",
+    "pwd",
+    "secret",
     "key",
-    "Key",
-    "KEY",
 )
 
 # The shortest thing any hinted shape can match: `pwd=` and a three-character
@@ -682,10 +667,8 @@ _KEY_ASSIGNMENT_NAME_RE: Final = re.compile(
 _AUTH_CREDENTIAL_WORD: Final = re.compile(r"(?=[A-Za-z0-9._~+/=-]*[0-9+/=])[A-Za-z0-9._~+/=-]{12,}")
 _AUTH_PLACEHOLDER: Final = re.compile(r"(?:<[^<>]*>|\{[^{}]*\}|\.{3,})$")
 _BEARER_TOKEN_PLACEHOLDER: Final = re.compile(r"<token>|%3[Cc]token%3[Ee]")
-# After `Basic`, base64 of a short `user:pass` can be letters only with no padding
-# (`dXNlcjpwYXNz`), which `_CREDENTIAL_LIKE_RE` reads as a word. Mixed case past the
-# first letter is what a word lacks: `Authentication` stays readable.
-_BASIC_BASE64: Final = re.compile(r"(?=[^a-z]*[a-z])(?=.[^A-Z]*[A-Z])[A-Za-z0-9+/]{8,}={0,2}")
+# Unpadded base64 of a short `user:pass` can look just like a capitalized word.
+_BASIC_BASE64: Final = re.compile(r"(?=[^a-z]*[a-z])(?=[^A-Z]*[A-Z])[A-Za-z0-9+/]{8,}={0,2}")
 _AUTH_TOKEN_SCHEMES: Final = frozenset({"basic", "token", "negotiate", "ntlm"})
 # These are instructions about Basic rather than literal header values. With an
 # explicit Basic header, even a tiny, otherwise shapeless value is a credential.
@@ -816,7 +799,7 @@ def _cued_value_is_secret(
         return len(value) >= 16 and credential_like
     raw_name = match.group("cuename") or ""
     name = raw_name.lower()
-    bare_key = name.endswith("key") and not name.endswith(("api_key", "apikey"))
+    bare_key = name.endswith("key") and not re.search(r"(?i:api_?key)$", raw_name)
     if bare_key and (
         not name.endswith("_key")
         or (not raw_name.isupper() and _structural_key_role_start(match) is not None)
@@ -1319,10 +1302,12 @@ def _needs_secret_scan(text: str) -> bool:
         return False
     if any(hint in text for hint in _SECRET_HINTS):
         return True
+    # IGNORECASE also matches long s and both dotted and dotless I in ASCII
+    # cues. Lowercasing alone handles the Kelvin sign but misses those three.
+    if not text.isascii():
+        text = text.replace("\u017f", "s").replace("\u0130", "i").replace("\u0131", "i")
     lowered = text.lower()
-    return any(
-        hint in lowered for hint in ("authorization", "basic", "token", "negotiate", "ntlm", "key")
-    )
+    return any(hint in lowered for hint in _SECRET_CUE_HINTS)
 
 
 # One forward pass tracks curl until a command boundary. Starting a new search
