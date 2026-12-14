@@ -218,5 +218,129 @@ class TurnStartTest(unittest.TestCase):
         self.assertIsNone(rebuilt["session_output_tokens"])
 
 
+class ClaudeTurnEndTest(unittest.TestCase):
+    """A Claude Code turn ends on the main thread's `system/turn_duration`."""
+
+    @staticmethod
+    def _stamp(second: int) -> str:
+        return f"2026-01-01T00:{second // 60:02d}:{second % 60:02d}Z"
+
+    def _prompt(self, second: int) -> dict[str, Any]:
+        return {"type": "user", "timestamp": self._stamp(second), "message": {"content": "go"}}
+
+    def _reply(self, second: int) -> dict[str, Any]:
+        return {"type": "assistant", "timestamp": self._stamp(second), "message": {"content": "ok"}}
+
+    def _duration(self, second: int, *, sidechain: bool = False) -> dict[str, Any]:
+        return {
+            "type": "system",
+            "subtype": "turn_duration",
+            "isSidechain": sidechain,
+            "isMeta": False,
+            "timestamp": self._stamp(second),
+            "durationMs": 1000,
+            "messageCount": 2,
+        }
+
+    @staticmethod
+    def _scan(lines: list[str], **overrides: Any) -> dict[str, Any]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.jsonl"
+            path.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+            config, state = make_runtime(**overrides)
+            scan = runtime_turns.scan_turns(config, state, str(path), "claude")
+        assert scan is not None
+        return scan
+
+    def test_a_finished_turn_is_not_carried_past_its_turn_duration(self) -> None:
+        lines = [json.dumps(r) for r in (self._prompt(0), self._reply(5), self._duration(6))]
+        scan = self._scan(lines)
+        self.assertIsNone(scan["turn_start"])
+        # Nothing running means nothing to publish, however old the prompt is.
+        config, _ = make_runtime()
+        self.assertIsNone(runtime_turns.turn_progress(scan, "working", 1e10, config))
+
+    def test_a_subagents_turn_duration_does_not_end_the_main_turn(self) -> None:
+        lines = [
+            json.dumps(r)
+            for r in (self._prompt(0), self._reply(5), self._duration(6, sidechain=True))
+        ]
+        scan = self._scan(lines)
+        self.assertEqual(records.parse_ts(self._stamp(0)), scan["turn_start"])
+
+    def test_a_prompt_after_a_turn_duration_starts_a_new_turn(self) -> None:
+        lines = [
+            json.dumps(r)
+            for r in (self._prompt(0), self._duration(6), self._prompt(30), self._reply(31))
+        ]
+        scan = self._scan(lines)
+        self.assertEqual(records.parse_ts(self._stamp(30)), scan["turn_start"])
+
+    def test_an_oversized_file_whose_turn_ended_before_the_tail_has_no_open_turn(self) -> None:
+        # The end sits in the skipped prefix, so only the backward pass sees it.
+        filler = {**self._reply(8), "message": {"content": "x" * 200}}
+        records_ = (self._prompt(0), self._reply(5), self._duration(6), filler, filler, filler)
+        scan = self._scan([json.dumps(r) for r in records_], turn_scan_max_bytes=300)
+        self.assertFalse(scan["scanned_from_zero"])
+        self.assertIsNone(scan["turn_start"])
+
+    def test_an_oversized_file_still_finds_a_turn_that_has_no_end(self) -> None:
+        filler = {**self._reply(1), "message": {"content": "x" * 200}}
+        lines = [json.dumps(r) for r in (self._prompt(0), filler, filler, filler, self._reply(5))]
+        scan = self._scan(lines, turn_scan_max_bytes=300)
+        self.assertFalse(scan["scanned_from_zero"])
+        self.assertEqual(records.parse_ts(self._stamp(0)), scan["turn_start"])
+
+
+class ClaudeIdleTailTest(unittest.TestCase):
+    """`idle_tail`: nothing after the last timestamped record but idle bookkeeping."""
+
+    STAMPED = json.dumps(
+        {"type": "assistant", "timestamp": "2026-01-01T00:00:00Z", "message": {"content": "x"}}
+    )
+
+    def _tail(self, appended: str) -> bool:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "session.jsonl"
+            path.write_text(self.STAMPED + "\n" + appended, encoding="utf-8")
+            config, state = make_runtime()
+            scan = runtime_turns.scan_turns(config, state, str(path), "claude")
+        assert scan is not None
+        return bool(scan["idle_tail"])
+
+    @staticmethod
+    def _lines(*types: str) -> str:
+        return "".join(json.dumps({"type": t, "sessionId": "s"}) + "\n" for t in types)
+
+    def test_the_five_idle_bookkeeping_types_leave_an_idle_tail(self) -> None:
+        for kind in ("mode", "permission-mode", "atis-latch", "ai-title", "last-prompt"):
+            with self.subTest(kind=kind):
+                self.assertTrue(self._tail(self._lines(kind)))
+
+    def test_a_timestamped_last_record_is_not_an_idle_tail(self) -> None:
+        self.assertFalse(self._tail(""))
+
+    def test_request_records_are_activity_not_bookkeeping(self) -> None:
+        for kind in ("api-request-blob", "api-request-route"):
+            with self.subTest(kind=kind):
+                self.assertFalse(self._tail(self._lines("mode", kind)))
+                self.assertFalse(self._tail(self._lines(kind, "mode")))
+
+    def test_an_unknown_untimestamped_type_is_activity(self) -> None:
+        self.assertFalse(self._tail(self._lines("mode", "brand-new-record")))
+
+    def test_an_unterminated_last_line_is_a_write_in_flight(self) -> None:
+        self.assertFalse(self._tail(self._lines("mode") + '{"type": "ai-ti'))
+
+    def test_an_unreadable_complete_line_is_not_bookkeeping(self) -> None:
+        self.assertFalse(self._tail(self._lines("mode") + "{not json}\n"))
+
+    def test_a_later_timestamped_record_ends_the_idle_tail(self) -> None:
+        later = json.dumps(
+            {"type": "assistant", "timestamp": "2026-01-01T00:01:00Z", "message": {"content": "y"}}
+        )
+        self.assertFalse(self._tail(self._lines("mode") + later + "\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

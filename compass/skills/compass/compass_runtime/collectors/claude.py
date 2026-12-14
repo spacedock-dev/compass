@@ -1184,6 +1184,16 @@ def collect(
             if (transcript and active)
             else None
         )
+        # One scan, read twice: the turn estimate and the failure run come out of
+        # the same incremental state, and calling the scanner again would advance
+        # its position past the records the second reading needs. It runs before
+        # the state is derived because `idle_tail` decides whether the file's
+        # mtime counts as activity below.
+        scan = (
+            runtime_turns.scan_turns(config, state, transcript, "claude")
+            if (info and transcript)
+            else None
+        )
         session_goal = (
             claude_data.session_goal(config, state, transcript) if info and transcript else None
         )
@@ -1226,7 +1236,18 @@ def collect(
         # mtime floor: match the other collectors when the newest write has
         # no parseable timestamp (partial line, untimestamped record)
         parsed_last_event = info["last_event_ts"] if info else 0
-        last_event_sources = (parsed_last_event, transcript_mtime)
+        # Except when the unread tail is only the idle bookkeeping Claude Code
+        # keeps appending to a parked session: those writes are not the session
+        # doing anything, so neither the state nor "Last active" follows them.
+        # `active` above stays on the mtime, so the session remains listed.
+        idle_tail = bool(scan and scan.get("idle_tail") and parsed_last_event)
+        last_event_sources = (
+            (parsed_last_event,) if idle_tail else (parsed_last_event, transcript_mtime)
+        )
+        if idle_tail:
+            last_activity = runtime_sessions.newest_plausible(
+                config, now, (parsed_last_event, task_and_worker_activity)
+            )
         hook = (
             notifications.current_hook(
                 state, prefix, (info or {}).get("last_user_event"), parsed_last_event
@@ -1375,14 +1396,6 @@ def collect(
                 + " ago"
             )
 
-        # One scan, read twice: the turn estimate and the failure run come out of
-        # the same incremental state, and calling the scanner again would advance
-        # its position past the records the second reading needs.
-        scan = (
-            runtime_turns.scan_turns(config, state, transcript, "claude")
-            if (info and transcript)
-            else None
-        )
         published_roster, subagents_omitted = runtime_sessions.cap_subagents_roster(roster)
         s = runtime_sessions.base_session("claude", prefix, project)
         runtime_sessions.apply_project_identity(config, s, cwd)
