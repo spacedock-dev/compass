@@ -253,7 +253,15 @@ describe('the numbered list reads as the legacy page reads it', () => {
         rows: mine.rows.filter(({ entry }) => oldIds.has(entry.id)),
         mix: numbered.length ? workMix(numbered) : '',
       };
-      const a = recorded.replace(squash(RECORDED_READ_FROM), squash(WORK_READ_FROM));
+      /* Departure, 2026-12-14: the check scan's "with no recorded result" now reads "whose own result the
+         record does not show" (docs/design-frontend-migration.md#held-to-recorded-answers), so the recorded
+         count's label is read as the new one and every count is still held to the recording. */
+      const a = recorded
+        .replace(squash(RECORDED_READ_FROM), squash(WORK_READ_FROM))
+        .replace(
+          /failed,(\d+)withnorecordedresult,/,
+          (_, n: string) => `failed,${n}whoseownresulttherecorddoesnotshow,`,
+        );
       /* Departure, 2026-11-02: a Codex session at a turn stop is read through its last turn, so its list
          carries the "from the last turn" words the retired page drew only for Claude Code
          (docs/design-frontend-migration.md#held-to-recorded-answers). Those words are taken out of this
