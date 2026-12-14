@@ -1555,7 +1555,7 @@ job ceilings whose numbers still require measurement:
 | `session_source_line_max_bytes` | 16 MiB | Match the forward index's line skip before masking. |
 | `session_outline_max_bytes` | 2 MiB | One shared source-byte allowance per focused update, including opening, tail, boundary verification and input rehydration. |
 | `session_outline_head_bytes` | 256 KiB | Opening share of a long record's first update, capped at half that update's byte allowance. |
-| `session_outline_max_seconds` | 0.25 seconds | Cooperative source-work deadline, starting once the transcript is found and before slot admission; bounded final inventory validation is described below. |
+| `session_outline_max_seconds` | 0.25 seconds | Cooperative source-work deadline, starting once the transcript is found and before slot admission, and moved later by the time a refresh spends measuring the stored outline before it reads, so a long outline cannot leave a record's turn no time to read; bounded final inventory validation is described below. |
 | `session_outline_max_blocks` | 20 | Keep recent turns in a bounded focused response. |
 | `session_outline_highlights` | 3 | Bound each block's failures, folders and check examples separately. |
 | `session_outline_cache_limit` | 16 | Bound recently focused session slots and active updates, also capped at 16 by the outline owner. |
@@ -1677,7 +1677,13 @@ the identity, so a record that grows keeps its progress. A growing record resume
    fresh-only until it completes once, however often the record grows meanwhile. Two 32 KiB,
    five-hash filters of call ids (those held before the resume and those seen since), held once
    on the main record's checkpoint, recognise such a row without keeping the ids; a false
-   positive only costs a restart.
+   positive only costs a restart. A row counts as seen only once the refresh keeps it: when
+   classification reaches the deadline and gives rows back, they are read again next time and
+   their ids are not recorded, or the record would name its own earlier rows and start over on
+   every later write. A restart or a refusal writes one line to the daemon log: the record
+   that stopped (main or helper), a reason token and a byte offset within that record, nothing the
+   session said. A read that is already fresh-only logs when it begins, not on each growth after,
+   and a record that fits one refresh restarts without a line.
 6. **Unreadable helpers.** Up to eight unreadable helpers are opened again per refresh,
    round-robin, so one that recovers without its stamp changing is picked up. A recovered helper
    that never read is replaced with a fresh stream; one that had progress restarts the outline.

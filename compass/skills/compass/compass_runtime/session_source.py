@@ -601,6 +601,17 @@ def _outline_guard(guard: _CallGuard, checkpoint: OutlineCheckpoint, read: _Stre
     held = {call.call_id for call in (*checkpoint.calls, *checkpoint.dependencies)}
     if guard.before and any(_filter_has(guard.before, stream, call_id) for call_id in ids - held):
         raise _OutlineRestartError("outline_call_filter", fresh_only=True)
+
+
+def _outline_guard_record(guard: _CallGuard, read: _StreamRead) -> None:
+    """Remember the call ids of the rows this refresh keeps.
+
+    Run after `_finish`, which can give rows back (`_cut`) when classification reaches the
+    deadline. A given-back row is read again next time, so recording it before the cut made the
+    resumed read meet its own earlier ids and restart on every later write.
+    """
+    stream = read.cursor.stream
+    ids = _outline_call_ids(read.rows, stream != "parent")
     guard.since |= _filter_mask((stream, call_id) for call_id in ids)
 
 
@@ -811,7 +822,7 @@ def _outline_scan(
     return tuple(held.values())
 
 
-def _outline_parent_page(  # noqa: PLR0913, PLR0915 - one page read carries the guard and the resumed ranges
+def _outline_parent_page(  # noqa: C901, PLR0913, PLR0915 - one page read carries the guard and the resumed ranges
     config: RuntimeConfig,
     path: str,
     sid: str,
@@ -961,6 +972,8 @@ def _outline_parent_page(  # noqa: PLR0913, PLR0915 - one page read carries the 
     snapshot = page.snapshot
     if snapshot is None:
         raise _SourceChangedError
+    if guard is not None and harness == "claude" and not newest:
+        _outline_guard_record(guard, read)
     next_checkpoint = replace(
         _outline_checkpoint(path, harness, sid, read, snapshot.cursor.pending, checkpoint),
         frontier=_OutlineFrontier(
@@ -1500,6 +1513,37 @@ def _outline_replay(
     return page, replace(checkpoint, replay=checkpoint.replay[1:])
 
 
+def _outline_turn(checkpoint: OutlineCheckpoint) -> int | None:
+    """The stream the next page reads: 0 for the main record, then each helper in order.
+
+    One stream gets the poll's full allowance; round-robin avoids both starvation and a
+    per-stream quota too small to fit a verified boundary plus one classifier input.
+    """
+    streams = [checkpoint, *(child for _, child in checkpoint.children)]
+    for step in range(len(streams)):
+        candidate = (checkpoint.next_stream + step) % len(streams)
+        current = streams[candidate]
+        if not current.stopped and (
+            current.frontier is None or current.frontier.offset < current.stamp[2]
+        ):
+            return candidate
+    return None
+
+
+def outline_turn_position(checkpoint: OutlineCheckpoint) -> tuple[str, int]:
+    """Which record the next read opens and where in it: `main` or `helper`, and a byte offset.
+
+    A restart is raised by the read that opens this record, so the daemon log names it.
+    """
+    index = _outline_turn(checkpoint)
+    if index is None:
+        return "main", 0
+    stream = checkpoint if index == 0 else checkpoint.children[index - 1][1]
+    return ("main" if index == 0 else "helper"), (
+        stream.frontier.end_offset if stream.frontier else 0
+    )
+
+
 def _outline_advance(
     config: RuntimeConfig,
     path: str,
@@ -1509,17 +1553,7 @@ def _outline_advance(
     budget: _Budget,
 ) -> tuple[SourcePage, OutlineCheckpoint | None]:
     streams = [(path, checkpoint), *checkpoint.children]
-    # One stream gets the poll's full allowance; round-robin avoids both starvation and
-    # a per-stream quota too small to fit a verified boundary plus one classifier input.
-    index = None
-    for step in range(len(streams)):
-        candidate = (checkpoint.next_stream + step) % len(streams)
-        current = streams[candidate][1]
-        if not current.stopped and (
-            current.frontier is None or current.frontier.offset < current.stamp[2]
-        ):
-            index = candidate
-            break
+    index = _outline_turn(checkpoint)
     if index is None:
         return SourcePage("ok", harness, sid), checkpoint
     stream_path, current = streams[index]
@@ -2697,6 +2731,7 @@ def _tools(
             groups.setdefault(row, []).append(call)
     ordered = sorted(groups)
     cut = len(read.rows)
+    classified: list[PendingCall] = []
     for number, row in enumerate(ordered):
         # Classification shares the read's clock. The first row always classifies so every page
         # moves forward; at a later row the frontier moves back before it, so its call and any
@@ -2742,10 +2777,16 @@ def _tools(
                 (entry.fact_id, (*call.position, index))
                 for index, entry in enumerate(entries[first_entry:])
             )
+            resolved = replace(call, fact_ids=tuple(e.fact_id for e in entries[first_entry:]))
             if call.call_id not in results:
-                pending.append(
-                    replace(call, fact_ids=tuple(e.fact_id for e in entries[first_entry:]))
-                )
+                pending.append(resolved)
+            else:
+                classified.append(resolved)
+    # Parallel calls are written as call, call, result, result, so a cut can land between a call and
+    # its result. The result row is given back and read again, and `result_calls` leaves its id
+    # out, so the call stays pending rather than resolved: the next read would otherwise meet that
+    # result for a call the checkpoint no longer holds and start over on every growth.
+    pending.extend(call for call in classified if result_rows.get(call.call_id, 0) >= cut)
     read.result_calls = tuple(
         dict.fromkeys(
             (

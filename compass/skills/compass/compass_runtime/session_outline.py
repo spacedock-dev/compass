@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import heapq
+import logging
 import math
 import os
 import sys
@@ -726,6 +727,19 @@ def _limit_parent(
     return result, admitted.graph if not admitted.limited else None
 
 
+def _log_outline(event: str, reason: str, after: session_source.OutlineCheckpoint | None) -> None:
+    """One line when the outline starts over or is refused: the record, a reason token, an offset.
+
+    The record and offset are those of the read that stopped: the stream whose turn it was in
+    `after`, at its own frontier. Nothing the session said goes in, so a report can be matched
+    to the log without leaking it.
+    """
+    kind, offset = session_source.outline_turn_position(after) if after is not None else ("main", 0)
+    logging.getLogger(__name__).warning(
+        "Outline %s: reason=%s record=%s offset=%d", event, reason, kind, offset
+    )
+
+
 class _Restart(Exception):  # noqa: N818 - control flow inside this module, never raised out
     """What a retained checkpoint rests on no longer matches the record: read it from zero."""
 
@@ -767,6 +781,7 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
     fresh_only: bool = False,
     retry: bool = True,
 ) -> tuple[tuple[dict[str, Any], dict[str, Any] | None], _FactGraph | None]:
+    started = time.monotonic()
     harness, sid = request.harness, request.sid
     identity, stamps, deadline = request.identity, request.stamps, request.deadline
     old = previous.extras if previous and isinstance(previous.extras, _Progress) else None
@@ -786,12 +801,22 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
         )
         if resumed is None:
             # A fresh-only read stays fresh-only until it completes once (design rule 5).
+            # A record one refresh reads whole is meant to start over. A fresh-only read was logged
+            # when it began, and refuses to resume on every growth after, so it is not logged again.
+            if not fits and not (after is not None and after.fresh_only):
+                _log_outline("restart", "resume_refused", after)
             raise _Restart(fresh_only=bool(after is not None and after.fresh_only))
         after, drops = resumed
         previous = _drop_facts(previous, drops)
     refusal, refusal_graph = _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
     if refusal_graph is None:
+        _log_outline("refused", "outline_state_limit", after)
         return refusal, None
+    # The checks above measure the whole stored outline, so their cost grows with the session
+    # (about 0.06 ms per stored fact: 215 ms of a 250 ms budget at 1,200 facts). That time is
+    # not reading time, so a long outline cannot leave this record's turn with nothing to read.
+    # Time spent before the slot was admitted still counts, as the design record says.
+    deadline += time.monotonic() - started
     page, checkpoint = session_source._read_outline(  # noqa: SLF001
         config,
         request.path,
@@ -810,6 +835,11 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
         except (OSError, ValueError):
             current = None
         if page.state == "restart" or current == stamps:
+            _log_outline(
+                "restart",
+                "outline_call_filter" if "outline_fresh_only" in page.notes else page.state,
+                after,
+            )
             raise _Restart(fresh_only="outline_fresh_only" in page.notes)
     if page.state == "restart":
         return (_status(config, harness, sid, "stale")[0], None), None
@@ -819,6 +849,7 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
             if page.coverage and page.coverage.unread
             else "outline_state_limit"
         )
+        _log_outline("refused", reason, after)
         return _limit_parent(previous, identity, config, harness, sid, reason=reason, stamps=stamps)
     if page.state not in {"ok", "limited"} or checkpoint is None:
         answer = build(page, config)

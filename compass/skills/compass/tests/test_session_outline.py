@@ -11,6 +11,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import tempfile
 import threading
@@ -23,7 +24,14 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 from urllib.parse import urlparse
 
-from compass_runtime import http_api, observer, project_scripts, reader_checks, summary_store
+from compass_runtime import (
+    http_api,
+    observer,
+    project_context,
+    project_scripts,
+    reader_checks,
+    summary_store,
+)
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -2904,6 +2912,255 @@ class OutlineResumeTest(unittest.TestCase):
         self.assertTrue(self.kept().fresh_only or result["coverage"]["complete"])
         self.settle(self.small)
         self.assertFalse(self.kept().fresh_only)
+
+    def test_a_refresh_that_gives_rows_back_at_the_deadline_does_not_restart_when_the_record_grows(
+        self,
+    ) -> None:
+        transcript = self.large(40)
+        # Room for several calls in one refresh, so the deadline cuts between them.
+        roomy = dataclasses.replace(self.config, session_outline_max_bytes=12_000)
+        now = [0.0]
+        original = project_context._ToolReportTally.add
+
+        def slow(tally: Any, *args: Any, **kwargs: Any) -> None:
+            original(tally, *args, **kwargs)
+            now[0] = 1_000.0
+
+        with (
+            mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(project_context._ToolReportTally, "add", slow),
+        ):
+            cut = self.poll(roomy)
+        self.assertFalse(cut["coverage"]["complete"])
+        reached = self.kept().frontier.end_offset
+        self.assertGreater(reached, 0)
+        before = len(transcript.rows)
+        transcript.prompt("A request that arrived while the outline was catching up.")
+        self.append(transcript, before)
+        for _ in range(60):
+            result = self.poll(roomy)
+            self.check(result, roomy)
+            self.assertFalse(self.kept().fresh_only)
+            self.assertGreaterEqual(self.kept().frontier.end_offset, reached)
+            reached = self.kept().frontier.end_offset
+            if result["coverage"]["complete"]:
+                break
+        self.assertTrue(result["coverage"]["complete"], "the outline never finished")
+
+    def slow_bookkeeping(self, step: float) -> ExitStack:
+        """Every measurement of the stored outline takes `step` seconds on a clock the tests drive."""
+        now = [100.0]
+        real = self.outline._measure_facts
+
+        def measure(value: object, limits: Any) -> Any:
+            # The slot's identity is fixed-size; only the stored outline's measurements grow.
+            if limits is not self.outline._SLOT_LIMITS:
+                now[0] += step
+            return real(value, limits)
+
+        stack = ExitStack()
+        stack.enter_context(mock.patch.object(self.outline.time, "monotonic", lambda: now[0]))
+        stack.enter_context(mock.patch.object(self.source.time, "monotonic", lambda: now[0]))
+        stack.enter_context(mock.patch.object(self.outline, "_measure_facts", measure))
+        return stack
+
+    def test_bookkeeping_that_outlasts_the_budget_still_leaves_each_refresh_time_to_read(
+        self,
+    ) -> None:
+        self.large(30)
+        reached = 0
+        with self.slow_bookkeeping(self.config.session_outline_max_seconds * 2):
+            for _ in range(80):
+                result = self.poll(self.small)
+                self.check(result, self.small)
+                if result["coverage"]["complete"]:
+                    break
+                kept = next(iter(self.state.session_outlines.values()), None)
+                end = kept.extras.checkpoint.frontier.end_offset if kept else 0
+                self.assertGreater(end, reached, "a refresh read nothing")
+                reached = end
+        self.assertTrue(result["coverage"]["complete"], "the outline never finished")
+
+    def test_an_outline_with_many_facts_and_helpers_completes_when_measuring_it_is_slow(
+        self,
+    ) -> None:
+        self.large(30)
+        for number in range(3):
+            child = Transcript(self.root)
+            for turn in range(12):
+                child.bash(f"pytest tests/helper_{number}_{turn}.py", "1 passed")
+            for row in child.rows:
+                row["isSidechain"] = True
+            child.save(self.path.with_suffix("") / "subagents" / f"agent-{number:04d}.jsonl")
+        with self.slow_bookkeeping(self.config.session_outline_max_seconds / 2):
+            result = self.settle(self.small, polls=200)
+        self.assertEqual([], list(result["coverage"]["unread"]))
+
+    def test_a_restart_is_logged_with_a_reason_and_none_of_the_session(self) -> None:
+        transcript = self.large(8)
+        before = len(transcript.rows)
+        call = transcript.bash("pytest tests/test_secret_flip.py", "1 passed")
+        self.append(transcript, before)
+        self.settle(self.small)
+        before = len(transcript.rows)
+        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+        self.append(transcript, before)
+        with self.assertLogs("compass_runtime.session_outline", level="WARNING") as logs:
+            self.poll(self.small)
+        lines = [record.getMessage() for record in logs.records]
+        self.assertTrue(any("restart: reason=outline_call_filter record=" in m for m in lines))
+        self.assertFalse(any("secret_flip" in m or "pytest" in m for m in lines))
+
+    LOG_LINE = re.compile(
+        r"^Outline (restart|refused): reason=[a-z_]+ record=(main|helper) offset=\d+$"
+    )
+
+    def logged(self, logs: Any) -> list[str]:
+        lines = [record.getMessage() for record in logs.records]
+        for line in lines:
+            self.assertRegex(line, self.LOG_LINE)
+        return lines
+
+    def test_a_restart_names_the_record_that_restarted_and_an_offset_inside_it(self) -> None:
+        self.large(12)
+        child = Transcript(self.root)
+        for turn in range(12):
+            child.prompt(f"helper turn {turn} {'pad ' * 30}")
+            call = child.bash(f"pytest tests/helper_{turn}.py", "1 passed")
+        for row in child.rows:
+            row["isSidechain"] = True
+        helper = self.path.with_suffix("") / "subagents" / "agent-0000.jsonl"
+        child.save(helper)
+        self.settle(self.small, polls=200)
+        before = len(child.rows)
+        child.result(call, "Exit code 1\n1 failed", is_error=True)
+        child.rows[-1]["isSidechain"] = True
+        with helper.open("a", encoding="utf-8") as handle:
+            for row in child.rows[before:]:
+                handle.write(json.dumps(row) + "\n")
+        with self.assertLogs("compass_runtime.session_outline", level="WARNING") as logs:
+            self.poll(self.small)
+        lines = self.logged(logs)
+        self.assertEqual(1, len(lines), lines)
+        self.assertIn("record=helper", lines[0])
+        offset = int(lines[0].rsplit("offset=", 1)[1])
+        self.assertLessEqual(offset, helper.stat().st_size)
+
+    def test_a_stuck_outline_logs_once_when_it_turns_fresh_only_not_on_every_refresh(self) -> None:
+        transcript = self.large(8)
+        before = len(transcript.rows)
+        call = transcript.bash("pytest tests/test_flip.py", "1 passed")
+        self.append(transcript, before)
+        self.settle(self.small)
+        before = len(transcript.rows)
+        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+        self.append(transcript, before)
+        now = [0.0]
+        original = project_context._ToolReportTally.add
+
+        def slow(tally: Any, *args: Any, **kwargs: Any) -> None:
+            original(tally, *args, **kwargs)
+            now[0] += 1_000.0
+
+        stuck = 0
+        with (
+            self.assertLogs("compass_runtime.session_outline", level="WARNING") as logs,
+            mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(project_context._ToolReportTally, "add", slow),
+        ):
+            for n in range(6):
+                self.poll(self.small)
+                stuck += self.kept().fresh_only
+                before = len(transcript.rows)
+                transcript.prompt(f"Appended request {n}.")
+                self.append(transcript, before)
+        self.assertGreaterEqual(stuck, 3, "the outline never stayed fresh-only")
+        self.assertEqual(1, len(self.logged(logs)))
+
+    def test_a_refusal_for_the_stored_outline_size_is_logged_with_its_reason(self) -> None:
+        transcript = self.large()
+        self.poll(self.small)
+        # The stored outline already exceeds the allowance, so the check before reading refuses.
+        limits = dataclasses.replace(self.outline._FACT_LIMITS, bytes=1)
+        before = len(transcript.rows)
+        for n in range(10):
+            transcript.bash(f"pytest tests/test_more_{n}.py", "1 passed")
+        self.append(transcript, before)
+        with (
+            mock.patch.object(self.outline, "_FACT_LIMITS", limits),
+            self.assertLogs("compass_runtime.session_outline", level="WARNING") as logs,
+        ):
+            self.poll(self.small)
+        lines = self.logged(logs)
+        self.assertTrue(any("refused: reason=outline_state_limit record=main" in m for m in lines))
+
+    def test_a_record_whose_earlier_bytes_changed_logs_the_refused_resume(self) -> None:
+        self.large()
+        self.poll(self.small)
+        # A record that shrank cannot be resumed, and still exceeds one refresh's allowance.
+        data = self.path.read_bytes()[: self.path.stat().st_size // 2]
+        self.path.write_bytes(data[: data.rindex(b"\n") + 1])
+        with self.assertLogs("compass_runtime.session_outline", level="WARNING") as logs:
+            self.poll(self.small)
+        lines = self.logged(logs)
+        self.assertTrue(any("restart: reason=resume_refused record=main" in m for m in lines))
+
+    def test_the_deadline_extension_is_only_the_bookkeeping_time_measured(self) -> None:
+        self.large(30)
+        now = [100.0]
+        stops = []
+        real = self.source._read_outline
+
+        def read(*args: Any, **kwargs: Any) -> Any:
+            stops.append(kwargs["deadline"] - now[0])
+            return real(*args, **kwargs)
+
+        with (
+            mock.patch.object(self.outline.time, "monotonic", lambda: now[0]),
+            mock.patch.object(self.source.time, "monotonic", lambda: now[0]),
+            mock.patch.object(self.source, "_read_outline", read),
+        ):
+            self.poll(self.small)
+        self.assertEqual(1, len(stops))
+        self.assertAlmostEqual(self.small.session_outline_max_seconds, stops[0])
+
+    def test_calls_issued_in_parallel_keep_the_frontier_moving_when_the_cut_falls_between(
+        self,
+    ) -> None:
+        transcript = Transcript(self.root)
+        for n in range(40):
+            transcript.prompt(f"Synthetic request number {n}: {'pad ' * 40}")
+            first = transcript.call("Bash", {"command": f"pytest tests/test_a{n}.py"})
+            second = transcript.call("Bash", {"command": f"pytest tests/test_b{n}.py"})
+            transcript.result(first, "1 passed", is_error=False)
+            transcript.result(second, "1 passed", is_error=False)
+        transcript.save(self.path)
+        roomy = dataclasses.replace(self.config, session_outline_max_bytes=12_000)
+        now = [0.0]
+        original = project_context._ToolReportTally.add
+
+        def slow(tally: Any, *args: Any, **kwargs: Any) -> None:
+            original(tally, *args, **kwargs)
+            now[0] += 1_000.0
+
+        reached, fresh = [], []
+        with (
+            mock.patch.object(self.source.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
+            mock.patch.object(project_context._ToolReportTally, "add", slow),
+        ):
+            for n in range(12):
+                self.poll(roomy)
+                reached.append(self.kept().frontier.end_offset)
+                fresh.append(self.kept().fresh_only)
+                before = len(transcript.rows)
+                transcript.prompt(f"Appended request {n}.")
+                self.append(transcript, before)
+        self.assertFalse(any(fresh), "the growing read went fresh-only")
+        self.assertEqual(sorted(set(reached)), reached[: len(set(reached))])
+        self.assertGreater(reached[-1], reached[1], "the frontier stopped advancing")
 
     def test_a_rewrite_that_keeps_size_and_time_is_invisible_as_it_always_was(self) -> None:
         self.large(6)
