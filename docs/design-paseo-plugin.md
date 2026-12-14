@@ -131,16 +131,21 @@ reader's call, so the panel never says it did. New typed goal words move the flo
 direction is measured from, which settles it, as the board's Keep does; saving the same
 words leaves it open. Keep posts `settle_through` to `POST /api/annotate`, or keeps through
 `POST /api/reading`; the panel calls neither, so a reader whose message leaves the goal as
-it was keeps it on the board. A missing done line reads "Edit the goal to say what done
-looks like, then check progress again.", because the panel saves no outcome lines. Where no
+it was keeps it on the board. The panel saves no outcome lines, so where none is saved the
+goal is the one line, as it is for the level. The board's step that asks for a done line
+never shows: the reading's own reason picks the step, and a step about "this line" names the
+goal, as in "Run a check that shows your goal is done (a test, lint or build), then check
+progress again." A goal the reading finds no end state in is a vague goal, and its step asks
+the reader to say what should be true when the work is done. Where no
 check shows the work done on a harness that gets a level, the card's step ends "Compass
 needs recorded evidence of the outcome, such as a passing test, before it gives a level."
 Codex gets no level, so its card never says that. Where the check failed, the card and
 each line say "Fix the failing check and run it again, then check progress again.", with
 or without a done line, and the card goes back to its usual step once the check passes.
 The drift view's `failed_check` carries that answer. A line whose step would repeat the
-card's sentence is left out of `line_steps`, so one step is asked once. The sentence alone
-decides it: a line step never carries a control, so a card with one would otherwise repeat.
+card's is left out of `line_steps`, so one step is asked once. The step and its sentence
+decide it, never the control: a line step carries no control, and the card's sentence can
+end with the level note a line's never does.
 
 The whole answer comes first. A failed check after the reader's words still counts
 in a short window unless the same check later passed. Only a Can't tell answer can

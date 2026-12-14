@@ -73,6 +73,14 @@ def card_words(words: dict[str, Any], name: str, harness: str = "claude") -> dic
     return step
 
 
+# The paseo-steps.json cases whose panel step departs from the board card's. The board offers
+# a separate done line; the panel saves none, so its goal is the one line and the reading's
+# reason chooses the step. The goal row then repeats the card and says nothing.
+PANEL_DEPARTURES: dict[str, dict[str, Any]] = {
+    name: {"step": "runCheck", "control": "check-progress", "lines": {}}
+    for name in ("no-lines", "retried-no-lines")
+}
+
 SHORT = FULL[:8]
 PANEL = "/api/paseo/session?harness=claude&sid="
 BATCH = "/api/paseo/checks?session="
@@ -276,7 +284,9 @@ class PaseoTest(RuntimeTestCase):
 
     def test_a_reader_gets_the_rendered_cards_advice_and_only_visible_line_actions(self) -> None:
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
-        for case, row, board, context in self.readings():
+        for board_case, row, board, context in self.readings():
+            # Where the board asks for a done line, the panel's goal is the line (#1492).
+            case = board_case | PANEL_DEPARTURES.get(board_case["name"], {})
             with self.subTest(reading=case["name"]):
                 body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
                 # The board's control unless the panel does it in its own goal editor.
@@ -342,20 +352,65 @@ class PaseoTest(RuntimeTestCase):
             step,
         )
         self.assertNotIn("changed the direction", json.dumps(step))
+        # The panel saves no outcome line, so its goal is the line: a reader whose goal already
+        # says what done looks like is never asked to say it again, and the goal row adds no
+        # second step (#1492).
         _case, row, board, context = cases["no-lines"]
-        step = paseo.panel(self.app, board, row, context, {"entries": []}, None)["next_step"]
-        self.assertEqual("goal-editor", step["control"])
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
         self.assertEqual(
-            "Edit the goal to say what done looks like, then check progress again. Compass needs "
-            "recorded evidence of the outcome, such as a passing test, before it gives a level.",
-            step["sentence"],
+            {
+                "sentence": "Run a check that shows your goal is done (a test, lint or build), "
+                "then check progress again. Compass needs recorded evidence of the outcome, such "
+                "as a passing test, before it gives a level.",
+                "control": "check-progress",
+            },
+            body["next_step"],
         )
+        self.assertEqual({}, body["line_steps"])
+        self.assertNotIn("what done looks like", json.dumps(body))
         # Codex gets no level, so the panel never says when Compass gives one.
         row = row | {"harness": "codex"}
-        step = paseo.panel(self.app, board, row, context, {"entries": []}, None)["next_step"]
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
         self.assertEqual(
-            "Edit the goal to say what done looks like, then check progress again.",
-            step["sentence"],
+            "Run a check that shows your goal is done (a test, lint or build), then check "
+            "progress again.",
+            body["next_step"]["sentence"],
+        )
+        self.assertEqual({}, body["line_steps"])
+        # The walkthrough's shape: the level names the line no check showed, and the goal row says
+        # its check does not show it. Both are about the goal, so the card says it once.
+        _case, row, board, context = cases["no-lines"]
+        view = context["sources"]["work"]["drift_views"][0]
+        context["sources"]["work"] = context["sources"]["work"] | {
+            "analysis_levels": [
+                {
+                    "harness": "claude",
+                    "sid": "s1",
+                    "level": "not_enough",
+                    "read_at": 1000,
+                    "revision_read": 3,
+                    "computed_at": 1000,
+                    "reasons": ["line-not-shown-by-a-check"],
+                    "cites": [],
+                }
+            ],
+            "drift_views": [
+                view
+                | {"lines": [line | {"why": "check-does-not-show-it"} for line in view["lines"]]}
+            ],
+        }
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+        self.assertTrue(
+            body["next_step"]["sentence"].startswith("Run a check that shows your goal is done"),
+            body["next_step"],
+        )
+        self.assertEqual({}, body["line_steps"])
+        # A saved line keeps the board's step and its own row.
+        row = row | {"annotation_line_1": "Tests pass"}
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+        self.assertTrue(
+            body["next_step"]["sentence"].startswith("Run a check that shows this line is done"),
+            body["next_step"],
         )
 
     def test_only_a_well_formed_failed_check_is_named_on_a_row(self) -> None:
@@ -553,6 +608,18 @@ class PaseoTest(RuntimeTestCase):
         view["estimate"] = {"level": "not_enough"}
         self.expect_step(view, "too-early")
 
+    def test_a_reader_with_no_saved_line_is_asked_for_a_check_of_the_goal(self) -> None:
+        # The panel saves no outcome line, so the goal is the line and nothing asks for one (#1492).
+        row = self.data["sessions"][0]
+        coverage = {
+            "tail_truncated": False,
+            "unlisted": 0,
+            "unread_checks": 0,
+            "goal_source": "typed",
+        }
+        row["annotation_assessment"] = {"coverage": coverage, "evidence_through": 200}
+        self.expect_step({"lines": [], "reading": True}, "no-check-shown")
+
     def test_a_reader_gets_one_step_for_the_first_missing_part_of_a_check(self) -> None:
         row = self.data["sessions"][0]
         view: dict[str, Any] = {"lines": []}
@@ -571,7 +638,8 @@ class PaseoTest(RuntimeTestCase):
         view["departures"] = []
         self.expect_step(view, "excerpt-goal")
         coverage["goal_source"] = "typed"
-        self.expect_step(view, "no-lines")
+        # With no saved line the goal is the line, so the panel never asks for one (#1492).
+        self.expect_step(view, "cut-short")
         row["annotation_line_1"] = "The queue drains"
         view["lines"] = [{"key": "line_1", "state": "cant-tell", "numbers": [], "cites": []}]
         self.expect_step(view, "too-early")

@@ -877,7 +877,7 @@
       },
       "line_steps": {
         "goal": {
-          "sentence": "Run a check that shows this line is done (a test, lint or build), then check progress again.",
+          "sentence": "Run a check that shows your goal is done (a test, lint or build), then check progress again.",
           "control": null
         }
       },
