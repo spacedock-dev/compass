@@ -1,7 +1,7 @@
 # Compass profile
 
-Repository facts. The scripts read the JSON block at the end; the prose is for the
-coordinator. AGENTS.md stays the authority on the gate, the queue and parallel work.
+Repository facts. The scripts read the JSON block at the end; the prose is for the coordinator,
+and AGENTS.md stays the authority.
 
 ## Surfaces
 
@@ -24,7 +24,7 @@ coordinator. AGENTS.md stays the authority on the gate, the queue and parallel w
 - Full dashboard suite, once before hand-back:
   `python3 .claude/skills/burndown/scripts/suite_lock.py --lock <run-dir>/suite.lock -- python3 scripts/run_tests.py -s compass/skills/compass/tests -t . -j {j}`.
   The scripts suite (`-s scripts/tests -t scripts/tests`) also runs when the layer touches the
-  fingerprint or `scripts/`. Never `scripts/pre_pr.py` in a burndown.
+  fingerprint or `scripts/`.
 - One story file while iterating:
   `node node_modules/vitest/vitest.mjs run --config frontend/.storybook/vitest.config.mts <StoryFile>`;
   the full `pnpm test:stories` once per layer. Read positions after layout settles
@@ -47,7 +47,7 @@ stamp command to `RESTACK_REGEN`. A measurement conflict keeps both paragraphs a
 
 ## Delegate sandbox
 
-Proven on Codex CLI 0.173 (a real build-shaped run, and `codex sandbox`):
+Proven on Codex CLI 0.173:
 
 - `codex exec --approve-for-me -c sandbox_workspace_write.network_access=true`: workspace-write with
   network on; loopback bind works. `.git` paths stay read-only even with `--add-dir`, so Codex
@@ -65,17 +65,16 @@ Proven on Codex CLI 0.173 (a real build-shaped run, and `codex sandbox`):
 
 ## Ports, queue and seed times
 
-Review servers use ports 4800 to 4899; 4553 is the owner's dashboard. Enqueue at most five
-consecutive stacked entries. Seed minutes per job kind are below; the cap is twice the seed, so
-pass `--typical 80` for a large two-issue layer and `--typical 45` for a full-adversarial lens.
-CI takes about 25 minutes and a queue batch about 15.
+Review servers use ports 4800 to 4899; 4553 is the owner's dashboard. Seed minutes per job kind
+are below; the cap is twice the seed, so pass `--typical 80` for a large two-issue layer and
+`--typical 45` for a full-adversarial lens. CI takes about 25 minutes and a queue batch about 15.
 
 ```json
 {
   "seed_minutes": {"build": 50, "fix": 35, "lens": 15, "arbiter": 15, "plan": 20, "other": 20},
   "weights": {"build": 1, "fix": 1, "arbiter": 1, "lens": 1, "lens_agy": 0.5, "plan": 0, "other": 0},
   "admission": {
-    "min_free_pct": 30, "pause_free_pct": 20, "max_load_per_core": 1.5,
+    "min_free_pct": 30, "pause_free_pct": 20, "max_load_per_core": 1.5, "hard_load_per_core": 3,
     "agy_half_slot_below_load": 15, "heavy_slots": 3, "swap_growth_mb": 256
   },
   "rss_ceiling_mb": 16384,

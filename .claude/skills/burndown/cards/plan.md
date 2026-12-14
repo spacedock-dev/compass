@@ -12,10 +12,10 @@ write (stale text, a missing relation, a wrong state) are **repairs**, done afte
 ## Tag each issue
 
 - **Surface.** The profile's lists, for the files the issue names (no branch exists yet; `claim`
-  records the diff's surfaces at SUBMIT). Serial surfaces decide the arrangement below.
+  records the diff's surfaces at SUBMIT).
 - **Bounded or not.** A surface with open-ended inputs (parsing another tool's files, many harness
   stores, Git internals) is unbounded. For each, write down the safe answer ("can't tell") and a
-  discovery budget, so review cannot grow the work without end.
+  discovery budget.
 - **Tier**, from AGENTS.md "Calibrating Effort": self-verify, low risk (one lens), standard, or full
   adversarial (`Security`, credentials, data loss, a boundary `SECURITY.md` names). Mark the layer that makes a
   behaviour reachable; review depth is spent there, on the combined diff.
@@ -33,8 +33,10 @@ they stay two layers, and the lower one waits unsubmitted for the upper one's re
 
 ## Arrange
 
-- One serial surface, one line of history: a single PR, or one `gh stack` whose layers build on
-  each other. Groups on the web surface form that stack in `blockedBy` order.
+- One serial surface, one line of history: a single PR, or one `gh stack` that lands in
+  `blockedBy` order. A layer whose source files (all but the profile's restack generated paths and
+  page notes) overlap no lower layer's builds and is reviewed in parallel, on the lower layer's head
+  or `main`, and is restacked with `restack.sh` before it lands. Overlapping layers build in order.
 - Groups off every serial surface, touching no file another in-flight group touches, are independent
   PRs on `main`, built in parallel.
 - Groups off the web surface that must land in order (a shared file, or a contract another group
@@ -47,7 +49,7 @@ they stay two layers, and the lower one waits unsubmitted for the upper one's re
 ## Estimate and models
 
 Give wall clock at full and at calibrated rigor (AGENTS.md "Calibrating Effort"), with CI and queue
-times from the profile. Choose a model and effort per stage from the plan table, not from code:
+times from the profile. Choose a model and effort per stage:
 
 | Stage | Default | Step up | Step down |
 |---|---|---|---|
@@ -57,10 +59,9 @@ times from the profile. Choose a model and effort per stage from the plan table,
 
 Under `--delegate`, use the [delegate card](delegate.md#models)'s mapping; without it, see
 [who runs stage work](delegate.md#without---delegate). Record each answer as a rule keyed on tier,
-size and surface, so a later group takes its setting from the rule. Never recommend `xhigh` or `max`
-unless asked. Never change a
-setting on your own: recommend a step up when a stage keeps failing, and report a step-up stage that
-came back clean on every group.
+size and surface. Never recommend `xhigh` or `max` unless asked. Never change a setting on your
+own: recommend a step up when a stage keeps failing, and report a step-up stage that came back
+clean on every group.
 
 ## Print the plan
 

@@ -42,6 +42,24 @@ EXIT_TAIL_BYTES = 4096
 ERROR_LINE = re.compile(r"^(?:\S+\s+)?(?:ERROR|error|Error)\b[:\s]")
 PAUSE_SPACING_S = 120
 LOCK_NAME = "supervisor.lock"
+# A job running the full suite writes nothing until it ends, and waits at 0% CPU while another
+# job holds the suite lock: on 2026-12-14 builders doing either were flagged as hung.
+SUITE_SCRIPTS = ("suite_lock.py", "run_tests.py")
+
+
+def suite_script(command: str) -> str | None:
+    """The suite script a process runs as its program or as Python's script, else None.
+
+    Only that position counts, so a search whose arguments name a suite script is not a suite.
+    """
+    tokens = command.split()
+    if not tokens:
+        return None
+    candidates = tokens[:1]
+    if Path(tokens[0]).name.startswith("python"):
+        candidates += [t for t in tokens[1:] if not t.startswith("-")][:1]
+    names = [Path(token).name for token in candidates]
+    return next((name for name in names if name in SUITE_SCRIPTS), None)
 
 
 def newest_mtime(paths: list[str], limit: int = 2000) -> float:
@@ -244,18 +262,21 @@ class Supervisor:
         # Pid, executable name and size only: another program's arguments can carry a token.
         top = [{"pid": p.pid, "name": p.name, "rss_mb": p.rss_kb // 1024} for p in foreign]
         free = reading.free_pct
+        swap_growing = bool(
+            previous
+            and previous[0].get("swap_used_mb") is not None
+            and reading.swap_used_mb is not None
+            and reading.swap_used_mb - float(previous[0]["swap_used_mb"]) > rules["swap_growth_mb"]
+        )
+        memory_low = free is None or free < rules["min_free_pct"]
         checks = {
             "memory_unreadable": free is None,
-            "memory_low": free is None or free < rules["min_free_pct"],
+            "memory_low": memory_low,
             "memory_critical": free is not None and free < rules["pause_free_pct"],
-            "load_high": reading.load1 > rules["max_load_per_core"] * reading.cores,
-            "swap_growing": bool(
-                previous
-                and previous[0].get("swap_used_mb") is not None
-                and reading.swap_used_mb is not None
-                and reading.swap_used_mb - float(previous[0]["swap_used_mb"])
-                > rules["swap_growth_mb"]
-            ),
+            # The same rule admission applies, so the event never says "start nothing" while
+            # dispatch would admit.
+            "load_high": bdlib.load_refusal(reading, rules, memory_low or swap_growing) is not None,
+            "swap_growing": swap_growing,
         }
         for name, on in checks.items():
             if on != bool(flags.get(name)):
@@ -350,19 +371,25 @@ class Supervisor:
             float(job.get("started_at", now)),
         )
         silent = now - quiet_since
+        # Pid and script name only: a process's other arguments can carry a token.
+        suite = [{"pid": p.pid, "script": name} for p in tree if (name := suite_script(p.command))]
+        measured = {
+            "silent_min": round(silent / 60, 1),
+            "cpu_pct": round((rate or 0.0) * 100, 1),
+            "procs": len(tree),
+        }
         if job.get("state") == "running" and rate is not None and silent >= self.hang_s:
-            label = "hang" if rate < IDLE_CPU else "spin"
-            if not flags.get("stall"):
-                flags["stall"] = label
-                emit(
-                    label,
-                    job=job_id,
-                    silent_min=round(silent / 60, 1),
-                    cpu_pct=round(rate * 100, 1),
-                )
-        elif flags.get("stall") and silent < self.hang_s:
-            flags.pop("stall")
-            emit("recovered", job=job_id)
+            if suite:
+                if not flags.get("suite_quiet"):
+                    flags["suite_quiet"] = True
+                    emit("suite_running", job=job_id, suite=suite, **measured)
+            elif not flags.get("stall"):
+                flags["stall"] = "hang" if rate < IDLE_CPU else "spin"
+                emit(flags["stall"], job=job_id, suite=[], **measured)
+        elif silent < self.hang_s:
+            flags.pop("suite_quiet", None)
+            if flags.pop("stall", None):
+                emit("recovered", job=job_id)
         elapsed = now - float(job.get("started_at", now))
         typical_s = float(job.get("typical_min", 0)) * 60
         if typical_s and elapsed > typical_s and not flags.get("overrun_typical"):

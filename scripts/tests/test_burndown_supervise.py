@@ -175,6 +175,59 @@ class SupervisorFakeTest(TempDirTest):
         self.world.table[FAKE_PID] = proc(FAKE_PID, START, cpu_s=29)
         self.assertIn("spin", self.types(sup.tick()))
 
+    def test_a_quiet_job_running_the_suite_is_not_a_hang(self) -> None:
+        # 2026-12-14: builders silent for 20 minutes behind suite_lock.py were flagged as hung.
+        job = self.add_job("build-g1", started_at=self.world.now - 1000)
+        old = self.world.now - 1000
+        os.utime(job["log"], (old, old))
+        child = FAKE_PID + 1
+        self.world.table[child] = bdlib.Proc(
+            pid=child,
+            ppid=FAKE_PID,
+            pgid=FAKE_PID,
+            rss_kb=1024,
+            cpu_s=0.0,
+            start=START,
+            command="/usr/bin/python3 /x/scripts/suite_lock.py --lock /r/suite.lock -- "
+            "python3 scripts/run_tests.py -j 4",
+        )
+        sup = self.supervisor(hang_minutes=1)
+        sup.tick()
+        self.world.now += 30
+        events = sup.tick()
+        self.assertNotIn("hang", self.types(events))
+        self.assertNotIn("spin", self.types(events))
+        quiet = [e for e in events if e["type"] == "suite_running"]
+        self.assertEqual(len(quiet), 1)
+        self.assertEqual(quiet[0]["suite"], [{"pid": child, "script": "suite_lock.py"}])
+        self.assertEqual((quiet[0]["cpu_pct"], quiet[0]["procs"]), (0.0, 2))
+        self.assertNotIn("suite_running", self.types(sup.tick()))
+
+        del self.world.table[child]
+        self.world.now += 30
+        hangs = [e for e in sup.tick() if e["type"] == "hang"]
+        self.assertEqual(len(hangs), 1)
+        self.assertEqual((hangs[0]["suite"], hangs[0]["procs"]), ([], 1))
+
+    def test_only_a_process_running_a_suite_script_counts_as_a_suite(self) -> None:
+        self.assertEqual(
+            supervise.suite_script("python3 -u scripts/run_tests.py -s x"), "run_tests.py"
+        )
+        self.assertEqual(
+            supervise.suite_script("/a/b/suite_lock.py --lock l -- x"), "suite_lock.py"
+        )
+        self.assertIsNone(supervise.suite_script("rg run_tests.py scripts"))
+        self.assertIsNone(supervise.suite_script("bash -lc python3 scripts/run_tests.py"))
+        self.assertIsNone(supervise.suite_script(""))
+
+    def test_foreign_load_is_reported_only_past_the_rule_admission_applies(self) -> None:
+        sup = self.supervisor()
+        self.world.reading = fake_reading(load1=16.9, cores=10)
+        self.assertNotIn("system", self.types(sup.tick()))
+        self.world.reading = fake_reading(load1=31, cores=10)
+        events = [e for e in sup.tick() if e["type"] == "system"]
+        self.assertEqual([e["condition"] for e in events], ["load_high"])
+
     def test_overruns_are_reported_at_the_typical_time_and_past_the_cap(self) -> None:
         self.add_job("build-g1", started_at=self.world.now - 200, typical_min=1, cap_s=120)
         events = [e for e in self.supervisor().tick() if e["type"] == "overrun"]
