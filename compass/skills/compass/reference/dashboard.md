@@ -49,6 +49,7 @@ measured. The Goal cell beside it can show a goal, a prompt or a saved expected 
 cell says No goal yet when annotations are available. A goal Compass cannot read says Saved goal
 unavailable. At the far right, a saved check can show a Slightly off course or Off course pill
 while its evidence still matches. Out of date and Goal too vague to check appear as plain text.
+An Out of date row shows no level, even where the session page keeps an earlier one.
 Not checked yet is plain text for a session with a reading route and words to check, including a
 draft the first check would save. A recorded check, attempt, refusal or departure rules out
 Not checked yet. The progress cell stays empty when Compass has no answer it can show, including
@@ -96,7 +97,7 @@ limited state or progress evidence, look for the matching text below.
 | Too early to tell | (Not enough recorded yet) | The session has recorded too little for a reading. Its next step is to let the session do more work, then check progress again. |
 | Can't tell | (Goal-only reading with no level) | Compass couldn't establish progress. The card gives the reason, such as an unreadable saved check, a failed check or too little evidence, and one next step with the control that does it: answer a later direction, edit the goal, add a line, change the Prompt size limit, run a check or check progress again. Where nothing you can do would help, it says so. Where the model leans one way on a line it could not settle, the line also says "Leaning: in line with your goal · low confidence" or "Leaning: away from your goal · low confidence", and the card repeats it only when every line is Can't tell and leans the same way. A lean sets no level and offers no Steer back. |
 | Goal too vague to check | (Goal too vague to analyze against) | Say what should be true when the work is done. Edit goal is beside it. |
-| Out of date | (Stale or withdrawn reading) | The earlier reading no longer describes the evidence Compass can use. |
+| Out of date | (Stale or withdrawn reading) | The earlier reading no longer describes the evidence Compass can use. When only newer work made it so, the session page keeps its level as Earlier level, with the time it was read. |
 
 ## Launcher declarations
 

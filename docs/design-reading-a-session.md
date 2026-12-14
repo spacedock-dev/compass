@@ -8938,6 +8938,32 @@ departure can appear. The direction question dates the later message and quotes 
 reader to interpret. How goals work opens in either Goal mode, and the read-mode prompt picker
 can explain an empty or unreadable record.
 
+### Amended 2026-12-14 (owner): new work keeps the earlier level
+
+A reader pressed Check progress on a running session with six subagents and never saw a level. The
+check recorded entries up to the moment it read, and the session wrote more before the check was
+saved, so every check was out of date at once, and Out of date drew no level. The owner ruled on
+2026-12-14:
+
+> When a check is out of date only because the session wrote newer entries (stale kind `work`),
+> the card, the session header and `--drift` keep its level, marked as earlier, with the time it
+> was read, under Out of date. A goal that changed after it, a withdrawn check, or a newer check
+> that was withheld still shows no level. The Sessions row, its level chips and the footer are
+> unchanged. This overrides the 2026-11-23 and 2026-11-24 rules for this case only, and matches the
+> Paseo ruling on #1422.
+
+The drift view keeps `pill` empty while a check is out of date, so nothing that reads the current
+level changes. It publishes `earlier_level`, the level and `read_at` of the stored check, only where
+the stale kind is `work` and every other gate the pill takes passes: a readable annotation store, no
+draft over the goal, no newer withheld check, and a level the saved evidence record still holds
+([the record of what a check read](#amended-2026-11-24-a-stored-check-keeps-the-record-of-what-it-read)).
+A changed goal, a withdrawn check, a newer withheld check, an unreadable store, a record that no
+longer matches and every Codex check publish none. The card prints "Earlier level: Off course ·
+read 14:56" under Out of date and keeps Check progress again. The session header prints the same
+words in grey where the current level would sit. `--drift` prints "Earlier level: Off course (read
+14:56)" under Out of date. The Sessions row reads `stale` before it reads any level, so it still
+says Out of date, and its chips and the footer count nothing new.
+
 ### Amended 2026-11-24 (owner): Check progress in Is it on track?, filled wherever it can run
 
 A goal with no check said Not checked yet in Is it on track? and offered no way to check. The card
@@ -9008,7 +9034,8 @@ The served Drift view and the terminal also take the page's own pill gates: no l
 reading is out of date, while a check newer than the reading was withheld, or while the annotation
 store cannot be read, and a stored reading keeps the level slot even when it supplies no level. The
 terminal's "Earlier level" line is gone with that: an out-of-date reading prints Out of date and no
-level, as the page draws none.
+level, as the page draws none. The [owner's 2026-12-14 amendment](#amended-2026-12-14-owner-new-work-keeps-the-earlier-level)
+brings the line back for a check that only new work made out of date, behind this same gate.
 
 Four gaps are accepted and named. The restore gap is the owner's decision of 2026-11-24; the other
 three are coordinator decisions of the same day that the owner may overrule.

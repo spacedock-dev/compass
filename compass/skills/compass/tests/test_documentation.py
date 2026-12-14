@@ -1197,7 +1197,11 @@ class DocumentVocabularyTest(unittest.TestCase):
             "Goal too vague to check": (
                 "Say what should be true when the work is done. Edit goal is beside it."
             ),
-            "Out of date": "The earlier reading no longer describes the evidence Compass can use.",
+            "Out of date": (
+                "The earlier reading no longer describes the evidence Compass can use. When only "
+                "newer work made it so, the session page keeps its level as Earlier level, with "
+                "the time it was read."
+            ),
         }
         glossary = dict(_glossary_words())
         expected_names = [

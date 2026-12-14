@@ -204,10 +204,14 @@ scan runs out of time or bytes, it also withholds citation identities. The saved
 stamp records only the size. It cannot detect an equal-size replacement between
 the press and a poll.
 
-An entries-since count alone never changes a level. Today `drift_view.result_stale`
-can also return `kind: work` for later evidence, alongside the distinct `intent` and
-`withdrawn` cases. `derive` suppresses the pill for all three. The panel must respect
-withheld levels. The interaction with the owner's new-entry rule is open below.
+An entries-since count alone never changes a level. `drift_view.result_stale` can
+also return `kind: work` for later evidence, alongside the distinct `intent` and
+`withdrawn` cases. `derive` suppresses the pill for all three. For `kind: work` alone it
+publishes `earlier_level`, the stored check's level and `read_at`, behind every other
+pill gate, so the board keeps the level the new-entry rule keeps
+([the board's 2026-12-14 ruling](design-reading-a-session.md#amended-2026-12-14-owner-new-work-keeps-the-earlier-level)).
+The panel must respect withheld levels. It may read `earlier_level` for the level it keeps
+beside "· N new entries since"; the plugin does not read it yet.
 
 ### At a glance
 
@@ -340,8 +344,10 @@ Pin it at the merged Compass commit in the plugin repository and test each
 `path`, `status` and `body` together.
 
 - How should equal file ages break a tie? Which draft sources will Paseo offer for adoption?
-- When later entries also trigger Compass's `stale.kind: work`, does the stale ruling
-  take precedence, or should the board distinguish those entries for the panel and badge?
+- Settled 2026-12-14: when later entries also trigger Compass's `stale.kind: work`, the
+  board keeps the check's level as `earlier_level` under Out of date, as the panel keeps it
+  beside its new-entry count. Goal changes, withdrawn checks and newer withheld checks still
+  keep none ([the ruling](design-reading-a-session.md#amended-2026-12-14-owner-new-work-keeps-the-earlier-level)).
 - Which provider follows Claude Code and Codex? The mapping spike measured only those two.
 
 ## Publishing

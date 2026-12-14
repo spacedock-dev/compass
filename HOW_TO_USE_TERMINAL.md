@@ -226,8 +226,11 @@ For Codex, `--goal` offers the latest eligible prompt if Compass cannot tell the
 prompts apart. If no draft is available, type the goal or open the session page to choose a prompt.
 
 Plain `--drift` costs nothing when a reading is stored. If the reading is stale, it says Out of date
-and prints no level, as the session page draws none. It also prints no level where the page shows
-none: after a newer check that produced no reading, or once what the check read has changed since.
+and prints no current level. When the only reason is newer work in the session, the line under Out
+of date keeps the check's level and when it was read, as the session page does:
+`Earlier level: Slightly off course (read 14:56)`. A changed goal or a withdrawn check prints no
+level at all. Neither does a newer check that produced no reading, or a check whose record has
+changed since.
 Run `--drift again` for a fresh one. A Claude Code reading looks like this. Codex readings omit the
 `Level:` line:
 
