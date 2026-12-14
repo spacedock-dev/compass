@@ -7446,6 +7446,18 @@ def command_counts_of(context: dict[str, Any], harness: str, sid: str) -> dict[s
     return counts
 
 
+def helper_counts_of(context: dict[str, Any], harness: str, sid: str) -> dict[str, Any]:
+    """How many helper records this session's scan read and left unread, or nothing.
+
+    The cutoff names them (`reading._helpers_note`), so a reader of a session that launched
+    helpers learns whether their checks and writes are in the counts (#1411).
+    """
+    scan = scan_of(context, harness, sid)
+    return {
+        k: scan[k] for k in ("subagent_transcripts", "subagent_transcripts_unread") if k in scan
+    }
+
+
 def session_tail_coverage(
     config: RuntimeConfig,
     state: RuntimeState,

@@ -183,6 +183,7 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         passing_calls: frozenset[str] = frozenset(),
         counts: dict[str, int] | None = None,
         coverage: dict[str, Any] | None = None,
+        helpers: dict[str, int] | None = None,
     ) -> unasked.Lane:
         def model(prompt: str, **_kw: Any) -> tuple[str, str]:
             self.prompts.append(prompt)
@@ -214,6 +215,7 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
             press_for=press,
             command_counts_for=lambda _state, _row: counts or {},
             record_coverage_for=lambda _state, _row: coverage or {},
+            helper_counts_for=lambda _state, _row: helpers or {},
         )
 
     def _consider(self, lane: unasked.Lane) -> None:
@@ -640,6 +642,32 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         self.assertEqual(7, coverage["other_commands"])
         self.assertEqual(4, coverage["read_only_commands"])
         self.assertIs(False, coverage["tail_truncated"])
+
+    def test_a_live_monitor_reading_names_the_helpers_whose_records_it_read(self) -> None:
+        facts = [WORDS, _report("bad", "failed", 4_200.0)]
+        seen: list[Any] = []
+
+        def produce(config: Any, row: Any, revisions: Any, found: Any, **kwargs: Any) -> Any:
+            self.kwargs.append(kwargs)
+            result = reading.produce(
+                config,
+                row,
+                revisions,
+                found,
+                **{**kwargs, "model": lambda _p, **_k: ("{}", "ok"), "now": NOW},
+            )
+            seen.append(result[0])
+            return result
+
+        lane = self._lane(
+            facts,
+            {},
+            helpers={"subagent_transcripts": 6, "subagent_transcripts_unread": 0},
+        )
+        lane.produce = produce
+        self._consider(lane)
+
+        self.assertIn("include those in the records of 6 helpers.", seen[0]["cutoff"])
 
     def test_the_lane_carries_what_the_press_holds_to_find_a_quoted_output(self) -> None:
         facts = [WORDS, _report("bad", "failed", 4_200.0)]

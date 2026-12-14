@@ -549,6 +549,7 @@ def assessment(
             **prepared.left_out,
             coverage=coverage,
             window_start=reading.window_start(revision),
+            helpers=None,
         )
     )
     if partial:

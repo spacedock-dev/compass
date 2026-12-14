@@ -1409,9 +1409,10 @@ AGENT_MESSAGE_TYPE = "agent_message"
 # saying the checks were not sent, or had no room, were cut off in the store
 # (review, 2026-09-24). Composed by the code from counts, never model prose.
 # The newest-final fallback clause and the largest accepted command counts, said as
-# floors ("at least" twice), raise the measured worst case to 843 characters. Keep all
-# loss clauses rather than clipping their tail.
-CUTOFF_CAP_CHARS = 850
+# floors ("at least" twice), raised the measured worst case to 843 characters. The helper
+# clause at its largest counts, and the wording of a stage's unshown result (#1411), raise it
+# to 1,069. Keep all loss clauses rather than clipping their tail.
+CUTOFF_CAP_CHARS = 1_100
 
 
 class LedgerEntry(TypedDict):
@@ -3102,7 +3103,7 @@ def _not_read(earlier: int, untimed: int, after_stop: int) -> str:
     return "".join(f" {clause[0].upper()}{clause[1:]}." for clause in clauses)
 
 
-def cutoff_text(
+def cutoff_text(  # noqa: PLR0913 - each keyword is one measured omission the sentence names
     selected: Sequence[LedgerEntry],
     total: int,
     now: float,
@@ -3112,6 +3113,7 @@ def cutoff_text(
     after_stop: int = 0,
     coverage: Mapping[str, Any] | None = None,
     window_start: float = 0.0,
+    helpers: Mapping[str, Any] | None = None,
 ) -> str:
     """What this reading actually read, by kind, with measured omissions.
 
@@ -3187,11 +3189,37 @@ def cutoff_text(
             f"{partial_messages} message{'s' if partial_messages != 1 else ''} "
             f"{'were' if partial_messages != 1 else 'was'} read only in part"
         )
-    commands = _commands_note(measured)
+    commands = _commands_note(measured) + _helpers_note(helpers or {})
     if not omissions:
         return opening + commands
     tail = "; ".join(omissions)
     return f"{opening} {tail[0].upper()}{tail[1:]}.{commands}"
+
+
+def _helpers_note(helpers: Mapping[str, Any]) -> str:
+    """Whose records the counts above include: the session's helpers, read and not read (#1411).
+
+    A helper's checks, commands and file writes are the parent's, read from the helper's own
+    record, and nothing in the entry counts says so: a reader of a session that launched six
+    helpers could not tell whether their work was read. Their messages are not read, so the
+    sentence names only what is. A count that was not measured, or cannot be true, says nothing.
+    """
+    counts = [n for n in (helpers.get(key) for key in HELPER_COUNT_KEYS) if _whole_count(n)]
+    if len(counts) != len(HELPER_COUNT_KEYS):
+        return ""
+    read, unread = counts
+    kinds = "checks, commands and file writes"
+    records = f"the record of {read} helper" if read == 1 else f"the records of {read} helpers"
+    if read and unread:
+        rest = "the record of 1 more was" if unread == 1 else f"the records of {unread} more were"
+        return f" The {kinds} counted include those in {records}; {rest} not read."
+    if read:
+        return f" The {kinds} counted include those in {records}."
+    if unread:
+        if unread == 1:
+            return f" The record of 1 helper was not read, so its {kinds} are not counted."
+        return f" The records of {unread} helpers were not read, so their {kinds} are not counted."
+    return ""
 
 
 def _commands_note(measured: Mapping[str, Any]) -> str:
@@ -3223,6 +3251,10 @@ def _commands_note(measured: Mapping[str, Any]) -> str:
         else "none of them read-only"
     )
     return f" {ran}, {apart}; Compass did not read what they did."
+
+
+def _whole_count(value: object) -> bool:
+    return type(value) is int and 0 <= value < 2**53
 
 
 def _counted(lookup: Callable[[], Mapping[str, Any]] | None) -> dict[str, int]:
@@ -3289,7 +3321,7 @@ def _cutoff_mix(selected: Sequence[LedgerEntry]) -> str:
                     if result == "passed"
                     else "failed check"
                     if result == "failed"
-                    else "check with no recorded result"
+                    else "check whose own result the record does not show"
                 )
                 if subject in (CHECK_SUBJECT, CI_SUBJECT)
                 else (
@@ -3297,7 +3329,7 @@ def _cutoff_mix(selected: Sequence[LedgerEntry]) -> str:
                     if result == "passed"
                     else "failed command"
                     if result == "failed"
-                    else "command with no recorded result"
+                    else "command whose own result the record does not show"
                 )
                 if subject == COMMAND_SUBJECT
                 else (
@@ -3324,10 +3356,14 @@ def _cutoff_mix(selected: Sequence[LedgerEntry]) -> str:
         "agent event": "agent events",
         "passed check": "passed checks",
         "failed check": "failed checks",
-        "check with no recorded result": "checks with no recorded result",
+        "check whose own result the record does not show": (
+            "checks whose own result the record does not show"
+        ),
         "passed command": "passed commands",
         "failed command": "failed commands",
-        "command with no recorded result": "commands with no recorded result",
+        "command whose own result the record does not show": (
+            "commands whose own result the record does not show"
+        ),
         "file write": "file writes",
         "created pull request": "created pull requests",
         "used skill": "used skills",
@@ -3340,6 +3376,9 @@ def _cutoff_mix(selected: Sequence[LedgerEntry]) -> str:
 
 
 COVERAGE_KEYS = ("tail_truncated", "tail_start", "unlisted", "unread_checks", "goal_source")
+# The scan's helper counts the cutoff names: records read, and records named and not read. Said in
+# the cutoff only, after the model call, so no prompt and no stored coverage changes.
+HELPER_COUNT_KEYS = ("subagent_transcripts", "subagent_transcripts_unread")
 COVERAGE_GOAL_SOURCES = ("typed", "whole", "excerpt", "unroomed", "unknown")
 
 
@@ -7581,6 +7620,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
     ) = None,
     record_coverage_lookup: Callable[[], Mapping[str, Any]] | None = None,
     command_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
+    helper_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
     final_source_lookup: FinalLookup | None = None,
     message_source_lookup: MessageLookup | None = None,
     settled_through: Any = None,
@@ -7812,6 +7852,7 @@ def produce(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and measur
         **left_out,
         coverage=coverage,
         window_start=window_start(latest),
+        helpers=helper_counts_lookup() if helper_counts_lookup is not None else None,
     )
     # A `/goal` is stated in the session, with no prompt of the reader's behind it to go missing
     # (owner feedback, 2026-10-22): the note would name a prompt that never existed.
