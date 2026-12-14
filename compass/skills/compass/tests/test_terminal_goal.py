@@ -300,6 +300,13 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertEqual((1, ""), (code, out))
         self.assertIn("not saved", err)
 
+    def test_a_reader_saving_a_goal_for_a_capped_codex_id_knows_where_to_keep_it(self) -> None:
+        sid = "a" * 64
+        with self.serving(self.app(harness="codex", sid=sid)) as port:
+            code, out, err = self.command(port, "--goal", "My goal", "--session", "codex:" + sid)
+        self.assertEqual((1, ""), (code, out))
+        self.assertIn("Keep a copy of your goal outside Compass.", err)
+
     def test_a_person_is_told_when_saving_a_goal_is_unavailable(self) -> None:
         application = self.app()
         application.config = dataclasses.replace(application.config, annotations_enabled=False)

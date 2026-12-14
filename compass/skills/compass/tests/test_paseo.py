@@ -2221,27 +2221,19 @@ class PaseoTranscriptTest(LeaseRoute):
                     },
                 ],
             )
-        for n, goal in enumerate(("Earlier", "Current")):
-            self.assertEqual(
-                "stored",
-                annotation_store.annotate(
-                    config,
-                    state,
-                    "codex",
-                    first,
-                    goal=goal,
-                    lines=[],
-                    expected_revision=n,
-                    now=self.now - 30 + n,
-                ),
-            )
-        assessment = _reading({"goal": _unverifiable()}, revision_read=2, read_at=self.now - 10)
-        self.assertEqual(
-            "stored",
-            annotation_store.record_reading(
-                config, state, "codex", first, assessment=cast("reading.Assessment", assessment)
+        # Earlier builds could save a goal and a reading under this truncated key.
+        legacy = {
+            "harness": "codex",
+            "sid": first,
+            "revisions": [
+                {"n": n + 1, "at": self.now - 30 + n, "goal": goal, "lines": []}
+                for n, goal in enumerate(("Earlier", "Current"))
+            ],
+            "assessment": _reading(
+                {"goal": _unverifiable()}, revision_read=2, read_at=self.now - 10
             ),
-        )
+        }
+        self.assertTrue(annotation_store.save(config, (), raw=[legacy]))
         spec = aggregate.HarnessSpec(
             key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
         )

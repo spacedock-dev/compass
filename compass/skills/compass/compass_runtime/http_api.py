@@ -3698,7 +3698,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         explanation. Word saves share dismissals' matchability rule, applied
         to the store's normalized key; native Claude UUIDs must first resolve
         to the row's published sid. Discards and metadata updates can still
-        reach entries stored under native UUIDs by earlier builds.
+        reach entries stored under native Claude UUIDs by earlier builds.
+        A capped Codex id cannot prove ownership for any operation.
         """
         application = self.server.application
         config = application.config
@@ -3785,7 +3786,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         payload: dict[str, Any],
         *,
         receipt: dict[str, int] | None = None,
-        reason: dict[str, str | int] | None = None,
+        reason: dict[str, str | int],
     ) -> tuple[str, bool, str]:
         application = self.server.application
         config = application.config
@@ -3796,13 +3797,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
         changes_words = "add_direction" in payload or (
             "not_accurate" not in payload and ("adopt" in payload or settle_through is None)
         )
-        if (
+        capped = annotation_store.codex_id_capped(harness, sid)
+        if capped or (
             payload.get("clear") is not True
             and changes_words
             and not dismissals.is_matchable(*annotation_store._key(harness, sid))  # noqa: SLF001 - store identity
         ):
-            if reason is not None:
-                reason["code"] = "unmatchable_session"
+            reason["code"] = "unmatchable_session"
+            if capped:
+                reason["message"] = annotation_store.CODEX_ID_UNPROVEN
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is True:
             # What went is what the store counted under its lock. The cached copy this route

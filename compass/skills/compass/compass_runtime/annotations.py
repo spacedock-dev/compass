@@ -461,6 +461,10 @@ FORGET_UNTRUSTED = "untrusted"
 DISPLAY_ID_FLOOR = 8
 
 BINDING_EXACT = ""
+CODEX_ID_UNPROVEN = (
+    "This Codex session ID is too long for Compass to match a goal safely. "
+    "Keep a copy of your goal outside Compass."
+)
 BINDING_BY_PREFIX = (
     "Bound by an eight-character identity prefix, which is all this harness "
     "publishes as the session id. Another session sharing it would share these "
@@ -1478,8 +1482,7 @@ def _entry(
     """
     if not isinstance(value, dict):
         return None
-    harness = records.safe_text(value.get("harness"), KEY_CAP_CHARS).strip()
-    sid = records.safe_text(value.get("sid"), KEY_CAP_CHARS).strip()
+    harness, sid = _key(value.get("harness"), value.get("sid"))
     if not harness or not sid:
         return None
     raw = value.get("revisions")
@@ -1839,14 +1842,15 @@ def _read(config: RuntimeConfig) -> tuple[Annotation, ...]:
 
 
 def _refused_entry(value: Any) -> bool:
-    """Whether `_entry` refused this record for revisions it could not read.
+    """Keep unbound Codex records whole, including groups and discard records.
 
-    Keyed and holding revisions, so it is somebody's words written by a
-    build this one cannot read: a seventh line or a source it does not know.
-    Anything less keyed is dropped as before.
+    Otherwise keep keyed revisions a newer build wrote, such as a seventh
+    line or a source this one does not know.
     """
     if not isinstance(value, dict):
         return False
+    if codex_id_capped(value.get("harness"), value.get("sid")):
+        return True
     key = _key(value.get("harness"), value.get("sid"))
     raw = value.get("revisions")
     return bool(key[0] and key[1] and isinstance(raw, list) and raw)
@@ -2406,8 +2410,18 @@ def _published_lines(lines: tuple[OutcomeLine, ...]) -> dict[str, Any]:
     return fields
 
 
+def codex_id_capped(harness: Any, sid: Any) -> bool:
+    """Even an exact fit could be a longer id clipped by an earlier writer."""
+    return (
+        len(str(sid or "")) >= KEY_CAP_CHARS
+        and records.safe_text(harness, KEY_CAP_CHARS).strip() == "codex"
+    )
+
+
 def _key(harness: Any, sid: Any) -> tuple[str, str]:
-    """The binding key: harness plus the full session id, both bounded."""
+    """Every writer rejects an empty key. Check before clipping or stripping the id."""
+    if codex_id_capped(harness, sid):
+        return "", ""
     return (
         records.safe_text(harness, KEY_CAP_CHARS).strip(),
         records.safe_text(sid, KEY_CAP_CHARS).strip(),
@@ -4028,7 +4042,7 @@ def _forget_discard(entry: Annotation) -> Annotation | None:
 
 
 def forget(config: RuntimeConfig) -> str:
-    """Drop every discard record, keeping every entry that still holds words.
+    """Drop readable discard records, keeping words and unbound records intact.
 
     A sweep and not a delete, which is the whole of the distinction `--forget`
     rests on: that command removes the machine's memory of what it OBSERVED,

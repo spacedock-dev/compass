@@ -124,6 +124,13 @@ def run(request: GoalRequest, *, named: Session, board: Board, out: TextIO, err:
                     else "Goal not saved: the source or revision changed, "
                     "or the store could not save it. Read again before retrying."
                 )
+                refusal = answer.get("reason") if isinstance(answer, dict) else None
+                if (
+                    isinstance(refusal, dict)
+                    and refusal.get("code") == "unmatchable_session"
+                    and (message := printable(refusal.get("message")))
+                ):
+                    reason = f"Goal not saved. {message}"
                 print(reason, file=err)
                 return 1
             saved = answer["saved_revision"]

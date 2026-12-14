@@ -708,8 +708,14 @@ def _attach_annotations(
         # which is the hazard DRC-4508 named. `_identity_is_a_prefix` owns the
         # rule and the reason, and the delivery attach reads the same one.
         sid = row.get("sid")
-        by_prefix = _identity_is_a_prefix(row)
-        entry = annotation_store.find(entries, row.get("harness"), sid)
+        harness = row.get("harness")
+        capped = annotation_store.codex_id_capped(harness, sid)
+        binding = annotation_store.BINDING_EXACT
+        if capped:
+            binding = annotation_store.CODEX_ID_UNPROVEN
+        elif _identity_is_a_prefix(row):
+            binding = annotation_store.BINDING_BY_PREFIX
+        entry = annotation_store.find(entries, harness, sid)
         if now is not None:
             row["reading_eligibility"] = reading.press_eligibility(
                 row,
@@ -720,10 +726,8 @@ def _attach_annotations(
             )
         published = annotation_store.published(
             entry,
-            binding_why=(
-                annotation_store.BINDING_BY_PREFIX if by_prefix else annotation_store.BINDING_EXACT
-            ),
-            held=entry is None and annotation_store.held_key(held, row.get("harness"), sid),
+            binding_why=binding,
+            held=capped or (entry is None and annotation_store.held_key(held, harness, sid)),
             configured_prompt_bytes=configured_prompt_bytes,
         )
         _withdraw_stale_finality(row, published.get("assessment"))
