@@ -601,6 +601,17 @@ def _outline_guard(guard: _CallGuard, checkpoint: OutlineCheckpoint, read: _Stre
     held = {call.call_id for call in (*checkpoint.calls, *checkpoint.dependencies)}
     if guard.before and any(_filter_has(guard.before, stream, call_id) for call_id in ids - held):
         raise _OutlineRestartError("outline_call_filter", fresh_only=True)
+
+
+def _outline_guard_record(guard: _CallGuard, read: _StreamRead) -> None:
+    """Remember the call ids of the rows this refresh keeps.
+
+    Run after `_finish`, which can give rows back (`_cut`) when classification reaches the
+    deadline. A given-back row is read again next time, so recording it before the cut made the
+    resumed read meet its own earlier ids and restart on every later write.
+    """
+    stream = read.cursor.stream
+    ids = _outline_call_ids(read.rows, stream != "parent")
     guard.since |= _filter_mask((stream, call_id) for call_id in ids)
 
 
@@ -811,7 +822,7 @@ def _outline_scan(
     return tuple(held.values())
 
 
-def _outline_parent_page(  # noqa: PLR0913, PLR0915 - one page read carries the guard and the resumed ranges
+def _outline_parent_page(  # noqa: C901, PLR0913, PLR0915 - one page read carries the guard and the resumed ranges
     config: RuntimeConfig,
     path: str,
     sid: str,
@@ -961,6 +972,8 @@ def _outline_parent_page(  # noqa: PLR0913, PLR0915 - one page read carries the 
     snapshot = page.snapshot
     if snapshot is None:
         raise _SourceChangedError
+    if guard is not None and harness == "claude" and not newest:
+        _outline_guard_record(guard, read)
     next_checkpoint = replace(
         _outline_checkpoint(path, harness, sid, read, snapshot.cursor.pending, checkpoint),
         frontier=_OutlineFrontier(
