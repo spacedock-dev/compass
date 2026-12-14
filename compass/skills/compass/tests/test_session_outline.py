@@ -3635,6 +3635,50 @@ class OutlineResumeTest(unittest.TestCase):
             result["coverage"]["records"],
         )
 
+    def test_the_reader_sees_a_repeated_check_under_its_first_request(self) -> None:
+        transcript = self.large(8)
+        transcript.rows.append(dict(transcript.rows[1], uuid="repeated"))
+        transcript.save(self.path)
+        self.settle(self.small)
+
+    def test_the_reader_never_sees_a_repeated_check_from_a_compass_turn(self) -> None:
+        transcript = self.large(8)
+        transcript.rows.append(dict(transcript.rows[1], uuid="repeated"))
+        transcript.save(self.path)
+        with mock.patch.object(self.source.compass_turns, "spans", return_value=((0, None),)):
+            self.settle(self.small)
+
+    def test_the_reader_sees_the_last_call_input_with_the_last_result(self) -> None:
+        transcript = self.large(8)
+        first = transcript.rows[1]
+        transcript.rows.append(dict(first, uuid="repeated"))
+        last = json.loads(json.dumps(first))
+        last["uuid"] = "last"
+        block = last["message"]["content"][0]
+        block["input"]["command"] = "pytest tests/changed.py"
+        transcript.rows.append(last)
+        for n in range(8):
+            transcript.prompt(f"Before result {n}: " + "padding " * 50)
+        transcript.result(block["id"], "Exit code 1\n1 failed", is_error=True)
+        transcript.save(self.path)
+        for allowance in (3000, 4000, 6000):
+            with self.subTest(allowance=allowance):
+                self.settle(dataclasses.replace(self.config, session_outline_max_bytes=allowance))
+
+    def test_the_reader_sees_the_last_result_even_many_requests_later(self) -> None:
+        transcript = self.large(8)
+        call = transcript.rows[1]["message"]["content"][0]["id"]
+        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+        transcript.save(self.path)
+        self.settle(self.small)
+
+    def test_the_reader_sees_only_the_rewritten_check_with_its_earlier_result(self) -> None:
+        transcript = self.large(8)
+        call = transcript.rows[1]["message"]["content"][0]["id"]
+        transcript.hook_rewrite(call, hook_stdout("pytest tests/new.py"))
+        transcript.save(self.path)
+        self.settle(self.small)
+
     def test_a_bounded_fuzz_never_shows_a_whole_outline_with_other_facts(self) -> None:
         for seed in range(60):
             with self.subTest(seed=seed):
@@ -3694,11 +3738,6 @@ class OutlineResumeTest(unittest.TestCase):
                         "poll",
                     )
                 )
-                if config is self.small and op in {"dup", "late"}:
-                    # Today's reader reads a repeated or late result row differently when a
-                    # refresh boundary falls between it and the call it names, whatever this
-                    # design does; it is reported as deferred rather than fuzzed.
-                    op = "poll"
                 signature = self.signature(helper)
                 before = len(transcript.rows)
                 trace.append(op)

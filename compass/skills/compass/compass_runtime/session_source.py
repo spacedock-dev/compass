@@ -213,6 +213,7 @@ class _OutlineCall:
     fact_ids: tuple[str, ...]
     result: _OutlineLine | None = None
     revision: int = 0
+    needs_replay: bool = False
 
 
 @dataclass(frozen=True)
@@ -270,6 +271,7 @@ class OutlineCheckpoint:
     next_stream: int = 0
     withdrawals: tuple[str, ...] = ()
     dependencies: tuple[_OutlineCall, ...] = ()
+    resolved: tuple[_OutlineCall, ...] = ()
     replay: tuple[tuple[str, str], ...] = ()
     classification_revision: int = 0
     dependency_limited: bool = False
@@ -372,49 +374,68 @@ def _outline_merge_dependencies(
 
 def _outline_locator(read: _StreamRead, row: int) -> _OutlineLine:
     start = read.row_cursors[row].line_start
-    ends = [end for end, _digest in read.boundaries]
-    end, digest = read.boundaries[bisect_right(ends, start)]
+    index = bisect_right(read.boundaries, start, key=lambda boundary: boundary[0])
+    end, digest = read.boundaries[index]
     return _OutlineLine(start, end, digest)
 
 
 def _outline_dependencies(
     read: _StreamRead, after: OutlineCheckpoint | None
-) -> tuple[_OutlineCall, ...]:
-    positions, _results, rewrites = _rows_of(read.rows, read.cursor.stream != "parent")
-    result_rows = {
-        call_id: index
-        for index, row in enumerate(read.rows)
-        for call_id in context._tool_result_blocks([row], sidechain=read.cursor.stream != "parent")  # noqa: SLF001
-    }
+) -> tuple[tuple[_OutlineCall, ...], tuple[_OutlineCall, ...]]:
+    sidechain = read.cursor.stream != "parent"
+    # A whole read schedules the id at its first appearance but uses the last input,
+    # rewrite and result independently. Only rows kept after a time cut count here.
+    positions, results, rewrites = _rows_of(read.rows, sidechain, latest=True)
+    unfinished = read.cursor.end_offset < read.cursor.stamp[2]
+    resolved = {call.call_id: call for call in after.resolved} if after else {}
     previous = {call.call_id: call for call in (*after.calls, *after.dependencies)} if after else {}
     incoming = []
-    for call in read.dependency_calls:
-        old = previous.get(call.call_id)
-        row = positions.get(call.call_id)
+    for key in dict.fromkeys((*read.classified, *results, *rewrites)):
+        old = resolved.pop(key, None) or previous.get(key)
+        call = read.classified.get(key)
+        if old is None and call is None:
+            continue
+        row = positions.get(key)
         line = _outline_locator(read, row) if row is not None else old.line if old else None
         if line is None:
             raise _SourceChangedError
-        rewrite, result = rewrites.get(call.call_id), result_rows.get(call.call_id)
-        incoming.append(
-            _OutlineCall(
-                call.call_id,
-                line,
-                _outline_locator(read, rewrite)
-                if rewrite is not None
-                else old.rewrite
-                if old
-                else None,
-                call.position,
-                call.fact_ids,
-                _outline_locator(read, result)
-                if result is not None
-                else old.result
-                if old
-                else None,
-                old.revision if old else 0,
-            )
+        rewrite, result = rewrites.get(key), results.get(key)
+        # A late result alone was classified normally from the rehydrated input.
+        # A repeated call or late rewrite also needs the earlier result.
+        repeat = old is not None and (
+            row is not None or (old.result is not None and result is None)
         )
-    return _outline_merge_dependencies(after.dependencies if after else (), tuple(incoming))
+        fact_ids = call.fact_ids if call else ()
+        if old and repeat:
+            fact_ids = tuple(dict.fromkeys((*old.fact_ids, *fact_ids)))
+        held = _OutlineCall(
+            key,
+            line,
+            _outline_locator(read, rewrite)
+            if rewrite is not None
+            else old.rewrite
+            if old
+            else None,
+            old.position if old else read.classified[key].position,
+            fact_ids,
+            _outline_locator(read, result) if result is not None else old.result if old else None,
+            old.revision if old else 0,
+            repeat,
+        )
+        if repeat or key in read.dependency_calls or key in read.dependency_ids:
+            incoming.append(held)
+        elif (
+            unfinished
+            and held.result is not None
+            and call is not None
+            and (call.name == "Bash" or call.name in context._CLAUDE_EDGES.write_tools)  # noqa: SLF001
+        ):
+            # Only shell and write calls can produce facts after a late result.
+            # Thousands of reads must not fill the checkpoint. After EOF the
+            # resume filter handles any append.
+            resolved[key] = held
+    dependencies = _outline_merge_dependencies(after.dependencies if after else (), tuple(incoming))
+    return dependencies, tuple(resolved.values()) if unfinished else ()
 
 
 def _outline_checkpoint(
@@ -449,7 +470,7 @@ def _outline_checkpoint(
     for call_id in read.result_calls:
         calls.pop(call_id, None)
     previous = {call.call_id: call for call in after.calls} if after else {}
-    positions, _results, rewrites = _rows_of(read.rows, read.cursor.stream != "parent")
+    positions, _results, rewrites = _rows_of(read.rows, read.cursor.stream != "parent", latest=True)
     for call in pending:
         if call.stream != read.cursor.stream:
             raise _SourceChangedError
@@ -472,12 +493,15 @@ def _outline_checkpoint(
         )
     if len(calls) > _OUTLINE_PENDING_LIMIT:
         raise ValueError("outline_state_limit")
+    dependencies, resolved = _outline_dependencies(read, after)
+    resolved_ids = {held.call_id for held in dependencies if held.result is not None}
     checkpoint = OutlineCheckpoint(
         identity,
         read.cursor.stamp,
-        tuple(calls.values()),
+        tuple(call for key, call in calls.items() if key not in resolved_ids),
         stream=read.cursor.stream,
-        dependencies=_outline_dependencies(read, after),
+        dependencies=dependencies,
+        resolved=resolved,
         withdrawals=tuple(sorted(read.withdrawals)),
     )
     _outline_bound(checkpoint)
@@ -594,7 +618,7 @@ def _outline_guard(guard: _CallGuard, checkpoint: OutlineCheckpoint, read: _Stre
 
     A fresh read would have seen the earlier row, so a later failed result, a repeated call row or
     a hook rewrite for a resolved call could change a fact the checkpoint cannot see. A false
-    positive costs a restart, never a wrong fact, and no per-call table grows.
+    positive costs a restart, never a wrong fact. The filter survives the forward read's EOF.
     """
     stream = read.cursor.stream
     ids = _outline_call_ids(read.rows, stream != "parent")
@@ -661,8 +685,17 @@ def _outline_pending(
         raise _SourceChangedError
     calls, results, rewrites = _rows_of(read.rows, checkpoint.stream != "parent")
     touched = (results.keys() | rewrites.keys()) - calls.keys()
-    available = {call.call_id: call for call in (*checkpoint.calls, *checkpoint.dependencies)}
-    selected = [call for call in available.values() if call.call_id in touched]
+    available = {
+        call.call_id: call
+        for call in (*checkpoint.resolved, *checkpoint.calls, *checkpoint.dependencies)
+    }
+    # Resolved calls need their previous result too. Replay them together after
+    # this page commits instead of treating a late rewrite as a new pending call.
+    selected = [
+        call
+        for call in available.values()
+        if call.call_id in touched and (call.result is None or call.call_id in results)
+    ]
     if not selected:
         return ()
     lines = dict.fromkeys(
@@ -785,6 +818,7 @@ def _outline_scan(
             checkpoint,
             calls=tuple(c for c in checkpoint.calls if c.call_id not in held),
             dependencies=tuple(c for c in checkpoint.dependencies if c.call_id not in held),
+            resolved=tuple(c for c in checkpoint.resolved if c.call_id not in held),
         )
         pending = _outline_pending(read.path, harness, sid, remaining, read, budget)
         if pending is None:
@@ -792,8 +826,8 @@ def _outline_scan(
             _calls, results, rewrites = _rows_of(read.rows[row:], read.cursor.stream != "parent")
             lines = {
                 line
-                for call in checkpoint.calls
-                if call.call_id in results.keys() | rewrites.keys()
+                for call in (*checkpoint.calls, *checkpoint.resolved, *checkpoint.dependencies)
+                if call.call_id in results or (call.result is None and call.call_id in rewrites)
                 for line in (call.line, call.rewrite)
                 if line is not None
             }
@@ -1405,9 +1439,12 @@ def _outline_reconcile(
         else [
             key
             for key, call in new.items()
-            if key in old
-            and old[key].revision
-            and _outline_call_offset(call) > _outline_call_offset(old[key])
+            if call.needs_replay
+            or (
+                key in old
+                and old[key].revision
+                and _outline_call_offset(call) > _outline_call_offset(old[key])
+            )
         ]
     )
     revision = max(
@@ -1448,7 +1485,7 @@ def _outline_replay(
     if source is None or time.monotonic() >= budget.deadline:
         return SourcePage("ok", harness, sid), checkpoint
     rows = [source[line] for line in sorted(lines, key=lambda line: line.start)]
-    call = next((call for call in _pending_calls(rows, stream) if call.call_id == call_id), None)
+    call = {item.call_id: item for item in _pending_calls(rows, stream)}.get(call_id)
     if call is None:
         raise _SourceChangedError
     call = replace(call, position=held.position, fact_ids=held.fact_ids)
@@ -1477,9 +1514,12 @@ def _outline_replay(
     )
     if time.monotonic() >= budget.deadline:
         return SourcePage("ok", harness, sid), checkpoint
+    # Match the Compass-turn exclusion in _finish even when the call reappears.
+    turns = compass_turns.spans(path)
+    entries = tuple(entry for entry in entries if not compass_turns.within(turns, entry.at))
     revision = checkpoint.classification_revision
     ids = tuple(entry.fact_id for entry in entries)
-    updated = replace(held, fact_ids=ids, revision=revision)
+    updated = replace(held, fact_ids=ids, revision=revision, needs_replay=False)
     owner = replace(
         owner,
         dependencies=tuple(
@@ -2177,7 +2217,8 @@ class _StreamRead:
     outline: bool = False
     withdrawals: frozenset[str] = frozenset()
     dependency_ids: frozenset[str] = frozenset()
-    dependency_calls: list[PendingCall] = field(default_factory=list)
+    dependency_calls: set[str] = field(default_factory=set)
+    classified: dict[str, PendingCall] = field(default_factory=dict)
 
 
 def _verify(source: BinaryIO, old: StreamCursor, budget: _Budget) -> str | None:
@@ -2484,9 +2525,9 @@ def _pending_calls(rows: list[dict[str, Any]], stream: str) -> list[PendingCall]
 
 
 def _rows_of(
-    rows: list[dict[str, Any]], sidechain: bool
+    rows: list[dict[str, Any]], sidechain: bool, *, latest: bool = False
 ) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
-    """The first call/result rows and each call's last command-rewrite row."""
+    """First rows schedule work. Last rows locate the inputs for replay."""
     calls: dict[str, int] = {}
     results: dict[str, int] = {}
     rewrites: dict[str, int] = {}
@@ -2494,9 +2535,11 @@ def _rows_of(
         for _at, _cwd, call_id, _name, _input, _worker in context._claude_tool_uses(  # noqa: SLF001
             [row], sidechain=sidechain
         ):
-            calls.setdefault(call_id, index)
+            if latest or call_id not in calls:
+                calls[call_id] = index
         for call_id in context._tool_result_blocks([row], sidechain=sidechain):  # noqa: SLF001
-            results.setdefault(call_id, index)
+            if latest or call_id not in results:
+                results[call_id] = index
         rewrites.update((call_id, index) for call_id in context._hook_rewritten_commands([row]))  # noqa: SLF001
     return calls, results, rewrites
 
@@ -2647,6 +2690,9 @@ def _outline_track_call(
 ) -> None:
     if not read.outline:
         return
+    read.classified[call.call_id] = replace(
+        call, fact_ids=tuple(entry.fact_id for entry in entries)
+    )
     if (
         read.head_pending
         or call.call_id in read.dependency_ids
@@ -2664,9 +2710,7 @@ def _outline_track_call(
             for steering in (False, True)
         )
     ):
-        read.dependency_calls.append(
-            replace(call, fact_ids=tuple(entry.fact_id for entry in entries))
-        )
+        read.dependency_calls.add(call.call_id)
 
 
 def _tools(
