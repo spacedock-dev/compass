@@ -21,6 +21,7 @@ from compass_runtime import (
     http_api,
     levels,
     live_lease,
+    observation,
     observer,
     paseo,
     project_context,
@@ -1874,6 +1875,134 @@ class PaseoProgressTest(_RowProgress):
 
     def check(self, port: int) -> dict[str, Any]:
         return cast("dict[str,Any]", self.get(port, BATCH + "claude:" + SID[:8])["checks"][0])
+
+    def test_a_reader_keeps_the_badge_when_the_session_page_discovers_a_departure(self) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            with mock.patch.object(app, "collect", side_effect=OSError) as collect:
+                self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+                self.assertEqual(levels.MEDIUM, self.check(port).get("level"))
+                collect.assert_not_called()
+            self.assertEqual(levels.MEDIUM, self.poll(port))
+
+    def test_a_reader_keeps_the_page_answer_if_marking_progress_fails(self) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            with mock.patch.object(app.snapshot, "progress_changed", side_effect=OSError) as mark:
+                self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+                mark.assert_called_once()
+            self.assertEqual(levels.MEDIUM, self.check(port).get("level"))
+
+    def test_a_reader_keeps_the_badge_when_the_harness_is_unreadable_during_the_page(
+        self,
+    ) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        (spec,) = app.harnesses
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            failed = dataclasses.replace(spec, collect=mock.Mock(side_effect=PermissionError))
+            with mock.patch.object(app, "harnesses", (failed,)):
+                self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+            self.assertEqual(levels.MEDIUM, self.check(port).get("level"))
+            self.now += 30
+            self.assertEqual(levels.MEDIUM, self.check(port).get("level"))
+            self.assertEqual(levels.MEDIUM, self.poll(port))
+
+    def test_a_reader_gets_new_progress_on_both_board_variants_after_opening_a_session(
+        self,
+    ) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            self.assertIsNone(self.get(port, "/api/data?all=1")["sessions"][0]["stored_progress"])
+            panel = self.get(port, PANEL + SID[:8])
+            self.assertEqual(levels.MEDIUM, panel["drift_view"]["pill"]["level"])
+            self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+            self.assertEqual(levels.MEDIUM, self.check(port).get("level"))
+            self.assertEqual(levels.MEDIUM, self.poll(port))
+            self.assertEqual(
+                levels.MEDIUM, self.get(port, "/api/data?all=1")["sessions"][0]["stored_progress"]
+            )
+
+    def test_a_reader_sees_later_work_even_if_the_board_polled_during_the_page(self) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        self.session.write(str(Path(self.session.cwd) / "later.py"))
+        self.session.save(self.path)
+        app = self.cold()
+        remember = row_progress.remember
+
+        def poll_first(*args: Any) -> bool:
+            self.now += app.config.collect_memo_sec + 1
+            self.assertIsNone(self.poll(port))
+            return remember(*args)
+
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            with mock.patch.object(row_progress, "remember", side_effect=poll_first):
+                self.assertEqual("work", self.page(port)["stale"]["kind"])
+            badge = self.check(port)
+            self.assertEqual("work", badge.get("absence"))
+            self.assertTrue(badge["out_of_date"])
+            self.assertIsNone(badge["level"])
+            self.assertEqual(row_progress.OUT_OF_DATE, self.poll(port))
+
+    def test_a_reader_gets_the_input_request_after_opening_a_session(self) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        app.monotonic = lambda: self.now
+        coordinator = observation.Observation(
+            app, clock=app.clock, monotonic=app.monotonic, load_parent_claims=False
+        )
+        app.overlays = coordinator
+        coordinator._collect("tick")
+        client = app.state.streams.register(limit=8)
+        assert client is not None
+        self.addCleanup(app.state.streams.release, client)
+        self.now += 1
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+            self.assertIsNone(client.wait(timeout=0))
+            self.now += app.config.collect_memo_sec - 1
+            coordinator.submit("claude", {"v": 1, "event": "input_requested", "session_id": SID})
+            coordinator._collect("event")
+            self.assertIsNotNone(client.wait(timeout=0))
+            self.assertEqual("needs_input", self.get(port, "/api/data")["sessions"][0]["state"])
+
+    def test_a_reader_cannot_revive_a_cleared_badge_by_finishing_a_session_read(self) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        remember = row_progress.remember
+
+        def clear_during_read(*args: Any) -> bool:
+            changed = remember(*args)
+            app.snapshot.clear()
+            return changed
+
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            with mock.patch.object(row_progress, "remember", side_effect=clear_during_read):
+                self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+            self.assertEqual("unavailable", self.check(port)["status"])
 
     def test_a_reader_keeps_both_badges_when_a_panel_discovers_a_departure(self) -> None:
         rows = self.seed_projects(held=2)

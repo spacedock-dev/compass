@@ -128,6 +128,43 @@ class ApplicationSnapshotTest(support.RuntimeTestCase):
         self.assertEqual(first_body, second_body)
         self.assertEqual(first_rev, second_rev, "reuse must not mint a revision")
 
+    def test_a_reader_keeps_a_newer_board_when_an_older_session_page_finishes(self) -> None:
+        app = support.build_app()
+        key = (app.config.window_hours, False)
+        app.collect_json(show_all=False)
+        newer, _ = app.snapshot.publish(key, b'{"newer":true}', now=10)
+        app.snapshot.progress_changed()
+        self.assertEqual((newer, b'{"newer":true}'), app.snapshot.current(key))
+        self.assertEqual(30, app.snapshot.age(key, now=40))
+
+    def test_a_reader_gets_the_in_flight_revision_and_the_next_poll_collects_again(self) -> None:
+        app = support.build_app()
+        key = (app.config.window_hours, False)
+        client = app.state.streams.register(limit=1)
+        assert client is not None
+        self.addCleanup(app.state.streams.release, client)
+        collect = app.collect
+
+        def during_poll(**options: bool) -> dict[str, Any]:
+            result = collect(**options)
+            app.snapshot.progress_changed()
+            return result
+
+        with mock.patch.object(app, "collect", side_effect=during_poll):
+            event = app.collect_json(show_all=False)
+        self.assertEqual(event[0], client.wait(timeout=0))
+        self.assertEqual(event, app.snapshot.current(key))
+        self.assertGreater(app.collect_json(show_all=False)[0], event[0])
+
+    def test_a_reader_cannot_restore_pre_save_rows_by_discovering_progress(self) -> None:
+        app = support.build_app()
+        key = (app.config.window_hours, False)
+        before_save = app.snapshot.generation()
+        app.snapshot.clear()
+        app.snapshot.progress_changed()
+        app.snapshot.publish(key, b"{}", generation=before_save)
+        self.assertIsNone(app.snapshot.current(key))
+
     def test_the_two_variants_are_published_separately(self) -> None:
         app = support.build_app()
         default_rev, _ = app.collect_json(show_all=False)

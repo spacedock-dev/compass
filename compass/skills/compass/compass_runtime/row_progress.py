@@ -31,6 +31,7 @@ MAX_AGE_SEC = 300
 RETRY_SEC = 15
 DEPARTURES = frozenset({levels.MEDIUM, levels.HIGH, levels.EXTREME})
 OUT_OF_DATE = "out-of-date"
+_BADGE_TOKENS = DEPARTURES | {OUT_OF_DATE}
 GOAL_UNCLEAR = "goal-unclear"
 
 _SESSION_FIELDS = frozenset(
@@ -490,7 +491,7 @@ def _proof(
     return Proof(row, entry, memo, annotation_store.direction_floor(entry, row))
 
 
-def badge_levels(
+def badge_progress(
     config: RuntimeConfig,
     state: RuntimeState,
     board: Mapping[str, Any],
@@ -503,7 +504,7 @@ def badge_levels(
     paths = {
         sid: memo.transcript.path
         for (harness, sid), memo in memos.items()
-        if harness == "claude" and memo and (memo.on_track or memo.token in DEPARTURES)
+        if harness == "claude" and memo and (memo.on_track or memo.token in _BADGE_TOKENS)
     }
     # A replaced file makes even checked_at unsafe. Include native matches
     # without a memo in the same directory check as the stored levels.
@@ -531,7 +532,7 @@ def badge_levels(
             or owner[1] not in unique
             or not eligible(row)
             or paths.get(owner[1]) != memo.transcript.path
-            or not (memo.on_track or memo.token in DEPARTURES)
+            or not (memo.on_track or memo.token in _BADGE_TOKENS)
         ):
             continue
         entry = entries.get(owner)

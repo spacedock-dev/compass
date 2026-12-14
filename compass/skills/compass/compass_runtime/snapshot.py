@@ -71,6 +71,7 @@ class Entry(NamedTuple):
     waiting: SessionWaits
     prompts: SessionPrompts = ()
     edits: SessionEdits = ()
+    generation: int = 0
 
 
 def format_revision(revision: Revision) -> str:
@@ -92,12 +93,22 @@ class Snapshot:
         self._lock: LockType = threading.Lock()
         self._counter = 0
         self._generation = 0
+        self._last_clear = 0
         self._entries: dict[SnapshotKey, Entry] = {}
 
     def generation(self) -> int:
-        """How many times `clear` has run: read before collecting, passed to `publish`."""
+        """Read before collecting to detect saves and progress changes during the scan."""
         with self._lock:
             return self._generation
+
+    def progress_changed(self) -> None:
+        """Leave validated evidence for badges until the next board poll.
+
+        A poll already in flight may carry an urgent event. Let it publish and
+        announce that event, but make the next poll pick up the memo it missed.
+        """
+        with self._lock:
+            self._generation += 1
 
     def publish(  # noqa: PLR0913 - body and private metadata share a revision fence
         self,
@@ -114,7 +125,7 @@ class Snapshot:
         prompts: SessionPrompts = (),
         edits: SessionEdits = (),
     ) -> tuple[Revision, bool]:
-        """Mint a revision for `body`, and keep it unless a `clear` came after `generation`.
+        """Mint a revision for `body`, and keep it unless a clear crossed the collection.
 
         Returns the revision and whether the body was kept: a body not kept is
         never served again, so the caller does not announce it.
@@ -130,7 +141,7 @@ class Snapshot:
         with self._lock:
             self._counter += 1
             revision = (self.server_started, self._counter)
-            kept = generation is None or generation == self._generation
+            kept = generation is None or self._last_clear <= generation <= self._generation
             if kept:
                 self._entries[key] = Entry(
                     revision,
@@ -143,6 +154,7 @@ class Snapshot:
                     waiting,
                     prompts,
                     edits,
+                    self._generation if generation is None else generation,
                 )
             return revision, kept
 
@@ -232,14 +244,20 @@ class Snapshot:
             return self._entries.get(key) is entry
 
     def fresh(
-        self, key: SnapshotKey, *, now: float, max_age: float, monotonic_now: float | None = None
+        self,
+        key: SnapshotKey,
+        *,
+        now: float,
+        max_age: float,
+        monotonic_now: float | None = None,
+        for_badges: bool = False,
     ) -> tuple[Revision, bytes] | None:
         """Check evidence outside the lock and never reuse a response cleared during that check."""
         with self._lock:
             entry = self._entries.get(key)
-        if entry is not None and self._entry_is_fresh(
-            key, entry, now=now, max_age=max_age, monotonic_now=monotonic_now
-        ):
+            if entry is None or (not for_badges and entry.generation != self._generation):
+                return None
+        if self._entry_is_fresh(key, entry, now=now, max_age=max_age, monotonic_now=monotonic_now):
             return entry.revision, entry.body
         return None
 
@@ -254,6 +272,7 @@ class Snapshot:
         with self._lock:
             self._entries.clear()
             self._generation += 1
+            self._last_clear = self._generation
 
     def age(self, key: SnapshotKey, *, now: float) -> float | None:
         """Seconds since this variant was published, or None if it never was.
