@@ -857,6 +857,9 @@ class RowProgressFollowsThePageTest(_RowProgress):
             )
 
     def test_polling_unheld_projects_preserves_the_full_history_of_saved_departures(self) -> None:
+        # These directories have no repository. Git probes can outlive the join when
+        # the declaration cache expires between seeding the history and polling it.
+        self.config = dataclasses.replace(self.config, git_probe_enabled=False)
         rows = self.seed_projects(held=20, legacy=4)
         app = self.projects_app(rows)
         history_path = Path(semantic_history.store_path(self.config))
@@ -865,7 +868,8 @@ class RowProgressFollowsThePageTest(_RowProgress):
         owner = ("claude", first["sid"])
         with (
             make_server(application=app) as server,
-            patch.object(http_api, "ROW_PROGRESS_PASS_SEC", 10),
+            # Give each poll four rows regardless of machine load. The join stays on real time.
+            patch.object(http_api, "time", monotonic=app.clock),
             patch.object(
                 http_api, "assemble_project_drift", wraps=http_api.assemble_project_drift
             ) as assemble,
@@ -873,6 +877,10 @@ class RowProgressFollowsThePageTest(_RowProgress):
             for _ in range(6):
                 self.run_warmer(app, server)
                 self.now += self.config.collect_memo_sec + 1
+            # Without the last pass, the history would survive without testing any legacy row.
+            self.assertEqual(
+                {("claude", row["sid"]) for row in rows}, set(server._row_progress_attempted)
+            )
             evicted = (
                 json.loads(before)["projects"].keys()
                 - json.loads(history_path.read_bytes())["projects"].keys()
