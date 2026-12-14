@@ -344,6 +344,28 @@ Pin it at the merged Compass commit in the plugin repository and test each
   take precedence, or should the board distinguish those entries for the panel and badge?
 - Which provider follows Claude Code and Codex? The mapping spike measured only those two.
 
+## Publishing
+
+The owner settled [#1416](https://github.com/spacedock-dev/compass/issues/1416) on 2026-12-12:
+
+- The plugin is the folder `compass/` with id `compass` in paseo-plugins, listed as Compass under the registry slug `spacedock-dev/compass`.
+- It follows that repository's conventions, as Spacedock Review does: a `BRIEFING.md`, one request function that refuses redirects, CI and the install test, and Release Please with `compass-v<version>` tags.
+- Listing media are package-relative paths inside `compass/`, so they are pinned to the reviewed tag.
+- The six registry checks join a release checklist shared by every plugin. That checklist is in the paseo-plugins README.
+- Issues stay in this repository.
+
+The owner approves the text of each public post before it is sent, including a registry submission ([#1443](https://github.com/spacedock-dev/compass/issues/1443)). The registry categories are Workspaces, then Sidebar.
+
+### The Paseo registry
+
+- A plugin is submitted as an issue on getpaseo/plugins through its Submit a plugin form. The form takes a GitHub folder URL pinned to a tag, and categories.
+- A bot opens a review pull request, and a reviewing agent inspects the code. The most common change requests are a missing English screenshot and a missing disclosure of what goes to a model provider.
+- The registry does not update a Git plugin on its own. Every release is submitted again with its new tag.
+
+Plugin 0.1.0 was submitted on 2026-12-14 as [getpaseo/plugins#5588](https://github.com/getpaseo/plugins/issues/5588). The review in [getpaseo/plugins#5589](https://github.com/getpaseo/plugins/pull/5589) read the manifest, lockfile and server code, requested no changes, and pinned the record to `compass-v0.1.0`. The [listing](https://paseo.sh/plugins/spacedock-dev/compass) uses the plugin's own description, icon, screenshots and `OVERVIEW.md`.
+
+The approved mockup and the panel captures are in the plugin's [design folder](https://github.com/spacedock-dev/paseo-plugins/tree/main/compass/design).
+
 ## Rules shared with the board
 
 - [DEC-15](design-reading-a-session.md#dec-15-the-floor-and-the-overlay) requires a reader request.
