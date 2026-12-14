@@ -37,9 +37,10 @@ the worse one: `generating…` is a positive claim about work nobody observed.
 
 This is the measurement that settles the design regardless of which branch is taken.
 `io.record_store_error` writes into `state.store_errors`, and that dict is read only by
-`diagnostics.diagnose`, which only the `--diagnose` path calls. It appears in no `/api/data` key,
-it never sets the payload's `harness["error"]` (only an exception escaping `collect` does), and a
-grep for it under `compass_runtime/web/` returns nothing.
+`diagnostics.diagnose`, which only the `--diagnose` path calls. It appears in no `/api/data` key
+and a grep for it under `compass_runtime/web/` returns nothing. The board sets `harness["error"]`
+when an exception escapes `collect` or when a collector calls `report_unread_store` and returns
+normally. Recording a diagnostic alone leaves the badge clear.
 
 The shared formatter preserves the exception type and caps the message body at 1,024 Unicode
 characters, including `... [truncated]` when clipped. The type and `: ` prefix are additional;
@@ -156,10 +157,10 @@ than off the collector:
 | OpenCode 1.x schema, `ValueError` on one row | 0 rows, harness badged | 5 rows, no badge, one store error |
 | OpenCode 1.x schema, SQLite error outside the message guard | 0 rows, harness badged | 5 rows, no badge, one store error |
 
-The first arm is the one that shows why the harness must never be the unit. An exception escaping
-`collect` is the only thing that sets `harness["error"]`, and `collect` accumulates across candidate
-stores, so one malformed row in one store took a healthy store's three sessions with it *and* left
-nothing recorded anywhere. A badge is a claim about the harness; one row is not evidence for it.
+In the first arm, the exception escaped `collect` before it could return the sessions it had
+collected across stores. One malformed row cost a healthy store all three sessions and left
+no diagnostic. An isolated row failure now leaves the badge clear. When a collector reports
+a whole store as unread, the board shows the badge and keeps sessions from readable stores.
 
 ### Why the row, and not a field
 
@@ -199,3 +200,14 @@ bought with silence is the failure mode the fix was supposed to remove. Closing 
   so a SQLite error raised outside its one inner guard escaped too. Enumerating what a row body can
   raise produces a list that goes stale the first time a callee changes, and the cost of being wrong
   is a badged harness. The catch is broad and the scope is narrow instead.
+
+## Mixed OpenCode stores (owner ruling, 2026-12-14)
+
+When both the 1.x `session` table and the 2.x `session_v2` table hold rows in one database,
+the board and Work map report OpenCode as unread. Compass keeps sessions from other readable
+databases. Check the sessions in OpenCode itself.
+
+No measured store has both tables populated. Choosing either table could hide current work.
+We have no evidence that matching IDs identify the same session across versions or that
+different IDs rule out a duplicate. A single row in the other table settles the decision,
+even if its columns are unfamiliar or the first table filled the board's 200-row limit.

@@ -59,18 +59,37 @@ def capture(
         _session_store_coverage.reset(token)
 
 
+@dataclass
+class HarnessReport:
+    error: str | None = None
+
+
+# The board needs store warnings even when Work map coverage is off.
+_harness_report: ContextVar[HarnessReport | None] = ContextVar("harness_report", default=None)
+
+
 @contextmanager
-def collecting(harness: str | None) -> Iterator[None]:
+def collecting(harness: str | None) -> Iterator[HarnessReport]:
+    report = HarnessReport()
+    token = _harness_report.set(report)
     coverage = _session_store_coverage.get()
-    if coverage is None:
-        yield
-        return
-    previous = coverage.harness
-    coverage.harness = harness
+    previous = coverage.harness if coverage is not None else None
+    if coverage is not None:
+        coverage.harness = harness
     try:
-        yield
+        yield report
     finally:
-        coverage.harness = previous
+        _harness_report.reset(token)
+        if coverage is not None:
+            coverage.harness = previous
+
+
+def report_unread_store(message: str) -> None:
+    """Keep readable siblings while warning both views about a whole missing store."""
+    mark_unread()
+    report = _harness_report.get()
+    if report is not None:
+        report.error = message
 
 
 def tracking() -> bool:

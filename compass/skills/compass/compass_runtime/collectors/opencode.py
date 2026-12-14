@@ -93,18 +93,21 @@ def _session_rows(
         except sqlite3.Error as exc:
             last = exc
             continue
+        layout = "session_v2" if select == _SESSION_SELECTS[-1] else "session"
         if rows:
-            return rows
-        empty_layouts.add("session_v2" if select == _SESSION_SELECTS[-1] else "session")
+            # Matching IDs across versions do not establish that the sessions are the same.
+            if _other_layout_empty(con, layout, empty_layouts):
+                return rows
+            store_coverage.report_unread_store(
+                "Compass can't list all sessions. Check your sessions in OpenCode."
+            )
+            return None
+        empty_layouts.add(layout)
     # An empty read rules out sessions only in its own layout. The other table
     # may hold rows that none of our column lists can select, so it is probed
     # unless it has already answered empty itself.
-    if empty_layouts == {"session", "session_v2"}:
-        return []
     if empty_layouts:
-        (answered,) = empty_layouts
-        other = "session_v2" if answered == "session" else "session"
-        empty = _empty_or_missing(con, f"SELECT 1 FROM {other} LIMIT 1")  # noqa: S608 -- fixed table names
+        empty = _other_layout_empty(con, next(iter(empty_layouts)), empty_layouts)
     else:
         empty = _empty_v2_store(con)
     if empty:
@@ -113,6 +116,13 @@ def _session_rows(
     if last is not None:
         store_coverage.record_database_error(state, db, last, check_empty=con)
     return None
+
+
+def _other_layout_empty(con: Any, layout: str, empty_layouts: set[str]) -> bool:
+    other = "session_v2" if layout == "session" else "session"
+    if other in empty_layouts:
+        return True
+    return _empty_or_missing(con, f"SELECT 1 FROM {other} LIMIT 1")  # noqa: S608 -- fixed names
 
 
 def _empty_or_missing(con: Any, probe: str) -> bool:

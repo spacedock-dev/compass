@@ -923,7 +923,7 @@ class Application:
         usage_supported = False
         usage_fetch_active = False
         for spec in self.harnesses:
-            with store_coverage.collecting(spec.key):
+            with store_coverage.collecting(spec.key) as report:
                 try:
                     found = bool(spec.discover(config, state))
                 except OSError:
@@ -935,6 +935,7 @@ class Application:
                     continue
                 try:
                     out_sessions.extend(spec.collect(config, state, now, window_hours, show_all))
+                    harness["error"] = report.error
                 except Exception as e:  # noqa: BLE001 — one broken harness must not take down the rest
                     store_coverage.mark_unread()
                     harness["error"] = f"{type(e).__name__}: {e}"

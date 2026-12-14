@@ -2078,10 +2078,9 @@ class SqliteCollectorTest(RuntimeTestCase):
 class CollectorFailureBoundaryTest(RuntimeTestCase):
     """What one unreadable row costs, in the two collectors that got it wrong.
 
-    Every count here is read off the published payload rather than off the
-    collector's return, because the fact under test is what a person sees on the
-    board: `harness["error"]` is set only by an exception escaping `collect`, and
-    a collector's own return value cannot show that it was set.
+    Only the published payload shows whether the board set `harness["error"]`.
+    An exception escaping `collect` or a whole-store report on normal return
+    sets the badge. An isolated row failure leaves it clear.
 
     The scope decision these tests pin, and the argument for it, are in
     docs/design-unread-sources.md, section U-5.
@@ -2204,6 +2203,24 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
         self.assertIsNone(badge, "an unreadable store is a miss, never a harness error")
         self.assertEqual([], sids)
         self.assertIn(str(db), errors)
+
+    def test_a_reader_keeps_other_opencode_stores_when_one_mixes_layouts(self) -> None:
+        stamp = int(time.time() * 1000)
+        with tempfile.TemporaryDirectory() as tmp, store_patch(OPENCODE_DATA=str(tmp)):
+            mixed = Path(tmp) / "opencode.db"
+            healthy = Path(tmp) / "opencode-other.db"
+            SqliteCollectorTest._opencode_db(
+                healthy, [("healthy", None, "/w", "Other work", stamp, None)]
+            )
+            SqliteCollectorTest._opencode_db(
+                mixed, [("legacy", None, "/w", "Earlier", stamp, None)]
+            )
+            with contextlib.closing(sqlite3.connect(mixed)) as con, con:
+                con.execute("CREATE TABLE session_v2 (id)")
+                con.execute("INSERT INTO session_v2 VALUES ('new')")
+            sids, badge = self._published("opencode")
+            self.assertEqual(["healthy"], sids)
+            self.assertIn("Check your sessions in OpenCode", badge or "")
 
     def test_opencode_loses_one_row_to_a_non_sqlite_raise_and_nothing_else(self) -> None:
         # DRC-4470: the `try` around the session loop carried only a `finally`,
