@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2654807,
+    "bytes": 2657203,
     "file": "react.html",
-    "sha256": "f9627ee0b3301b8ed47252a47f60c103096c41690a7d801d0eabd47aefab3fc0"
+    "sha256": "21c146291ca170f8f73fd2ec65d2ee2d0e32550a9ce39df315301dea4b537b43"
   },
   "format": 1,
   "frontend": "react",
@@ -551,7 +551,7 @@
       },
       {
         "file": "frontend/src/drift/DriftLevelView.tsx",
-        "sha256": "e17c14e99f61a82b73a2d9d80fed34e02930c105a8d116e206fe3ff48358ef49"
+        "sha256": "6dfb11741433e332ef1af11a37733654f4a02bfbf532adfc33a565c0ce108a20"
       },
       {
         "file": "frontend/src/drift/DriftProvider.tsx",
@@ -743,7 +743,7 @@
       },
       {
         "file": "frontend/src/drift/result.ts",
-        "sha256": "143a9a5028d539d7af29cf13fd848d113e8bce07bf55d95d703e4c7672aac2ae"
+        "sha256": "e3e8b3a868f42d4d18d1e40e2fd8592746b6dcae14595e6590d52cb6108a4831"
       },
       {
         "file": "frontend/src/drift/route.ts",
@@ -783,7 +783,7 @@
       },
       {
         "file": "frontend/src/drift/workList.ts",
-        "sha256": "f1f593e44cfee3b19c44c8652c20979ee1058de9800f9011b29680403789b817"
+        "sha256": "3d88a0488548420be25c3020296da3b40e925d1a6d80fdb5c8f4d0965cbbc644"
       },
       {
         "file": "frontend/src/help/Help.tsx",
@@ -943,7 +943,7 @@
       },
       {
         "file": "frontend/src/language/glossary.ts",
-        "sha256": "28e384618b74b1bbceff8f1aa8675569bad09fccfc3a5fe0313d93cc19ccfd45"
+        "sha256": "537e05f70e300ee97d10c4554608554fc448d82cee335d47e1663c57f6441ae1"
       },
       {
         "file": "frontend/src/lib/utils.ts",
