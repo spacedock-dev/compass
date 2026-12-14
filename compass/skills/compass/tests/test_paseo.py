@@ -490,10 +490,10 @@ class PaseoTest(RuntimeTestCase):
                 )
                 if case["name"] == "vague":
                     self.assertEqual(1, sum("Next step:" in line for line in said))
-                    self.assertIn("goal command", " ".join(said))
+                    self.assertIn('--goal "..." --session HARNESS:ID', " ".join(said))
                 else:
                     self.assertIn("Out of date", said)
-                    self.assertNotIn("goal command", " ".join(said))
+                    self.assertNotIn('--goal "..." --session HARNESS:ID', " ".join(said))
 
     def test_a_reader_gets_the_board_and_terminal_step_for_every_abstention(self) -> None:
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
