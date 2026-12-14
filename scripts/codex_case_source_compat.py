@@ -314,4 +314,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "0ee0f13cb4e1ee30b0f1d956c61125487da0edbc572025c49b8cc680052e9d83": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # reading.unsettled_direction and the new reading.answers_agent_question leave out the reader's
+    # answer to the agent's question; no Codex derivation path calls either
+    "ed7cd3eecd5551e7d80a86c5e5df1b9859437424277169b91e2c75dabc2ea7cf": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "c04a1ca875bea4793c86add0c50ef8f4c334bf6f4f1706a4a5657b91d8424bf1": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "228d43e064c7684a24a42a7de443816578c165615dd998d312999c8bf1010059": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
