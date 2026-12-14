@@ -68,8 +68,12 @@ Each entry in `trackers` is one source. You can list up to 32.
   "Tracker statuses were not checked", check Sources at the bottom of Work map to see whether the
   read finished.
 - For a plan file, run `--diagnose`. It names unmapped statuses such as "Built, not shown",
-  "QA 2" and "Won't fix". Compass checks names before showing them in the report. A name that
-  fails the checks appears as "Status not recognised".
+  "QA 2" and "Won't fix".
+- Compass [checks status names](../../SECURITY.md#plan-settings-and-source-admission) before
+  showing them. It can show both "Docs Basic JavaScript" and "Docs-Basic JavaScript". If you
+  see "Status not recognised" in place of a name, check the listed tracker or file line.
+  Remove any private information from the name. The JSON report gives this advice in
+  `plan.status_help`.
 
 ### Issue text and Done when
 
