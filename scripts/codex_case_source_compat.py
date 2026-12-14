@@ -303,4 +303,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "80a142b395c03870e2d4f7ed3c58bba87836099b505ebe6b490f844b993990fa": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # the cutoff names helper records and a stage's unshown result; the Codex derivation does not
+    # read cutoff text
+    "d64b2c962d4dc1ca9c63257650ba05ea966ce69c50f20fe4826d9b4ad4ba8d4b": (
+        "1d9e096c2b634df4327cdc52d26b6fcec3c551821fd37d2cc1885f23beb832e8"
+    ),
+    "f5e0656f75ce0edebcbf01e0b8e44ca0359627f0067f243a7fdfa46239d2753c": (
+        "45b6ccba7bfa56acc500d85e71c25785297b4f8ce8a2bf6d23d8c4ec176104e5"
+    ),
+    "9d6acf20f7819cb56cacfa2d2e9cf013d7f40f337edfc732ec226871cc54ab2f": (
+        "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
+    ),
 }
