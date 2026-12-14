@@ -330,7 +330,7 @@ class ClaudeIdleTailTest(unittest.TestCase):
         self.assertFalse(self._tail(self._lines("mode", "brand-new-record")))
 
     def test_a_record_with_a_non_string_type_is_activity_not_a_crash(self) -> None:
-        line = json.dumps({"type": ["mode"], "sessionId": "s"}) + "\\n"
+        line = json.dumps({"type": ["mode"], "sessionId": "s"}) + "\n"
         self.assertFalse(self._tail(line))
 
     def test_an_unterminated_last_line_is_a_write_in_flight(self) -> None:

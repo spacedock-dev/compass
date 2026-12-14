@@ -172,7 +172,10 @@ def _apply_turn_record(
             # pause, three failures, and the page said nothing had worked.
             st["err_total"] = 0
             st["ok_total"] = 0
-        _clear_error_run(st)
+            # Only a new request clears the run, never the end of one: an
+            # agent that fails four times and gives up writes its end at once,
+            # and the stopped loop is what the reader comes back to find.
+            _clear_error_run(st)
     # After the boundary reset, so a reading on the same record belongs to the
     # turn that record opens rather than to the one it closes.
     _apply_usage(st, usage)

@@ -2796,7 +2796,99 @@ class IdleSessionTailTest(RuntimeTestCase):
         )
         self.assertEqual("working", row["state"])
         self.assertIsNotNone(row["turn"])
+
+    def test_a_live_turn_reports_its_last_record_as_last_active_when_bookkeeping_follows_it(
+        self,
+    ) -> None:
+        now = time.time()
+        lines = [
+            json.dumps(
+                {"type": "user", "timestamp": self._stamp(now - 40), "message": {"content": "go"}}
+            ),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "timestamp": self._stamp(now - 10),
+                    "message": {"content": []},
+                }
+            ),
+        ]
+        row = self._collect(
+            lines + self._bookkeeping("mode", "ai-title"),
+            mtime=now - 2,
+            now=now,
+        )
         self.assertAlmostEqual(now - 10, row["last_activity"], delta=1.0)
+
+    def test_a_session_nobody_prompted_keeps_its_file_time_as_last_active(self) -> None:
+        now = time.time()
+        row = self._collect(self._bookkeeping("mode", "permission-mode"), mtime=now - 5, now=now)
+        self.assertGreater(row["last_activity"], 0)
+        self.assertAlmostEqual(now - 5, row["last_activity"], delta=1.0)
+
+    def test_an_agent_that_gives_up_after_failing_still_shows_the_failures_in_a_row(
+        self,
+    ) -> None:
+        now = time.time()
+        at = now - 600
+        records_: list[dict[str, Any]] = [
+            {"type": "user", "timestamp": self._stamp(at), "message": {"content": "fix the build"}}
+        ]
+        for i in range(4):
+            at += 5
+            records_.append(
+                {
+                    "type": "assistant",
+                    "timestamp": self._stamp(at),
+                    "message": {
+                        "content": [
+                            {"type": "tool_use", "id": f"tu{i}", "name": "Bash", "input": {}}
+                        ]
+                    },
+                }
+            )
+            at += 1
+            records_.append(
+                {
+                    "type": "user",
+                    "timestamp": self._stamp(at),
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": f"tu{i}",
+                                "is_error": True,
+                                "content": "boom",
+                            }
+                        ]
+                    },
+                }
+            )
+        at += 5
+        records_.append(
+            {
+                "type": "assistant",
+                "timestamp": self._stamp(at),
+                "message": {
+                    "content": [{"type": "text", "text": "I could not fix it."}],
+                    "stop_reason": "end_turn",
+                },
+            }
+        )
+        records_.append(
+            {
+                "type": "system",
+                "subtype": "turn_duration",
+                "isSidechain": False,
+                "isMeta": False,
+                "timestamp": self._stamp(at + 1),
+                "durationMs": 1000,
+                "messageCount": 9,
+            }
+        )
+        row = self._collect([json.dumps(r) for r in records_], mtime=at + 1, now=now)
+        self.assertEqual(4, row["loop"]["errors"])
+        self.assertEqual("Bash", row["loop"]["tool"])
 
     def test_request_records_after_a_finished_turn_still_count_as_activity(self) -> None:
         for kind in ("api-request-blob", "api-request-route", "a-type-nobody-has-seen"):
