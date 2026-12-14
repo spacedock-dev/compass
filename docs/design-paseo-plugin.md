@@ -351,7 +351,7 @@ The owner settled [#1416](https://github.com/spacedock-dev/compass/issues/1416) 
 - The plugin is the folder `compass/` with id `compass` in paseo-plugins, listed as Compass under the registry slug `spacedock-dev/compass`.
 - It follows that repository's conventions, as Spacedock Review does: a `BRIEFING.md`, one request function that refuses redirects, CI and the install test, and Release Please with `compass-v<version>` tags.
 - Listing media are package-relative paths inside `compass/`, so they are pinned to the reviewed tag.
-- The six registry checks join a release checklist shared by every plugin. That checklist is in the paseo-plugins README.
+- The six registry checks join a release checklist shared by every plugin. That checklist is in the paseo-plugins [CONTRIBUTING.md](https://github.com/spacedock-dev/paseo-plugins/blob/main/CONTRIBUTING.md#before-you-merge-a-release-pull-request), and its repository checks run the parts a script can on every pull request.
 - Issues stay in this repository.
 
 The owner approves the text of each public post before it is sent, including a registry submission ([#1443](https://github.com/spacedock-dev/compass/issues/1443)). The registry categories are Workspaces, then Sidebar.
