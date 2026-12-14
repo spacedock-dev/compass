@@ -53,60 +53,66 @@ def status_word(text: str) -> str:
         )
         and _HIDDEN_LABEL_CHARS.search(text) is None
         and _TOKEN_OR_LONG_NUMBER.search(text) is None
-        and records.redact_secrets(text) == text
-        and not _joined_credential(text)
+        and not _credential_in_label(text)
     ):
         return text
     return markdown.STATUS_UNKNOWN
 
 
-def _joined_credential(text: str) -> bool:
-    # A hyphen can join a credential to a label and hide the credential's opening boundary.
-    # Scan the remaining text after each hyphen so hyphens within the credential stay intact.
-    # Splitting at spaces, commas or apostrophes adds nothing the whole-word scan misses, and it
-    # exposes phrases such as "Basic JavaScript" that the redactor reads as a credential cue.
-    # The redactor does not read a cue word glued behind a hyphen as a cue, so the rescan holds a
-    # value behind a lone cue word to its own shape: "Docs-Basic JavaScript" is a label, a base64
-    # value is not. Any other cue, such as a login before a password, still refuses.
+# The record redactor needs evidence in the value before it masks some schemes. A short
+# status can instead refuse the entire label, even when no value was marked.
+_STATUS_CUE = re.compile(
+    r"\b(?P<cue>basic|default +password|token|bearer|ntlm|negotiate|authorization"
+    r"|(?:login|machine) +\S+ +password)\b(?P<join>[ ,'\u2019-]+)(?=\S)",
+    re.IGNORECASE,
+)
+
+
+def _credential_in_label(text: str) -> bool:
+    allowed = None
+    match = _STATUS_CUE.search(text)
+    if match:
+        prefix = text[: match.start()]
+        cue = " ".join(match["cue"].split()).casefold()
+        value = text[match.end() :]
+        # Judge the entire tail. A second word can hide a later value from a one-word scan.
+        if not (
+            prefix.endswith((" ", "-"))
+            and any(char.isalpha() for char in prefix)
+            and match["join"].isspace()
+            and _named_after_cue(cue, value)
+        ):
+            return True
+        allowed = (match[0], value)
+
+    # A hyphen can hide the opening boundary of a credential. Keep the remaining hyphens
+    # intact. Only a contextual match on the exact cue and word above can be set aside.
     return any(
-        not cued or not _named_after_cue(" ".join(cue.split()).casefold(), value)
-        for index, char in enumerate(text)
-        if char == "-"
-        for cue, value, cued in records.secret_values(text[index + 1 :])
+        not cued or (head, body) != allowed
+        for start in (0, *(i + 1 for i, char in enumerate(text) if char == "-"))
+        for head, body, cued in records.secret_values(text[start:])
     )
-
-
-# Only the cues that real status labels need. A word after Token, NTLM or Negotiate refuses.
-_LONE_CUES = frozenset({"basic", "default password"})
 
 
 def _named_after_cue(cue: str, value: str) -> bool:
-    # Short base64 can have a word's letters and capitals, so after Basic a value that decodes
-    # to name:password refuses even when it is shaped like a word.
     return (
-        cue in _LONE_CUES
-        and not _credential_shaped(value)
-        and not (cue == "basic" and _basic_pair(value))
+        cue in {"basic", "default password"}
+        and len(value) < 16
+        and _WORD_CASE.fullmatch(_case(value)) is not None
+        and not _encoded_credential(cue, value)
     )
 
 
-def _credential_shaped(value: str) -> bool:
-    # A hyphen joins a passphrase's words as readily as a label's, so it refuses the value.
-    # 16 characters is the length the redactor's own cue rules read as a credential.
-    pieces = value.split()
-    return (
-        "-" in value
-        or not pieces
-        or any(len(piece) >= 16 or _WORD_CASE.fullmatch(_case(piece)) is None for piece in pieces)
-    )
-
-
-def _basic_pair(value: str) -> bool:
+def _encoded_credential(cue: str, value: str) -> bool:
+    # A decoded login refuses either cue, even with nonzero pad bits. After Basic, any
+    # canonical base64 is ambiguous, including eight letters with one initial capital.
     try:
-        decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True).decode()
-    except ValueError:  # binascii.Error, UnicodeDecodeError and non-ASCII text
+        decoded = base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
+    except ValueError:
         return False
-    return ":" in decoded and decoded.isprintable()
+    return b":" in decoded or (
+        cue == "basic" and base64.b64encode(decoded).decode().rstrip("=") == value
+    )
 
 
 # Lowercase, capitalised or camel-case words; each capital leads at least two lowercase letters.

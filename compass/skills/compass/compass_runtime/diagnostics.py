@@ -157,6 +157,17 @@ def _plan_report(state: RuntimeState) -> dict[str, Any]:
             for status in result.diagnostics.unknown_statuses
         ],
     )
+    if any(
+        row["word"] == plan_markdown.STATUS_UNKNOWN for row in report["unknown_statuses"]
+    ) or any(
+        plan_markdown.STATUS_UNKNOWN in statuses["unmapped"]
+        for tracker in report["trackers"]
+        if (statuses := tracker.get("statuses"))
+    ):
+        report["status_help"] = (
+            "Check the status in the listed tracker or plan file. "
+            "Rename it to remove any private information."
+        )
     return report
 
 
@@ -355,6 +366,8 @@ def _plan_lines(report: dict[str, Any] | None) -> list[str]:
         if status["line"] is not None:
             location += f", line {status['line']}"
         lines.append(f"  Status not recognised ({location}): {status['word']}")
+    if "status_help" in report:
+        lines.append(f"  {report['status_help']}")
     return lines
 
 

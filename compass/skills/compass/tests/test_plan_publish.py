@@ -113,6 +113,54 @@ def word_shaped_basic_credential() -> str:
     raise AssertionError("no word-shaped Basic credential in the list")
 
 
+def ordinary_cue_statuses() -> tuple[str, ...]:
+    return tuple(
+        prefix + join + spelling + " " + word
+        for prefix, cue, word in (
+            ("Docs", "Basic", "JavaScript"),
+            ("Needs", "default password", "Reset"),
+        )
+        for join in (" ", "-")
+        for spelling in (cue, cue.upper(), cue[0].swapcase() + cue[1:])
+    )
+
+
+def private_cue_statuses() -> tuple[tuple[str, str], ...]:
+    # Keep each label within the file's 32 characters so the length cap cannot hide a miss.
+    phrase = "-".join(word.title() for word in ("red", "oak", "bay"))
+    short = base64.b64encode(b":".join((b"finn", b"a"))).decode()
+    assert re.fullmatch(r"[A-Z][a-z]{7}", short)
+    pair = word_shaped_basic_credential()
+    word = "JavaScript"
+    return (
+        ("Ops-DEFAULT PASSWORD ", phrase),
+        ("Fix Token ", phrase),
+        ("login Bot password ", "winter".title()),
+        ("Docs Basic ", short),
+        ("Docs-Ba\u017fic ", short),
+        ("Docs-Basic ", "A".ljust(8, "b")),
+        ("Ops Bearer ", pair),
+        ("Basic Reset ", pair),
+        ("Ops Basic Reset ", pair),
+        ("Ops-Basic Reset ", short),
+        ("Ops Basic ", pair),
+        ("Ops default password ", short),
+        ("Ops Token Basic ", word),
+        ("Ops Token ", "refresh".title()),
+        ("Authorization Basic ", word),
+        ("Authorization, Basic ", word),
+        ("Basic ", word),
+        ("Ops,Basic ", word),
+        ("1 Basic ", word),
+        ("Ops Basic-", word),
+        ("Ops Basic ", "A".ljust(17, "b")),
+        ("Ops-Basic ", "A".ljust(5, "b") + "Q"),
+        ("Ops Basic ", "Reset".replace("e", "3")),
+        ("Ops-Basic ", phrase),
+        ("Ready ", "glpat-" + "aB2cD".ljust(20, "a")),
+    )
+
+
 def session_reference_keys(references: list[Any] | None) -> list[str] | None:
     if references is None:
         return None
@@ -4153,7 +4201,7 @@ class PlanPublicationTest(PlanRepoTestCase):
         self.assertIsNone(ask["at"])
         self.assertIsNone(ask["timeLabel"])
 
-    def diagnose_plan_file_statuses(self, words: tuple[str, ...]) -> tuple[str, list[str]]:
+    def plan_file_reports(self, words: tuple[str, ...]) -> tuple[str, str]:
         rows = "".join(f"| Item {line} | {word} |\n" for line, word in enumerate(words, 3))
         self.write_sources({"tracker": "| Item | Status |\n| --- | --- |\n" + rows})
         self.configure(tracker={"tail_separators": []})
@@ -4168,9 +4216,37 @@ class PlanPublicationTest(PlanRepoTestCase):
             ):
                 self.assertEqual(0, cli.run_one_shot(args, app.config, app.state))
             outputs.append(output.getvalue())
-        return outputs[0], [
-            row["word"] for row in json.loads(outputs[1])["plan"]["unknown_statuses"]
-        ]
+        return outputs[0], outputs[1]
+
+    def diagnose_plan_file_statuses(self, words: tuple[str, ...]) -> tuple[str, list[str]]:
+        text, output = self.plan_file_reports(words)
+        return text, [row["word"] for row in json.loads(output)["plan"]["unknown_statuses"]]
+
+    def test_a_reader_sees_plan_file_names_with_a_lone_cue_after_a_space_or_hyphen(self) -> None:
+        names = ordinary_cue_statuses()
+        text, output = self.plan_file_reports(names)
+        plan = json.loads(output)["plan"]
+        for line, name in enumerate(names, 3):
+            with self.subTest(name=name):
+                self.assertIn(f"Status not recognised (source 4, line {line}): {name}\n", text)
+                self.assertEqual(name, plan["unknown_statuses"][line - 3]["word"])
+        self.assertNotIn("status_help", plan)
+
+    def test_a_reader_can_locate_a_withheld_plan_file_status_without_seeing_its_value(self) -> None:
+        cases = private_cue_statuses()
+        text, output = self.plan_file_reports(tuple(label + value for label, value in cases))
+        plan = json.loads(output)["plan"]
+        for line, (_, value) in enumerate(cases, 3):
+            with self.subTest(line=line, format="text"):
+                expected = f"  Status not recognised (source 4, line {line}): Status not recognised"
+                self.assertTrue(expected in text.splitlines(), "expected a generic status")
+                self.assertFalse(value in text, "text displayed the screened value")
+            with self.subTest(line=line, format="json"):
+                row = plan["unknown_statuses"][line - 3]
+                self.assertTrue(row["word"] == "Status not recognised", "expected a generic status")
+                self.assertFalse(value in output, "JSON displayed the screened value")
+        self.assertTrue("Check the status in the listed tracker or plan file" in text)
+        self.assertIn("Check the status in the listed tracker or plan file", plan["status_help"])
 
     def test_a_reader_sees_unmapped_plan_file_status_names_in_diagnosis(self) -> None:
         names = ("Built, not shown", "QA 2", "Won't fix")

@@ -44,7 +44,12 @@ from compass_runtime.plan import (
 
 from . import test_plan_linear as linear
 from .support import SERVER_PATH
-from .test_plan_publish import request, word_shaped_basic_credential
+from .test_plan_publish import (
+    ordinary_cue_statuses,
+    private_cue_statuses,
+    request,
+    word_shaped_basic_credential,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1814,6 +1819,45 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
                 self.assertFalse(value in output, "json displayed the screened value")
                 self.assertFalse(value in text, "text displayed the screened value")
 
+    def read_statuses_from_both_trackers(self, words: tuple[str, ...]) -> None:
+        self.write_settings(self.providers[0], {**self.providers[1], "words": {"Other": "done"}})
+        self.github_words(*words)
+        self.linear_rows = [linear.issue(n, name=word) for n, word in enumerate(words, 1)]
+        self.read_board(None, None)
+
+    def test_a_reader_sees_tracker_names_with_a_lone_cue_after_a_space_or_hyphen(self) -> None:
+        names = ordinary_cue_statuses()
+        self.read_statuses_from_both_trackers(names)
+        text = self.diagnose()
+        plan = json.loads(self.diagnose(as_json=True))["plan"]
+        for index in (1, 2):
+            for name in names:
+                with self.subTest(index=index, name=name):
+                    self.assertIn(f"Status not in your words map (tracker {index}): {name}\n", text)
+                    self.assertIn(name, plan["trackers"][index - 1]["statuses"]["unmapped"])
+        self.assertNotIn("status_help", plan)
+
+    def test_a_reader_can_locate_a_withheld_tracker_status_without_seeing_its_value(self) -> None:
+        cases = private_cue_statuses()
+        self.read_statuses_from_both_trackers(tuple(label + value for label, value in cases))
+        text = self.diagnose()
+        output = self.diagnose(as_json=True)
+        plan = json.loads(output)["plan"]
+        for case, (_, value) in enumerate(cases):
+            with self.subTest(case=case, format="text"):
+                self.assertFalse(value in text, "text displayed the screened value")
+            with self.subTest(case=case, format="json"):
+                self.assertFalse(value in output, "JSON displayed the screened value")
+        for index in (1, 2):
+            with self.subTest(index=index):
+                self.assertIn(f"Status not recognised (tracker {index})", text)
+                expected = ["Status not recognised"]
+                self.assertTrue(plan["trackers"][index - 1]["statuses"]["unmapped"] == expected)
+                record = self.root / f"compass-plan-tracker-status-{index}.json"
+                self.assertTrue(json.loads(record.read_bytes())["unmapped"] == expected)
+        self.assertTrue("Check the status in the listed tracker or plan file" in text)
+        self.assertIn("Check the status in the listed tracker or plan file", plan["status_help"])
+
     def test_a_reader_sees_a_generic_status_for_any_recognised_shape_after_a_hyphen(self) -> None:
         # No shape the redactor knows keeps a cue word in front of its value. This pins the
         # rule for one that would, so a shape never reaches the cue-word allowance.
@@ -1822,6 +1866,15 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
             self.assertEqual(
                 "Status not recognised", tracker_statuses.status_word("Docs-Basic JavaScript")
             )
+
+    def test_a_reader_does_not_see_a_saved_label_if_another_match_covers_the_same_word(
+        self,
+    ) -> None:
+        target, valid = self.planted_record()
+        target.write_text(json.dumps({**valid, "unmapped": ["Docs Basic JavaScript"]}))
+        matches = [("Basic ", "JavaScript", True), ("Docs Basic ", "JavaScript", True)]
+        with mock.patch.object(records, "secret_values", return_value=matches):
+            self.assert_statuses_unavailable()
 
     def test_a_reader_sees_a_saved_hyphenated_status_holding_a_cue_word(self) -> None:
         target, valid = self.planted_record()
