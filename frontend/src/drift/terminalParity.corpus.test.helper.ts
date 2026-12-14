@@ -14,6 +14,7 @@ import {
   UNSUPPORTED,
   UNVERIFIABLE,
 } from './sentences';
+import { ANSWER_SOURCE } from '../intent/work';
 
 /* The inputs the drift parity check feeds both readers: the page's own derivation (`terminalParity.test.ts`)
    and the terminal's port of it (`tests/test_drift_view.py`). A case is the published JSON a freshly loaded
@@ -493,6 +494,14 @@ export function namedCases(): DriftCase[] {
     }),
     twin('a-correction-copied-from-compass-is-not-a-later-direction', ['S7'], {
       facts: [M1, fact('u3', 'user_message', 170, { copied: true })],
+    }),
+    twin('an-answer-to-the-agents-question-is-not-a-later-direction', ['S7'], {
+      facts: [
+        M1,
+        fact('u7', 'user_message', 170, {
+          evidence: { source: ANSWER_SOURCE, confidence: 'exact' },
+        }),
+      ],
     }),
     twin('a-message-at-the-baseline-is-not-later', ['S7'], {
       facts: [M1, fact('u4', 'user_message', 100)],

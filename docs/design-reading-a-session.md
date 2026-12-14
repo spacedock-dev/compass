@@ -1495,6 +1495,8 @@ only user turns, so neither reached a later direction, an outline phase or the r
    later session could act on alone. The reader's own `Use this as my goal` press still takes it. Each
    fact's `actor_claim` says which record stands behind it, a `queued_command` attachment with a human
    origin or the question tool's result, not the "user-role record" an ordinary turn is.
+   For an answer, the [owner's ruling of 2026-12-14](#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction)
+   supersedes this item: an answer is no longer a later direction.
 4. `observer.parse_message_record` is unchanged and still picks the session's goal. A direction the
    agent took in mid-turn does not move a goal the reader set at the prompt: the reader decides
    that with `Use this as my goal`, as for any later direction. The two shapes arrive through
@@ -1524,6 +1526,51 @@ only user turns, so neither reached a later direction, an outline phase or the r
 
 The parser digest the abstention packets are stamped with moves with this change, as the
 2026-10-01 amendment above allows for: `project_context.py` is one of its files.
+
+#### Amended 2026-12-14 (owner): an answer to the agent's question is not a later direction
+
+The owner ruled on 2026-12-14:
+
+> "A reader's answer to the agent's own question no longer counts as a later direction: no 'Is this
+> part of your goal?' question and no `direction_at` from it. The answer stays readable as evidence
+> for progress checks and visible in the outline. The server predicate and the page filter change
+> together."
+
+This supersedes item 3 of the [2026-10-21 amendment](#amended-2026-10-21-a-message-sent-mid-turn-and-an-answer-to-the-agents-question-are-the-readers-words)
+for answers. A reader reported the page asking "Is this part of your goal?" about the option they had
+just picked in a slash command's own question, and the reading's `direction_at` was that answer's time.
+Item 3 had made every answer a direction to settle because an answer such as "Overwrite, full redo"
+can change the scope of the work. Asking about a menu choice inside a goal the reader had already set
+was noise, and Compass cannot tell the two kinds of answer apart.
+
+1. One rule decides it on both sides. On the server, `reading.unsettled_direction` refuses an entry
+   whose `evidence.source` is the collector's answer source (`observer.ANSWER_SOURCE`), through
+   `reading.answers_agent_question`. Everything that counts later directions reads that predicate: the
+   Drift card's open set, Steer back's correction, the levels, the live estimate and the
+   `direction_at` a check records. On the page, `workEntries` marks the entry `answer` from the same
+   structured field, and `laterDirections` leaves it out, so the goal question, the Activity log's
+   later-direction flag and Steer back's offered direction agree with the server. The terminal's
+   `drift_view` carries the same mark. No per-session field is published: the fact already carries
+   its source.
+2. The answer is still the reader's words. It opens its own outline phase, reaches the reading's
+   ledger as a person's entry under the same cap and redaction, and is listed in the Activity log as
+   theirs. Item 2 of the 2026-10-21 amendment, which decides what an answer's words are, is unchanged,
+   and so is its `intent_promoted: false`.
+3. A message the reader typed mid-turn is still a later direction, whether it came before or after an
+   answer.
+4. `POST /api/direction` still opens an answer, so `Use this as my goal` takes it when pressed. The page
+   offers that press only on the goal question and on a direction line opened from it, so an answer has
+   no button of its own there any more. The goal menu's `Use your prompt` still lists an answer while it
+   is among the prompts the menu holds (the first prompt and the four most recent), so a reader can
+   still make one their goal.
+5. A check stored before this rule may have recorded an answer's time as its `direction_at`. Nothing
+   on the page can settle that now, so the stored record's comparison (`reading_evidence.held`) looks at
+   the entries the request reads at that time. Where they are all answers it withholds the level as a
+   changed record ("What this check read has changed since, so it shows no level. Check progress
+   again.") instead of as an open direction. A Keep through that time still lets the level stand, as it
+   did before. Where the entries at that time are no longer read, the recorded direction stays open, so
+   the record still fails closed. The record's `VERSION` is unchanged: the record's shape is the same,
+   and a new version would make every stored check on every board unreadable until checked again.
 
 #### Amended 2026-10-02: the owner accepts the Claude Code producer without a pass
 

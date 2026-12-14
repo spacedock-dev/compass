@@ -26,6 +26,10 @@ export function workOn(harness: unknown, type: unknown): boolean {
   return Array.isArray(types) && types.includes(String(type || ''));
 }
 
+/* `observer.ANSWER_SOURCE`: the source the collector stamps on the reader's answer to the agent's own question.
+   `work.answers.test.ts` reads it from a fact the collector published, so the two cannot drift apart. */
+export const ANSWER_SOURCE = "reader's answer to the agent's question";
+
 export interface WorkEntry {
   readonly id: string;
   readonly type: string;
@@ -58,6 +62,8 @@ export interface WorkEntry {
   readonly listedByReader?: boolean;
   /** What the agent ran or said in a turn the reader's typed Compass command opened, which the server marked; absent on every other row. */
   readonly compassTurn?: boolean;
+  /** The reader's answer to the agent's own question, read from the fact's `evidence.source`; absent on every other row. */
+  readonly answer?: true;
   /** The server's fixed number for a message, or for the message a check or file follows. */
   readonly ordinal: number | null;
   /** A check or file's place after that message; null for a message. */
@@ -141,6 +147,7 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         ...(fact['cannot_fail'] === true ? { cannotFail: true } : {}),
         ...(fact['listed_by_reader'] === true ? { listedByReader: true } : {}),
         ...(fact['compass_turn'] === true ? { compassTurn: true } : {}),
+        ...(evidence['source'] === ANSWER_SOURCE ? { answer: true as const } : {}),
         ordinal: positiveInteger(fact['ordinal']),
         ordinalSub: positiveInteger(fact['ordinal_sub']),
         source: [evidence['source'], evidence['confidence']]
@@ -451,7 +458,9 @@ export function baselineAt(
 /* Every later direction, settled or not: a person-authored entry in the observed record whose time is
    after the revision last saved. A settled one stays flagged, because settling records that the baseline
    still applies, not that the reader never said it. NOT DETECTED: whether it conflicts. Deciding that a
-   later instruction contradicts a typed goal is a reading of two prose strings, which the reader settles. */
+   later instruction contradicts a typed goal is a reading of two prose strings, which the reader settles.
+   An answer to the agent's own question is the reader's words and no direction, as `reading.unsettled_direction`
+   rules on the server (docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction). */
 export function laterDirections(
   annotation: Annotation | null | undefined,
   entries: readonly WorkEntry[] | null | undefined,
@@ -465,7 +474,12 @@ export function laterDirections(
     const unreadableHold =
       entry.type === 'user_message' && session?.['codex_held_prompt_fields'] === null;
     return (
-      at !== null && at > typedAt && !entry.codexHeld && !unreadableHold && personAuthored(entry)
+      at !== null &&
+      at > typedAt &&
+      !entry.codexHeld &&
+      !unreadableHold &&
+      entry.answer !== true &&
+      personAuthored(entry)
     );
   });
 }

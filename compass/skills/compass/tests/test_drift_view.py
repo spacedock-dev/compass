@@ -164,6 +164,12 @@ class LaterDirectionTwinsTest(unittest.TestCase):
 
         self.assertEqual("departs", lines(name)["goal"]["state"])
 
+    def test_an_answer_to_the_agents_question_leaves_the_departure_standing(self) -> None:
+        name = "an-answer-to-the-agents-question-is-not-a-later-direction"
+
+        self.assertEqual("departs", lines(name)["goal"]["state"])
+        self.assertEqual(0, view(BY_NAME[name])["unsettled_count"])
+
     def test_one_unsettled_message_of_two_is_enough_to_demote(self) -> None:
         self.assertEqual("cant-tell", lines("later-directions-two-one-settled")["goal"]["state"])
         self.assertEqual("departs", lines("later-directions-two-both-settled")["goal"]["state"])

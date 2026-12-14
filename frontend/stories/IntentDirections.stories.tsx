@@ -9,6 +9,8 @@ import { createRouter } from '../src/router/router';
 import { fakeRouterEnvironment } from '../src/router/testing';
 import { createFakeClock, createFakeEnvironment } from '../src/transport/testing';
 import { fakeBackend } from '../test/storage_backends';
+import collected from '../test/fixtures/collected-directions.json';
+import { openSessionTechnicalTab } from './sessionTechnical';
 
 const AFTER = 'Then run the targeted tests, and push.';
 
@@ -416,5 +418,60 @@ export const ARepeatedGoalRemainsAQuestion: Story = {
         name: 'Is this part of your goal?',
       }),
     ).toBeNull();
+  },
+};
+
+/* The reader's answer to the agent's own question is their words and no later direction (the owner's ruling of
+   2026-12-14). The answer is the fact the collector published (`collected-directions.json`), placed after the
+   saved goal; a message the reader typed beside it is still asked about. */
+const { source_session: _answeredIn, ...ANSWERED } = collected.answer;
+const ANSWER_WORDS = ANSWERED.summary;
+const TYPED_WORDS = 'Also prune the dead rules from the stylesheets.';
+const answerFact = fact('answer', 1005, { ...ANSWERED, fact_id: 'answer', at: 1005 });
+const typedFact = fact('typed', 1010, {
+  type: 'user_message',
+  by: 'person:me',
+  summary: TYPED_WORDS,
+});
+
+export const AnAnswerToTheAgentsQuestionAsksNothing: Story = {
+  render: () => <DriftScenario scenario={{ facts: [answerFact] }} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const progress = within(await canvas.findByRole('region', { name: 'Is it on track?' }));
+    // The answer is in the record, under the reader's own words.
+    await openSessionTechnicalTab('Evidence', canvasElement);
+    const row = await waitFor(() => {
+      const node = canvasElement.querySelector<HTMLElement>('[data-next-entry-id="answer"]');
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    });
+    await expect(row.textContent).toContain(ANSWER_WORDS);
+    // No goal question, no later-direction sentence and no choice to settle it.
+    await expect(
+      progress.queryByRole('heading', { name: 'Is this part of your goal?' }),
+    ).toBeNull();
+    await expect(progress.queryByText(/^You sent /)).toBeNull();
+    await expect(canvas.queryByRole('button', { name: 'Leave it' })).toBeNull();
+  },
+};
+
+export const ATypedMessageBesideAnAnswerStillAsks: Story = {
+  render: () => (
+    <DriftScenario scenario={{ facts: [answerFact, typedFact], directionText: TYPED_WORDS }} />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const progress = within(await canvas.findByRole('region', { name: 'Is it on track?' }));
+    await expect(
+      await progress.findByRole('heading', { name: 'Is this part of your goal?' }),
+    ).toBeVisible();
+    // One message, the typed one: the answer before it is not counted or quoted.
+    await expect(
+      progress.getByText(`You sent this message later, at ${clock(1010)}.`),
+    ).toBeVisible();
+    await expect(progress.getByText(TYPED_WORDS, { exact: true })).toBeVisible();
+    await expect(progress.queryByText(ANSWER_WORDS, { exact: false })).toBeNull();
+    await expect(progress.queryByText(/^You sent \d+ messages after your goal/)).toBeNull();
   },
 };
