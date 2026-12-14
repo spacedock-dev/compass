@@ -1698,10 +1698,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
     # arrived on and whatever Host the proxy forwarded.
     PROXY_HEADERS: ClassVar[frozenset[str]] = frozenset({"forwarded", "via", "x-real-ip"})
 
-    # How much of a rejected POST's body to read and throw away. Generously above
-    # every accept-path cap so a rejection drains whatever a legitimate client
-    # sent, and still a hard bound so a hostile declared length cannot turn a
-    # refusal into an unbounded read.
+    # How much of a POST body to discard on refusal or shutdown. This covers
+    # every accepted payload without letting a declared length force an unbounded read.
     REJECT_DRAIN_CAP_BYTES: ClassVar[int] = 1 << 20
 
     # How long to spend draining a rejected body. Bounded in time as well as in
@@ -1754,7 +1752,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     return
                 self._reader.restart(self.REQUEST_DEADLINE_SEC)
         except self._ShortBodyError:
-            self.send_error(400, "Incomplete request body")
+            self.send_error(400, "Incomplete request body. Resend the full body.")
         finally:
             if self._paseo_slot:
                 self.server.paseo_slots.release()
@@ -1777,7 +1775,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if self.command == "POST":
             # do_POST refuses transfer coding before dispatch, including on reuse.
             return "Transfer-Encoding" in self.headers or (
-                len(lengths) == 1 and re.fullmatch(r"[0-9]+", lengths[0]) is not None
+                len(lengths) == 1 and re.fullmatch(r"[0-9]+", lengths[0].strip(" \t")) is not None
             )
         return "Transfer-Encoding" not in self.headers and lengths in ([], ["0"])
 
@@ -1794,7 +1792,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         """
         body: bytes = self.rfile.read(length)
         self._body_consumed += len(body)
-        if (self._paseo_slot or self._paseo_requested) and len(body) != length:
+        if len(body) != length:
             raise self._ShortBodyError
         return body
 
@@ -2038,8 +2036,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
         self._long_press_row = None
         self._body_consumed = 0
         self._paseo_requested = self._paseo_keep_alive()
-        if (self._paseo_slot or self._paseo_requested) and not self._framed_request():
-            self._reject(400, "Invalid request framing")
+        if (
+            self.command == "POST" or self._paseo_slot or self._paseo_requested
+        ) and not self._framed_request():
+            self._reject(
+                400,
+                "Send one Content-Length header with the byte count in decimal digits."
+                if self.command == "POST"
+                else "Invalid request framing",
+            )
             return False
         return True
 
@@ -2246,6 +2251,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
         `shutdown()` inline would then deadlock, exactly as `BaseServer.
         shutdown`'s docstring warns.
         """
+        # --stop sends an empty body. Other clients may send one, so require it
+        # in full before waking anyone, within the same bound as other discarded bodies.
+        try:
+            length = int(self.headers["Content-Length"])
+        except ValueError:
+            length = -1
+        if not 0 <= length <= self.REJECT_DRAIN_CAP_BYTES:
+            self._reject(413, "Send an empty body to stop the board.")
+            return
+        self._read_body(length)
         # Wake every stream first. shutdown() stops the accept loop but never
         # touches handler threads, and a stream is asleep in wait() rather than
         # in the socket, so nothing else would tell it to stop.
