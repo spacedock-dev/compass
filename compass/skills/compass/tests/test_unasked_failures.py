@@ -517,6 +517,8 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
                             "sid": "s-1",
                             "other_commands": 5,
                             "read_only_commands": 2,
+                            "subagent_transcripts": 6,
+                            "subagent_transcripts_unread": 0,
                         }
                     ]
                 }
@@ -528,8 +530,12 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         ):
             self.assertEqual(facts, list(lane._facts(self.state, row, NOW)))
             counts = lane._command_counts(self.state, row)
+            helpers = lane.helper_counts_for(self.state, row)
             coverage = lane._record_coverage(self.state, row)
             self.assertEqual({"other_commands": 5, "read_only_commands": 2}, dict(counts))
+            self.assertEqual(
+                {"subagent_transcripts": 6, "subagent_transcripts_unread": 0}, dict(helpers)
+            )
             self.assertIs(False, coverage["tail_truncated"])
             self.assertIsNotNone(coverage["tail_start"])
             # The transcript grew after the facts were collected: the reach is unknown.

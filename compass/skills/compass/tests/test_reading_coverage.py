@@ -12,13 +12,13 @@ from typing import Any, ClassVar, cast
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import http_api, observer, project_context, reading, records
+from compass_runtime import codex_reading, http_api, observer, project_context, reading, records
 from compass_runtime import io as runtime_io
 
 from . import test_claude_checks as checks
 from . import test_reading as producer
 from . import test_subagent_checks as subagents
-from .support import press_route
+from .support import make_config, press_route
 
 
 class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
@@ -765,6 +765,27 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
             got["cutoff"],
         )
         self.assertNotIn("not read", got["cutoff"])
+
+    def test_a_codex_reading_names_the_helpers_its_scan_read(self) -> None:
+        fact = producer.fact(at=110.0, source_session={"harness": "codex", "sid": "s1"})
+        got, why, _ = codex_reading.produce(
+            make_config(),
+            {"harness": "codex", "sid": "s1", "state": "working", "ended_at": None},
+            [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Tests pass"}],
+            [fact],
+            now=200.0,
+            stamp_text="read",
+            model=self._model(),
+            helper_counts_lookup=lambda: {
+                "subagent_transcripts": 3,
+                "subagent_transcripts_unread": 0,
+            },
+        )
+        self.assertEqual("", why)
+        self.assertIn(
+            " Compass also read the records of 3 helpers this session started.",
+            cast("dict[str, Any]", got)["cutoff"],
+        )
 
     def test_a_reader_learns_one_helpers_record_was_read(self) -> None:
         got = self._read(lambda: {"subagent_transcripts": 1, "subagent_transcripts_unread": 0})
