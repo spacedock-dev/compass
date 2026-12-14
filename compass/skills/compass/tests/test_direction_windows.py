@@ -212,8 +212,18 @@ class AnUnchangedGoalKeepsItsWindow(unittest.TestCase):
 
 class AListedDirectionReachesItsSource(_ClaudeSession):
     def test_the_reader_sees_an_excerpt_only_when_the_menu_drops_words(self) -> None:
+        marker = "a" * 995 + "…REDACTED"
+        cases = [
+            (marker, marker, False),
+            (marker + " more", marker, True),
+            ("Check" + " " * 1200 + "all tests.", "Check all tests.", False),
+            ("a" * 958 + " token=" + "A1b2C3d4E5" * 4, "a" * 958 + " token=…REDACTED", False),
+            ("a" * 982 + " curl -u a:b TAIL", "a" * 982 + " curl -u …REDACTED", True),
+        ]
         for size in (999, 1000, 1001, 1500, 1999, 2000):
             words = ("Keep retrying. " * 140)[: size - 1] + "."
+            cases.append((words, words[:1000].strip(), size > 1000))
+        for words, expected, cut in cases:
             self.session.prompt(words)
             codex = {
                 "type": "response_item",
@@ -225,7 +235,7 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
                 },
             }
             for harness, record in (("claude", self.session.rows[-1]), ("codex", codex)):
-                with self.subTest(harness=harness, size=size):
+                with self.subTest(harness=harness, size=len(words), cut=cut):
                     facts = project_context._transcript_user_scan(
                         self.config, json.dumps(record).encode(), harness, SHORT, goal_choices=True
                     )
@@ -233,8 +243,31 @@ class AListedDirectionReachesItsSource(_ClaudeSession):
                     (choice,) = annotation_store.prompt_choices(
                         {"harness": harness, "sid": SHORT}, facts, 2000
                     )
-                    self.assertEqual(words[:1000].strip(), choice["text"])
-                    self.assertEqual(size > 1000, choice["cut"])
+                    self.assertEqual(expected, choice["text"])
+                    self.assertEqual(cut, choice["cut"])
+
+    def test_the_reader_sees_a_cut_only_when_the_masked_and_folded_prompt_loses_text(self) -> None:
+        # Earlier parsing can mask values and the masker already folds spaces.
+        # Isolate the menu's own measurement from both transformations.
+        prefix = "a" * 990
+        for raw, masked, expected, cut in (
+            ("Check " + "x" * 1200, "Check" + " " * 1200 + "…REDACTED", "Check …REDACTED", False),
+            (prefix + " x tail", prefix + " …REDACTED tail", prefix + " …REDACTED", True),
+        ):
+            self.session.prompt(raw)
+            with mock.patch.object(records, "mask_prose", return_value=masked):
+                facts = project_context._transcript_user_scan(
+                    self.config,
+                    json.dumps(self.session.rows[-1]).encode(),
+                    "claude",
+                    SHORT,
+                    goal_choices=True,
+                )
+            (choice,) = annotation_store.prompt_choices(
+                {"harness": "claude", "sid": SHORT}, facts, 2000
+            )
+            self.assertEqual(expected, choice["text"])
+            self.assertEqual(cut, choice["cut"])
 
     def test_a_source_disappearing_or_becoming_unreadable_is_refused(self) -> None:
         fact_id = str(self.direction()["fact_id"])
