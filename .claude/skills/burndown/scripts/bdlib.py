@@ -278,6 +278,24 @@ class SystemReading:
     cores: int
 
 
+def load_refusal(
+    reading: SystemReading, rules: dict[str, Any], memory_pressure: bool
+) -> str | None:
+    """Why the load refuses heavy work, or None: the hard ceiling always, the soft limit only
+    while memory is short or swap grows.
+
+    2026-12-14: load 16.9 on ten cores (Spotlight and a browser, not the run) refused a lens at the
+    old single limit of 1.5 per core while swap was 0 MB and 89% of memory was free.
+    """
+    hard = rules["hard_load_per_core"] * reading.cores
+    soft = rules["max_load_per_core"] * reading.cores
+    if reading.load1 > hard:
+        return f"load {reading.load1:.1f} > hard ceiling {hard:.1f}"
+    if memory_pressure and reading.load1 > soft:
+        return f"load {reading.load1:.1f} > {soft:.1f} under memory pressure"
+    return None
+
+
 def _run_text(argv: list[str], timeout: float = 10) -> str:
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)

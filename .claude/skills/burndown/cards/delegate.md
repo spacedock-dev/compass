@@ -15,8 +15,7 @@ merges, small inline fixes and every decision a stage surfaces.
 
 Read the live catalogs before recommending: `codex debug models` (slugs with visibility `list`),
 `grep -E '^model' ~/.codex/config.toml`, and `$S/capped.sh 20 agy models`. A remembered name may not
-exist: say so and offer the closest listed one. Codex takes effort as
-`-c model_reasoning_effort=<level>`; AGY encodes it in the model name.
+exist: say so and offer the closest listed one. AGY encodes effort in the model name.
 
 | Stage | Default | Full adversarial |
 |---|---|---|
@@ -34,9 +33,10 @@ python3 $S/dispatch.py launch <run-dir> --kind build --cli codex --label build-g
   --worktree <absolute path from git worktree list>
 ```
 
-- **Admission.** It refuses below the profile's free-memory floor, while swap grows, above the load
-  ceiling, when the weighted heavy slots are full (builder, fix, arbiter and Codex lens 1; AGY lens
-  0.5 below load 15), or when another job is live in the same worktree. `--wait <s>` queues instead.
+- **Admission.** It refuses below the free-memory floor, while swap grows, above the hard load
+  ceiling (the soft one only under memory pressure), when the weighted heavy slots are full
+  (builder, fix, arbiter and Codex lens 1; AGY lens 0.5 below load 15), or when another job is live
+  in the same worktree. `--wait <s>` queues instead.
   Exit 75 means refused: do not start it some other way.
 - **Caps.** Every job runs under `capped.sh` at twice its typical minutes (`--typical`, else the
   profile's seed). The supervisor reports `overrun` past typical.
@@ -70,7 +70,7 @@ what waits and what collides (`checkpoint.py status`).
 | `failure_string` content_filter | The supervisor reroutes a failed job to Claude by default; a Claude reroute that cannot commit hands back, and you commit |
 | `reroute_failed` | Fix the cause it names, then `dispatch.py reroute <run-dir> <job>` |
 | `failure_string` auth, model, quota, sandbox | Fix the cause; a model that keeps failing is a stop |
-| `hang`, `spin`, `overrun` | Read the log and probe directory before killing; a lens may write only at the end |
+| `hang`, `spin`, `overrun` | Read the log and probe directory before killing; a lens may write only at the end. `suite_running` is a quiet suite run, not a hang |
 | `system` (memory, load, swap), `paused`, `rss_kill` | Start nothing heavy; paused jobs resume when memory recovers |
 | `checkpoint_due`, `scope_alarm`, `stop_rule`, `ci_red` | Render the checkpoint, or stop and ask |
 

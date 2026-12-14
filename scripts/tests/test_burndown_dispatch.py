@@ -110,9 +110,42 @@ class AdmitTest(unittest.TestCase):
             write_sample(run_dir, swap_used_mb=250)
             self.assertEqual(dispatch.last_swap(run_dir, time.time()), 250.0)
 
-    def test_load_above_one_and_a_half_per_core_refuses(self) -> None:
-        self.assertFalse(self.admit({}, load1=16, cores=10).ok)
-        self.assertTrue(self.admit({}, load1=14, cores=10).ok)
+    def test_foreign_load_alone_does_not_refuse_while_memory_is_healthy(self) -> None:
+        # 2026-12-14: Spotlight and a browser held load at 16.9 on ten cores, swap 0 MB, 89% free.
+        decision = dispatch.admit(
+            {"jobs": {}},
+            fake_reading(load1=16.9, cores=10, free_pct=89, swap_used_mb=0),
+            PROFILE,
+            "lens",
+            "codex",
+            None,
+            0.0,
+        )
+        self.assertTrue(decision.ok, decision.reasons)
+
+    def test_load_above_one_and_a_half_per_core_refuses_under_memory_pressure(self) -> None:
+        short = self.admit({}, load1=16.9, cores=10, free_pct=25)
+        self.assertFalse(short.ok)
+        self.assertIn("load 16.9 > 15.0 under memory pressure", short.reasons)
+        growing = dispatch.admit(
+            {"jobs": {}},
+            fake_reading(load1=16.9, swap_used_mb=900),
+            PROFILE,
+            "build",
+            "codex",
+            None,
+            400,
+        )
+        self.assertIn("load 16.9 > 15.0 under memory pressure", growing.reasons)
+        self.assertEqual(
+            self.admit({}, load1=14, cores=10, free_pct=25).reasons, ["free memory 25% < 30%"]
+        )
+
+    def test_load_above_the_hard_ceiling_refuses_even_with_healthy_memory(self) -> None:
+        over = self.admit({}, load1=31, cores=10)
+        self.assertFalse(over.ok)
+        self.assertEqual(over.reasons, ["load 31.0 > hard ceiling 30.0"])
+        self.assertTrue(self.admit({}, load1=29, cores=10).ok)
 
     def test_three_weighted_slots_with_an_agy_lens_as_half_below_load_fifteen(self) -> None:
         two = {"a": running(1), "b": running(1)}

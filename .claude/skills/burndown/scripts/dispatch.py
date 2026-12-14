@@ -92,9 +92,9 @@ def admit(
         decision.reasons.append(
             f"swap grew {reading.swap_used_mb - previous_swap_mb:.0f} MB since the last sample"
         )
-    load_limit = rules["max_load_per_core"] * reading.cores
-    if reading.load1 > load_limit:
-        decision.reasons.append(f"load {reading.load1:.1f} > {load_limit:.1f}")
+    load = bdlib.load_refusal(reading, rules, memory_pressure=bool(decision.reasons))
+    if load:
+        decision.reasons.append(load)
     in_use = heavy_in_use(state)
     if weight > 0 and in_use + weight > rules["heavy_slots"]:
         decision.reasons.append(

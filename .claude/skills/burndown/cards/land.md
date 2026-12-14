@@ -15,7 +15,8 @@ AGENTS.md "Parallel Work" owns the queue rules; this card is the order of operat
 ## Stacks
 
 - Two or three layers per slice. Keep an upper slice on its known base until the lower slice
-  lands, then restack it onto `main`. Builders commit and stop before any restack.
+  lands, then restack it onto `main`. A layer built beside its lower layer is restacked onto it
+  once `can-stack` allows, then checked again. Builders commit and stop before any restack.
 - New: `gh stack init --base main <b1>`, commit, `gh stack add <b2>`. Existing branches:
   `gh stack init --base main <b1> <b2>`, then `gh stack rebase`. A PR already in a native stack:
   `gh stack checkout <pr-url>` (a bare number is read as a stack number).
@@ -55,9 +56,8 @@ From the repository root, in the background, one per PR:
 `python3 $S/watch_pr.py OWNER/REPO <n> --run-dir <run-dir> --group <g> [--arm]`. A head is green only
 when every check completed and every job log was read, no test passed only on retry in a touched
 module, every other retry has a flaky-ledger row, and a macOS job passed when `ci_scope.py` asks for
-one. `--arm` enqueues an independent PR then, and only then; never arm at creation. Auto-merge on a
-red or held head is turned off. Only required checks go red, once per run. Set `groups.<g>.stage QUEUED`
-once queued.
+one, and only required checks go red. `--arm` enqueues an independent PR then, and only then;
+never arm at creation. Set `groups.<g>.stage QUEUED` once queued.
 
 Land when every PR being landed is ready: `git fetch origin main:main`; current-head checks green;
 `mergeStateStatus` `CLEAN` (`UNKNOWN`: ask again; `BLOCKED` with green checks: an open thread or a
@@ -75,7 +75,7 @@ missing approval; `DIRTY`: rebase and re-verify); every thread resolved, Copilot
 - After a stack lands, check independent PRs touching its story files for conflicts.
 
 Never, on a stacked branch: `gh pr merge`, `gh pr update-branch`, a plain rebase onto `main`,
-`--delete-branch`, or the server-side "Rebase stack" button. Never `--admin`. Never approve your own
-PR. A PR based on a feature branch outside a native stack closes when that base is deleted.
+`--delete-branch`, or the server-side "Rebase stack" button. A PR based on a feature branch
+outside a native stack closes when that base is deleted.
 
 Then `groups.<g>.stage LANDED` and go to [reconcile](reconcile.md).

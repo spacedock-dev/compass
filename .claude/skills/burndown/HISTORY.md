@@ -341,3 +341,35 @@ code the rebuild introduced, and one fix round took them all:
   arguments stay in one place.
 - A profile with no Codex parser fingerprint would have run `surface_lock.py`'s stamp command as a
   bare interpreter waiting on stdin. An empty command now lists no files and runs nothing.
+
+## [Native issue Status](adapters/github.md#understand), 2026-12-14
+
+- A run burned down five GitHub issues (#1410 to #1414) with no Projects board. Work start set the
+  assignee and a status comment and skipped the board edit, which was the adapter's only state
+  step, so #1410 sat at Todo through build and review until the owner caught it. GitHub issues in
+  this organization carry a native Status apart from any board. Measured that day: a PR whose body
+  says `Closes #N` moved it to In review, closing moved it to Done, and only a hand-set write moved
+  it to In progress. Work start now sets it, and reconcile reads Done back.
+- A status comment still said "in review" through a whole fix round, because the adapter said to
+  update it only when a PR opened, landed or stopped. It is now updated at every stage change.
+
+## [Parallel stack layers](cards/plan.md#arrange), 2026-12-14
+
+- The same run built its three web-surface layers (#1411, #1410, #1413) strictly one after another.
+  #1413 waited about four hours, and by the time it built, the layers below had merged, so it built
+  on `main` anyway. The single line of history exists for landing and for the built page, which
+  `restack.sh` rebuilds from source. A layer whose source files overlap no lower layer's now builds
+  and is reviewed in parallel and is restacked before it lands; landing stays serial.
+
+## [Admission load](cards/delegate.md#dispatch) and [quiet suites](cards/delegate.md#supervisor-events), 2026-12-14
+
+- `dispatch.py` refused a lens at load 16.9 against a limit of 15.0 (1.5 per core on ten cores)
+  while swap was 0 MB and 89% of memory was free; the load came from Spotlight's `mds_stores` and
+  Chrome. Load alone now refuses only above a hard ceiling of 3 per core; the old limit refuses only
+  while memory is short or swap grows. The supervisor's `load_high` event uses the same rule.
+- The supervisor flagged `hang` at 20 minutes of silence and near-zero CPU on builders running the
+  full suite through `suite_lock.py`: the work runs in child processes and the agent writes nothing
+  until it ends, and one sat at 0% CPU waiting on the lock. While a job's process tree holds a live
+  `suite_lock.py` or `run_tests.py`, the supervisor now reports `suite_running` once, with the
+  silence, tree CPU, process count and suite processes it measured, instead of a hang. The cap
+  still bounds the job.
