@@ -683,6 +683,7 @@ def _attach_annotations(
     now: float | None = None,
     settle_sec: float = 0.0,
     held: frozenset[tuple[str, str]] = frozenset(),
+    claude_owners: Mapping[str, str | None] | None = None,
     configured_prompt_bytes: int | None = None,
 ) -> None:
     """Put what the reader typed onto every row, including the rows with none.
@@ -692,8 +693,8 @@ def _attach_annotations(
     has to arrive as an absence carrying its reason. `annotations.published`
     owns that wording so three surfaces cannot word it three ways.
 
-    Bound on the full `sid` rather than the eight-character `session` prefix
-    beside it. Both are on the row, and the prefix can collide.
+    Claude Code publishes a short `sid`. Check the stored owner against the
+    row too, since collection and reading the store can see different files.
 
     `now` also publishes `reading_eligibility`, the press-time withhold the
     reading route would answer with (`reading.press_eligibility`). Here and not
@@ -704,18 +705,29 @@ def _attach_annotations(
     None leaves the declared None: annotations are off and nothing can be read.
     """
     for row in rows:
-        # Reported rather than claimed away: every Claude row binds by prefix,
-        # which is the hazard DRC-4508 named. `_identity_is_a_prefix` owns the
-        # rule and the reason, and the delivery attach reads the same one.
-        sid = row.get("sid")
+        sid = row.get("sid", "")
         harness = row.get("harness")
-        capped = annotation_store.codex_id_capped(harness, sid)
+        entry = annotation_store.find(entries, harness, sid)
+        unreadable = entry is None and annotation_store.held_key(held, harness, sid)
         binding = annotation_store.BINDING_EXACT
-        if capped:
-            binding = annotation_store.CODEX_ID_UNPROVEN
+        if annotation_store.codex_id_capped(harness, sid):
+            binding, unreadable = annotation_store.CODEX_ID_UNPROVEN, True
+        elif annotation_store.claude_prefix(harness, sid) and (
+            claude_owners is not None or entry or unreadable
+        ):
+            native = row.get("resume_id")
+            if (
+                unreadable
+                or (claude_owners is not None and (not native or not claude_owners.get(sid)))
+                or (
+                    entry
+                    and (not entry.get("claude_id") or (native and entry["claude_id"] != native))
+                )
+            ):
+                entry = None
+                binding, unreadable = annotation_store.CLAUDE_ID_UNPROVEN, True
         elif _identity_is_a_prefix(row):
             binding = annotation_store.BINDING_BY_PREFIX
-        entry = annotation_store.find(entries, harness, sid)
         if now is not None:
             row["reading_eligibility"] = reading.press_eligibility(
                 row,
@@ -727,7 +739,7 @@ def _attach_annotations(
         published = annotation_store.published(
             entry,
             binding_why=binding,
-            held=capped or (entry is None and annotation_store.held_key(held, harness, sid)),
+            held=unreadable,
             configured_prompt_bytes=configured_prompt_bytes,
         )
         _withdraw_stale_finality(row, published.get("assessment"))
@@ -1034,6 +1046,7 @@ class Application:
             now=now if config.annotations_enabled else None,
             settle_sec=config.reading_settle_sec,
             held=state.annotations_held if config.annotations_enabled else frozenset(),
+            claude_owners=state.claude_transcript_owners if config.annotations_enabled else None,
             configured_prompt_bytes=settings.load(config).analyze_prompt_bytes
             if any(entry.get("prompt_sizing") for entry in annotation_entries)
             else None,

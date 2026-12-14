@@ -1019,7 +1019,7 @@ def _forget_stores(config: RuntimeConfig) -> int:
     # here nothing was written and nothing was lost.
     swept = annotation_store.forget(config)
     retained = (
-        "Compass: kept Codex discard records it could not match safely in "
+        "Compass: kept discard records it could not match safely in "
         f"{runtime_io.value(annotations_path)}"
     )
     runtime_io.diag(
@@ -1030,8 +1030,8 @@ def _forget_stores(config: RuntimeConfig) -> int:
             annotation_store.FORGET_NOTHING: (
                 f"Compass: no discard records in {runtime_io.value(annotations_path)}"
             ),
-            annotation_store.FORGET_KEPT_CODEX: f"{retained}. There was nothing else to remove.",
-            annotation_store.FORGET_SWEPT_EXCEPT_CODEX: (
+            annotation_store.FORGET_KEPT_UNBOUND: f"{retained}. There was nothing else to remove.",
+            annotation_store.FORGET_SWEPT_EXCEPT_UNBOUND: (
                 f"{retained}. Compass removed the other discard records."
             ),
             annotation_store.FORGET_UNWRITABLE: (

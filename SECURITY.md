@@ -223,6 +223,16 @@ The posture rests on two invariants:
    retain unknown request age. The fingerprints check continuity, not authenticity against a local
    process that can change both the store and the source.
 
+   For Claude Code, a new annotation under the eight-character board key stores
+   the full transcript filename without its directory or `.jsonl` suffix in
+   `claude_id`. This private field covers all revisions, the group, the reading
+   and any discard marker. API responses omit the field. The session's existing
+   `resume_id` still comes from the current transcript. Compass requires a single
+   matching transcript and checks the full id again before saving. If the file
+   disappears, the id changes, two files share the key or an older record lacks
+   the id, Compass withholds the annotation and refuses edits. Other saves and
+   `--forget` preserve these records, including discard markers.
+
    Earlier builds clipped Codex session ids to 64 characters. If the original id or
    the key after redaction reaches that length, Compass cannot verify who owns the
    annotation. It omits the record from the board,

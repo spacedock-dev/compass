@@ -783,7 +783,7 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
                     self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
                 said = " ".join(str(call.args[0]) for call in diag.call_args_list)
-                self.assertIn("kept Codex discard records it could not match safely", said)
+                self.assertIn("kept discard records it could not match safely", said)
                 self.assertIn(
                     "removed the other discard records" if mixed else "nothing else to remove", said
                 )

@@ -3295,23 +3295,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
             {
                 "harness": entry["harness"],
                 "sid": entry["sid"],
-                # The binding caveat, or the log claims exact binding for every
-                # row. `published`'s default is BINDING_EXACT, which is a claim
-                # and not an absence: on Claude the store keys on the eight
-                # characters the harness publishes, so two sessions sharing
-                # them share the words, and the tab that shows one session says
-                # so while a list of many did not.
-                #
-                # Length alone here, unlike `_attach_annotations`, which also
-                # reads `resume_id` off the live row. A departed session has no
-                # row to read, and the whole point of this route is that it
-                # serves those. Over-disclosing the caveat on a genuinely short
-                # identity is the safe direction.
                 **annotation_store.published(
                     entry,
                     binding_why=(
                         annotation_store.BINDING_BY_PREFIX
-                        if len(entry["sid"]) <= annotation_store.DISPLAY_ID_FLOOR
+                        if "claude_id" not in entry
+                        and len(entry["sid"]) <= annotation_store.DISPLAY_ID_FLOOR
                         else annotation_store.BINDING_EXACT
                     ),
                 ),
@@ -3739,11 +3728,23 @@ class _RequestHandler(BaseHTTPRequestHandler):
         outcome, withdrew, summary = self._annotation_outcome(
             harness, sid, payload, receipt=receipt, reason=reason
         )
+        key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
+        if (
+            outcome == annotation_store.OUTCOME_REFUSED
+            and annotation_store.claude_prefix(*key)
+            and (
+                key in state.annotations_held
+                or not annotation_store.claude_owner(config, state, key[1])
+            )
+        ):
+            reason.update(code="unmatchable_session", message=annotation_store.CLAUDE_ID_UNPROVEN)
         # Dropped rather than waited out, for `_dismiss`'s reason: the next GET
         # would otherwise serve the pre-save payload for up to `collect_memo_sec`.
         state.snapshot.clear()
         current = annotation_store.published(
-            annotation_store.find(annotation_store.active(config, state), harness, sid)
+            None
+            if reason.get("code") == "unmatchable_session"
+            else annotation_store.find(annotation_store.active(config, state), harness, sid)
         )
         answer = {
             "ok": True,
@@ -3797,15 +3798,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
         changes_words = "add_direction" in payload or (
             "not_accurate" not in payload and ("adopt" in payload or settle_through is None)
         )
-        capped = annotation_store.codex_id_capped(harness, sid)
-        if capped or (
-            payload.get("clear") is not True
-            and changes_words
-            and not dismissals.is_matchable(*annotation_store._key(harness, sid))  # noqa: SLF001 - store identity
-        ):
+        key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
+        if annotation_store.codex_id_capped(harness, sid):
+            reason.update(code="unmatchable_session", message=annotation_store.CODEX_ID_UNPROVEN)
+            return annotation_store.OUTCOME_REFUSED, withdrew, summary
+        if payload.get("clear") is not True and changes_words and not dismissals.is_matchable(*key):
             reason["code"] = "unmatchable_session"
-            if capped:
-                reason["message"] = annotation_store.CODEX_ID_UNPROVEN
             return annotation_store.OUTCOME_REFUSED, withdrew, summary
         if payload.get("clear") is True:
             # What went is what the store counted under its lock. The cached copy this route

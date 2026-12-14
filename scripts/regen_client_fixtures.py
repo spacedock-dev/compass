@@ -1036,6 +1036,7 @@ def board_explanations_scenario(recorder: Recorder, scratch: Scratch) -> None:
     }
     rig = Rig(scratch, "shared-words", rows=rows)
     try:
+        rig.write_transcript("44444444", [])
         for sid, outcome, at in (
             ("22222222", runtime_deliveries.OUTCOME_REFUSED, NOW - 120),
             ("33333333", runtime_deliveries.OUTCOME_REFUSED, NOW - 180),
@@ -1397,6 +1398,7 @@ def context_scenarios(recorder: Recorder, scratch: Scratch) -> None:
 def annotation_scenarios(recorder: Recorder, scratch: Scratch) -> None:
     rig = Rig(scratch, "annotations")
     try:
+        rig.write_transcript(SESSION["sid"], [])
         recorder.capture(
             rig,
             "annotations-empty",
@@ -1478,6 +1480,10 @@ def annotation_scenarios(recorder: Recorder, scratch: Scratch) -> None:
     finally:
         rig.close()
 
+    _annotation_store_failures(recorder, scratch)
+
+
+def _annotation_store_failures(recorder: Recorder, scratch: Scratch) -> None:
     rig = Rig(scratch, "annotate-untrusted")
     try:
         path = Path(annotation_store.store_path(rig.config))
@@ -1494,11 +1500,13 @@ def annotation_scenarios(recorder: Recorder, scratch: Scratch) -> None:
 
     rig = Rig(scratch, "annotate-unreadable")
     try:
+        rig.write_transcript(SESSION["sid"], [])
         path = Path(annotation_store.store_path(rig.config))
         path.parent.mkdir(parents=True, exist_ok=True)
         held = {
             "harness": "claude",
             "sid": "a1b2c3d4",
+            "claude_id": "a1b2c3d4-full",
             "revisions": [{"shape": "from a later build"}],
         }
         path.write_text(json.dumps({"entries": [held]}), encoding="utf-8")
@@ -1514,6 +1522,7 @@ def annotation_scenarios(recorder: Recorder, scratch: Scratch) -> None:
 
     rig = Rig(scratch, "annotate-unwritable", blocked_state=True)
     try:
+        rig.write_transcript(SESSION["sid"], [])
         recorder.capture(
             rig,
             "annotate-unwritable",

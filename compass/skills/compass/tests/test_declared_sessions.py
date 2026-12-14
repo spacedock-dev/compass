@@ -64,7 +64,9 @@ class ParentDeclarations(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.config, self.state = make_runtime(state_home=temp.name, state_dir=Path(temp.name))
+        self.config, self.state = make_runtime(
+            claude_ids=(PARENT, CHILD), state_home=temp.name, state_dir=Path(temp.name)
+        )
         self.source = observation.Observation(FakeApplication(self.config), clock=lambda: NOW)  # type: ignore[arg-type]
 
     def declare(self, child: str, parent: Any, *, event: str = "session_started") -> None:

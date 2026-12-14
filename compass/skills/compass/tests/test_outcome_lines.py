@@ -216,7 +216,7 @@ class SixLinesAreKeptAndShownOneByOneTest(_StoreCase):
         blanks = {
             "empty": "",
             "at-cap": " " * 240,
-            "over-cap": " " * 241,
+            "above-cap": " " * 241,
             "long": " " * 5000,
             "sanitized": "\u202e\x00\t\n" * 1000,
         }
@@ -2122,7 +2122,9 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        self.config, self.state = make_runtime(state_home=home, state_dir=Path(home))
+        self.config, self.state = make_runtime(
+            claude_ids=("abcd1234-full",), state_home=home, state_dir=Path(home)
+        )
         self.application = cli.build_application(self.config, self.state, clock=lambda: NOW)
 
     def post(self, body: bytes) -> tuple[int, bytes]:

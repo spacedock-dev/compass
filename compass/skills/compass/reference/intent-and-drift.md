@@ -32,6 +32,12 @@ whole checklist) does the same thing without the page. Use the `harness` and `si
 `/api/data` or `/api/session`: Claude Code's `sid` is the eight-character transcript prefix,
 and saving words under a full native session UUID is refused rather than stored under a key
 no row can show. Discard and settle can still reach entries an earlier build stored under one.
+Compass checks the full Claude Code transcript id before saving. If the transcript
+is missing, has changed ids or shares its prefix with another file, Compass cannot
+match the goal safely. The same applies to older notes without a full id. Compass
+keeps the notes on disk and refuses to show or change them. Keep a copy of your
+goal outside Compass.
+
 If a Codex session id reaches 64 characters before trimming or after redaction, Compass
 cannot tell whether another session saved a goal under the same id. It leaves existing
 notes intact and refuses to show, save or discard them. Keep a copy of your goal outside
@@ -98,10 +104,6 @@ They are held in `compass-annotations.json`, bounded by how many sessions carry 
 revisions each keeps rather than by age, because a session still on the board should not lose what
 you asked of it because time passed. Delete that file to clear them all, or run with
 `--no-annotations` to leave the store unread and unwritten for a run.
-
-Binding is per session, and the board says when it is not exact. Where a harness publishes only a
-short identity prefix, another session sharing that prefix would share these words, and the row says
-so rather than leaving you to assume otherwise.
 
 Is it on track? holds the check control (or the question about a later
 direction), the reading and the departures on record. Notes about your saved words are in the

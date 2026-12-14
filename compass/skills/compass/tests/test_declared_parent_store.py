@@ -44,7 +44,9 @@ class DurableClaims(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
-        self.config, self.state = make_runtime(state_home=temp.name, state_dir=self.home)
+        self.config, self.state = make_runtime(
+            claude_ids=(PARENT,), state_home=temp.name, state_dir=self.home
+        )
         self.now = NOW
         self.messages: list[str] = []
 

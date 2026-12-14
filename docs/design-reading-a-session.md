@@ -323,6 +323,20 @@ fill the key. The current store has no independent proof.
 The board and session page mark the saved goal unavailable. Compass keeps the whole
 record, including group labels and discard records, across other saves and `--forget`.
 
+### Owner ruling 2026-12-14 on reused Claude Code session keys
+
+Two transcripts can have the same first eight characters even if they never appear
+on the board together. Finding just one transcript today cannot establish who wrote
+an older goal. Compass never assigns a legacy goal to that transcript automatically.
+
+The board keeps its short key. New revisions share a private full transcript id on
+the annotation record. Compass checks that exactly one transcript matches the key,
+compares the full id on read and checks again under the write lock. A first save
+also checks the file the board saw while the reader was editing. A missing file,
+a collision, a replacement or a record without proof of ownership leaves the words
+on disk. Compass withholds them from the session and Goal history, refuses changes
+and tells the reader to keep a copy outside Compass.
+
 ## DEC-16: Compass does not write into a session
 
 A departure is raised to the reader and nowhere else. Compass does not write into an agent, and

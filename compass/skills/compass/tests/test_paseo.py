@@ -2114,7 +2114,6 @@ class PaseoTranscriptTest(LeaseRoute):
                     tick.assert_not_called()
 
     def test_a_reader_cannot_follow_a_warm_claude_prefix_to_another_transcript(self) -> None:
-        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
         self.now = START.timestamp() + 60
         os.utime(self.path, (self.now, self.now))
         app = self.app()
@@ -2378,7 +2377,6 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
 
     def setUp(self) -> None:
         super().setUp()
-        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
         self.now = START.timestamp() + 60
         os.utime(self.path, (self.now, self.now))
         self.raw = self.path.read_text()
@@ -2387,6 +2385,102 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
         self.board.harnesses = (
             dataclasses.replace(self.board.harnesses[0], collect=claude.collect),
         )
+
+    def goal_row(self, port: int) -> dict[str, Any]:
+        status, answer = self.call(port, "GET", "/api/session?harness=claude&sid=" + SID[:8])
+        self.assertEqual(200, status)
+        return cast("dict[str, Any]", answer["session"])
+
+    def refused_goal(self, port: int) -> None:
+        row = self.goal_row(port)
+        self.assertEqual("", row["annotation_goal"])
+        self.assertTrue(row["annotation_goal_unreadable"])
+        self.assertIn("Keep a copy", row["annotation_binding_why"])
+        self.assertIsNone(row["annotation_revision"])
+        self.assertEqual([], self.call(port, "GET", "/api/annotations")[1]["annotations"])
+
+    def refused_save(self, port: int, **change: Any) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes() if path.exists() else None
+        status, reply = self.call(
+            port, "POST", "/api/annotate", {"harness": "claude", "sid": SID[:8], **change}
+        )
+        self.assertEqual(200, status)
+        self.assertEqual("refused", reply["outcome"])
+        self.assertFalse(reply["persisted"])
+        self.assertEqual("unmatchable_session", reply["reason"]["code"])
+        self.assertIn("Keep a copy", reply["reason"]["message"])
+        self.assertIsNone(reply["revision"])
+        self.assertEqual(before, path.read_bytes() if path.exists() else None)
+
+    def test_a_reader_reopening_the_same_goal_after_a_restart_keeps_its_owner_private(self) -> None:
+        self.board.state = build_runtime_state(self.config, started=self.now)
+        with self.serving(self.board) as port:
+            row = self.goal_row(port)
+            self.assertEqual(GOAL, row["annotation_goal"])
+            self.assertEqual("", row["annotation_binding_why"])
+            self.assertNotIn("claude_id", json.dumps(row))
+            history = self.call(port, "GET", "/api/annotations")[1]
+            self.assertEqual(GOAL, history["annotations"][0]["goal"])
+            self.assertNotIn(SID, json.dumps(history))
+            self.assertNotIn("claude_id", json.dumps(history))
+
+    def test_a_reader_cannot_see_or_edit_the_previous_goal_after_a_cold_replacement(self) -> None:
+        self.path.unlink()
+        other = SID[:-1] + "2"
+        self.make(other)
+        self.board.state = build_runtime_state(self.config, started=self.now)
+        with self.serving(self.board) as port:
+            self.assertEqual(other, self.goal_row(port)["resume_id"])
+            self.refused_goal(port)
+            self.refused_save(port, goal="New goal", expected_revision=1)
+            self.assertNotIn(GOAL, json.dumps(self.call(port, "GET", PANEL + other)))
+
+    def test_a_reader_cannot_discard_the_previous_goal_after_a_warm_replacement(self) -> None:
+        with self.serving(self.board) as port:
+            self.assertEqual(GOAL, self.goal_row(port)["annotation_goal"])
+            self.path.unlink()
+            self.make(SID[:-1] + "2")
+            self.assertEqual([], self.call(port, "GET", "/api/annotations")[1]["annotations"])
+            self.refresh()
+            self.refused_goal(port)
+            self.refused_save(port, clear=True, expected_revision=1)
+
+    def test_a_reader_cannot_change_a_goal_while_two_files_share_the_key(self) -> None:
+        self.make(SID[:-1] + "2")
+        with self.serving(self.board) as port:
+            self.refused_goal(port)
+            self.refused_save(port, group="Review")
+
+    def test_a_reader_cannot_save_a_first_goal_if_the_transcript_changed_while_editing(
+        self,
+    ) -> None:
+        Path(annotation_store.store_path(self.config)).unlink()
+        with self.serving(self.board) as port:
+            self.assertEqual(SID, self.goal_row(port)["resume_id"])
+            self.path.unlink()
+            self.make(SID[:-1] + "2")
+            self.refused_save(port, goal="For the original", expected_revision=0)
+
+    def test_a_reader_keeps_a_legacy_goal_on_disk_without_giving_it_to_the_only_match(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        legacy = {
+            "harness": "claude",
+            "sid": SID[:8],
+            "revisions": [{"n": 1, "goal": GOAL, "at": 1, "lines": []}],
+        }
+        marker = {"harness": "claude", "sid": "abcd1234", "revisions": [], "discarded": 2}
+        self.assertTrue(annotation_store.save(self.config, (), raw=[legacy, marker]))
+        self.assertEqual(annotation_store.FORGET_KEPT_UNBOUND, annotation_store.forget(self.config))
+        with self.serving(self.board) as port:
+            self.refused_goal(port)
+            self.refused_save(port, goal="Replacement")
+            self.assertEqual(
+                "stored",
+                annotation_store.annotate(self.config, self.state, "pi", "other", goal="Other"),
+            )
+            self.assertIn(legacy, json.loads(path.read_bytes())["entries"])
+            self.assertIn(marker, json.loads(path.read_bytes())["entries"])
 
     def make(self, sid: str) -> Path:
         path = self.path.with_name(sid + ".jsonl")

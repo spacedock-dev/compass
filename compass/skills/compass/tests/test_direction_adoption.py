@@ -121,7 +121,9 @@ class GoalEditWindowTest(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        self.config, self.state = make_runtime(state_home=home, state_dir=Path(home))
+        self.config, self.state = make_runtime(
+            claude_ids=(SHORT + "-full",), state_home=home, state_dir=Path(home)
+        )
         self.opened = FIRST_AT + 5
         annotation_store.annotate(
             self.config,
@@ -221,7 +223,9 @@ class GoalAfterLinesWindowTest(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        self.config, self.state = make_runtime(state_home=home, state_dir=Path(home))
+        self.config, self.state = make_runtime(
+            claude_ids=(SHORT + "-full",), state_home=home, state_dir=Path(home)
+        )
         annotation_store.annotate(
             self.config,
             self.state,
@@ -282,7 +286,9 @@ class AddDirectionStoreTest(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        self.config, self.state = make_runtime(state_home=home, state_dir=Path(home))
+        self.config, self.state = make_runtime(
+            claude_ids=(SHORT + "-full",), state_home=home, state_dir=Path(home)
+        )
         self.writes = _Writes()
         patcher = mock.patch.object(annotation_store, "_write", self.writes)
         patcher.start()
@@ -641,7 +647,9 @@ class AdoptionReceiptStoreTest(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        self.config, self.state = make_runtime(state_home=home, state_dir=Path(home))
+        self.config, self.state = make_runtime(
+            claude_ids=(SHORT + "-full",), state_home=home, state_dir=Path(home)
+        )
 
     def _adopt(self, receipt: dict[str, int], **over: Any) -> str:
         return annotation_store.adopt(
@@ -736,7 +744,9 @@ class KeepStoreTest(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        self.config, self.state = make_runtime(state_home=home, state_dir=Path(home))
+        self.config, self.state = make_runtime(
+            claude_ids=(SHORT + "-full",), state_home=home, state_dir=Path(home)
+        )
 
     def _adopt(self, now: float, **over: Any) -> str:
         return annotation_store.adopt(
@@ -1884,7 +1894,7 @@ class _ReadingRouteHandler(unittest.TestCase):
     def _runtime(self) -> Any:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        return make_runtime(state_home=home, state_dir=Path(home))
+        return make_runtime(claude_ids=(SHORT + "-full",), state_home=home, state_dir=Path(home))
 
     def _handler(self, config: Any, state: Any, payload: dict[str, Any]) -> Any:
         from compass_runtime import cli  # noqa: PLC0415

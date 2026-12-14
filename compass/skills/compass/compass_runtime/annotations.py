@@ -50,6 +50,7 @@ from compass_runtime import (
     reading_evidence,
     reading_long_diagnostics,
     records,
+    sessions,
 )
 from compass_runtime import io as runtime_io
 
@@ -441,30 +442,22 @@ OUTCOMES = (
 # `cli` picks a receipt from them.
 FORGET_SWEPT = "swept"
 FORGET_NOTHING = "nothing"
-FORGET_KEPT_CODEX = "kept_codex"
-FORGET_SWEPT_EXCEPT_CODEX = "swept_except_codex"
+FORGET_KEPT_UNBOUND = "kept_unbound"
+FORGET_SWEPT_EXCEPT_UNBOUND = "swept_except_unbound"
 FORGET_UNWRITABLE = "unwritable"
 # The store exists and could not be read, so the sweep wrote nothing.
 FORGET_UNTRUSTED = "untrusted"
 
-# Whether the identity this store bound on is the session's whole identity.
-# `exact` is the ordinary case. `prefix` is the one the issue named as a hazard
-# and it is real on this tree: `collectors/claude.py` passes the transcript
-# stem's first eight characters to `base_session`, so a Claude row's `sid` IS
-# the display prefix and the full stem is published beside it as `resume_id`.
-# Two sessions sharing those eight characters share an annotation, and the
-# honest answer is to say so on the row rather than to claim an exactness the
-# identity does not have.
-# How short an identity has to be before it is a display prefix rather than a
-# whole one. Claude publishes eight characters and the store keys on what it
-# publishes, so two sessions sharing them share the words. Owned here beside
-# the sentence that says so, because two surfaces now need the same test and a
-# second copy of the number is how they come to disagree.
+# Claude Code uses the first eight characters of the transcript stem as its board key.
 DISPLAY_ID_FLOOR = 8
 
 BINDING_EXACT = ""
 CODEX_ID_UNPROVEN = (
     "This Codex session ID is too long for Compass to match a goal safely. "
+    "Keep a copy of your goal outside Compass."
+)
+CLAUDE_ID_UNPROVEN = (
+    "Compass cannot match this goal to one Claude Code session. "
     "Keep a copy of your goal outside Compass."
 )
 BINDING_BY_PREFIX = (
@@ -605,6 +598,8 @@ class Annotation(TypedDict):
     harness: str
     sid: str
     revisions: tuple[Revision, ...]
+    # All revisions, the reading and the discard marker belong to this one transcript.
+    claude_id: NotRequired[str]
     group: NotRequired[str]
     # Opt-in long-job identity. Missing means legacy; None means malformed,
     # never permission to remint an identity over an unreadable marker.
@@ -1825,6 +1820,7 @@ class _Store(NamedTuple):
     # False when the lock file could not be made (`_locked_store`): nothing
     # may be written, because the write would go ahead without the lock.
     writable: bool = True
+    unproven: frozenset[str] = frozenset()
 
 
 def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
@@ -1870,6 +1866,59 @@ def _envelope(raw: bytes | None, cap: int) -> list[Any] | None:
     return entries if isinstance(entries, list) else None
 
 
+def claude_prefix(harness: Any, sid: Any) -> bool:
+    return harness == "claude" and isinstance(sid, str) and len(sid) == DISPLAY_ID_FLOOR
+
+
+def _claude_paths(config: RuntimeConfig) -> dict[str, str | None]:
+    """Match the resolver's namespace, including files too old to appear on the board."""
+    paths: dict[str, str | None] = {}
+    for path in runtime_io.glob_stores(config, "claude.projects", "*", "*.jsonl"):
+        prefix = os.path.basename(path).removesuffix(".jsonl")[:DISPLAY_ID_FLOOR]
+        paths[prefix] = None if prefix in paths else path
+    return paths
+
+
+def _native_id(path: str | None) -> str | None:
+    return sessions.resume_token(os.path.basename(path).removesuffix(".jsonl")) if path else None
+
+
+def _parse_entries(config: RuntimeConfig, entries: list[Any]) -> _Store:
+    parsed: list[Annotation] = []
+    refused: list[Any] = []
+    paths = None
+    unproven: set[str] = set()
+    for value in entries:
+        entry = _entry(
+            value,
+            text_cap=config.annotation_line_cap_chars,
+            detail_cap=config.annotation_text_cap_chars,
+            revision_cap=config.annotation_max_revisions,
+            goal_cap=config.annotation_goal_cap_chars,
+        )
+        if entry is None:
+            if _refused_entry(value):
+                refused.append(value)
+            continue
+        if claude_prefix(entry["harness"], entry["sid"]):
+            if paths is None:
+                paths = _claude_paths(config)
+            native = _native_id(paths.get(entry["sid"]))
+            # A single file today cannot identify the writer of a legacy record.
+            if not native or value.get("claude_id") != native:
+                refused.append(value)
+                unproven.add(entry["sid"])
+                continue
+            entry["claude_id"] = native
+        parsed.append(entry)
+    return _Store(
+        _bounded(parsed, config.annotation_max_sessions),
+        tuple(refused),
+        trusted=True,
+        unproven=frozenset(unproven),
+    )
+
+
 def _read_store(config: RuntimeConfig) -> _Store:
     """The file, told apart from no file and from a file this build cannot trust.
 
@@ -1895,21 +1944,7 @@ def _read_store(config: RuntimeConfig) -> _Store:
     entries = _envelope(raw, cap)
     if entries is None:
         return _Store((), (), trusted=False)
-    parsed: list[Annotation] = []
-    refused: list[Any] = []
-    for value in entries:
-        entry = _entry(
-            value,
-            text_cap=config.annotation_line_cap_chars,
-            detail_cap=config.annotation_text_cap_chars,
-            revision_cap=config.annotation_max_revisions,
-            goal_cap=config.annotation_goal_cap_chars,
-        )
-        if entry is not None:
-            parsed.append(entry)
-        elif _refused_entry(value):
-            refused.append(value)
-    return _Store(_bounded(parsed, config.annotation_max_sessions), tuple(refused), trusted=True)
+    return _parse_entries(config, entries)
 
 
 def _fsync_directory(path: str) -> None:
@@ -2025,6 +2060,15 @@ def _stored(entries: tuple[Annotation, ...]) -> tuple[dict[str, Any], ...]:
     return cast("tuple[dict[str, Any], ...]", entries)
 
 
+def claude_owner(config: RuntimeConfig, state: RuntimeState, sid: str) -> str | None:
+    """Re-resolve even a warm board. A first save has no stored owner to compare."""
+    path = _claude_paths(config).get(sid)
+    owners = state.claude_transcript_owners
+    if owners is not None and owners.get(sid) != path:
+        return None
+    return _native_id(path)
+
+
 def _commit(
     config: RuntimeConfig,
     state: RuntimeState,
@@ -2041,6 +2085,15 @@ def _commit(
     every mutator did before this was shared. Every raw entry goes back as it was:
     a mutator refuses a session held raw before it reaches here (`_held`).
     """
+    if claude_prefix(*key):
+        native = claude_owner(config, state, key[1])
+        previous = find(store.entries, *key)
+        if not native or (previous and previous.get("claude_id") != native):
+            return OUTCOME_REFUSED
+        entries = tuple(entries)
+        target = find(entries, *key)
+        if target is not None:
+            target["claude_id"] = native
     raw = store.kept_raw
     kept = _kept(config, entries, keep=key, raw=raw)
     if kept is None:
@@ -2078,6 +2131,8 @@ def _unwritten(store: _Store | None, key: tuple[str, str]) -> str:
         return OUTCOME_UNWRITABLE
     if not store.trusted:
         return OUTCOME_UNTRUSTED
+    if key[0] == "claude" and key[1] in store.unproven:
+        return OUTCOME_REFUSED
     return OUTCOME_UNREADABLE if _held(store, key) else ""
 
 
@@ -2193,9 +2248,18 @@ def active(config: RuntimeConfig, state: RuntimeState) -> tuple[Annotation, ...]
     """This process's copy, loading it once if no collection has run yet."""
     with state.annotation_lock:
         cached = state.annotations
-    if cached is not None:
-        return cast("tuple[Annotation, ...]", cached)
-    return refresh(config, state)
+    if cached is None:
+        return refresh(config, state)
+    entries = cast("tuple[Annotation, ...]", cached)
+    # Goal history can open before the next board collection notices a replacement.
+    if not any("claude_id" in entry for entry in entries):
+        return entries
+    paths = _claude_paths(config)
+    return tuple(
+        entry
+        for entry in entries
+        if "claude_id" not in entry or entry["claude_id"] == _native_id(paths.get(entry["sid"]))
+    )
 
 
 def held_key(held: frozenset[tuple[str, str]], harness: Any, sid: Any) -> bool:
@@ -2206,10 +2270,7 @@ def held_key(held: frozenset[tuple[str, str]], harness: Any, sid: Any) -> bool:
 def find(entries: Iterable[Annotation], harness: Any, sid: Any) -> Annotation | None:
     """The annotation bound to this exact session, or nothing.
 
-    On the FULL session id. `sessions.py` publishes both an eight-character
-    display prefix and the full id on every row, so exact binding needs no new
-    identity work, and keying on the prefix would let one session's words appear
-    under another's name.
+    Claude prefix entries have already passed the private owner check on load.
     """
     key = _key(harness, sid)
     for entry in entries:
@@ -4036,13 +4097,16 @@ def _forget_discard(entry: Annotation) -> Annotation | None:
         return entry
     if not entry.get("group"):
         return None
-    return {
+    kept: Annotation = {
         "harness": entry["harness"],
         "sid": entry["sid"],
         "revisions": (),
         "group": entry["group"],
         "written": entry.get("written") or entry["discarded"],
     }
+    if "claude_id" in entry:
+        kept["claude_id"] = entry["claude_id"]
+    return kept
 
 
 def forget(config: RuntimeConfig) -> str:
@@ -4086,18 +4150,21 @@ def forget(config: RuntimeConfig) -> str:
         kept = tuple(
             replacement for entry in entries if (replacement := _forget_discard(entry)) is not None
         )
-        kept_codex = any(
+        kept_unbound = any(
             raw.get("revisions") == []
             and reading.valid_prompt_time(raw.get("discarded")) is not None
-            and codex_id_capped(raw.get("harness"), raw.get("sid"))
+            and (
+                codex_id_capped(raw.get("harness"), raw.get("sid"))
+                or claude_prefix(*_key(raw.get("harness"), raw.get("sid")))
+            )
             for raw in store.kept_raw
         )
         if not any(is_discarded(entry) for entry in entries):
-            return FORGET_KEPT_CODEX if kept_codex else FORGET_NOTHING
+            return FORGET_KEPT_UNBOUND if kept_unbound else FORGET_NOTHING
         if not store.writable:
             return FORGET_UNWRITABLE
         if _write(config, kept, diagnostic_sink=silent, raw=store.kept_raw):
-            return FORGET_SWEPT_EXCEPT_CODEX if kept_codex else FORGET_SWEPT
+            return FORGET_SWEPT_EXCEPT_UNBOUND if kept_unbound else FORGET_SWEPT
         return FORGET_UNWRITABLE
 
 
