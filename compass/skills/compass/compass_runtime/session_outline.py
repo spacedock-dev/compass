@@ -773,6 +773,50 @@ def _advance_parent(
         return _advance_once(config, request, None, fresh_only=restart.fresh_only, retry=False)
 
 
+def _without_finished_history(progress: _Progress) -> _Progress:
+    checkpoint = progress.checkpoint
+    if checkpoint is None:
+        return progress
+
+    def trim(stream: session_source.OutlineCheckpoint) -> session_source.OutlineCheckpoint:
+        # Until forward EOF these locators still reconcile the preview. After EOF
+        # the filters alone can safely force a fresh read on the next repeat.
+        if stream.resolved and stream.frontier and stream.frontier.end_offset == stream.stamp[2]:
+            return replace(stream, resolved=())
+        return stream
+
+    root = trim(checkpoint)
+    children = tuple((path, trim(child)) for path, child in checkpoint.children)
+    if root is checkpoint and children == checkpoint.children:
+        return progress
+    return replace(progress, checkpoint=replace(root, children=children))
+
+
+def _admit_progress(
+    previous: _FactGraph | None, progress: _Progress, page: session_source.SourcePage | None = None
+) -> _FactGraph | None:
+    # Reserve half the combined graph budget for a sticky refusal and its prior projection.
+    working = replace(
+        _FACT_LIMITS, bytes=_FACT_LIMITS.bytes // 2, objects=_FACT_LIMITS.objects // 2
+    )
+    admitted = _merge_facts(
+        previous, _observations(page) if page else (), extras=progress, limits=working
+    )
+    if not admitted.limited:
+        return admitted.graph
+    # Admission charges both checkpoints. Evict optional history from both together.
+    trimmed = _without_finished_history(progress)
+    prior = previous
+    if previous and isinstance(previous.extras, _Progress):
+        old = _without_finished_history(previous.extras)
+        if old is not previous.extras:
+            prior = replace(previous, extras=old)
+    if trimmed is progress and prior is previous:
+        return None
+    retry = _merge_facts(prior, _observations(page) if page else (), extras=trimmed, limits=working)
+    return None if retry.limited else retry.graph
+
+
 def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfirmed answers in one ordered flow
     config: RuntimeConfig,
     request: _Request,
@@ -868,30 +912,26 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
     coverage = replace(page.coverage, complete=checkpoint.complete) if page.coverage else None
     terminal = checkpoint.done and not checkpoint.confirming
     progress = _Progress(identity, checkpoint, coverage, ({}, plan), terminal, stamps)
-    # Reserve half the combined graph budget for a sticky refusal and its prior projection.
-    working = replace(
-        _FACT_LIMITS, bytes=_FACT_LIMITS.bytes // 2, objects=_FACT_LIMITS.objects // 2
-    )
-    admitted = _merge_facts(previous, _observations(page), extras=progress, limits=working)
-    if admitted.limited or admitted.graph is None:
+    admitted = _admit_progress(previous, progress, page)
+    if admitted is None or not isinstance(admitted.extras, _Progress):
         return _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
-    answer = _project_parent(admitted.graph, progress, config, harness, sid)
-    progress = replace(progress, result=(answer, plan))
-    published = _merge_facts(admitted.graph, (), extras=progress, limits=working)
-    if published.limited or published.graph is None:
+    answer = _project_parent(admitted, admitted.extras, config, harness, sid)
+    progress = replace(admitted.extras, result=(answer, plan))
+    published = _admit_progress(admitted, progress)
+    if published is None:
         return _limit_parent(previous, identity, config, harness, sid, stamps=stamps)
     # Do not cache an evidence-free time cut; retain an accepted prefix across time cuts.
     empty = (
         not previous
         # Comparing a later result can exhaust the clock before the restart reads a byte.
         and not checkpoint.fresh_only
-        and not published.graph.facts
+        and not published.facts
         and not checkpoint.accepted
         and page.bytes_read == 0
         and not checkpoint.complete
         and not checkpoint.children
     )
-    return progress.result, None if empty else published.graph
+    return progress.result, None if empty else published
 
 
 def for_session(

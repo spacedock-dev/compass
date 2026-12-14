@@ -2797,6 +2797,9 @@ def _tools(
     )
     pending: list[PendingCall] = []
     entries: list[SourceEntry] = []
+    # A repeat already has a position. Schedule its comparison at the first result
+    # so a deadline cannot accept that result while giving back a later duplicate.
+    positions.update((key, result_rows[key]) for key in read.repeats if key in result_rows)
     groups = _tool_groups(calls, positions, result_rows, rewrite_rows, pending)
     ordered = sorted(groups)
     cut = len(read.rows)
