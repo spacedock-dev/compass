@@ -66,6 +66,8 @@ _STATUS_CUE = re.compile(
     r"|(?:login|machine) +\S+ +password)\b(?P<join>[ ,'\u2019-]+)(?=\S)",
     re.IGNORECASE,
 )
+# A netrc entry puts a machine, login or account before "default password <word>".
+_NETRC_ENTRY = re.compile(r"\b(?:machine|login|account)\b", re.IGNORECASE)
 
 
 def _credential_in_label(text: str) -> bool:
@@ -77,10 +79,16 @@ def _credential_in_label(text: str) -> bool:
         value = text[match.end() :]
         # Judge the entire tail. A second word can hide a later value from a one-word scan.
         if not (
-            prefix.endswith((" ", "-"))
-            and any(char.isalpha() for char in prefix)
-            and match["join"].isspace()
-            and _named_after_cue(cue, value)
+            match["join"].isspace()
+            and not (cue == "default password" and _NETRC_ENTRY.search(prefix))
+            and (
+                (
+                    prefix.endswith((" ", "-"))
+                    and any(char.isalpha() for char in prefix)
+                    and _named_after_cue(cue, value)
+                )
+                or _lowercase_after_scheme(cue, value)
+            )
         ):
             return True
         allowed = (match[0], value)
@@ -103,7 +111,22 @@ def _named_after_cue(cue: str, value: str) -> bool:
     )
 
 
-def _encoded_credential(cue: str, value: str) -> bool:
+# A lone lowercase word after a scheme names a step, as in "Token review". A password can be
+# a plain word, so the login and default password cues never take this route.
+_SCHEME_CUES = frozenset({"basic", "token", "bearer", "ntlm", "negotiate", "authorization"})
+_LOWERCASE_WORD = re.compile(r"[a-z]{1,15}")
+
+
+def _lowercase_after_scheme(cue: str, value: str) -> bool:
+    # Random base64 is almost never all lowercase, so only a decoded login refuses one here.
+    return (
+        cue in _SCHEME_CUES
+        and _LOWERCASE_WORD.fullmatch(value) is not None
+        and not _encoded_credential(cue, value, canonical=False)
+    )
+
+
+def _encoded_credential(cue: str, value: str, *, canonical: bool = True) -> bool:
     # A decoded login refuses either cue, even with nonzero pad bits. After Basic, any
     # canonical base64 is ambiguous, including eight letters with one initial capital.
     try:
@@ -111,7 +134,7 @@ def _encoded_credential(cue: str, value: str) -> bool:
     except ValueError:
         return False
     return b":" in decoded or (
-        cue == "basic" and base64.b64encode(decoded).decode().rstrip("=") == value
+        canonical and cue == "basic" and base64.b64encode(decoded).decode().rstrip("=") == value
     )
 
 

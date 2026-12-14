@@ -1838,7 +1838,8 @@ class TrackerStatusDiagnosisTest(TrackerTestCase):
         self.assertNotIn("status_help", plan)
 
     def test_a_reader_can_locate_a_withheld_tracker_status_without_seeing_its_value(self) -> None:
-        cases = private_cue_statuses()
+        # Sixteen letters after the cue run past a plan file's 32 characters, so only here.
+        cases = (*private_cue_statuses(), ("Ops default password ", "A".ljust(16, "b")))
         self.read_statuses_from_both_trackers(tuple(label + value for label, value in cases))
         text = self.diagnose()
         output = self.diagnose(as_json=True)

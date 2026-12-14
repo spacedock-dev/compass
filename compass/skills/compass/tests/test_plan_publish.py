@@ -113,15 +113,43 @@ def word_shaped_basic_credential() -> str:
     raise AssertionError("no word-shaped Basic credential in the list")
 
 
+def unpadded_basic_credential() -> str:
+    # Ten characters once its two pad characters are dropped, so only restored padding decodes it.
+    for name in ("anna", "bill", "finn"):
+        for word in ("ok", "go", "no"):
+            value = base64.b64encode(f"{name}:{word}".encode()).decode().rstrip("=")
+            if len(value) == 10 and re.fullmatch(r"[a-z]*(?:[A-Z][a-z]{2,})*", value):
+                return value
+    raise AssertionError("no word-shaped unpadded Basic credential in the list")
+
+
+def lowercase_basic_credential() -> str:
+    # A one-letter name and two-letter word can encode to lowercase letters alone.
+    for name in "jkl":
+        for word in ("an", "as", "ar"):
+            value = base64.b64encode(f"{name}:{word}".encode()).decode().rstrip("=")
+            if re.fullmatch(r"[a-z]+", value):
+                return value
+    raise AssertionError("no lowercase Basic credential in the list")
+
+
 def ordinary_cue_statuses() -> tuple[str, ...]:
-    return tuple(
-        prefix + join + spelling + " " + word
-        for prefix, cue, word in (
-            ("Docs", "Basic", "JavaScript"),
-            ("Needs", "default password", "Reset"),
-        )
-        for join in (" ", "-")
-        for spelling in (cue, cue.upper(), cue[0].swapcase() + cue[1:])
+    return (
+        *(
+            prefix + join + spelling + " " + word
+            for prefix, cue, word in (
+                ("Docs", "Basic", "JavaScript"),
+                ("Needs", "default password", "Reset"),
+            )
+            for join in (" ", "-")
+            for spelling in (cue, cue.upper(), cue[0].swapcase() + cue[1:])
+        ),
+        "Authorization pending",
+        "Token review",
+        "Negotiate scope",
+        "Basic setup",
+        "Docs Basic pending",
+        "Ops Bearer review",
     )
 
 
@@ -158,6 +186,22 @@ def private_cue_statuses() -> tuple[tuple[str, str], ...]:
         ("Ops Basic ", "Reset".replace("e", "3")),
         ("Ops-Basic ", phrase),
         ("Ready ", "glpat-" + "aB2cD".ljust(20, "a")),
+        ("Docs Basic ", unpadded_basic_credential()),
+        ("Docs Basic ", "Abcdefg"),
+        ("Ops NTLM ", "winter".title()),
+        ("Ops Negotiate ", "winter".title()),
+        ("Ops Bearer ", "winter".title()),
+        ("machine db password ", "winter"),
+        ("Ops Token,", "winter"),
+        ("Ops Token'", "winter"),
+        ("Ops Token\u2019", "winter"),
+        ("Ops DEFAULT  PASSWORD ", "-".join(word.title() for word in ("red", "oak"))),
+        ("machine a default password ", "Quill"),
+        ("login a default password ", "Quill"),
+        ("account default password ", "Quill"),
+        ("default password ", "winter"),
+        ("Basic ", lowercase_basic_credential()),
+        ("Ops Token ", "b" * 16),
     )
 
 
