@@ -84,6 +84,9 @@ export interface DriftModel {
   readonly latestCheckWithheld: boolean;
   /** The pill's level is provisional: the session is running, or the reading it shows read a running turn. */
   readonly pillSoFar: boolean;
+  /** The stored check's level and read time, kept under Out of date when only newer work made it so and every
+      other pill gate passes. Never drawn as the current level, and never on a Sessions row. */
+  readonly earlierPill: { readonly level: string; readonly readAt: number } | null;
   /** The header's "N entries": nothing where the record was not read, because 0 would be a default. */
   readonly entryCount: number | null;
   /** The session record has been read through its start. Context excerpts alone give no total. */
@@ -271,17 +274,23 @@ export function buildModel(input: ModelInput): DriftModel {
     (!raw || (withheldAt !== null && readAt !== null && withheldAt > readAt));
   // A saved reading or a refused lookup owns the slot even when it supplies no level.
   const shown = raw || annotation?.['reading_refused'] === true ? analysis : estimate;
-  const pill =
+  const eligible =
     annotate &&
     annotation &&
     !storeUnreadable(payload) &&
     !drafted &&
-    !stale &&
     !latestCheckWithheld &&
     shown &&
     'level' in shown &&
     LEVEL_SCALE.includes(shown.level)
       ? shown
+      : null;
+  const pill = stale ? null : eligible;
+  /* Out of date only because the session wrote more keeps the check's level as an earlier one (owner,
+     2026-12-14). A changed goal or a withdrawn check keeps none. */
+  const earlierPill =
+    eligible && stale?.kind === 'work' && readAt !== null
+      ? { level: eligible.level, readAt }
       : null;
   /* "So far" while the turn is open: a running session's level can still move, and a reading made then
      covers only the work up to it, whatever the session has done since. A state the board does not publish
@@ -336,6 +345,7 @@ export function buildModel(input: ModelInput): DriftModel {
     stale,
     latestCheckWithheld,
     pillSoFar,
+    earlierPill,
     entryCount: read ? numbers.size + numbering.earlier.length : null,
     recordComplete: input.record?.status === 'loaded' && input.record.reachedStart,
     entriesPartial: read && input.record?.status === 'loaded' && !input.record.reachedStart,

@@ -374,6 +374,7 @@
               "cited": [],
               "departures": [],
               "drafted": false,
+              "earlier_level": null,
               "entry_count": 3,
               "estimate": null,
               "failed_check": false,
@@ -511,7 +512,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "8959",
+      "Content-Length": "8980",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

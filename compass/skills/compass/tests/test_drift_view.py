@@ -317,6 +317,45 @@ class StaleReadingTest(unittest.TestCase):
     def test_compass_s_own_turn_is_not_new_work(self) -> None:
         self.assertIsNone(view(BY_NAME["compass-s-own-turn-is-not-new-work"])["stale"])
 
+    def test_a_person_keeps_the_earlier_level_when_only_new_work_made_it_out_of_date(
+        self,
+    ) -> None:
+        for name, level in (
+            ("a-person-keeps-the-earlier-level-of-a-check-new-work-made-out-of-date", "medium"),
+            ("a-person-keeps-the-earlier-level-while-the-session-keeps-writing", "high"),
+        ):
+            with self.subTest(name):
+                shown = view(BY_NAME[name])
+
+                self.assertEqual("work", shown["stale"]["kind"])
+                # The current level stays withheld; the earlier one is published beside it.
+                self.assertIsNone(shown["pill"])
+                self.assertEqual({"level": level, "read_at": 200}, shown["earlier_level"])
+
+    def test_a_person_keeps_no_earlier_level_where_anything_but_new_work_withholds_it(
+        self,
+    ) -> None:
+        for name in (
+            "a-person-keeps-no-earlier-level-once-the-goal-changed",
+            "a-person-keeps-no-earlier-level-of-a-withdrawn-check",
+            "a-person-keeps-no-earlier-level-behind-a-newer-withheld-check",
+            "a-person-keeps-no-earlier-level-from-an-unreadable-store",
+            "a-person-keeps-no-earlier-level-once-what-the-check-read-changed",
+            "a-person-keeps-no-earlier-level-on-codex",
+        ):
+            with self.subTest(name):
+                shown = view(BY_NAME[name])
+
+                self.assertIsNotNone(shown["stale"])
+                self.assertIsNone(shown["pill"])
+                self.assertIsNone(shown["earlier_level"])
+
+    def test_a_current_reading_publishes_its_level_and_no_earlier_one(self) -> None:
+        shown = view(BY_NAME["a-departure-reading-draws-the-level-the-server-computed"])
+
+        self.assertEqual("medium", shown["pill"]["level"])
+        self.assertIsNone(shown["earlier_level"])
+
 
 class RecordPageSizeTest(unittest.TestCase):
     def test_the_drift_view_merges_the_same_first_page_the_page_loads(self) -> None:

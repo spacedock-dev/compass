@@ -2036,8 +2036,7 @@ def derive(
         == "failed-check"
     )
     shown = analysis if owned else estimate
-    pill = None
-    if (
+    eligible = bool(
         shown
         and "level" in shown
         and shown["level"] in _LEVEL_SCALE
@@ -2045,9 +2044,20 @@ def derive(
         and parts.annotation is not None
         and not _text(payload.get("annotate_unreadable"))
         and not parts.drafted
-        and stale is None
         and not withheld
-    ):
+    )
+    # Out of date only because the session wrote more keeps the check's level as an earlier one,
+    # never as the pill; a changed goal or a withdrawn check keeps none, per the
+    # [owner's amendment](docs/design-reading-a-session.md#amended-2026-12-14-owner-new-work-keeps-the-earlier-level).  # noqa: E501
+    read_at = _number(_get(raw, "read_at"))
+    newer_work = stale is not None and stale["kind"] == "work"
+    earlier = (
+        {"level": shown["level"], "read_at": read_at}
+        if eligible and shown and newer_work and read_at is not None
+        else None
+    )
+    pill = None
+    if eligible and shown and stale is None:
         pill = {
             "level": shown["level"],
             "source": "analysis" if owned else shown["source"],
@@ -2074,6 +2084,7 @@ def derive(
         # pill, not inside it.
         "so_far": parts.shape is not None and parts.shape.scope == "mid-flight",
         "stale": stale,
+        "earlier_level": earlier,
         "latest_check_withheld": withheld,
         "failed_check": failed_check,
     }
