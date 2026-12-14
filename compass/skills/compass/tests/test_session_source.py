@@ -1542,8 +1542,13 @@ class SessionSourceTest(unittest.TestCase):
                 if checkpoint.replay:
                     self.assertFalse(checkpoint.complete)
                     self.assertFalse(checkpoint.done)
-                    self.assertIn(
-                        "classification_pending", [gap.reason for gap in page.coverage.unread]
+                    self.assertEqual(
+                        {stream for stream, _ in checkpoint.replay},
+                        {
+                            gap.stream
+                            for gap in page.coverage.unread
+                            if gap.reason == "classification_pending"
+                        },
                     )
                 for (old, new), offset in zip(
                     page.replacements, page.replacement_observations, strict=True

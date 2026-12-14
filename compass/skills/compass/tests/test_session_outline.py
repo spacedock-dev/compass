@@ -1250,6 +1250,7 @@ class SessionOutlineTest(unittest.TestCase):
             self.assertIn(
                 "outline_dependency_limit", [gap["reason"] for gap in answer["coverage"]["unread"]]
             )
+            self.assertEqual({"parent"}, {gap["stream"] for gap in answer["coverage"]["unread"]})
             with mock.patch.object(
                 self.source,
                 "_read_outline",
@@ -2169,12 +2170,27 @@ class SessionOutlineTest(unittest.TestCase):
                 transcript.save(self.path)
 
     def test_child_polls_replay_canonical_order_and_complete_all_streams(self) -> None:
-        parent = Transcript(self.root)
+        self._check_child_polls(self.root)
+
+    def test_the_reader_can_finish_child_outlines_across_preview_splits(self) -> None:
+        # The recorded cwd changes every line's length. At 16 bytes the forward page
+        # ends between the last previewed call and its result. Seeing the same call
+        # again must not require a spare dependency slot.
+        for width in (16, 32, 49, 50, 51, 68):
+            with self.subTest(width=width):
+                self.state = build_runtime_state(self.config, started=1)
+                self._check_child_polls(Path("x" * width))
+        with mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0):
+            self.state = build_runtime_state(self.config, started=1)
+            self._check_child_polls(Path("x" * 16))
+
+    def _check_child_polls(self, cwd: Path) -> None:
+        parent = Transcript(cwd)
         for number in range(10):
             parent.prompt(f"Parent phase {number}. " + "padding " * 60)
             parent.bash(f"pytest tests/parent_{number}.py", "1 passed")
         parent.save(self.path)
-        child = Transcript(self.root)
+        child = Transcript(cwd)
         child.bash("pytest tests/child_first.py", "1 failed", is_error=True)
         call = child.call("Bash", {"command": "pytest tests/old.py"})
         for number in range(5):
@@ -2185,7 +2201,7 @@ class SessionOutlineTest(unittest.TestCase):
         child.result(call, "1 passed")
         child.bash("pytest tests/backward.py", "1 passed")
         child.rows[-2]["timestamp"] = child.rows[0]["timestamp"]
-        sibling = Transcript(self.root)
+        sibling = Transcript(cwd)
         sibling.bash("pytest tests/sibling.py", "1 passed")
         for transcript, name in (
             (child, "agent-ab12.jsonl"),
@@ -2213,18 +2229,14 @@ class SessionOutlineTest(unittest.TestCase):
             ),
             meter._meter_source_reads() as reads,
         ):
+            streams: set[str] = set()
             for _poll in range(80):
                 before = reads[0]
                 result, plan = self.outline.for_session_with_plan(
                     config, self.state, "claude", "root"
                 )
                 self.assertLessEqual(reads[0] - before, 2800)
-                self.assertTrue(
-                    all(
-                        region["stream"] in {"parent", "agent-ab12", "workflows/owned/agent-ab12"}
-                        for region in result["coverage"]["unread"]
-                    )
-                )
+                streams.update(region["stream"] for region in result["coverage"]["unread"])
                 if _poll == 0:
                     self.assertFalse(result["coverage"]["complete"])
                     self.assertTrue(
@@ -2236,6 +2248,7 @@ class SessionOutlineTest(unittest.TestCase):
                 result["coverage"]["complete"],
                 "bounded child polls never reached all-stream completion",
             )
+            self.assertLessEqual(streams, {"parent", "agent-ab12", "workflows/owned/agent-ab12"})
             self.assertEqual(expected["blocks"], result["blocks"])
             self.assertIsNotNone(plan)
             self.assertFalse(plan["complete"])

@@ -397,12 +397,21 @@ def _outline_call_history(
         rewrite = _outline_latest(read, rewrites.get(key), old.rewrite if old else None)
         result = _outline_latest(read, results.get(key), old.result if old else None)
         position = min(history, key=lambda item: item.position[0]).position
-        # A physical result alone already has the right authority. Reclassify when
-        # the page paired different rows, or emitted a provisional title to retire.
+        # A forward page can end at the very call the preview already resolved.
+        # Its earlier observation cannot displace the result, but a different
+        # provisional title still needs replay to retire it.
+        previewed = (
+            old is not None
+            and old.result is not None
+            and old.result.start >= read.cursor.end_offset
+            and call is not None
+            and call.fact_ids == old.fact_ids
+        )
         replay = old is not None and (
             (row is not None and read.row_cursors[row].line_start != old.line.start)
             or position != old.position
-            or (old.result is not None and (key not in results or rewrite != old.rewrite))
+            or (old.result is not None and key not in results and not previewed)
+            or (old.result is not None and rewrite != old.rewrite)
             or (old.revision > 0 and (rewrite != old.rewrite or result != old.result))
         )
         fact_ids = tuple(dict.fromkeys(fact for item in history for fact in item.fact_ids))
@@ -1193,8 +1202,6 @@ def _outline_preview(
     unread = _outline_missing(
         checkpoint.accepted, checkpoint.stamp[2], gaps, budget.reason or "bytes"
     )
-    if children:
-        unread.append(UnreadRegion(0, 0, "children_not_read", "children"))
     coverage = SourceCoverage(
         complete,
         entries[0].fact_id if entries and not complete else None,
@@ -1347,6 +1354,7 @@ def _outline_child(path: str, child: str, stamp: Stamp | None, sid: str) -> Outl
 
 def _outline_unread(checkpoint: OutlineCheckpoint, reason: str) -> tuple[UnreadRegion, ...]:
     regions = []
+    pending = {stream for stream, _ in checkpoint.replay}
     for current in (checkpoint, *(child for _, child in checkpoint.children)):
         frontier = current.frontier
         missing_reason = (
@@ -1372,8 +1380,8 @@ def _outline_unread(checkpoint: OutlineCheckpoint, reason: str) -> tuple[UnreadR
         regions.extend(gap for gap in current.gaps if gap.start_offset == gap.end_offset)
         if current.confirmed != current.stamp:
             regions.append(UnreadRegion(0, 0, "unconfirmed", current.stream))
-    if checkpoint.replay:
-        regions.append(UnreadRegion(0, 0, "classification_pending", "classification"))
+        if current.stream in pending:
+            regions.append(UnreadRegion(0, 0, "classification_pending", current.stream))
     return tuple(regions)
 
 
@@ -2035,6 +2043,7 @@ def _outline_refusal(
     reason: str,
 ) -> tuple[SourcePage, OutlineCheckpoint | None]:
     stopped = None
+    stream = after.replay[0][0] if after and after.replay else "parent"
     if reason == "outline_dependency_limit":
         try:
             # Recovery validates the original admitted inventory, never stamps a new source
@@ -2056,7 +2065,7 @@ def _outline_refusal(
                 replay=(),
                 gaps=(
                     *stopped.gaps,
-                    UnreadRegion(0, 0, "outline_dependency_limit", "classification"),
+                    UnreadRegion(0, 0, "outline_dependency_limit", stream),
                 ),
             )
         except OSError:
@@ -2074,7 +2083,7 @@ def _outline_refusal(
         None,
         0,
         0,
-        (UnreadRegion(0, 0, reason, "children"),),
+        (UnreadRegion(0, 0, reason, stream),),
         "read" if harness == "claude" else "not_read",
         "read" if harness == "claude" else "not_admitted",
         () if harness == "claude" else _CODEX_NOTES,
