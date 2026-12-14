@@ -1609,9 +1609,9 @@ Within one record, the first row for a call sets its place in the outline. The l
 input, last hook rewrite and last result for that id determine what appears there, even
 when they fall in different updates. Until the forward read reaches the end, the checkpoint
 keeps verified line locations for resolved shell and write calls within its existing limits.
-A later result can then use the original input. A repeated call or a rewrite after a result
-queues a replay so the new facts replace the earlier ones before the outline can finish.
-Read-only tools such as Read produce no outline facts and need no such history.
+A later result can then use the original input. Within that read, a repeated call or a rewrite
+after a result queues a replay so the new facts replace the earlier ones before the outline
+can finish. Read-only tools such as Read produce no outline facts and need no such history.
 
 A later recorded write can withdraw a project declaration, a reader-listed script or a script-shell
 assumption used to classify an earlier check. The source carries the canonical withdrawal union
@@ -1680,17 +1680,21 @@ the identity, so a record that grows keeps its progress. A growing record resume
    The outline may change on a later update." The card's record counts still say which records
    were read in full. A stream stopped on a limit is never confirmed and is not marked
    unconfirmed: its limit already keeps the outline incomplete.
-5. **A row naming an earlier call.** After a resume, a row that names a call already resolved
-   (a repeated call row, a late result, a hook rewrite) makes the outline start over and read
-   fresh-only until it completes once, however often the record grows meanwhile. Two 32 KiB,
-   five-hash filters of call ids (those held before the resume and those seen since), held once
-   on the main record's checkpoint, recognise such a row after the locators expire. A false
-   positive only costs a restart. A row counts as seen only once the refresh keeps it: when
-   classification reaches the deadline and gives rows back, they are read again next time and
-   their ids are not recorded, or the record would name its own earlier rows and start over on
-   every later write. A restart or a refusal writes one line to the daemon log: the record
-   that stopped (main or helper), a reason token and a byte offset within that record, nothing the
-   session said. A read that is already fresh-only logs when it begins, not on each growth after,
+5. **A row naming an earlier call.** After a resume, Compass keeps the first position of a
+   resolved call if the repeated input matches, including its time, directory and effective
+   command. It checks a hook rewrite against the command that ran and classifies a later
+   result again to compare the facts the outline shows. The checkpoint keeps digests and
+   line locations for up to 256 recent resolved shell and write calls per stream after the
+   forward read finishes. Calls held for dependency replay follow the replay rules above.
+   Two 32 KiB, five-hash filters on the main checkpoint remember call ids seen before and
+   since the resume. If a filter matches and the facts differ or the evidence is gone, the
+   outline starts over and reads fresh-only until it completes once, however often the record
+   grows meanwhile. A false positive only costs a restart. A row counts as seen only once the
+   refresh keeps it. When classification reaches the deadline and gives rows back, they are
+   read again next time. Recording their ids too soon would make the record name its own
+   earlier rows and start over on every later write. For a restart or refusal, the daemon logs
+   one line naming the record (main or helper), a reason token and a byte offset within that
+   record. It logs nothing the session said. A read that is already fresh-only logs when it begins, not on each growth after,
    and a record that fits one refresh restarts without a line.
 6. **Unreadable helpers.** Up to eight unreadable helpers are opened again per refresh,
    round-robin, so one that recovers without its stamp changing is picked up. A recovered helper

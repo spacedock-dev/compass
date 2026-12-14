@@ -3752,6 +3752,104 @@ class OutlineResumeTest(unittest.TestCase):
         transcript.save(self.path)
         self.settle(self.small)
 
+    def test_the_reader_sees_the_same_checks_across_every_repeated_call_boundary(self) -> None:
+        for seed in range(50):
+            for allowance in (3000, 4000, 6000):
+                with self.subTest(seed=seed, allowance=allowance):
+                    rng = random.Random(seed)
+                    config = dataclasses.replace(self.config, session_outline_max_bytes=allowance)
+                    transcript = Transcript(Path("/nonexistent/compass-review"))
+                    transcript.prompt("First request")
+                    call = transcript.bash("pytest tests/A.py", "1 passed")
+                    for n in range(15):
+                        transcript.prompt(f"Next {n} " + "pad " * rng.randrange(30, 90))
+                    transcript.save(self.path)
+                    self.state = build_runtime_state(config, started=1)
+                    for n in range(5):
+                        self.check(self.poll(config), config)
+                        before = len(transcript.rows)
+                        transcript.rows.append(dict(transcript.rows[1], uuid=f"repeat{n}"))
+                        if rng.randrange(3) == 0:
+                            transcript.hook_rewrite(call, hook_stdout("pytest tests/B.py"))
+                        if rng.randrange(2):
+                            failed = rng.choice((True, False))
+                            transcript.result(
+                                call,
+                                "Exit code 1\n1 failed" if failed else "1 passed",
+                                is_error=failed,
+                            )
+                        self.append(transcript, before)
+                    self.settle(config)
+                    self.state = build_runtime_state(config, started=1)
+                    self.settle(config)
+
+    def test_the_reader_keeps_the_first_check_in_place_as_equivalent_rows_arrive(self) -> None:
+        transcript = self.large(10)
+        first = transcript.rows[1]
+        call = first["message"]["content"][0]["id"]
+        self.settle(self.small)
+        for action in ("repeat", "result", "rewrite", "both"):
+            before = len(transcript.rows)
+            transcript.prompt(f"Next request {action}")
+            if action in {"repeat", "both"}:
+                transcript.rows.append(dict(first, uuid=action))
+            if action in {"result", "both"}:
+                transcript.result(call, "2 passed", is_error=False)
+            if action == "rewrite":
+                transcript.hook_rewrite(call, hook_stdout("pytest tests/test_0.py"))
+            self.append(transcript, before)
+            answer = self.poll(self.small)
+            self.assertTrue(answer["coverage"]["complete"], action)
+            self.check(answer, self.small)
+
+    def test_the_reader_gets_a_fresh_outline_when_a_repeat_changes_the_check(self) -> None:
+        for change in ("command", "time", "rewrite", "missing"):
+            with self.subTest(change=change):
+                self.state = build_runtime_state(self.config, started=1)
+                transcript = self.large(10)
+                first = transcript.rows[1]
+                call = first["message"]["content"][0]["id"]
+                with mock.patch.object(
+                    self.source,
+                    "_OUTLINE_RESOLVED_LIMIT",
+                    1 if change == "missing" else self.source._OUTLINE_RESOLVED_LIMIT,
+                ):
+                    self.settle(self.small)
+                before = len(transcript.rows)
+                row = json.loads(json.dumps(first))
+                row["uuid"] = "again"
+                if change == "command":
+                    row["message"]["content"][0]["input"]["command"] = "pytest tests/new.py"
+                elif change == "time":
+                    row["timestamp"] = transcript.rows[-1]["timestamp"]
+                elif change == "rewrite":
+                    transcript.hook_rewrite(call, hook_stdout("pytest tests/new.py"))
+                if change != "rewrite":
+                    transcript.rows.append(row)
+                self.append(transcript, before)
+                answer = self.poll(self.small)
+                self.assertFalse(answer["coverage"]["complete"])
+                self.assertTrue(self.kept().fresh_only)
+                self.settle(self.small)
+
+    def test_the_reader_keeps_the_rewritten_check_when_the_typed_call_returns(self) -> None:
+        transcript = Transcript(Path("/nonexistent/compass-review"))
+        transcript.prompt("Check the change")
+        call = transcript.call("Bash", {"command": "echo original"})
+        transcript.hook_rewrite(call, hook_stdout("pytest tests/A.py"))
+        transcript.result(call, "1 passed", is_error=False)
+        for n in range(12):
+            transcript.prompt(f"Later request {n} " + "pad " * 40)
+        transcript.save(self.path)
+        self.settle(self.small)
+        before = len(transcript.rows)
+        transcript.rows.append(dict(transcript.rows[1], uuid="repeat"))
+        transcript.result(call, "2 passed", is_error=False)
+        self.append(transcript, before)
+        answer = self.poll(self.small)
+        self.assertTrue(answer["coverage"]["complete"])
+        self.check(answer, self.small)
+
     def test_a_bounded_fuzz_never_shows_a_whole_outline_with_other_facts(self) -> None:
         for seed in range(60):
             with self.subTest(seed=seed):

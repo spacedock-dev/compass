@@ -883,6 +883,8 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
     # Do not cache an evidence-free time cut; retain an accepted prefix across time cuts.
     empty = (
         not previous
+        # Comparing a later result can exhaust the clock before the restart reads a byte.
+        and not checkpoint.fresh_only
         and not published.graph.facts
         and not checkpoint.accepted
         and page.bytes_read == 0
