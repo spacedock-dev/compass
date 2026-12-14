@@ -60,6 +60,16 @@ describe('a Can’t tell over files changed with no check after them', () => {
       ['a pass the listing dropped', { ...SCAN, check_runs: 2, passed: 2 }, [pass('c1', true)]],
       ['a failed check', { ...SCAN, check_runs: 1, failed: 1 }, []],
       ['a check with no result of its own', { ...SCAN, check_runs: 1, not_recorded: 1 }, []],
+      [
+        'a check with no result of its own beside a pass before the last change',
+        { ...SCAN, check_runs: 2, passed: 1, not_recorded: 1 },
+        [pass('c1', true)],
+      ],
+      [
+        'a listed passing command standing in for an unlisted check pass',
+        { ...SCAN, check_runs: 1, passed: 1 },
+        [pass('k1', true, 'command')],
+      ],
       ['a background launch', { ...SCAN, background: 1 }, []],
       ['a CI read with no result', { ...SCAN, ci_not_recorded: 1 }, []],
       ['a CI read that failed', { ...SCAN, ci_failed: 1 }, []],
