@@ -838,10 +838,29 @@ class APersonSharingAuthorization(unittest.TestCase):
             self.assert_shared_text(f"{scheme} {value}", f"{scheme} …REDACTED")
 
     def test_a_person_can_name_basic_authentication_in_prose(self) -> None:
-        for raw in ("Authorization: Basic Authentication is deprecated here",):
-            for mask in (records.redact_secrets, records.mask_prose):
-                with self.subTest(mask=mask.__name__):
-                    self.assertIn("Authentication", mask(raw))
+        for raw in (
+            "Authorization: Basic Authentication is deprecated here",
+            "Authorization: Basic Authentication",
+            'Use "Authorization: Basic Authentication"',
+            "Basic Authentication",
+            "Supports Basic Authentication, OAuth, and SAML",
+            "Use `Basic Authentication` here",
+        ):
+            self.assert_shared_text(raw, raw)
+
+    def test_a_person_can_read_capitalized_words_after_a_scheme(self) -> None:
+        for raw in (
+            "Basic Settings",
+            "Basic Tutorials",
+            "Learn Basic Concepts, then advanced topics",
+            "Authorization: Token Rotation is good practice",
+            "Authorization%3A%20Token%20Rotation",
+            "Token Validation",
+            "Token Overview",
+            "Negotiate Kerberos",
+            "NTLM Handshake",
+        ):
+            self.assert_shared_text(raw, raw)
 
     def test_a_person_can_share_encoded_basic_padding_without_publishing_the_value(self) -> None:
         for value in (

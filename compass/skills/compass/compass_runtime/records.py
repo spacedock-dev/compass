@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import binascii
 import hashlib
 import heapq
 import ipaddress
@@ -667,8 +668,7 @@ _KEY_ASSIGNMENT_NAME_RE: Final = re.compile(
 _AUTH_CREDENTIAL_WORD: Final = re.compile(r"(?=[A-Za-z0-9._~+/=-]*[0-9+/=])[A-Za-z0-9._~+/=-]{12,}")
 _AUTH_PLACEHOLDER: Final = re.compile(r"(?:<[^<>]*>|\{[^{}]*\}|\.{3,})$")
 _BEARER_TOKEN_PLACEHOLDER: Final = re.compile(r"<token>|%3[Cc]token%3[Ee]")
-# Unpadded base64 of a short `user:pass` can look just like a capitalized word.
-_BASIC_BASE64: Final = re.compile(r"(?=[^a-z]*[a-z])(?=[^A-Z]*[A-Z])[A-Za-z0-9+/]{8,}={0,2}")
+_BASIC_BASE64: Final = re.compile(r"(?=[^a-z]*[a-z])(?=.[^A-Z]*[A-Z])[A-Za-z0-9+/]{8,}={0,2}")
 _AUTH_TOKEN_SCHEMES: Final = frozenset({"basic", "token", "negotiate", "ntlm"})
 # These are instructions about Basic rather than literal header values. With an
 # explicit Basic header, even a tiny, otherwise shapeless value is a credential.
@@ -693,6 +693,23 @@ _BASIC_TOKEN_END: Final = re.compile(r"([A-Za-z0-9+/=]+)\]")
 _CURL_HEADER_FLAG: Final = re.compile(
     r"(?:^|\s)(?:-H[ \t]*|--(?:proxy-)?header(?:=|[ \t]+))[\"']?$"
 )
+
+
+def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
+    if _BASIC_BASE64.fullmatch(value):
+        return True
+    # A short Basic login can look like a capitalized word. Require its separator
+    # before hiding prose such as "Basic Settings" on the strength of that first letter.
+    if (
+        not re.fullmatch(r"(?i:basic)", scheme)
+        or value.lower() in _BASIC_PROSE
+        or not re.fullmatch(r"[A-Z](?=[^a-z]*[a-z])[a-z0-9+/]{7,}={0,2}", value)
+    ):
+        return False
+    try:
+        return b":" in binascii.a2b_base64(value + "=" * (-len(value) % 4))
+    except binascii.Error:
+        return False
 
 
 def _explicit_basic_value_is_secret(value: str, *, at_end: bool) -> bool:
@@ -914,7 +931,10 @@ def _mark_secret(
                     return None
             if not (
                 _AUTH_CREDENTIAL_WORD.fullmatch(value)
-                or (_BASIC_BASE64.fullmatch(value) and _AUTH_VALUE_END.match(match.string, last))
+                or (
+                    _AUTH_VALUE_END.match(match.string, last)
+                    and _standalone_base64_is_secret(match.group("schemeword"), value)
+                )
             ):
                 return None
         elif name in {"authbare", "authencoded"}:
