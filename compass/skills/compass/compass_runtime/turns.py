@@ -44,7 +44,8 @@ def _turn_signal(record: Any, harness: str) -> tuple[str, Any] | None:
 def _note_untimestamped(st: dict[str, Any], record: Any) -> None:
     """Track whether what follows the last timestamped record is only idle
     bookkeeping (`idle_seen`) or holds anything else (`tail_unknown`)."""
-    if isinstance(record, dict) and record.get("type") in IDLE_BOOKKEEPING_TYPES:
+    kind = record.get("type") if isinstance(record, dict) else None
+    if isinstance(kind, str) and kind in IDLE_BOOKKEEPING_TYPES:
         st["idle_seen"] = True
     else:
         st["tail_unknown"] = True
