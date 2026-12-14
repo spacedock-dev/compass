@@ -441,12 +441,22 @@ def _reading_step(  # noqa: PLR0911 - DriftLevelView orders the reasons for a mi
         return drift_steps.ABSENCE["too-early"]
     if coverage.get("goal_source") in ("excerpt", "unroomed"):
         return drift_steps.ABSENCE["excerpt-goal"]
-    if not has_lines:
-        # An established failure is the thing to fix first, with or without a done line.
-        return "fixCheck" if answer == "failed-check" else drift_steps.ABSENCE["no-lines"]
+    # An established failure is the thing to fix first, with or without a done line.
+    if not has_lines and answer == "failed-check":
+        return "fixCheck"
     if coverage.get("unread_checks", 0) > 0:
         return drift_steps.ABSENCE["cut-short"]
-    return drift_steps.reason(reasons, failed_check=answer == "failed-check")
+    # The board asks for a done line here. The panel saves none, and with none the goal is the one
+    # line (`levels.analysis_level`), so the reading's own reason chooses the step (#1492). A goal
+    # the reading found no end state in was answered above as goal-unclear.
+    return _goal_step(
+        drift_steps.reason(reasons, failed_check=answer == "failed-check"), has_lines=has_lines
+    )
+
+
+def _goal_step(name: str, *, has_lines: bool) -> str:
+    """With no saved line, the line a check must show done is the goal."""
+    return "runCheck" if name == "runCheckLine" and not has_lines else name
 
 
 def _early(view: Row, assessment: Row, coverage: Row, entries: list[drift_view.Entry]) -> bool:
@@ -482,15 +492,19 @@ def _next_step(
         )
     if view.get("malformed"):
         return drift_steps.ABSENCE["unreadable-reading"]
-    has_lines = any(
-        str(row.get(f"annotation_line_{k}") or "").strip()
-        for k in range(1, reading.MAX_OUTCOME_LINES + 1)
-    )
+    has_lines = _has_lines(row)
     if view.get("reading"):
         return _reading_step(
             view, row.get("annotation_assessment") or {}, has_lines, entries, answer, published
         )
     return _unchecked_step(board, row, view, has_lines)
+
+
+def _has_lines(row: Row) -> bool:
+    return any(
+        str(row.get(f"annotation_line_{k}") or "").strip()
+        for k in range(1, reading.MAX_OUTCOME_LINES + 1)
+    )
 
 
 def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | None:
@@ -648,21 +662,28 @@ def panel(
         if step
         else None
     )
-    line_steps = {
-        line["key"]: drift_steps.panel_step(
+    line_names = {
+        line["key"]: _goal_step(
             drift_steps.line(
                 line.get("why", ""),
                 line.get("limit", ""),
                 failed_check=answer == "failed-check",
             ),
-            press=False,
-            paused=paused,
+            has_lines=line["key"] != "goal" or _has_lines(row),
         )
         for line in view.get("lines", [])
         if available
         and answer != "goal-unclear"
         and line["state"] == "cant-tell"
         and not (line["key"] == "claims" and line.get("result") == reading.RESULT_UNVERIFIABLE)
+    }
+    line_steps = {
+        key: drift_steps.panel_step(name, press=False, paused=paused)
+        for key, name in line_names.items()
+        # With no saved line the goal row and a card about the goal are one step, though the card's
+        # sentence can carry the level note the row never does. A saved line's row stays: it says
+        # which line the card's "this line" means.
+        if not (key == "goal" and name == step and not _has_lines(row))
     }
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
