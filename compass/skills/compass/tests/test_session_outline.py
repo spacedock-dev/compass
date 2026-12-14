@@ -2926,12 +2926,7 @@ class OutlineResumeTest(unittest.TestCase):
         self.settle(self.small)
         self.assertFalse(self.kept().fresh_only)
 
-    def test_a_refresh_that_gives_rows_back_at_the_deadline_does_not_restart_when_the_record_grows(
-        self,
-    ) -> None:
-        transcript = self.large(40)
-        # Room for several calls in one refresh, so the deadline cuts between them.
-        roomy = dataclasses.replace(self.config, session_outline_max_bytes=12_000)
+    def poll_until_first_classification(self, config: Any) -> dict[str, Any]:
         now = [0.0]
         original = project_context._ToolReportTally.add
 
@@ -2944,7 +2939,15 @@ class OutlineResumeTest(unittest.TestCase):
             mock.patch.object(self.outline.time, "monotonic", side_effect=lambda: now[0]),
             mock.patch.object(project_context._ToolReportTally, "add", slow),
         ):
-            cut = self.poll(roomy)
+            return self.poll(config)
+
+    def test_a_refresh_that_gives_rows_back_at_the_deadline_does_not_restart_when_the_record_grows(
+        self,
+    ) -> None:
+        transcript = self.large(40)
+        # Room for several calls in one refresh, so the deadline cuts between them.
+        roomy = dataclasses.replace(self.config, session_outline_max_bytes=12_000)
+        cut = self.poll_until_first_classification(roomy)
         self.assertFalse(cut["coverage"]["complete"])
         reached = self.kept().frontier.end_offset
         self.assertGreater(reached, 0)
@@ -3518,6 +3521,39 @@ class OutlineResumeTest(unittest.TestCase):
         # The call filters are the outline's, held once on the main record.
         self.assertTrue(all(child.calls_since == 0 for _, child in self.kept().children))
 
+    def test_the_reader_sees_the_last_helpers_failure_when_call_history_fills_the_outline(
+        self,
+    ) -> None:
+        root = Path("/nonexistent/compass-review")
+        parent = Transcript(root)
+        parent.prompt("Check the project")
+        call = parent.bash("pytest tests/A.py", "1 passed")
+        parent.save(self.path)
+        directory = self.path.with_suffix("") / "subagents"
+        for index in range(6):
+            child = Transcript(root)
+            for _ in range(20):
+                child.bash("echo hello", "hello")
+            if index == 5:
+                child.bash("pytest tests/B.py", "1 failed", is_error=True)
+            for row in child.rows:
+                row["isSidechain"] = True
+            child.save(directory / f"agent-{index:04x}.jsonl")
+        config = dataclasses.replace(self.config, session_outline_max_bytes=24_000)
+        limits = dataclasses.replace(self.outline._FACT_LIMITS, bytes=512 * 1024)
+        with mock.patch.object(self.outline, "_FACT_LIMITS", limits):
+            final = self.settle(config, polls=7)
+        self.assertEqual(2, sum(b["counts"]["checks"] for b in final["blocks"]))
+        self.assertEqual(1, sum(b["counts"]["checks_failed"] for b in final["blocks"]))
+        self.assertFalse(self.kept().resolved)
+        before = len(parent.rows)
+        parent.result(call, "Exit code 1\n1 failed", is_error=True)
+        self.append(parent, before)
+        self.assertFalse(self.poll(config)["coverage"]["complete"])
+        self.assertTrue(self.kept().fresh_only)
+        updated = self.settle(config)
+        self.assertEqual(2, sum(b["counts"]["checks_failed"] for b in updated["blocks"]))
+
     def test_a_fresh_only_read_stays_fresh_only_across_a_second_growth(self) -> None:
         transcript = self.large()
         before = len(transcript.rows)
@@ -3751,6 +3787,194 @@ class OutlineResumeTest(unittest.TestCase):
         transcript.hook_rewrite(call, hook_stdout("pytest tests/new.py"))
         transcript.save(self.path)
         self.settle(self.small)
+
+    def test_the_reader_sees_the_same_checks_across_every_repeated_call_boundary(self) -> None:
+        for seed in range(50):
+            for allowance in (3000, 4000, 6000):
+                with self.subTest(seed=seed, allowance=allowance):
+                    rng = random.Random(seed)
+                    config = dataclasses.replace(self.config, session_outline_max_bytes=allowance)
+                    transcript = Transcript(Path("/nonexistent/compass-review"))
+                    transcript.prompt("First request")
+                    call = transcript.bash("pytest tests/A.py", "1 passed")
+                    for n in range(15):
+                        transcript.prompt(f"Next {n} " + "pad " * rng.randrange(30, 90))
+                    transcript.save(self.path)
+                    self.state = build_runtime_state(config, started=1)
+                    if seed % 10 == 0:
+                        self.settle(config)
+                        before = len(transcript.rows)
+                        transcript.bash("pytest tests/other.py", "1 passed")
+                        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+                        transcript.rows.append(dict(transcript.rows[1], uuid="after-result"))
+                        self.append(transcript, before)
+                        cut = self.poll_until_first_classification(config)
+                        self.assertIn("time", self.reasons(cut))
+                        final = self.settle(config)
+                        self.assertEqual(1, final["blocks"][0]["counts"]["checks_failed"])
+                    for n in range(5):
+                        self.check(self.poll(config), config)
+                        before = len(transcript.rows)
+                        transcript.rows.append(dict(transcript.rows[1], uuid=f"repeat{n}"))
+                        if rng.randrange(3) == 0:
+                            transcript.hook_rewrite(call, hook_stdout("pytest tests/B.py"))
+                        if rng.randrange(2):
+                            failed = rng.choice((True, False))
+                            transcript.result(
+                                call,
+                                "Exit code 1\n1 failed" if failed else "1 passed",
+                                is_error=failed,
+                            )
+                        self.append(transcript, before)
+                    self.settle(config)
+                    self.state = build_runtime_state(config, started=1)
+                    self.settle(config)
+
+    def test_the_reader_keeps_the_first_check_in_place_as_equivalent_rows_arrive(self) -> None:
+        transcript = self.large(10)
+        first = transcript.rows[1]
+        call = first["message"]["content"][0]["id"]
+        self.settle(self.small)
+        for action in ("repeat", "result", "rewrite", "both"):
+            before = len(transcript.rows)
+            transcript.prompt(f"Next request {action}")
+            if action in {"repeat", "both"}:
+                transcript.rows.append(dict(first, uuid=action))
+            if action in {"result", "both"}:
+                transcript.result(call, "2 passed", is_error=False)
+            if action == "rewrite":
+                transcript.hook_rewrite(call, hook_stdout("pytest tests/test_0.py"))
+            self.append(transcript, before)
+            answer = self.poll(self.small)
+            self.assertTrue(answer["coverage"]["complete"], action)
+            self.check(answer, self.small)
+
+    def test_the_reader_gets_a_fresh_outline_when_a_repeat_changes_the_check(self) -> None:
+        for change in (
+            "command",
+            "time",
+            "rewrite",
+            "missing",
+            "no evidence",
+            "background",
+            "cwd",
+            "name",
+        ):
+            with self.subTest(change=change):
+                self.state = build_runtime_state(self.config, started=1)
+                transcript = self.large(10)
+                first = transcript.rows[1]
+                call = first["message"]["content"][0]["id"]
+                with mock.patch.object(
+                    self.source,
+                    "_OUTLINE_RESOLVED_LIMIT",
+                    1 if change == "missing" else self.source._OUTLINE_RESOLVED_LIMIT,
+                ):
+                    initial = self.settle(self.small)
+                if change == "no evidence":
+                    key, graph = next(iter(self.state.session_outlines.items()))
+                    checkpoint = self.kept()
+                    resolved = tuple(
+                        dataclasses.replace(item, evidence=None) if item.call_id == call else item
+                        for item in checkpoint.resolved
+                    )
+                    self.assertNotEqual(checkpoint.resolved, resolved)
+                    progress = dataclasses.replace(
+                        graph.extras, checkpoint=dataclasses.replace(checkpoint, resolved=resolved)
+                    )
+                    self.state.session_outlines[key] = dataclasses.replace(graph, extras=progress)
+                before = len(transcript.rows)
+                row = json.loads(json.dumps(first))
+                row["uuid"] = "again"
+                tool = row["message"]["content"][0]
+                if change == "command":
+                    tool["input"]["command"] = "pytest tests/new.py"
+                elif change == "background":
+                    tool["input"]["run_in_background"] = True
+                elif change == "cwd":
+                    row["cwd"] = str(self.root / "elsewhere")
+                elif change == "name":
+                    tool["name"] = "Read"
+                elif change == "time":
+                    row["timestamp"] = transcript.rows[-1]["timestamp"]
+                if change == "rewrite":
+                    transcript.hook_rewrite(call, hook_stdout("pytest tests/new.py"))
+                else:
+                    transcript.rows.append(row)
+                self.append(transcript, before)
+                answer = self.poll(self.small)
+                self.assertFalse(answer["coverage"]["complete"])
+                self.assertTrue(self.kept().fresh_only)
+                final = self.settle(self.small)
+                if change in {"background", "name"}:
+                    self.assertEqual(1, initial["blocks"][0]["counts"]["checks"])
+                    self.assertEqual(0, final["blocks"][0]["counts"]["checks"])
+
+    def test_the_reader_sees_the_new_file_when_a_write_repeats_with_different_input(self) -> None:
+        root = Path("/nonexistent/compass-review")
+        for change in ("cwd", "name", "file_path"):
+            with self.subTest(change=change):
+                self.state = build_runtime_state(self.config, started=1)
+                transcript = Transcript(root)
+                transcript.prompt("Update the file")
+                transcript.write("a.py")
+                transcript.rows[1]["cwd"] = str(root / "sub1")
+                for n in range(12):
+                    transcript.prompt(f"Later request {n} " + "pad " * 40)
+                transcript.save(self.path)
+                initial = self.settle(self.small)
+                before = len(transcript.rows)
+                row = json.loads(json.dumps(transcript.rows[1]))
+                row["uuid"] = "again"
+                tool = row["message"]["content"][0]
+                if change == "cwd":
+                    row["cwd"] = str(root / "sub2")
+                elif change == "name":
+                    tool["name"] = "Read"
+                else:
+                    tool["input"]["file_path"] = "b.py"
+                transcript.rows.append(row)
+                self.append(transcript, before)
+                self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+                self.assertTrue(self.kept().fresh_only)
+                final = self.settle(self.small)
+                self.assertNotEqual(initial["blocks"][0], final["blocks"][0])
+                self.assertEqual(
+                    0 if change == "name" else 1, final["blocks"][0]["counts"]["files"]
+                )
+
+    def test_the_reader_sees_a_pending_check_fail_when_its_result_arrives(self) -> None:
+        transcript = self.large(8)
+        before = len(transcript.rows)
+        call = transcript.call("Bash", {"command": "pytest tests/pending.py"})
+        self.append(transcript, before)
+        self.settle(self.small)
+        (pending,) = self.kept().calls
+        self.assertEqual(call, pending.call_id)
+        self.assertIsNone(pending.evidence)
+        before = len(transcript.rows)
+        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+        self.append(transcript, before)
+        final = self.settle(self.small)
+        self.assertEqual(1, sum(b["counts"]["checks_failed"] for b in final["blocks"]))
+
+    def test_the_reader_keeps_the_rewritten_check_when_the_typed_call_returns(self) -> None:
+        transcript = Transcript(Path("/nonexistent/compass-review"))
+        transcript.prompt("Check the change")
+        call = transcript.call("Bash", {"command": "echo original"})
+        transcript.hook_rewrite(call, hook_stdout("pytest tests/A.py"))
+        transcript.result(call, "1 passed", is_error=False)
+        for n in range(12):
+            transcript.prompt(f"Later request {n} " + "pad " * 40)
+        transcript.save(self.path)
+        self.settle(self.small)
+        before = len(transcript.rows)
+        transcript.rows.append(dict(transcript.rows[1], uuid="repeat"))
+        transcript.result(call, "2 passed", is_error=False)
+        self.append(transcript, before)
+        answer = self.poll(self.small)
+        self.assertTrue(answer["coverage"]["complete"])
+        self.check(answer, self.small)
 
     def test_a_bounded_fuzz_never_shows_a_whole_outline_with_other_facts(self) -> None:
         for seed in range(60):
