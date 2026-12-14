@@ -10984,10 +10984,14 @@ def _transcript_user_scan(
             goal_sources[fact_id] = source
             # This uncached menu-only arm sees raw separators before masking;
             # the default Analyze words and its cache remain unchanged.
-            fact[READER_WORDS_FIELD] = records.safe_text(
-                " ".join(records.mask_prose(source_words.text).split()), READER_WORDS_CAP_CHARS
+            folded = " ".join(records.mask_prose(source_words.text).split())
+            offered = records.safe_text(folded, READER_WORDS_CAP_CHARS)
+            fact[READER_WORDS_FIELD] = offered
+            # safe_text can pass the cap to finish a redaction marker.
+            fact[records.GOAL_SOURCE_CUT_FIELD] = source_words.cut or (
+                len(folded) > READER_WORDS_CAP_CHARS
+                and offered != records.safe_text(folded, 2 * len(folded) + 64)
             )
-            fact[records.GOAL_SOURCE_CUT_FIELD] = source_words.cut
         key = (str(fact["fact_id"]), str(fact.get(READER_WORDS_FIELD) or ""))
         if key in seen:
             return
