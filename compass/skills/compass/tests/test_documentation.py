@@ -3073,11 +3073,12 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "compass_turns.py": 2,
                 "project_context.py": 12,
                 "reading_ci_acquire.py": 2,
-                "session_source.py": 1,
+                "session_source.py": 2,
                 "spacedock.py": 5,
             },
             self.counted(self.CODEX_READS),
         )
+        self.assertIn("`session_source._outline_input`", self.FLAT)
         self.assertIn(
             "`reading_ci_acquire` handles stdout/stderr streams of Compass's supervised CI "
             "commands; the existing `ci_read` owner parses those responses.",
