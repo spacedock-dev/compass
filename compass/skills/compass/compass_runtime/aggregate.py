@@ -1840,34 +1840,15 @@ class Application:
         published = self._fresh_snapshot(key)
         if published is not None:
             return published
-        result = self._collect_json(key, passive=passive)
-        assert result is not None  # noqa: S101 - only a superseded progress refresh can return None
-        return result
-
-    def refresh_progress(self, revision: runtime_snapshot.Revision) -> None:
-        """Replace the focused page's board passively while badges can still read it."""
-        self._collect_json((self.config.window_hours, False), passive=True, progress_from=revision)
-
-    def _collect_json(
-        self,
-        key: runtime_snapshot.SnapshotKey,
-        *,
-        passive: bool,
-        progress_from: runtime_snapshot.Revision | None = None,
-    ) -> tuple[runtime_snapshot.Revision, bytes] | None:
-        show_all = key[1]
         with self.state.collect_memo_lock:
-            if progress_from is not None:
-                generation = self.snapshot.begin_progress_refresh(key, progress_from)
-                if generation is None:
-                    return None
-            else:
-                # Another thread may have collected while this one waited.
-                published = self._fresh_snapshot(key)
-                if published is not None:
-                    return published
-                # A clear during collection means a write it may have missed (DRC-4760).
-                generation = self.snapshot.generation()
+            # Re-check under the lock: another thread may have collected while
+            # this one waited, which is the whole point of holding it.
+            published = self._fresh_snapshot(key)
+            if published is not None:
+                return published
+            # Read before collecting: a clear while this collection runs means a
+            # write it may have missed, so its body is not kept (DRC-4760).
+            generation = self.snapshot.generation()
             stamp = row_progress.annotation_stamp(self.config) if self.state.row_progress else None
             with (
                 sessions.capture_folders(enabled=self.config.plan_enabled) as captured,

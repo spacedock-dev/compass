@@ -131,22 +131,39 @@ class ApplicationSnapshotTest(support.RuntimeTestCase):
     def test_a_reader_keeps_a_newer_board_when_an_older_session_page_finishes(self) -> None:
         app = support.build_app()
         key = (app.config.window_hours, False)
-        older, _ = app.collect_json(show_all=False)
-        newer, _ = app.snapshot.publish(key, b'{"newer":true}')
-        app.refresh_progress(older)
+        app.collect_json(show_all=False)
+        newer, _ = app.snapshot.publish(key, b'{"newer":true}', now=10)
+        app.snapshot.progress_changed()
         self.assertEqual((newer, b'{"newer":true}'), app.snapshot.current(key))
+        self.assertEqual(30, app.snapshot.age(key, now=40))
 
-    def test_a_reader_gets_new_progress_on_both_board_variants_after_opening_a_session(
-        self,
-    ) -> None:
+    def test_a_reader_gets_the_in_flight_revision_and_the_next_poll_collects_again(self) -> None:
         app = support.build_app()
-        before, _ = app.collect_json(show_all=False)
-        before_all, _ = app.collect_json(show_all=True)
-        app.refresh_progress(before)
-        current = app.snapshot.current((app.config.window_hours, False))
-        assert current is not None
-        self.assertGreater(current[0], before)
-        self.assertGreater(app.collect_json(show_all=True)[0], before_all)
+        key = (app.config.window_hours, False)
+        client = app.state.streams.register(limit=1)
+        assert client is not None
+        self.addCleanup(app.state.streams.release, client)
+        collect = app.collect
+
+        def during_poll(**options: bool) -> dict[str, Any]:
+            result = collect(**options)
+            app.snapshot.progress_changed()
+            return result
+
+        with mock.patch.object(app, "collect", side_effect=during_poll):
+            event = app.collect_json(show_all=False)
+        self.assertEqual(event[0], client.wait(timeout=0))
+        self.assertEqual(event, app.snapshot.current(key))
+        self.assertGreater(app.collect_json(show_all=False)[0], event[0])
+
+    def test_a_reader_cannot_restore_pre_save_rows_by_discovering_progress(self) -> None:
+        app = support.build_app()
+        key = (app.config.window_hours, False)
+        before_save = app.snapshot.generation()
+        app.snapshot.clear()
+        app.snapshot.progress_changed()
+        app.snapshot.publish(key, b"{}", generation=before_save)
+        self.assertIsNone(app.snapshot.current(key))
 
     def test_the_two_variants_are_published_separately(self) -> None:
         app = support.build_app()

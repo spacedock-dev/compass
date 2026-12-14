@@ -1053,7 +1053,7 @@ def _remember_progress(
     )
     if on_progress_change is None:
         if changed or (memo and memo.token != row.get("stored_progress")):
-            application.snapshot.clear()
+            application.snapshot.progress_changed()
     elif changed:
         on_progress_change()
 
@@ -1178,15 +1178,22 @@ def _with_drift_view(  # noqa: PLR0913 - the panel needs the exact record page u
                 application.clock(),
                 on_track=record is not None and row_progress.stored_on_track(view),
             )
-        _remember_progress(application, row, memo, on_progress_change)
-        return attach(view)
     except Exception as exc:  # noqa: BLE001 - an unavailable view costs no context
-        _remember_progress(application, row, None, on_progress_change)
+        memo = None
+        view = {**unavailable, "reason": "derivation-failed"}
         runtime_io.diag(
             f"Compass: the drift view could not be derived ({exc.__class__.__name__}).",
             application.diagnostic_sink,
         )
-        return attach({**unavailable, "reason": "derivation-failed"})
+
+    try:
+        _remember_progress(application, row, memo, on_progress_change)
+    except Exception as exc:  # noqa: BLE001 - a board update cannot undo the page's answer
+        runtime_io.diag(
+            f"Compass: row progress could not be updated ({exc.__class__.__name__}).",
+            application.diagnostic_sink,
+        )
+    return attach(view)
 
 
 def _with_levels(
@@ -2650,12 +2657,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if refresh and focus is None:
             self.send_error(400, "observer refresh requires an exact focused session")
             return
-        revision, body = application.collect_json(show_all=False)
+        _revision, body = application.collect_json(show_all=False)
         collected = board_explanations.expand(json.loads(body))
-
-        def refresh_progress() -> None:
-            application.refresh_progress(revision)
-
         result = assemble_project_drift(
             application,
             collected,
@@ -2663,7 +2666,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
             focus,
             self.server.record_cursor_key,
             refresh=refresh,
-            on_progress_change=refresh_progress,
             model_consent=(
                 refresh
                 and parse_qs(url.query).get("observer_model") == ["1"]

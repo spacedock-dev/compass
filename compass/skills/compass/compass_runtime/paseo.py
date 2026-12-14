@@ -736,7 +736,7 @@ def _absence(row: Row, assessment: Row) -> str | None:
     return "withheld" if withheld else None
 
 
-def _check(board: Row, row: Row, levels_by_sid: dict[str, str]) -> Row:
+def _check(board: Row, row: Row, progress_by_sid: dict[str, str]) -> Row:
     if (
         not board.get("annotate")
         or board.get("annotate_unreadable")
@@ -747,8 +747,10 @@ def _check(board: Row, row: Row, levels_by_sid: dict[str, str]) -> Row:
     absence = _absence(row, assessment)
     level = None
     if absence is None:
-        level = levels_by_sid.get(row["sid"])
-        if level is None:
+        level = progress_by_sid.get(row["sid"])
+        if level == row_progress.OUT_OF_DATE:
+            level, absence = None, "work"
+        elif level is None:
             absence = "cant-tell"
     return {
         "status": "ok",
@@ -768,11 +770,12 @@ def checks(app: Application, pairs: list[Pair]) -> Row:
         now=app.clock(),
         monotonic_now=app.monotonic(),
         max_age=row_progress.MAX_AGE_SEC,
+        for_badges=True,
     )
     board = board_explanations.expand(json.loads(snapshot[1])) if snapshot else None
     found = matches(app, board, pairs) if board else {}
-    levels_by_sid, ambiguous = (
-        row_progress.badge_levels(
+    progress_by_sid, ambiguous = (
+        row_progress.badge_progress(
             app.config, app.state, board, [row for row in found.values() if row], app.clock()
         )
         if board
@@ -788,6 +791,6 @@ def checks(app: Application, pairs: list[Pair]) -> Row:
         elif pair[0] == "claude" and row["sid"] in ambiguous:
             result = {"status": "ambiguous"}
         else:
-            result = _check(board, row, levels_by_sid)
+            result = _check(board, row, progress_by_sid)
         answers.append({"session": ":".join(pair), **result})
     return {"checks": answers}
