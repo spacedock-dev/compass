@@ -5334,8 +5334,16 @@ class LaneJoinPublicationTest(unittest.TestCase):
                 raise KeyError(name)
             return getitem(environ, name)
 
+        # A shell that exports its own GIT_CONFIG_KEY_n pairs (a git wrapper does) must not reach the
+        # observer through ordinary environment copies, so the test owns the whole family.
+        environ = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
+        }
+        environ["GIT_CONFIG_COUNT"] = str(2**31)
         with (
-            mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": str(2**31)}),
+            mock.patch.dict(os.environ, environ, clear=True),
             mock.patch.object(type(os.environ), "__getitem__", observe),
         ):
             self.assert_checkout_leaves_lanes_uncertain(bare)
