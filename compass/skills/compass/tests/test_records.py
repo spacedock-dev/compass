@@ -819,6 +819,13 @@ class RedactSecretsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(text, records.redact_secrets(text))
 
+    def test_a_person_can_share_case_variants_of_credential_cues_without_the_values(self) -> None:
+        for cue in ("pa\u017fsword=", "bEaReR ", "ap\u0131key=", "?s\u0130g=", "To\u212aen "):
+            with self.subTest(cue=cue):
+                self.assertEqual(
+                    f"{cue}…REDACTED", records.redact_secrets(f"{cue}MadeUpExampleValue99")
+                )
+
     def test_every_measured_shape_is_replaced_by_a_visible_marker(self) -> None:
         for name, fake, expected in self.FAKES:
             with self.subTest(shape=name):

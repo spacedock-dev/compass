@@ -1571,6 +1571,13 @@ Codex derivation path calls the changed code and `test_codex_case_sources` passe
 to 3.15. The pull request body must say so, and review checks it. In every other case the frozen
 packets go stale and need a re-freeze.
 
+Owner ruling, 2026-12-14. Ship the redaction fix without a compatible stamp. Codex case
+derivation screens saved Intent through `records.py`. Masking a Basic value with only an
+initial capital or recognizing a case variant of a cue can change that text and its digest.
+The frozen Codex packets are stale. Freeze fresh packets on merged `main` before the next
+scored Codex qualification. The same decision applies to changes for #1483 and #1503 if
+Codex case derivation reaches them.
+
 1. **Check the callers.** List what you changed (a function, a constant, a class), then look for
    it from the Codex side. For each name, search every fingerprinted file, since the derivation
    runs through all of them:

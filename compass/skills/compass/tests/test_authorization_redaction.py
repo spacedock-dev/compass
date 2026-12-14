@@ -5,6 +5,7 @@ Every credential below is made up for this test; no credential store is read.
 
 from __future__ import annotations
 
+import base64
 import unittest
 
 from compass_runtime import records
@@ -826,11 +827,40 @@ class APersonSharingAuthorization(unittest.TestCase):
                     self.assertNotIn(value, masked)
                     self.assertIn("…REDACTED", masked)
 
+    def test_a_person_can_share_basic_when_only_the_first_letter_is_uppercase(self) -> None:
+        value = base64.b64encode(b"g:ozYb").decode("ascii")
+        self.assertRegex(value, r"^[A-Z][a-z]{7}$")
+        self.assert_shared_text(f"Basic {value}", "Basic …REDACTED")
+
+    def test_a_person_can_share_basic_with_a_case_variant_in_the_scheme(self) -> None:
+        value = base64.b64encode(b"user:pass").decode("ascii")
+        for scheme in ("Ba\u017fic", "Bas\u0130c", "Bas\u0131c"):
+            self.assert_shared_text(f"{scheme} {value}", f"{scheme} …REDACTED")
+
     def test_a_person_can_name_basic_authentication_in_prose(self) -> None:
-        for raw in ("Authorization: Basic Authentication is deprecated here",):
-            for mask in (records.redact_secrets, records.mask_prose):
-                with self.subTest(mask=mask.__name__):
-                    self.assertIn("Authentication", mask(raw))
+        for raw in (
+            "Authorization: Basic Authentication is deprecated here",
+            "Authorization: Basic Authentication",
+            'Use "Authorization: Basic Authentication"',
+            "Basic Authentication",
+            "Supports Basic Authentication, OAuth, and SAML",
+            "Use `Basic Authentication` here",
+        ):
+            self.assert_shared_text(raw, raw)
+
+    def test_a_person_can_read_capitalized_words_after_a_scheme(self) -> None:
+        for raw in (
+            "Basic Settings",
+            "Basic Tutorials",
+            "Learn Basic Concepts, then advanced topics",
+            "Authorization: Token Rotation is good practice",
+            "Authorization%3A%20Token%20Rotation",
+            "Token Validation",
+            "Token Overview",
+            "Negotiate Kerberos",
+            "NTLM Handshake",
+        ):
+            self.assert_shared_text(raw, raw)
 
     def test_a_person_can_share_encoded_basic_padding_without_publishing_the_value(self) -> None:
         for value in (

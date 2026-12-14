@@ -6890,9 +6890,12 @@ when the value ends the line, quote or header. Ordinary words followed by more p
 Basic, Token, Negotiate and NTLM also cue a standalone
 credential, including in f-strings, escaped JSON, header-setting calls and wrapped headers.
 These standalone values need at least 12 characters from the base64 or token alphabet and
-a digit, `+`, `/` or `=`, or at least eight base64 characters with lowercase letters and an uppercase
-letter after the first character. That mixed-case rule applies after a known scheme word at the
-end of the value. "Basic JavaScript tutorial" stays readable. The standalone example
+a digit, `+`, `/` or `=`, or at least eight base64 characters with both uppercase and lowercase
+letters. The mixed-case rule applies at the end of a value. Token, Negotiate and NTLM
+require a capital after the first character. Basic also counts an initial capital on its
+own when the value decodes to bytes containing the colon between a username and password.
+"Basic Authentication" and "Basic JavaScript tutorial" stay readable. The scan recognizes
+case variants of the scheme, including a long s in `Basic`. The standalone example
 `Token PowerShell` stays readable when written literally at the end of a line.
 In prose, a header's value can continue on the next line when it meets that
 shape; a following ordinary word stays readable. The scheme stays visible and the value becomes the marker, including a complete
