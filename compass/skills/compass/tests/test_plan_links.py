@@ -5336,9 +5336,15 @@ class LaneJoinPublicationTest(unittest.TestCase):
 
         # The caller's shell may already export GIT_CONFIG_COUNT with its keys (some
         # agent harnesses do); this test owns that variable, so it starts from a copy
-        # of the environment without any GIT_CONFIG_* variable (#1486).
+        # of the environment without the command-scope GIT_CONFIG_COUNT, KEY_n and
+        # VALUE_n. The global and system isolation setUp() installs stays: without it
+        # the runner reads the host config, and a host `include` refuses the repo
+        # before the count is ever read (#1486).
+        keep = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"}
         without_command_config = {
-            name: value for name, value in os.environ.items() if not name.startswith("GIT_CONFIG_")
+            name: value
+            for name, value in os.environ.items()
+            if name in keep or not name.startswith("GIT_CONFIG_")
         }
         with (
             mock.patch.dict(os.environ, without_command_config, clear=True),
