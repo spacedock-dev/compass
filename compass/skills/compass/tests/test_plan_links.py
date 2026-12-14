@@ -8270,6 +8270,70 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
 
 
+class _ScriptedConnection:
+    """Answers each OpenCode select by its table, and fails the follow-up probe as told."""
+
+    def __init__(self, *, legacy: object, v2: object, probe: BaseException | None) -> None:
+        self.answers = {"session": legacy, "session_v2": v2}
+        self.probe = probe
+        self.probes = 0
+
+    def execute(self, sql: str, _params: object = ()) -> Any:
+        if sql.startswith("SELECT 1 FROM") and "sqlite_master" not in sql:
+            self.probes += 1
+            if self.probe is not None:
+                raise self.probe
+            return mock.Mock(fetchone=lambda: None)
+        answer = self.answers["session_v2" if "FROM session_v2" in sql else "session"]
+        if "sqlite_master" in sql:
+            return mock.Mock(fetchone=lambda: (1,))
+        if isinstance(answer, BaseException):
+            raise answer
+        return mock.Mock(fetchall=lambda: answer)
+
+
+class OpenCodeEmptyLayoutProbeTest(unittest.TestCase):
+    """An OpenCode store reads as empty only when nothing could hide a session."""
+
+    def rows(self, con: _ScriptedConnection) -> tuple[list[Any] | None, bool]:
+        with store_coverage.capture(enabled=True) as coverage:
+            rows = opencode._session_rows(
+                con, state.RuntimeState(make_config(), 0), "opencode.db", 10
+            )
+            return rows, coverage.incomplete
+
+    def test_a_reader_sees_no_sessions_when_both_layouts_answer_empty(self) -> None:
+        con = _ScriptedConnection(legacy=[], v2=[], probe=sqlite3.OperationalError("locked"))
+        self.assertEqual(([], False), self.rows(con))
+        self.assertEqual(0, con.probes)
+
+    def test_a_reader_is_told_the_store_is_unread_when_the_other_table_cannot_be_checked(
+        self,
+    ) -> None:
+        failures = (
+            sqlite3.OperationalError("database is locked"),
+            sqlite3.DatabaseError("database disk image is malformed"),
+        )
+        for failure in failures:
+            with self.subTest(failure=type(failure).__name__):
+                con = _ScriptedConnection(
+                    legacy=sqlite3.OperationalError("no such column: model"),
+                    v2=[],
+                    probe=failure,
+                )
+                self.assertEqual((None, True), self.rows(con))
+                con = _ScriptedConnection(
+                    legacy=[], v2=sqlite3.OperationalError("no such column: x"), probe=failure
+                )
+                self.assertEqual((None, True), self.rows(con))
+
+    def test_a_reader_sees_no_sessions_when_the_other_table_is_missing(self) -> None:
+        con = _ScriptedConnection(
+            legacy=[], v2=[], probe=sqlite3.OperationalError("no such table: session_v2")
+        )
+        self.assertTrue(opencode._empty_or_missing(con, "SELECT 1 FROM session_v2 LIMIT 1"))
+
+
 class StoreIdentityAtOpenTest(unittest.TestCase):
     """A database is read only if it is the file Compass checked, for OpenCode and Goose."""
 

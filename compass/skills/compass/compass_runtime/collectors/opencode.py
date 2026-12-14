@@ -81,7 +81,7 @@ def _session_rows(
     """Session rows from either layout, tolerating optional 1.x columns."""
     sqlite3 = runtime_io.sqlite_module
     last: Exception | None = None
-    other_probe = None
+    empty_layouts: set[str] = set()
     for select in _SESSION_SELECTS:
         try:
             rows = list(
@@ -95,16 +95,21 @@ def _session_rows(
             continue
         if rows:
             return rows
-        # An empty read rules out sessions only in its own layout. The other
-        # table may hold rows that none of our column lists can select.
-        other_probe = (
-            "SELECT 1 FROM session LIMIT 1"
-            if select == _SESSION_SELECTS[-1]
-            else "SELECT 1 FROM session_v2 LIMIT 1"
-        )
-    empty = _empty_v2_store(con) if other_probe is None else _empty_or_missing(con, other_probe)
+        empty_layouts.add("session_v2" if select == _SESSION_SELECTS[-1] else "session")
+    # An empty read rules out sessions only in its own layout. The other table
+    # may hold rows that none of our column lists can select, so it is probed
+    # unless it has already answered empty itself.
+    if empty_layouts == {"session", "session_v2"}:
+        return []
+    if empty_layouts:
+        (answered,) = empty_layouts
+        other = "session_v2" if answered == "session" else "session"
+        empty = _empty_or_missing(con, f"SELECT 1 FROM {other} LIMIT 1")  # noqa: S608 -- fixed table names
+    else:
+        empty = _empty_v2_store(con)
     if empty:
         return []
+    # Not every layout answered, so a select failed and `last` is set.
     if last is not None:
         store_coverage.record_database_error(state, db, last, check_empty=con)
     return None
