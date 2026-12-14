@@ -1251,16 +1251,23 @@ source's position in `trackers`. The record holds up to 20 distinct screened wor
 list was capped, the read time and the settings file's SHA-256 digest. A label may have up to
 64 characters and must contain a letter. It may use combining marks, spaces, commas, apostrophes,
 hyphens and up to three consecutive digits. The screen refuses credentials, token-shaped strings,
-URLs, controls and invisible formatting. It also refuses a recognised credential shape joined to a
-label by a hyphen. After a hyphen, the cue words `Basic` and `default password` refuse the name
-only when the value after them looks like a credential: it has a digit, a symbol or a hyphen, runs
-to 16 characters or more without a space, or has a capital that is not followed by at least two
-lowercase letters. After `Basic`, a value that decodes as base64 to a name and password joined by
-a colon is refused too. So `Docs-Basic JavaScript` and `Needs-default password Reset` are named.
-The cost is that a single ordinary word after `default password` or `Basic` is named as well,
-because it cannot be told apart from a label such as `Needs-default password Reset`. Any other
-cue after a hyphen, such as `Token`, a login before a password or a header name before a scheme,
-still refuses the name. A refused name is stored as `Status not recognised`.
+URLs, controls and invisible formatting. A recognised credential shape still rules out the
+whole label when a hyphen joins it to another word.
+
+Compass also checks for credential cues in any letter case, even when the usual redaction
+finds nothing to mask. A value after `Token`, `Bearer`, `NTLM`, `Negotiate` or `Authorization`
+rules out the label. So does a password preceded by `login` or `machine` and a name.
+A space or hyphen can join `Basic` or `default password` to a prefix containing a letter.
+Only one word may follow that cue.
+It must have fewer than 16 letters, with at least two lowercase letters after each capital.
+A digit, punctuation mark, hyphen or second word rules it out. So does a word that decodes
+from base64 to bytes containing a colon. After `Basic`, Compass also withholds any word that
+round-trips through base64, even without padding. That can hide ordinary eight-letter words.
+
+Compass names `Docs Basic JavaScript`, `Docs-Basic JavaScript` and `Needs-default password Reset`.
+A password that looks just like an ordinary word can still appear. Keep private information
+out of status names. Compass stores a refused name as `Status not recognised`.
+
 The file contains no other tracker fields. After a complete read, the board takes the state
 home's `compass-plan-tracker-status.lock` and checks the current settings digest before atomically
 replacing the owner-only file (`0600`, at most 64 KiB). Failed or incomplete reads leave it in
