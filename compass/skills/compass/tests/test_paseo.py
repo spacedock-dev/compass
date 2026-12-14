@@ -1875,6 +1875,37 @@ class PaseoProgressTest(_RowProgress):
     def check(self, port: int) -> dict[str, Any]:
         return cast("dict[str,Any]", self.get(port, BATCH + "claude:" + SID[:8])["checks"][0])
 
+    def test_a_reader_keeps_the_badge_when_the_session_page_discovers_a_departure(self) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            with mock.patch.object(app, "collect", wraps=app.collect) as collect:
+                self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+                self.assertEqual(levels.MEDIUM, self.check(port).get("level"))
+                self.assertEqual(levels.MEDIUM, self.poll(port))
+                collect.assert_called_once_with(show_all=False, notify=False, passive=True)
+
+    def test_a_reader_cannot_revive_a_cleared_badge_by_finishing_a_session_read(self) -> None:
+        self.save_goal(lines=())
+        self.record(self.departure())
+        app = self.cold()
+        remember = row_progress.remember
+
+        def clear_during_read(*args: Any) -> bool:
+            changed = remember(*args)
+            app.snapshot.clear()
+            return changed
+
+        with self.serving(app) as port:
+            app.warm_row_progress = None
+            self.assertIsNone(self.poll(port))
+            with mock.patch.object(row_progress, "remember", side_effect=clear_during_read):
+                self.assertEqual(levels.MEDIUM, self.page(port)["pill"]["level"])
+            self.assertEqual("unavailable", self.check(port)["status"])
+
     def test_a_reader_keeps_both_badges_when_a_panel_discovers_a_departure(self) -> None:
         rows = self.seed_projects(held=2)
         app = self.projects_app(rows)

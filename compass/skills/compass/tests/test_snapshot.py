@@ -128,6 +128,26 @@ class ApplicationSnapshotTest(support.RuntimeTestCase):
         self.assertEqual(first_body, second_body)
         self.assertEqual(first_rev, second_rev, "reuse must not mint a revision")
 
+    def test_a_reader_keeps_a_newer_board_when_an_older_session_page_finishes(self) -> None:
+        app = support.build_app()
+        key = (app.config.window_hours, False)
+        older, _ = app.collect_json(show_all=False)
+        newer, _ = app.snapshot.publish(key, b'{"newer":true}')
+        app.refresh_progress(older)
+        self.assertEqual((newer, b'{"newer":true}'), app.snapshot.current(key))
+
+    def test_a_reader_gets_new_progress_on_both_board_variants_after_opening_a_session(
+        self,
+    ) -> None:
+        app = support.build_app()
+        before, _ = app.collect_json(show_all=False)
+        before_all, _ = app.collect_json(show_all=True)
+        app.refresh_progress(before)
+        current = app.snapshot.current((app.config.window_hours, False))
+        assert current is not None
+        self.assertGreater(current[0], before)
+        self.assertGreater(app.collect_json(show_all=True)[0], before_all)
+
     def test_the_two_variants_are_published_separately(self) -> None:
         app = support.build_app()
         default_rev, _ = app.collect_json(show_all=False)

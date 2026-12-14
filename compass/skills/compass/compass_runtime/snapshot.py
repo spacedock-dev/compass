@@ -99,6 +99,16 @@ class Snapshot:
         with self._lock:
             return self._generation
 
+    def begin_progress_refresh(self, key: SnapshotKey, revision: Revision) -> int | None:
+        """Keep badge evidence readable until the replacement passes the generation check."""
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is None or entry.revision != revision:
+                return None
+            # The all-sessions variant also needs the new progress on its next poll.
+            self._entries.pop((key[0], True), None)
+            return self._generation
+
     def publish(  # noqa: PLR0913 - body and private metadata share a revision fence
         self,
         key: SnapshotKey,
