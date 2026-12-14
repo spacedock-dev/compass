@@ -8215,6 +8215,40 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
         self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
 
+    def create_empty_v2_table(self) -> None:
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
+            con.execute(
+                "CREATE TABLE session_v2 (id, parent_id, directory, title, time_updated, "
+                "time_archived, model, time_busy, time_idle)"
+            )
+
+    def test_a_reader_cannot_tell_when_an_empty_opencode_2_table_hides_unreadable_1x_rows(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        self.create_empty_v2_table()
+        self.create_legacy_session_table("id, directory")
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
+            con.execute("INSERT INTO session VALUES ('partial', ?)", (str(self.repo),))
+        app.collect_json(show_all=False)
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_sees_no_sessions_when_opencode_2_is_empty_and_1x_is_absent_or_empty(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        self.create_empty_v2_table()
+        for legacy in ("absent", "empty"):
+            with self.subTest(legacy=legacy):
+                if legacy == "empty":
+                    self.create_legacy_session_table("id, directory")
+                app, _ = self.store_plan_application("opencode.data", self.root)
+                app.collect_json(show_all=False)
+                self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+                self.assertEqual([], self.read_plan(app)["unreadSessionStores"])
+
     def test_a_reader_cannot_tell_when_an_opencode_store_mixes_both_layouts_unreadably(
         self,
     ) -> None:
