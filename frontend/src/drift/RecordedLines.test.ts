@@ -242,10 +242,13 @@ describe('the claims row quotes the claim', () => {
     );
   });
 
-  it('says a check of the kind ran with no recorded result', () => {
+  it('says a check of the kind ran and the record does not show its own result', () => {
     const entries = [check('ruff check .', 'not-recorded'), check('mypy', '')];
     expect(reason('The lint and type checks pass', entries)).toBe(
-      'The lint and type checks ran with no recorded result, so nothing backs this claim.',
+      'The lint and type checks ran, and the record does not show their own result, so nothing backs this claim.',
+    );
+    expect(reason('The lint check passes', [check('ruff check .', 'not-recorded')])).toBe(
+      'The lint check ran, and the record does not show its own result, so nothing backs this claim.',
     );
   });
 
