@@ -211,6 +211,31 @@ class AnUnchangedGoalKeepsItsWindow(unittest.TestCase):
 
 
 class AListedDirectionReachesItsSource(_ClaudeSession):
+    def test_the_reader_sees_an_excerpt_only_when_the_menu_drops_words(self) -> None:
+        for size in (999, 1000, 1001, 1500, 1999, 2000):
+            words = ("Keep retrying. " * 140)[: size - 1] + "."
+            self.session.prompt(words)
+            codex = {
+                "type": "response_item",
+                "timestamp": "2026-10-01T12:00:00Z",
+                "payload": {
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": words}],
+                },
+            }
+            for harness, record in (("claude", self.session.rows[-1]), ("codex", codex)):
+                with self.subTest(harness=harness, size=size):
+                    facts = project_context._transcript_user_scan(
+                        self.config, json.dumps(record).encode(), harness, SHORT, goal_choices=True
+                    )
+                    # Let the menu's own bound decide, even when the goal has room.
+                    (choice,) = annotation_store.prompt_choices(
+                        {"harness": harness, "sid": SHORT}, facts, 2000
+                    )
+                    self.assertEqual(words[:1000].strip(), choice["text"])
+                    self.assertEqual(size > 1000, choice["cut"])
+
     def test_a_source_disappearing_or_becoming_unreadable_is_refused(self) -> None:
         fact_id = str(self.direction()["fact_id"])
         for failure in (FileNotFoundError, PermissionError):
