@@ -9,6 +9,16 @@
 # RESTACK_COMMIT_GIT selects the git executable for the signed-off regeneration commit.
 # The commit goes through the normal hooks; never bypass them.
 set -euo pipefail
+
+# Exact membership in RESTACK_GENERATED_PATHS. A `printf | grep -q` here would let grep exit at the
+# first match, and under pipefail printf's SIGPIPE could turn that match into a failure (SC2337).
+is_generated() {
+  local candidate
+  for candidate in "${generated[@]}"; do
+    [[ $candidate == "$1" ]] && return 0
+  done
+  return 1
+}
 if [[ $# -lt 3 || -z ${RESTACK_GENERATED_PATHS:-} || -z ${RESTACK_REGEN:-} ]]; then
   echo 'Usage: RESTACK_GENERATED_PATHS=... RESTACK_REGEN=... restack.sh <worktree> <new-base-ref> <branch>:<old-parent-tip> [...]' >&2
   exit 2
@@ -100,7 +110,7 @@ for pair in "$@"; do
           resolve_page_measurement "$path" notes
         elif [[ $path == "$page_test" ]]; then
           resolve_page_measurement "$path" bound
-        elif printf '%s\n' "${generated[@]}" | grep -Fxq -- "$path"; then
+        elif is_generated "$path"; then
           git checkout --theirs -- "$path"
         else
           printf 'STOP %s: source conflict in %s\n' "$branch" "$path" >&2
