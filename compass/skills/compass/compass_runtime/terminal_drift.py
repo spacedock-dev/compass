@@ -258,15 +258,17 @@ LEAN_WORDS: Final[dict[str, str]] = {
     "consistent": "Leaning: in line with your goal · low confidence",
 }
 # The terminal names the place to act when the board would offer a control.
+UPDATE_GOAL: Final = (
+    'In your own terminal, run `spacedock-compass --goal "..." --session HARNESS:ID` '
+    "with the result you expect in place of the dots, then check progress again."
+)
 NEXT_STEP_WORDS: Final[dict[str, str]] = {
     **{name: step["sentence"] for name, step in drift_steps.STEPS.items()},
     "addGoal": (
         "Save a goal with the goal command that says what should be true when the work "
         "is done, then check progress again."
     ),
-    "addLine": (
-        "Add a line on the session page that says what done looks like, then check progress again."
-    ),
+    "addLine": UPDATE_GOAL,
     "checkFolders": (
         "Look at where the files went. If that is right, name those folders in your goal "
         "with the goal command, then check progress again."
@@ -293,15 +295,15 @@ NEXT_STEP_WORDS: Final[dict[str, str]] = {
         "allowance."
     ),
     "resumeAi": "Resume AI use on the board, then check progress again.",
-    "rewriteGoal": (
-        "Save new goal words with the goal command that say what should be true when the "
-        "work is done, then check progress again."
-    ),
+    "rewriteGoal": UPDATE_GOAL,
     "rewriteLine": (
         "Reword the line on the session page to say what the work should show, not what "
         "the agent should tell you, then check progress again."
     ),
-    "settleDirection": "Settle the direction on the session page, then check progress again.",
+    "settleDirection": (
+        "Review your later message on the session page and decide whether it changes your goal, "
+        "then check progress again."
+    ),
 }
 READ_HARNESSES: Final = ("claude", "codex")
 CORRECTION_HARNESSES: Final = ("claude", "codex")
@@ -1179,13 +1181,12 @@ def unsettled_line(view: View) -> str:
     if count == 1:
         return (
             "1 message you sent after your goal was left unsettled, so a departure it could "
-            "change reads as not verifiable. The session page can add it as a line or make it "
-            "the goal."
+            "change reads as not verifiable. Review that message on the session page."
         )
     many = f"{count} messages" if count else "Messages"
     return (
         f"{many} you sent after your goal were left unsettled, so a departure they could change "
-        "reads as not verifiable. The session page can add them as lines or make one the goal."
+        "reads as not verifiable. Review those messages on the session page."
     )
 
 

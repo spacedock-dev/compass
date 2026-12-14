@@ -11217,6 +11217,13 @@ The board keeps its steps in `frontend/src/drift/nextStep.ts`. The [Paseo panel]
 producer's own vocabulary (every withheld token, line reason and level reason) and fails until a
 reason added there has a step.
 
+Owner ruling 2026-12-14 (#1482). When the goal needs a clearer outcome, `--drift` shows
+`spacedock-compass --goal "..." --session HARNESS:ID`. The reader can say what done looks like
+in the goal itself. The skill's `goal` action only reads, so the command belongs in the reader's
+own terminal. When a later message could change the reading, the reader reviews it on the
+session page. Running `--drift again` cannot answer that question. These steps use the
+[current glossary](design-calm-compass.md#glossary) and have their own terminal wording tests.
+
 Added 2026-12-13: the reading's answer is one more input. Where it is "A check failed" (a check
 failed after the reader's last message and has not passed since), the generic "Run a check that
 shows …" step on the card and under each Can't tell line becomes "Fix the failing check and run it

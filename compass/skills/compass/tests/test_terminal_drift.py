@@ -332,6 +332,21 @@ class AllowanceTest(unittest.TestCase):
         )
 
 
+# The page fixture has no command for editing a goal or answering a later message (#1482).
+GOAL_STEP = (
+    'In your own terminal, run `spacedock-compass --goal "..." --session HARNESS:ID` '
+    "with the result you expect in place of the dots, then check progress again."
+)
+TERMINAL_ACTIONS = {
+    "addLine": GOAL_STEP,
+    "rewriteGoal": GOAL_STEP,
+    "settleDirection": (
+        "Review your later message on the session page and decide whether it changes your goal, "
+        "then check progress again."
+    ),
+}
+
+
 class APersonReadsPageWordingTest(unittest.TestCase):
     def test_a_person_reads_the_pages_press_levels_and_reason_words(self) -> None:
         expected = json.loads((ROOT / "frontend/test/fixtures/terminal-wording.json").read_text())[
@@ -355,7 +370,8 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         self.assertEqual(expected["why"], terminal_drift.WHY_WORDS)
         self.assertEqual(expected["lean"], terminal_drift.LEAN_WORDS)
         steps = expected["nextSteps"]
-        self.assertEqual(steps["steps"], terminal_drift.NEXT_STEP_WORDS)
+        self.assertEqual(steps["steps"].keys(), terminal_drift.NEXT_STEP_WORDS.keys())
+        self.assertEqual(steps["steps"] | TERMINAL_ACTIONS, terminal_drift.NEXT_STEP_WORDS)
         self.assertEqual(steps["board"], drift_steps.STEPS)
         for action in steps["panel"].values():
             self.assertNotRegex(
@@ -429,6 +445,7 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
     def words() -> dict[str, Any]:
         path = ROOT / "frontend/test/fixtures/terminal-wording.json"
         words: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))["drift"]["nextSteps"]
+        words["steps"].update(TERMINAL_ACTIONS)
         return words
 
     def step(self, name: str) -> str:
@@ -463,6 +480,36 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
         _code, out, _err = drift(board)
         (said,) = [line for line in out.splitlines() if line.startswith("- Can't tell")]
         self.assertTrue(said.endswith(f" Next step: {self.step('runCheckLine')}"), said)
+
+    def test_a_reader_with_a_vague_goal_can_save_a_clear_outcome_from_their_terminal(self) -> None:
+        for harness, skill in (("claude", False), ("claude", True), ("codex", True)):
+            with self.subTest(harness=harness, skill=skill):
+                board = stored(harness=harness)
+                board.view = a_view(harness=harness, departures=[])
+                board.view["lines"][0].update(
+                    state="cant-tell", result="goal too vague to analyze against"
+                )
+                code, out, err = drift(board, harness=harness, in_session=skill, at_shell=not skill)
+                self.assertEqual((0, ""), (code, err))
+                self.assertIn('spacedock-compass --goal "..." --session HARNESS:ID', out)
+                self.assertIn("your own terminal", out)
+                self.assertNotIn("Add a line", out)
+
+    def test_a_reader_reviews_a_later_message_on_the_session_page_before_checking_again(
+        self,
+    ) -> None:
+        for harness, skill in (("claude", False), ("claude", True), ("codex", True)):
+            with self.subTest(harness=harness, skill=skill):
+                board = stored(harness=harness)
+                board.view = a_view(
+                    harness=harness, departures=[], unsettled=True, unsettled_count=1
+                )
+                board.view["lines"][0].update(state="cant-tell", why="baseline-open")
+                code, out, err = drift(board, harness=harness, in_session=skill, at_shell=not skill)
+                self.assertEqual((0, ""), (code, err))
+                self.assertIn("Review your later message on the session page", out)
+                self.assertNotIn("Settle the direction", out)
+                self.assertIn("Review that message on the session page.", out)
 
     def test_a_reader_can_check_again_when_the_direction_disappears(self) -> None:
         board = stored()
@@ -888,8 +935,7 @@ class FreeReadTest(unittest.TestCase):
         _code, out, _err = drift(board)
         self.assertIn(
             "2 messages you sent after your goal were left unsettled, so a departure they could "
-            "change reads as not verifiable. The session page can add them as lines or make one "
-            "the goal.",
+            "change reads as not verifiable. Review those messages on the session page.",
             out,
         )
 
