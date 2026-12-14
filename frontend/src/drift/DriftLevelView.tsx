@@ -7,7 +7,7 @@ import { formatDurationWords, formatTimestamp } from '../shell/format';
 import { useFocusKey } from '../controls';
 import { annotationLines, goalUnavailable, storeUnreadable } from '../intent/annotation';
 import { intentUnsaved } from '../intent/derive';
-import { clock } from '../observed';
+import { datedClock } from '../observed/values';
 import { useDrift } from './context';
 import { analysisRow, meterSegments, readingStored, type Signals } from './level';
 import {
@@ -452,7 +452,7 @@ function earlierLevelText(model: ReturnType<typeof useDrift>['model']): string {
   const earlier = model.earlierPill;
   const word = PROGRESS_LEVEL_WORDS.get(earlier?.level ?? '');
   return earlier && word
-    ? `${GLOSSARY.earlierLevel.plain}: ${word} · read ${clock(earlier.readAt)}`
+    ? `${GLOSSARY.earlierLevel.plain}: ${word} · read ${datedClock(earlier.readAt, model.generated > 0 ? model.generated : undefined)}`
     : '';
 }
 

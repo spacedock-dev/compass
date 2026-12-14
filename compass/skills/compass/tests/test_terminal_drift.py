@@ -964,6 +964,23 @@ class FreeReadTest(unittest.TestCase):
         self.assertEqual(f"Earlier level: Slightly off course (read {clock})", under)
         self.assertNotIn("Level:", out)
 
+    def test_a_person_reads_the_day_an_earlier_level_was_read_when_it_was_not_today(
+        self,
+    ) -> None:
+        # The page's `datedClock` rule: an old reading never reads as today's.
+        board = stored()
+        read_at = NOW - 3 * 86400
+        board.view = a_view(
+            stale={"kind": "work", "before": None},
+            pill=None,
+            earlier_level={"level": "medium", "read_at": read_at},
+        )
+        _code, out, _err = drift(board)
+        lines = out.splitlines()
+        dated = time.strftime("%Y-%m-%d %H:%M", time.localtime(read_at))
+        under = lines[lines.index("Out of date") + 1]
+        self.assertEqual(f"Earlier level: Slightly off course (read {dated})", under)
+
     def test_a_person_reads_no_earlier_level_unless_only_new_work_made_the_check_out_of_date(
         self,
     ) -> None:

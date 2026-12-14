@@ -492,6 +492,15 @@ def clock_text(at: float) -> str:
     return time.strftime("%H:%M", time.localtime(at))
 
 
+def dated_clock_text(at: float, now: float) -> str:
+    """The page's `datedClock`: the date in front where `at` is not `now`'s day, so an old
+    reading never reads as today's."""
+    then, today = time.localtime(at), time.localtime(now)
+    if (then.tm_year, then.tm_yday) == (today.tm_year, today.tm_yday):
+        return clock_text(at)
+    return time.strftime("%Y-%m-%d %H:%M", then)
+
+
 def session_url(port: int, project: str, harness: str, sid: str) -> str:
     """The session page, in the route grammar the board's own links use (`terminal_sessions`)."""
     return terminal_sessions.session_url(port, project, harness, sid)
@@ -1238,12 +1247,12 @@ def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
     ]
 
 
-def _out_of_date(view: View, stale: StaleView, again_hint: str) -> list[str]:
+def _out_of_date(view: View, stale: StaleView, again_hint: str, now: float) -> list[str]:
     """Out of date, the level only newer work left behind, then why and how to ask again."""
     lines = ["Out of date"]
     if view.earlier is not None:
         word, at = view.earlier
-        lines.append(f"{EARLIER_LEVEL}: {LEVEL_NAMES[word]} (read {clock_text(at)})")
+        lines.append(f"{EARLIER_LEVEL}: {LEVEL_NAMES[word]} (read {dated_clock_text(at, now)})")
     lines.append(f"{stale_head(stale)} {again_hint}")
     return lines
 
@@ -1275,7 +1284,8 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
         so_far = " · so far" if view.so_far else ""
         lines.append(f"Read at {clock_text(read_at)}, {age} ago{so_far}")
     if view.stale is not None:
-        lines.extend(_out_of_date(view, view.stale, again_hint))
+        now = _number(payload.get("generated")) or time.time()
+        lines.extend(_out_of_date(view, view.stale, again_hint, now))
     elif view.so_far:
         lines.append(SO_FAR_LINE)
     if view.withheld:
