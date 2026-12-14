@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
@@ -15,6 +17,7 @@ from compass_runtime import io as runtime_io
 
 from . import test_claude_checks as checks
 from . import test_reading as producer
+from . import test_subagent_checks as subagents
 from .support import press_route
 
 
@@ -129,7 +132,9 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
                 SimpleNamespace(phase=None, capture=lambda _value: None),
             )
         self.assertEqual("", why)
-        self.assertIn("include those in the records of 6 helpers.", got["cutoff"])
+        self.assertIn(
+            "Compass also read the records of 6 helpers this session started.", got["cutoff"]
+        )
 
     def test_a_short_file_is_measured_complete_even_after_a_long_silence(self) -> None:
         self.session.seconds = 90_000
@@ -756,39 +761,42 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
     def test_a_reader_learns_the_records_of_six_helpers_were_read(self) -> None:
         got = self._read(lambda: {"subagent_transcripts": 6, "subagent_transcripts_unread": 0})
         self.assertIn(
-            " The checks, commands and file writes counted include those in the records of "
-            "6 helpers.",
+            " Compass also read the records of 6 helpers this session started.",
             got["cutoff"],
         )
         self.assertNotIn("not read", got["cutoff"])
 
     def test_a_reader_learns_one_helpers_record_was_read(self) -> None:
         got = self._read(lambda: {"subagent_transcripts": 1, "subagent_transcripts_unread": 0})
-        self.assertIn("include those in the record of 1 helper.", got["cutoff"])
+        self.assertIn(
+            " Compass also read the record of 1 helper this session started.", got["cutoff"]
+        )
 
     def test_a_reader_learns_which_helpers_records_were_not_read(self) -> None:
         two = self._read(lambda: {"subagent_transcripts": 0, "subagent_transcripts_unread": 2})
         self.assertIn(
-            " The records of 2 helpers were not read, so their checks, commands and file "
-            "writes are not counted.",
+            " The records of 2 helpers this session started were not read, so their checks, "
+            "commands and file writes may be missing from these counts.",
             two["cutoff"],
         )
         one = self._read(lambda: {"subagent_transcripts": 0, "subagent_transcripts_unread": 1})
         self.assertIn(
-            " The record of 1 helper was not read, so its checks, commands and file writes "
-            "are not counted.",
+            " The record of 1 helper this session started was not read, so its checks, "
+            "commands and file writes may be missing from these counts.",
             one["cutoff"],
         )
 
     def test_a_reader_learns_both_how_many_were_read_and_how_many_were_not(self) -> None:
         got = self._read(lambda: {"subagent_transcripts": 4, "subagent_transcripts_unread": 2})
         self.assertIn(
-            " The checks, commands and file writes counted include those in the records of "
-            "4 helpers; the records of 2 more were not read.",
+            " Compass also read the records of 4 helpers this session started; the records of "
+            "2 more were not read.",
             got["cutoff"],
         )
         one = self._read(lambda: {"subagent_transcripts": 4, "subagent_transcripts_unread": 1})
-        self.assertIn("4 helpers; the record of 1 more was not read.", one["cutoff"])
+        self.assertIn(
+            "4 helpers this session started; the record of 1 more was not read.", one["cutoff"]
+        )
 
     def test_a_session_with_no_helper_or_no_measured_count_says_nothing_about_helpers(
         self,
@@ -868,29 +876,83 @@ class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProduc
             producer.entry(id="said", type="agent_message", at=producer.NOW - 60),
             producer.derived_entry(at=producer.NOW - 60),
         )
-        text = reading.cutoff_text(
-            rows,
-            5000,
-            producer.NOW,
-            earlier=1000000,
-            untimed=1000000,
-            after_stop=1000000,
-            window_start=producer.NOW - 4800,
-            coverage={
-                "tail_truncated": True,
-                "tail_start": producer.NOW - 120,
-                "unlisted": 1000000,
-                "unread_checks": 1000000,
-                "other_commands": 2**53 - 1,
-                "read_only_commands": 2**53 - 2,
-                "commands_floor": True,
-            },
-            helpers={"subagent_transcripts": 2**53 - 1, "subagent_transcripts_unread": 2**53 - 1},
+        most = 2**53 - 1
+        for read, unread in ((most, most), (0, most), (most, 0)):
+            text = reading.cutoff_text(
+                rows,
+                5000,
+                producer.NOW,
+                earlier=1000000,
+                untimed=1000000,
+                after_stop=1000000,
+                window_start=producer.NOW - 4800,
+                coverage={
+                    "tail_truncated": True,
+                    "tail_start": producer.NOW - 120,
+                    "unlisted": 1000000,
+                    "unread_checks": 1000000,
+                    "other_commands": 2**53 - 1,
+                    "read_only_commands": 2**53 - 2,
+                    "commands_floor": True,
+                },
+                helpers={"subagent_transcripts": read, "subagent_transcripts_unread": unread},
+            )
+            text += reading._goal_note(adopted=True, source=None, goal="Saved excerpt", whole=False)
+            text += max(reading._FINAL_NOTES.values(), key=len)
+            with self.subTest(read=read, unread=unread):
+                self.assertLessEqual(len(text), reading.CUTOFF_CAP_CHARS)
+                self.assertIn("helper", text)
+
+
+class HelpersThatRanBeforeTheWindowAreNotInItsCounts(subagents.SubagentChecksTestCase):
+    """The scan's helper counts are the session's, and the cutoff's counts are the window's (#1411).
+
+    Six helpers ran under an earlier goal, and the window opened on a later one in which only the
+    parent wrote. The cutoff may say the helpers' records were read, and must not say the window's
+    counts include them.
+    """
+
+    def test_the_cutoff_says_the_helpers_were_read_and_claims_nothing_of_the_counts(self) -> None:
+        self.session.prompt("First goal.")
+        for n, files in enumerate((2, 2, 1, 1, 1, 1)):
+            sub = self.delegate(f"a{n}b2c3d4e5f6071{n}")
+            for k in range(files):
+                sub.edit(self.file(f"src/mod{n}_{k}.py"))
+            self.returns(sub)
+        self.session.seconds += 600
+        later = checks.START.timestamp() + self.session.seconds
+        self.session.prompt("Now fix the readme.")
+        self.session.edit(self.file("README.md"))
+        self.session._entry("assistant", [{"type": "text", "text": "Readme fixed."}])
+        context = self.collect()
+
+        def model(prompt: str, **_kw: Any) -> tuple[str, str]:
+            said = re.findall(r"\[(\d+)\] agent_message", prompt)
+            reply = {
+                "goal": {"result": "consistent", "cites": [int(said[-1])], "detail": ""},
+                "claims": {"result": "unverifiable", "cites": [], "detail": ""},
+            }
+            return json.dumps(reply), "ok"
+
+        got, why, _ = reading.produce(
+            cast("Any", producer.WhatOnePressActuallyCostsAndProduces._Config()),
+            {"harness": "claude", "sid": checks.SHORT, "state": "working"},
+            [{"n": 1, "at": later, "window_start": later, "goal": "Now fix the readme"}],
+            context["semantic"]["facts"],
+            now=self.NOW,
+            stamp_text="read",
+            model=model,
+            read_agent_words=True,
+            tool_output=reading.ToolOutput(destination="local", label="Local reader"),
+            helper_counts_lookup=lambda: http_api._helper_counts_of(
+                context, "claude", checks.SHORT
+            ),
         )
-        text += reading._goal_note(adopted=True, source=None, goal="Saved excerpt", whole=False)
-        text += max(reading._FINAL_NOTES.values(), key=len)
-        self.assertLessEqual(len(text), reading.CUTOFF_CAP_CHARS)
-        self.assertIn("more were not read", text)
+        self.assertEqual("", why)
+        cutoff = cast("dict[str, Any]", got)["cutoff"]
+        self.assertIn("Read all 3 entries after your intent", cutoff)
+        self.assertNotIn("counted include", cutoff)
+        self.assertIn(" Compass also read the records of 6 helpers this session started.", cutoff)
 
 
 class TheCutoffSaysACommandsOwnResultIsNotShown(unittest.TestCase):

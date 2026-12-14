@@ -1411,7 +1411,7 @@ AGENT_MESSAGE_TYPE = "agent_message"
 # The newest-final fallback clause and the largest accepted command counts, said as
 # floors ("at least" twice), raised the measured worst case to 843 characters. The helper
 # clause at its largest counts, and the wording of a stage's unshown result (#1411), raise it
-# to 1,069. Keep all loss clauses rather than clipping their tail.
+# to 1,066. Keep all loss clauses rather than clipping their tail.
 CUTOFF_CAP_CHARS = 1_100
 
 
@@ -3197,28 +3197,37 @@ def cutoff_text(  # noqa: PLR0913 - each keyword is one measured omission the se
 
 
 def _helpers_note(helpers: Mapping[str, Any]) -> str:
-    """Whose records the counts above include: the session's helpers, read and not read (#1411).
+    """Whether the records of the helpers this session started were read (#1411).
 
     A helper's checks, commands and file writes are the parent's, read from the helper's own
     record, and nothing in the entry counts says so: a reader of a session that launched six
-    helpers could not tell whether their work was read. Their messages are not read, so the
-    sentence names only what is. A count that was not measured, or cannot be true, says nothing.
+    helpers could not tell whether their work was read. The scan's counts are the session's and
+    the entry counts are the window's, so the sentence says the records were read and never that
+    the window's counts include them: helpers that ran under an earlier goal add nothing to it.
+    A count that was not measured, or cannot be true, says nothing.
     """
     counts = [n for n in (helpers.get(key) for key in HELPER_COUNT_KEYS) if _whole_count(n)]
     if len(counts) != len(HELPER_COUNT_KEYS):
         return ""
     read, unread = counts
     kinds = "checks, commands and file writes"
+    started = "this session started"
     records = f"the record of {read} helper" if read == 1 else f"the records of {read} helpers"
     if read and unread:
         rest = "the record of 1 more was" if unread == 1 else f"the records of {unread} more were"
-        return f" The {kinds} counted include those in {records}; {rest} not read."
+        return f" Compass also read {records} {started}; {rest} not read."
     if read:
-        return f" The {kinds} counted include those in {records}."
+        return f" Compass also read {records} {started}."
     if unread:
         if unread == 1:
-            return f" The record of 1 helper was not read, so its {kinds} are not counted."
-        return f" The records of {unread} helpers were not read, so their {kinds} are not counted."
+            return (
+                f" The record of 1 helper {started} was not read, so its {kinds} may be "
+                "missing from these counts."
+            )
+        return (
+            f" The records of {unread} helpers {started} were not read, so their {kinds} may be "
+            "missing from these counts."
+        )
     return ""
 
 

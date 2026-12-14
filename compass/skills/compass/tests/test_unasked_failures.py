@@ -667,7 +667,9 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         lane.produce = produce
         self._consider(lane)
 
-        self.assertIn("include those in the records of 6 helpers.", seen[0]["cutoff"])
+        self.assertIn(
+            "Compass also read the records of 6 helpers this session started.", seen[0]["cutoff"]
+        )
 
     def test_the_lane_carries_what_the_press_holds_to_find_a_quoted_output(self) -> None:
         facts = [WORDS, _report("bad", "failed", 4_200.0)]

@@ -902,5 +902,5 @@ class SixHelpersWroteEightFilesAndNoCheckRan(SubagentChecksTestCase):
     def test_the_cutoff_says_the_six_helpers_records_were_read(self) -> None:
         cutoff = self._reading()["cutoff"]
         self.assertIn("8 file writes", cutoff)
-        self.assertIn("include those in the records of 6 helpers.", cutoff)
+        self.assertIn("Compass also read the records of 6 helpers this session started.", cutoff)
         self.assertNotIn("not read", cutoff)
