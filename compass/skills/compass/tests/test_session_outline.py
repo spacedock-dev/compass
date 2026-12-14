@@ -3635,6 +3635,66 @@ class OutlineResumeTest(unittest.TestCase):
             result["coverage"]["records"],
         )
 
+    def check_reused_call(self, sequence: str) -> None:
+        # Keep row lengths stable so the same id straddles the opening and newest windows.
+        transcript = Transcript(Path("/nonexistent/compass-review"))
+        transcript.prompt("First request")
+        first, *actions = sequence.split()
+        call = (
+            transcript.call("Write", {"file_path": "a.py", "content": "hello"})
+            if first == "write"
+            else transcript.call("Bash", {"command": "pytest tests/A.py"})
+        )
+        results = {
+            "created": ("File created successfully at: a.py", {}),
+            "pass": ("1 passed", {"is_error": False}),
+            "deny": ("Permission denied by reader.", {"is_error": True}),
+            "fail": ("Exit code 1\n1 failed", {"is_error": True}),
+        }
+        for index, action in enumerate(actions, 1):
+            if action == "gap":
+                for n in range(6):
+                    transcript.prompt(f"next {index}.{n} " + "pad " * 36)
+            elif action == "prompt":
+                transcript.prompt(f"next {index} " + "pad " * 36)
+            elif action in {"A", "B", "echo"}:
+                transcript.calls = 0
+                command = "echo nothing" if action == "echo" else f"pytest tests/{action}.py"
+                self.assertEqual(call, transcript.call("Bash", {"command": command}))
+            elif action == "duplicate":
+                transcript.rows.append(dict(transcript.rows[1], uuid=f"repeat{index}"))
+            elif action == "also-B":
+                content = transcript.rows[-1]["message"]["content"]
+                content.append(dict(content[0], input={"command": "pytest tests/B.py"}))
+            elif action == "rewrite":
+                transcript.hook_rewrite(call, hook_stdout("pytest tests/H.py"))
+            else:
+                output, flags = results[action]
+                transcript.result(call, output, **flags)
+        transcript.save(self.path)
+        for allowance in (3000, 4000, 6000):
+            with self.subTest(sequence=sequence, allowance=allowance):
+                self.state = build_runtime_state(self.config, started=1)
+                self.settle(dataclasses.replace(self.config, session_outline_max_bytes=allowance))
+
+    def test_the_reader_never_sees_a_denied_check_pass_when_echo_reuses_its_id(self) -> None:
+        self.check_reused_call("A deny gap echo gap pass prompt")
+
+    def test_the_reader_sees_updates_between_the_opening_and_the_preview(self) -> None:
+        self.check_reused_call("A pass gap fail gap duplicate")
+        self.check_reused_call("A pass gap rewrite gap duplicate")
+        self.check_reused_call("A pass gap B gap rewrite")
+
+    def test_the_reader_sees_one_check_from_the_last_input_rewrite_and_result(self) -> None:
+        self.check_reused_call("A B gap pass")
+        self.check_reused_call("A rewrite gap pass gap duplicate")
+        self.check_reused_call("A pass gap B pass gap")
+        self.check_reused_call("A pass fail gap duplicate")
+        self.check_reused_call("A pass gap A also-B gap")
+
+    def test_the_reader_sees_no_file_after_a_late_write_failure(self) -> None:
+        self.check_reused_call("write created gap fail")
+
     def test_the_reader_sees_a_repeated_check_under_its_first_request(self) -> None:
         transcript = self.large(8)
         transcript.rows.append(dict(transcript.rows[1], uuid="repeated"))
