@@ -392,6 +392,8 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         body = json.dumps(VALID_DISCARD).encode() if path == "/api/reading-long-discard" else b"[]"
         if payload is not None:
             body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+        length = ("Content-Length", str(len(body)) if method == "POST" else "0")
+        headers += {"missing-length": [], "repeated-length": [length, length]}.get(kind, [length])
         # Peer injection changes only the address the real socket handler sees; binding stays
         # loopback; the request still crosses the real parser and dispatch gates.
         try:
@@ -410,7 +412,6 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
                 conn.putrequest(method, path, skip_host=True)
                 for name, value in headers:
                     conn.putheader(name, value)
-                conn.putheader("Content-Length", str(len(body)) if method == "POST" else "0")
                 conn.endheaders(body if method == "POST" else None)
                 response = conn.getresponse()
                 if path != "/api/stream":
@@ -797,6 +798,12 @@ class HttpAdmissionMatrixTest(RuntimeTestCase):
         for path in sorted(POST - remote_posts):
             with self.subTest(path=path):
                 self.assertEqual(403, self.request("POST", path, "proxy"))
+
+    def test_a_reader_must_send_one_length_on_every_post_route(self) -> None:
+        for kind in ("missing-length", "repeated-length"):
+            for path in sorted(POST):
+                with self.subTest(kind=kind, path=path):
+                    self.assertEqual(400, self.request("POST", path, kind))
 
     def test_transfer_encoding_is_refused_before_every_post_route(self) -> None:
         # Each refusal drains the unframed body for REJECT_DRAIN_SECONDS before closing, and at

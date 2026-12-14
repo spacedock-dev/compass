@@ -2531,6 +2531,8 @@ class ReviewFixTest(RuntimeTestCase):
     def test_shutdown_still_runs_when_the_client_drops_during_the_reply(self) -> None:
         handler: Any = object.__new__(http_api._RequestHandler)
         handler.server = mock.Mock()
+        handler.headers = _headers({"Content-Length": "0"})
+        handler.rfile = io.BytesIO()
         handler.wfile = mock.Mock()
         stopped = threading.Event()
         handler.server.shutdown.side_effect = stopped.set
@@ -3912,7 +3914,7 @@ class PaseoConnectionTest(RuntimeTestCase):
             threads[0].join(1)
             self.verified()
 
-    def assert_save_refused(self, client: socket.socket, request: bytes, status: int) -> None:
+    def assert_post_refused(self, client: socket.socket, request: bytes, status: int) -> None:
         client.sendall(request)
         client.shutdown(socket.SHUT_WR)
         with http.client.HTTPResponse(client) as response:
@@ -3921,6 +3923,22 @@ class PaseoConnectionTest(RuntimeTestCase):
             self.assertTrue(response.will_close)
             response.read()
         self.assertEqual(b"", client.recv(1))
+
+    def test_a_reader_cannot_stop_the_board_with_an_incomplete_request(self) -> None:
+        with self.connect() as client:
+            request = (
+                b"POST /api/shutdown HTTP/1.1\r\n" + self.host + b"Content-Length: 3\r\n\r\n{}"
+            )
+            self.assert_post_refused(client, request, 400)
+        self.verified()
+
+    def test_a_reader_cannot_stop_the_board_with_an_oversized_request(self) -> None:
+        with self.connect() as client:
+            request = (
+                b"POST /api/shutdown HTTP/1.1\r\n" + self.host + b"Content-Length: 1048577\r\n\r\n"
+            )
+            self.assert_post_refused(client, request, 413)
+        self.verified()
 
     def test_a_reader_cannot_save_a_short_or_ambiguously_framed_goal(self) -> None:
         length = f"Content-Length: {len(self.SAVE)}\r\n".encode()
@@ -3931,6 +3949,7 @@ class PaseoConnectionTest(RuntimeTestCase):
             b"",
         ):
             for connect, headers in (
+                (self.connect, b""),
                 (self.connect, self.OPT_IN),
                 (self.verified, self.OPT_IN),
                 (self.verified, b""),
@@ -3939,7 +3958,7 @@ class PaseoConnectionTest(RuntimeTestCase):
                     self.subTest(framing=framing, start=connect.__name__, headers=headers),
                     connect() as client,
                 ):
-                    self.assert_save_refused(client, self.save(framing, headers), 400)
+                    self.assert_post_refused(client, self.save(framing, headers), 400)
         app = self.httpd.application
         self.assertEqual((), annotation_store.active(app.config, app.state))
 
@@ -3948,7 +3967,7 @@ class PaseoConnectionTest(RuntimeTestCase):
             request = self.save(b"Transfer-Encoding: chunked\r\n" + length)
             for connect in (self.connect, self.verified):
                 with self.subTest(length=length, start=connect.__name__), connect() as client:
-                    self.assert_save_refused(client, request, 501)
+                    self.assert_post_refused(client, request, 501)
         app = self.httpd.application
         self.assertEqual((), annotation_store.active(app.config, app.state))
 
@@ -4799,7 +4818,7 @@ class InstalledContractCharacterizationTest(unittest.TestCase):
             code, _, _ = self._response(
                 port, "POST", "/api/notify", b"x", {"Content-Length": "not-a-number"}
             )
-            self.assertEqual(413, code)
+            self.assertEqual(400, code)
             code, _, _ = self._response(
                 port,
                 "GET",

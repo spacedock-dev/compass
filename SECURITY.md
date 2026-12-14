@@ -5628,9 +5628,11 @@ do not extend to every state reader or lock: remaining pathname-only checks cann
 reparse-point swap.
 
 `POST /api/shutdown` stops the server and is gated by the same `_local_ok()` checks (`Host`,
-`Origin`, `Sec-Fetch-Site`) that already protect `/api/notify`. It adds no new exposure of
-consequence: any local process that can reach the port could already read every session on the
-machine through `/api/data`, and can now also stop the server. That is a smaller capability inside
+`Origin`, `Sec-Fetch-Site`) that already protect `/api/notify`. The `--stop` command sends an
+empty body. If a client sends a body, Compass reads it in full before stopping and refuses
+declared sizes over 1 MiB with 413. Any local process that can reach the port could already
+read every session on the machine through `/api/data`, and can now also stop the server.
+That is a smaller capability inside
 the same trust boundary described above, not a new one.
 
 `GET /api/overlays` reads the event overlay ledger and is a diagnostic, described in
@@ -7164,9 +7166,15 @@ including case, one trailing DNS dot and the port. A mismatch is refused with th
 response before routing, for GET and POST alike; other methods have no route. This is an
 admission refusal, like an untrusted Host, rather than a separate request-parser error.
 
-A POST body is framed by Content-Length alone. A POST carrying `Transfer-Encoding` is refused with
-501 before routing and its connection is closed. The listener requests a backlog of 256 pending
-connections to absorb hook bursts; the operating system may cap it. This is separate from active
+Every POST needs one `Content-Length` header with the byte count in decimal digits, even on
+the first request. Use `Content-Length: 0` for an empty body. Compass refuses a POST carrying
+`Transfer-Encoding` with 501 before routing and closes the connection. Otherwise, a missing,
+repeated or malformed length gets a 400, even when the lengths agree. If the sender ends the
+body early, Compass returns 400 even if the bytes received form valid JSON. In each case
+Compass closes the connection without applying the action.
+
+The listener requests a backlog of 256 pending connections to absorb hook bursts.
+The operating system may cap it. This is separate from active
 handlers. Every accepted connection holds a handler thread, so the server serves at most 64 at once and answers the next with a 503 carrying `Retry-After: 1` and
 closes it rather than queuing it. The MCP server's poll and the `--status`, `--stop` and terminal
 health probes wait that refusal out within their own timeouts rather than reading it as an answer;
@@ -7203,9 +7211,7 @@ the board answers the next request and closes its socket. A local process can ho
 eight connections by sending requests often enough, and the plugin refuses writes until
 a slot opens. Each reply that permits reuse carries the exact `Content-Length`. The board
 waits five seconds for the next request to start. Its first byte starts a fresh 30-second
-deadline for the request line, headers and body together. For requests that ask for reuse
-or arrive on a kept connection, a short POST body or an ambiguous length ends the
-connection without applying the write.
+deadline for the request line, headers and body together.
 
 An allowed name is a trust grant, not authentication. Whoever controls its DNS and web content
 could serve a hostile page on that name and then rebind it to Compass; that exact name has been
