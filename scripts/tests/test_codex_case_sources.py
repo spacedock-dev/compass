@@ -543,7 +543,10 @@ class CodexQualificationSourceTest(unittest.TestCase):
         # The original stamps still identify packets the new parser must refuse.
         captured = json.loads(codex_parser_stamp.FIXTURE.read_bytes())
         version = f"{sys.version_info.major}.{sys.version_info.minor}"
-        if version not in captured[stamps]:
+        supported = {v for family in codex_parser_stamp.FAMILIES.values() for v in family}
+        for table in ("parser_stamps", "original_parser_stamps"):
+            self.assertLessEqual(supported, set(captured[table]), table)
+        if version not in supported:
             self.skipTest("No historical parser stamp was recorded for this Python AST family")
         case: dict[str, Any] = captured["cases"][label]
         case["parser"] = captured[stamps][version]
