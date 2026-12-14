@@ -4,6 +4,7 @@ import { expect, waitFor, within } from 'storybook/test';
 import collected from '../test/fixtures/collected-directions.json';
 import driftParity from '../test/fixtures/drift-parity.json';
 import { BASELINE_OPEN } from '../src/drift/sentences';
+import { clock } from '../src/observed';
 import { neverDone } from './drift.checks';
 import {
   DEPARTURE_READING,
@@ -22,8 +23,9 @@ import {
    file is not what the collector now publishes), and the answer there was the agent's option marked
    `(Recommended)`. A collector that quotes the marker again, or reads the answer as a typed turn, changes the
    file and this story asserts against the change. Only the ids and times are the scenario's. The stored
-   reading is the one a reader sees after both: nothing departs, and the page asks about the two directions as
-   it asks about any later one. */
+   reading is the one a reader sees after both: nothing departs, and the page asks about the message sent
+   mid-turn as it asks about any later direction. Since the owner's ruling of 2026-12-14 it does not ask about
+   the answer, which stays in the record as the reader's words. */
 
 const meta = {
   title: 'Drift/Mid-turn messages and answers',
@@ -90,12 +92,12 @@ export const TheReadersDirectionsAreNotTheAgentsDrift: Story = {
     });
     // Nothing departs: the stored reading blames the agent for neither direction.
     await expect(shown.querySelectorAll('[data-next-departure]')).toHaveLength(0);
-    // Both are the reader's later directions, which the page asks about before it reads on.
+    // The message sent mid-turn is a later direction the page asks about; the answer is not one.
+    const progress = within(await within(drift).findByRole('region', { name: 'Is it on track?' }));
     await expect(
-      await within(drift).findByText(
-        'You sent 2 messages after your goal. Choose one to add or make the goal, or leave them all:',
-      ),
+      await progress.findByText(`You sent this message later, at ${clock(1050)}.`),
     ).toBeVisible();
+    await expect(progress.queryByText(ANSWER_WORDS, { exact: false })).toBeNull();
     // Each is a row in Activity log under the reader's own words, never the agent's.
     for (const [id, words] of [
       ['u2', MID_TURN_WORDS],

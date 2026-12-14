@@ -2038,6 +2038,15 @@ def author_of(fact: Mapping[str, Any]) -> str:
     return AUTHOR_AGENT
 
 
+def answers_agent_question(fact: Mapping[str, Any]) -> bool:
+    """Whether this entry is the reader's answer to the agent's own question.
+
+    Read from the structured `evidence.source` the collector stamps, never from a display string.
+    """
+    evidence = fact.get("evidence")
+    return isinstance(evidence, Mapping) and evidence.get("source") == observer.ANSWER_SOURCE
+
+
 def unsettled_direction(
     fact: Mapping[str, Any], *, floor: Any, settled: Any = None, until: Any = None
 ) -> bool:
@@ -2045,14 +2054,18 @@ def unsettled_direction(
 
     Both the correction and the Drift card use this rule, including person-authored gate
     decisions and the exclusion of a correction copied from Compass. Keep settles through
-    its timestamp; a reading includes directions at its timestamp.
+    its timestamp; a reading includes directions at its timestamp. An answer to the agent's own
+    question is the reader's words and no direction to settle; the page's `laterDirections`
+    excludes it too.
     """
+    # [an answer is not a later direction](docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction)  # noqa: E501
     start = _number(floor)
     at = _number(fact.get("at"))
     through = _number(settled)
     stopped = _number(until)
     return (
         author_of(fact) == AUTHOR_PERSON
+        and not answers_agent_question(fact)
         and start is not None
         and at is not None
         and at > start

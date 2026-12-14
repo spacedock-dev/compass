@@ -1691,6 +1691,46 @@ class StoredLevelNeedsCurrentEvidenceTest(_Result):
             with self.subTest(poll=poll, keep="through the direction"):
                 self.assertEqual(levels.MEDIUM, seen["shown"], seen)
 
+    def test_a_check_stored_when_an_answer_counted_asks_for_a_new_check_not_a_keep(self) -> None:
+        # [an answer is not a later direction](docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction)
+        self.save_goal(lines=())
+        asked = [
+            {
+                "question": "Overwrite the earlier run?",
+                "header": "Recon",
+                "multiSelect": False,
+                "options": [
+                    {"label": "Overwrite, full redo", "description": "placeholder"},
+                    {"label": "Keep it", "description": "placeholder"},
+                ],
+            }
+        ]
+        call = self.session.call("AskUserQuestion", {"questions": asked})
+        self.session.result(
+            call,
+            "User has answered your questions.",
+            tool_use_result={
+                "questions": asked,
+                "answers": {"Overwrite the earlier run?": "Overwrite, full redo"},
+                "annotations": {},
+            },
+        )
+        answered_at = dt.datetime.fromisoformat(self.session.rows[-1]["timestamp"]).timestamp()
+        self.record(self.departure())
+        # This build records no direction for the answer, so the level stands.
+        self.assertIsNone(self.raw_entry()["reading_evidence"]["direction_at"])
+        for poll, seen in self.each_poll():
+            with self.subTest(poll=poll, stored="now"):
+                self.assertEqual(levels.MEDIUM, seen["shown"], seen)
+                self.assertEqual(0, seen["unsettled"], seen)
+        # The same check as an earlier build stored it, with the answer as its direction. Nothing
+        # on the page can settle that, so it asks for a new check rather than for a Keep.
+        self.plant(lambda e: e["reading_evidence"].__setitem__("direction_at", answered_at))
+        for poll, seen in self.each_poll():
+            with self.subTest(poll=poll, stored="before the ruling"):
+                self.assert_withheld(seen, reading_evidence.PART_ANSWER)
+                self.assertEqual(0, seen["unsettled"], seen)
+
     def consistent_reading(self) -> dict[str, Any]:
         check = self.passing_check()
         consistent = {

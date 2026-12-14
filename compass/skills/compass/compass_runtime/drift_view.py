@@ -209,6 +209,9 @@ class Entry:
     compass_turn: bool = False
     codex_held: bool = False
     check_id: str = ""
+    # `answer` on the page's WorkEntry: the reader's answer to the agent's question, which
+    # `reading.answers_agent_question` reads from the fact and no later direction counts.
+    answer: bool = False
 
 
 def _position(value: Json) -> int | None:
@@ -329,6 +332,7 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             ordinal_sub=_position(fact.get("ordinal_sub")),
             source=_evidence_source(fact),
             compass_turn=fact.get("compass_turn") is True,
+            answer=reading.answers_agent_question(fact),
         )
         for fact in mine
     ]
@@ -532,7 +536,9 @@ def later_directions(
     return [
         entry
         for entry in entries
-        if not entry.codex_held and reading.unsettled_direction(_direction_fact(entry), floor=floor)
+        if not entry.codex_held
+        and not entry.answer
+        and reading.unsettled_direction(_direction_fact(entry), floor=floor)
     ]
 
 
@@ -550,6 +556,7 @@ def conflict_candidates(
         entry
         for entry in entries
         if not entry.codex_held
+        and not entry.answer
         and reading.unsettled_direction(
             _direction_fact(entry),
             floor=floor,

@@ -10,7 +10,7 @@ import math
 import unittest
 from typing import Any
 
-from compass_runtime import levels, reading_evidence
+from compass_runtime import levels, observer, reading_evidence
 
 KEY = "git:/work/billing"
 ROW = {"harness": "claude", "sid": "s1", "project_key": KEY, "annotation_settled_through": None}
@@ -25,6 +25,14 @@ def _fact(at: float, *, by: str = "person:me", sid: str = "s1") -> dict[str, Any
         "summary": "words that must never be kept",
         "at": at,
         "source_session": {"harness": "claude", "sid": sid},
+    }
+
+
+def _answer(at: float, *, sid: str = "s1") -> dict[str, Any]:
+    """The reader's answer to the agent's question, as the collector stamps it."""
+    return {
+        **_fact(at, sid=sid),
+        "evidence": {"source": observer.ANSWER_SOURCE, "confidence": "exact"},
     }
 
 
@@ -71,6 +79,19 @@ class CaptureTest(unittest.TestCase):
         )
         assert record is not None
         self.assertEqual(150.0, record["direction_at"])
+
+    def test_an_answer_to_the_agents_question_is_not_the_direction_a_check_records(self) -> None:
+        facts = [_fact(150.0), _answer(180.0)]
+        record = reading_evidence.capture(
+            ROW, facts, {"read_at": 200.0}, floor=100.0, transcript_bytes=1, mark=MARK
+        )
+        assert record is not None
+        self.assertEqual(150.0, record["direction_at"])
+        only = reading_evidence.capture(
+            ROW, [_answer(180.0)], {"read_at": 200.0}, floor=100.0, transcript_bytes=1, mark=MARK
+        )
+        assert only is not None
+        self.assertIsNone(only["direction_at"])
 
     def test_a_part_it_cannot_capture_stores_no_record_at_all(self) -> None:
         cases: dict[str, dict[str, Any]] = {
@@ -188,6 +209,42 @@ class HeldTest(unittest.TestCase):
         self.assertEqual(
             reading_evidence.PART_DIRECTION, self.held(entry, mark=None, transcript_bytes=0).part
         )
+
+    def test_a_check_stored_when_an_answer_counted_asks_for_a_new_check_not_a_keep(self) -> None:
+        # Stored before the 2026-12-14 ruling: the answer at 180 was the direction it recorded.
+        # Nothing on the page can settle it now, so it reads as a changed record, not as an open
+        # direction, and a new check records the rule as it stands.
+        entry = _entry(_record(direction_at=180.0))
+        facts = [_fact(150.0, sid="s2"), _answer(180.0)]
+        self.assertEqual(
+            reading_evidence.Held(False, reading_evidence.PART_ANSWER),
+            self.held(entry, facts=facts),
+        )
+        (row,) = reading_evidence.hold(
+            [{"level": levels.HIGH, "reasons": [], "cites": ["c1"]}],
+            self.held(entry, facts=facts),
+        )
+        self.assertEqual(
+            (levels.NOT_ENOUGH, [levels.REASON_RECORD_CHANGED]), (row["level"], row["reasons"])
+        )
+        # A Keep through it still settles it, as it settled it before.
+        settled = {**ROW, "annotation_settled_through": 180.0}
+        self.assertTrue(self.held(entry, row=settled, facts=facts).ok)
+
+    def test_a_recorded_direction_stays_open_unless_only_an_answer_stands_at_it(self) -> None:
+        entry = _entry(_record(direction_at=180.0))
+        for name, facts in {
+            "no facts read now": [],
+            "a typed message at that time": [_fact(180.0)],
+            "a typed message and an answer at that time": [_fact(180.0), _answer(180.0)],
+            "an answer at another time": [_answer(181.0)],
+            "an answer in another session": [_answer(180.0, sid="s2")],
+        }.items():
+            with self.subTest(case=name):
+                self.assertEqual(
+                    reading_evidence.Held(False, reading_evidence.PART_DIRECTION),
+                    self.held(entry, facts=facts),
+                )
 
 
 class HoldTest(unittest.TestCase):

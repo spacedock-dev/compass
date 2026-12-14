@@ -24,8 +24,17 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from compass_runtime import correction, observer, project_context, reading
+from compass_runtime import (
+    aggregate,
+    correction,
+    observer,
+    project_context,
+    reading,
+    reading_evidence,
+)
 
+from . import test_direction_adoption as adoption
+from .support import make_server, serve_until_closed
 from .test_claude_checks import SHORT, SID, START
 from .test_direction_adoption import _row
 from .test_slash_command_direction import Board, Session
@@ -155,6 +164,11 @@ class _Case(unittest.TestCase):
     def person_facts(self) -> list[dict[str, Any]]:
         return [f for f in self.board.facts() if f.get("type") == "user_message"]
 
+    def answer(self, answers: dict[str, Any], annotations: Any = None, **extra: Any) -> None:
+        questions = [question(q, "Provenance", ANSWER, "Per-file sheets") for q in answers]
+        call = self.session.asked(questions)
+        self.session.answered(call, questions, answers, annotations, **extra)
+
 
 class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
     def test_it_is_a_direction_at_the_moment_the_reader_typed_it(self) -> None:
@@ -252,11 +266,6 @@ class AMessageAbsorbedMidTurnIsALaterDirectionTest(_Case):
 
 
 class AnAnswerToTheAgentsQuestionIsTheReadersDirectionTest(_Case):
-    def answer(self, answers: dict[str, Any], annotations: Any = None, **extra: Any) -> None:
-        questions = [question(q, "Provenance", ANSWER, "Per-file sheets") for q in answers]
-        call = self.session.asked(questions)
-        self.session.answered(call, questions, answers, annotations, **extra)
-
     def test_the_answer_is_the_readers_words_at_the_time_it_was_given(self) -> None:
         self.answer({QUESTION: ANSWER})
         events = [e for e in self.events() if e["title"] != FIRST]
@@ -507,6 +516,100 @@ class AMessageFromAnOlderClaudeCodeIsNotTheReadersTest(_Case):
         self.session.queued(MID_TURN, typed=100, absorbed=160)
         (fact,) = [f for f in self.person_facts() if f["summary"] == MID_TURN]
         self.assertEqual("queued-command attachment with a human origin", fact["actor_claim"])
+
+
+class AnAnswerIsNotALaterDirectionTest(_Case):
+    """The owner's ruling of 2026-12-14, which replaces item 3 of the 2026-10-21 amendment for answers.
+
+    [The ruling](docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction).
+    A reader who picks an option in the agent's own question has not given a direction to settle:
+    no goal question, no unsettled count and no `direction_at` comes from it. The answer stays the
+    reader's words everywhere else. The mid-turn message beside it is still a later direction.
+    """
+
+    def floor(self) -> float:
+        return START.timestamp() + 10
+
+    def test_a_reader_who_only_answered_the_agents_question_has_no_direction_to_settle(
+        self,
+    ) -> None:
+        self.answer({QUESTION: ANSWER})
+        facts = self.person_facts()
+        self.assertEqual(0, correction.unsettled_directions(_row(), facts, floor=self.floor()))
+        self.assertIsNone(
+            reading_evidence.latest_direction(
+                _row(), facts, floor=self.floor(), until=START.timestamp() + 3600
+            )
+        )
+
+    def test_a_message_the_reader_typed_mid_turn_is_still_one_beside_a_later_answer(self) -> None:
+        self.session.queued(MID_TURN, typed=15, absorbed=16)
+        self.answer({QUESTION: ANSWER})
+        facts = self.person_facts()
+        (typed,) = correction.unsettled_direction_facts(_row(), facts, floor=self.floor())
+        self.assertEqual(MID_TURN, typed["summary"])
+        (answer,) = [f for f in facts if f["evidence"]["source"] == observer.ANSWER_SOURCE]
+        # The answer came after the typed message, and the check records the typed one.
+        self.assertGreater(answer["at"], typed["at"])
+        self.assertEqual(
+            typed["at"],
+            reading_evidence.latest_direction(
+                _row(), facts, floor=self.floor(), until=START.timestamp() + 3600
+            ),
+        )
+
+    def test_the_answer_is_still_in_the_outline_and_read_by_a_progress_check(self) -> None:
+        self.answer({QUESTION: ANSWER})
+        self.session.write(str(self.root / "work" / "billing" / "src" / "a.py"))
+        self.session.save(self.board.path)
+        source = importlib.import_module("compass_runtime.session_source")
+        outline = importlib.import_module("compass_runtime.session_outline")
+        page = source.read(self.config, str(self.board.path), "claude", SHORT)
+        blocks = outline.build(page, self.config)["blocks"]
+        self.assertEqual([FIRST, f"Provenance: {ANSWER}"], [b["prompt"]["title"] for b in blocks])
+        ledger = reading.build_ledger(self.person_facts(), "claude", SHORT)
+        (row,) = [r for r in ledger if ANSWER in r.get("words", "")]
+        self.assertEqual(reading.AUTHOR_PERSON, row["author"])
+        prompt, _ = reading.build_prompt(
+            ledger, goal="prune the stylesheets", lines=(), max_bytes=16384
+        )
+        self.assertIn(f"Provenance: {ANSWER}", prompt)
+
+    def test_use_this_as_my_goal_still_opens_the_answer(self) -> None:
+        self.answer({QUESTION: ANSWER})
+        (fact,) = [
+            f for f in self.person_facts() if f["evidence"]["source"] == observer.ANSWER_SOURCE
+        ]
+        application = aggregate.Application(
+            self.config,
+            self.state,
+            (
+                aggregate.HarnessSpec(
+                    key="claude",
+                    label="Claude",
+                    discover=lambda *_: True,
+                    collect=lambda *_: [_row()],
+                ),
+            ),
+            native_notifier=lambda _p: "",
+            popup_notifier=lambda _t, _b: None,
+            diagnostic_sink=lambda _m: None,
+            clock=lambda: START.timestamp() + 3600,
+        )
+        httpd = make_server(application=application)
+        thread = serve_until_closed(httpd)
+        try:
+            status, body = adoption.DirectionRouteTest._post(
+                httpd.server_port,
+                "/api/direction",
+                {"harness": "claude", "sid": SHORT, "fact_id": str(fact["fact_id"])},
+            )
+        finally:
+            httpd.shutdown()
+            thread.join(timeout=5)
+        self.assertEqual(200, status)
+        self.assertIs(True, body["ok"], body)
+        self.assertEqual(f"Provenance: {ANSWER}", body["goal_choice"]["text"])
 
 
 class TheStoryReadsWhatTheCollectorPublishesTest(_Case):

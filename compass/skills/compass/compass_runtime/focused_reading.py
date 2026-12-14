@@ -204,7 +204,7 @@ def request_sources(
     )
 
 
-def facts_of(context: dict[str, Any]) -> list[Any]:
+def facts_of(context: Mapping[str, Any]) -> list[Any]:
     semantic = context.get("semantic")
     facts = semantic.get("facts", []) if isinstance(semantic, dict) else []
     return list(facts) if isinstance(facts, list) else []
@@ -267,6 +267,7 @@ def evidence_held(
             mark=history_mark(application, context, reading_evidence.project_key(row)),
             transcript_bytes=_transcript_bytes(application, row),
             floor=floor,
+            facts=facts_of(context),
         )
     except Exception:  # noqa: BLE001 - an unanswerable gate withholds the level, never the page
         return reading_evidence.Held(False, reading_evidence.PART_UNREADABLE)

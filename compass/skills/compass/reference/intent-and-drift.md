@@ -113,8 +113,10 @@ Use All, You, Agent, Commands, Files or Cited to filter the loaded entries. The 
 loaded rows each filter hides. Cited includes entries linked from readings and summaries. A
 departure's cited row carries a "Cited" flag. A direction you gave after saving is flagged
 "A later direction you gave", which records no finding. In a Claude Code
-session a message you sent while the agent was working, and your answer to its multiple-choice question, are
-directions you gave too, at the time you typed or answered. Numbers are
+session a message you sent while the agent was working is a direction you gave too, at the time you
+typed it. Your answer to the agent's own multiple-choice question is listed as your words and read by
+Check progress, but it is not a later direction: it is not flagged and Compass does not ask whether it
+is part of your goal. Numbers are
 worked out again on every render. Each cited entry's number on a finding opens the Activity log,
 keeps the selected filter if it includes the entry, and switches to All if needed. It reveals the
 entry if it was folded, then focuses and scrolls to it. The finding's cited rows carry its saved
@@ -180,8 +182,8 @@ first sentence and the same hint, asks whether to keep standing outcome lines wi
 Save goal. A saved line names when you said it ("added from your 11:05 message"). Add on an activity entry
 opens that listed direction too. The prompt menu resolves choices when opened. An unsettled direction at
 or before a stored reading demotes its intent rows; a later message labels the reading as preceding it.
-The correction uses the same rule: your messages and answers to questions count as directions;
-a correction copied from Compass does not. `Leave it` settles directions through and including its
+The correction uses the same rule: your messages and your gate decisions count as directions; an
+answer to the agent's own question and a correction copied from Compass do not. `Leave it` settles directions through and including its
 timestamp, and a reading includes directions at its cutoff.
 
 Delegated work appears in Right now. An unpaired launch followed by thirty quiet

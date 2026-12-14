@@ -47,11 +47,15 @@ PART_DIRECTION = "direction"
 PART_PROJECT = "project"
 PART_HISTORY = "history"
 PART_TRANSCRIPT = "transcript"
+# The recorded direction was an answer to the agent's question, which stopped being one on
+# 2026-12-14. The page offers no Keep for it, so it reads as a changed record (cited at `held`).
+PART_ANSWER = "answer"
 PARTS = (
     PART_MISSING,
     PART_UNREADABLE,
     PART_OTHER_READING,
     PART_DIRECTION,
+    PART_ANSWER,
     PART_PROJECT,
     PART_HISTORY,
     PART_TRANSCRIPT,
@@ -199,6 +203,24 @@ def capture(
     )
 
 
+def _only_an_answer_at(row: Mapping[str, Any], facts: Iterable[Any], at: float) -> bool:
+    """Whether the reader's entries in this session at `at` are all answers to the agent's question.
+
+    False when none is read now, so a direction that only the record still holds stays open.
+    """
+    who = {"harness": row.get("harness"), "sid": row.get("sid")}
+    found = [
+        fact
+        for fact in codex_holds.eligible_facts(facts)
+        if isinstance(fact, dict)
+        and fact.get("fact_id")
+        and fact.get("source_session") == who
+        and _time(fact.get("at")) == at
+        and reading.author_of(fact) == reading.AUTHOR_PERSON
+    ]
+    return bool(found) and all(reading.answers_agent_question(fact) for fact in found)
+
+
 def held(  # noqa: PLR0911 - one answer per part, in the order the reader is told
     entry: Mapping[str, Any] | None,
     row: Mapping[str, Any],
@@ -206,13 +228,20 @@ def held(  # noqa: PLR0911 - one answer per part, in the order the reader is tol
     mark: Any,
     transcript_bytes: int | None,
     floor: float | None,
+    facts: Iterable[Any] = (),
 ) -> Held:
     """Whether the entry's stored reading may keep the level recomputed for it now.
 
     Pure. A part that cannot be read now fails as surely as one that changed. A direction the check
     measured against that the reader has still not settled answers first, so its own sentence is
     shown; every other failure is "what this check read has changed since".
+
+    `facts` are what the caller reads now. A check stored before the 2026-12-14 ruling may have
+    recorded an answer to the agent's question as its direction; where the entries at that time
+    are only answers, the record has changed rather than left a direction open, since the page no
+    longer asks about an answer. With no facts the recorded direction stays open, as before.
     """
+    # [an answer is not a later direction](docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction)  # noqa: E501
     if not entry:
         return Held(False, PART_MISSING)
     if "reading_evidence" not in entry:
@@ -227,7 +256,7 @@ def held(  # noqa: PLR0911 - one answer per part, in the order the reader is tol
     at = record["direction_at"]
     settled = _time(row.get("annotation_settled_through"))
     if at is not None and floor is not None and at > floor and (settled is None or at > settled):
-        return Held(False, PART_DIRECTION)
+        return Held(False, PART_ANSWER if _only_an_answer_at(row, facts, at) else PART_DIRECTION)
     key = project_key(row)
     if not key or record["project"] != project_digest(key):
         return Held(False, PART_PROJECT)

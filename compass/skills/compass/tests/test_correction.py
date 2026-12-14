@@ -25,7 +25,7 @@ from typing import Any
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, http_api, records
+from compass_runtime import correction, http_api, observer, records
 
 from .support import make_config, make_server, serve_until_closed
 from .test_claims_and_adopted_goal import _agent
@@ -304,6 +304,21 @@ class TemplateTest(unittest.TestCase):
         self.assertIn("- The parser tests pass: can you show evidence for this?", text)
         self.assertIn("- Lint is clean: can you show evidence for this?", text)
         self.assertNotIn("later direction", text)
+
+    def test_an_answer_to_the_agents_question_leaves_a_departure_standing(self) -> None:
+        # [an answer is not a later direction](docs/design-reading-a-session.md#amended-2026-12-14-owner-an-answer-to-the-agents-question-is-not-a-later-direction)
+        answered = fact(
+            "d1",
+            104,
+            "user_message",
+            summary="INJECTED-DIRECTION",
+            evidence={"source": observer.ANSWER_SOURCE, "confidence": "exact"},
+        )
+        unsettled = session_row(annotation_settled_through=None)
+        settled = compose()
+        self.assertEqual(settled, compose(unsettled, (*FACTS[:2], answered, FACTS[3])))
+        # The same words typed at the prompt still demote it.
+        self.assertNotEqual(settled, compose(unsettled))
 
     def test_a_departure_on_a_check_before_the_window_does_not_stand(self) -> None:
         facts = (check("c-fail", 90, "failed"), check("c-pass", 115, "passed"), FACTS[2])
