@@ -359,4 +359,18 @@ agy plugin validate ./compass
      to the promise map, and gave the bundled options reference the --diagnose status check and
      the --forget records. The harness and platform matrices still apply. -->
 
-<!-- docs-synced-through: a6127bd00 (2026-12-10) -->
+<!-- Reconciled a6127bd00..6fe80c334: the previous docs pass, five releases, burndown landing a
+     group's code in another repository, and the Compass plugin for Paseo (its plan, contract and
+     owner rulings, the board's session panel and badge routes, quote places and entry counts, next
+     steps shared with the terminal, the kept connection for verified writes, running time and files
+     changed, the setup guide and security notes, new sessions on a long Claude Code history, whole
+     first-message drafts, failed checks, and the plan's retirement once listed). It also covers idle
+     Claude Code sessions no longer reading as working, large session outlines that finish, Check
+     progress naming file changes no check followed and the helper records it read, an out-of-date
+     check keeping its earlier level, and an answer to the agent's own question no longer counting as
+     a later direction. This pass said in the Paseo setup guide that the plugin is now in the Paseo
+     registry, and added Claude Code's untimestamped idle records to the bundled dashboard
+     reference's Working row. The range added the Paseo requirements table; the harness and platform
+     matrices still apply. -->
+
+<!-- docs-synced-through: 6fe80c334 (2026-12-14) -->

@@ -27,8 +27,9 @@ and Codex sessions.
    paseo plugin install git:spacedock-dev/paseo-plugins:compass
    ```
 
-   Once Compass is listed in the Paseo plugin registry, install it from its registry listing
-   instead.
+   Compass is also listed in the Paseo plugin registry as
+   [Compass](https://paseo.sh/plugins/spacedock-dev/compass), and you can install it from that
+   listing instead.
 3. Run `paseo plugin ls` and check that `compass` shows `running`.
 
 ## Start Compass
