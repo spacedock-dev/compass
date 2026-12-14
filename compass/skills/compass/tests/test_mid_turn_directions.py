@@ -575,7 +575,7 @@ class AnAnswerIsNotALaterDirectionTest(_Case):
         )
         self.assertIn(f"Provenance: {ANSWER}", prompt)
 
-    def test_use_this_as_my_goal_still_opens_the_answer(self) -> None:
+    def test_the_direction_route_still_opens_an_answer_for_a_goal(self) -> None:
         self.answer({QUESTION: ANSWER})
         (fact,) = [
             f for f in self.person_facts() if f["evidence"]["source"] == observer.ANSWER_SOURCE

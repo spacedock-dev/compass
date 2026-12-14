@@ -1560,7 +1560,9 @@ was noise, and Compass cannot tell the two kinds of answer apart.
    answer.
 4. `POST /api/direction` still opens an answer, so `Use this as my goal` takes it when pressed. The page
    offers that press only on the goal question and on a direction line opened from it, so an answer has
-   no button of its own there any more.
+   no button of its own there any more. The goal menu's `Use your prompt` still lists an answer while it
+   is among the prompts the menu holds (the first prompt and the four most recent), so a reader can
+   still make one their goal.
 5. A check stored before this rule may have recorded an answer's time as its `direction_at`. Nothing
    on the page can settle that now, so the stored record's comparison (`reading_evidence.held`) looks at
    the entries the request reads at that time. Where they are all answers it withholds the level as a

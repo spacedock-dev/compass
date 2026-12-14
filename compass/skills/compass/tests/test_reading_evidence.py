@@ -239,6 +239,9 @@ class HeldTest(unittest.TestCase):
             "a typed message and an answer at that time": [_fact(180.0), _answer(180.0)],
             "an answer at another time": [_answer(181.0)],
             "an answer in another session": [_answer(180.0, sid="s2")],
+            "the agent's entry with an answer's source": [
+                {**_answer(180.0), "type": "agent_message", "by": "agent"}
+            ],
         }.items():
             with self.subTest(case=name):
                 self.assertEqual(
