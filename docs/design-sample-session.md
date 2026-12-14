@@ -589,10 +589,10 @@ On 2026-12-14, saying when files changed and Compass saw no check after them, an
 whose own result the record does not show, adds 2,476 bytes on Node 26.13.1 and pnpm 12.23.0. The
 page bound follows the measured build.
 
-On 2026-12-14, keeping a check's level as an earlier one under Out of date adds BYTES_TBD bytes on
+On 2026-12-14, keeping a check's level as an earlier one under Out of date adds 1,016 bytes on
 Node 26.13.1 and pnpm 12.23.0. The page bound follows the measured build.
 
-The packaged page may be at most **BOUND_TBD bytes**.
+The packaged page may be at most **2,658,299 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
