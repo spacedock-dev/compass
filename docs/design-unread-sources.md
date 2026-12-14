@@ -199,3 +199,14 @@ bought with silence is the failure mode the fix was supposed to remove. Closing 
   so a SQLite error raised outside its one inner guard escaped too. Enumerating what a row body can
   raise produces a list that goes stale the first time a callee changes, and the cost of being wrong
   is a badged harness. The catch is broad and the scope is narrow instead.
+
+## Mixed OpenCode stores (owner ruling, 2026-12-14)
+
+When both the 1.x `session` table and the 2.x `session_v2` table hold rows in one database,
+the board and Work map report OpenCode as unread. Compass keeps sessions from other readable
+databases. Check the sessions in OpenCode itself.
+
+No measured store has both tables populated. Choosing either table could hide current work.
+We have no evidence that matching IDs identify the same session across versions or that
+different IDs rule out a duplicate. A single row in the other table settles the decision,
+even if its columns are unfamiliar or the first table filled the board's 200-row limit.

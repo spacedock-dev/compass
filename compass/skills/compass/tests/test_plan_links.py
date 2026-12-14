@@ -8183,6 +8183,52 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
             con.execute(f"CREATE TABLE session ({columns})")
 
+    def test_a_reader_is_warned_on_both_views_when_both_opencode_tables_hold_sessions(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        for legacy_first in (True, False):
+            for sid in ("ses_work", "legacy"):
+                with self.subTest(legacy_first=legacy_first, sid=sid):
+                    app, now = self.store_plan_application("opencode.data", self.root)
+                    (self.root / "opencode.db").unlink(missing_ok=True)
+                    columns = "id, parent_id, directory, title, time_updated"
+                    if legacy_first:
+                        self.create_legacy_session_table(columns)
+                    db = self.seed_opencode_v2_lanes(now)
+                    if not legacy_first:
+                        self.create_legacy_session_table(columns)
+                    with contextlib.closing(sqlite3.connect(db)) as con, con:
+                        con.execute(
+                            "INSERT INTO session VALUES (?, NULL, ?, 'Earlier', ?)",
+                            (sid, str(self.repo), int(now * 1000)),
+                        )
+                        if sid == "legacy":
+                            con.executemany(
+                                "INSERT INTO session VALUES (?, NULL, ?, 'Old', ?)",
+                                [
+                                    (f"old{i}", str(self.repo), int(now * 1000) - i)
+                                    for i in range(200)
+                                ],
+                            )
+                    _, board = app.collect_json(show_all=False)
+                    payload = json.loads(board)
+                    self.assertEqual([], [row["sid"] for row in payload["sessions"]])
+                    harness = next(h for h in payload["harnesses"] if h["key"] == "opencode")
+                    self.assertTrue(harness["error"])
+                    self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+                    self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_is_warned_when_readable_opencode_2_sessions_hide_older_rows(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, now = self.store_plan_application("opencode.data", self.root)
+        db = self.seed_opencode_v2_lanes(now)
+        self.create_legacy_session_table("id, directory")
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("INSERT INTO session VALUES ('partial', ?)", (str(self.repo),))
+        _, board = app.collect_json(show_all=False)
+        self.assertEqual([], json.loads(board)["sessions"])
+        self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
     def test_a_reader_sees_opencode_2_sessions_beside_an_empty_1x_session_table(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})
         app, now = self.store_plan_application("opencode.data", self.root)

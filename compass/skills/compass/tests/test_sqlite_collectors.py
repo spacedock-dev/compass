@@ -2205,6 +2205,24 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
         self.assertEqual([], sids)
         self.assertIn(str(db), errors)
 
+    def test_a_reader_keeps_other_opencode_stores_when_one_mixes_layouts(self) -> None:
+        stamp = int(time.time() * 1000)
+        with tempfile.TemporaryDirectory() as tmp, store_patch(OPENCODE_DATA=str(tmp)):
+            mixed = Path(tmp) / "opencode.db"
+            healthy = Path(tmp) / "opencode-other.db"
+            SqliteCollectorTest._opencode_db(
+                healthy, [("healthy", None, "/w", "Other work", stamp, None)]
+            )
+            SqliteCollectorTest._opencode_db(
+                mixed, [("legacy", None, "/w", "Earlier", stamp, None)]
+            )
+            with contextlib.closing(sqlite3.connect(mixed)) as con, con:
+                con.execute("CREATE TABLE session_v2 (id)")
+                con.execute("INSERT INTO session_v2 VALUES ('new')")
+            sids, badge = self._published("opencode")
+            self.assertEqual(["healthy"], sids)
+            self.assertIn("Check your sessions in OpenCode", badge or "")
+
     def test_opencode_loses_one_row_to_a_non_sqlite_raise_and_nothing_else(self) -> None:
         # DRC-4470: the `try` around the session loop carried only a `finally`,
         # so nothing raised between it and the loop's end was caught at all, and
