@@ -310,6 +310,19 @@ departure. Still open, because the page cannot list what it does not hold: a dep
 entries the page no longer holds, and one the store lacks, still read "no longer holds" in a tab that
 watched them depart.
 
+### Owner ruling 2026-12-14 on capped Codex session ids
+
+Earlier builds kept only the first 64 characters of a session id in the annotation key.
+A 64-character id and a 70-character id with that prefix shared one goal. Even if only
+one session appears on the board today, the other could have written the record.
+
+If the original Codex id or the stored key reaches 64 characters, Compass needs
+independent proof of the full id before it can attach or change an annotation.
+Trimming can hide the original length, and redaction can expand a shorter id to
+fill the key. The current store has no independent proof.
+The board and session page mark the saved goal unavailable. Compass keeps the whole
+record, including group labels and discard records, across other saves and `--forget`.
+
 ## DEC-16: Compass does not write into a session
 
 A departure is raised to the reader and nowhere else. Compass does not write into an agent, and

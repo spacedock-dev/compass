@@ -1012,13 +1012,16 @@ def _forget_stores(config: RuntimeConfig) -> int:
     # observed, and the words a reader typed are not -- `annotations`'
     # docstring says `--forget` does not reach those and it still does not.
     #
-    # Three sentences and not two, because a sweep has three answers: an
-    # unwritable store still holds every record, and reporting that as
+    # An unwritable store still holds every record, and reporting that as
     # "no discard records" is the one wrong sentence this command can say.
     # `forget` silences the store's own failure line so this one stands
     # alone; that line is worded for a reader losing what they typed, and
     # here nothing was written and nothing was lost.
     swept = annotation_store.forget(config)
+    retained = (
+        "Compass: kept Codex discard records it could not match safely in "
+        f"{runtime_io.value(annotations_path)}"
+    )
     runtime_io.diag(
         {
             annotation_store.FORGET_SWEPT: (
@@ -1026,6 +1029,10 @@ def _forget_stores(config: RuntimeConfig) -> int:
             ),
             annotation_store.FORGET_NOTHING: (
                 f"Compass: no discard records in {runtime_io.value(annotations_path)}"
+            ),
+            annotation_store.FORGET_KEPT_CODEX: f"{retained}. There was nothing else to remove.",
+            annotation_store.FORGET_SWEPT_EXCEPT_CODEX: (
+                f"{retained}. Compass removed the other discard records."
             ),
             annotation_store.FORGET_UNWRITABLE: (
                 f"Compass: could not write {runtime_io.value(annotations_path)}, so its discard "

@@ -475,6 +475,8 @@ def intent_draft(  # noqa: PLR0911 - one early return per way a goal-less sessio
     """`intentDraft` with nothing held: the draft a goal-less session arrives with, or null."""
     if not annotate_on(payload) or _text(payload.get("annotate_unreadable")):
         return None
+    if session.get("annotation_goal_unreadable"):
+        return None
     if _is_record(annotation) and _number(annotation.get("discarded_at")) is not None:
         return None
     saved = annotation.get("goal") if annotation is not None else session.get("annotation_goal")

@@ -218,6 +218,10 @@ still stop calls. See [the workflow](HOW_TO_USE.md#analyze-a-session) and
 History records what Compass observed. Annotations contain the goal and expected outcome you typed.
 Switches below address those stores separately; a port selects an instance, not a separate history.
 Dashboards using the same Compass home share persistent stores.
+If a Codex session id reaches 64 characters before trimming or after redaction, Compass
+cannot verify which session owns the saved notes. It refuses goal and group changes.
+Keep a copy of your goal outside Compass. Even `--forget` keeps these records intact
+and tells you if it kept any discard records.
 
 | Option | Behavior and default |
 |---|---|

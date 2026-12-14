@@ -597,7 +597,11 @@ On 2026-12-14, leaving the reader's answer to the agent's own question out of th
 the page asks about adds 116 bytes on Node 26.13.1 and pnpm 12.23.0. The page bound follows the
 measured build.
 
-The packaged page may be at most **2,658,459 bytes**.
+On 2026-12-15, explaining on the goal's refusal that a long Codex session ID cannot prove which
+session wrote a saved goal adds 60 bytes on Node 26.13.1 and pnpm 12.23.0. The page bound follows
+the measured build.
+
+The packaged page may be at most **2,658,519 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

@@ -32,7 +32,12 @@ whole checklist) does the same thing without the page. Use the `harness` and `si
 `/api/data` or `/api/session`: Claude Code's `sid` is the eight-character transcript prefix,
 and saving words under a full native session UUID is refused rather than stored under a key
 no row can show. Discard and settle can still reach entries an earlier build stored under one.
-Other harnesses keep their published ids. `expected_revision` refuses a goal or a list
+If a Codex session id reaches 64 characters before trimming or after redaction, Compass
+cannot tell whether another session saved a goal under the same id. It leaves existing
+notes intact and refuses to show, save or discard them. Keep a copy of your goal outside
+Compass.
+
+`expected_revision` refuses a goal or a list
 saved from a view of an older revision (the page sends it with both and keeps what you typed), and
 a seventh non-blank line or a non-blank line over 800 characters is refused rather than clipped.
 Lines that are blank after sanitizing and stripping are dropped regardless of length.
@@ -70,9 +75,9 @@ Every HTTP 200 reply also carries `reason`, which is `null` except for these dia
   The legacy `output` field counts as line 1.
 - `{"code": "too_many_lines", "count": 7, "max": 6}` counts non-blank lines after sanitizing.
   The first overlong line takes precedence if the list breaks both limits.
-- `{"code": "unmatchable_session"}` means the identity cannot match a published row, using
-  the same rule as dismissals. It uses HTTP 200 with `outcome: "refused"` so a client gets this
-  explanation; malformed body fields still answer 400.
+- `{"code": "unmatchable_session"}` means the id cannot match a published row or Compass
+  cannot verify which session owns the notes. For a Codex id at or above the limit,
+  `reason.message` also explains what to do. Malformed body fields still answer 400.
 - `{"code": "stale_found_goal"}` means the Codex Find result's receipt no longer verifies,
   for example after the dashboard restarts. Run Find goal again to get a fresh result.
 

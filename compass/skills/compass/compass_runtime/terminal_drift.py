@@ -674,11 +674,22 @@ def _discarded(row: Mapping[str, Any]) -> bool:
     return _number(row.get("annotation_discarded_at")) is not None
 
 
+def unavailable_goal_reason(row: Mapping[str, Any]) -> str:
+    return (
+        printable(row.get("annotation_binding_why"))
+        or "Saved goal unavailable. Open the session page to review it."
+    )
+
+
 def draft(row: Mapping[str, Any], payload: Mapping[str, Any]) -> Draft | None:
     """`intentDraft` with nothing held: the /goal, else the first prompt, else the latest."""
     if not _annotate_on(payload) or _text(payload.get("annotate_unreadable")):
         return None
-    if _discarded(row) or _text(row.get("annotation_goal")).strip():
+    if (
+        row.get("annotation_goal_unreadable")
+        or _discarded(row)
+        or _text(row.get("annotation_goal")).strip()
+    ):
         return None
     stated = session_goal_candidate(row)
     if stated is not None:
@@ -845,6 +856,8 @@ def press_refusal(  # noqa: C901, PLR0911, PLR0912 - the page's rank order, one 
     """The one reason an Analyze press cannot run, in the page's rank order, or ""."""
     if not _annotate_on(payload):
         return ANNOTATIONS_OFF
+    if row.get("annotation_goal_unreadable"):
+        return unavailable_goal_reason(row)
     route = _route(payload, _text(row.get("harness")))
     if route is not None and not route.get("provider"):
         return _route_refusal(route)

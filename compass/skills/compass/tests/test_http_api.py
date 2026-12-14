@@ -64,6 +64,7 @@ from compass_runtime.config import COMPASS_HOME_ENV
 from compass_runtime.web import page as frontend_page
 
 from . import fixtures
+from . import test_codex as codex_fixture
 from .support import (
     PAGE_BYTES,
     SERVER_STARTED,
@@ -8390,6 +8391,122 @@ class AnnotateRouteTest(unittest.TestCase):
             return response.status, response.read()
         finally:
             conn.close()
+
+    def test_a_reader_retrying_an_expanded_codex_key_cannot_evict_another_goal(self) -> None:
+        config, state = self._runtime()
+        root = Path(config.state_home) / "rollouts"
+        config = dataclasses.replace(
+            config,
+            annotation_read_cap_bytes=2000,
+            store_roots={**config.store_roots, "codex.sessions": (str(root),)},
+        )
+        now = time.time()
+        ids = ("token=1234567 " + "a" * 47 + "1", "x" * 46 + " password=abcdefg")
+        for index, sid in enumerate(ids):
+            codex_fixture.CodexUsageTest()._rollout(
+                root,
+                f"rollout-{index}.jsonl",
+                now,
+                [{"type": "session_meta", "payload": {"id": sid, "cwd": str(root)}}],
+            )
+        with self._serving(cli.build_application(config, state, clock=lambda: now)) as port:
+            self.assertEqual(
+                "stored",
+                annotation_store.annotate(config, state, "claude", "12345678", goal="Mine"),
+            )
+            path = Path(annotation_store.store_path(config))
+            before = path.read_bytes()
+            for sid in ids:
+                with self.subTest(length=len(sid)):
+                    for attempt in range(10):
+                        body = {"harness": "codex", "sid": sid, "goal": f"Retry {attempt}"}
+                        reply = terminal_client.post(port, "/api/annotate", body).data
+                        self.assertEqual("refused", reply["outcome"])
+                        self.assertIs(False, reply["persisted"])
+                        self.assertEqual("unmatchable_session", reply["reason"]["code"])
+                    rows = terminal_client.get(port, "/api/data").data["sessions"]
+                    row = next(row for row in rows if row["sid"] == sid)
+                    self.assertTrue(row["annotation_goal_unreadable"])
+                    self.assertIn("Keep a copy", row["annotation_binding_why"])
+                    self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_can_only_see_and_change_the_short_codex_goal_alone_or_among_neighbours(
+        self,
+    ) -> None:
+        ids = tuple("a" * size for size in (63, 64, 65, 70))
+        now = time.time()
+        for visible in [(sid,) for sid in ids] + [ids]:
+            with self.subTest(lengths=[len(sid) for sid in visible]):
+                config, state = self._runtime()
+                root = Path(config.state_home) / "rollouts"
+                config = dataclasses.replace(
+                    config, store_roots={**config.store_roots, "codex.sessions": (str(root),)}
+                )
+                for sid in visible:
+                    codex_fixture.CodexUsageTest()._rollout(
+                        root,
+                        f"rollout-{sid}.jsonl",
+                        now,
+                        [{"type": "session_meta", "payload": {"id": sid, "cwd": str(root)}}],
+                    )
+                legacy = {
+                    "harness": "codex",
+                    "sid": ids[1],
+                    "revisions": [{"n": 1, "at": now, "goal": "Other goal", "lines": []}],
+                }
+                self.assertTrue(annotation_store.save(config, (), raw=[legacy]))
+                app = cli.build_application(config, state, clock=lambda: now)
+                with self._serving(app) as port:
+                    if ids[0] in visible:
+                        self._check_codex_save(port, ids[0])
+                    board = terminal_client.get(port, "/api/data").data
+                    rows = {row["sid"]: row for row in board["sessions"]}
+                    self.assertCountEqual(visible, rows)
+                    for sid in visible:
+                        detail = terminal_client.get(port, "/api/session?harness=codex&sid=" + sid)
+                        self.assertEqual(200, detail.status)
+                        for row in (rows[sid], detail.data["session"]):
+                            self.assertEqual(sid, row["sid"])
+                            self.assertEqual(
+                                "Mine" if sid == ids[0] else "", row["annotation_goal"]
+                            )
+                            self.assertEqual(sid != ids[0], row["annotation_goal_unreadable"])
+                            if sid != ids[0]:
+                                self.assertEqual("", row["annotation_goal_why"])
+                                self.assertEqual("", row["annotation_lines_why"])
+                                self.assertIsNone(row["annotation_revision"])
+                                self.assertIn("Keep a copy", row["annotation_binding_why"])
+                    history = terminal_client.get(port, "/api/annotations").data["annotations"]
+                    self.assertEqual(
+                        [sid for sid in visible if sid == ids[0]], [r["sid"] for r in history]
+                    )
+                    for sid in visible:
+                        if sid != ids[0]:
+                            self._check_codex_save(port, sid)
+                    stored = json.loads(Path(annotation_store.store_path(config)).read_bytes())
+                    self.assertIn(legacy, stored["entries"])
+
+    def _check_codex_save(self, port: int, sid: str) -> None:
+        key = {"harness": "codex", "sid": sid}
+        reply = terminal_client.post(port, "/api/annotate", {**key, "goal": "Mine"})
+        self.assertEqual(200, reply.status)
+        if len(sid) == 63:
+            self.assertTrue(reply.data["persisted"])
+            self.assertEqual(1, reply.data["saved_revision"])
+            return
+        for answer in (
+            reply.data,
+            terminal_client.post(port, "/api/annotate", {**key, "clear": True}).data,
+            terminal_client.post(
+                port, "/api/annotate", {**key, "harness": " codex ", "group": "New"}
+            ).data,
+        ):
+            self.assertEqual("refused", answer["outcome"])
+            self.assertFalse(answer["persisted"])
+            self.assertIsNone(answer["revision"])
+            self.assertIsNone(answer["saved_revision"])
+            self.assertEqual("unmatchable_session", answer["reason"]["code"])
+            self.assertIn("Keep a copy", answer["reason"]["message"])
 
     def test_settling_a_later_direction_is_a_third_arm_on_this_route(self) -> None:
         """DRC-4508's baseline-conflict block writes its answer here.

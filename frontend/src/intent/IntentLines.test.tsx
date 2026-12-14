@@ -208,6 +208,10 @@ describe('an over-limit paste stays visible', () => {
       'Not saved: line 1 is 900 characters; the limit is 800.',
     ],
     [{ code: 'too_many_lines', count: 7, max: 6 }, 'Not saved: at most 6 lines.'],
+    [
+      { code: 'unmatchable_session', message: 'Cannot match the goal. Keep a copy.' },
+      'Not saved. Cannot match the goal. Keep a copy.',
+    ],
     [{ code: 'unmatchable_session' }, 'Not saved: that session id is not one the board shows.'],
   ])('shows the reason a server refused a save', async (reason, sentence) => {
     const page = mountSession({

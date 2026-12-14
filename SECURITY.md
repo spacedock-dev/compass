@@ -223,6 +223,12 @@ The posture rests on two invariants:
    retain unknown request age. The fingerprints check continuity, not authenticity against a local
    process that can change both the store and the source.
 
+   Earlier builds clipped Codex session ids to 64 characters. If the original id or
+   the key after redaction reaches that length, Compass cannot verify who owns the
+   annotation. It omits the record from the board,
+   session page and Goal history and refuses changes to it. The whole record stays on
+   disk, including any discard marker, even after other saves or `--forget`.
+
    Two consequences of storing it here rather than in session history, both accepted rather than
    discovered. `--forget` deletes the session-history, session-end and summary stores and **deletes nothing
    a reader typed and no reading of it**, nor any earlier departure kept beside one, so a reader who

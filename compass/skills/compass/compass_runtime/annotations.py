@@ -438,9 +438,11 @@ OUTCOMES = (
 
 # What one `--forget` sweep of this store did (DRC-4565). A closed vocabulary
 # for `OUTCOMES`' reason and not the wire's: these never leave the process, and
-# `cli` picks one of three sentences from them.
+# `cli` picks a receipt from them.
 FORGET_SWEPT = "swept"
 FORGET_NOTHING = "nothing"
+FORGET_KEPT_CODEX = "kept_codex"
+FORGET_SWEPT_EXCEPT_CODEX = "swept_except_codex"
 FORGET_UNWRITABLE = "unwritable"
 # The store exists and could not be read, so the sweep wrote nothing.
 FORGET_UNTRUSTED = "untrusted"
@@ -461,6 +463,10 @@ FORGET_UNTRUSTED = "untrusted"
 DISPLAY_ID_FLOOR = 8
 
 BINDING_EXACT = ""
+CODEX_ID_UNPROVEN = (
+    "This Codex session ID is too long for Compass to match a goal safely. "
+    "Keep a copy of your goal outside Compass."
+)
 BINDING_BY_PREFIX = (
     "Bound by an eight-character identity prefix, which is all this harness "
     "publishes as the session id. Another session sharing it would share these "
@@ -1478,8 +1484,7 @@ def _entry(
     """
     if not isinstance(value, dict):
         return None
-    harness = records.safe_text(value.get("harness"), KEY_CAP_CHARS).strip()
-    sid = records.safe_text(value.get("sid"), KEY_CAP_CHARS).strip()
+    harness, sid = _key(value.get("harness"), value.get("sid"))
     if not harness or not sid:
         return None
     raw = value.get("revisions")
@@ -1839,14 +1844,15 @@ def _read(config: RuntimeConfig) -> tuple[Annotation, ...]:
 
 
 def _refused_entry(value: Any) -> bool:
-    """Whether `_entry` refused this record for revisions it could not read.
+    """Keep unbound Codex records whole, including groups and discard records.
 
-    Keyed and holding revisions, so it is somebody's words written by a
-    build this one cannot read: a seventh line or a source it does not know.
-    Anything less keyed is dropped as before.
+    Otherwise keep keyed revisions a newer build wrote, such as a seventh
+    line or a source this one does not know.
     """
     if not isinstance(value, dict):
         return False
+    if codex_id_capped(value.get("harness"), value.get("sid")):
+        return True
     key = _key(value.get("harness"), value.get("sid"))
     raw = value.get("revisions")
     return bool(key[0] and key[1] and isinstance(raw, list) and raw)
@@ -2305,7 +2311,9 @@ def published(
         if not goal and not held
         else "",
         "goal_unreadable": held,
-        "lines_why": (DISCARDED_LINES if discarded else NO_LINES_TYPED) if not lines else "",
+        "lines_why": (DISCARDED_LINES if discarded else NO_LINES_TYPED)
+        if not lines and not held
+        else "",
         **_published_lines(lines),
         # When the act happened, and the record's own sentence. Two keys, for
         # the reason `annotation_at` is not folded into the revision line: the
@@ -2406,12 +2414,22 @@ def _published_lines(lines: tuple[OutcomeLine, ...]) -> dict[str, Any]:
     return fields
 
 
-def _key(harness: Any, sid: Any) -> tuple[str, str]:
-    """The binding key: harness plus the full session id, both bounded."""
-    return (
-        records.safe_text(harness, KEY_CAP_CHARS).strip(),
-        records.safe_text(sid, KEY_CAP_CHARS).strip(),
+def _key_part(value: Any) -> str:
+    return records.safe_text(value, KEY_CAP_CHARS).strip()
+
+
+def codex_id_capped(harness: Any, sid: Any) -> bool:
+    """An exact fit can be a clipped id. Trimming can hide the cap and redaction can reach it."""
+    return _key_part(harness) == "codex" and (
+        len(str(sid or "")) >= KEY_CAP_CHARS or len(_key_part(sid)) >= KEY_CAP_CHARS
     )
+
+
+def _key(harness: Any, sid: Any) -> tuple[str, str]:
+    """Every writer rejects an empty key."""
+    if codex_id_capped(harness, sid):
+        return "", ""
+    return _key_part(harness), _key_part(sid)
 
 
 def _carried(existing: Annotation, updated: Annotation) -> Annotation:
@@ -4028,7 +4046,7 @@ def _forget_discard(entry: Annotation) -> Annotation | None:
 
 
 def forget(config: RuntimeConfig) -> str:
-    """Drop every discard record, keeping every entry that still holds words.
+    """Drop readable discard records, keeping words and unbound records intact.
 
     A sweep and not a delete, which is the whole of the distinction `--forget`
     rests on: that command removes the machine's memory of what it OBSERVED,
@@ -4044,7 +4062,6 @@ def forget(config: RuntimeConfig) -> str:
     records is exactly that state: measured under `--no-annotations`, the sweep
     reported nothing to remove over a file that still held one.
 
-    Three answers and not two, because the caller prints a sentence per answer.
     A bool folded "there was nothing to remove" together with "the store could
     not be written", in the one command whose whole product is telling the
     reader what went. `_write`'s own failure line is silenced here because it
@@ -4069,12 +4086,18 @@ def forget(config: RuntimeConfig) -> str:
         kept = tuple(
             replacement for entry in entries if (replacement := _forget_discard(entry)) is not None
         )
+        kept_codex = any(
+            raw.get("revisions") == []
+            and reading.valid_prompt_time(raw.get("discarded")) is not None
+            and codex_id_capped(raw.get("harness"), raw.get("sid"))
+            for raw in store.kept_raw
+        )
         if not any(is_discarded(entry) for entry in entries):
-            return FORGET_NOTHING
+            return FORGET_KEPT_CODEX if kept_codex else FORGET_NOTHING
         if not store.writable:
             return FORGET_UNWRITABLE
         if _write(config, kept, diagnostic_sink=silent, raw=store.kept_raw):
-            return FORGET_SWEPT
+            return FORGET_SWEPT_EXCEPT_CODEX if kept_codex else FORGET_SWEPT
         return FORGET_UNWRITABLE
 
 
