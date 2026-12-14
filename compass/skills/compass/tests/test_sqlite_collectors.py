@@ -2078,10 +2078,9 @@ class SqliteCollectorTest(RuntimeTestCase):
 class CollectorFailureBoundaryTest(RuntimeTestCase):
     """What one unreadable row costs, in the two collectors that got it wrong.
 
-    Every count here is read off the published payload rather than off the
-    collector's return, because the fact under test is what a person sees on the
-    board: `harness["error"]` is set only by an exception escaping `collect`, and
-    a collector's own return value cannot show that it was set.
+    Only the published payload shows whether the board set `harness["error"]`.
+    An exception escaping `collect` or a whole-store report on normal return
+    sets the badge. An isolated row failure leaves it clear.
 
     The scope decision these tests pin, and the argument for it, are in
     docs/design-unread-sources.md, section U-5.

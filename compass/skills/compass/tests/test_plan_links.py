@@ -8225,7 +8225,10 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(db)) as con, con:
             con.execute("INSERT INTO session VALUES ('partial', ?)", (str(self.repo),))
         _, board = app.collect_json(show_all=False)
-        self.assertEqual([], json.loads(board)["sessions"])
+        payload = json.loads(board)
+        self.assertEqual([], payload["sessions"])
+        harness = next(h for h in payload["harnesses"] if h["key"] == "opencode")
+        self.assertIn("Check your sessions in OpenCode", harness["error"] or "")
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
         self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
 
@@ -8352,6 +8355,33 @@ class OpenCodeEmptyLayoutProbeTest(unittest.TestCase):
         con = _ScriptedConnection(legacy=[], v2=[], probe=sqlite3.OperationalError("locked"))
         self.assertEqual(([], False), self.rows(con))
         self.assertEqual(0, con.probes)
+
+    def test_a_reader_keeps_opencode_2_rows_when_1x_already_answered_empty(self) -> None:
+        con = _ScriptedConnection(legacy=[], v2=["valid"], probe=sqlite3.OperationalError("locked"))
+        self.assertEqual((["valid"], False), self.rows(con))
+        self.assertEqual(0, con.probes)
+
+    def test_a_reader_keeps_the_finished_board_report_after_a_direct_read(self) -> None:
+        with store_coverage.collecting("opencode") as finished:
+            pass
+        con = _ScriptedConnection(
+            legacy=["old"], v2=["new"], probe=sqlite3.OperationalError("locked")
+        )
+        self.assertEqual((None, True), self.rows(con))
+        self.assertIsNone(finished.error)
+
+    def test_a_reader_gets_the_opencode_warning_after_a_nested_collection(self) -> None:
+        for fails in (False, True):
+            with self.subTest(fails=fails), store_coverage.capture(enabled=True) as coverage:
+                with store_coverage.collecting("opencode") as outer:
+                    outcome = self.assertRaises(ValueError) if fails else contextlib.nullcontext()
+                    with outcome, store_coverage.collecting("goose") as inner:
+                        if fails:
+                            raise ValueError
+                    store_coverage.report_unread_store("Check OpenCode")
+                self.assertEqual("Check OpenCode", outer.error)
+                self.assertIsNone(inner.error)
+                self.assertEqual({"opencode"}, coverage.unread_stores)
 
     def test_a_reader_is_told_the_store_is_unread_when_the_other_table_cannot_be_checked(
         self,
