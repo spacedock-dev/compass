@@ -1605,6 +1605,14 @@ keep physical order within each stream, even when its clock moves backward. Stre
 time, parent first and then stream name at ties. Gaps break groups in their own stream. All retained
 facts contribute to check reconciliation before the display cap is applied.
 
+Within one record, the first row for a call sets its place in the outline. The last call
+input, last hook rewrite and last result for that id determine what appears there, even
+when they fall in different updates. Until the forward read reaches the end, the checkpoint
+keeps verified line locations for resolved shell and write calls within its existing limits.
+A later result can then use the original input. A repeated call or a rewrite after a result
+queues a replay so the new facts replace the earlier ones before the outline can finish.
+Read-only tools such as Read produce no outline facts and need no such history.
+
 A later recorded write can withdraw a project declaration, a reader-listed script or a script-shell
 assumption used to classify an earlier check. The source carries the canonical withdrawal union
 across admitted streams and queues affected calls for replay through the same classifier. Replay
@@ -1676,7 +1684,7 @@ the identity, so a record that grows keeps its progress. A growing record resume
    (a repeated call row, a late result, a hook rewrite) makes the outline start over and read
    fresh-only until it completes once, however often the record grows meanwhile. Two 32 KiB,
    five-hash filters of call ids (those held before the resume and those seen since), held once
-   on the main record's checkpoint, recognise such a row without keeping the ids; a false
+   on the main record's checkpoint, recognise such a row after the locators expire. A false
    positive only costs a restart. A row counts as seen only once the refresh keeps it: when
    classification reaches the deadline and gives rows back, they are read again next time and
    their ids are not recorded, or the record would name its own earlier rows and start over on

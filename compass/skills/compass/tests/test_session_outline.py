@@ -1250,6 +1250,7 @@ class SessionOutlineTest(unittest.TestCase):
             self.assertIn(
                 "outline_dependency_limit", [gap["reason"] for gap in answer["coverage"]["unread"]]
             )
+            self.assertEqual({"parent"}, {gap["stream"] for gap in answer["coverage"]["unread"]})
             with mock.patch.object(
                 self.source,
                 "_read_outline",
@@ -2169,12 +2170,27 @@ class SessionOutlineTest(unittest.TestCase):
                 transcript.save(self.path)
 
     def test_child_polls_replay_canonical_order_and_complete_all_streams(self) -> None:
-        parent = Transcript(self.root)
+        self._check_child_polls(self.root)
+
+    def test_the_reader_can_finish_child_outlines_across_preview_splits(self) -> None:
+        # The recorded cwd changes every line's length. At 16 bytes the forward page
+        # ends between the last previewed call and its result. Seeing the same call
+        # again must not require a spare dependency slot.
+        for width in (16, 32, 49, 50, 51, 68):
+            with self.subTest(width=width):
+                self.state = build_runtime_state(self.config, started=1)
+                self._check_child_polls(Path("x" * width))
+        with mock.patch.object(self.source, "_OUTLINE_DEPENDENCY_LIMIT", 0):
+            self.state = build_runtime_state(self.config, started=1)
+            self._check_child_polls(Path("x" * 16))
+
+    def _check_child_polls(self, cwd: Path) -> None:
+        parent = Transcript(cwd)
         for number in range(10):
             parent.prompt(f"Parent phase {number}. " + "padding " * 60)
             parent.bash(f"pytest tests/parent_{number}.py", "1 passed")
         parent.save(self.path)
-        child = Transcript(self.root)
+        child = Transcript(cwd)
         child.bash("pytest tests/child_first.py", "1 failed", is_error=True)
         call = child.call("Bash", {"command": "pytest tests/old.py"})
         for number in range(5):
@@ -2185,7 +2201,7 @@ class SessionOutlineTest(unittest.TestCase):
         child.result(call, "1 passed")
         child.bash("pytest tests/backward.py", "1 passed")
         child.rows[-2]["timestamp"] = child.rows[0]["timestamp"]
-        sibling = Transcript(self.root)
+        sibling = Transcript(cwd)
         sibling.bash("pytest tests/sibling.py", "1 passed")
         for transcript, name in (
             (child, "agent-ab12.jsonl"),
@@ -2213,18 +2229,14 @@ class SessionOutlineTest(unittest.TestCase):
             ),
             meter._meter_source_reads() as reads,
         ):
+            streams: set[str] = set()
             for _poll in range(80):
                 before = reads[0]
                 result, plan = self.outline.for_session_with_plan(
                     config, self.state, "claude", "root"
                 )
                 self.assertLessEqual(reads[0] - before, 2800)
-                self.assertTrue(
-                    all(
-                        region["stream"] in {"parent", "agent-ab12", "workflows/owned/agent-ab12"}
-                        for region in result["coverage"]["unread"]
-                    )
-                )
+                streams.update(region["stream"] for region in result["coverage"]["unread"])
                 if _poll == 0:
                     self.assertFalse(result["coverage"]["complete"])
                     self.assertTrue(
@@ -2236,6 +2248,7 @@ class SessionOutlineTest(unittest.TestCase):
                 result["coverage"]["complete"],
                 "bounded child polls never reached all-stream completion",
             )
+            self.assertLessEqual(streams, {"parent", "agent-ab12", "workflows/owned/agent-ab12"})
             self.assertEqual(expected["blocks"], result["blocks"])
             self.assertIsNotNone(plan)
             self.assertFalse(plan["complete"])
@@ -3635,6 +3648,110 @@ class OutlineResumeTest(unittest.TestCase):
             result["coverage"]["records"],
         )
 
+    def check_reused_call(self, sequence: str) -> None:
+        # Keep row lengths stable so the same id straddles the opening and newest windows.
+        transcript = Transcript(Path("/nonexistent/compass-review"))
+        transcript.prompt("First request")
+        first, *actions = sequence.split()
+        call = (
+            transcript.call("Write", {"file_path": "a.py", "content": "hello"})
+            if first == "write"
+            else transcript.call("Bash", {"command": "pytest tests/A.py"})
+        )
+        results = {
+            "created": ("File created successfully at: a.py", {}),
+            "pass": ("1 passed", {"is_error": False}),
+            "deny": ("Permission denied by reader.", {"is_error": True}),
+            "fail": ("Exit code 1\n1 failed", {"is_error": True}),
+        }
+        for index, action in enumerate(actions, 1):
+            if action == "gap":
+                for n in range(6):
+                    transcript.prompt(f"next {index}.{n} " + "pad " * 36)
+            elif action == "prompt":
+                transcript.prompt(f"next {index} " + "pad " * 36)
+            elif action in {"A", "B", "echo"}:
+                transcript.calls = 0
+                command = "echo nothing" if action == "echo" else f"pytest tests/{action}.py"
+                self.assertEqual(call, transcript.call("Bash", {"command": command}))
+            elif action == "duplicate":
+                transcript.rows.append(dict(transcript.rows[1], uuid=f"repeat{index}"))
+            elif action == "also-B":
+                content = transcript.rows[-1]["message"]["content"]
+                content.append(dict(content[0], input={"command": "pytest tests/B.py"}))
+            elif action == "rewrite":
+                transcript.hook_rewrite(call, hook_stdout("pytest tests/H.py"))
+            else:
+                output, flags = results[action]
+                transcript.result(call, output, **flags)
+        transcript.save(self.path)
+        for allowance in (3000, 4000, 6000):
+            with self.subTest(sequence=sequence, allowance=allowance):
+                self.state = build_runtime_state(self.config, started=1)
+                self.settle(dataclasses.replace(self.config, session_outline_max_bytes=allowance))
+
+    def test_the_reader_never_sees_a_denied_check_pass_when_echo_reuses_its_id(self) -> None:
+        self.check_reused_call("A deny gap echo gap pass prompt")
+
+    def test_the_reader_sees_updates_between_the_opening_and_the_preview(self) -> None:
+        self.check_reused_call("A pass gap fail gap duplicate")
+        self.check_reused_call("A pass gap rewrite gap duplicate")
+        self.check_reused_call("A pass gap B gap rewrite")
+
+    def test_the_reader_sees_one_check_from_the_last_input_rewrite_and_result(self) -> None:
+        self.check_reused_call("A B gap pass")
+        self.check_reused_call("A rewrite gap pass gap duplicate")
+        self.check_reused_call("A pass gap B pass gap")
+        self.check_reused_call("A pass fail gap duplicate")
+        self.check_reused_call("A pass gap A also-B gap")
+
+    def test_the_reader_sees_no_file_after_a_late_write_failure(self) -> None:
+        self.check_reused_call("write created gap fail")
+
+    def test_the_reader_sees_a_repeated_check_under_its_first_request(self) -> None:
+        transcript = self.large(8)
+        transcript.rows.append(dict(transcript.rows[1], uuid="repeated"))
+        transcript.save(self.path)
+        self.settle(self.small)
+
+    def test_the_reader_never_sees_a_repeated_check_from_a_compass_turn(self) -> None:
+        transcript = self.large(8)
+        transcript.rows.append(dict(transcript.rows[1], uuid="repeated"))
+        transcript.save(self.path)
+        with mock.patch.object(self.source.compass_turns, "spans", return_value=((0, None),)):
+            self.settle(self.small)
+
+    def test_the_reader_sees_the_last_call_input_with_the_last_result(self) -> None:
+        transcript = self.large(8)
+        first = transcript.rows[1]
+        transcript.rows.append(dict(first, uuid="repeated"))
+        last = json.loads(json.dumps(first))
+        last["uuid"] = "last"
+        block = last["message"]["content"][0]
+        block["input"]["command"] = "pytest tests/changed.py"
+        transcript.rows.append(last)
+        for n in range(8):
+            transcript.prompt(f"Before result {n}: " + "padding " * 50)
+        transcript.result(block["id"], "Exit code 1\n1 failed", is_error=True)
+        transcript.save(self.path)
+        for allowance in (3000, 4000, 6000):
+            with self.subTest(allowance=allowance):
+                self.settle(dataclasses.replace(self.config, session_outline_max_bytes=allowance))
+
+    def test_the_reader_sees_the_last_result_even_many_requests_later(self) -> None:
+        transcript = self.large(8)
+        call = transcript.rows[1]["message"]["content"][0]["id"]
+        transcript.result(call, "Exit code 1\n1 failed", is_error=True)
+        transcript.save(self.path)
+        self.settle(self.small)
+
+    def test_the_reader_sees_only_the_rewritten_check_with_its_earlier_result(self) -> None:
+        transcript = self.large(8)
+        call = transcript.rows[1]["message"]["content"][0]["id"]
+        transcript.hook_rewrite(call, hook_stdout("pytest tests/new.py"))
+        transcript.save(self.path)
+        self.settle(self.small)
+
     def test_a_bounded_fuzz_never_shows_a_whole_outline_with_other_facts(self) -> None:
         for seed in range(60):
             with self.subTest(seed=seed):
@@ -3694,11 +3811,6 @@ class OutlineResumeTest(unittest.TestCase):
                         "poll",
                     )
                 )
-                if config is self.small and op in {"dup", "late"}:
-                    # Today's reader reads a repeated or late result row differently when a
-                    # refresh boundary falls between it and the call it names, whatever this
-                    # design does; it is reported as deferred rather than fuzzed.
-                    op = "poll"
                 signature = self.signature(helper)
                 before = len(transcript.rows)
                 trace.append(op)
