@@ -1681,7 +1681,9 @@ the identity, so a record that grows keeps its progress. A growing record resume
    classification reaches the deadline and gives rows back, they are read again next time and
    their ids are not recorded, or the record would name its own earlier rows and start over on
    every later write. A restart or a refusal writes one line to the daemon log: the record
-   (main or helper), a reason token and a byte offset, nothing the session said.
+   that stopped (main or helper), a reason token and a byte offset within that record, nothing the
+   session said. A read that is already fresh-only logs when it begins, not on each growth after,
+   and a record that fits one refresh restarts without a line.
 6. **Unreadable helpers.** Up to eight unreadable helpers are opened again per refresh,
    round-robin, so one that recovers without its stamp changing is picked up. A recovered helper
    that never read is replaced with a fresh stream; one that had progress restarts the outline.

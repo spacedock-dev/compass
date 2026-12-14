@@ -730,10 +730,11 @@ def _limit_parent(
 def _log_outline(event: str, reason: str, after: session_source.OutlineCheckpoint | None) -> None:
     """One line when the outline starts over or is refused: the record, a reason token, an offset.
 
-    Nothing the session said goes in, so a report can be matched to the log without leaking it.
+    The record and offset are those of the read that stopped: the stream whose turn it was in
+    `after`, at its own frontier. Nothing the session said goes in, so a report can be matched
+    to the log without leaking it.
     """
-    kind = "helper" if after is not None and after.next_stream else "main"
-    offset = after.frontier.end_offset if after is not None and after.frontier else 0
+    kind, offset = session_source.outline_turn_position(after) if after is not None else ("main", 0)
     logging.getLogger(__name__).warning(
         "Outline %s: reason=%s record=%s offset=%d", event, reason, kind, offset
     )
@@ -800,7 +801,9 @@ def _advance_once(  # noqa: C901, PLR0911, PLR0912 - resume, restart and unconfi
         )
         if resumed is None:
             # A fresh-only read stays fresh-only until it completes once (design rule 5).
-            if not fits:  # a record one refresh reads whole is meant to start over
+            # A record one refresh reads whole is meant to start over. A fresh-only read was logged
+            # when it began, and refuses to resume on every growth after, so it is not logged again.
+            if not fits and not (after is not None and after.fresh_only):
                 _log_outline("restart", "resume_refused", after)
             raise _Restart(fresh_only=bool(after is not None and after.fresh_only))
         after, drops = resumed
