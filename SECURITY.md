@@ -7169,9 +7169,9 @@ admission refusal, like an untrusted Host, rather than a separate request-parser
 Every POST needs one `Content-Length` header with the byte count in decimal digits, even on
 the first request. Use `Content-Length: 0` for an empty body. Compass refuses a POST carrying
 `Transfer-Encoding` with 501 before routing and closes the connection. Otherwise, a missing,
-repeated or malformed length gets a 400, even when the lengths agree. If the sender ends the
-body early, Compass returns 400 even if the bytes received form valid JSON. In each case
-Compass closes the connection without applying the action.
+repeated or malformed length gets a 400, even when the lengths agree. If Compass starts reading
+an admitted body and the sender ends it early, Compass returns 400 even if the bytes received
+form valid JSON. In each case Compass closes the connection without applying the action.
 
 The listener requests a backlog of 256 pending connections to absorb hook bursts.
 The operating system may cap it. This is separate from active

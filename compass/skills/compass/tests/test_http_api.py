@@ -2508,12 +2508,17 @@ class ReviewFixTest(RuntimeTestCase):
         self.assertLess(order.index("setsockopt:65531"), order.index("bind"))
 
     def test_shutdown_endpoint_answers_before_it_stops_the_server(self) -> None:
+        for body in (b"", b"x" * (1024 * 1024)):
+            with self.subTest(size=len(body)):
+                self.assert_shutdown_stops_server(body)
+
+    def assert_shutdown_stops_server(self, body: bytes) -> None:
         httpd = make_server()
         thread = threading.Thread(target=poll_fast(httpd), daemon=True)
         thread.start()
         try:
             conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=WAIT_SEC)
-            conn.request("POST", "/api/shutdown", body=b"", headers={"Content-Length": "0"})
+            conn.request("POST", "/api/shutdown", body=body)
             response = conn.getresponse()
             # This proves the client gets a 200 and that the server actually
             # stops (via the join/is_alive check below) — it does not pin how
@@ -3914,7 +3919,9 @@ class PaseoConnectionTest(RuntimeTestCase):
             threads[0].join(1)
             self.verified()
 
-    def assert_post_refused(self, client: socket.socket, request: bytes, status: int) -> None:
+    def assert_post_refused(
+        self, client: socket.socket, request: bytes, status: int, retry: str = ""
+    ) -> None:
         client.sendall(request)
         client.shutdown(socket.SHUT_WR)
         with http.client.HTTPResponse(client) as response:
@@ -3922,32 +3929,80 @@ class PaseoConnectionTest(RuntimeTestCase):
             self.assertEqual(status, response.status)
             self.assertTrue(response.will_close)
             response.read()
+            if retry:
+                self.assertIn(retry, response.reason)
         self.assertEqual(b"", client.recv(1))
 
     def test_a_reader_cannot_stop_the_board_with_an_incomplete_request(self) -> None:
-        with self.connect() as client:
-            request = (
-                b"POST /api/shutdown HTTP/1.1\r\n" + self.host + b"Content-Length: 3\r\n\r\n{}"
-            )
-            self.assert_post_refused(client, request, 400)
-        self.verified()
+        self.assert_shutdown_refused((b"3",), b"{}", 400, "Resend the full body")
 
     def test_a_reader_cannot_stop_the_board_with_an_oversized_request(self) -> None:
-        with self.connect() as client:
-            request = (
-                b"POST /api/shutdown HTTP/1.1\r\n" + self.host + b"Content-Length: 1048577\r\n\r\n"
-            )
-            self.assert_post_refused(client, request, 413)
-        self.verified()
+        self.assert_shutdown_refused(
+            (b"1048577", b"9" * 5000), b"", 413, "Send an empty body to stop the board"
+        )
+
+    def assert_shutdown_refused(
+        self, lengths: tuple[bytes, ...], body: bytes, status: int, retry: str
+    ) -> None:
+        state = self.httpd.application.state
+        stream = state.streams.register(limit=1)
+        assert stream is not None
+        ask = runtime_asks.PendingAsk(
+            harness="claude",
+            session_id="aaaaaaaa",
+            project="repo",
+            question="Ship it?",
+            options=("Yes", "No"),
+            created=time.time(),
+        )
+        self.assertTrue(state.asks.register(ask, limit=1, deadline=60, retention=60))
+        for length in lengths:
+            with self.subTest(digits=len(length)), self.connect() as client:
+                request = (
+                    b"POST /api/shutdown HTTP/1.1\r\n"
+                    + self.host
+                    + b"Content-Length: "
+                    + length
+                    + b"\r\n\r\n"
+                    + body
+                )
+                self.assert_post_refused(client, request, status, retry)
+                self.assertFalse(stream.closed)
+                self.assertIs(ask, state.asks.get(ask.id))
+                self.assertFalse(ask.resolved)
+                self.verified()
+
+    def test_a_reader_can_save_a_goal_with_spaces_or_tabs_around_the_length(self) -> None:
+        length = str(len(self.SAVE)).encode()
+        for sid, value in (
+            (b"aaaaaaaa", length + b" "),
+            (b"bbbbbbbb", length + b"\t"),
+            (b"cccccccc", b" " + length + b" \t"),
+        ):
+            with self.subTest(value=value), self.connect() as client:
+                request = self.save(b"Content-Length: " + value + b"\r\n", headers=b"")
+                client.sendall(request.replace(b"aaaaaaaa", sid))
+                self.assertEqual(1, self.reply(client, kept=False)["saved_revision"])
+        app = self.httpd.application
+        self.assertEqual(3, len(annotation_store.active(app.config, app.state)))
 
     def test_a_reader_cannot_save_a_short_or_ambiguously_framed_goal(self) -> None:
         length = f"Content-Length: {len(self.SAVE)}\r\n".encode()
+        short = f"Content-Length: {len(self.SAVE) + 1}\r\n".encode()
+        digits = str(len(self.SAVE)).encode()
         for framing in (
-            f"Content-Length: {len(self.SAVE) + 1}\r\n".encode(),
+            short,
             length + length,
             length.replace(b": ", b": +"),
+            length.replace(digits, digits[:1] + b" " + digits[1:]),
+            length + b"\t\r\n",
             b"",
         ):
+            retry = (
+                "Resend the full body"
+                if framing == short
+                else "Send one Content-Length header with the byte count in decimal digits"
+            )
             for connect, headers in (
                 (self.connect, b""),
                 (self.connect, self.OPT_IN),
@@ -3958,7 +4013,7 @@ class PaseoConnectionTest(RuntimeTestCase):
                     self.subTest(framing=framing, start=connect.__name__, headers=headers),
                     connect() as client,
                 ):
-                    self.assert_post_refused(client, self.save(framing, headers), 400)
+                    self.assert_post_refused(client, self.save(framing, headers), 400, retry)
         app = self.httpd.application
         self.assertEqual((), annotation_store.active(app.config, app.state))
 

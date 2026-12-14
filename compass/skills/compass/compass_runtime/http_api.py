@@ -1775,7 +1775,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if self.command == "POST":
             # do_POST refuses transfer coding before dispatch, including on reuse.
             return "Transfer-Encoding" in self.headers or (
-                len(lengths) == 1 and re.fullmatch(r"[0-9]+", lengths[0]) is not None
+                len(lengths) == 1 and re.fullmatch(r"[0-9]+", lengths[0].strip(" \t")) is not None
             )
         return "Transfer-Encoding" not in self.headers and lengths in ([], ["0"])
 
