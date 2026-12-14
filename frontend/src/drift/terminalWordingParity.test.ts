@@ -281,6 +281,7 @@ it('a person reads the page wording and derived reading in their terminal', () =
         pressEvents: PRESS_EVENTS,
         heading: SESSION_LIST_WORDS.progressCheck,
         outOfDate: GLOSSARY.outOfDate.plain,
+        earlierLevel: GLOSSARY.earlierLevel.plain,
         controls: [GLOSSARY.checkProgress.shown, GLOSSARY.checkProgressAgain.shown],
         levels: {
           none_or_low: GLOSSARY.onTrack.plain,

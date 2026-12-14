@@ -970,6 +970,37 @@ class RowProgressFollowsThePageTest(_RowProgress):
             self.session.save(self.path)
             self.assertEqual("out-of-date", self.poll(port))
 
+    def test_a_reader_keeps_the_earlier_level_on_the_page_and_out_of_date_on_the_row(
+        self,
+    ) -> None:
+        # The report: a running session writes past every check, so the level never showed.
+        self.save_goal(lines=())
+        reading = self.departure()
+        self.record(reading)
+        with self.serving(self.cold()) as port:
+            self.assertIsNone(self.page(port)["earlier_level"])
+            self.session.write(str(Path(self.session.cwd) / "later.py"))
+            self.session.save(self.path)
+            view = self.page(port)
+            self.assertEqual("work", view["stale"]["kind"])
+            self.assertIsNone(view["pill"])
+            self.assertEqual(
+                {"level": levels.MEDIUM, "read_at": reading["read_at"]}, view["earlier_level"]
+            )
+            self.wait_for_progress(port, "out-of-date")
+            board = self.get(port, "/api/data")
+            (row,) = board["sessions"]
+            self.assertEqual("out-of-date", row["stored_progress"])
+            terminal = terminal_drift.render(
+                row, board, terminal_drift.adapt(view), adopted=None, again_hint=""
+            )
+            clock = terminal_drift.clock_text(reading["read_at"])
+            self.assertEqual(
+                ["Out of date", f"Earlier level: Slightly off course (read {clock})"],
+                terminal[terminal.index("Out of date") :][:2],
+            )
+            self.assertFalse([line for line in terminal if line.startswith("Level:")])
+
 
 class RowProgressGuardsTest(_RowProgress):
     def test_a_reader_sees_the_page_answer_again_after_the_progress_memo_is_lost(self) -> None:

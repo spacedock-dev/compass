@@ -931,6 +931,13 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'A failed or passed result',
       "Counts of checks and commands in What the check read, the check scan and a claim's reason",
     ]),
+    earlierLevel: kept([
+      'Earlier level',
+      'A level hidden while its check is out of date',
+      '`earlier_level`: the level and read time of a check that only later work made out of date',
+      'The current level, or a level so far',
+      'Under Out of date on the card, the session header and `--drift`. Never on a Sessions row',
+    ]),
     usesAi: ruled(
       [
         'Uses AI',

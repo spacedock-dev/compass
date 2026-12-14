@@ -15,6 +15,7 @@
       "source": "analysis",
       "so_far": true
     },
+    "earlier_level": null,
     "so_far": false,
     "stale": null,
     "latest_check_withheld": false,
@@ -73,6 +74,7 @@
     },
     "estimate": null,
     "pill": null,
+    "earlier_level": null,
     "so_far": false,
     "stale": null,
     "latest_check_withheld": false,
@@ -125,6 +127,7 @@
     "pressEvents": "{control} opens while this session runs or once it ends.",
     "heading": "Progress check",
     "outOfDate": "Out of date",
+    "earlierLevel": "Earlier level",
     "controls": [
       "Check progress",
       "Check progress again"

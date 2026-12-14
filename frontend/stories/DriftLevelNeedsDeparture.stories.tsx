@@ -724,6 +724,10 @@ export const Progress11Withdrawn: Story = {
     await expect(card.queryByText('What the earlier check found')).toBeNull();
     await expect(card.queryByRole('button', { name: 'Steer back' })).toBeNull();
     await expect(canvasElement.querySelector('[data-next-session-progress]')).toBeNull();
+    // A withdrawn check keeps no level, not even an earlier one.
+    await expect(canvasElement.querySelector('[data-next-earlier-level]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-next-session-earlier-level]')).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent('Earlier level');
     await expect(
       within(canvasElement).getAllByRole('button', {
         name: 'Check progress again',

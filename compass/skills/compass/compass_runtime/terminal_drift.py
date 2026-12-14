@@ -112,6 +112,8 @@ RECORD_CHANGED: Final = (
     "What this check read has changed since, so it shows no level. Check progress again."
 )
 LATER_DIRECTION_HELD: Final = "A later direction of yours is unsettled."
+# The glossary's word for a level kept under Out of date, held to `terminal-wording.json`.
+EARLIER_LEVEL: Final = "Earlier level"
 PROMPT_TIME_UNPUBLISHED: Final = (
     "The prompt time was not published, so it cannot be adopted. Type a goal to check progress."
 )
@@ -462,6 +464,8 @@ class View(NamedTuple):
     withheld: str = ""
     # The reading's answer is a failed check: a row's run-a-check step names the failure.
     failed_check: bool = False
+    # The level and read time of a check only new work made out of date, printed under it.
+    earlier: tuple[str, float] | None = None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -486,6 +490,15 @@ def _text(value: object) -> str:
 def clock_text(at: float) -> str:
     """The page's `clock`: wall-clock hours and minutes in the reader's own zone."""
     return time.strftime("%H:%M", time.localtime(at))
+
+
+def dated_clock_text(at: float, now: float) -> str:
+    """The page's `datedClock`: the date in front where `at` is not `now`'s day, so an old
+    reading never reads as today's."""
+    then, today = time.localtime(at), time.localtime(now)
+    if (then.tm_year, then.tm_yday) == (today.tm_year, today.tm_yday):
+        return clock_text(at)
+    return time.strftime("%Y-%m-%d %H:%M", then)
 
 
 def session_url(port: int, project: str, harness: str, sid: str) -> str:
@@ -1077,6 +1090,20 @@ def adapt(view: Mapping[str, Any]) -> View:
     )
     reasons = analysis.get("reasons") if _rec(analysis) else None
     said = reasons if isinstance(reasons, list) else []
+    # The page keeps a level under Out of date only where newer work alone made it so.
+    kept = view.get("earlier_level")
+    kept_level = kept.get("level") if _rec(kept) else None
+    kept_at = _number(kept.get("read_at")) if _rec(kept) else None
+    earlier = (
+        (kept_level, kept_at)
+        if isinstance(kept_level, str)
+        and kept_level in LEVEL_NAMES
+        and kept_level != "not_enough"
+        and kept_at is not None
+        and stale is not None
+        and stale.kind == "work"
+        else None
+    )
     withheld = (
         ""
         if drawn or stale is not None or level != "not_enough"
@@ -1099,6 +1126,7 @@ def adapt(view: Mapping[str, Any]) -> View:
         unsettled_count=count if type(count) is int and count >= 0 else None,
         withheld=withheld,
         failed_check=view.get("failed_check") is True,
+        earlier=earlier,
     )
 
 
@@ -1219,6 +1247,16 @@ def _outcomes(row: Mapping[str, Any], view: View) -> list[str]:
     ]
 
 
+def _out_of_date(view: View, stale: StaleView, again_hint: str, now: float) -> list[str]:
+    """Out of date, the level only newer work left behind, then why and how to ask again."""
+    lines = ["Out of date"]
+    if view.earlier is not None:
+        word, at = view.earlier
+        lines.append(f"{EARLIER_LEVEL}: {LEVEL_NAMES[word]} (read {dated_clock_text(at, now)})")
+    lines.append(f"{stale_head(stale)} {again_hint}")
+    return lines
+
+
 def render(  # noqa: C901, PLR0912 - one optional block per field, in the order printed
     row: Mapping[str, Any],
     payload: Mapping[str, Any],
@@ -1246,8 +1284,8 @@ def render(  # noqa: C901, PLR0912 - one optional block per field, in the order 
         so_far = " · so far" if view.so_far else ""
         lines.append(f"Read at {clock_text(read_at)}, {age} ago{so_far}")
     if view.stale is not None:
-        lines.append("Out of date")
-        lines.append(f"{stale_head(view.stale)} {again_hint}")
+        now = _number(payload.get("generated")) or time.time()
+        lines.extend(_out_of_date(view, view.stale, again_hint, now))
     elif view.so_far:
         lines.append(SO_FAR_LINE)
     if view.withheld:
@@ -1716,7 +1754,7 @@ class _Run:
         if self.harness not in LEVEL_HARNESSES:
             # A Codex reading draws no level on the page, whatever a view carries
             # ([DEC-26](docs/design-reading-a-session.md#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn)).  # noqa: E501
-            view = view._replace(level=None, level_so_far=False)
+            view = view._replace(level=None, level_so_far=False, earlier=None)
         lines = render(row, payload, view, adopted=adopted, again_hint=self.again_hint())
         if view.departures and self.harness in CORRECTION_HARNESSES:
             lines.extend(self.correction())

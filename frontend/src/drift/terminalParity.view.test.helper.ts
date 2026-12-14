@@ -148,6 +148,9 @@ export function pageView(item: DriftCase): unknown {
           so_far: model.pillSoFar,
         }
       : null,
+    earlier_level: model.earlierPill
+      ? { level: model.earlierPill.level, read_at: model.earlierPill.readAt }
+      : null,
     /* ReadingResult prefixes "So far:" on the shape's own scope, independent of any level pill. */
     so_far: shape?.scope === 'mid-flight',
     stale: stale ? { kind: stale.kind, before: stale.before } : null,

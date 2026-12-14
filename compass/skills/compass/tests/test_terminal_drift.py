@@ -351,6 +351,7 @@ class APersonReadsPageWordingTest(unittest.TestCase):
         )
         self.assertEqual(expected["pressEvents"], terminal_drift.PRESS_EVENTS)
         self.assertEqual(expected["levels"], terminal_drift.LEVEL_NAMES)
+        self.assertEqual(expected["earlierLevel"], terminal_drift.EARLIER_LEVEL)
         self.assertEqual(expected["why"], terminal_drift.WHY_WORDS)
         self.assertEqual(expected["lean"], terminal_drift.LEAN_WORDS)
         steps = expected["nextSteps"]
@@ -946,6 +947,62 @@ class FreeReadTest(unittest.TestCase):
                     self.assertIn("Out of date", out.splitlines())
                     self.assertNotIn("Level:", out)
                     self.assertNotIn("Earlier level", out)
+
+    def test_a_person_over_a_check_new_work_made_out_of_date_reads_its_earlier_level(
+        self,
+    ) -> None:
+        board = stored()
+        board.view = a_view(
+            stale={"kind": "work", "before": None},
+            pill=None,
+            earlier_level={"level": "medium", "read_at": NOW - 600},
+        )
+        _code, out, _err = drift(board)
+        lines = out.splitlines()
+        clock = time.strftime("%H:%M", time.localtime(NOW - 600))
+        under = lines[lines.index("Out of date") + 1]
+        self.assertEqual(f"Earlier level: Slightly off course (read {clock})", under)
+        self.assertNotIn("Level:", out)
+
+    def test_a_person_reads_the_day_an_earlier_level_was_read_when_it_was_not_today(
+        self,
+    ) -> None:
+        # The page's `datedClock` rule: an old reading never reads as today's.
+        board = stored()
+        read_at = NOW - 3 * 86400
+        board.view = a_view(
+            stale={"kind": "work", "before": None},
+            pill=None,
+            earlier_level={"level": "medium", "read_at": read_at},
+        )
+        _code, out, _err = drift(board)
+        lines = out.splitlines()
+        dated = time.strftime("%Y-%m-%d %H:%M", time.localtime(read_at))
+        under = lines[lines.index("Out of date") + 1]
+        self.assertEqual(f"Earlier level: Slightly off course (read {dated})", under)
+
+    def test_a_person_reads_no_earlier_level_unless_only_new_work_made_the_check_out_of_date(
+        self,
+    ) -> None:
+        # The server publishes it behind the same gates; the terminal still prints it only under a
+        # work-only Out of date, for a level the page has a word for, on a harness that gets one.
+        earlier = {"level": "high", "read_at": NOW - 600}
+        for harness, stale, published in (
+            ("claude", {"kind": "intent", "before": None}, earlier),
+            ("claude", {"kind": "withdrawn", "before": None}, earlier),
+            ("claude", None, earlier),
+            ("claude", {"kind": "work", "before": None}, {"level": "not_enough", "read_at": 1.0}),
+            ("claude", {"kind": "work", "before": None}, {"level": "high", "read_at": None}),
+            ("codex", {"kind": "work", "before": None}, earlier),
+        ):
+            with self.subTest(harness=harness, stale=stale, published=published):
+                row = a_row(harness=harness, annotation_assessment=dict(ASSESSMENT))
+                board = FakeBoard(
+                    a_payload(row),
+                    view=a_view(harness=harness, stale=stale, pill=None, earlier_level=published),
+                )
+                _code, out, _err = drift(board, harness=harness)
+                self.assertNotIn("Earlier level", out)
 
     def test_a_person_whose_latest_check_was_withheld_reads_no_level(self) -> None:
         board = stored()

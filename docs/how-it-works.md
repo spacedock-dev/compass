@@ -56,7 +56,10 @@ A check goes like this:
    you send through the completion of the next saved progress check stay in Activity log and
    cannot become goal or outcome lines. If the check saves no reading, the hold stays open.
 5. Once a reading is saved, the button reads Check progress again. New work, a changed goal
-   or a withdrawn reading can make the card show Out of date. If a newer check fails to produce a
+   or a withdrawn reading can make the card show Out of date. When new work is the only reason,
+   the card and the session header keep the check's level as Earlier level, with the time it was
+   read, so a session that keeps working still shows the last level found. The Sessions list
+   still says Out of date with no level. If a newer check fails to produce a
    reading, the card identifies any finding it shows from the earlier check. A check also keeps a
    small record of what it read, with no words in it. If that no longer matches, because session
    history was lost or the transcript was cut, the card shows no level and says "What this check

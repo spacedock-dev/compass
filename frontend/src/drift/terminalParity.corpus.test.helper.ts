@@ -73,6 +73,7 @@ export const RULES: readonly string[] = [
   'L11',
   'L12',
   'L13',
+  'L14',
 ];
 
 interface Spec {
@@ -1022,6 +1023,9 @@ const NO_DRAFT: Json = {
   window_start: null,
 };
 
+/* An agent message after the default reading's `evidence_through` of 190: new work. */
+const LATER = fact('m5', 'agent_message', 195);
+
 /* The level precedence and the stale note: which level the page shows, from what, and why none. */
 function levelCases(): DriftCase[] {
   return [
@@ -1222,6 +1226,55 @@ function levelCases(): DriftCase[] {
       facts: [M1, fact('c9', 'agent_message', 195, { compass_turn: true })],
     }),
     build('a-reading-with-nothing-after-it-is-not-stale', ['W3']),
+    /* Out of date because the session wrote more keeps the check's level as an earlier one; every other reason
+       a level is withheld still keeps none (owner, 2026-12-14). */
+    build('a-person-keeps-the-earlier-level-of-a-check-new-work-made-out-of-date', ['W3', 'L14'], {
+      facts: [M1, LATER],
+      analysis: ANALYSIS(),
+    }),
+    build('a-person-keeps-the-earlier-level-while-the-session-keeps-writing', ['L12', 'L14'], {
+      session: { state: 'working', ended_at: null },
+      reading: { scope: 'mid-flight' },
+      facts: [M1, LATER, fact('m6', 'agent_message', 230)],
+      analysis: ANALYSIS({ level: 'high', reasons: ['failed-check'] }),
+    }),
+    build('a-person-keeps-no-earlier-level-once-the-goal-changed', ['W3', 'L14'], {
+      annotation: { revision: 4 },
+      facts: [M1, LATER],
+      analysis: ANALYSIS(),
+    }),
+    build('a-person-keeps-no-earlier-level-of-a-withdrawn-check', ['L14'], {
+      reading: { scope: 'withdrawn' },
+      facts: [M1, LATER],
+      analysis: ANALYSIS(),
+    }),
+    build('a-person-keeps-no-earlier-level-behind-a-newer-withheld-check', ['L13', 'L14'], {
+      facts: [M1, LATER],
+      analysis: ANALYSIS(),
+      session: {
+        annotation_reading_withheld: 'The check did not finish.',
+        annotation_reading_withheld_at: 300,
+      },
+    }),
+    build('a-person-keeps-no-earlier-level-from-an-unreadable-store', ['L13', 'L14'], {
+      facts: [M1, LATER],
+      analysis: ANALYSIS(),
+      payload: { annotate_unreadable: 'The annotation store could not be read.' },
+    }),
+    build('a-person-keeps-no-earlier-level-once-what-the-check-read-changed', ['L13', 'L14'], {
+      facts: [M1, LATER],
+      analysis: ANALYSIS({
+        level: 'not_enough',
+        reasons: ['record-changed'],
+        cites: [],
+        evidence: 'history',
+      }),
+    }),
+    build('a-person-keeps-no-earlier-level-on-codex', ['L14'], {
+      harness: 'codex',
+      facts: [M1, LATER],
+      analysis: ANALYSIS(),
+    }),
     build('a-malformed-reading-has-no-stale-note', ['W3'], { reading: { surprise: true } }),
   ];
 }

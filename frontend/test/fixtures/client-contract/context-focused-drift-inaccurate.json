@@ -264,6 +264,7 @@
                 "goal"
               ],
               "drafted": false,
+              "earlier_level": null,
               "entry_count": 2,
               "estimate": null,
               "failed_check": false,
@@ -400,7 +401,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "6681",
+      "Content-Length": "6702",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

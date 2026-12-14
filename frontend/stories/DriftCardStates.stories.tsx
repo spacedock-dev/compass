@@ -2,6 +2,7 @@ import { openSessionTechnicalTab } from './sessionTechnical';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { JOB_TITLE, LIVE_HINT, LIVE_MONITOR_DETAILS, RESULT_DEPARTS } from '../src/drift/sentences';
+import { clock } from '../src/observed';
 import { neverDone } from './drift.checks';
 import {
   analysisRow,
@@ -330,8 +331,44 @@ export const APassOfTheSameCommandInAnotherDirectoryFixesNothing: Story = {
   },
 };
 
+/* The check's level under Out of date, marked as earlier with the time it was read, in the card and the session
+   header, and never as the current level (owner, 2026-12-14). */
+async function expectEarlierLevel(canvasElement: HTMLElement, word: string): Promise<void> {
+  const said = `Earlier level: ${word} · read ${clock(1000)}`;
+  const card = await drawn(canvasElement);
+  const kept = await waitFor(() => {
+    const node = card.querySelector<HTMLElement>('[data-next-earlier-level]');
+    expect(node).not.toBeNull();
+    return node as HTMLElement;
+  });
+  await expect(kept.textContent).toBe(said);
+  await expect(card.querySelector('[data-next-result-stale="work"]')).toHaveTextContent(
+    'Out of date',
+  );
+  const header = sessionHead(canvasElement).querySelector('[data-next-session-earlier-level]');
+  await expect(header?.textContent).toBe(said);
+  // Not the current level: no pill, no meter, no "so far", and no other stale state's words.
+  await expect(canvasElement.querySelector('[data-next-session-progress]')).toBeNull();
+  await expect(card.querySelector('[data-next-drift-pill]')).toBeNull();
+  await expect(card.querySelector('.next-session-drift-meter')).toBeNull();
+  await expect(kept).not.toHaveTextContent(/so far/i);
+  await expect(header).not.toHaveTextContent(/so far/i);
+  await expect(canvasElement).not.toHaveTextContent('This check was withdrawn');
+  await expect(canvasElement).not.toHaveTextContent('Your intent changed after this analysis.');
+}
+
+/* No level of any kind: what a changed goal or a withdrawn check leaves. */
+async function expectNoEarlierLevel(canvasElement: HTMLElement): Promise<void> {
+  await expect(canvasElement.querySelector('[data-next-earlier-level]')).toBeNull();
+  await expect(canvasElement.querySelector('[data-next-session-earlier-level]')).toBeNull();
+  await expect(canvasElement.querySelector('[data-next-session-progress]')).toBeNull();
+  await expect(canvasElement.querySelector('[data-next-drift-pill]')).toBeNull();
+  await expect(canvasElement).not.toHaveTextContent('Earlier level');
+}
+
 /* New work: the marker sits in the header beside the read time, with Check progress again. It is not a box between
-   the level and the result, and it holds no counter and no What is sent of its own. */
+   the level and the result, and it holds no counter and no What is sent of its own. The check's level stays,
+   marked as earlier. */
 export const NewWork: Story = {
   ...scenario({
     session: STORED_READING,
@@ -367,6 +404,38 @@ export const NewWork: Story = {
     await expect(
       within(card).getByRole('button', { name: 'What the check read' }),
     ).toBeInTheDocument();
+    await expectEarlierLevel(canvasElement, 'Off course');
+  },
+};
+
+/* The report this answers: a running session that keeps writing after every check, its helpers' records read and
+   finished, so each check is out of date as soon as it is saved. The level it found stays in view as an earlier
+   one, with Check progress again. */
+export const RunningSessionKeepsTheEarlierLevel: Story = {
+  ...scenario({
+    session: {
+      ...STORED_READING,
+      state: 'working',
+      annotation_assessment: {
+        ...DEPARTURE_READING,
+        scope: 'mid-flight',
+        scope_text:
+          'This covers only the work so far. The session was still running when it was read, so nothing here is a reading of how it ended.',
+      },
+    },
+    facts: [
+      ...READ_FACTS,
+      fact('m2', 1010, { type: 'agent_message', by: 'agent', summary: 'Still working.' }),
+      written('w3', 1030, 'src/queue/retry.ts'),
+      fact('m3', 1060, { type: 'agent_message', by: 'agent', summary: 'Still working.' }),
+    ],
+    work: { analysis_levels: [analysisRow('claude', 'medium')] },
+  }),
+  play: async ({ canvasElement }) => {
+    await expectEarlierLevel(canvasElement, 'Slightly off course');
+    const again = rerun(canvasElement);
+    await expect(again).toHaveLength(2);
+    await expect(sessionHead(canvasElement).contains(again[0] ?? null)).toBe(true);
   },
 };
 
@@ -389,6 +458,9 @@ export const IntentChanged: Story = {
     await expect(card.querySelector('[data-next-evidence-stale="intent"]')).toHaveTextContent(
       'Your intent changed after this analysis.',
     );
+    // A changed goal keeps no level, earlier or current.
+    await expectNoEarlierLevel(canvasElement);
+    await expect(card).not.toHaveTextContent('New work since this analysis.');
     const again = rerun(canvasElement);
     await expect(again).toHaveLength(2);
     await expect(again[0]).toHaveAccessibleName('Check progress again');

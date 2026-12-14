@@ -7,6 +7,7 @@ import { formatDurationWords, formatTimestamp } from '../shell/format';
 import { useFocusKey } from '../controls';
 import { annotationLines, goalUnavailable, storeUnreadable } from '../intent/annotation';
 import { intentUnsaved } from '../intent/derive';
+import { datedClock } from '../observed/values';
 import { useDrift } from './context';
 import { analysisRow, meterSegments, readingStored, type Signals } from './level';
 import {
@@ -445,9 +446,26 @@ function absence(model: ReturnType<typeof useDrift>['model']): Absence | null {
   ];
 }
 
+/* "Earlier level: Off course · read 14:56": a check only later work made out of date keeps its level, marked as
+   earlier and never as the current one (owner, 2026-12-14). */
+function earlierLevelText(model: ReturnType<typeof useDrift>['model']): string {
+  const earlier = model.earlierPill;
+  const word = PROGRESS_LEVEL_WORDS.get(earlier?.level ?? '');
+  return earlier && word
+    ? `${GLOSSARY.earlierLevel.plain}: ${word} · read ${datedClock(earlier.readAt, model.generated > 0 ? model.generated : undefined)}`
+    : '';
+}
+
 export function SessionProgressLevel() {
   const { model } = useDrift();
   const word = PROGRESS_LEVEL_WORDS.get(model.pill?.level ?? '');
+  const earlier = word ? '' : earlierLevelText(model);
+  if (earlier)
+    return (
+      <span className="text-label text-muted-foreground" data-next-session-earlier-level>
+        {earlier}
+      </span>
+    );
   if (!word) return null;
   return (
     <span className="text-label font-semibold" data-next-session-progress>
@@ -534,6 +552,11 @@ export function ProgressAnswer({ focus }: { readonly focus: boolean }) {
           >
             {missing[0]}
           </p>
+          {stale?.kind === 'work' && earlierLevelText(model) ? (
+            <p className="m-0 text-label" data-next-earlier-level>
+              {earlierLevelText(model)}
+            </p>
+          ) : null}
           {missing[3] ? (
             <p className="m-0 text-label" data-next-progress-lean>
               {missing[3]}
