@@ -16,6 +16,41 @@ if TYPE_CHECKING:
     from .state import RuntimeState
 
 
+# Record types Claude Code appends to an open, idle session with no `timestamp`.
+# Observed on Claude Code 2.1.34x parked sessions (the reporter's transcript);
+# `api-request-*` and the other untimestamped types are NOT here, because they
+# look like per-call writes that a working turn also makes.
+IDLE_BOOKKEEPING_TYPES = frozenset(
+    {"mode", "permission-mode", "atis-latch", "ai-title", "last-prompt"}
+)
+
+
+def _turn_signal(record: Any, harness: str) -> tuple[str, Any] | None:
+    """The record's turn boundary. Claude Code ends a turn on its main thread's
+    `system/turn_duration` record, which `records._turn_signal` (inside the
+    Codex parser fingerprint) does not report; a subagent's own does not end
+    the main turn."""
+    if (
+        harness == "claude"
+        and isinstance(record, dict)
+        and record.get("type") == "system"
+        and record.get("subtype") == "turn_duration"
+        and not record.get("isSidechain")
+    ):
+        return ("end", None)
+    return records._turn_signal(record, harness)  # noqa: SLF001
+
+
+def _note_untimestamped(st: dict[str, Any], record: Any) -> None:
+    """Track whether what follows the last timestamped record is only idle
+    bookkeeping (`idle_seen`) or holds anything else (`tail_unknown`)."""
+    kind = record.get("type") if isinstance(record, dict) else None
+    if isinstance(kind, str) and kind in IDLE_BOOKKEEPING_TYPES:
+        st["idle_seen"] = True
+    else:
+        st["tail_unknown"] = True
+
+
 def _clear_error_run(st: dict[str, Any]) -> None:
     """Forget the failure run. Called at every turn boundary, and at the
     mid-turn quiet gap that re-anchors the clock: a run of failures split by
@@ -81,6 +116,14 @@ def _apply_turn_record(
         # arriving without a usable stamp should not cost the reading.
         st["model"] = model
     ep = records.parse_ts(record.get("timestamp") or "")
+    if harness == "claude":
+        if ep:
+            st["idle_seen"] = False
+            st["tail_unknown"] = False
+        elif record.get("timestamp"):
+            st["tail_unknown"] = True  # a stamp nobody can read is not bookkeeping
+        else:
+            _note_untimestamped(st, record)
     if not ep:
         # Usage is ordered by the file rather than by wall-clock arithmetic, so
         # a malformed timestamp does not make an otherwise measured count vanish.
@@ -98,7 +141,7 @@ def _apply_turn_record(
         st["turn_start"] = ep
         st["last_start"] = ep
         _clear_error_run(st)
-    sig = records._turn_signal(record, harness)  # noqa: SLF001
+    sig = _turn_signal(record, harness)
     if sig:
         kind, override = sig
         if kind == "end":
@@ -129,7 +172,10 @@ def _apply_turn_record(
             # pause, three failures, and the page said nothing had worked.
             st["err_total"] = 0
             st["ok_total"] = 0
-        _clear_error_run(st)
+            # Only a new request clears the run, never the end of one: an
+            # agent that fails four times and gives up writes its end at once,
+            # and the stopped loop is what the reader comes back to find.
+            _clear_error_run(st)
     # After the boundary reset, so a reading on the same record belongs to the
     # turn that record opens rather than to the one it closes.
     _apply_usage(st, usage)
@@ -194,7 +240,7 @@ def _latest_turn_context(
             later_ts = ep
             if context["prev_ts"] is None:
                 context["prev_ts"] = ep
-            sig = records._turn_signal(record, harness)  # noqa: SLF001
+            sig = _turn_signal(record, harness)
             if not sig:
                 continue
             kind, override = sig
@@ -231,7 +277,7 @@ _RESULT_FIELDS = (
 )
 
 
-def _snapshot(st: dict[str, Any]) -> dict[str, Any]:
+def _snapshot(st: dict[str, Any], size: int) -> dict[str, Any]:
     """Detach a result from the accumulator ``state.turn_scan`` keeps.
 
     Returning ``st`` itself made every result an alias of the next one, so a
@@ -246,6 +292,9 @@ def _snapshot(st: dict[str, Any]) -> dict[str, Any]:
     """
     snapshot = {field: st[field] for field in _RESULT_FIELDS}
     snapshot["durations"] = list(st["durations"])
+    # Only when every byte is read: an unterminated last line is a write in
+    # flight, and the file's mtime is then the only evidence of it.
+    snapshot["idle_tail"] = st["idle_seen"] and not st["tail_unknown"] and st["pos"] >= size
     return snapshot
 
 
@@ -308,13 +357,18 @@ def scan_turns(
                 "ok_total": 0,
                 "err_tool": None,
                 "tool_names": {},
+                # Untimestamped records seen since the last timestamped one:
+                # whether any was a known idle bookkeeping type, and whether any
+                # was something else (including an unreadable line).
+                "idle_seen": False,
+                "tail_unknown": False,
                 "gemini_seen": {},
                 "gemini_snapshot_count": 0,
                 "gemini_snapshot_tail": None,
             }
             state.turn_scan[path] = st
         if size == st["pos"]:
-            return _snapshot(st)
+            return _snapshot(st, size)
         if size - st["pos"] > config.turn_scan_max_bytes:
             # Locate the active turn boundary in the skipped prefix by reading
             # backward in chunks, then process the bounded tail forward.
@@ -332,7 +386,7 @@ def scan_turns(
             data = f.read()
         end = data.rfind(b"\n")
         if end < 0:
-            return _snapshot(st)  # incomplete line, wait for more bytes
+            return _snapshot(st, size)  # incomplete line, wait for more bytes
         st["pos"] += end + 1
         for raw in data[:end].split(b"\n"):
             if not raw.startswith(b"{"):
@@ -340,6 +394,7 @@ def scan_turns(
             try:
                 d = json.loads(raw)
             except json.JSONDecodeError:
+                st["tail_unknown"] = True
                 continue
             transcript_records = (
                 records.incremental_gemini_records(d, st) if harness == "gemini" else (d,)
@@ -354,7 +409,7 @@ def scan_turns(
                     st["gemini_seen"][fingerprint] = None
                 _apply_turn_record(config, st, record, harness)
         st["durations"] = st["durations"][-50:]
-        return _snapshot(st)
+        return _snapshot(st, size)
 
 
 def started_at(scan: dict[str, Any] | None) -> float | None:

@@ -2700,6 +2700,240 @@ class OwnActivityTest(RuntimeTestCase):
         self.assertAlmostEqual(now - 600, parent["own_activity"], delta=1.0)
 
 
+class IdleSessionTailTest(RuntimeTestCase):
+    """A parked Claude Code session keeps appending records with no timestamp.
+
+    Claude Code 2.1.34x writes `mode`, `permission-mode`, `atis-latch`,
+    `ai-title` and `last-prompt` to an open session nobody is using. Those writes
+    moved the file's mtime, which read as 90 seconds of "working" against a turn
+    clock still running from a prompt weeks old, and moved "Last active" to now.
+    """
+
+    DAY = 86400
+
+    @staticmethod
+    def _stamp(at: float) -> str:
+        return datetime.fromtimestamp(at, UTC).isoformat()
+
+    def _collect(self, lines: list[str], *, mtime: float, now: float, **kw: Any) -> dict[str, Any]:
+        """Collect the one session the lines make up, written with this mtime."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "projects" / "-w-proj"
+            project.mkdir(parents=True)
+            path = project / "12345678-1111-2222-3333-444444444444.jsonl"
+            body = "".join(line + "\n" for line in lines)
+            if kw.get("partial"):
+                body += kw["partial"]
+            path.write_text(body)
+            os.utime(path, (mtime, mtime))
+            with (
+                store_patch(PROJECTS_DIR=str(project.parent)),
+                store_patch(TASKS_DIR=str(Path(tmp) / "tasks")),
+                mock.patch.object(notifications, "notify_mac"),
+            ):
+                sessions = collect_claude(now, 24, False)
+        return next(s for s in sessions if s["sid"].startswith("12345678"))
+
+    def _finished_turn(self, now: float) -> tuple[list[str], float]:
+        start = now - 30 * self.DAY
+        records_ = [
+            {"type": "user", "timestamp": self._stamp(start), "message": {"content": "go"}},
+            {
+                "type": "assistant",
+                "timestamp": self._stamp(start + 60),
+                "message": {
+                    "content": [{"type": "text", "text": "done"}],
+                    "stop_reason": "end_turn",
+                },
+            },
+            {
+                "type": "system",
+                "subtype": "turn_duration",
+                "isSidechain": False,
+                "isMeta": False,
+                "timestamp": self._stamp(start + 61),
+                "durationMs": 61000,
+                "messageCount": 2,
+            },
+        ]
+        return [json.dumps(r) for r in records_], start + 61
+
+    @staticmethod
+    def _bookkeeping(*kinds: str) -> list[str]:
+        return [json.dumps({"type": kind, "sessionId": "s"}) for kind in kinds]
+
+    IDLE = ("mode", "permission-mode", "atis-latch", "ai-title", "last-prompt")
+
+    def test_idle_bookkeeping_writes_leave_a_parked_session_idle_with_its_real_last_activity(
+        self,
+    ) -> None:
+        now = time.time()
+        lines, finished = self._finished_turn(now)
+        row = self._collect(lines + self._bookkeeping(*self.IDLE), mtime=now - 5, now=now)
+        self.assertEqual("idle", row["state"])
+        self.assertIsNone(row["turn"])
+        self.assertAlmostEqual(finished, row["last_activity"], delta=0.5)
+        # Own activity is the agent's last message, one second before the turn
+        # end; a delta of 1.0 here sat on float rounding and failed in CI.
+        self.assertAlmostEqual(finished - 1, row["own_activity"], delta=0.5)
+
+    def test_a_live_turn_is_still_working_when_bookkeeping_follows_it(self) -> None:
+        now = time.time()
+        lines = [
+            json.dumps(
+                {"type": "user", "timestamp": self._stamp(now - 40), "message": {"content": "go"}}
+            ),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "timestamp": self._stamp(now - 10),
+                    "message": {"content": []},
+                }
+            ),
+        ]
+        row = self._collect(
+            lines + self._bookkeeping("mode", "ai-title"),
+            mtime=now - 2,
+            now=now,
+        )
+        self.assertEqual("working", row["state"])
+        self.assertIsNotNone(row["turn"])
+
+    def test_a_live_turn_reports_its_last_record_as_last_active_when_bookkeeping_follows_it(
+        self,
+    ) -> None:
+        now = time.time()
+        lines = [
+            json.dumps(
+                {"type": "user", "timestamp": self._stamp(now - 40), "message": {"content": "go"}}
+            ),
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "timestamp": self._stamp(now - 10),
+                    "message": {"content": []},
+                }
+            ),
+        ]
+        row = self._collect(
+            lines + self._bookkeeping("mode", "ai-title"),
+            mtime=now - 2,
+            now=now,
+        )
+        self.assertAlmostEqual(now - 10, row["last_activity"], delta=1.0)
+
+    def test_a_session_nobody_prompted_keeps_its_file_time_as_last_active(self) -> None:
+        now = time.time()
+        row = self._collect(self._bookkeeping("mode", "permission-mode"), mtime=now - 5, now=now)
+        self.assertGreater(row["last_activity"], 0)
+        self.assertAlmostEqual(now - 5, row["last_activity"], delta=1.0)
+
+    def test_an_agent_that_gives_up_after_failing_still_shows_the_failures_in_a_row(
+        self,
+    ) -> None:
+        now = time.time()
+        at = now - 600
+        records_: list[dict[str, Any]] = [
+            {"type": "user", "timestamp": self._stamp(at), "message": {"content": "fix the build"}}
+        ]
+        for i in range(4):
+            at += 5
+            records_.append(
+                {
+                    "type": "assistant",
+                    "timestamp": self._stamp(at),
+                    "message": {
+                        "content": [
+                            {"type": "tool_use", "id": f"tu{i}", "name": "Bash", "input": {}}
+                        ]
+                    },
+                }
+            )
+            at += 1
+            records_.append(
+                {
+                    "type": "user",
+                    "timestamp": self._stamp(at),
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": f"tu{i}",
+                                "is_error": True,
+                                "content": "boom",
+                            }
+                        ]
+                    },
+                }
+            )
+        at += 5
+        records_.append(
+            {
+                "type": "assistant",
+                "timestamp": self._stamp(at),
+                "message": {
+                    "content": [{"type": "text", "text": "I could not fix it."}],
+                    "stop_reason": "end_turn",
+                },
+            }
+        )
+        records_.append(
+            {
+                "type": "system",
+                "subtype": "turn_duration",
+                "isSidechain": False,
+                "isMeta": False,
+                "timestamp": self._stamp(at + 1),
+                "durationMs": 1000,
+                "messageCount": 9,
+            }
+        )
+        row = self._collect([json.dumps(r) for r in records_], mtime=at + 1, now=now)
+        self.assertEqual(4, row["loop"]["errors"])
+        self.assertEqual("Bash", row["loop"]["tool"])
+
+    def test_request_records_after_a_finished_turn_still_count_as_activity(self) -> None:
+        for kind in ("api-request-blob", "api-request-route", "a-type-nobody-has-seen"):
+            with self.subTest(kind=kind):
+                now = time.time()
+                lines, _ = self._finished_turn(now)
+                row = self._collect(
+                    lines + self._bookkeeping("mode", kind),
+                    mtime=now - 5,
+                    now=now,
+                )
+                self.assertEqual("working", row["state"])
+                self.assertAlmostEqual(now - 5, row["last_activity"], delta=1.0)
+
+    def test_an_unterminated_last_line_still_counts_as_activity(self) -> None:
+        now = time.time()
+        lines, _ = self._finished_turn(now)
+        row = self._collect(
+            lines + self._bookkeeping("mode"),
+            mtime=now - 5,
+            now=now,
+            partial='{"type": "ai-ti',
+        )
+        self.assertEqual("working", row["state"])
+        self.assertAlmostEqual(now - 5, row["last_activity"], delta=1.0)
+
+    def test_a_prompt_after_a_finished_turn_starts_a_new_turn(self) -> None:
+        now = time.time()
+        lines, _ = self._finished_turn(now)
+        lines.append(
+            json.dumps(
+                {
+                    "type": "user",
+                    "timestamp": self._stamp(now - 20),
+                    "message": {"content": "again"},
+                }
+            )
+        )
+        row = self._collect(lines, mtime=now - 3, now=now)
+        self.assertEqual("working", row["state"])
+        self.assertIsNotNone(row["turn"])
+
+
 class LastConversationTest(unittest.TestCase):
     """`last_conversation_ts` reads conversation records alone (DRC-4770).
 
