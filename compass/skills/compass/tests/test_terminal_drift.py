@@ -341,7 +341,7 @@ TERMINAL_ACTIONS = {
     "addLine": GOAL_STEP,
     "rewriteGoal": GOAL_STEP,
     "settleDirection": (
-        "Review your later message on the session page and decide whether it changes your goal, "
+        "Review each later message on the session page and decide whether it changes your goal, "
         "then check progress again."
     ),
 }
@@ -507,7 +507,7 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
                 board.view["lines"][0].update(state="cant-tell", why="baseline-open")
                 code, out, err = drift(board, harness=harness, in_session=skill, at_shell=not skill)
                 self.assertEqual((0, ""), (code, err))
-                self.assertIn("Review your later message on the session page", out)
+                self.assertIn("Review each later message on the session page", out)
                 self.assertNotIn("Settle the direction", out)
                 self.assertIn("Review that message on the session page.", out)
 

@@ -301,7 +301,7 @@ NEXT_STEP_WORDS: Final[dict[str, str]] = {
         "the agent should tell you, then check progress again."
     ),
     "settleDirection": (
-        "Review your later message on the session page and decide whether it changes your goal, "
+        "Review each later message on the session page and decide whether it changes your goal, "
         "then check progress again."
     ),
 }
