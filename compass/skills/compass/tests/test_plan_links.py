@@ -8488,7 +8488,10 @@ class StoreIdentityAtOpenTest(unittest.TestCase):
 
     def assert_replacement_unread(self, app: Application, harness: str) -> None:
         _, board = app.collect_json(show_all=False)
-        self.assertEqual([], [row["sid"] for row in json.loads(board)["sessions"]])
+        payload = json.loads(board)
+        self.assertEqual([], [row["sid"] for row in payload["sessions"]])
+        notice = next(row["error"] for row in payload["harnesses"] if row["key"] == harness)
+        self.assertIn("Try refreshing the board", notice or "")
         self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
         self.assertEqual([harness], self.read_plan(app)["unreadSessionStores"])
 
