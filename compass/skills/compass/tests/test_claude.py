@@ -2772,8 +2772,10 @@ class IdleSessionTailTest(RuntimeTestCase):
         row = self._collect(lines + self._bookkeeping(*self.IDLE), mtime=now - 5, now=now)
         self.assertEqual("idle", row["state"])
         self.assertIsNone(row["turn"])
-        self.assertAlmostEqual(finished, row["last_activity"], delta=1.0)
-        self.assertAlmostEqual(finished, row["own_activity"], delta=1.0)
+        self.assertAlmostEqual(finished, row["last_activity"], delta=0.5)
+        # Own activity is the agent's last message, one second before the turn
+        # end; a delta of 1.0 here sat on float rounding and failed in CI.
+        self.assertAlmostEqual(finished - 1, row["own_activity"], delta=0.5)
 
     def test_a_live_turn_is_still_working_when_bookkeeping_follows_it(self) -> None:
         now = time.time()
