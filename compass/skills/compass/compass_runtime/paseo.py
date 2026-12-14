@@ -680,9 +680,10 @@ def panel(
     line_steps = {
         key: drift_steps.panel_step(name, press=False, paused=paused)
         for key, name in line_names.items()
-        # The card's step can carry the level note its row never does, so the names are compared
-        # as well as the sentences.
-        if name != step
+        # With no saved line the goal row and a card about the goal are one step, though the card's
+        # sentence can carry the level note the row never does. A saved line's row stays: it says
+        # which line the card's "this line" means.
+        if not (key == "goal" and name == step and not _has_lines(row))
     }
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},

@@ -143,9 +143,11 @@ Codex gets no level, so its card never says that. Where the check failed, the ca
 each line say "Fix the failing check and run it again, then check progress again.", with
 or without a done line, and the card goes back to its usual step once the check passes.
 The drift view's `failed_check` carries that answer. A line whose step would repeat the
-card's is left out of `line_steps`, so one step is asked once. The step and its sentence
-decide it, never the control: a line step carries no control, and the card's sentence can
-end with the level note a line's never does.
+card's sentence is left out of `line_steps`, so one step is asked once; the control never
+decides it, because a line step carries none. With no saved line the goal row is also left
+out when it names the card's step, though the card's sentence can end with the level note a
+row's never does. A saved line keeps its row, which says which line the card's "this line"
+means.
 
 The whole answer comes first. A failed check after the reader's words still counts
 in a short window unless the same check later passed. Only a Can't tell answer can

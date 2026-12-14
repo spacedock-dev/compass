@@ -73,6 +73,10 @@ def card_words(words: dict[str, Any], name: str, harness: str = "claude") -> dic
     return step
 
 
+STEPS_PANEL_RUN_LINE = (
+    "Run a check that shows this line is done (a test, lint or build), then check progress again."
+)
+
 # The paseo-steps.json cases whose panel step departs from the board card's. The board offers
 # a separate done line; the panel saves none, so its goal is the one line and the reading's
 # reason chooses the step. The goal row then repeats the card and says nothing.
@@ -405,12 +409,15 @@ class PaseoTest(RuntimeTestCase):
             body["next_step"],
         )
         self.assertEqual({}, body["line_steps"])
-        # A saved line keeps the board's step and its own row.
+        # A saved line keeps the board's step, and the row that says which line it means.
         row = row | {"annotation_line_1": "Tests pass"}
         body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
         self.assertTrue(
             body["next_step"]["sentence"].startswith("Run a check that shows this line is done"),
             body["next_step"],
+        )
+        self.assertEqual(
+            {"goal": {"sentence": STEPS_PANEL_RUN_LINE, "control": None}}, body["line_steps"]
         )
 
     def test_only_a_well_formed_failed_check_is_named_on_a_row(self) -> None:
