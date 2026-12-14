@@ -5,8 +5,8 @@ import type { Criterion } from './shape';
 import { ASSISTANT_ONLY, CHECK_DOES_NOT_SHOW_IT, CONSISTENT, UNVERIFIABLE } from './sentences';
 
 /* A Can't tell whose Goal rests on the agent's word in a window that changed files names that as its cause,
-   from the scan's counts alone, and only where every count says no test, lint or build ran after the last
-   change (#1411). Any count the scan did not measure, or any doubt, leaves the card's generic sentence. */
+   from the scan's counts alone, and only where every count says Compass saw no test, lint or build run after
+   the last change (#1411). Any count the scan did not measure, or any doubt, leaves the card's generic sentence. */
 
 const GOAL = { key: 'goal', result: UNVERIFIABLE, why: ASSISTANT_ONLY } as Criterion;
 const SHAPE = { criteria: [GOAL], windowStart: 100 };
@@ -40,10 +40,10 @@ describe('a Can’t tell over files changed with no check after them', () => {
   it('names the eight files and that nothing ran after the last change', () => {
     expect(writesNoCheck(SHAPE, SCAN, [])).toBe(8);
     expect(writesNoCheckSentence(8)).toBe(
-      "The agent changed 8 files and no test, lint or build ran after the last change, so Compass can't place the work from the agent's account alone.",
+      "The agent changed 8 files and Compass saw no test, lint or build run after the last change, so it can't place the work from the agent's account alone.",
     );
     expect(writesNoCheckSentence(1)).toBe(
-      "The agent changed 1 file and no test, lint or build ran after the last change, so Compass can't place the work from the agent's account alone.",
+      "The agent changed 1 file and Compass saw no test, lint or build run after the last change, so it can't place the work from the agent's account alone.",
     );
   });
 

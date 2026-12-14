@@ -560,7 +560,7 @@ export function writesNoCheck(
 }
 
 export function writesNoCheckSentence(files: number): string {
-  return `The agent changed ${String(files)} ${files === 1 ? 'file' : 'files'} and no test, lint or build ran after the last change, so Compass can't place the work from the agent's account alone.`;
+  return `The agent changed ${String(files)} ${files === 1 ? 'file' : 'files'} and Compass saw no test, lint or build run after the last change, so it can't place the work from the agent's account alone.`;
 }
 
 export interface Stale {

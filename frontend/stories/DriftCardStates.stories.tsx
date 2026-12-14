@@ -477,7 +477,7 @@ export const NoticeCollapsesOnceRead: Story = {
    lint or build. `test_subagent_checks.SixHelpersWroteEightFilesAndNoCheckRan` pins the scan. */
 const GENERIC = 'The record did not give Compass enough evidence to place the work on the scale.';
 const WRITES_NO_CHECK =
-  "The agent changed 8 files and no test, lint or build ran after the last change, so Compass can't place the work from the agent's account alone.";
+  "The agent changed 8 files and Compass saw no test, lint or build run after the last change, so it can't place the work from the agent's account alone.";
 const HELPERS_DONE = fact('m1', 950, {
   type: 'agent_message',
   by: 'agent',
