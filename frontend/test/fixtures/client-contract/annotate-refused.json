@@ -21,7 +21,10 @@
       "ok": true,
       "outcome": "refused",
       "persisted": false,
-      "reason": null,
+      "reason": {
+        "code": "unmatchable_session",
+        "message": "Compass cannot match this goal to one Claude Code session. Keep a copy of your goal outside Compass."
+      },
       "removed": null,
       "revision": null,
       "revision_count": 0,
@@ -31,7 +34,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "190",
+      "Content-Length": "329",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

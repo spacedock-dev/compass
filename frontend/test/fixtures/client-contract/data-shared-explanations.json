@@ -91,7 +91,7 @@
         }
       ],
       "in_quiet_hours": false,
-      "intent_revision": "b0f003a52f4c6cea584d684677a6be2da0c3203923723a446cb3908e069894b0",
+      "intent_revision": "ef435657cc14f70bbcc5e0be8aa56ae2e59739837e0ea6c609c331170351ae00",
       "irreversible_enabled": false,
       "native_notify": "disabled",
       "rate_window_sec": 600,
@@ -181,7 +181,7 @@
             "window_start": null
           },
           "annotation_at": 1899999400.0,
-          "annotation_binding_why": "why:annotation-prefix",
+          "annotation_binding_why": "",
           "annotation_discarded_at": null,
           "annotation_discarded_why": "",
           "annotation_goal": "Build the parser",
@@ -886,7 +886,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "29731",
+      "Content-Length": "29710",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

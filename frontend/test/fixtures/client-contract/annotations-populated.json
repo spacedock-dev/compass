@@ -15,7 +15,7 @@
         {
           "assessment": null,
           "at": 1900000000.0,
-          "binding_why": "Bound by an eight-character identity prefix, which is all this harness publishes as the session id. Another session sharing it would share these words.",
+          "binding_why": "",
           "departure_why": "Compass has not checked this session against what you asked for. Nothing here says whether it would have found anything.",
           "departures": [],
           "discarded_at": null,
@@ -62,11 +62,11 @@
           "window_start": 1900000000.0
         }
       ],
-      "intent_revision": "8aaefddf4dac118ffa4c18c9d38ca1bdf8a8f6de89ffa10c01985b9762ea27a0"
+      "intent_revision": "5a17bb1ac554749940c045b8eb9175b01f9ce07d610c108401e161124c45e42f"
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "1320",
+      "Content-Length": "1169",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },

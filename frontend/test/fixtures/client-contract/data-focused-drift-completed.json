@@ -54,7 +54,6 @@
       "dismiss": true,
       "ends_observable": false,
       "explanations": {
-        "why:annotation-prefix": "Bound by an eight-character identity prefix, which is all this harness publishes as the session id. Another session sharing it would share these words.",
         "why:departure-raise-absent": "No notification raise about a departure on this session is on record, so nothing here says one was attempted. Raises this board made about the session for other reasons are not counted here, and the record is bounded and drops its oldest rows, so an older raise can have left it.",
         "why:discard-record": "What you asked of this session was discarded, along with any reading of it. None of it is kept here: this record says only that the act happened and when. Where session history is recording, it holds its own fourteen-day copy of the goal and each outcome line, and --forget deletes that store.",
         "why:goal-absent": "No goal typed for this session.",
@@ -86,7 +85,7 @@
         }
       ],
       "in_quiet_hours": false,
-      "intent_revision": "4ce91b4a942199e9c133ef136813de6ba18a16e56785b2fd646b9d8f81577db7",
+      "intent_revision": "62d91e7b5dffcbd37ae2753769ba359ccc323138752dd048529e25e38a2a8295",
       "irreversible_enabled": false,
       "native_notify": "disabled",
       "rate_window_sec": 600,
@@ -383,7 +382,7 @@
             "window_start": 1899996400.0
           },
           "annotation_at": 1899996400.0,
-          "annotation_binding_why": "why:annotation-prefix",
+          "annotation_binding_why": "",
           "annotation_discarded_at": null,
           "annotation_discarded_why": "",
           "annotation_goal": "Add retry with backoff",
@@ -584,7 +583,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "20848",
+      "Content-Length": "20647",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"
