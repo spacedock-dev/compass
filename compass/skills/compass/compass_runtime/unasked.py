@@ -133,6 +133,7 @@ class Lane:
         press_for: Callable[..., runtime_project_context.PressChecks] | None = None,
         command_counts_for: Callable[..., Mapping[str, Any]] | None = None,
         record_coverage_for: Callable[..., Mapping[str, Any]] | None = None,
+        helper_counts_for: Callable[..., Mapping[str, Any]] | None = None,
         spawn: Callable[[Callable[[], None]], None] = _spawn,
     ) -> None:
         self.config = config
@@ -154,7 +155,9 @@ class Lane:
         # commands and the record's reach instead of saying neither was recorded.
         self.command_counts_for = command_counts_for or self._command_counts
         self.record_coverage_for = record_coverage_for or self._record_coverage
+        self.helper_counts_for = helper_counts_for or self._helper_counts
         self._counts: dict[tuple[str, str], Mapping[str, Any]] = {}
+        self._helpers: dict[tuple[str, str], Mapping[str, Any]] = {}
         # The transcript's stamp taken before the facts were collected, so the coverage lookup
         # can tell that the file moved on since.
         self._stamps: dict[tuple[str, str], tuple[int, int, int, int] | None] = {}
@@ -331,6 +334,7 @@ class Lane:
         )
         # Kept from the collection the facts came from, so the counts cost no second scan.
         self._counts[key] = runtime_project_context.command_counts_of(context, *key)
+        self._helpers[key] = runtime_project_context.helper_counts_of(context, *key)
         if isinstance(context, dict):
             context = compass_turns.mark(self.config, state, context, [row])
         semantic = context.get("semantic") if isinstance(context, dict) else None
@@ -340,6 +344,10 @@ class Lane:
     def _command_counts(self, _state: RuntimeState, row: Mapping[str, Any]) -> Mapping[str, Any]:
         key = (str(row.get("harness") or ""), str(row.get("sid") or ""))
         return self._counts.pop(key, {})
+
+    def _helper_counts(self, _state: RuntimeState, row: Mapping[str, Any]) -> Mapping[str, Any]:
+        key = (str(row.get("harness") or ""), str(row.get("sid") or ""))
+        return self._helpers.pop(key, {})
 
     def _record_coverage(self, state: RuntimeState, row: Mapping[str, Any]) -> Mapping[str, Any]:
         key = (str(row.get("harness") or ""), str(row.get("sid") or ""))
@@ -445,6 +453,7 @@ class Lane:
             facts,
             now=now,
             command_counts_lookup=lambda: self.command_counts_for(state, row),
+            helper_counts_lookup=lambda: self.helper_counts_for(state, row),
             record_coverage_lookup=lambda: self.record_coverage_for(state, row),
             stamp_text=f"unasked check at {time.strftime('%H:%M', time.localtime(now))}",
             tool_output=self._failed_results(state, row, route),

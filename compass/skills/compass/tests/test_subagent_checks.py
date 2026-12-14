@@ -15,14 +15,16 @@ import datetime as dt
 import heapq
 import json
 import os
+import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 from compass_runtime import http_api, levels, observer, project_context, reading
 from compass_runtime import io as runtime_io
 from compass_runtime.state import build_runtime_state
 
+from . import test_reading
 from .test_claude_checks import SHORT, SID, START, ClaudeChecksTestCase, Transcript
 
 
@@ -832,3 +834,73 @@ class ALinkOutOfTheSessionDirectoryIsNotASubagent(SubagentChecksTestCase):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         os.symlink(out.parent, self.path.with_suffix(""))
         self.assertEqual(["make test", "pytest"], sorted(self.titles()))
+
+
+class SixHelpersWroteEightFilesAndNoCheckRan(SubagentChecksTestCase):
+    """The reported shape (#1411): a goal, six helpers that changed eight files between them, the
+    agent's word that the work is done, and no test, lint or build. The answer stays Can't tell,
+    and what the reader is shown says why: the helpers' records were read, and the files changed
+    with nothing run after them. The page's half reads the scan this test pins
+    (`frontend/stories/DriftCardStates.stories.tsx`, `SixHelpersChangedEightFilesAndNoCheckRan`).
+    """
+
+    GOAL = "Review the six modules and fix what you find"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.session.prompt(self.GOAL + ".")
+        for n, files in enumerate((2, 2, 1, 1, 1, 1)):
+            sub = self.delegate(f"a{n}b2c3d4e5f6071{n}")
+            for k in range(files):
+                sub.edit(self.file(f"src/mod{n}_{k}.py"))
+            self.returns(sub)
+        self.session._entry(
+            "assistant", [{"type": "text", "text": "All six reviews landed and the fixes are in."}]
+        )
+        self.context = self.collect()
+
+    def _reading(self) -> dict[str, Any]:
+        def model(prompt: str, **_kw: Any) -> tuple[str, str]:
+            said = re.search(r"\[(\d+)\] agent_message", prompt)
+            assert said is not None
+            reply = {
+                "goal": {"result": "consistent", "cites": [int(said.group(1))], "detail": ""},
+                "claims": {"result": "unverifiable", "cites": [], "detail": ""},
+            }
+            return json.dumps(reply), "ok"
+
+        got, why, _spent = reading.produce(
+            cast("Any", test_reading.WhatOnePressActuallyCostsAndProduces._Config()),
+            {"harness": "claude", "sid": SHORT, "state": "working"},
+            [{"n": 1, "at": START.timestamp(), "goal": self.GOAL}],
+            self.context["semantic"]["facts"],
+            now=self.NOW,
+            stamp_text="read",
+            model=model,
+            read_agent_words=True,
+            tool_output=reading.ToolOutput(destination="local", label="Local reader"),
+            helper_counts_lookup=lambda: http_api._helper_counts_of(self.context, "claude", SHORT),
+        )
+        self.assertEqual("", why)
+        assert got is not None
+        return dict(got)
+
+    def test_the_scan_counts_every_helper_record_and_every_write_and_no_check(self) -> None:
+        scan = self.context["sources"]["work"]["tool_reports"][0]
+        self.assertEqual(6, scan["subagent_transcripts"])
+        self.assertEqual(0, scan["subagent_transcripts_unread"])
+        self.assertEqual(8, scan["written_paths"])
+        self.assertEqual(8, scan["window_written_paths"])
+        for none in ("check_runs", "background", "passed", "ci_passed"):
+            self.assertEqual(0, scan[none], none)
+
+    def test_the_goal_stays_not_verifiable_on_the_agents_word_alone(self) -> None:
+        goal = self._reading()["criteria"]["goal"]
+        self.assertEqual(reading.RESULT_UNVERIFIABLE, goal["result"])
+        self.assertEqual(reading.WHY_NO_WORK_SHOWN, goal["why"])
+
+    def test_the_cutoff_says_the_six_helpers_records_were_read(self) -> None:
+        cutoff = self._reading()["cutoff"]
+        self.assertIn("8 file writes", cutoff)
+        self.assertIn("Compass also read the records of 6 helpers this session started.", cutoff)
+        self.assertNotIn("not read", cutoff)

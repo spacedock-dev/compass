@@ -16,6 +16,8 @@ import {
   leanSummary,
   verdictNamesLevel,
   verdictShape,
+  writesNoCheck,
+  writesNoCheckSentence,
 } from './result';
 import { readingRoute, readingsOff, routeRefusal } from './route';
 import {
@@ -307,9 +309,12 @@ function noEvidence(
   const kind = (name: AbsenceCase): readonly [string, NextStep] => [generic, absenceStep(name)];
   if (coverage && ['excerpt', 'unroomed'].includes(coverage.goal_source))
     return kind('excerpt-goal');
+  // Files changed and nothing ran after them: the cause the counts can name, with the same next step (#1411).
+  const files = shape ? writesNoCheck(shape, model.source.scan, model.entries) : 0;
+  const said = files ? writesNoCheckSentence(files) : generic;
   // An established failure is the thing to fix first, with or without a done line.
   if (!annotationLines(annotation).length)
-    return failed ? [generic, STEPS.fixCheck] : kind('no-lines');
+    return failed ? [generic, STEPS.fixCheck] : [said, absenceStep('no-lines')];
   const cut =
     shape &&
     coverage &&
@@ -317,7 +322,7 @@ function noEvidence(
       coverage.tail_truncated === true ||
       coverage.unread_checks > 0 ||
       coverage.unlisted > 0);
-  const sentence = cut ? `${generic} ${coverageLimits(shape)}` : generic;
+  const sentence = cut ? `${said} ${coverageLimits(shape)}` : said;
   // Only a check that did not fit is something the Prompt size limit changes: a message tail cut short or
   // passes left unlisted are not bound by it, so they say what was missed and leave the step to the reason.
   if (cut && coverage.unread_checks > 0) return [sentence, absenceStep('cut-short')];

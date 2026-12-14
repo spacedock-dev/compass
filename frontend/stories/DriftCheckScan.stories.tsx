@@ -93,7 +93,7 @@ export const RunsAndTheirLatestResults: Story = {
   play: async ({ canvasElement }) => {
     const node = await sentence(canvasElement);
     await expect(node).toHaveTextContent(
-      'From the part of the transcript read: 3 check runs across 2 distinct checks; latest runs: 1 failed, 1 with no recorded result, 1 passed.',
+      'From the part of the transcript read: 3 check runs across 2 distinct checks; latest runs: 1 failed, 1 whose own result the record does not show, 1 passed.',
     );
     await expect(node).not.toHaveTextContent(LISTING);
   },
@@ -103,7 +103,7 @@ export const OneRunReadsInTheSingular: Story = {
   ...scanned({ check_runs: 1, distinct_checks: 1, failed: 0, not_recorded: 0, passed: 1 }),
   play: async ({ canvasElement }) => {
     await expect(await sentence(canvasElement)).toHaveTextContent(
-      '1 check run across 1 distinct check; latest runs: 0 failed, 0 with no recorded result, 1 passed.',
+      '1 check run across 1 distinct check; latest runs: 0 failed, 0 whose own result the record does not show, 1 passed.',
     );
   },
 };

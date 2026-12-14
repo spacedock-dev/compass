@@ -30,6 +30,12 @@ The recorded page offered Steer back for Claude Code. The differential test comp
 recordings at that historical reach. The Codex correction stories verify the new offer, the
 delivery hints and the held-message display.
 
+Departure (2026-12-14, own result): the check scan's count of latest runs "with no recorded result"
+now reads "whose own result the record does not show". A call records one exit status, which speaks
+for the last stage of a command line, so the old words read as though the record held nothing.
+`frontend/src/drift/workList.differential.test.ts` reads the recorded label as the new one and holds
+every count to the recording. The recorded answers stay fixed.
+
 Departure (2026-12-02, unloaded cites): a Can't tell line whose cited entries all sit in pages the
 session page has not loaded read as citing nothing on the recorded page ("Can't tell: nothing recorded
 shows this yet", with "Nothing recorded shows this yet" as its reason). The page now says "Can't tell:

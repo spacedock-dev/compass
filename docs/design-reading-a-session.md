@@ -11151,6 +11151,31 @@ publishes that answer as `failed_check` in the drift view, so the terminal can s
 page's entries. Before this, the card answered "A check failed" and the step under it asked for a
 check, and on Codex, which has no level reason, the card's step asked for one too.
 
+Added 2026-12-14 (issue #1411): a reader saw "The record did not give Compass enough evidence to
+place the work on the scale." after a turn in which six subagents changed eight files and nothing
+was run after them, and could not tell why. The Goal had read not verifiable under C2 of
+[the 2026-10-30 amendment](#amended-2026-10-30-owner-a-verdict-on-words-alone-gives-way-to-the-record).
+Three changes followed, none of them a new token and none moving a level:
+
+- Where the Goal's reason is `no-work-shown`, the window holds a write, and the scan's counts show
+  no test, lint or build after the last change, the card says "The agent changed N files and Compass
+  saw no test, lint or build run after the last change, so it can't place the work from the
+  agent's account alone." It says what Compass saw, because a command it did not classify as a
+  check, or the record of a helper it did not read, may hold one. The page derives it from the published scan (`result.ts` `writesNoCheck`): no
+  check of any kind ran, or every check's latest run passed before the last change and is listed.
+  A scan that left subagents, calls or the start of the session unread keeps the generic sentence.
+  The next step is unchanged. The terminal and the Paseo panel print the step and not the card's
+  sentence, so they print nothing new.
+- The cutoff says how many of the subagent records this session started were read and how many
+  were not, from the scan's `subagent_transcripts` and `subagent_transcripts_unread`. Those counts
+  are the session's and the cutoff's entry counts are the window's, so it never says the window's
+  counts include them: a subagent that ran under an earlier goal added nothing to the window. It is composed after the model call, so
+  no prompt changes, and the stored coverage keys are unchanged.
+- A check or command recorded as `not-recorded` is called one "whose own result the record does not
+  show" instead of one "with no recorded result". Nearly all of them ran as a stage of a longer
+  command line, and the attribution rule of [DEC-29](#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)
+  gives the call's one status to the last stage only. The rule is unchanged.
+
 ## Owner ruling 2026-12-01: a tentative lean beside Can't tell
 
 When the evidence is thin, the owner ruled that a reading gives "next steps and a tentative lean":

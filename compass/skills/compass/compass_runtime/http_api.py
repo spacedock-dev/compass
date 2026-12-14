@@ -1651,6 +1651,7 @@ _record_page = focused_reading.record_page
 _request_sources = focused_reading.request_sources
 _scan_of = runtime_project_context.scan_of
 _command_counts_of = runtime_project_context.command_counts_of
+_helper_counts_of = runtime_project_context.helper_counts_of
 
 
 class _RequestHandler(BaseHTTPRequestHandler):
@@ -6145,6 +6146,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     else {}
                 ),
                 command_counts_lookup=lambda: _command_counts_of(
+                    context, str(row.get("harness")), str(row.get("sid"))
+                ),
+                helper_counts_lookup=lambda: _helper_counts_of(
                     context, str(row.get("harness")), str(row.get("sid"))
                 ),
                 goal_source_lookup=lambda: _adopted_goal_sources(

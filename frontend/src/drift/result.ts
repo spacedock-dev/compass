@@ -5,6 +5,7 @@ import { clock, type Row } from '../observed';
 import { revisionSuperseded } from '../sessions/rows';
 import { fmtDur } from './route';
 import {
+  ASSISTANT_ONLY,
   ciEntryKind,
   CLAIMS,
   CONSISTENT,
@@ -218,7 +219,7 @@ function commandKinds(summary: string): ReadonlySet<CheckKind> {
 }
 
 /* Why a claim the record does not show is not shown, said about that claim: the kinds of check its own words
-   name, and what the record read holds of each (none, a run with no recorded result, or a run the analysis
+   name, and what the record read holds of each (none, a run whose own result it does not show, or a run the analysis
    did not tie to it). A claim that names no kind of check gets where the agent said it, what the record read
    is and how many checks it held, since "not shown" is about that and never about whether the thing happened. */
 export function claimReason(
@@ -267,7 +268,7 @@ export function claimReason(
     );
   if (unrecorded.length)
     first.push(
-      `The ${unrecorded.join(' and ')} ${unrecorded.length === 1 ? 'check ran' : 'checks ran'} with no recorded result`,
+      `The ${unrecorded.join(' and ')} ${unrecorded.length === 1 ? 'check ran, and the record does not show its' : 'checks ran, and the record does not show their'} own result`,
     );
   const all = [...first, ...clauses];
   return `${all.join('; ')}${first.length ? ', so nothing backs this claim' : ''}.`;
@@ -502,6 +503,64 @@ export function resultWork(
     more,
     unavailable: !more && (counted === null || counted < writes.length),
   };
+}
+
+/* The counts a Can't tell over changed files reads: each one must be a measured whole number, or the scan says
+   nothing about whether a check ran. */
+const CHECK_COUNTS = [
+  'check_runs',
+  'background',
+  'passed',
+  'failed',
+  'not_recorded',
+  'ci_passed',
+  'ci_failed',
+  'ci_not_recorded',
+] as const;
+
+function measured(scan: Row, key: string): number | null {
+  const value = scan[key];
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : null;
+}
+
+/* How many files the agent changed in the reading's window with no test, lint or build after the last change,
+   where that is why the Goal reads Can't tell: the Goal rests on the agent's word (`no-work-shown`, which the
+   page words as ASSISTANT_ONLY) and the window holds a write (#1411). Derived from the counts the scan publishes
+   beside the rows, so no reason token is new
+   ([the ruling](../../../docs/design-reading-a-session.md#amended-2026-10-30-owner-a-verdict-on-words-alone-gives-way-to-the-record)).
+   No check of any kind ran, or every check's latest run passed before the last change and is listed. Any count
+   not measured, a scan that left helpers, calls or the start of the session unread, or another window: 0, and
+   the card keeps its generic sentence. */
+export function writesNoCheck(
+  shape: Pick<Shape, 'criteria' | 'windowStart'>,
+  scan: Row | null | undefined,
+  entries: readonly WorkEntry[],
+): number {
+  const goal = shape.criteria.find((row) => row.key === 'goal');
+  if (!goal || goal.result !== UNVERIFIABLE || goal.why !== ASSISTANT_ONLY) return 0;
+  if (!scan || typeof scan !== 'object' || scan['commands_unreadable'] === true) return 0;
+  if (scan['reads_from'] !== undefined && scan['reads_from'] !== null) return 0;
+  if (nextNumber(scan['window_start']) !== shape.windowStart) return 0;
+  if (nextNumber(scan['subagent_transcripts_unread']) || nextNumber(scan['unread_calls'])) return 0;
+  const written = measured(scan, 'window_written_paths');
+  if (!written) return 0;
+  const counts = Object.fromEntries(CHECK_COUNTS.map((key) => [key, measured(scan, key)]));
+  if (Object.values(counts).some((n) => n === null)) return 0;
+  if (counts['background'] || counts['failed'] || counts['not_recorded']) return 0;
+  if (counts['ci_failed'] || counts['ci_not_recorded']) return 0;
+  const passes = (counts['passed'] ?? 0) + (counts['ci_passed'] ?? 0);
+  if (!passes) return counts['check_runs'] ? 0 : written;
+  const listed = entries.filter(
+    (entry) =>
+      entry.type === 'tool_report' &&
+      (entry.subject === 'check' || entry.subject === 'ci_command') &&
+      entry.result === 'passed',
+  );
+  return listed.length === passes && listed.every((entry) => entry.beforeLastChange) ? written : 0;
+}
+
+export function writesNoCheckSentence(files: number): string {
+  return `The agent changed ${String(files)} ${files === 1 ? 'file' : 'files'} and Compass saw no test, lint or build run after the last change, so it can't place the work from the agent's account alone.`;
 }
 
 export interface Stale {

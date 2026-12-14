@@ -364,7 +364,7 @@ export function checkScan(scan: Row | null | undefined): string {
   /* The latest results, always, so a failure is never left for the listed rows alone to carry; the files are a
      sentence of their own, so they never read as a latest-run result. */
   const checks = runs
-    ? `${count(runs, 'check run', 'check runs')} across ${count(nextNumber(scan['distinct_checks']) || 0, 'distinct check', 'distinct checks')}; latest runs: ${String(nextNumber(scan['failed']) || 0)} failed, ${String(nextNumber(scan['not_recorded']) || 0)} with no recorded result, ${String(nextNumber(scan['passed']) || 0)} passed`
+    ? `${count(runs, 'check run', 'check runs')} across ${count(nextNumber(scan['distinct_checks']) || 0, 'distinct check', 'distinct checks')}; latest runs: ${String(nextNumber(scan['failed']) || 0)} failed, ${String(nextNumber(scan['not_recorded']) || 0)} whose own result the record does not show, ${String(nextNumber(scan['passed']) || 0)} passed`
     : 'no check in the foreground';
   const files: string[] = [];
   if (written) files.push(count(written, 'file written', 'files written'));

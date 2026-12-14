@@ -470,3 +470,122 @@ export const NoticeCollapsesOnceRead: Story = {
     await expect(rerun(canvasElement)).toHaveLength(2);
   },
 };
+
+/* A Can't tell over files changed with nothing run after them names that as its cause, built from the scan's
+   counts, and keeps its next step (#1411). The reported session: a goal with no done line, six helpers whose
+   records were read, eight files changed between them, the agent's word that the work is done, and no test,
+   lint or build. `test_subagent_checks.SixHelpersWroteEightFilesAndNoCheckRan` pins the scan. */
+const GENERIC = 'The record did not give Compass enough evidence to place the work on the scale.';
+const WRITES_NO_CHECK =
+  "The agent changed 8 files and Compass saw no test, lint or build run after the last change, so it can't place the work from the agent's account alone.";
+const HELPERS_DONE = fact('m1', 950, {
+  type: 'agent_message',
+  by: 'agent',
+  summary: 'All six landed.',
+});
+const EIGHT = Array.from({ length: 8 }, (_, n) =>
+  written(`w${String(n)}`, 300 + 50 * n, `src/mod${String(n)}.py`),
+);
+const UNPLACED = {
+  result: 'not verifiable from available evidence',
+  why: 'no-work-shown',
+  cites: ['m1'],
+  detail: '',
+  clause: 'Ship the queue',
+};
+const unplaced = (line: boolean) => ({
+  annotation_assessment: {
+    ...DEPARTURE_READING,
+    criteria: {
+      goal: UNPLACED,
+      ...(line
+        ? {
+            line_1: {
+              result: 'not verifiable from available evidence',
+              cites: [],
+              detail: '',
+              clause: 'Tests pass',
+            },
+          }
+        : {}),
+    },
+  },
+  annotation_reading_count: 1,
+  ...(line ? {} : { annotation_line_1: '' }),
+});
+const scanOf = (extra: Record<string, unknown> = {}) => ({
+  tool_reports: [
+    {
+      harness: 'claude',
+      sid: 's1',
+      window_start: 100,
+      window_written_paths: 8,
+      written_paths: 8,
+      check_runs: 0,
+      background: 0,
+      passed: 0,
+      failed: 0,
+      not_recorded: 0,
+      ci_passed: 0,
+      ci_failed: 0,
+      ci_not_recorded: 0,
+      subagent_transcripts: 6,
+      subagent_transcripts_unread: 0,
+      ...extra,
+    },
+  ],
+});
+
+async function absenceOf(canvasElement: HTMLElement): Promise<HTMLElement> {
+  const card = await drawn(canvasElement);
+  return waitFor(() => {
+    const node = card.querySelector<HTMLElement>('[data-next-progress-answer]');
+    expect(node?.querySelector('[data-next-step-line]')).not.toBeNull();
+    return node as HTMLElement;
+  });
+}
+const stepWords = (answer: HTMLElement) =>
+  (answer.querySelector('[data-next-step-line] p')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+export const SixHelpersChangedEightFilesAndNoCheckRan: Story = {
+  ...scenario({
+    session: unplaced(false),
+    facts: [PERSON, ...EIGHT, HELPERS_DONE],
+    work: scanOf(),
+  }),
+  play: async ({ canvasElement }) => {
+    const answer = await absenceOf(canvasElement);
+    await expect(within(answer).getByText("Can't tell")).toBeVisible();
+    await expect(answer).toHaveTextContent(WRITES_NO_CHECK);
+    await expect(answer).not.toHaveTextContent(GENERIC);
+    await expect(stepWords(answer)).toBe(
+      'Next step · On the Compass board, add a line that says what done looks like, then check progress again.',
+    );
+  },
+};
+
+export const FilesChangedWithNoCheckAfterThemUnderADoneLine: Story = {
+  ...scenario({ session: unplaced(true), facts: [PERSON, ...EIGHT, HELPERS_DONE], work: scanOf() }),
+  play: async ({ canvasElement }) => {
+    const answer = await absenceOf(canvasElement);
+    await expect(answer).toHaveTextContent(WRITES_NO_CHECK);
+    await expect(answer).not.toHaveTextContent(GENERIC);
+    await expect(stepWords(answer)).toBe(
+      'Next step · Run a check that shows your goal is done (a test, lint or build), then check progress again.',
+    );
+  },
+};
+
+/* A check that passed after the last change is not "nothing ran", so the card keeps its generic sentence. */
+export const ACheckAfterTheLastChangeKeepsTheGenericSentence: Story = {
+  ...scenario({
+    session: unplaced(true),
+    facts: [PERSON, ...EIGHT, passedCheck('c2', 800), HELPERS_DONE],
+    work: scanOf({ check_runs: 1, passed: 1 }),
+  }),
+  play: async ({ canvasElement }) => {
+    const answer = await absenceOf(canvasElement);
+    await expect(answer).toHaveTextContent(GENERIC);
+    await expect(answer).not.toHaveTextContent('The agent changed');
+  },
+};

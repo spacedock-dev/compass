@@ -117,6 +117,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
     ) = None,
     record_coverage_lookup: Callable[[], Mapping[str, Any]] | None = None,
     command_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
+    helper_counts_lookup: Callable[[], Mapping[str, Any]] | None = None,
     final_source_lookup: FinalLookup | None = None,
     message_source_lookup: MessageLookup | None = None,
     settled_through: Any = None,
@@ -304,6 +305,7 @@ def _produce_codex(  # noqa: C901, PLR0911, PLR0913, PLR0915 - ordered gates and
         **left_out,
         coverage=coverage,
         window_start=window_start(latest),
+        helpers=helper_counts_lookup() if helper_counts_lookup is not None else None,
     )
     # A `/goal` is stated in the session, with no prompt of the reader's behind it to go missing
     # (owner feedback, 2026-10-22): the note would name a prompt that never existed.

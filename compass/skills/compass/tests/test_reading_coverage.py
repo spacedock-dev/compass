@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import unittest
 from dataclasses import replace
 from types import SimpleNamespace
@@ -10,12 +12,13 @@ from typing import Any, ClassVar, cast
 from unittest import mock
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import http_api, observer, project_context, reading, records
+from compass_runtime import codex_reading, http_api, observer, project_context, reading, records
 from compass_runtime import io as runtime_io
 
 from . import test_claude_checks as checks
 from . import test_reading as producer
-from .support import press_route
+from . import test_subagent_checks as subagents
+from .support import make_config, press_route
 
 
 class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
@@ -90,6 +93,48 @@ class ThePressMeasuresTheMessageTail(checks.ClaudeChecksTestCase):
                     None if changed else checks.START.timestamp() + 15,
                     got["coverage"]["tail_start"],
                 )
+
+    def test_the_http_reading_names_the_helpers_its_scan_read(self) -> None:
+        self.session.prompt("Keep the retry in scope.")
+        self.session.save(self.path)
+        handler = SimpleNamespace(
+            server=SimpleNamespace(
+                application=SimpleNamespace(
+                    config=self.config, state=SimpleNamespace(), clock=lambda: producer.NOW
+                )
+            ),
+            _reading_arguments=lambda *_args, **_kw: {
+                "model": lambda *_a, **_kw: ("{}", "ok"),
+                "stamp_text": "read",
+                "now": producer.NOW,
+            },
+        )
+        scan = {"harness": "claude", "sid": "s1", "subagent_transcripts": 6}
+        context = {
+            "semantic": {
+                "facts": [
+                    producer.fact(at=110.0, source_session={"harness": "claude", "sid": "s1"})
+                ]
+            },
+            "sources": {"work": {"tool_reports": [{**scan, "subagent_transcripts_unread": 0}]}},
+        }
+        with (
+            mock.patch.object(http_api, "_session_context", return_value=context),
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(http_api, "_read_ci", return_value=None),
+        ):
+            compose: Any = http_api._RequestHandler._compose_reading
+            got, why, _spent = compose(
+                handler,
+                {"harness": "claude", "sid": "s1", "state": "working"},
+                {"revisions": [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Tests pass"}]},
+                press_route(),
+                SimpleNamespace(phase=None, capture=lambda _value: None),
+            )
+        self.assertEqual("", why)
+        self.assertIn(
+            "Compass also read the records of 6 helpers this session started.", got["cutoff"]
+        )
 
     def test_a_short_file_is_measured_complete_even_after_a_long_silence(self) -> None:
         self.session.seconds = 90_000
@@ -186,7 +231,7 @@ class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
         for words in (
             "1 passed check",
             "1 failed check",
-            "1 check with no recorded result",
+            "1 check whose own result the record does not show",
             "1 file write",
             "1 launch",
         ):
@@ -266,7 +311,7 @@ class TheCutoffNamesKindsAndOmissions(unittest.TestCase):
             "stop",
             "passed",
             "failed",
-            "no recorded result",
+            "whose own result the record does not show",
             "file write",
             "launch",
             "unlisted",
@@ -694,3 +739,262 @@ class CoverageAcceptsBothShapesAndRefusesAMalformedCount(unittest.TestCase):
         ):
             with self.subTest(patch=patch):
                 self.assertIsNone(reading.validate_coverage({**self.OLD, **patch}))
+
+
+class TheCutoffSaysWhichHelpersRecordsWereRead(producer.AClaudeCodeReadingProducer):
+    """A reader whose session launched helpers learns whether their records were read (#1411)."""
+
+    def _read(self, helpers: Any, model: Any = None) -> dict[str, Any]:
+        got, _, _ = reading.produce(
+            cast("Any", self.config),
+            {"harness": "claude", "sid": "s1", "state": "working"},
+            [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Tests pass"}],
+            [producer.fact(at=110.0, source_session={"harness": "claude", "sid": "s1"})],
+            now=200.0,
+            stamp_text="read",
+            model=model or self._model(),
+            read_lines=True,
+            helper_counts_lookup=helpers,
+        )
+        return cast("dict[str, Any]", got)
+
+    def test_a_reader_learns_the_records_of_six_helpers_were_read(self) -> None:
+        got = self._read(lambda: {"subagent_transcripts": 6, "subagent_transcripts_unread": 0})
+        self.assertIn(
+            " Compass also read the records of 6 helpers this session started.",
+            got["cutoff"],
+        )
+        self.assertNotIn("not read", got["cutoff"])
+
+    def test_a_codex_reading_names_the_helpers_its_scan_read(self) -> None:
+        fact = producer.fact(at=110.0, source_session={"harness": "codex", "sid": "s1"})
+        got, why, _ = codex_reading.produce(
+            make_config(),
+            {"harness": "codex", "sid": "s1", "state": "working", "ended_at": None},
+            [{"n": 1, "at": 50.0, "goal": "Keep retry", "output": "Tests pass"}],
+            [fact],
+            now=200.0,
+            stamp_text="read",
+            model=self._model(),
+            helper_counts_lookup=lambda: {
+                "subagent_transcripts": 3,
+                "subagent_transcripts_unread": 0,
+            },
+        )
+        self.assertEqual("", why)
+        self.assertIn(
+            " Compass also read the records of 3 helpers this session started.",
+            cast("dict[str, Any]", got)["cutoff"],
+        )
+
+    def test_a_reader_learns_one_helpers_record_was_read(self) -> None:
+        got = self._read(lambda: {"subagent_transcripts": 1, "subagent_transcripts_unread": 0})
+        self.assertIn(
+            " Compass also read the record of 1 helper this session started.", got["cutoff"]
+        )
+
+    def test_a_reader_learns_which_helpers_records_were_not_read(self) -> None:
+        two = self._read(lambda: {"subagent_transcripts": 0, "subagent_transcripts_unread": 2})
+        self.assertIn(
+            " The records of 2 helpers this session started were not read, so their checks, "
+            "commands and file writes may be missing from these counts.",
+            two["cutoff"],
+        )
+        one = self._read(lambda: {"subagent_transcripts": 0, "subagent_transcripts_unread": 1})
+        self.assertIn(
+            " The record of 1 helper this session started was not read, so its checks, "
+            "commands and file writes may be missing from these counts.",
+            one["cutoff"],
+        )
+
+    def test_a_reader_learns_both_how_many_were_read_and_how_many_were_not(self) -> None:
+        got = self._read(lambda: {"subagent_transcripts": 4, "subagent_transcripts_unread": 2})
+        self.assertIn(
+            " Compass also read the records of 4 helpers this session started; the records of "
+            "2 more were not read.",
+            got["cutoff"],
+        )
+        one = self._read(lambda: {"subagent_transcripts": 4, "subagent_transcripts_unread": 1})
+        self.assertIn(
+            "4 helpers this session started; the record of 1 more was not read.", one["cutoff"]
+        )
+
+    def test_a_session_with_no_helper_or_no_measured_count_says_nothing_about_helpers(
+        self,
+    ) -> None:
+        for lookup in (
+            None,
+            dict,
+            lambda: {"subagent_transcripts": 0, "subagent_transcripts_unread": 0},
+            lambda: {"subagent_transcripts": True, "subagent_transcripts_unread": 0},
+            lambda: {"subagent_transcripts": -1, "subagent_transcripts_unread": 0},
+            lambda: {"subagent_transcripts": 2**53, "subagent_transcripts_unread": 0},
+            lambda: {"subagent_transcripts": "6", "subagent_transcripts_unread": 0},
+            lambda: {"subagent_transcripts": 6},
+        ):
+            with self.subTest(lookup=lookup):
+                self.assertNotIn("helper", self._read(lookup)["cutoff"])
+
+    def test_the_helper_counts_change_no_model_prompt_and_are_read_after_the_call(self) -> None:
+        self.enterContext(mock.patch.object(records, "fence_nonce", return_value="0" * 12))
+        order: list[str] = []
+
+        def counts() -> dict[str, Any]:
+            order.append("helpers")
+            return {"subagent_transcripts": 6, "subagent_transcripts_unread": 0}
+
+        def model(prompt: str, **_kw: Any) -> tuple[str, str]:
+            order.append("model")
+            self.prompts.append(prompt)
+            return "{}", "ok"
+
+        self._read(None)
+        self._read(counts, model=model)
+        self.assertEqual(2, len(self.prompts))
+        self.assertEqual(self.prompts[0], self.prompts[1])
+        self.assertEqual(["model", "helpers"], order)
+
+    def test_the_helper_counts_leave_the_stored_coverage_as_it_was(self) -> None:
+        got = self._read(lambda: {"subagent_transcripts": 6, "subagent_transcripts_unread": 2})
+        self.assertEqual(set(reading.COVERAGE_KEYS), set(got["coverage"]))
+
+    def test_the_http_reading_takes_the_helper_counts_from_this_sessions_scan(self) -> None:
+        scans = [
+            {"harness": "claude", "sid": "other", "subagent_transcripts": 9},
+            {
+                "harness": "claude",
+                "sid": "s1",
+                "subagent_transcripts": 6,
+                "subagent_transcripts_unread": 1,
+                "other_commands": 3,
+            },
+        ]
+        got = http_api._helper_counts_of(
+            {"sources": {"work": {"tool_reports": scans}}}, "claude", "s1"
+        )
+        self.assertEqual({"subagent_transcripts": 6, "subagent_transcripts_unread": 1}, got)
+        self.assertEqual({}, http_api._helper_counts_of({}, "claude", "s1"))
+
+    def test_the_largest_helper_counts_keep_every_clause_inside_the_store_cap(self) -> None:
+        rows = tuple(
+            producer.entry(
+                id=str(n), type="tool_report", subject=subject, result=result, at=producer.NOW - 60
+            )
+            for n, (subject, result) in enumerate(
+                (
+                    ("check", "passed"),
+                    ("check", "failed"),
+                    ("check", "not-recorded"),
+                    ("command", "not-recorded"),
+                    ("write", ""),
+                    ("launch", ""),
+                )
+            )
+        )
+        rows = (
+            *rows,
+            producer.person_entry(at=producer.NOW - 60),
+            producer.entry(id="said", type="agent_message", at=producer.NOW - 60),
+            producer.derived_entry(at=producer.NOW - 60),
+        )
+        most = 2**53 - 1
+        for read, unread in ((most, most), (0, most), (most, 0)):
+            text = reading.cutoff_text(
+                rows,
+                5000,
+                producer.NOW,
+                earlier=1000000,
+                untimed=1000000,
+                after_stop=1000000,
+                window_start=producer.NOW - 4800,
+                coverage={
+                    "tail_truncated": True,
+                    "tail_start": producer.NOW - 120,
+                    "unlisted": 1000000,
+                    "unread_checks": 1000000,
+                    "other_commands": 2**53 - 1,
+                    "read_only_commands": 2**53 - 2,
+                    "commands_floor": True,
+                },
+                helpers={"subagent_transcripts": read, "subagent_transcripts_unread": unread},
+            )
+            text += reading._goal_note(adopted=True, source=None, goal="Saved excerpt", whole=False)
+            text += max(reading._FINAL_NOTES.values(), key=len)
+            with self.subTest(read=read, unread=unread):
+                self.assertLessEqual(len(text), reading.CUTOFF_CAP_CHARS)
+                self.assertIn("helper", text)
+
+
+class HelpersThatRanBeforeTheWindowAreNotInItsCounts(subagents.SubagentChecksTestCase):
+    """The scan's helper counts are the session's, and the cutoff's counts are the window's (#1411).
+
+    Six helpers ran under an earlier goal, and the window opened on a later one in which only the
+    parent wrote. The cutoff may say the helpers' records were read, and must not say the window's
+    counts include them.
+    """
+
+    def test_the_cutoff_says_the_helpers_were_read_and_claims_nothing_of_the_counts(self) -> None:
+        self.session.prompt("First goal.")
+        for n, files in enumerate((2, 2, 1, 1, 1, 1)):
+            sub = self.delegate(f"a{n}b2c3d4e5f6071{n}")
+            for k in range(files):
+                sub.edit(self.file(f"src/mod{n}_{k}.py"))
+            self.returns(sub)
+        self.session.seconds += 600
+        later = checks.START.timestamp() + self.session.seconds
+        self.session.prompt("Now fix the readme.")
+        self.session.edit(self.file("README.md"))
+        self.session._entry("assistant", [{"type": "text", "text": "Readme fixed."}])
+        context = self.collect()
+
+        def model(prompt: str, **_kw: Any) -> tuple[str, str]:
+            said = re.findall(r"\[(\d+)\] agent_message", prompt)
+            reply = {
+                "goal": {"result": "consistent", "cites": [int(said[-1])], "detail": ""},
+                "claims": {"result": "unverifiable", "cites": [], "detail": ""},
+            }
+            return json.dumps(reply), "ok"
+
+        got, why, _ = reading.produce(
+            cast("Any", producer.WhatOnePressActuallyCostsAndProduces._Config()),
+            {"harness": "claude", "sid": checks.SHORT, "state": "working"},
+            [{"n": 1, "at": later, "window_start": later, "goal": "Now fix the readme"}],
+            context["semantic"]["facts"],
+            now=self.NOW,
+            stamp_text="read",
+            model=model,
+            read_agent_words=True,
+            tool_output=reading.ToolOutput(destination="local", label="Local reader"),
+            helper_counts_lookup=lambda: http_api._helper_counts_of(
+                context, "claude", checks.SHORT
+            ),
+        )
+        self.assertEqual("", why)
+        cutoff = cast("dict[str, Any]", got)["cutoff"]
+        self.assertIn("Read all 3 entries after your intent", cutoff)
+        self.assertNotIn("counted include", cutoff)
+        self.assertIn(" Compass also read the records of 6 helpers this session started.", cutoff)
+
+
+class TheCutoffSaysACommandsOwnResultIsNotShown(unittest.TestCase):
+    """A stage of a command line shares the line's one result, so its own is not shown (#1411)."""
+
+    def _mix(self, *pairs: tuple[str, str]) -> str:
+        rows = tuple(
+            producer.entry(id=str(n), type="tool_report", subject=subject, result=result)
+            for n, (subject, result) in enumerate(pairs)
+        )
+        return reading.cutoff_text(rows, len(rows), producer.NOW)
+
+    def test_ninety_commands_read_as_ones_whose_own_result_the_record_does_not_show(self) -> None:
+        text = self._mix(*(("command", "not-recorded"),) * 90, ("command", "passed"))
+        self.assertIn("90 commands whose own result the record does not show", text)
+        self.assertIn("1 passed command", text)
+        self.assertNotIn("no recorded result", text)
+
+    def test_one_command_and_one_check_are_worded_alike(self) -> None:
+        text = self._mix(("command", "not-recorded"), ("check", "not-recorded"))
+        self.assertIn("1 command whose own result the record does not show", text)
+        self.assertIn("1 check whose own result the record does not show", text)
+        two = self._mix(("check", "not-recorded"), ("check", "not-recorded"))
+        self.assertIn("2 checks whose own result the record does not show", two)
