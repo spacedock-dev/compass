@@ -11158,15 +11158,18 @@ was run after them, and could not tell why. The Goal had read not verifiable und
 Three changes followed, none of them a new token and none moving a level:
 
 - Where the Goal's reason is `no-work-shown`, the window holds a write, and the scan's counts show
-  no test, lint or build after the last change, the card says "The agent changed N files and no
-  test, lint or build ran after the last change, so Compass can't place the work from the agent's
-  account alone." The page derives it from the published scan (`result.ts` `writesNoCheck`): no
+  no test, lint or build after the last change, the card says "The agent changed N files and Compass
+  saw no test, lint or build run after the last change, so it can't place the work from the
+  agent's account alone." It says what Compass saw, because a command it did not classify as a
+  check, or the record of a helper it did not read, may hold one. The page derives it from the published scan (`result.ts` `writesNoCheck`): no
   check of any kind ran, or every check's latest run passed before the last change and is listed.
   A scan that left subagents, calls or the start of the session unread keeps the generic sentence.
   The next step is unchanged. The terminal and the Paseo panel print the step and not the card's
   sentence, so they print nothing new.
-- The cutoff names the subagent records its counts include and those not read, from the scan's
-  `subagent_transcripts` and `subagent_transcripts_unread`. It is composed after the model call, so
+- The cutoff says how many of the subagent records this session started were read and how many
+  were not, from the scan's `subagent_transcripts` and `subagent_transcripts_unread`. Those counts
+  are the session's and the cutoff's entry counts are the window's, so it never says the window's
+  counts include them: a subagent that ran under an earlier goal added nothing to the window. It is composed after the model call, so
   no prompt changes, and the stored coverage keys are unchanged.
 - A check or command recorded as `not-recorded` is called one "whose own result the record does not
   show" instead of one "with no recorded result". Nearly all of them ran as a stage of a longer

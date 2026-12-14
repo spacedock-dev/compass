@@ -81,8 +81,9 @@ order: Goal, Is it on track?, Right now, What's happened so far, At a glance and
 - Is it on track? shows the progress answer and the actions you can take. It repeats the header's
   Check progress button, so Not checked yet always sits beside the way to check. The buttons
   work together, so pressing either starts one check and both wait while it runs. When the answer is
-  Can't tell, Compass gives a reason and one next step. When the agent changed files and no test,
-  lint or build ran after the last change, the reason says that and how many files changed. A goal
+  Can't tell, Compass gives a reason and one next step. When the goal rests on the agent's word
+  alone, the agent changed files, and Compass saw no test, lint or build run after the last change,
+  the reason says that and how many files changed. A goal
   or outcome line the model could not settle may also show which way it leaned, marked low
   confidence.
 - Right now shows the latest published activity and helpers. Each helper has a small tile:

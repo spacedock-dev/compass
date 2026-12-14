@@ -927,7 +927,7 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
     ownResultNotShown: kept([
       'Whose own result the record does not show',
       'With no recorded result',
-      'A `not-recorded` result: a call records one exit status, which speaks for the last stage of a command line, or for every stage only where `&&` joins them all',
+      "A `not-recorded` result: the record holds no result of this run's own, most often because a call's one exit status speaks for the last stage of a command line, or for every stage only where `&&` joins them all",
       'A failed or passed result',
       "Counts of checks and commands in What the check read, the check scan and a claim's reason",
     ]),
