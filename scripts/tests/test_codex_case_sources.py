@@ -536,15 +536,17 @@ class CodexQualificationSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(marker.FreezeError, "^codex-person-history-unconfirmed$"):
             sources.freeze_case(self.config, spec)
 
-    def recorded_frozen_case(self, label: str, root: Path, transcript: Path) -> dict[str, Any]:
-        # These synthetic cases were frozen on branch tree 6370f3cc0, which carries the
-        # final parser sources. The squash commit is unknown at capture time.
+    def recorded_frozen_case(
+        self, label: str, root: Path, transcript: Path, *, stamps: str = "parser_stamps"
+    ) -> dict[str, Any]:
+        # Both synthetic cases froze to the same content after the redaction change.
+        # The original stamps still identify packets the new parser must refuse.
         captured = json.loads(codex_parser_stamp.FIXTURE.read_bytes())
         version = f"{sys.version_info.major}.{sys.version_info.minor}"
-        if version not in captured["parser_stamps"]:
+        if version not in captured[stamps]:
             self.skipTest("No historical parser stamp was recorded for this Python AST family")
         case: dict[str, Any] = captured["cases"][label]
-        case["parser"] = captured["parser_stamps"][version]
+        case["parser"] = captured[stamps][version]
         case["sources"].update(
             root=str(root), selection_digest=marker._source_digest([str(root), str(transcript), []])
         )
@@ -564,6 +566,14 @@ class CodexQualificationSourceTest(unittest.TestCase):
             self.assertEqual(
                 ["codex-source-unconfirmed"], sources.content_refusal(narrowed, case, str(path))
             )
+
+    def test_a_person_cannot_reuse_a_packet_frozen_before_the_redaction_fix(self) -> None:
+        root = self.home / "codex/sessions"
+        path = rollout(root / "2026/11/07")
+        case = self.recorded_frozen_case("normal", root, path, stamps="original_parser_stamps")
+        self.assertEqual(
+            ["frozen-on-another-parser"], sources.content_refusal(self.config, case, str(path))
+        )
 
     def test_revalidation_accepts_the_packet_frozen_on_the_recorded_parser(self) -> None:
         root = self.home / "codex/sessions"
