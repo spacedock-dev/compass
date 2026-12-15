@@ -2499,7 +2499,44 @@ class PaseoTranscriptTest(LeaseRoute):
             self.assertEqual(0, attempts.call_count)
 
 
-class PanelKeepTest(LeaseRoute):
+class _CodexPanel(LeaseRoute):
+    def codex_app(self, rollout: Rollout, mtime: float) -> aggregate.Application:
+        app = self.app()
+        root = self.root / "rollouts"
+        app.config = dataclasses.replace(
+            app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
+        )
+        app.harnesses = (
+            aggregate.HarnessSpec(
+                key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
+            ),
+        )
+        codex_fixture.CodexUsageTest()._rollout(root, "rollout-test.jsonl", mtime, rollout.rows)
+        return app
+
+    def settled(self) -> tuple[Rollout, float]:
+        rollout = Rollout(self.root, thread=FULL, start_ms=int((self.now - 60) * 1000))
+        rollout.rows[0]["payload"].update(session_id=FULL, source="cli")
+        rollout.prompt("Run the tests")
+        rollout.command("pytest -q", "1 passed")
+        for kind, payload in (
+            (
+                "response_item",
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "phase": "final_answer",
+                    "content": [{"type": "output_text", "text": "The tests pass."}],
+                },
+            ),
+            ("event_msg", {"type": "task_complete", "turn_id": "turn-1"}),
+        ):
+            rollout.ms += 2000
+            rollout.rows.append({"timestamp": rollout._iso(), "type": kind, "payload": payload})
+        return rollout, rollout.ms / 1000
+
+
+class PanelKeepTest(_CodexPanel):
     WORDS = (
         "Verify billing first. " + "Check invoices. " * 14 + "Leave CSV alone.",
         "Run lint too.",
@@ -2549,6 +2586,88 @@ class PanelKeepTest(LeaseRoute):
             self.assertEqual(1, after["session"]["annotation_revision"])
             self.assertFalse(self.press(body)[1]["persisted"])
             attempts.assert_not_called()
+
+    def test_a_reader_can_keep_after_a_harness_command_before_or_after_the_goal(self) -> None:
+        for command, index in (("compact", 1), ("model", -1)):
+            with self.subTest(command=command):
+                rows = self.session.rows.copy()
+                text = (
+                    f"<command-name>/{command}</command-name>\n"
+                    f"<command-message>{command}</command-message>"
+                )
+                control = rows[index] | {
+                    "uuid": "control",
+                    "message": {"role": "user", "content": text},
+                }
+                rows.insert(index, control)
+                self.path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                self.application.snapshot.clear()
+                self.assertEqual(list(self.WORDS), [m["text"] for m in self.target()["messages"]])
+                control["timestamp"] = None
+                self.path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                self.application.snapshot.clear()
+                self.assertNotIn("keep_goal", self.panel())
+
+    def test_a_reader_can_keep_after_a_copied_correction_and_review_only_the_follow_up(
+        self,
+    ) -> None:
+        del self.session.rows[-2:]
+        self.session.save(self.path)
+        correction = "Please return to the saved goal and leave CSV untouched."
+        self.assertEqual("stored", self.register(correction, now=self.now))
+        self.session.prompt(correction)
+        self.session.prompt("Run lint too.")
+        self.session.save(self.path)
+        panel = self.panel()
+        self.assertEqual(1, panel["drift_view"]["unsettled_count"])
+        self.assertIn("keep_goal", panel)
+        self.assertEqual(["Run lint too."], [m["text"] for m in panel["keep_goal"]["messages"]])
+
+    def test_a_reader_can_keep_after_a_closed_codex_hold_and_review_only_the_follow_up(
+        self,
+    ) -> None:
+        rollout, stop = self.settled()
+        app = self.codex_app(rollout, self.now)
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                app.config, app.state, "codex", FULL, goal="Run tests", now=stop
+            ),
+        )
+        self.assertTrue(codex_holds.register(app.config, FULL, stop + 1))
+        rollout.prompt("Compass correction: fix the failing test.")
+        held_at = rollout.ms / 1000
+        check = _reading(
+            {"goal": {"result": reading.RESULT_CONSISTENT, "cites": [], "why": reading.WHY_STANDS}},
+            read_at=held_at + 1,
+            evidence_through=held_at,
+            scope=reading.SCOPE_LAST_TURN,
+        )
+        self.assertEqual(
+            "stored",
+            annotation_store.record_reading(
+                app.config, app.state, "codex", FULL, assessment=cast("reading.Assessment", check)
+            ),
+        )
+        rollout.prompt("Check the build as well.")
+        url = "/api/paseo/session?harness=codex&sid=" + FULL
+        with self.serving(self.codex_app(rollout, self.now)) as port:
+            panel = self.call(port, "GET", url)[1]
+            self.assertEqual(1, panel["drift_view"]["unsettled_count"])
+            self.assertIn("keep_goal", panel)
+            messages = panel["keep_goal"]["messages"]
+            self.assertEqual(["Check the build as well."], [m["text"] for m in messages])
+            read = http_api._record_page
+
+            def stale(*args: Any, **kwargs: Any) -> dict[str, Any]:
+                return read(*args, **kwargs) | {"hold_version": codex_holds.version(())}
+
+            with mock.patch.object(http_api, "_record_page", side_effect=stale):
+                self.assertNotIn("keep_goal", self.call(port, "GET", url)[1])
+
+        rollout.rows.append(rollout.rows[-2])
+        with self.serving(self.codex_app(rollout, self.now)) as port:
+            self.assertNotIn("keep_goal", self.call(port, "GET", url)[1])
 
     def test_a_reader_cannot_keep_over_a_cut_ambiguous_or_undated_message(self) -> None:
         for problem in (
@@ -3475,7 +3594,7 @@ class FinalAnswerTimeTest(unittest.TestCase):
         )
 
 
-class SettledCheckTest(LeaseRoute):
+class SettledCheckTest(_CodexPanel):
     """A check stored on a settled session stays current until a real entry arrives after it.
 
     A Codex rollout's file time lands after its `task_complete`, measured 62 ms on a real one, and
@@ -3485,41 +3604,6 @@ class SettledCheckTest(LeaseRoute):
 
     def setUp(self) -> None:
         super(LeaseRoute, self).setUp()
-
-    def codex_app(self, rollout: Rollout, mtime: float) -> aggregate.Application:
-        app = self.app()
-        root = self.root / "rollouts"
-        app.config = dataclasses.replace(
-            app.config, store_roots={**app.config.store_roots, "codex.sessions": (str(root),)}
-        )
-        app.harnesses = (
-            aggregate.HarnessSpec(
-                key="codex", label="Codex", discover=lambda *_: True, collect=codex.collect
-            ),
-        )
-        codex_fixture.CodexUsageTest()._rollout(root, "rollout-test.jsonl", mtime, rollout.rows)
-        return app
-
-    def settled(self) -> tuple[Rollout, float]:
-        rollout = Rollout(self.root, thread=FULL, start_ms=int((self.now - 60) * 1000))
-        rollout.rows[0]["payload"].update(session_id=FULL, source="cli")
-        rollout.prompt("Run the tests")
-        rollout.command("pytest -q", "1 passed")
-        for kind, payload in (
-            (
-                "response_item",
-                {
-                    "type": "message",
-                    "role": "assistant",
-                    "phase": "final_answer",
-                    "content": [{"type": "output_text", "text": "The tests pass."}],
-                },
-            ),
-            ("event_msg", {"type": "task_complete", "turn_id": "turn-1"}),
-        ):
-            rollout.ms += 2000
-            rollout.rows.append({"timestamp": rollout._iso(), "type": kind, "payload": payload})
-        return rollout, rollout.ms / 1000
 
     def check(self, app: aggregate.Application, port: int) -> dict[str, Any]:
         (row,) = self.call(port, "GET", "/api/data")[1]["sessions"]

@@ -25,6 +25,7 @@ from . import (
     record_pages,
     records,
     row_progress,
+    transcripts,
 )
 from . import annotations as annotation_store
 from . import io as runtime_io
@@ -598,35 +599,64 @@ def _whole_direction(app: Application, record: Row, harness: str, size: int) -> 
     return None if clipped else text
 
 
+def _review_facts(
+    app: Application,
+    row: Row,
+    transcript: row_progress.Transcript,
+    hold_version: str | None,
+) -> Iterator[tuple[Row, Row, int]]:
+    harness, sid = row_progress.identity(row)
+    windows = codex_holds.for_session(app.config, sid) if harness == "codex" else None
+    if harness == "codex" and codex_holds.version(windows) != hold_version:
+        raise ValueError
+    copied = {item.get("fact_id") for item in row.get(reading.COPIED_PROMPTS) or ()}
+    seen: set[str] = set()
+    for _, _, raw, record in _transcript_rows(app, row, transcript):
+        if not observer.reader_record_candidate(record):
+            continue
+        fact = record_pages._fact(app.config, raw, harness, sid, title_only=True)  # noqa: SLF001
+        if not fact:
+            message = observer.parse_reader_record(record, cap=len(raw))
+            if message and (
+                records.parse_ts(record.get("timestamp")) is None
+                or not transcripts.harness_control_prompt(app.config, message["text"])
+            ):
+                raise ValueError
+            continue
+        key = fact["fact_id"]
+        if key in seen:
+            raise ValueError
+        seen.add(key)
+        if harness == "claude" and key in copied:
+            fact[reading.COPIED_FLAG] = True
+        if harness == "codex" and codex_holds.held(windows, codex_holds.fact_reference(fact, sid)):
+            continue
+        yield fact, record, len(raw)
+
+
 def _review_messages(
     app: Application,
     row: Row,
     transcript: row_progress.Transcript,
     pending: list[drift_view.Entry],
     floor: float,
+    hold_version: str | None,
 ) -> list[Row] | None:
     # A page can merge two messages with one fact id. A timestamp would settle both,
     # so prove the entire open set against the native records, including ties.
-    harness, sid = row_progress.identity(row)
+    harness = row["harness"]
     wanted = {item.id: item.at for item in pending}
     reviewed: dict[str, Row] = {}
     try:
-        for _, _, raw, record in _transcript_rows(app, row, transcript):
-            if not observer.reader_record_candidate(record):
-                continue
-            fact = record_pages._fact(app.config, raw, harness, sid, title_only=True)  # noqa: SLF001
-            if not fact:
-                if observer.parse_reader_record(record, cap=len(raw)):
-                    return None
-                continue
+        for fact, record, size in _review_facts(app, row, transcript, hold_version):
             if not reading.unsettled_direction(
                 fact, floor=floor, settled=row.get("annotation_settled_through")
             ):
                 continue
             key = fact["fact_id"]
-            if key in reviewed or wanted.get(key) != fact["at"]:
+            if wanted.get(key) != fact["at"]:
                 return None
-            text = _whole_direction(app, record, harness, len(raw))
+            text = _whole_direction(app, record, harness, size)
             if not text:
                 return None
             reviewed[key] = {"fact_id": key, "at": fact["at"], "text": text}
@@ -681,7 +711,7 @@ def _keep_goal(
         or pending[-1].at > app.clock()
     ):
         return None
-    messages = _review_messages(app, row, transcript, pending, floor)
+    messages = _review_messages(app, row, transcript, pending, floor, hold_version)
     if (
         not messages
         or row_progress.current_transcript(app.state, (harness, sid), transcript.path) != transcript
