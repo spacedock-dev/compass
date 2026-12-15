@@ -1017,12 +1017,18 @@ def _forget_stores(config: RuntimeConfig) -> int:
     # `forget` silences the store's own failure line so this one stands
     # alone; that line is worded for a reader losing what they typed, and
     # here nothing was written and nothing was lost.
-    swept = annotation_store.forget(config)
+    receipt = annotation_store.ForgetReceipt()
+    swept = annotation_store.forget(config, receipt=receipt)
     location = runtime_io.value(annotations_path)
-    retained = (
-        "Compass: kept discard records it could not match safely or progress check history "
-        f"on unmatched annotations in {location}"
-    )
+    kept = []
+    if receipt.unmatched:
+        kept.append(
+            "discard records it could not match safely or progress check history "
+            "on unmatched annotations"
+        )
+    if receipt.repeated_fields:
+        kept.append("annotations with repeated fields")
+    retained = f"Compass: kept {' and '.join(kept)} in {location}"
     runtime_io.diag(
         {
             annotation_store.FORGET_SWEPT: (
@@ -1037,7 +1043,8 @@ def _forget_stores(config: RuntimeConfig) -> int:
             ),
             annotation_store.FORGET_UNWRITABLE: (
                 f"Compass: could not write {location}, so any discard "
-                "records and progress check history are still there"
+                "records and progress check history are still there. "
+                "Check write access to the file and its folder, then run --forget again."
             ),
             annotation_store.FORGET_UNTRUSTED: (
                 f"Compass: {location} could not be read, "
@@ -1047,6 +1054,10 @@ def _forget_stores(config: RuntimeConfig) -> int:
         }[swept],
         print,
     )
+    if receipt.damaged_numbers:
+        runtime_io.diag(
+            f"Compass: kept goal revisions with missing or invalid numbers in {location}.", print
+        )
     # The digests of corrections the reader copied (DRC-4678): no text, and
     # the machine's memory of an act, the class the discard records are in.
     # Deleted with the other two, and the refusal above returns before it.
@@ -1106,6 +1117,7 @@ def _forget_stores(config: RuntimeConfig) -> int:
             permission_forgotten and parents_forgotten and context_forgotten and statuses_forgotten
         )
         or summary_outcome == "unwritable"
+        or swept == annotation_store.FORGET_UNWRITABLE
     )
 
 

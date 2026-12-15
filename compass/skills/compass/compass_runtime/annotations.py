@@ -40,6 +40,7 @@ import threading
 import time
 import uuid
 from copy import deepcopy
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, NotRequired, TypedDict, cast
 
 from compass_runtime import (
@@ -1017,6 +1018,17 @@ def _lines(value: Mapping[str, Any], cap: int) -> tuple[OutcomeLine, ...] | None
     return tuple(line for line in parsed if line is not None and line["text"].strip())
 
 
+def _revision_number(value: Any) -> int | None:
+    if not isinstance(value, dict):
+        return None
+    number = value.get("n")
+    # `isinstance(True, int)` is True, and a bool here would publish as a JSON
+    # boolean where the shape declares a number.
+    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+        return None
+    return number
+
+
 def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | None:
     """One untrusted revision, or nothing.
 
@@ -1024,12 +1036,8 @@ def _revision(value: Any, cap: int, goal_cap: int | None = None) -> Revision | N
     load-bearing and `records.redact_clip` records why: clipping first can cut a
     key's tail off, leaving a head the shape list no longer matches.
     """
-    if not isinstance(value, dict):
-        return None
-    number = value.get("n")
-    # `isinstance(True, int)` is True, and a bool here would publish as a JSON
-    # boolean where the shape declares a number.
-    if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+    number = _revision_number(value)
+    if number is None:
         return None
     raw_goal = value.get("goal")
     provenance = _revision_provenance(value)
@@ -4386,7 +4394,30 @@ def _json_members(source: str, start: int) -> Iterator[tuple[str, int, int, int,
         pos = end
 
 
-def _sweep(config: RuntimeConfig, source: str) -> tuple[str | None, bool]:
+@dataclass
+class ForgetReceipt:
+    unmatched: bool = False
+    repeated_fields: bool = False
+    damaged_numbers: bool = False
+
+
+def _sweep_fields(source: str, begin: int, row: dict[str, Any], receipt: ForgetReceipt) -> set[str]:
+    revisions = row.get("revisions")
+    if isinstance(revisions, list) and any(_revision_number(r) is None for r in revisions):
+        receipt.damaged_numbers = True
+    if "discarded" not in row and "check_attempts" not in row:
+        return set()
+    # The decoder keeps the last value for a repeated key. An empty second
+    # revisions list can hide the reader's words in the first.
+    if sum(1 for _ in _json_members(source, begin)) != len(row):
+        receipt.repeated_fields = True
+        return set()
+    if revisions == [] and reading.valid_prompt_time(row.get("discarded")) is not None:
+        return {"check_attempts", "discarded", "discarded_revision"}
+    return {"check_attempts"} if row.get("check_attempts") else set()
+
+
+def _sweep(config: RuntimeConfig, source: str, receipt: ForgetReceipt) -> str | None:
     # The display cap, revision parser and history validator can each hide
     # records. Only the locked original can account for every owner.
     (bounds,) = [
@@ -4397,35 +4428,35 @@ def _sweep(config: RuntimeConfig, source: str) -> tuple[str | None, bool]:
     start, stop = bounds
     paths = None
     kept: list[str] = []
-    changed = unbound = False
+    changed = False
     for _, begin, _, end, row in _json_members(source, start):
         kept.append(source[begin:end])
         if not isinstance(row, dict):
             continue
-        discard = (
-            row.get("revisions") == []
-            and reading.valid_prompt_time(row.get("discarded")) is not None
-        )
-        if not discard and not row.get("check_attempts"):
+        remove = _sweep_fields(source, begin, row, receipt)
+        if not remove:
             continue
-        harness, sid = _key(row.get("harness"), row.get("sid"))
-        if not harness or not sid:
-            unbound = True
+        owner = row.get("harness"), row.get("sid")
+        harness, sid = _key(*owner)
+        if not harness or not sid or (harness, sid) != owner:
+            receipt.unmatched = True
             continue
         if claude_prefix(harness, sid):
             if paths is None:
                 paths = _claude_paths(config)
             native = _native_id(paths.get(sid))
             if not native or row.get("claude_id") != native:
-                unbound = True
+                receipt.unmatched = True
                 continue
         changed = True
-        if discard and not row.get("group"):
+        if "discarded" in remove and row.keys() - remove <= {
+            "harness",
+            "sid",
+            "claude_id",
+            "revisions",
+        }:
             kept.pop()
             continue
-        remove = (
-            {"check_attempts", "discarded", "discarded_revision"} if discard else {"check_attempts"}
-        )
         kept[-1] = (
             "{"
             + ",".join(
@@ -4436,11 +4467,11 @@ def _sweep(config: RuntimeConfig, source: str) -> tuple[str | None, bool]:
             + "}"
         )
     if not changed:
-        return None, unbound
-    return source[: start + 1] + ",".join(kept) + source[stop - 1 :], unbound
+        return None
+    return source[: start + 1] + ",".join(kept) + source[stop - 1 :]
 
 
-def forget(config: RuntimeConfig) -> str:
+def forget(config: RuntimeConfig, *, receipt: ForgetReceipt | None = None) -> str:
     """Drop check attempts and discard records, keeping words and unbound records intact.
 
     A sweep and not a delete, which is the whole of the distinction `--forget`
@@ -4477,12 +4508,12 @@ def forget(config: RuntimeConfig) -> str:
             # A store this build cannot read is never written over: the sweep
             # would keep only what it could parse, which is nothing.
             return FORGET_UNWRITABLE if store is None else FORGET_UNTRUSTED
+        receipt = receipt or ForgetReceipt()
         try:
-            swept, kept_unbound = (
-                _sweep(config, store.source.decode("utf-8")) if store.source else (None, False)
-            )
+            swept = _sweep(config, store.source.decode("utf-8"), receipt) if store.source else None
         except (ValueError, RecursionError):
             return FORGET_UNTRUSTED
+        kept_unbound = receipt.unmatched or receipt.repeated_fields
         if swept is None:
             return FORGET_KEPT_UNBOUND if kept_unbound else FORGET_NOTHING
         if store.writable and _write(config, (), diagnostic_sink=silent, swept=swept):
