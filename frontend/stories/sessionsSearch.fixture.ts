@@ -143,6 +143,7 @@ export interface FixtureOptions {
   readonly bWaiting?: boolean;
   /** The Pi and OpenCode rows carry the server's "block state" gap, as before their adapter sends an event. */
   readonly blockGaps?: boolean;
+  readonly partialOpenCode?: boolean;
 }
 
 export function sessionRows(options: FixtureOptions = {}): Record<string, unknown>[] {
@@ -292,7 +293,7 @@ export function sessionRows(options: FixtureOptions = {}): Record<string, unknow
       project: '',
       state: '',
       last_activity: local(0, 5, 10),
-      ...(options.blockGaps ? { source_gaps: ['block state'] } : {}),
+      ...(options.blockGaps || options.partialOpenCode ? { source_gaps: ['block state'] } : {}),
     },
     {
       harness: 'codex',
@@ -385,7 +386,9 @@ export function sessionsSearchPayload(options: FixtureOptions = {}): Record<stri
       },
     ],
     cleared: options.cleared ?? 0,
-    harnesses: [...HARNESSES, ...OTHERS],
+    harnesses: [...HARNESSES, ...OTHERS].map((row) =>
+      options.partialOpenCode && row.key === 'opencode' ? { ...row, error: 'denied' } : row,
+    ),
     sessions: sessionRows(options),
   };
 }

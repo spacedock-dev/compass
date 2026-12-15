@@ -91,13 +91,6 @@ const inherited = new Set([
   ...['high', 'low', 'medium', 'none'].map(
     (level) => '<a> aria-label ' + JSON.stringify(`Open session drift-${level}`),
   ),
-  ...['Droid', 'Claude Code'].map(
-    (agent) =>
-      '<li> text ' +
-      JSON.stringify(
-        `${agent}: Harness source could not be read; its sessions are missing here, not absent.`,
-      ),
-  ),
   '<p> text ' +
     JSON.stringify(
       'Read from Claude Code transcripts and Codex rollout metadata. Interactive or unknown includes unknown entrypoints and other harnesses.',

@@ -541,7 +541,11 @@ export const WorthALookUnreadBoard: Story = {
     await expect(
       await canvas.findByRole('button', { name: 'Worth a look unavailable' }),
     ).toBeDisabled();
-    await expect(canvas.getByText(/Claude Code: Harness source could not be read/)).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Claude Code: Compass couldn't read a session source. Some sessions may be missing. Try refreshing the board.",
+      ),
+    ).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Worth a look 0' })).toBeNull();
     await expect(canvasElement.querySelectorAll('[data-sessions-group-count]')).toHaveLength(0);
     const state = await openFilter(canvasElement, 'state');
@@ -1292,6 +1296,32 @@ export const NothingMatches: Story = {
       borderWidth: '0px',
       textDecorationLine: 'underline',
     });
+  },
+};
+
+export const PartialOpenCode: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = await ready(canvasElement);
+    await poll({ partialOpenCode: true });
+    const notice = await canvas.findByText(/^OpenCode: /);
+    await expect(rowOf(canvasElement, 'J')).toBeVisible();
+    const state = within(await openFilter(canvasElement, 'state'));
+    await waitFor(() =>
+      expect(
+        state.getByText(
+          'The wait state of 1 OpenCode session could not be read, so it could be waiting without showing here.',
+        ),
+      ).toBeVisible(),
+    );
+    await expect(
+      state.getByText(
+        'Codex, OpenCode and Pi report a wait only in some setups. See coverage on Needs you.',
+      ),
+    ).toBeVisible();
+    await expect(notice).toHaveTextContent(
+      "OpenCode: Compass couldn't read a session source. Some sessions may be missing. Try refreshing the board.",
+    );
+    await expect(notice).not.toHaveTextContent('denied');
   },
 };
 
