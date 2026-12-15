@@ -215,15 +215,23 @@ beside "· N new entries since"; the plugin does not read it yet.
 
 ### At a glance
 
-Both values are top-level integers from zero through `2**53 - 1` or null.
-Leave out a tile when its value is null.
+Running for and Files changed are top-level integers from zero through `2**53 - 1` or null.
 Neither tile needs a progress check or a model call.
 
 Running for measures whole seconds from the first timestamp in a transcript read
 from the start. Stop at the observed session end. For a session still working or
 waiting for input with a confirmed wait, use the board's snapshot time. This includes
-pauses. An idle session without an observed end has no duration, even if a linked
-child is working. Missing, reversed or future times also give null.
+pauses. For a quiet session without an observed end, `running_for_seconds` stays
+null, even if a linked child is working. Missing, reversed or future times also give null.
+
+The owner ruled on 2026-12-14 that a quiet session can still show "Start to last
+recorded activity". Use the optional top-level `start_to_last_activity_seconds`
+under that label. Compass sends it only for a session whose own state is `idle`
+with no recorded end. It counts whole seconds from `started_at` to `own_activity`.
+A child's later work can move `last_activity`, so that time cannot stand in.
+Both times must be positive, in order and no later than the snapshot. Zero seconds
+is valid. If neither span is available, including on an older board, show
+"Unavailable". Never count forward from the last activity.
 
 Files changed counts distinct workspace paths this session's tools reported writing,
 including subagent writes. A deletion alone adds no path. Shell edits count only

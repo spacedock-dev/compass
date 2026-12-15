@@ -1235,6 +1235,51 @@ class PaseoTest(RuntimeTestCase):
                 row.update(state=state, ended_at=end)
                 self.assertEqual(seconds, self.get(PANEL + FULL)[1]["running_for_seconds"])
 
+    def test_a_reader_sees_only_the_quiet_sessions_own_recorded_span(self) -> None:
+        row = self.data["sessions"][0]
+        row.update(state="idle", started_at=750.5, own_activity=800, last_activity=999)
+        for change, expected in (
+            ({}, 49),
+            ({"own_activity": 750.5}, 0),
+            ({"own_activity": 1000}, 249),
+            (
+                {
+                    "state": "working",
+                    "declared_native_state": {"state": "idle", "active": False, "state_detail": ""},
+                },
+                49,
+            ),
+        ):
+            with self.subTest(change=change), mock.patch.dict(row, change):
+                body = self.get(PANEL + FULL)[1]
+                self.assertIsNone(body["running_for_seconds"])
+                self.assertEqual(expected, body.get("start_to_last_activity_seconds"))
+
+    def test_a_reader_gets_no_quiet_span_without_a_known_start_and_own_activity_or_after_end(
+        self,
+    ) -> None:
+        row = self.data["sessions"][0]
+        row.update(state="idle", started_at=750, own_activity=800, last_activity=950)
+        for change in (
+            {"state": "working"},
+            {"state": "needs_input", "wait_unconfirmed": True},
+            {"ended_at": 900},
+            {"ended_at": 0},
+            {"started_at": None},
+            {"started_at": 0},
+            {"own_activity": None},
+            {"own_activity": True},
+            {"own_activity": 749},
+            {"own_activity": 1001},
+        ):
+            with self.subTest(change=change), mock.patch.dict(row, change):
+                self.assertNotIn("start_to_last_activity_seconds", self.get(PANEL + FULL)[1])
+        for generated in (None, 799, 2**54):
+            self.data["generated"] = generated
+            if generated == 2**54:
+                row.update(started_at=1, own_activity=generated)
+            self.assertNotIn("start_to_last_activity_seconds", self.get(PANEL + FULL)[1])
+
     def test_a_reader_never_sees_a_running_clock_from_a_start_alone_or_invalid_dates(self) -> None:
         row = self.data["sessions"][0]
         row.update(started_at=750, last_activity=950, finished_at=900)

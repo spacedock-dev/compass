@@ -178,7 +178,7 @@ def _history(entry: annotation_store.Annotation | None, row: Row) -> list[Row] |
     return history[::-1]
 
 
-def _running_for_seconds(row: Row, board: Row, native_state: str | None) -> int | None:
+def _session_times(row: Row, board: Row, native_state: str | None) -> Row:
     start = reading.valid_prompt_time(row.get("started_at"))
     generated = reading.valid_prompt_time(board.get("generated"))
     # Idle can mean the session ended unseen, even if a linked child is still working.
@@ -186,12 +186,17 @@ def _running_for_seconds(row: Row, board: Row, native_state: str | None) -> int 
         native_state == "needs_input" and not row.get("wait_unconfirmed")
     )
     end = row.get("ended_at")
-    through = generated if end is None and live else reading.valid_prompt_time(end)
+    quiet = native_state == "idle" and end is None
+    through = reading.valid_prompt_time(row.get("own_activity") if quiet else end)
+    if live and end is None:
+        through = generated
+    times: Row = {"running_for_seconds": None}
     if start is None or through is None or generated is None or not start <= through <= generated:
-        return None
-    if through - start >= 2**53:
-        return None
-    return int(through - start)
+        return times
+    if through - start < 2**53:
+        field = "start_to_last_activity_seconds" if quiet else "running_for_seconds"
+        times[field] = int(through - start)
+    return times
 
 
 def _files_changed(scan: Row) -> int | None:
@@ -697,7 +702,7 @@ def panel(
     }
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
-        "running_for_seconds": _running_for_seconds(row, board, session.get("state")),
+        **_session_times(row, board, session.get("state")),
         "files_changed": _files_changed(scan),
         "annotate": board.get("annotate", False),
         "annotate_unreadable": board.get("annotate_unreadable", ""),
