@@ -52,6 +52,7 @@ from compass_runtime import reading as runtime_reading
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.state import build_runtime_state
 
+from . import test_line_request_age as request_age
 from .support import captured_evidence, make_server, press_route, serve_until_closed
 from .test_claude_checks import SHORT, START, Transcript
 from .test_copied_corrections import _row
@@ -2069,7 +2070,14 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
         self,
     ) -> None:
         self.save_goal(lines=())
-        self.press(self.departure(), _session_context=lambda *_a, **_k: {})
+        context = http_api._session_context
+
+        def without_mark(*args: Any) -> dict[str, Any]:
+            result = context(*args)
+            del result["semantic"]["history"]["mark"]
+            return result
+
+        self.press(self.departure(), _session_context=without_mark)
         self.session.prompt("Do this first instead.")
         self.now += 10
         self.press(self.departure())
@@ -2087,7 +2095,8 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
                         "result": runtime_reading.RESULT_CONSISTENT,
                         "cites": [self.passing_check()],
                         "why": runtime_reading.WHY_STANDS,
-                    }
+                    },
+                    runtime_reading.CONSTRAINT_CLAIMS: _unverifiable(),
                 },
                 read_at=self.now,
             )
@@ -2155,9 +2164,79 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
             "cites": [self.passing_check()],
             "why": runtime_reading.WHY_STANDS,
         }
-        self.press(_reading({"goal": _unverifiable(), "line_1": check}))
+        # The producer refuses a missing citation. Isolate the recorder's two
+        # checks as well, with a passing line that can otherwise show On track.
+        for goal in (
+            _unverifiable(),
+            {**_unverifiable(), "cites": check["cites"]},
+            {**check, "cites": []},
+            check,
+        ):
+            self.press(_reading({"goal": goal, "line_1": check}, read_at=self.now))
+            self.now += 1
         self.assertEqual(
-            [{"at": self.now, "outcome": levels.NOT_ENOUGH}], self.raw_entry().get("check_attempts")
+            [levels.NOT_ENOUGH] * 3 + [levels.NONE_OR_LOW],
+            [item["outcome"] for item in self.raw_entry()["check_attempts"]],
+        )
+        self.assert_request_floor()
+
+    def assert_request_floor(self) -> None:
+        request = request_age._request()
+        earlier = {
+            "fact_id": "agent-1",
+            "type": "agent_message",
+            "summary": "I wrote CSV",
+            "at": 110.0,
+            "source_session": request_age.PARENT,
+            "evidence": {"source": "transcript", "confidence": "exact"},
+        }
+        answer: Any = _reading(
+            {
+                "goal": _unverifiable(),
+                "line_1": {
+                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "cites": ["agent-1"],
+                    "clause": "Write the result as JSON",
+                },
+            },
+            read_at=210.0,
+            window_start=100.0,
+            scope=runtime_reading.SCOPE_LAST_TURN,
+        )
+        row = {**request_age.PARENT, "project": "billing"}
+        record = reading_evidence.capture(
+            row,
+            [],
+            answer,
+            floor=None,
+            transcript_bytes=10,
+            mark={"key": "billing", "lineage": "a" * 32, "generation": 1},
+        )
+        for recovered, expected in (([], levels.MEDIUM), ([request], levels.NOT_ENOUGH)):
+            self.assertEqual(
+                expected,
+                reading_evidence.check_level(
+                    row, request_age._revision(), answer, record, [earlier, request], {}, recovered
+                ),
+            )
+
+    def test_a_reader_gets_no_departure_from_another_sessions_write(self) -> None:
+        self.save_goal(lines=())
+        answer = self.departure()
+        self.press(answer)
+        facts = http_api._facts_of
+
+        def foreign(context: Any) -> list[Any]:
+            return [
+                {**fact, "source_session": {"harness": "claude", "sid": "other"}}
+                for fact in facts(context)
+            ]
+
+        self.now += 10
+        self.press({**answer, "read_at": self.now}, _facts_of=foreign)
+        self.assertEqual(
+            [levels.MEDIUM, levels.NOT_ENOUGH],
+            [item["outcome"] for item in self.raw_entry()["check_attempts"]],
         )
 
     def test_a_press_stores_what_it_read_beside_the_reading(self) -> None:

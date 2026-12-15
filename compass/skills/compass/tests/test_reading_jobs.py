@@ -172,6 +172,7 @@ class ReadingJobTest(unittest.TestCase):
         for reason, spent in (
             (reading.WITHHELD_MODEL_FAILED, True),
             (reading.WITHHELD_CANCELLED, True),
+            (reading.WITHHELD_UNSTORED, True),
             (reading.WITHHELD_CANCELLED_UNSENT, False),
         ):
             self._run(lambda _hooks, why=reason, paid=spent: (None, why, paid))
@@ -179,11 +180,11 @@ class ReadingJobTest(unittest.TestCase):
         self.assertEqual(
             [
                 {"at": self.application.clock(), "outcome": outcome}
-                for outcome in ("failed", "discarded")
+                for outcome in ("failed", "discarded", "discarded")
             ],
             entry.get("check_attempts"),
         )
-        self.assertEqual(2, annotation_store.published(entry)["reading_count"])
+        self.assertEqual(3, annotation_store.published(entry)["reading_count"])
 
     def test_a_reader_who_cancels_as_a_check_overflows_still_gets_a_smaller_next_check(
         self,
