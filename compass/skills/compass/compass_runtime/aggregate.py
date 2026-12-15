@@ -1304,7 +1304,13 @@ class Application:
         _mine, today = departures.counts(raised, "", "", since=now - departures.DAY_SEC)
         source = {
             "started": self.state.server_started,
-            "annotations": entries,
+            # Forgetting private check history alone leaves every visible log row unchanged.
+            "annotations": [
+                {k: v for k, v in entry.items() if k != "check_attempts"}
+                if "check_attempts" in entry
+                else entry
+                for entry in entries
+            ],
             "departures": raised,
             "session_cap": self.config.unasked_session_cap,
             "daily_cap": self.config.unasked_daily_cap,

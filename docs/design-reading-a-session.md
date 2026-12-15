@@ -100,10 +100,11 @@ survives unchanged only by luck: the one model authored field goes through the s
 clip scrub the two typed fields do, on the way in and again on the way out, because any local
 process can rewrite the file.
 
-Two consequences, both accepted rather than discovered. The forget command deletes session history
-alone and does not reach this file, so a reader who wants a model authored reading gone clears that
-session, which deletes the reading with the words that produced it. And there is no fourteen day
-expiry: a reading is evicted when its annotation is.
+The owner accepted two consequences. `--forget` keeps the reading when it clears
+[the check record](#owner-ruling-2026-12-14-the-last-twenty-progress-checks).
+To remove the reading, a reader discards the annotation, which deletes the reading with
+the words that produced it. A reading has no fourteen-day expiry. Compass evicts it with
+the annotation.
 
 What this avoided is worth recording because the alternative looked cheap. Admitting the five
 reserved names to history needed five new flat published row fields first, plus the allowlist
@@ -336,6 +337,34 @@ also checks the file the board saw while the reader was editing. A missing file,
 a collision, a replacement or a record without proof of ownership leaves the words
 on disk. Compass withholds them from the session and Goal history, refuses changes
 and tells the reader to keep a copy outside Compass.
+
+### Owner ruling 2026-12-14: the last twenty progress checks
+
+A second [progress check](design-calm-compass.md#glossary) can replace the first reading.
+A late reply can leave no reading of its own. To let a reader trace what happened,
+each annotation keeps the last 20 completed attempts in `check_attempts`, oldest first
+in the order Compass recorded them. Each has just a completion time (`at`, Unix seconds)
+and one `outcome`. There are no words, citations, job ids or error messages in this list.
+
+The same write that counts a check adds one entry. A long check counts once across all
+its calls. A press refused before it spends an attempt leaves no entry. Recovery uses
+the terminal marker's time, or the time Compass records the interruption when no end
+time survived. The same job ids and receipts that prevent a second count prevent a
+second entry. Compass never fills gaps from an older count.
+
+A reading gets the level its own evidence supports (`none_or_low`, `medium` or `high`),
+or `not_enough` for Can't tell, including sessions where Compass shows no level.
+On track requires support for the goal and every outcome line. A higher level requires
+a departure from the goal or a line.
+A failed or interrupted check gets `failed`. A reply that lost to a newer reading,
+a cancellation after a call or a result set aside gets `discarded`. The entry cannot
+replace the standing reading or change what its evidence supports today.
+
+This amends DEC-26 item 6 for this private list alone. No route publishes it and no
+model receives it. Editing a goal keeps it. Discarding the annotation removes it.
+`--forget` clears it even with annotations disabled, leaving the reading, count and
+typed words intact. The two ownership rulings above still protect unmatched records.
+Compass says when it kept history on one.
 
 ## DEC-16: Compass does not write into a session
 
@@ -7762,7 +7791,8 @@ Six sub-questions were ruled the same day, each as recommended.
    estimate and the analysis level never make a session eligible for the unasked lane, never
    trigger, order or gate it, and never feed it. The live estimate is not DEC-18's unasked reading:
    it calls no model and raises nothing.
-6. History. Neither level is stored. The analysis level is recomputed from the stored reading, and
+6. History. Apart from [the check record](#owner-ruling-2026-12-14-the-last-twenty-progress-checks),
+   neither level is stored. The analysis level is recomputed from the stored reading, and
    "Rose from Medium at #33" from recorded evidence within the run. Each source keeps its own line
    from item 1: the live estimate says it reads checks and file paths, not what the intent says, and
    the analysis says it read each line of the intent against the checks and messages it cited.
@@ -9070,8 +9100,8 @@ header only: the header and the card can each show one filled action.
 ### Amended 2026-11-24: a stored check keeps the record of what it read
 
 The level of a stored check is recomputed on every request from what Compass can read now (DEC-26
-item 6, which stands: no level is stored). That failed open whenever the evidence that held a level
-back went missing. A later direction that only semantic history still held came back as "no
+item 6, amended for [the check record](#owner-ruling-2026-12-14-the-last-twenty-progress-checks)).
+That failed open whenever the evidence that held a level back went missing. A later direction that only semantic history still held came back as "no
 direction" once the history file was deleted, emptied, corrupted, oversized or pruned at 24 hours.
 Later work that made a check out of date disappeared when the transcript was truncated and history
 was lost. A direction filed under a `path:` project key was never read again under the `git:` key

@@ -281,14 +281,13 @@ def finish_withheld(
 
 
 def _evidence(
-    started: admission.Started,
+    inputs: dict[str, Any],
     collected: source.Collection,
     assessment: reading.Assessment,
     mark: dict[str, Any] | None,
 ) -> reading_evidence.Record | None:
     """What this long check read: the frozen facts it read, the parent transcript's size at its
     verified stamp, and the history mark taken before collection began."""
-    inputs = started.inputs
     streams = collected.snapshot.streams if collected.snapshot is not None else ()
     return reading_evidence.capture(
         inputs["row"],
@@ -346,6 +345,18 @@ def _completed(
                 else frozenset()
             )
             stage.keep(on_a_check)
+            inputs = started.inputs
+            evidence = _evidence(inputs, collected, finished.assessment, mark)
+            check_level = reading_evidence.check_level(
+                inputs["row"],
+                inputs["entry"]["revisions"][-1],
+                finished.assessment,
+                evidence,
+                chain(collected.evidence.facts if collected.evidence else (), ci_facts),
+                collected.evidence.scan if collected.evidence else {},
+                collected.recovered_sources or (),
+                settled_through=(inputs["entry"].get("settled") or {}).get("through"),
+            )
             progress = deepcopy(finished.progress)
             progress["stage"] = "publication"
             progress["evidence"]["current"] = None
@@ -395,7 +406,8 @@ def _completed(
         now=application.clock(),
         on_a_check=on_a_check,
         diagnostic_sink=application.diagnostic_sink,
-        evidence=_evidence(started, collected, finished.assessment, mark),
+        evidence=evidence,
+        check_level=check_level,
     )
     # A durable acknowledgment may outlive retirement failure. Never overwrite it
     # with a second outcome merely because cleanup did not finish.

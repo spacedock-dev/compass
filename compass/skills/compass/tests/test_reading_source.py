@@ -13,9 +13,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 from unittest import mock
 
-from compass_runtime import ci_read, reading, reading_route, reading_source
+from compass_runtime import annotations as annotation_store
+from compass_runtime import (
+    ci_read,
+    levels,
+    reading,
+    reading_evidence,
+    reading_route,
+    reading_source,
+)
 from compass_runtime import project_context as context
 from compass_runtime.config import build_runtime_config
+from compass_runtime.state import build_runtime_state
 
 from .test_claude_checks import SHORT, Transcript
 
@@ -146,6 +155,49 @@ class CompleteReadingSourceTest(CompleteReadingSourceFixture):
         self.assertFalse(
             any(":segment:" in str(fact) or ":write:" in str(fact) for fact in result.facts)
         )
+
+    def test_a_reader_gets_on_track_from_a_complete_long_scan_with_a_passing_check(self) -> None:
+        path = self.root / "passing.jsonl"
+        parent = Transcript(self.root)
+        parent.bash("pytest tests/test_parent.py", "1 passed")
+        parent.save(path)
+        result = reading_source.from_complete_scan(
+            self.config, context._live_check_scan(self.config, str(path)), "claude", "parent"
+        )
+        check = next(fact for fact in result.facts if fact.get("result") == "passed")
+        now = check["at"] + 60
+        args = (self.config, build_runtime_state(self.config, started=10), "claude", "parent")
+        annotation_store.annotate(*args, goal="Pass the parent tests", now=10)
+        (entry,) = annotation_store.load(self.config)
+        answer: Any = {
+            "revision_read": 1,
+            "scope": reading.SCOPE_MID_FLIGHT,
+            "read_at": now,
+            "criteria": {
+                "goal": {
+                    "result": reading.RESULT_CONSISTENT,
+                    "cites": [check["fact_id"]],
+                    "why": reading.WHY_STANDS,
+                }
+            },
+        }
+        row = {"harness": "claude", "sid": "parent", "project": "billing"}
+        record = reading_evidence.capture(
+            row,
+            result.facts,
+            answer,
+            floor=None,
+            transcript_bytes=path.stat().st_size,
+            mark={"key": "billing", "lineage": "a" * 32, "generation": 1},
+        )
+        level = reading_evidence.check_level(
+            row, entry["revisions"][-1], answer, record, result.facts, result.scan, ()
+        )
+        annotation_store.record_reading(
+            *args, assessment=answer, evidence=record, completed_at=now, check_level=level
+        )
+        (saved,) = annotation_store.load(self.config)
+        self.assertEqual([{"at": now, "outcome": levels.NONE_OR_LOW}], saved.get("check_attempts"))
 
     def test_incomplete_or_unsupported_scan_is_refused(self) -> None:
         adapter = self.adapter()

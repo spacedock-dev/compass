@@ -166,6 +166,26 @@ class ReadingJobTest(unittest.TestCase):
     def _markers(self) -> list[Path]:
         return sorted((Path(self.config.state_dir) / reading_jobs.MARKER_DIR).glob("*.json"))
 
+    def test_a_reader_keeps_failed_and_cancelled_checks_without_error_words_or_unsent_calls(
+        self,
+    ) -> None:
+        for reason, spent in (
+            (reading.WITHHELD_MODEL_FAILED, True),
+            (reading.WITHHELD_CANCELLED, True),
+            (reading.WITHHELD_UNSTORED, True),
+            (reading.WITHHELD_CANCELLED_UNSENT, False),
+        ):
+            self._run(lambda _hooks, why=reason, paid=spent: (None, why, paid))
+        (entry,) = annotation_store.load(self.config)
+        self.assertEqual(
+            [
+                {"at": self.application.clock(), "outcome": outcome}
+                for outcome in ("failed", "discarded", "discarded")
+            ],
+            entry.get("check_attempts"),
+        )
+        self.assertEqual(3, annotation_store.published(entry)["reading_count"])
+
     def test_a_reader_who_cancels_as_a_check_overflows_still_gets_a_smaller_next_check(
         self,
     ) -> None:
@@ -526,6 +546,24 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         self.assertEqual(reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld"))
         self.assertFalse(marker.exists())
 
+    def test_a_reader_who_forgot_a_discard_gets_no_orphan_check_on_the_remaining_group(
+        self,
+    ) -> None:
+        self._marker(
+            "abc", json.dumps({"id": "abc", "harness": "claude", "sid": "s1", "pid": 4242})
+        )
+        args = (self.config, self.state, "claude", "s1")
+        self.assertEqual("stored", annotation_store.clear(*args, now=120))
+        self.assertEqual("stored", annotation_store.set_group(*args, group="Billing", now=125))
+        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
+        self.assertEqual(1, reading_jobs.recover(self.application, alive=lambda _pid: False))
+        path = Path(annotation_store.store_path(self.config))
+        row = json.loads(path.read_bytes())["entries"][0]
+        self.assertEqual("Billing", row["group"])
+        self.assertEqual(1, row["readings"])
+        self.assertNotIn("check_attempts", row)
+        self.assertEqual(annotation_store.FORGET_NOTHING, annotation_store.forget(self.config))
+
     def test_a_marker_whose_process_still_runs_is_another_dashboards_live_job(self) -> None:
         marker = self._marker(
             "abc", json.dumps({"id": "abc", "harness": "claude", "sid": "s1", "pid": 4242})
@@ -664,6 +702,17 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
     def _open_store(self) -> None:
         # Before any job: the ledger answers only for jobs after it began.
         reading_policy.set_consent(self.config, True, now=1_699_999_000.0)
+
+    def test_a_reader_gets_one_failed_check_when_a_spent_marker_is_recovered_twice(self) -> None:
+        self._open_store()
+        reading_policy.reserve(self.config, now=1_700_000_050.0, job_id="dead")
+        for _ in range(2):
+            self._ledgered("dead")
+            reading_jobs.recover(self.application, alive=lambda _pid: False)
+        self.assertEqual(
+            [{"at": self.application.clock(), "outcome": "failed"}],
+            self._entry().get("check_attempts"),
+        )
 
     def test_a_marker_with_no_charge_on_record_recovers_unspent(self) -> None:
         self._open_store()

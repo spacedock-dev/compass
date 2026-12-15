@@ -52,6 +52,7 @@ from compass_runtime import reading as runtime_reading
 from compass_runtime import sessions as runtime_sessions
 from compass_runtime.state import build_runtime_state
 
+from . import test_line_request_age as request_age
 from .support import captured_evidence, make_server, press_route, serve_until_closed
 from .test_claude_checks import SHORT, START, Transcript
 from .test_copied_corrections import _row
@@ -1973,10 +1974,26 @@ class ConcurrentColdSessionPageTest(_Result):
 class APressKeepsTheRecordOfWhatItReadTest(_Result):
     """The ordinary press stores the record beside its reading, in the one write (DRC-5543)."""
 
-    def press(self, assessment: dict[str, Any], **patches: Any) -> None:
+    def press(
+        self, assessment: dict[str, Any], *, keep_through: float | None = None, **patches: Any
+    ) -> None:
         app = self.app()
         _rev, body = app.collect_json(show_all=True)
         (row,) = [r for r in json.loads(body)["sessions"] if r["sid"] == SHORT]
+        if keep_through is not None:
+            self.assertIsNone(row.get("annotation_settled_through"))
+            self.assertEqual(
+                "stored",
+                annotation_store.settle(
+                    self.config,
+                    self.state,
+                    "claude",
+                    SHORT,
+                    through=keep_through,
+                    now=self.now,
+                    expected_revision=1,
+                ),
+            )
         entry = self.entry()
         handler = types.SimpleNamespace(
             server=types.SimpleNamespace(application=app),
@@ -2001,6 +2018,226 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
         thread = reading_jobs.launch(app, job, compose)
         thread.join(timeout=30)
         self.assertFalse(thread.is_alive())
+
+    def test_a_reader_gets_the_same_level_after_keep_on_a_warm_and_cold_board(self) -> None:
+        self.save_goal(lines=())
+        self.session.prompt("Do this first instead.")
+        through = START.timestamp() + self.session.seconds
+        self.now += 30
+        answer = self.departure()
+        self.press(answer, keep_through=through)
+        self.assertEqual(through, self.raw_entry()["reading_evidence"]["direction_at"])
+        self.cold()
+        self.now += 10
+        self.press(answer)
+        self.assertEqual(
+            [
+                {"at": self.now - 10, "outcome": levels.MEDIUM},
+                {"at": self.now, "outcome": levels.MEDIUM},
+            ],
+            self.raw_entry().get("check_attempts"),
+        )
+
+    def test_a_readers_earlier_keep_leaves_a_later_direction_open(self) -> None:
+        self.save_goal(lines=())
+        self.session.prompt("Do this first instead.")
+        through = START.timestamp() + self.session.seconds
+        self.session.prompt("Wait for the report too.")
+        self.now += 30
+        self.press(self.departure(), keep_through=through)
+        self.assertGreater(self.raw_entry()["reading_evidence"]["direction_at"], through)
+        self.assertEqual(
+            [{"at": self.now, "outcome": levels.NOT_ENOUGH}], self.raw_entry().get("check_attempts")
+        )
+
+    def test_a_reader_keeps_the_level_then_cant_tell_only_in_the_private_check_record(self) -> None:
+        self.save_goal(lines=())
+        first = self.now
+        self.press(self.departure())
+        self.now += 60
+        self.press(_reading({"goal": _unverifiable()}, read_at=self.now - 1))
+        expected = [
+            {"at": first, "outcome": levels.MEDIUM},
+            {"at": self.now, "outcome": levels.NOT_ENOUGH},
+        ]
+        self.assertEqual(expected, self.raw_entry().get("check_attempts"))
+        with self.serving(self.cold()) as port:
+            for route in ("/api/data", "/api/annotations", FOCUSED):
+                self.assertNotIn("check_attempts", json.dumps(self.get(port, route)))
+        self.assertEqual(expected, self.entry().get("check_attempts"))
+
+    def test_a_reader_gets_no_level_in_the_check_record_without_history_or_with_an_open_direction(
+        self,
+    ) -> None:
+        self.save_goal(lines=())
+        context = http_api._session_context
+
+        def without_mark(*args: Any) -> dict[str, Any]:
+            result = context(*args)
+            del result["semantic"]["history"]["mark"]
+            return result
+
+        self.press(self.departure(), _session_context=without_mark)
+        self.session.prompt("Do this first instead.")
+        self.now += 10
+        self.press(self.departure())
+        self.assertEqual(
+            [levels.NOT_ENOUGH, levels.NOT_ENOUGH],
+            [item["outcome"] for item in self.raw_entry().get("check_attempts", [])],
+        )
+
+    def test_a_reader_keeps_on_track_then_high_only_for_an_actual_departure(self) -> None:
+        self.save_goal(lines=())
+        self.press(
+            _reading(
+                {
+                    "goal": {
+                        "result": runtime_reading.RESULT_CONSISTENT,
+                        "cites": [self.passing_check()],
+                        "why": runtime_reading.WHY_STANDS,
+                    },
+                    runtime_reading.CONSTRAINT_CLAIMS: _unverifiable(),
+                },
+                read_at=self.now,
+            )
+        )
+        departure = self.departure()
+        self.session.bash("pytest -k parser", "1 failed", is_error=True)
+        self.session.save(self.path)
+        self.now += 60
+        self.press(_reading({"goal": _unverifiable()}, read_at=self.now))
+        self.now += 60
+        self.press({**departure, "read_at": self.now})
+        self.assertEqual(
+            [levels.NONE_OR_LOW, levels.NOT_ENOUGH, levels.HIGH],
+            [item["outcome"] for item in self.raw_entry().get("check_attempts", [])],
+        )
+
+    def test_a_reader_keeps_the_reading_if_its_level_cannot_be_calculated(self) -> None:
+        self.save_goal(lines=())
+        answer = self.departure()
+        with patch.object(levels, "analysis_level", side_effect=ValueError("private detail")):
+            self.press(answer)
+        stored = self.raw_entry()
+        self.assertIn("assessment", stored)
+        self.assertEqual(
+            [{"at": self.now, "outcome": levels.NOT_ENOUGH}], stored.get("check_attempts")
+        )
+
+    def test_a_codex_reader_gets_no_claude_level_in_the_private_check_record(self) -> None:
+        args = (self.config, self.state, "codex", "session")
+        annotation_store.annotate(*args, goal=GOAL)
+        (entry,) = annotation_store.load(self.config)
+        answer: Any = self.departure()
+        row = {"harness": "codex", "sid": "session", "project": "billing"}
+        evidence = reading_evidence.capture(
+            row,
+            [],
+            answer,
+            floor=None,
+            transcript_bytes=10,
+            mark={"key": "billing", "lineage": "a" * 32, "generation": 1},
+        )
+        self.assertIsNotNone(evidence)
+        with patch.object(
+            levels,
+            "analysis_level",
+            return_value=levels.Level(
+                levels.HIGH, levels.SOURCE_ANALYSIS, (levels.REASON_DEPARTURE,)
+            ),
+        ):
+            outcome = reading_evidence.check_level(
+                row, entry["revisions"][-1], answer, evidence, [], {}, []
+            )
+        annotation_store.record_reading(
+            *args, assessment=answer, evidence=evidence, completed_at=self.now, check_level=outcome
+        )
+        (stored,) = annotation_store.load(self.config)
+        self.assertEqual(
+            [{"at": self.now, "outcome": levels.NOT_ENOUGH}], stored.get("check_attempts")
+        )
+
+    def test_a_reader_gets_cant_tell_when_a_check_passed_but_the_goal_is_unverified(self) -> None:
+        self.save_goal()
+        check = {
+            "result": runtime_reading.RESULT_CONSISTENT,
+            "cites": [self.passing_check()],
+            "why": runtime_reading.WHY_STANDS,
+        }
+        # The producer refuses a missing citation. Isolate the recorder's two
+        # checks as well, with a passing line that can otherwise show On track.
+        for goal in (
+            _unverifiable(),
+            {**_unverifiable(), "cites": check["cites"]},
+            {**check, "cites": []},
+            check,
+        ):
+            self.press(_reading({"goal": goal, "line_1": check}, read_at=self.now))
+            self.now += 1
+        self.assertEqual(
+            [levels.NOT_ENOUGH] * 3 + [levels.NONE_OR_LOW],
+            [item["outcome"] for item in self.raw_entry()["check_attempts"]],
+        )
+        self.assert_request_floor()
+
+    def assert_request_floor(self) -> None:
+        request = request_age._request()
+        earlier = {
+            "fact_id": "agent-1",
+            "type": "agent_message",
+            "summary": "I wrote CSV",
+            "at": 110.0,
+            "source_session": request_age.PARENT,
+            "evidence": {"source": "transcript", "confidence": "exact"},
+        }
+        answer: Any = _reading(
+            {
+                "goal": _unverifiable(),
+                "line_1": {
+                    "result": runtime_reading.RESULT_DEPARTURE,
+                    "cites": ["agent-1"],
+                    "clause": "Write the result as JSON",
+                },
+            },
+            read_at=210.0,
+            window_start=100.0,
+            scope=runtime_reading.SCOPE_LAST_TURN,
+        )
+        row = {**request_age.PARENT, "project": "billing"}
+        record = reading_evidence.capture(
+            row,
+            [],
+            answer,
+            floor=None,
+            transcript_bytes=10,
+            mark={"key": "billing", "lineage": "a" * 32, "generation": 1},
+        )
+        for recovered, expected in (([], levels.MEDIUM), ([request], levels.NOT_ENOUGH)):
+            self.assertEqual(
+                expected,
+                reading_evidence.check_level(
+                    row, request_age._revision(), answer, record, [earlier, request], {}, recovered
+                ),
+            )
+
+    def test_a_reader_gets_no_departure_from_another_sessions_write(self) -> None:
+        self.save_goal(lines=())
+        answer = self.departure()
+        self.press(answer)
+        facts = http_api._facts_of
+
+        def foreign(context: Any) -> list[Any]:
+            return [
+                {**fact, "source_session": {"harness": "claude", "sid": "other"}}
+                for fact in facts(context)
+            ]
+
+        self.now += 10
+        self.press({**answer, "read_at": self.now}, _facts_of=foreign)
+        self.assertEqual(
+            [levels.MEDIUM, levels.NOT_ENOUGH],
+            [item["outcome"] for item in self.raw_entry()["check_attempts"]],
+        )
 
     def test_a_press_stores_what_it_read_beside_the_reading(self) -> None:
         self.save_goal(lines=())

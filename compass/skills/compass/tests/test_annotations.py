@@ -151,6 +151,61 @@ class AnnotationStoreTest(unittest.TestCase):
         )
         self.assertEqual(legacy, json.loads(path.read_bytes())["entries"])
 
+    def test_a_reader_forgets_checks_without_rewriting_damaged_words_or_unmatched_records(
+        self,
+    ) -> None:
+        entry = {
+            "harness": "pi",
+            "sid": "mine",
+            "revisions": [
+                {"n": 1, "at": 10, "goal": "First", "lines": []},
+                {"at": 11, "goal": "Second", "lines": []},
+            ],
+            "readings": 1,
+            "assessment": {"future": "standing"},
+            "group": "Work",
+        }
+        other = json.dumps(
+            dict(entry, harness="codex", sid="d" * 64, check_attempts=[{"future": 1}]), indent=2
+        )
+        path = Path(annotation_store.store_path(self.config))
+        self.assertTrue(annotation_store.save(self.config, ()))
+        matched = json.dumps(dict(entry, check_attempts=[{"at": 12, "outcome": "failed"}]))
+        path.write_text('{"v":3,"entries":[' + other + "," + matched + ",null]}")
+        self.assertEqual(
+            annotation_store.FORGET_SWEPT_EXCEPT_UNBOUND, annotation_store.forget(self.config)
+        )
+        self.assertIn(other, path.read_text())
+        self.assertEqual(
+            {"v": 3, "entries": [json.loads(other), entry, None]}, json.loads(path.read_bytes())
+        )
+
+    def test_a_reader_keeps_history_when_the_returning_transcript_has_another_full_id(self) -> None:
+        folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
+        folder.mkdir(parents=True)
+        (folder / "abcd1234-other.jsonl").touch()
+        row = {
+            "harness": "claude",
+            "sid": "abcd1234",
+            "claude_id": "abcd1234-mine",
+            "group": "Work",
+            "revisions": [],
+            "check_attempts": [{"at": 14, "outcome": "failed"}],
+        }
+        self.assertTrue(annotation_store.save(self.config, (), raw=[row]))
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        self.assertEqual(annotation_store.FORGET_KEPT_UNBOUND, annotation_store.forget(self.config))
+        self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_keeps_both_lists_if_the_file_names_entries_twice(self) -> None:
+        self.assertTrue(annotation_store.save(self.config, ()))
+        path = Path(annotation_store.store_path(self.config))
+        before = b'{"entries":[{"harness":"pi","sid":"mine","revisions":[],"discarded":12}],"entries":[]}'
+        path.write_bytes(before)
+        self.assertEqual(annotation_store.FORGET_UNTRUSTED, annotation_store.forget(self.config))
+        self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_cannot_save_a_goal_for_a_missing_claude_transcript(self) -> None:
         folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
         folder.mkdir(parents=True)
@@ -2048,6 +2103,160 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         base.update(over)
         return base
 
+    def test_a_reader_keeps_only_the_last_twenty_spent_checks_per_goal_across_edits(self) -> None:
+        args = (self.config, self.state, "claude", "s1")
+        for index in range(22):
+            annotation_store.record_withheld(
+                *args,
+                reason=runtime_reading.WITHHELD_MODEL_FAILED,
+                spent=True,
+                job_id=f"{index:x}",
+                completed_at=100 + index,
+            )
+        (active,) = annotation_store.active(self.config, self.state)
+        self.assertEqual(20, len(active.get("check_attempts", [])))
+        annotation_store.record_withheld(
+            *args, reason=runtime_reading.WITHHELD_CANCELLED, spent=True, job_id="15"
+        )
+        annotation_store.record_withheld(
+            *args, reason=runtime_reading.WITHHELD_LEDGER_EMPTY, spent=False, job_id="aa"
+        )
+        annotation_store.annotate(*args, goal="Edit the flag", now=150)
+        annotation_store.annotate(self.config, self.state, "pi", "s1", goal="Other", now=160)
+        entries = annotation_store.load(self.config)
+        entry = annotation_store.find(entries, "claude", "s1")
+        assert entry is not None
+        self.assertEqual(22, self._published()["reading_count"])
+        self.assertEqual(
+            [{"at": at, "outcome": "failed"} for at in range(102, 122)],
+            entry.get("check_attempts"),
+        )
+        self.assertNotIn("check_attempts", annotation_store.find(entries, "pi", "s1") or {})
+        self.assertNotIn("check_attempts", self._published())
+
+    def test_a_reader_keeps_a_late_check_as_discarded_without_replacing_the_answer(self) -> None:
+        args = (self.config, self.state, "claude", "s1")
+        for stamp, end in ((100, 110), (80, 120)):
+            annotation_store.record_reading(
+                *args,
+                assessment=self._assessment(read_at=stamp),
+                completed_at=end,
+                check_level="arbitrary prose",
+            )
+        path = Path(annotation_store.store_path(self.config))
+        entry = json.loads(path.read_bytes())["entries"][0]
+        self.assertEqual(100, self._published()["assessment"]["read_at"])
+        self.assertEqual(
+            [{"at": 110, "outcome": "not_enough"}, {"at": 120, "outcome": "discarded"}],
+            entry.get("check_attempts"),
+        )
+        annotation_store.clear(*args)
+        annotation_store.record_withheld(
+            *args, reason=runtime_reading.WITHHELD_MODEL_FAILED, spent=True
+        )
+        self.assertNotIn("check_attempts", path.read_text())
+
+    def test_a_reader_sees_a_set_aside_check_as_discarded_for_each_reason(self) -> None:
+        for at, reason in enumerate(
+            (
+                runtime_reading.WITHHELD_DISCARDED,
+                runtime_reading.WITHHELD_UNSTORED,
+                runtime_reading.WITHHELD_LONG_INTENT_CHANGED,
+                runtime_reading.WITHHELD_LONG_PERMISSION_CHANGED,
+            ),
+            start=100,
+        ):
+            with self.subTest(reason=reason):
+                annotation_store.record_withheld(
+                    self.config,
+                    self.state,
+                    "claude",
+                    "s1",
+                    reason=reason,
+                    spent=True,
+                    completed_at=at,
+                )
+                (entry,) = annotation_store.load(self.config)
+                self.assertEqual({"at": at, "outcome": "discarded"}, entry["check_attempts"][-1])
+
+    def test_a_reader_never_gets_a_failure_as_the_level_of_a_successful_check(self) -> None:
+        for at, token in enumerate(("failed", "discarded"), start=100):
+            annotation_store.record_reading(
+                self.config,
+                self.state,
+                "claude",
+                "s1",
+                assessment=self._assessment(read_at=at),
+                completed_at=at,
+                check_level=token,
+            )
+        (entry,) = annotation_store.load(self.config)
+        self.assertEqual(
+            [{"at": at, "outcome": "not_enough"} for at in (100, 101)], entry.get("check_attempts")
+        )
+
+    def test_a_reader_gets_no_invented_checks_or_free_text_from_an_old_or_damaged_file(
+        self,
+    ) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        raw = json.loads(path.read_bytes())
+        row = raw["entries"][0]
+        row.update(readings=50, assessment=self._assessment(read_at=20))
+        path.write_text(json.dumps(raw))
+        (legacy,) = annotation_store.load(self.config)
+        self.assertNotIn("check_attempts", legacy)
+        row["check_attempts"] = {"at": 20, "outcome": "failed"}
+        path.write_text(json.dumps(raw))
+        (malformed,) = annotation_store.load(self.config)
+        self.assertNotIn("check_attempts", malformed)
+        invalid: Any = {**legacy, "check_attempts": [{"at": 20, "outcome": "private"}]}
+        self.assertTrue(annotation_store.save(self.config, (invalid,)))
+        self.assertNotIn("check_attempts", json.loads(path.read_bytes())["entries"][0])
+        valid = [{"at": n, "outcome": "high"} for n in range(1, 22)]
+        row["check_attempts"] = valid
+        path.write_text(json.dumps(raw))
+        (bounded,) = annotation_store.load(self.config)
+        self.assertEqual(valid[-20:], bounded.get("check_attempts"))
+        row["check_attempts"] = [
+            valid[-1],
+            None,
+            {"at": True, "outcome": "medium"},
+            {"at": -1, "outcome": "failed"},
+            {"at": "words", "outcome": "failed"},
+            {"at": 50, "outcome": "free text"},
+            {"at": 51, "outcome": []},
+            {"at": 52, "outcome": "medium", "detail": "private"},
+        ]
+        path.write_text(json.dumps(raw))
+        (loaded,) = annotation_store.load(self.config)
+        self.assertEqual([valid[-1]], loaded.get("check_attempts"))
+        planted: Any = {**loaded, "check_attempts": row["check_attempts"]}
+        self.assertTrue(annotation_store.save(self.config, (planted,)))
+        saved = json.loads(path.read_bytes())["entries"][0]
+        self.assertEqual([valid[-1]], saved.get("check_attempts"))
+        self.assertEqual(50, self._published()["reading_count"])
+
+    def test_a_reader_can_forget_checks_with_annotations_off_and_keep_their_last_reading(
+        self,
+    ) -> None:
+        args = (self.state, "claude", "s1")
+        annotation_store.record_reading(
+            self.config, *args, assessment=self._assessment(read_at=100)
+        )
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        off = dataclasses.replace(self.config, annotations_enabled=False)
+        annotation_store.record_withheld(
+            off, *args, reason=runtime_reading.WITHHELD_MODEL_FAILED, spent=True
+        )
+        self.assertEqual(before, path.read_bytes())
+        expected = self._published()
+        self.assertIn(b"check_attempts", before)
+        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(off))
+        self.assertNotIn(b"check_attempts", path.read_bytes())
+        self.assertEqual(expected, self._published())
+        self.assertEqual(annotation_store.FORGET_NOTHING, annotation_store.forget(off))
+
     def test_reading_time_survives_a_restart_and_legacy_age_is_unknown(self) -> None:
         for supplied, expected in (({}, None), ({"read_at": 90.0}, 90.0)):
             with self.subTest(supplied=supplied):
@@ -3049,6 +3258,23 @@ class IntentRevisionTest(unittest.TestCase):
         self.assertEqual(annotation_store.OUTCOME_UNCHANGED, self._annotate())
         self.assertEqual(first, self._revision())
         self.assertNotIn("Private goal", first)
+
+    def test_a_reader_sees_the_same_intent_revision_after_forgetting_only_check_history(
+        self,
+    ) -> None:
+        self._annotate()
+        annotation_store.record_withheld(
+            self.config,
+            self.state,
+            "pi",
+            "off-board",
+            reason=runtime_reading.WITHHELD_MODEL_FAILED,
+            spent=True,
+            completed_at=self.NOW,
+        )
+        before = self._revision()
+        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
+        self.assertEqual(before, self._revision())
 
     def test_off_board_discard_changes_the_token(self) -> None:
         absent = self._revision()

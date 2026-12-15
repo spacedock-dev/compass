@@ -992,6 +992,11 @@ export const ForgetEverythingInline: Story = {
     ).toBeTruthy();
     const deletes = within(card.getByRole('list', { name: 'Deletes' }));
     await expect(deletes.getByText('Learned context limits')).toBeVisible();
+    await step('The reader sees which progress check history Forget deletes', async () => {
+      await expect(
+        deletes.getByText('Discard records and progress check history on matched annotations'),
+      ).toBeVisible();
+    });
     await step('The reader sees that Forget deletes saved Work map item states', async () => {
       await expect(
         deletes.getByText('Saved Work map item states used in the session summary'),

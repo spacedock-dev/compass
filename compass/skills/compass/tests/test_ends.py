@@ -789,6 +789,145 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 )
                 self.assertEqual([capped], json.loads(path.read_bytes())["entries"])
 
+    def _forget_message(self) -> str:
+        with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
+            self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
+        return " ".join(str(call.args[0]) for call in diag.call_args_list)
+
+    def test_a_reader_keeps_every_goal_when_forgetting_checks_after_a_transcript_returns(
+        self,
+    ) -> None:
+        config = self.config
+        state = build_runtime_state(config, started=10)
+        path = Path(annotation_store.store_path(config))
+        project = Path(self.env["CLAUDE_CONFIG_DIR"]) / "projects" / "billing"
+        project.mkdir()
+        native = project / "abcd1234-billing.jsonl"
+        native.touch()
+        returning = (config, state, "claude", "abcd1234")
+        new = (config, state, "pi", "new")
+        rows: list[annotation_store.Annotation] = [
+            {
+                "harness": "pi",
+                "sid": f"p{i}",
+                "revisions": ({"n": 1, "at": 100 + i, "goal": f"Goal {i}", "lines": ()},),
+            }
+            for i in range(config.annotation_max_sessions - 1)
+        ]
+        for checked in (returning, new):
+            with self.subTest(checked=checked[-1]):
+                self.assertTrue(annotation_store.save(config, rows))
+                self.assertEqual(
+                    "stored", annotation_store.annotate(*returning, goal="Returning goal", now=20)
+                )
+                if checked == returning:
+                    with mock.patch("compass_runtime.annotations.time.time", return_value=25):
+                        self.assertEqual(
+                            "stored",
+                            annotation_store.record_withheld(
+                                *returning, reason=reading.WITHHELD_MODEL_FAILED, spent=True
+                            ),
+                        )
+                missing = native.rename(project / "missing")
+                self.assertEqual(
+                    "stored", annotation_store.annotate(*new, goal="New goal", now=500)
+                )
+                if checked == new:
+                    self.assertEqual(
+                        "stored",
+                        annotation_store.record_withheld(
+                            *new, reason=reading.WITHHELD_MODEL_FAILED, spent=True
+                        ),
+                    )
+                missing.rename(native)
+                expected = json.loads(path.read_bytes())
+                self.assertEqual(config.annotation_max_sessions + 1, len(expected["entries"]))
+                owner = next(row for row in expected["entries"] if row["sid"] == checked[-1])
+                self.assertTrue(owner.pop("check_attempts"))
+                self.assertIn(
+                    "cleared discard records and progress check history", self._forget_message()
+                )
+                self.assertEqual(expected, json.loads(path.read_bytes()))
+
+    def test_a_reader_is_told_only_about_nonempty_unmatched_history(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        for history in ([], None, [{"at": 10, "outcome": "failed"}], [{"future": 1}]):
+            with self.subTest(history=history):
+                entry = {
+                    "harness": "claude",
+                    "sid": "abcd1234",
+                    "claude_id": "abcd1234-absent",
+                    "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
+                    "check_attempts": history,
+                }
+                self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+                before = path.read_bytes()
+                said = self._forget_message()
+                self.assertIn(
+                    "progress check history on unmatched annotations"
+                    if history
+                    else "no discard records or progress check history",
+                    said,
+                )
+                self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_can_clear_unrecognized_checks_and_checks_left_on_a_group(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        for row in (
+            {
+                "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
+                "check_attempts": [{"at": 10, "outcome": "failed", "unknown": 1}],
+            },
+            {
+                "revisions": [],
+                "group": "Billing",
+                "readings": 1,
+                "check_attempts": [{"at": 10, "outcome": "failed"}],
+            },
+        ):
+            with self.subTest(row=row):
+                entry = dict(row, harness="pi", sid="mine")
+                self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+                del entry["check_attempts"]
+                self.assertIn(
+                    "cleared discard records and progress check history", self._forget_message()
+                )
+                self.assertEqual([entry], json.loads(path.read_bytes())["entries"])
+
+    def test_a_reader_is_told_forget_cleared_the_check_record_without_a_discard(self) -> None:
+        entry = {
+            "harness": "pi",
+            "sid": "keep",
+            "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
+            "check_attempts": [{"at": 10, "outcome": "failed"}],
+        }
+        self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+        with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
+            self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
+        said = " ".join(str(call.args[0]) for call in diag.call_args_list)
+        self.assertIn("progress check", said)
+        self.assertNotIn(
+            "check_attempts", Path(annotation_store.store_path(self.config)).read_text()
+        )
+
+    def test_a_reader_is_told_about_check_history_on_an_unmatched_claude_annotation(self) -> None:
+        entry = {
+            "harness": "claude",
+            "sid": "abcd1234",
+            "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
+            "check_attempts": [{"at": 10, "outcome": "failed"}],
+            "claude_id": "abcd1234-missing",
+        }
+        self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+        with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
+            self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
+        said = " ".join(str(call.args[0]) for call in diag.call_args_list)
+        self.assertIn("progress check history on unmatched annotations", said)
+        self.assertEqual(
+            [entry],
+            json.loads(Path(annotation_store.store_path(self.config)).read_bytes())["entries"],
+        )
+
     def test_forget_removes_a_discard_record_and_not_the_reader_words(self) -> None:
         """DRC-4565. `--forget` removes the machine's memory of what it
         observed, and a record that Compass deleted something is squarely

@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 from . import codex_holds, levels, reading
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
 VERSION = 1
 _HEX = re.compile(r"[0-9a-f]{32}")
@@ -201,6 +201,56 @@ def capture(
             "direction_at": latest_direction(row, facts, floor=floor, until=read_at),
         }
     )
+
+
+def check_level(
+    row: Mapping[str, Any],
+    revision: Mapping[str, Any],
+    assessment: reading.Assessment,
+    record: Record | None,
+    facts: Iterable[Any],
+    scan: Mapping[str, Any],
+    recovered: Sequence[Mapping[str, Any]],
+    *,
+    settled_through: float | None = None,
+) -> str:
+    """Snapshot the result before later work can change the page's recomputed level."""
+    if record is None or row.get("harness") != "claude":
+        return levels.NOT_ENOUGH
+    direction = record["direction_at"]
+    # Keep can land after the board snapshot. Use the same cutoff as the
+    # producer, including the annotation it checked before the call.
+    settled = (
+        max(_time(settled_through) or 0.0, _time(row.get("annotation_settled_through")) or 0.0)
+        or None
+    )
+    if direction is not None and (settled is None or direction > settled):
+        return levels.NOT_ENOUGH
+    sid = str(row["sid"])
+    who = {"harness": "claude", "sid": sid}
+    own = tuple(f for f in facts if isinstance(f, dict) and f.get("source_session") == who)
+    try:
+        sources = reading.listed_request_sources(own, recovered) if recovered else ()
+        level = levels.analysis_level(
+            assessment,
+            levels.Evidence(own, scan, 0),
+            outcome_lines=len(revision["lines"]),
+            lines=reading.outcome_lines(revision),
+            line_requests=reading.line_request_floors(revision, sources, "claude", sid),
+        )
+    except Exception:  # noqa: BLE001 - a missing diagnostic must never cost the reader the answer
+        return levels.NOT_ENOUGH
+    # Apply the page's two limits (drift_view.analysis_level). A passing line cannot
+    # settle an unanswered goal, and a failed check alone cannot prove a departure.
+    if level.level == levels.NONE_OR_LOW and any(
+        criterion.get("result") != reading.RESULT_CONSISTENT or not criterion.get("cites")
+        for name, criterion in assessment["criteria"].items()
+        if name != reading.CONSTRAINT_CLAIMS
+    ):
+        return levels.NOT_ENOUGH
+    if level.level in (levels.MEDIUM, levels.HIGH) and levels.REASON_DEPARTURE not in level.reasons:
+        return levels.NOT_ENOUGH
+    return level.level
 
 
 def _only_an_answer_at(row: Mapping[str, Any], facts: Iterable[Any], at: float) -> bool:

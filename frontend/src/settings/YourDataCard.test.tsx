@@ -65,7 +65,10 @@ describe('Forget everything in Settings', () => {
       ],
       ['Saved Work map tracker status names', 'tracker_statuses.forget(config.state_home)'],
       ['Copied-correction digests', 'copied_corrections.forget(config)'],
-      ['Discard records', 'annotation_store.forget(config)'],
+      [
+        'Discard records and progress check history on matched annotations',
+        'annotation_store.forget(config)',
+      ],
       ['Reading permission', 'reading_policy.forget(config)'],
       ['Learned context limits', 'context_windows.forget(config)'],
     ];

@@ -7,7 +7,7 @@ coverage or permission to send the private press evidence.
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import project_context as context
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 class CanonicalEvidence:
     facts: tuple[dict[str, Any], ...]
     press: context.PressChecks
+    scan: dict[str, Any] = field(default_factory=dict)
 
 
 def from_complete_scan(
@@ -73,4 +74,8 @@ def from_complete_scan(
     facts.sort(key=lambda fact: float(fact.get("at") or 0), reverse=True)
     # Canonical facts retain nested run lists, and PressChecks retains tail maps.
     # Neither may share mutable state with another projection or its native input.
-    return CanonicalEvidence(tuple(copy.deepcopy(facts)), copy.deepcopy(context._press(tally)))  # noqa: SLF001
+    return CanonicalEvidence(
+        tuple(copy.deepcopy(facts)),
+        copy.deepcopy(context._press(tally)),  # noqa: SLF001
+        copy.deepcopy(tally.report_scan()),
+    )

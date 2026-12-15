@@ -468,7 +468,7 @@ commands. The terminal command does the reset. The explanation says deletion can
 and traces the lists to the [reset implementation](../compass/skills/compass/compass_runtime/cli.py)
 and the `--forget` row in [History and annotations](../MANUAL.md#history-and-annotations).
 The command clears observation history, recorded session ends, parent declarations, session summaries, copied
-correction digests and annotation discard records. It keeps typed goals and group labels,
+correction digests, discard records and progress check history on matched annotations. It keeps typed goals and group labels,
 readings, dismissals, read choices and spend guards. It sets AI use to paused and summaries
 to off. Goal history explains that typed goals and readings survive.
 

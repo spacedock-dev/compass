@@ -1588,6 +1588,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # imports neither this module nor `state`. `sessions` for the resume
         # token a Claude Code goal is bound to; it imports only `config`.
         "compass_runtime.annotations": {
+            "compass_runtime.levels",
             "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
             "compass_runtime.analyze_diagnostics",
@@ -1933,6 +1934,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.state",
         },
         "compass_runtime.reading_long_finalize": {
+            "compass_runtime.levels",
             "compass_runtime.reading_evidence",
             "compass_runtime.annotations",
             "compass_runtime.config",
@@ -2024,6 +2026,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # store and reads the job registry beside the slot in `reading`. The
         # application it runs over is a protocol, so it never imports upward.
         "compass_runtime.reading_jobs": {
+            "compass_runtime.levels",
             "compass_runtime.analyze_capacity",
             "compass_runtime.reading_evidence",
             "compass_runtime.analyze_diagnostics",

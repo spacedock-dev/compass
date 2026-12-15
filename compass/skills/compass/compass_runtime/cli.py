@@ -969,7 +969,7 @@ def _forget_refused(config: RuntimeConfig, port: int) -> bool:
             f"Compass: a dashboard is running on port {port} and would "
             f"write {runtime_io.value(path)} back from memory and go on publishing the ends in "
             f"{runtime_io.value(ends_path)}; the summaries in "
-            f"{runtime_io.value(summaries_path)} and discard records "
+            f"{runtime_io.value(summaries_path)} and discard records and progress check history "
             f"in {runtime_io.value(annotations_path)} were not "
             "swept either, because the command refuses whole; stop it with "
             "--stop first, then --forget",
@@ -1018,28 +1018,29 @@ def _forget_stores(config: RuntimeConfig) -> int:
     # alone; that line is worded for a reader losing what they typed, and
     # here nothing was written and nothing was lost.
     swept = annotation_store.forget(config)
+    location = runtime_io.value(annotations_path)
     retained = (
-        "Compass: kept discard records it could not match safely in "
-        f"{runtime_io.value(annotations_path)}"
+        "Compass: kept discard records it could not match safely or progress check history "
+        f"on unmatched annotations in {location}"
     )
     runtime_io.diag(
         {
             annotation_store.FORGET_SWEPT: (
-                f"Compass: removed the discard records in {runtime_io.value(annotations_path)}"
+                f"Compass: cleared discard records and progress check history in {location}"
             ),
             annotation_store.FORGET_NOTHING: (
-                f"Compass: no discard records in {runtime_io.value(annotations_path)}"
+                f"Compass: no discard records or progress check history in {location}"
             ),
             annotation_store.FORGET_KEPT_UNBOUND: f"{retained}. There was nothing else to remove.",
             annotation_store.FORGET_SWEPT_EXCEPT_UNBOUND: (
-                f"{retained}. Compass removed the other discard records."
+                f"{retained}. Compass removed the other discard records and progress check history."
             ),
             annotation_store.FORGET_UNWRITABLE: (
-                f"Compass: could not write {runtime_io.value(annotations_path)}, so its discard "
-                "records are still there"
+                f"Compass: could not write {location}, so any discard "
+                "records and progress check history are still there"
             ),
             annotation_store.FORGET_UNTRUSTED: (
-                f"Compass: {runtime_io.value(annotations_path)} could not be read, "
+                f"Compass: {location} could not be read, "
                 "so nothing in it was "
                 "changed; move or repair that file and run --forget again"
             ),

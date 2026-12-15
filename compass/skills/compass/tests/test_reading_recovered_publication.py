@@ -79,6 +79,14 @@ class RecoveredPublicationTest(unittest.TestCase):
         self.assertFalse(self.path.exists())
         self.assertFalse(self.publish().acknowledged)
 
+    def test_a_reader_keeps_the_interruption_time_when_a_long_check_is_recovered(self) -> None:
+        self.fixture.reserve()
+        self.die()
+        self.assertTrue(self.publish().receipt_released)
+        self.assertEqual(
+            [{"at": 101, "outcome": "failed"}], self.fixture.entry().get("check_attempts")
+        )
+
     def test_multiple_charges_after_pause_count_one_job(self) -> None:
         self.fixture.reserve(1)
         self.fixture.reserve(2)
