@@ -10754,6 +10754,38 @@ These are the follow-ups the review of the `glab` read found. The ruling's items
 - **What was rejected.** A single deadline applied by shortening only the last call, which lets eleven slow
   calls through. Following `GLAB_CONFIG_DIR`: the host list would then depend on a variable the child cannot see.
 
+### What a progress check may send
+
+Owner ruling, 2026-12-15. An ordinary [Check progress](design-calm-compass.md#glossary)
+press must match the send settings the reader saw. Another tab can turn on pull request
+checks after the last board read. Even a final health check sees the same board.
+
+The route publishes `consent_token` only for a usable requested check. It is the lowercase
+SHA-256 hex digest of UTF-8 JSON with sorted keys, compact separators and ASCII escaping.
+The complete inputs are the domain `compass-reading-send-v1`, harness, provider, model,
+words and tool destinations (including empty strings), requested content tier, other
+commands' output policy, output tail length and effective `ci_read` (`on`, `off` or `flag-off`).
+Claude Code sessions use the agent-message tier, Codex the wider requested words tier
+and the rest the ordinary words tier. With no tool destination the policy is `none` and
+the tail length is zero. Otherwise checks include tails and other commands carry output
+for the same vendor or just status with the command for a different vendor. Advance the
+domain version if a disclosed rule changes without changing these fields, including
+message classes, caps or CLI additions.
+
+A wording change, a different fallback explanation or a consumed notice changes no send.
+Neither do job state, time, remaining allowance or the four size preferences. The token
+covers effective values, so a setting that changes and returns to its original value still
+matches. Session identity, goal revision, draft and settlement have separate checks.
+Long analysis keeps its plan binding.
+
+Compare once after revision or legacy Keep and route checks, before permission, ordinary
+adoption or taking a running monitor's slot. Carry that route into the job. The lazy CI
+read needs both the admitted setting and the live setting to say `on`. A later switch
+can stop a pending read but cannot add one. The terminal prints the route's disclosure
+before the request and any returned notice after it. A refusal waits for a new press.
+[Security and limits](../SECURITY.md#reader-requested-permission-and-rolling-budget)
+covers the replies and what the comparison cannot prove.
+
 ## DEC-31: the text of a command that is not a check may leave the machine, by vendor
 
 Decided by the owner on 2026-10-27 (DRC-4987). This layer writes the ruling down; the layers that follow build
