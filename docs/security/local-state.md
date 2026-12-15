@@ -980,9 +980,10 @@ a digit, `+`, `/` or `=`, or at least eight base64 characters with both uppercas
 letters. The mixed-case rule applies at the end of a value. Token, Negotiate and NTLM
 require a capital after the first character. Basic also counts an initial capital on its
 own when the value decodes to bytes containing the colon between a username and password.
-"Basic Authentication" and "Basic JavaScript tutorial" stay readable. The scan recognizes
-case variants of the scheme, including a long s in `Basic`. The standalone example
-`Token PowerShell` stays readable when written literally at the end of a line.
+"Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes
+and schemes in plain or percent-encoded headers follow the same case rules. Compass reads
+a long s as `s`, dotted and dotless I as `i` and the Kelvin sign as `k` in scheme names.
+The standalone example `Token PowerShell` stays readable when written literally at the end of a line.
 In prose, a header's value can continue on the next line when it meets that
 shape; a following ordinary word stays readable. The scheme stays visible and the value becomes the marker, including a complete
 comma-separated Digest or AWS parameter list. Quotes enclose a whole value; an unquoted token
@@ -1007,9 +1008,10 @@ names a value rather than holding one or is ordinary prose: `None`, `null`, `tru
 `${VAR}`, `self.…`, `os.environ…`, a call such as `next_token()`, `PWD=/a/path`, `sort_key=name`;
 after a bare `Bearer`, anything shorter than 16 characters or with no digit or symbol ("bearer
 auth"); and after `secret`, `token` or a `:`, a value with neither a digit, a symbol nor 16
-characters (`secret=staging`, "the token: next"). It is the withholding direction and was not
-measured against the corpus the shapes were, so a harmless value that looks like a credential is
-masked too. A title a cue newly masks hashes to a new fact id once (`project_context` records the
+characters (`secret=staging`, "the token: next"). The same rule applies to the long-s spelling
+of `secret`. Cued masking errs on the side of withholding and was not measured against the
+corpus the shapes were, so a harmless value that looks like a credential is masked too.
+A title a cue newly masks hashes to a new fact id once (`project_context` records the
 precedent).
 
 The order matters as much as the coverage. Redaction runs before the bound, never after, because a

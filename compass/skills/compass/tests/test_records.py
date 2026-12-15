@@ -819,6 +819,20 @@ class RedactSecretsTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(text, records.redact_secrets(text))
 
+    def test_a_person_keeps_ordinary_words_after_case_variants_of_secret_assignments(self) -> None:
+        for ascii_name, variant in (
+            ("secret", "\u017fecret"),
+            ("CLIENT_SECRET", "CLIENT_\u017fECRET"),
+            ("token", "to\u212aen"),
+        ):
+            for name in (ascii_name, variant):
+                for value, shown in (("staging", "staging"), ("madeup99", "…REDACTED")):
+                    with self.subTest(name=name, value=value):
+                        raw = f"{name}={value}"
+                        expected = f"{name}={shown}"
+                        self.assertEqual(expected, records.redact_secrets(raw))
+                        self.assertEqual(expected, records.safe_text(raw, 4000))
+
     def test_a_person_can_share_case_variants_of_credential_cues_without_the_values(self) -> None:
         for cue in ("pa\u017fsword=", "bEaReR ", "ap\u0131key=", "?s\u0130g=", "To\u212aen "):
             with self.subTest(cue=cue):

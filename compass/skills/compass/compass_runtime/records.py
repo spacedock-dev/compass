@@ -362,7 +362,7 @@ _SECRET_SHAPES: Final = (
         (
             rf"{_AUTH_NAME}[ \t]*(?:[:=]|,){_AUTH_SPACE}*"
             r"(?P<authquote>[\"'])?(?P<authkind>(?:(?P<authparams>(?i:digest|aws4-hmac-sha256))"
-            rf"|[A-Za-z][A-Za-z0-9!#$%&'*+.^_`|~-]*)){_AUTH_SPACE}+"
+            rf"|(?i:[a-z][a-z0-9!#$%&'*+.^_`|~-]*))){_AUTH_SPACE}+"
             r"(?P<authval>(?(authquote)"
             r"(?:(?!(?P=authquote))[^\\\r\n]|\\(?:[^\r\n]|(?=[\r\n]|$)))+"
             r"(?:(?=(?P=authquote))|(?=[\r\n])|$)"
@@ -388,7 +388,7 @@ _SECRET_SHAPES: Final = (
         False,
         (
             r"(?<![\w-])(?i:(?:proxy-)?authorization%3a)(?i:%20|\+)*"
-            r"(?P<encodedkind>[A-Za-z][A-Za-z0-9-]*)(?i:%20|\+)+"
+            r"(?P<encodedkind>(?i:[a-z][a-z0-9-]*))(?i:%20|\+)+"
             r"(?P<encodedval>[^\s\"'`,;&)]+)"
         ),
     ),
@@ -696,6 +696,14 @@ _CURL_HEADER_FLAG: Final = re.compile(
 )
 
 
+def _credential_name_lower(text: str) -> str:
+    # Match IGNORECASE on ASCII letters. Lowercasing alone handles the Kelvin
+    # sign but misses long s and both dotted and dotless I.
+    if not text.isascii():
+        text = text.replace("\u017f", "s").replace("\u0130", "i").replace("\u0131", "i")
+    return text.lower()
+
+
 def _standalone_base64_is_secret(scheme: str, value: str) -> bool:
     if _BASIC_BASE64.fullmatch(value):
         return True
@@ -816,7 +824,7 @@ def _cued_value_is_secret(
     if match.group("cuebearer") is not None:
         return len(value) >= 16 and credential_like
     raw_name = match.group("cuename") or ""
-    name = raw_name.lower()
+    name = _credential_name_lower(raw_name)
     bare_key = name.endswith("key") and not re.search(r"(?i:api_?key)$", raw_name)
     if bare_key and (
         not name.endswith("_key")
@@ -869,7 +877,7 @@ def _mark_secret(
         first, last = match.span(value_group)
         if name == "authorization":
             value = match.group(value_group)
-            kind = match.group("authkind").lower()
+            kind = _credential_name_lower(match.group("authkind"))
             escaped_header = "\\" in match.string[match.start() : match.start("authkind")]
             # Keep a bracket only if the older recognizer left it visible.
             if (
@@ -940,17 +948,16 @@ def _mark_secret(
                 return None
         elif name in {"authbare", "authencoded"}:
             value = match.group(value_group)
-            explicit_basic = name == "authencoded" and match.group("encodedkind").lower() == "basic"
+            kind = _credential_name_lower(match.group("encodedkind") or "")
             if not (
                 _explicit_basic_value_is_secret(
                     value, at_end=bool(_AUTH_VALUE_END.match(match.string, last))
                 )
-                if explicit_basic
+                if kind == "basic"
                 else _auth_value_is_secret(
                     value,
-                    basic=name == "authencoded"
-                    and match.group("encodedkind").lower() in _AUTH_TOKEN_SCHEMES,
-                    bearer=name == "authencoded" and match.group("encodedkind").lower() == "bearer",
+                    basic=kind in _AUTH_TOKEN_SCHEMES,
+                    bearer=kind == "bearer",
                     literal=_literal_bearer_value(value, first, source_slice),
                 )
             ):
@@ -1323,11 +1330,7 @@ def _needs_secret_scan(text: str) -> bool:
         return False
     if any(hint in text for hint in _SECRET_HINTS):
         return True
-    # IGNORECASE also matches long s and both dotted and dotless I in ASCII
-    # cues. Lowercasing alone handles the Kelvin sign but misses those three.
-    if not text.isascii():
-        text = text.replace("\u017f", "s").replace("\u0130", "i").replace("\u0131", "i")
-    lowered = text.lower()
+    lowered = _credential_name_lower(text)
     return any(hint in lowered for hint in _SECRET_CUE_HINTS)
 
 

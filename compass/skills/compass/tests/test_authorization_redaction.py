@@ -837,6 +837,34 @@ class APersonSharingAuthorization(unittest.TestCase):
         for scheme in ("Ba\u017fic", "Bas\u0130c", "Bas\u0131c"):
             self.assert_shared_text(f"{scheme} {value}", f"{scheme} …REDACTED")
 
+    def test_a_person_keeps_header_values_private_across_scheme_spellings(self) -> None:
+        short = base64.b64encode(b"a:b").decode("ascii")
+        mixed = base64.b64encode(b"user:pass").decode("ascii")
+        for ascii_scheme, variant, value in (
+            ("Basic", "Ba\u017fic", short),
+            ("Basic", "Bas\u0130c", short),
+            ("Basic", "Bas\u0131c", short),
+            ("Basic", "Ba\u017f\u0130c", short),
+            ("Basic", "Ba\u017f\u0131c", short),
+            ("Token", "To\u212aen", mixed),
+            ("Negotiate", "Negot\u0130ate", mixed),
+            ("Negotiate", "Negot\u0131ate", mixed),
+        ):
+            for scheme in (ascii_scheme, variant):
+                for template in (
+                    "Authorization: {} {}",
+                    'Authorization: {} "{}"',
+                    'Authorization: "{} {}"',
+                    r"Authorization:\ {}\ {}",
+                    "Authorization%3A%20{}%20{}",
+                    "Proxy-Authorization%3a+{}+{}",
+                ):
+                    with self.subTest(scheme=scheme, template=template):
+                        raw = template.format(scheme, value)
+                        expected = template.format(scheme, "…REDACTED")
+                        self.assertEqual(expected, records.redact_secrets(raw))
+                        self.assertEqual(expected, records.safe_text(raw, 4000))
+
     def test_a_person_can_name_basic_authentication_in_prose(self) -> None:
         for raw in (
             "Authorization: Basic Authentication is deprecated here",
