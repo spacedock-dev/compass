@@ -176,7 +176,7 @@ describe('explicit long preview and Start', () => {
     });
     await page.settle();
     expect(readingPosts(page)).toHaveLength(1);
-    expect(readingPosts(page)[0]?.body).toMatchObject({
+    expect(readingPosts(page)[0]?.body).toEqual({
       mode: 'long',
       plan_binding: LONG_PLAN.binding,
       harness: 'claude',

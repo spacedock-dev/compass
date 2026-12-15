@@ -1,6 +1,16 @@
+import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { goalBox, type } from '../intent/panel.testing';
-import { byAction, json, mountDrift, press, readingPosts } from './testing';
+import {
+  ROUTE,
+  driftBoard,
+  textOf,
+  byAction,
+  json,
+  mountDrift,
+  press,
+  readingPosts,
+} from './testing';
 
 /* Analyze drift over a session whose only goal is the one it set with /goal: the press adopts that goal
    by name, with its words and its time, so the model reads against what the reader sees. */
@@ -26,6 +36,7 @@ describe('Analyze drift on a detected goal', () => {
       expected_prompt: GOAL,
       expected_prompt_at: 500,
       expected_revision: 0,
+      consent_token: ROUTE.consent_token,
     });
   });
 
@@ -58,5 +69,68 @@ describe('Analyze drift on a detected goal', () => {
     await press(byAction('reading-ask'));
     await page.settle();
     expect(readingPosts(page)).toEqual([]);
+  });
+});
+
+describe('a check that saves a found goal first', () => {
+  async function saveWith(route: Record<string, unknown>) {
+    const page = mountDrift({
+      ...goalless,
+      routes: {
+        ...routes,
+        '/api/goal/find': () =>
+          json({
+            ok: true,
+            produced: true,
+            why: '',
+            route: ROUTE,
+            found: {
+              goal: GOAL,
+              found_at: 1000,
+              cites: [{ fact_id: 'u1', ordinal: 1, at: 100, quotes: [GOAL] }],
+            },
+          }),
+        '/api/annotate': () => 'hold',
+      },
+    });
+    await page.settle();
+    await press(screen.getByRole('button', { name: 'Find goal' }));
+    await page.settle();
+    await press(byAction('reading-ask'));
+    expect(readingPosts(page)).toEqual([]);
+    page.state.data = driftBoard({
+      store: { goal: GOAL, revision: 1, lines: [] },
+      payload: { reading_routes: { claude: route } },
+    });
+    await page.release(
+      '/api/annotate',
+      json({
+        ok: true,
+        outcome: 'stored',
+        persisted: true,
+        revision: 1,
+        saved_revision: 1,
+      }),
+    );
+    await page.settle();
+    return page;
+  }
+
+  it('checks the saved revision with the settings the reader saw before saving', async () => {
+    const page = await saveWith({ ...ROUTE, notice_due: false });
+    expect(readingPosts(page).map((p) => p.body)).toMatchObject([
+      { expected_revision: 1, consent_token: ROUTE.consent_token },
+    ]);
+  });
+
+  it('keeps the goal and asks the reader to review settings changed during the save', async () => {
+    const page = await saveWith({ ...ROUTE, consent_token: 'b'.repeat(64), ci_read: 'off' });
+    expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(GOAL);
+    expect(readingPosts(page)).toEqual([]);
+    expect(textOf('.next-session-drift')).toContain('Check settings changed. No check started.');
+    await press(byAction('reading-ask'));
+    expect(readingPosts(page).map((p) => p.body)).toMatchObject([
+      { expected_revision: 1, consent_token: 'b'.repeat(64) },
+    ]);
   });
 });

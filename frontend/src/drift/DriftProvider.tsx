@@ -1,4 +1,5 @@
 import './drift.css';
+import { SEND_SETTINGS_CHANGED } from './sentences';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { payloadSessions } from '../api/bootstrap';
 import { compatSessKey, contextKey, stableProjectKey } from '../api/identity';
@@ -108,7 +109,11 @@ export function DriftProvider({
     liveOn,
     monitor,
     session: view.session,
-    payload: view.payload,
+    // Keep the correction editor in place, but let a refused press show the new disclosure.
+    payload:
+      waiting && ctx.intent.held.requests.get(key)?.message === SEND_SETTINGS_CHANGED
+        ? { ...view.payload, reading_routes: live.payload['reading_routes'] }
+        : view.payload,
     base: view.base,
     project,
     projectKey,

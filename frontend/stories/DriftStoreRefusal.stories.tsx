@@ -1,12 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { STORE_BUSY_PRESS, STORE_UNREADABLE_PRESS } from '../src/drift/sentences';
-import { DriftScenario, fact, type Scenario } from './drift.scenario';
+import { DriftScenario, fact, healthyRoute, type Scenario } from './drift.scenario';
 
-/* Check progress pressed while the store of what the reader typed cannot take the press. The server answers
-   503 with the cause, nothing has started or been spent, and the card names the cause beside the button
-   rather than saying the answer was lost. The sentence is itself the card's polite live region, so what is
-   drawn and what a screen reader is told are one node. */
+/* A refused Check progress press names the cause beside the button and starts no job. */
 
 const meta = {
   title: 'Drift/Store refusal',
@@ -37,7 +34,8 @@ async function pressAnalyze(canvasElement: HTMLElement): Promise<HTMLElement> {
 export const BusyStoreSaysSoAndStartsNothing: Story = {
   ...scenario({
     facts: [PERSON],
-    readingStoreRefusal: {
+    readingRefusal: {
+      status: 503,
       body: { ok: false, reason: 'annotation-store-busy' },
       posts: 0,
     },
@@ -50,7 +48,7 @@ export const BusyStoreSaysSoAndStartsNothing: Story = {
     await expect(card).not.toHaveTextContent('has not been retried');
     // The sentence and the live region are one node, so the two cannot disagree.
     await expect(within(card).getAllByText(STORE_BUSY_PRESS)).toHaveLength(1);
-    await expect(args.scenario.readingStoreRefusal?.posts).toBe(1);
+    await expect(args.scenario.readingRefusal?.posts).toBe(1);
     await expect(card.querySelector('[data-next-analyzing]')).toBeNull();
   },
 };
@@ -58,7 +56,8 @@ export const BusyStoreSaysSoAndStartsNothing: Story = {
 export const UnreadableStoreSaysSoAndPointsAtTheCardNotice: Story = {
   ...scenario({
     facts: [PERSON],
-    readingStoreRefusal: {
+    readingRefusal: {
+      status: 503,
       body: { ok: false, reason: 'annotation-store-unavailable' },
       after: { annotate_unreadable: NOTICE },
       posts: 0,
@@ -81,5 +80,92 @@ export const UnreadableStoreSaysSoAndPointsAtTheCardNotice: Story = {
       card.querySelector('[data-next-drift-pill], .next-session-drift-meter'),
     ).toBeNull();
     await expect(canvasElement.querySelector('[data-next-session-progress]')).toBeNull();
+  },
+};
+
+const RELOAD =
+  'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';
+const REVIEW =
+  'Check settings changed. No check started. Review What is sent, then press Check progress again.';
+
+export const ReaderMustReloadAnOutdatedPage: Story = {
+  ...scenario({
+    facts: [PERSON],
+    readingRefusal: {
+      status: 400,
+      body: {
+        ok: false,
+        produced: false,
+        reason: 'page-outdated',
+        route: { provider: '', reason: 'page-outdated', note: RELOAD },
+      },
+      posts: 0,
+    },
+  }),
+  play: async ({ canvasElement, args }) => {
+    const card = await pressAnalyze(canvasElement);
+    await expect(await within(card).findByText(RELOAD)).toBeVisible();
+    await expect(card).not.toHaveTextContent(REVIEW);
+    await expect(card).not.toHaveTextContent('Reload this page before resuming model calls');
+    await expect(
+      within(canvasElement).queryAllByRole('button', { name: 'Check progress' }),
+    ).toHaveLength(0);
+    await expect(args.scenario.readingRefusal?.posts).toBe(1);
+  },
+};
+
+export const ReaderReviewsTheChangedSettingsBeforePressingAgain: Story = {
+  ...scenario({
+    facts: [PERSON],
+    readingRefusal: {
+      status: 409,
+      body: {
+        ok: false,
+        produced: false,
+        reason: 'send-settings-changed',
+        route: { ...healthyRoute('claude'), consent_token: 'b'.repeat(64), ci_read: 'off' },
+      },
+      posts: 0,
+    },
+  }),
+  play: async ({ canvasElement, args }) => {
+    const card = await pressAnalyze(canvasElement);
+    await expect(await within(card).findByText(REVIEW)).toBeVisible();
+    await expect(card).not.toHaveTextContent(RELOAD);
+    await expect(card).not.toHaveTextContent('A reading is already in progress');
+    await expect(within(card).getByRole('button', { name: 'What is sent' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await waitFor(() =>
+      expect(
+        within(card).getByText('Pull request checks are not read from GitHub or GitLab.'),
+      ).toBeVisible(),
+    );
+    await expect(card).not.toHaveTextContent('with your gh or glab login');
+    await expect(args.scenario.readingRefusal?.posts).toBe(1);
+  },
+};
+
+export const ReaderUpdatesABoardThatCannotConfirmTheSettings: Story = {
+  ...scenario({
+    facts: [PERSON],
+    route: { ...healthyRoute('claude'), consent_token: undefined },
+    readingRefusal: {
+      status: 400,
+      body: { ok: false, reason: 'page-outdated' },
+      posts: 0,
+    },
+  }),
+  play: async ({ canvasElement, args }) => {
+    const card = await pressAnalyze(canvasElement);
+    await expect(
+      await within(card).findByText(
+        'Compass could not confirm what this check would send. No check started. Update and restart Compass on the computer running the board.',
+      ),
+    ).toBeVisible();
+    await expect(card).not.toHaveTextContent(RELOAD);
+    await expect(card).not.toHaveTextContent(REVIEW);
+    await expect(args.scenario.readingRefusal?.posts).toBe(0);
   },
 };

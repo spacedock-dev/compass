@@ -16,6 +16,7 @@ export const SID = 'intent-2';
 export const HARNESS = 'claude';
 
 export const ROUTE = {
+  consent_token: 'a'.repeat(64),
   provider: 'claude',
   harness: 'claude',
   destination: 'api',

@@ -77,6 +77,7 @@ const FOUND = {
 const NOTHING = { ok: true, produced: false, found: null, why: 'none', route: FOUND.route };
 
 const ROUTE = {
+  consent_token: 'a'.repeat(64),
   provider: 'claude',
   harness: 'claude',
   destination: '',
@@ -373,6 +374,9 @@ export const AFoundGoalIsAnalyzedWithoutASaveFirst: Story = {
       .filter((path) => path === '/api/annotate' || path === '/api/reading');
     await expect(paths).toEqual(['/api/annotate', '/api/reading']);
     await expect(sent.find((r) => r.path === '/api/annotate')?.body).toMatchObject({ goal: GOAL });
+    await expect(sent.find((r) => r.path === '/api/reading')?.body).toMatchObject({
+      consent_token: ROUTE.consent_token,
+    });
     await expect(sent.find((r) => r.path === '/api/reading')?.body).not.toHaveProperty('adopt');
   },
 };

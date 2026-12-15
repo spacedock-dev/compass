@@ -113,7 +113,21 @@ describe('Resume changes only the master switch', () => {
   });
 });
 
-describe('the revision a press names is the one the card was drawn against', () => {
+describe('a press uses the settings and revision the reader saw', () => {
+  it('stops the reader before sending if a held card still shows the old check settings', async () => {
+    const page = mountDrift({ session, facts: FACTS, routes });
+    await page.settle();
+    await page.settle();
+    await hold(page);
+    const route = { ...ROUTE, consent_token: 'b'.repeat(64), ci_read: 'off' };
+    await page.poll(later({ reading_routes: { claude: route } }));
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page)).toEqual([]);
+    expect(textOf('.next-session-drift')).toContain('Check settings changed. No check started.');
+    expect(document.querySelector('[data-next-ci-switch="off"]')).not.toBeNull();
+  });
+
   it('refuses with the revision sentence, sending nothing, when the words moved on under a held card', async () => {
     const page = mountDrift({ session, facts: FACTS, routes });
     await page.settle();
