@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2660651,
+    "bytes": 2661447,
     "file": "react.html",
-    "sha256": "2c314a0a1f4f272f0e3939b7b87bb84c475e17a93ad9e8b5906b21d79d45cff7"
+    "sha256": "d7c727d1e546268c889400ac6045b5a469100fcfd0c3680325990ed938f57963"
   },
   "format": 1,
   "frontend": "react",
@@ -555,7 +555,7 @@
       },
       {
         "file": "frontend/src/drift/DriftProvider.tsx",
-        "sha256": "8324df89d7105cd97cb747356979d0c81e88d3405b88b0be648b00325a33aa6e"
+        "sha256": "1aba7f77e906eddc90aa4fad67bc8b909ba8dc49d11cae89640fbea9bb68bbd0"
       },
       {
         "file": "frontend/src/drift/DriftStamp.tsx",
@@ -603,7 +603,7 @@
       },
       {
         "file": "frontend/src/drift/ModelNotice.tsx",
-        "sha256": "98a380ecf14de7d80af57d7415a29cb30838c2022da27d4734304c8b18b6b82c"
+        "sha256": "adbe489804d3abe4091cf07e5561e9a1da718b721309ca090c951fabf700cd68"
       },
       {
         "file": "frontend/src/drift/MonitorQuestion.tsx",
@@ -623,7 +623,7 @@
       },
       {
         "file": "frontend/src/drift/ReadingControl.tsx",
-        "sha256": "eaee84dbf3426a93024649e627bfa90425d7b4e1461d5017d5628712aa2aff55"
+        "sha256": "787c6959a48d5aefa6d64dd03f882dff98543adf4cd22b88cf12f0dae4774047"
       },
       {
         "file": "frontend/src/drift/ReadingResult.tsx",
@@ -651,7 +651,7 @@
       },
       {
         "file": "frontend/src/drift/actions.ts",
-        "sha256": "96245a58dbdfce673237fadba662306e4af1ce7c4bb97c2c00aa5ca0ce4be390"
+        "sha256": "a4e73ca1ccdd43ce9f5429823f2ece693f8518b8b2549b38085592981118ccbb"
       },
       {
         "file": "frontend/src/drift/ciRead.ts",
@@ -923,7 +923,7 @@
       },
       {
         "file": "frontend/src/intent/save.ts",
-        "sha256": "6edbfa54ce43122a3d0d02880e1c8c513de71808d71c93d9e7f4fdcdd48d98f8"
+        "sha256": "d0217b72cff79ce732405c9b54ad6fe6d0173db898320ca0b352db308ca801c7"
       },
       {
         "file": "frontend/src/intent/sentences.ts",
