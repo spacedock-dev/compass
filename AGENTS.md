@@ -629,10 +629,11 @@ choose. Nobody asked for twelve hours; they asked for the work.
 
 ### Models for qualification review and marking
 
-AGY reviewers and blind markers may use Gemini 3.8 Flash at Medium or higher. Select an explicit
-model from the current AGY catalog; the approved Medium and High variants are
-`gemini-3.8-flash-medium` and `gemini-3.8-flash-high`. Keep each review or marking receipt bound
-to its selected model and effort.
+AGY reviewers may use `gemini-4-hydrogen-medium` with effort `medium` or
+`gemini-4-hydrogen-high` with effort `high` now. These are also the selected blind-marker
+models. **AGY blind marking stays paused** until the owner approves and runs a qualification
+of the new models. Keep each receipt bound to its original model and effort. See the
+[owner ruling](docs/abstention/README.md#agy-models-for-review-and-blind-marking).
 
 The scored producer qualification binds its own model separately. The current Claude Code target
 is Sonnet 5.5. Reviewer acceptance and scored producer results retain their separate model identities.

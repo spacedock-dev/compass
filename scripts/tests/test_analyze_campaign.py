@@ -107,6 +107,48 @@ def seed_predecessor(campaign: Campaign, lane: str, *, accept: bool = True) -> N
         campaign.accept(lane, acceptance(campaign, lane))
 
 
+class ReviewReceipts(unittest.TestCase):
+    def test_a_reader_can_verify_current_and_historical_reviews_only_at_the_recorded_effort(
+        self,
+    ) -> None:
+        campaign = importlib.import_module("analyze_campaign")
+        for family in ("gemini-3.8-flash", "gemini-4-hydrogen"):
+            for effort in ("medium", "high"):
+                model = f"{family}-{effort}"
+                with self.subTest(model=model):
+                    self.assertTrue(
+                        campaign.review_receipt_valid({"model": model, "effort": effort})
+                    )
+                    self.assertEqual(
+                        family == "gemini-3.8-flash",
+                        campaign.review_receipt_valid(
+                            {"model": model, "effort": effort}, marking=True
+                        ),
+                    )
+                    other = "high" if effort == "medium" else "medium"
+                    self.assertFalse(
+                        campaign.review_receipt_valid({"model": model, "effort": other})
+                    )
+
+    def test_a_reader_can_verify_only_the_qualified_marker_at_its_recorded_effort(self) -> None:
+        campaign = importlib.import_module("analyze_campaign")
+        medium = {"model": "gemini-4-hydrogen-medium", "effort": "medium"}
+        high = {"model": "gemini-4-hydrogen-high", "effort": "high"}
+        with mock.patch.object(campaign, "QUALIFIED_MARKERS", frozenset({medium["model"]})):
+            self.assertTrue(campaign.review_receipt_valid(medium, marking=True))
+            self.assertFalse(
+                campaign.review_receipt_valid({**medium, "effort": "high"}, marking=True)
+            )
+            self.assertFalse(campaign.review_receipt_valid(high, marking=True))
+
+    def test_a_reader_can_still_verify_both_archived_handoffs(self) -> None:
+        campaign = importlib.import_module("analyze_campaign")
+        for path in (campaign.TENTH_HANDOFF_PATH, campaign.RETRY_HANDOFF_PATH):
+            with self.subTest(path=path):
+                handoff = json.loads(Path(path).read_bytes())
+                self.assertTrue(campaign._reviewed_handoff(handoff))
+
+
 class CampaignFixtureIsolation(unittest.TestCase):
     def test_original_fixture_cannot_discover_published_successor_files(self) -> None:
         module = importlib.import_module("analyze_campaign")

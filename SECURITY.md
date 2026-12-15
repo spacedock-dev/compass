@@ -4970,8 +4970,10 @@ transcript must still hold the same bytes up to the capture, by that packet's ow
 digest. Any mismatch leaves the case synthetic, and the scorer checks it all again. A result
 counts these cases apart from transcript-vouched ones.
 
-For this study only, blind markers and reviewers may run in Antigravity (AGY) on Google's Gemini
-models `gemini-3.8-flash-medium` or `gemini-3.8-flash-high`. Every marking, kind-review and
+For this study only, the owner approved Antigravity (AGY) blind markers and reviewers on
+Google's Gemini models `gemini-3.8-flash-medium` or `gemini-3.8-flash-high` for the October 2026 runs.
+The [current rules](docs/abstention/README.md#agy-models-for-review-and-blind-marking) supersede
+those model choices for new sends. Every marking, kind-review and
 handoff-review receipt in a tenth or retry handoff, and every batch review, names its model and
 effort. The effort is the one the model's name selects, and any other model or effort is
 refused. The operator runs these calls from AGY under their own Google account. The dashboard
@@ -5086,7 +5088,8 @@ Google receives only the approved intent, bounded evidence/screens and marking q
 two independent blind markers and separate kind review, with an arbiter for disagreements.
 These reviews precede producer output. Subsequent batch or handoff reviews may include approved
 producer answers, rubric grades, cited case material and receipt digests/counts. Record
-`gemini-3.8-flash-medium`/`medium` or `gemini-3.8-flash-high`/`high` in every review receipt.
+`gemini-4-hydrogen-medium`/`medium` or `gemini-4-hydrogen-high`/`high` in each new review receipt.
+AGY blind marking stays paused until the owner approves and runs qualification of these models.
 The operator would make these approved calls in AGY under their Google account; the dashboard
 does not send the study to Google. Session ids, source mappings, raw rollouts, account
 identifiers, credentials and ledger files must not be sent. Commands and excerpts may still

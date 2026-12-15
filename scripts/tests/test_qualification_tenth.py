@@ -541,6 +541,24 @@ class QualificationTenth(unittest.TestCase):
         with self.assertRaises(ledger.LedgerError):
             self.current()
 
+    def test_a_reader_can_verify_a_new_review_of_old_marks_but_cannot_substitute_unqualified_marks(
+        self,
+    ) -> None:
+        receipts = self.handoff["receipts"]
+        receipts["kind_review"] = {"model": "gemini-4-hydrogen-medium", "effort": "medium"}
+        receipts["handoff_review"] = {"model": "gemini-4-hydrogen-high", "effort": "high"}
+        for effort in ("medium", "high"):
+            with self.subTest(effort=effort):
+                marking = {"model": f"gemini-3.8-flash-{effort}", "effort": effort}
+                receipts["marking"] = marking
+                self.write_handoff()
+                self.assertEqual(marking, self.current().handoff["receipts"]["marking"])
+        for key in ("kind_review", "handoff_review"):
+            receipts["marking"] = receipts[key]
+            self.write_handoff()
+            with self.subTest(key=key), self.assertRaises(ledger.LedgerError):
+                self.current()
+
     def test_every_receipt_names_an_approved_model_and_its_effort(self) -> None:
         # AGENTS.md: each review or marking receipt is bound to its selected model and effort.
         for name, bad in (
@@ -573,9 +591,10 @@ class QualificationTenth(unittest.TestCase):
                 if bad is not None:
                     altered["review"] = bad
                 current.review_batch("qualification", 0, altered)
+        proof["review"] = {"model": "gemini-4-hydrogen-high", "effort": "high"}
         current.review_batch("qualification", 0, proof)
         written = json.loads((current.receipts / "qualification-0-BATCH.json").read_bytes())
-        self.assertEqual({"model": "gemini-3.8-flash-high", "effort": "high"}, written["review"])
+        self.assertEqual({"model": "gemini-4-hydrogen-high", "effort": "high"}, written["review"])
 
     def test_the_handoff_binds_the_carry_and_both_ceilings(self) -> None:
         for field, bad in (
