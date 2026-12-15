@@ -50,6 +50,7 @@ async function hold(page: ReturnType<typeof mountDrift>) {
   const box = document.querySelector<HTMLTextAreaElement>('#next-cockpit-correction');
   expect(box).not.toBeNull();
   box?.focus();
+  return box;
 }
 
 describe('Resume changes only the master switch', () => {
@@ -114,6 +115,30 @@ describe('Resume changes only the master switch', () => {
 });
 
 describe('a press uses the settings and revision the reader saw', () => {
+  it.each(['drawn', 'live'])(
+    'asks the reader to update before spending when only the %s route lacks a token',
+    async (side) => {
+      const missing = { ...ROUTE, consent_token: undefined };
+      const page = mountDrift({
+        session,
+        facts: FACTS,
+        routes,
+        payload: { reading_routes: { claude: side === 'drawn' ? missing : ROUTE } },
+      });
+      await page.settle();
+      await page.settle();
+      await hold(page);
+      await page.poll(later({ reading_routes: { claude: side === 'live' ? missing : ROUTE } }));
+      await press(byAction('reading-ask'));
+      await page.settle();
+      expect(readingPosts(page)).toEqual([]);
+      expect(textOf('.next-session-drift')).toContain(
+        'Update and restart Compass on the computer running the board.',
+      );
+      expect(textOf('.next-session-drift')).not.toContain('Check settings changed.');
+    },
+  );
+
   it('stops the reader before sending if a held card still shows the old check settings', async () => {
     const page = mountDrift({ session, facts: FACTS, routes });
     await page.settle();
@@ -126,6 +151,39 @@ describe('a press uses the settings and revision the reader saw', () => {
     expect(readingPosts(page)).toEqual([]);
     expect(textOf('.next-session-drift')).toContain('Check settings changed. No check started.');
     expect(document.querySelector('[data-next-ci-switch="off"]')).not.toBeNull();
+  });
+
+  it('keeps the reviewed route visible while the reader holds the editor through a retry and refusal', async () => {
+    const page = mountDrift({
+      session,
+      facts: FACTS,
+      payload: { reading_routes: { claude: { ...ROUTE, ci_read: 'on' } } },
+      routes: { ...routes, '/api/reading': () => 'hold' },
+    });
+    await page.settle();
+    await page.settle();
+    const editor = await hold(page);
+    const next = { ...ROUTE, consent_token: 'b'.repeat(64), ci_read: 'off' };
+    await page.poll(later({ reading_routes: { claude: next } }));
+    const reviewed = () => {
+      expect(document.activeElement).toBe(editor);
+      expect(document.querySelector('[data-next-ci-switch="off"]')).not.toBeNull();
+      expect(document.querySelector('[data-next-ci-switch="on"]')).toBeNull();
+    };
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page)).toEqual([]);
+    reviewed();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page).map((r) => r.body)).toMatchObject([
+      { consent_token: next.consent_token },
+    ]);
+    reviewed();
+    await page.release('/api/reading', json({ ok: false, reason: 'annotation-store-busy' }, 503));
+    await page.settle();
+    expect(readingPosts(page)).toHaveLength(1);
+    reviewed();
   });
 
   it('refuses with the revision sentence, sending nothing, when the words moved on under a held card', async () => {

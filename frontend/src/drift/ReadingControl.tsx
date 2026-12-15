@@ -470,13 +470,7 @@ export function WhatIsSent({
             : 'What is sent'
         }
       >
-        {notice ? (
-          <NoticeBody
-            notice={notice}
-            provider={noticeLabel(notice)}
-            parts={sizes(noticeParts(notice, route))}
-          />
-        ) : parts.length ? (
+        {parts.length ? (
           <DisclosureParts parts={parts} {...(!technical ? { id: DISCLOSURE_ID } : {})} />
         ) : null}
         <p className="next-cockpit-reading-why" data-next-reading-prompt-limit>
@@ -491,6 +485,14 @@ export function WhatIsSent({
         {about ? <p className="next-cockpit-reading-why">{about}</p> : null}
         {off || technical ? null : <TurnOff closes="reading-sent" />}
         {technical ? null : <CiReadSettingNote />}
+        {notice ? (
+          <NoticeBody
+            previous
+            notice={notice}
+            provider={noticeLabel(notice)}
+            parts={sizes(noticeContentParts(notice))}
+          />
+        ) : null}
       </Why>
     </SampleBeside>
   );

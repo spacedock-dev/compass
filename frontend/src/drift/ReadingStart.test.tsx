@@ -189,9 +189,19 @@ const sentText = () =>
   )?.textContent ?? '';
 
 describe('what a reader agrees to send', () => {
-  it.each([undefined, 1, 'a'.repeat(63), 'F'.repeat(64)])(
+  it.each(
+    [
+      undefined,
+      1,
+      'a'.repeat(63),
+      'F'.repeat(64),
+      ['a'.repeat(64)],
+      'x' + 'a'.repeat(64),
+      'a'.repeat(64) + 'x',
+    ].map((consent_token) => ({ consent_token })),
+  )(
     'asks the reader to update an incompatible board before sending anything (case %#)',
-    async (consent_token) => {
+    async ({ consent_token }) => {
       const page = mountDrift({
         payload: { reading_routes: { claude: { ...ROUTE, consent_token } } },
       });
@@ -354,7 +364,17 @@ describe('notices and the durable off switch', () => {
     expect(sentText()).not.toContain('first.example');
   });
 
-  it('names the provider the notice was recorded for after the route falls back to another', async () => {
+  it('shows the reader the next destination separately from the previous provider notice', async () => {
+    const next = {
+      ...ROUTE,
+      provider: 'codex',
+      label: 'Codex',
+      fallback: true,
+      consent_token: 'b'.repeat(64),
+      words_destination: 'second.example',
+      disclosure: 'This sends the session to Codex at second.example.',
+      disclosure_parts: ['Codex words.', 'To: second.example'],
+    };
     const page = mountDrift({
       payload: fresh,
       routes: {
@@ -369,22 +389,26 @@ describe('notices and the durable off switch', () => {
     await page.poll({
       ...(page.state.data as object),
       generated: 1200,
-      reading_routes: {
-        claude: {
-          ...ROUTE,
-          provider: 'codex',
-          label: 'Codex',
-          fallback: true,
-          disclosure: 'This sends the session to Codex.',
-          disclosure_parts: ['Codex words.'],
-        },
-      },
+      reading_routes: { claude: next },
     });
+    const accordion = screen.getByRole('button', { name: 'What is sent to Codex' });
+    await press(accordion);
+    expect(accordion.getAttribute('aria-expanded')).toBe('true');
     const shown = sentText();
+    expect(shown).toContain('To: second.example');
+    expect(shown.indexOf('second.example')).toBeLessThan(shown.indexOf('Previous check notice'));
+    expect(shown.indexOf('Previous check notice')).toBeLessThan(shown.indexOf('first.example'));
     expect(shown).toContain('Provider: Claude Code');
     expect(shown).toContain('first.example');
     expect(shown).not.toContain('Provider: Codex');
     expect(shown).toContain("The session's words and the agent's messages.");
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page)).toHaveLength(2);
+    expect(readingPosts(page)[1]?.body).toMatchObject({
+      provider: next.provider,
+      consent_token: next.consent_token,
+    });
   });
 
   it('draws one Pause model calls beside a notice when no disclosure popover is drawn', async () => {

@@ -198,7 +198,7 @@ export async function askForReading(
   if (foundGoal(input)) {
     const saved = await saveFoundGoal(intent, identity, session, press.signal);
     const fresh = saved ? pressDetails(ctx, identity) : null;
-    if (!fresh) {
+    if (!fresh || !saved) {
       pendingEnd(intent, control, press);
       held.requests.set(key, {
         ...request,
@@ -209,21 +209,24 @@ export async function askForReading(
       held.notify();
       return;
     }
-    expected = nextNumber(annotationOf(fresh.session)?.['revision']) || 0;
-    // The save refreshes the board. Its revision is new, but the reader agreed to the original send.
+    const currentRevision = nextNumber(annotationOf(fresh.session)?.['revision']);
     const afterSave = plan
       ? SAVED_LONG_GOAL
-      : reviewSettings(readingRoute(fresh.payload, fresh.session));
-    if (afterSave) {
+      : routeRefusal(fresh.payload, fresh.session) ||
+        reviewSettings(readingRoute(fresh.payload, fresh.session));
+    if (afterSave || saved.revision === null || saved.revision !== currentRevision) {
       pendingEnd(intent, control, press);
       held.requests.set(key, {
         ...request,
         pending: false,
-        message: afterSave,
+        message:
+          afterSave ||
+          'No check started. Review the saved goal before pressing Check progress again.',
       });
       held.notify();
       return;
     }
+    expected = saved.revision;
   }
   const reading = intentForReading(shell, identity);
   const adoption = reading?.adoption ?? {};
@@ -413,7 +416,10 @@ export async function askForReading(
   } finally {
     note.pending = false;
     pendingEnd(intent, control, press);
-    requestFocus(ctx, drawn.focusKey ?? `reading:${key}`);
+    // A settings retry can finish while the reader is still editing a correction.
+    if (request?.message !== SEND_SETTINGS_CHANGED || ctx.drift.editor.focused !== key) {
+      requestFocus(ctx, drawn.focusKey ?? `reading:${key}`);
+    }
   }
 }
 

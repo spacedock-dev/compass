@@ -73,7 +73,12 @@ describe('Analyze drift on a detected goal', () => {
 });
 
 describe('a check that saves a found goal first', () => {
-  async function saveWith(route: Record<string, unknown>) {
+  async function saveWith(
+    route: Record<string, unknown>,
+    goal = GOAL,
+    revision = 1,
+    receipt = json({ ok: true, outcome: 'stored', persisted: true, revision, saved_revision: 1 }),
+  ) {
     const page = mountDrift({
       ...goalless,
       routes: {
@@ -99,28 +104,52 @@ describe('a check that saves a found goal first', () => {
     await press(byAction('reading-ask'));
     expect(readingPosts(page)).toEqual([]);
     page.state.data = driftBoard({
-      store: { goal: GOAL, revision: 1, lines: [] },
+      store: { goal, revision, lines: [] },
       payload: { reading_routes: { claude: route } },
     });
-    await page.release(
-      '/api/annotate',
-      json({
-        ok: true,
-        outcome: 'stored',
-        persisted: true,
-        revision: 1,
-        saved_revision: 1,
-      }),
-    );
+    await page.release('/api/annotate', receipt);
     await page.settle();
     return page;
   }
+
+  it('waits for the reader to press again if another tab replaced the goal after the save', async () => {
+    const latest = 'Ship the replacement goal';
+    const page = await saveWith(ROUTE, latest, 2);
+    expect(readingPosts(page)).toEqual([]);
+    expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(latest);
+    expect(textOf('.next-session-drift')).toContain(
+      'Review the saved goal before pressing Check progress again.',
+    );
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page).map((p) => p.body)).toMatchObject([{ expected_revision: 2 }]);
+  });
+
+  it('asks the reader to review a matching goal when the save reply was lost', async () => {
+    const page = await saveWith(ROUTE, GOAL, 1, new Response('not json'));
+    expect(readingPosts(page)).toEqual([]);
+    expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(GOAL);
+    expect(textOf('.next-session-drift')).toContain(
+      'Review the saved goal before pressing Check progress again.',
+    );
+  });
 
   it('checks the saved revision with the settings the reader saw before saving', async () => {
     const page = await saveWith({ ...ROUTE, notice_due: false });
     expect(readingPosts(page).map((p) => p.body)).toMatchObject([
       { expected_revision: 1, consent_token: ROUTE.consent_token },
     ]);
+  });
+
+  it('shows the reader why the route is unavailable after saving the goal', async () => {
+    const note = 'No reader is available on this machine.';
+    const page = await saveWith({ provider: '', note });
+    expect(readingPosts(page)).toEqual([]);
+    expect(screen.getByRole('region', { name: 'Goal' }).textContent).toContain(GOAL);
+    const shown = textOf('.next-session-drift');
+    expect(shown).toContain(note);
+    expect(shown).not.toContain('Update and restart Compass');
+    expect(shown).not.toContain('Check settings changed');
   });
 
   it('keeps the goal and asks the reader to review settings changed during the save', async () => {

@@ -7,9 +7,13 @@ import { json, mountDrift, press, readingPosts, ROUTE, driftBoard, POLICY } from
 
 const gets = (page: ReturnType<typeof mountDrift>) =>
   page.state.requests.filter((r) => r.path === '/api/reading-long-plan');
-async function opened(over: Record<string, unknown> = {}, reply = { ok: true, produced: false }) {
+async function opened(
+  over: Record<string, unknown> = {},
+  reply = { ok: true, produced: false },
+  route: Record<string, unknown> = ROUTE,
+) {
   const page = mountDrift({
-    payload: { reading_routes: { claude: { ...ROUTE, ci_read: 'on' } } },
+    payload: { reading_routes: { claude: { ...route, ci_read: 'on' } } },
     routes: {
       '/api/reading-long-plan': () => json({ ok: true, long_plan: { ...LONG_PLAN, ...over } }),
       '/api/reading': () => json(reply),
@@ -25,6 +29,16 @@ async function opened(over: Record<string, unknown> = {}, reply = { ok: true, pr
 }
 
 describe('explicit long preview and Start', () => {
+  it('lets the reader start a bound long analysis without an ordinary check token', async () => {
+    const page = await opened({}, undefined, { ...ROUTE, consent_token: undefined });
+    await press(screen.getByRole('button', { name: 'Start long analysis' }));
+    await page.settle();
+    expect(readingPosts(page).map((r) => r.body)).toMatchObject([
+      { mode: 'long', plan_binding: LONG_PLAN.binding },
+    ]);
+    expect(readingPosts(page)[0]?.body).not.toHaveProperty('consent_token');
+  });
+
   it('adopts a drafted source goal first and starts only after a fresh preview and another press', async () => {
     const session = { first_prompt: 'Ship the queue', first_prompt_at: 100 };
     let saved = false;

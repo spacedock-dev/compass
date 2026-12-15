@@ -311,6 +311,7 @@ async function saveWork(
   signal: AbortSignal,
   chain: Chain | null,
   fromNow = false,
+  receipt?: { revision: number | null },
 ): Promise<string | null> {
   const input = readInput(ctx, identity, row);
   if (!input) return null;
@@ -424,6 +425,18 @@ async function saveWork(
     return 'error';
   }
   const kind = outcomeKind(saved);
+  // A later writer can already own saved.revision. Only saved_revision identifies this write.
+  const own = saved.saved_revision;
+  if (
+    receipt &&
+    found &&
+    saved.persisted &&
+    typeof own === 'number' &&
+    Number.isSafeInteger(own) &&
+    own > 0
+  ) {
+    receipt.revision = own;
+  }
   /* A draft goes only where the words are on disk, which is a minted revision or a repeat of the one already
      there, and only while its box still holds what was sent. `persisted:false` leaves the revision in this
      process alone, and the next collection reloads the file and drops it: dropping the draft then destroyed
@@ -468,16 +481,17 @@ function sayReadsFrom(ctx: Ctx, identity: SessionIdentity, key: string): string 
 }
 
 /* Saves the goal a "Find goal" press found as typed words, for the press that reads against it, and answers
-   whether it landed. The found source is not one the server adopts from (its words are a model's, not a prompt's
+   its locked revision when confirmed. The found source is not one the server adopts from (its words are a model's, not a prompt's
    own), so it is stored as the reader's typed goal, which is what a saved found goal is. */
 export async function saveFoundGoal(
   ctx: Ctx,
   identity: SessionIdentity,
   row: Row,
   signal: AbortSignal,
-): Promise<boolean> {
-  const kind = await saveWork(ctx, identity, row, signal, null);
-  return kind === 'saved';
+): Promise<{ revision: number | null } | null> {
+  const receipt = { revision: null };
+  const kind = await saveWork(ctx, identity, row, signal, null, false, receipt);
+  return kind === 'saved' ? receipt : null;
 }
 
 /* Save intent: both fields in one write. The typed arm of `/api/annotate` takes `goal` and `lines` together,

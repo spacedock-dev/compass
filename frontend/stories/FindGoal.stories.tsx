@@ -99,7 +99,11 @@ const POLICY = {
   limit: 100,
 };
 
+const OTHER_GOAL = 'Ship the revised queue.';
+const UNAVAILABLE = 'No reader is available on this machine.';
+
 interface Setup {
+  readonly afterSave?: 'replaced' | 'lost' | 'unavailable';
   readonly session?: Record<string, unknown>;
   readonly policy?: Record<string, unknown>;
   readonly route?: Record<string, unknown>;
@@ -149,7 +153,12 @@ function Harness({ setup }: { readonly setup?: Setup }) {
             reading_check: 'passed',
             intent_revision: 'r1',
             reading: { ...POLICY, ...(setup?.policy ?? {}) },
-            reading_routes: { [harness]: { ...ROUTE, harness, ...(setup?.route ?? {}) } },
+            reading_routes: {
+              [harness]:
+                saved && setup?.afterSave === 'unavailable'
+                  ? { provider: '', note: UNAVAILABLE }
+                  : { ...ROUTE, harness, ...(setup?.route ?? {}) },
+            },
             projects: [
               { project: 'alpha/app', project_key: '/repo/alpha', sessions: [`${harness}:s1`] },
             ],
@@ -167,11 +176,11 @@ function Harness({ setup }: { readonly setup?: Setup }) {
                 first_prompt_at: 1_760_000_100,
                 latest_prompt: SECOND,
                 latest_prompt_at: 1_760_000_300,
-                annotation_goal: saved ? GOAL : '',
+                annotation_goal: saved ? (setup?.afterSave === 'replaced' ? OTHER_GOAL : GOAL) : '',
                 annotation_goal_why: saved ? '' : 'No goal typed for this session.',
                 annotation_lines_why: 'No expected outcome typed.',
-                annotation_revision: saved ? 1 : 0,
-                annotation_revision_count: saved ? 1 : 0,
+                annotation_revision: saved ? (setup?.afterSave === 'replaced' ? 2 : 1) : 0,
+                annotation_revision_count: saved ? (setup?.afterSave === 'replaced' ? 2 : 1) : 0,
                 annotation_at: saved ? 1_760_000_950 : null,
                 ...(saved ? { annotation_goal_saved_at: 1_760_000_950 } : {}),
                 annotation_goal_source: '',
@@ -203,7 +212,14 @@ function Harness({ setup }: { readonly setup?: Setup }) {
             });
           }
           saved = true;
-          return json({ ok: true, persisted: true, outcome: 'stored' });
+          if (setup?.afterSave === 'lost') return new Response('');
+          return json({
+            ok: true,
+            persisted: true,
+            outcome: 'stored',
+            revision: 1,
+            saved_revision: 1,
+          });
         }
         if (url === '/api/reading') return json({ ok: true, produced: false });
         if (url === '/api/goal/find') {
@@ -375,10 +391,44 @@ export const AFoundGoalIsAnalyzedWithoutASaveFirst: Story = {
     await expect(paths).toEqual(['/api/annotate', '/api/reading']);
     await expect(sent.find((r) => r.path === '/api/annotate')?.body).toMatchObject({ goal: GOAL });
     await expect(sent.find((r) => r.path === '/api/reading')?.body).toMatchObject({
+      expected_revision: 1,
       consent_token: ROUTE.consent_token,
     });
     await expect(sent.find((r) => r.path === '/api/reading')?.body).not.toHaveProperty('adopt');
   },
+};
+
+async function stoppedAfterSave(canvas: HTMLElement, goal: string, message: string) {
+  const view = within(await intentCard(canvas));
+  await userEvent.click(await view.findByRole('button', { name: 'Find goal' }));
+  await waitFor(() => expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue(GOAL));
+  const [check] = await within(canvas).findAllByRole('button', { name: 'Check progress' });
+  if (!check) throw new Error('Missing Check progress');
+  await userEvent.click(check);
+  await waitFor(() => expect(canvas).toHaveTextContent(message));
+  await expect(within(await intentCard(canvas)).getByText(goal)).toBeVisible();
+  await expect(canvas).not.toHaveTextContent('Update and restart Compass');
+  await expect((window.__findRequests ?? []).filter((r) => r.path === '/api/reading')).toHaveLength(
+    0,
+  );
+}
+
+const REVIEW_SAVED =
+  'No check started. Review the saved goal before pressing Check progress again.';
+
+export const ANewerGoalNeedsAnotherPress: Story = {
+  args: { setup: { afterSave: 'replaced' } },
+  play: async ({ canvasElement }) => stoppedAfterSave(canvasElement, OTHER_GOAL, REVIEW_SAVED),
+};
+
+export const ALostSaveReplyNeedsAnotherPress: Story = {
+  args: { setup: { afterSave: 'lost' } },
+  play: async ({ canvasElement }) => stoppedAfterSave(canvasElement, GOAL, REVIEW_SAVED),
+};
+
+export const TheGoalStaysSavedWhenTheReaderIsUnavailable: Story = {
+  args: { setup: { afterSave: 'unavailable' } },
+  play: async ({ canvasElement }) => stoppedAfterSave(canvasElement, GOAL, UNAVAILABLE),
 };
 
 export const AStaleFindCanBeRepeatedAndSaved: Story = {
