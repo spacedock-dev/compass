@@ -3158,6 +3158,23 @@ class IntentRevisionTest(unittest.TestCase):
         self.assertEqual(first, self._revision())
         self.assertNotIn("Private goal", first)
 
+    def test_a_reader_sees_the_same_intent_revision_after_forgetting_only_check_history(
+        self,
+    ) -> None:
+        self._annotate()
+        annotation_store.record_withheld(
+            self.config,
+            self.state,
+            "pi",
+            "off-board",
+            reason=runtime_reading.WITHHELD_MODEL_FAILED,
+            spent=True,
+            completed_at=self.NOW,
+        )
+        before = self._revision()
+        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
+        self.assertEqual(before, self._revision())
+
     def test_off_board_discard_changes_the_token(self) -> None:
         absent = self._revision()
         self._annotate()
