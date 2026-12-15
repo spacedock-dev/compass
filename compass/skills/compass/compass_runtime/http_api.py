@@ -5205,6 +5205,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         self._keep_outcome = outcome
         if outcome in {annotation_store.OUTCOME_STORED, annotation_store.OUTCOME_UNCHANGED}:
+            # Keep survives even a later refusal, which may never start a job to refresh the board.
+            application.state.snapshot.clear()
             return True
         self._send(
             self._reading_json({"ok": False, "produced": False, "adoption_refused": True}),

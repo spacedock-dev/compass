@@ -241,6 +241,27 @@ class APersonAnalyzesADraft(unittest.TestCase):
     def entry(self) -> Any:
         return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
 
+    def test_a_reader_sees_the_kept_draft_immediately_when_an_outdated_page_cannot_start_analysis(
+        self,
+    ) -> None:
+        through = 1_700_000_050.0
+        payload = {**self.payload, "settle_through": through}
+        payload.pop("consent_token", None)
+        with (
+            self.route._counting_model(harness="claude") as calls,
+            self.route._serving(self.application) as port,
+        ):
+            self.assertFalse(self.route._data(port)["sessions"][0].get("annotation_goal"))
+            status, raw = self.route._post(port, payload)
+            reply = json.loads(raw)
+            self.assertEqual(
+                (400, "page-outdated", "stored"), (status, reply["reason"], reply["settled"])
+            )
+            self.assertEqual([], calls)
+            row = self.route._data(port)["sessions"][0]
+            self.assertEqual("Build the parser", row.get("annotation_goal"))
+            self.assertEqual(through, row.get("annotation_settled_through"))
+
     def test_a_persons_discard_survives_keep_when_no_analysis_starts(self) -> None:
         # Losing the Keep opt-in to the locked discard guard resurrects the
         # draft: both the unsaved page and a discard publish revision zero.

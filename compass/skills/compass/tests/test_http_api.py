@@ -6459,6 +6459,9 @@ class ReadingRouteTest(unittest.TestCase):
                             after, runtime_reading_route.CI_READ_PART in route["disclosure"]
                         )
                         self.assertTrue(route["consent_token"] != drawn["consent_token"])
+                        refreshed = self._data(port)["reading_routes"]["pi"]
+                        self.assertEqual(moved, refreshed["words_destination"])
+                        self.assertTrue(refreshed["consent_token"] == route["consent_token"])
                         status, _ = self._post(
                             port, {**drawn, "consent_token": route["consent_token"]}
                         )
