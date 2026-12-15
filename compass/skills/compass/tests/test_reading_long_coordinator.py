@@ -17,6 +17,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    drift_view,
     observer,
     reading,
     reading_evidence,
@@ -541,6 +542,51 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         )
         self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
 
+    def copied_case(self, copies: int, expected_open: int) -> annotation_store.Annotation:
+        # History keeps only the latest direction time. Count all open directions
+        # on the page using the exact facts handed to history.
+        with mock.patch.object(
+            reading_evidence, "capture", wraps=reading_evidence.capture
+        ) as capture:
+            saved = self.actual_case(history=True, copies=copies)
+        row = dict(self.fixture.row)
+        row.update({f"annotation_{k}": v for k, v in annotation_store.published(saved).items()})
+        context = {"semantic": {"facts": list(capture.call_args.args[1])}}
+        view = drift_view.derive(row, {"annotate": True}, context)
+        self.assertEqual(expected_open, view["unsettled_count"])
+        return saved
+
+    def test_a_reader_keeps_the_long_check_level_after_pasting_a_correction(self) -> None:
+        saved = self.copied_case(copies=2, expected_open=0)
+        fixture = self.fixture
+        key = reading_evidence.project_key(fixture.row)
+        verdict = reading_evidence.held(
+            saved,
+            fixture.row,
+            mark=semantic_history.mark_for(fixture.config, fixture.env.state, key),
+            transcript_bytes=os.stat(fixture.source.path).st_size,
+            floor=annotation_store.direction_floor(saved, fixture.row),
+        )
+        record = saved["reading_evidence"]
+        assert record is not None
+        self.assertEqual(
+            (None, [{"at": fixture.now, "outcome": "high"}], reading_evidence.Held(True)),
+            (record["direction_at"], saved.get("check_attempts"), verdict),
+        )
+
+    def test_a_reader_still_has_an_open_direction_before_a_copied_correction(self) -> None:
+        saved = self.copied_case(copies=1, expected_open=1)
+        evidence = self.fixture.collection.evidence
+        assert evidence is not None
+        copy, first = [f for f in evidence.facts if f["type"] == "user_message"]
+        self.assertLess(first["at"], copy["at"])
+        record = saved["reading_evidence"]
+        assert record is not None
+        self.assertEqual(first["at"], record["direction_at"])
+        self.assertEqual(
+            [{"at": self.fixture.now, "outcome": "not_enough"}], saved.get("check_attempts")
+        )
+
     def test_a_reader_keeps_one_check_for_a_long_reading_with_two_calls(self) -> None:
         saved = self.actual_case(history=True, settled=True)
         self.assertEqual([{"at": self.fixture.now, "outcome": "high"}], saved.get("check_attempts"))
@@ -761,6 +807,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         preflight: str = "",
         target_change: str = "",
         history: bool = False,
+        copies: int = 0,
         settled: bool = False,
         keep_after_snapshot: bool = False,
         final_reply: str = "",
@@ -773,6 +820,12 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         fixture.make_case(
             ci_state="ready" if unstopped == "ci" else "unbound", large=unstopped == "evidence"
         )
+        if copies:
+            assert fixture.collection.evidence is not None
+            prompts = [f for f in fixture.collection.evidence.facts if f["type"] == "user_message"]
+            fixture.row[reading.COPIED_PROMPTS] = [
+                {"fact_id": f["fact_id"]} for f in prompts[:copies]
+            ]
         if keep_after_snapshot:
             self.assertIsNone(fixture.row.get("annotation_settled_through"))
             self.assertEqual(

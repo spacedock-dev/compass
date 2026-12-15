@@ -4002,9 +4002,12 @@ the measured note that DEC-23 reads the root session's calls alone.
    `agent-<kind>-<id>` is a forked context, not a subagent: compaction, an aside question and a
    prompt suggestion replay the parent's context under the parent's own call ids, so reading them
    would count the parent's calls twice. A sidechain record inside the parent's own file is not read.
-   A teammate of an agent team, which writes its own top-level transcript, and the older layout's
-   `agent-*.jsonl` beside the project's sessions, are not read here; their checks count toward no
-   session yet.
+   In the [Claude Code capture](captures/claude/teammate-launch-2.1.347-macos.jsonl), a teammate
+   running in its own pane wrote a separate transcript beside the lead's. A teammate running in
+   the lead's process wrote a sidechain in the lead's `subagents/` directory. Its file name
+   included the teammate's name, so the id failed the plain hexadecimal check. Neither teammate's
+   checks count here. The older layout's `agent-*.jsonl` files beside the project's sessions
+   also stay outside this count.
 2. A subagent's checks count for the parent, read by the same parser and the same rules. A
    check's identity is still its directory and its segment, whoever ran it, so a check the parent
    and a subagent both ran is one check: its latest run counts, chosen by result time, and

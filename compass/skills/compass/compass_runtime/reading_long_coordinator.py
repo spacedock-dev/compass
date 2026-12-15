@@ -7,11 +7,10 @@ import threading
 import time
 from copy import deepcopy
 from dataclasses import replace
-from itertools import chain
 from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
-from . import ci_read, reading, reading_evidence, reading_preparation, semantic_history, supervise
+from . import reading, reading_evidence, reading_preparation, semantic_history, supervise
 from . import reading_long_admission as admission
 from . import reading_long_context as context_owner
 from . import reading_long_control as control
@@ -25,7 +24,7 @@ from . import reading_long_worker as worker
 from . import reading_source_collect as source
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from .aggregate import Application
 
@@ -283,6 +282,7 @@ def finish_withheld(
 def _evidence(
     inputs: dict[str, Any],
     collected: source.Collection,
+    facts: tuple[Mapping[str, Any], ...],
     assessment: reading.Assessment,
     mark: dict[str, Any] | None,
 ) -> reading_evidence.Record | None:
@@ -291,7 +291,7 @@ def _evidence(
     streams = collected.snapshot.streams if collected.snapshot is not None else ()
     return reading_evidence.capture(
         inputs["row"],
-        collected.evidence.facts if collected.evidence is not None else (),
+        facts,
         assessment,
         floor=annotation_store.direction_floor(inputs["entry"], inputs["row"]),
         transcript_bytes=streams[0].stamp[2] if streams else None,
@@ -315,6 +315,7 @@ def _completed(
         finished.assessment is None
         or finished.result is None
         or finished.frozen_context is None
+        or mapped.prepared is None
         or mapped.budget is None
         or finished.state not in ("resolved", "partial")
     ):
@@ -329,30 +330,26 @@ def _completed(
         return
     try:
         with mapped.budget.stage() as stage:
-            # Actual original frozen facts, including the owned CI read; never
-            # substitute the selected packet's ledger for the concern-clearing proof.
-            ci = mapped.ci.value() if mapped.ci is not None else None
-            ci_facts = (
-                ci_read.facts(ci, active.job.harness, active.job.sid) if ci is not None else []
-            )
-            stage.keep(ci_facts)
+            # The full prepared facts retain copied-message marks and CI evidence.
+            # The selected packet alone cannot prove that a concern cleared.
+            facts = mapped.prepared.inputs.facts
             on_a_check = (
                 reading.lines_on_a_check(
                     finished.assessment,
-                    chain(collected.evidence.facts if collected.evidence else (), ci_facts),
+                    facts,
                 )
                 if finished.state == "resolved"
                 else frozenset()
             )
             stage.keep(on_a_check)
             inputs = started.inputs
-            evidence = _evidence(inputs, collected, finished.assessment, mark)
+            evidence = _evidence(inputs, collected, facts, finished.assessment, mark)
             check_level = reading_evidence.check_level(
                 inputs["row"],
                 inputs["entry"]["revisions"][-1],
                 finished.assessment,
                 evidence,
-                chain(collected.evidence.facts if collected.evidence else (), ci_facts),
+                facts,
                 collected.evidence.scan if collected.evidence else {},
                 collected.recovered_sources or (),
                 settled_through=(inputs["entry"].get("settled") or {}).get("through"),
