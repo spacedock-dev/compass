@@ -2048,6 +2048,114 @@ class AReadingIsKeptBesideTheWordsItReadTest(unittest.TestCase):
         base.update(over)
         return base
 
+    def test_a_reader_keeps_only_the_last_twenty_spent_checks_per_goal_across_edits(self) -> None:
+        args = (self.config, self.state, "claude", "s1")
+        for index in range(22):
+            annotation_store.record_withheld(
+                *args,
+                reason=runtime_reading.WITHHELD_MODEL_FAILED,
+                spent=True,
+                job_id=f"{index:x}",
+                completed_at=100 + index,
+            )
+        (active,) = annotation_store.active(self.config, self.state)
+        self.assertEqual(20, len(active.get("check_attempts", [])))
+        annotation_store.record_withheld(
+            *args, reason=runtime_reading.WITHHELD_CANCELLED, spent=True, job_id="15"
+        )
+        annotation_store.record_withheld(
+            *args, reason=runtime_reading.WITHHELD_LEDGER_EMPTY, spent=False, job_id="aa"
+        )
+        annotation_store.annotate(*args, goal="Edit the flag", now=150)
+        annotation_store.annotate(self.config, self.state, "pi", "s1", goal="Other", now=160)
+        entries = annotation_store.load(self.config)
+        entry = annotation_store.find(entries, "claude", "s1")
+        assert entry is not None
+        self.assertEqual(22, self._published()["reading_count"])
+        self.assertEqual(
+            [{"at": at, "outcome": "failed"} for at in range(102, 122)],
+            entry.get("check_attempts"),
+        )
+        self.assertNotIn("check_attempts", annotation_store.find(entries, "pi", "s1") or {})
+        self.assertNotIn("check_attempts", self._published())
+
+    def test_a_reader_keeps_a_late_check_as_discarded_without_replacing_the_answer(self) -> None:
+        args = (self.config, self.state, "claude", "s1")
+        for stamp, end in ((100, 110), (80, 120)):
+            annotation_store.record_reading(
+                *args,
+                assessment=self._assessment(read_at=stamp),
+                completed_at=end,
+                check_level="arbitrary prose",
+            )
+        path = Path(annotation_store.store_path(self.config))
+        entry = json.loads(path.read_bytes())["entries"][0]
+        self.assertEqual(100, self._published()["assessment"]["read_at"])
+        self.assertEqual(
+            [{"at": 110, "outcome": "not_enough"}, {"at": 120, "outcome": "discarded"}],
+            entry.get("check_attempts"),
+        )
+        annotation_store.clear(*args)
+        annotation_store.record_withheld(
+            *args, reason=runtime_reading.WITHHELD_MODEL_FAILED, spent=True
+        )
+        self.assertNotIn("check_attempts", path.read_text())
+
+    def test_a_reader_gets_no_invented_checks_or_free_text_from_an_old_or_damaged_file(
+        self,
+    ) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        raw = json.loads(path.read_bytes())
+        row = raw["entries"][0]
+        row.update(readings=50, assessment=self._assessment(read_at=20))
+        path.write_text(json.dumps(raw))
+        (legacy,) = annotation_store.load(self.config)
+        self.assertNotIn("check_attempts", legacy)
+        valid = [{"at": n, "outcome": "high"} for n in range(1, 22)]
+        row["check_attempts"] = valid
+        path.write_text(json.dumps(raw))
+        (bounded,) = annotation_store.load(self.config)
+        self.assertEqual(valid[-20:], bounded.get("check_attempts"))
+        row["check_attempts"] = [
+            valid[-1],
+            None,
+            {"at": True, "outcome": "medium"},
+            {"at": -1, "outcome": "failed"},
+            {"at": "words", "outcome": "failed"},
+            {"at": 50, "outcome": "free text"},
+            {"at": 51, "outcome": []},
+            {"at": 52, "outcome": "medium", "detail": "private"},
+        ]
+        path.write_text(json.dumps(raw))
+        (loaded,) = annotation_store.load(self.config)
+        self.assertEqual([valid[-1]], loaded.get("check_attempts"))
+        planted: Any = {**loaded, "check_attempts": row["check_attempts"]}
+        self.assertTrue(annotation_store.save(self.config, (planted,)))
+        saved = json.loads(path.read_bytes())["entries"][0]
+        self.assertEqual([valid[-1]], saved.get("check_attempts"))
+        self.assertEqual(50, self._published()["reading_count"])
+
+    def test_a_reader_can_forget_checks_with_annotations_off_and_keep_their_last_reading(
+        self,
+    ) -> None:
+        args = (self.state, "claude", "s1")
+        annotation_store.record_reading(
+            self.config, *args, assessment=self._assessment(read_at=100)
+        )
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        off = dataclasses.replace(self.config, annotations_enabled=False)
+        annotation_store.record_withheld(
+            off, *args, reason=runtime_reading.WITHHELD_MODEL_FAILED, spent=True
+        )
+        self.assertEqual(before, path.read_bytes())
+        expected = self._published()
+        self.assertIn(b"check_attempts", before)
+        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(off))
+        self.assertNotIn(b"check_attempts", path.read_bytes())
+        self.assertEqual(expected, self._published())
+        self.assertEqual(annotation_store.FORGET_NOTHING, annotation_store.forget(off))
+
     def test_reading_time_survives_a_restart_and_legacy_age_is_unknown(self) -> None:
         for supplied, expected in (({}, None), ({"read_at": 90.0}, 90.0)):
             with self.subTest(supplied=supplied):

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import annotations as annotation_store
 from . import (
+    levels,
     reading,
     reading_evidence,
     reading_final_call,
@@ -117,6 +118,7 @@ def withheld(
                 publication["harness"],
                 publication["sid"],
                 reason=reason,
+                completed_at=marker["terminal_at"],
                 spent=inspected.exact.calls > 0,
                 job_id=marker["job_id"],
                 long_target=annotation_store.LongTarget(
@@ -319,6 +321,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
     source_current: Callable[[], bool],
     diagnostic_sink: Callable[[str], None],
     evidence: reading_evidence.Record | None = None,
+    check_level: str = levels.NOT_ENOUGH,
 ) -> tuple[bool, str]:
     reason = ""
 
@@ -349,6 +352,7 @@ def _write_completed(  # noqa: PLR0913 - one already-locked publication and its 
             publication["sid"],
             assessment=assessment,
             completed_at=marker["terminal_at"],
+            check_level=check_level,
             on_a_check=on_a_check,
             job_id=marker["job_id"],
             long_target=annotation_store.LongTarget(
@@ -378,6 +382,7 @@ def completed(  # noqa: PLR0913, PLR0911 - ordered closed publication gates and 
     on_a_check: Collection[str] = (),
     diagnostic_sink: Callable[[str], None] = print,
     evidence: reading_evidence.Record | None = None,
+    check_level: str = levels.NOT_ENOUGH,
 ) -> Finalized:
     """Publish a qualified completed/partial result, or retire a durable acknowledgment.
 
@@ -439,6 +444,7 @@ def completed(  # noqa: PLR0913, PLR0911 - ordered closed publication gates and 
                     source_current=source_current,
                     diagnostic_sink=diagnostic_sink,
                     evidence=evidence,
+                    check_level=check_level,
                 )
                 if not acknowledged:
                     return Finalized(reason=reason)

@@ -789,6 +789,40 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 )
                 self.assertEqual([capped], json.loads(path.read_bytes())["entries"])
 
+    def test_a_reader_is_told_forget_cleared_the_check_record_without_a_discard(self) -> None:
+        entry = {
+            "harness": "pi",
+            "sid": "keep",
+            "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
+            "check_attempts": [{"at": 10, "outcome": "failed"}],
+        }
+        self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+        with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
+            self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
+        said = " ".join(str(call.args[0]) for call in diag.call_args_list)
+        self.assertIn("progress check", said)
+        self.assertNotIn(
+            "check_attempts", Path(annotation_store.store_path(self.config)).read_text()
+        )
+
+    def test_a_reader_is_told_about_check_history_on_an_unmatched_claude_annotation(self) -> None:
+        entry = {
+            "harness": "claude",
+            "sid": "abcd1234",
+            "revisions": [{"n": 1, "at": 5, "goal": "Mine", "lines": []}],
+            "check_attempts": [{"at": 10, "outcome": "failed"}],
+            "claude_id": "abcd1234-missing",
+        }
+        self.assertTrue(annotation_store.save(self.config, (), raw=[entry]))
+        with no_instance(), mock.patch("compass_runtime.io.diag") as diag:
+            self.assertEqual(0, run_one_shot_cli(["--forget"], self.env))
+        said = " ".join(str(call.args[0]) for call in diag.call_args_list)
+        self.assertIn("progress check history on unmatched annotations", said)
+        self.assertEqual(
+            [entry],
+            json.loads(Path(annotation_store.store_path(self.config)).read_bytes())["entries"],
+        )
+
     def test_forget_removes_a_discard_record_and_not_the_reader_words(self) -> None:
         """DRC-4565. `--forget` removes the machine's memory of what it
         observed, and a record that Compass deleted something is squarely

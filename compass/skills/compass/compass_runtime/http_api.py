@@ -6178,6 +6178,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
             facts = _facts_of(context)
             read_ci: list[dict[str, Any] | None] = []
 
+            recovered: list[dict[str, Any]] = []
+
+            def goal_sources() -> list[dict[str, Any]]:
+                recovered[:] = _adopted_goal_sources(application, row, transcript, revisions[-1])
+                return recovered
+
             def ci() -> dict[str, Any] | None:
                 read_ci.append(_read_ci(application, row, entry, transcript, facts, hooks))
                 return read_ci[-1]
@@ -6217,9 +6223,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 helper_counts_lookup=lambda: _helper_counts_of(
                     context, str(row.get("harness")), str(row.get("sid"))
                 ),
-                goal_source_lookup=lambda: _adopted_goal_sources(
-                    application, row, transcript, entry["revisions"][-1]
-                ),
+                goal_source_lookup=goal_sources,
                 person_source_lookup=(
                     (
                         lambda wanted: (
@@ -6315,6 +6319,15 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     floor=annotation_store.direction_floor(entry, row),
                     transcript_bytes=press_stamp[2] if press_stamp is not None else None,
                     mark=history.get("mark") if isinstance(history, dict) else None,
+                )
+                hooks.check_level = reading_evidence.check_level(
+                    row,
+                    revisions[-1],
+                    assessment,
+                    hooks.evidence,
+                    read,
+                    _scan_of(context, harness, sid),
+                    recovered,
                 )
             return outcome
 

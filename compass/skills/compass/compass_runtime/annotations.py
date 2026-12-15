@@ -46,6 +46,7 @@ from compass_runtime import (
     analyze_diagnostics,
     ci_read,
     codex_holds,
+    levels,
     reading,
     reading_evidence,
     reading_long_diagnostics,
@@ -414,6 +415,10 @@ OUTCOME_STORED = "stored"
 # How many reading-job ids an entry remembers. Only the newest few can still
 # meet a restart marker, since a marker names one job and is gone once recorded.
 RECORDED_JOBS_CAP = 32
+# [The last twenty progress checks](docs/design-reading-a-session.md#owner-ruling-2026-12-14-the-last-twenty-progress-checks)  # noqa: E501
+_CHECK_CAP = 20
+_CHECK_LEVELS = (levels.NONE_OR_LOW, levels.MEDIUM, levels.HIGH, levels.NOT_ENOUGH)
+_CHECK_OUTCOMES = (*_CHECK_LEVELS, "failed", "discarded")
 LONG_RECEIPTS_CAP = 128  # Matches the maximum number of unretired long-job markers.
 _JOB_ID = re.compile(r"[0-9a-f]{1,64}")
 OUTCOME_UNCHANGED = "unchanged"
@@ -576,6 +581,25 @@ class PriorDeparture(TypedDict):
 PRIOR_DEPARTURE_KEYS = ("key", "read_at", "revision_read", "criterion")
 
 
+class CheckAttempt(TypedDict):
+    at: float
+    outcome: str
+
+
+def _check_attempts(value: Any) -> list[CheckAttempt]:
+    """Only the last twenty slots, with the same closed shape on load and on write."""
+    if not isinstance(value, list):
+        return []
+    return [
+        {"at": at, "outcome": item["outcome"]}
+        for item in value[-_CHECK_CAP:]
+        if isinstance(item, dict)
+        and item.keys() == CheckAttempt.__annotations__.keys()
+        and (at := reading.valid_prompt_time(item["at"])) is not None
+        and item["outcome"] in _CHECK_OUTCOMES
+    ]
+
+
 class Annotation(TypedDict):
     """One session's words, newest revision last.
 
@@ -589,10 +613,9 @@ class Annotation(TypedDict):
 
     The price is real and recorded rather than hidden: `--forget` deletes no
     reading and no word a reader typed, so a reader who wants a model-authored
-    reading gone uses `clear()` on that session. It reaches this store for one
-    thing only, the text-free discard records `forget` sweeps, which is the
-    machine's memory of an act rather than anything a person wrote. There is no
-    fourteen-day expiry either; a reading is evicted when its annotation is.
+    reading gone uses `clear()` on that session. `--forget` sweeps the text-free
+    discard records and progress check attempts on readable annotations.
+    A reading has no fourteen-day expiry and goes when its annotation does.
     """
 
     harness: str
@@ -639,6 +662,7 @@ class Annotation(TypedDict):
     # between two builds.
     refused_raw: NotRequired[Any]
     readings: NotRequired[int]
+    check_attempts: NotRequired[list[CheckAttempt]]
     withheld: NotRequired[str]
     # When `withheld` was written, so a reload can say how long ago a press
     # was withheld (DRC-4758 slice A3). Read only beside a non-empty
@@ -1588,6 +1612,8 @@ def _counters(entry: Annotation, value: dict[str, Any]) -> Annotation:
         kept = [job for job in jobs if isinstance(job, str) and _JOB_ID.fullmatch(job)]
         if kept:
             entry["jobs"] = kept[-RECORDED_JOBS_CAP:]
+    if attempts := _check_attempts(value.get("check_attempts")):
+        entry["check_attempts"] = attempts
     readings = value.get("readings")
     if isinstance(readings, int) and not isinstance(readings, bool) and readings > 0:
         entry["readings"] = readings
@@ -1712,12 +1738,18 @@ def _on_disk(entry: Annotation) -> dict[str, Any]:
             not in {
                 "refused",
                 "refused_raw",
+                "check_attempts",
                 "reading_diagnostic",
                 "prompt_sizing",
                 "long_diagnostic",
                 "reading_evidence",
             }
         },
+        **(
+            {"check_attempts": attempts}
+            if (attempts := _check_attempts(entry.get("check_attempts")))
+            else {}
+        ),
         **(
             {"prompt_sizing": sizing}
             if (sizing := analyze_diagnostics.prompt_sizing(entry.get("prompt_sizing"))) is not None
@@ -2587,6 +2619,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
         "prompt_sizing",
         "long_diagnostic",
         "readings",
+        "check_attempts",
         "withheld",
         "withheld_at",
         "jobs",
@@ -2880,6 +2913,7 @@ def record_reading(  # noqa: PLR0913 (independent outcome fields at the shared w
     *,
     assessment: reading.Assessment,
     completed_at: float | None = None,
+    check_level: str = levels.NOT_ENOUGH,
     diagnostic_sink: Callable[[str], None] = print,
     job_id: str = "",
     on_a_check: Collection[str] = frozenset(),
@@ -2925,6 +2959,7 @@ def record_reading(  # noqa: PLR0913 (independent outcome fields at the shared w
         sid,
         assessment=assessment,
         completed_at=completed_at,
+        check_level=check_level,
         withheld="",
         spent=True,
         diagnostic_sink=diagnostic_sink,
@@ -2948,6 +2983,7 @@ def record_withheld(  # noqa: PLR0913 (independent outcome fields at the shared 
     *,
     reason: str,
     spent: bool,
+    completed_at: float | None = None,
     diagnostic_sink: Callable[[str], None] = print,
     job_id: str = "",
     analyze_diagnostic: dict[str, Any] | None = None,
@@ -2994,6 +3030,7 @@ def record_withheld(  # noqa: PLR0913 (independent outcome fields at the shared 
         harness,
         sid,
         assessment=None,
+        completed_at=completed_at,
         withheld=reading.WITHHELD[reason],
         spent=spent,
         diagnostic_sink=diagnostic_sink,
@@ -3073,6 +3110,20 @@ def _long_publish_allowed(guard: Callable[[Annotation], bool] | None, existing: 
         return False
 
 
+def _check_outcome(reason: str | None, level: str, *, stored: bool) -> str:
+    if not stored or reason in (
+        reading.WITHHELD_CANCELLED,
+        reading.WITHHELD_DISCARDED,
+        reading.WITHHELD_UNSTORED,
+        reading.WITHHELD_LONG_INTENT_CHANGED,
+        reading.WITHHELD_LONG_PERMISSION_CHANGED,
+    ):
+        return "discarded"
+    if reason:
+        return "failed"
+    return level if level in _CHECK_LEVELS else levels.NOT_ENOUGH
+
+
 def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two callers' fields)
     config: RuntimeConfig,
     state: RuntimeState,
@@ -3081,6 +3132,7 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
     *,
     assessment: reading.Assessment | None,
     completed_at: float | None = None,
+    check_level: str = levels.NOT_ENOUGH,
     withheld: str,
     spent: bool,
     diagnostic_sink: Callable[[str], None] = print,
@@ -3202,6 +3254,11 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
             updated["withheld"] = ""
         if spent:
             updated["readings"] = existing.get("readings", 0) + 1
+            attempt: CheckAttempt = {
+                "at": reading.valid_prompt_time(completed_at) or written,
+                "outcome": _check_outcome(reason, check_level, stored=stored),
+            }
+            updated["check_attempts"] = [*existing.get("check_attempts", ()), attempt][-_CHECK_CAP:]
         updated["written"] = written
         others = [e for e in current if (e["harness"], e["sid"]) != key]
         completion = updated.get("reading_completed_at")
@@ -4208,8 +4265,9 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
         return outcome
 
 
-def _forget_discard(entry: Annotation) -> Annotation | None:
+def _forget_observations(entry: Annotation) -> Annotation | None:
     if not is_discarded(entry):
+        entry.pop("check_attempts", None)
         return entry
     if not entry.get("group"):
         return None
@@ -4226,7 +4284,7 @@ def _forget_discard(entry: Annotation) -> Annotation | None:
 
 
 def forget(config: RuntimeConfig) -> str:
-    """Drop readable discard records, keeping words and unbound records intact.
+    """Drop check attempts and discard records, keeping words and unbound records intact.
 
     A sweep and not a delete, which is the whole of the distinction `--forget`
     rests on: that command removes the machine's memory of what it OBSERVED,
@@ -4263,22 +4321,27 @@ def forget(config: RuntimeConfig) -> str:
             # would keep only what it could parse, which is nothing.
             return FORGET_UNWRITABLE if store is None else FORGET_UNTRUSTED
         entries = store.entries
-        kept = tuple(
-            replacement for entry in entries if (replacement := _forget_discard(entry)) is not None
-        )
         kept_unbound = any(
-            raw.get("revisions") == []
-            and reading.valid_prompt_time(raw.get("discarded")) is not None
-            and (
-                codex_id_capped(raw.get("harness"), raw.get("sid"))
-                or claude_prefix(*_key(raw.get("harness"), raw.get("sid")))
+            "check_attempts" in raw
+            or (
+                raw.get("revisions") == []
+                and reading.valid_prompt_time(raw.get("discarded")) is not None
+                and (
+                    codex_id_capped(raw.get("harness"), raw.get("sid"))
+                    or claude_prefix(*_key(raw.get("harness"), raw.get("sid")))
+                )
             )
             for raw in store.kept_raw
         )
-        if not any(is_discarded(entry) for entry in entries):
+        if not any(is_discarded(entry) or "check_attempts" in entry for entry in entries):
             return FORGET_KEPT_UNBOUND if kept_unbound else FORGET_NOTHING
         if not store.writable:
             return FORGET_UNWRITABLE
+        kept = tuple(
+            replacement
+            for entry in entries
+            if (replacement := _forget_observations(entry)) is not None
+        )
         if _write(config, kept, diagnostic_sink=silent, raw=store.kept_raw):
             return FORGET_SWEPT_EXCEPT_UNBOUND if kept_unbound else FORGET_SWEPT
         return FORGET_UNWRITABLE

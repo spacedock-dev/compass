@@ -223,6 +223,14 @@ class WithheldFinalizationTest(unittest.TestCase):
         self.assertFalse(self.finalize().acknowledged)
         self.assertEqual(before, self.fixture.path.read_bytes())
 
+    def test_a_reader_keeps_one_failed_check_at_the_original_finish_time_after_retry(self) -> None:
+        self.reserve()
+        self.seal()
+        with mock.patch.object(reading_long_inspection, "_retire_locked", return_value=False):
+            self.assertTrue(self.finalize(now=101).acknowledged)
+        self.assertTrue(self.finalize(now=102).receipt_released)
+        self.assertEqual([{"at": 100, "outcome": "failed"}], self.entry().get("check_attempts"))
+
     def test_crash_after_atomic_ack_retry_retires_without_counting_twice(self) -> None:
         self.module()
         self.reserve()

@@ -166,6 +166,25 @@ class ReadingJobTest(unittest.TestCase):
     def _markers(self) -> list[Path]:
         return sorted((Path(self.config.state_dir) / reading_jobs.MARKER_DIR).glob("*.json"))
 
+    def test_a_reader_keeps_failed_and_cancelled_checks_without_error_words_or_unsent_calls(
+        self,
+    ) -> None:
+        for reason, spent in (
+            (reading.WITHHELD_MODEL_FAILED, True),
+            (reading.WITHHELD_CANCELLED, True),
+            (reading.WITHHELD_CANCELLED_UNSENT, False),
+        ):
+            self._run(lambda _hooks, why=reason, paid=spent: (None, why, paid))
+        (entry,) = annotation_store.load(self.config)
+        self.assertEqual(
+            [
+                {"at": self.application.clock(), "outcome": outcome}
+                for outcome in ("failed", "discarded")
+            ],
+            entry.get("check_attempts"),
+        )
+        self.assertEqual(2, annotation_store.published(entry)["reading_count"])
+
     def test_a_reader_who_cancels_as_a_check_overflows_still_gets_a_smaller_next_check(
         self,
     ) -> None:
@@ -664,6 +683,17 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
     def _open_store(self) -> None:
         # Before any job: the ledger answers only for jobs after it began.
         reading_policy.set_consent(self.config, True, now=1_699_999_000.0)
+
+    def test_a_reader_gets_one_failed_check_when_a_spent_marker_is_recovered_twice(self) -> None:
+        self._open_store()
+        reading_policy.reserve(self.config, now=1_700_000_050.0, job_id="dead")
+        for _ in range(2):
+            self._ledgered("dead")
+            reading_jobs.recover(self.application, alive=lambda _pid: False)
+        self.assertEqual(
+            [{"at": self.application.clock(), "outcome": "failed"}],
+            self._entry().get("check_attempts"),
+        )
 
     def test_a_marker_with_no_charge_on_record_recovers_unspent(self) -> None:
         self._open_store()

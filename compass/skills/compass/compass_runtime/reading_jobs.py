@@ -32,7 +32,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from . import analyze_diagnostics, reading, reading_evidence, reading_policy, supervise
+from . import analyze_diagnostics, levels, reading, reading_evidence, reading_policy, supervise
 from . import annotations as annotation_store
 from . import io as runtime_io
 
@@ -140,6 +140,7 @@ class Hooks:
         # What the reading read (`reading_evidence.capture`), set by the press that holds the facts
         # and stored with the reading in the same write. None stores a reading that draws no level.
         self.evidence: reading_evidence.Record | None = None
+        self.check_level = levels.NOT_ENOUGH
 
     def capture(self, value: dict[str, Any]) -> None:
         """Keep only the current producer's validated, word-free measurement."""
@@ -399,6 +400,7 @@ def _run(application: Application, job: reading.Job, compose: Callable[[Hooks], 
                 on_a_check=hooks.on_a_check,
                 analyze_diagnostic=hooks.analyze_diagnostic,
                 evidence=hooks.evidence,
+                check_level=hooks.check_level,
                 prompt_setting=hooks.prompt_setting,
             )
     finally:
@@ -489,6 +491,7 @@ def _record(
     on_a_check: frozenset[str] = frozenset(),
     analyze_diagnostic: dict[str, Any] | None = None,
     evidence: reading_evidence.Record | None = None,
+    check_level: str = levels.NOT_ENOUGH,
     prompt_setting: analyze_diagnostics.PressSetting | None = None,
 ) -> bool:
     """Fence assessment publication against a pause accepted after the job's seal."""
@@ -511,6 +514,7 @@ def _record(
             on_a_check=on_a_check,
             analyze_diagnostic=analyze_diagnostic,
             evidence=evidence,
+            check_level=check_level,
             prompt_setting=prompt_setting,
         )
     if reason and not durable:
@@ -526,6 +530,7 @@ def _write_outcome(
     on_a_check: frozenset[str] = frozenset(),
     analyze_diagnostic: dict[str, Any] | None = None,
     evidence: reading_evidence.Record | None = None,
+    check_level: str = levels.NOT_ENOUGH,
     prompt_setting: analyze_diagnostics.PressSetting | None = None,
 ) -> bool:
     """Write the outcome under the job's id. True when the store holds it."""
@@ -543,7 +548,8 @@ def _write_outcome(
                 job.harness,
                 job.sid,
                 assessment=assessment,
-                completed_at=application.clock() if job.harness == "codex" else None,
+                completed_at=application.clock(),
+                check_level=check_level,
                 diagnostic_sink=application.diagnostic_sink,
                 job_id=job.id,
                 on_a_check=on_a_check,
@@ -559,6 +565,7 @@ def _write_outcome(
                 job.sid,
                 reason=why,
                 spent=spent,
+                completed_at=application.clock(),
                 diagnostic_sink=application.diagnostic_sink,
                 job_id=job.id,
                 analyze_diagnostic=checked,
@@ -626,6 +633,7 @@ def _recover(application: Application, alive: Callable[[int], bool]) -> int:
             sid,
             reason=reason,
             spent=spent,
+            completed_at=application.clock(),
             diagnostic_sink=application.diagnostic_sink,
             job_id=job_id,
         )

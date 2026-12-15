@@ -541,6 +541,10 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         )
         self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
 
+    def test_a_reader_keeps_one_check_for_a_long_reading_with_two_calls(self) -> None:
+        saved = self.actual_case(history=True, settled=True)
+        self.assertEqual([{"at": self.fixture.now, "outcome": "high"}], saved.get("check_attempts"))
+
     def test_a_completed_long_reading_keeps_the_record_of_what_it_read(self) -> None:
         saved = self.actual_case(history=True)
         self.assertIn("assessment", saved)
@@ -753,6 +757,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         preflight: str = "",
         target_change: str = "",
         history: bool = False,
+        settled: bool = False,
         final_reply: str = "",
     ) -> annotation_store.Annotation:
         fixture = worker_tests.GuardedNativeWorkerTest()
@@ -763,6 +768,8 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         fixture.make_case(
             ci_state="ready" if unstopped == "ci" else "unbound", large=unstopped == "evidence"
         )
+        if settled:
+            fixture.row["annotation_settled_through"] = fixture.now
         if history:
             # A published row names its project, and the Session page a reader pressed from has
             # already filed the project's history.

@@ -217,6 +217,7 @@ def _publish_withheld(
         publication["harness"],
         publication["sid"],
         reason=reason,
+        completed_at=marker["terminal_at"],
         spent=totals.calls > 0,
         job_id=marker["job_id"],
         long_target=annotation_store.LongTarget(
