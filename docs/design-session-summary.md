@@ -1614,10 +1614,10 @@ A later result can then use the original input. Within that read, a repeated cal
 after a result queues a replay so the new facts replace the earlier ones before the outline
 can finish.
 
-To bound the checkpoint, Compass drops resolved Read calls that leave no outline facts.
-If a later Bash check reuses such a call's id after the checkpoint has dropped it, a paged
-outline can finish with the check under the later prompt. A whole read puts the same check
-under the prompt that led to the Read. Restarting after an append does not restore a position
+To bound the checkpoint, Compass drops resolved read-only calls, such as Read, that leave
+no outline facts. If a later Bash check reuses a dropped call's id, a paged outline can
+finish with the check under the later prompt. A whole read puts the same check under the
+prompt that led to the read-only call. Restarting after an append does not restore a position
 that the next paged read drops again.
 
 A later recorded write can withdraw a project declaration, a reader-listed script or a script-shell
