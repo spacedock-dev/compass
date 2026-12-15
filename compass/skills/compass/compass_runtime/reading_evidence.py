@@ -233,7 +233,14 @@ def check_level(
         )
     except Exception:  # noqa: BLE001 - a missing diagnostic must never cost the reader the answer
         return levels.NOT_ENOUGH
-    # The page requires a departure against the intent even when a failed check raises High.
+    # Apply the page's two limits (drift_view.analysis_level). A passing line cannot
+    # settle an unanswered goal, and a failed check alone cannot prove a departure.
+    if level.level == levels.NONE_OR_LOW and any(
+        criterion.get("result") != reading.RESULT_CONSISTENT or not criterion.get("cites")
+        for name, criterion in assessment["criteria"].items()
+        if name != reading.CONSTRAINT_CLAIMS
+    ):
+        return levels.NOT_ENOUGH
     if level.level in (levels.MEDIUM, levels.HIGH) and levels.REASON_DEPARTURE not in level.reasons:
         return levels.NOT_ENOUGH
     return level.level

@@ -2101,6 +2101,18 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
             [{"at": self.now, "outcome": levels.NOT_ENOUGH}], stored.get("check_attempts")
         )
 
+    def test_a_reader_gets_cant_tell_when_a_check_passed_but_the_goal_is_unverified(self) -> None:
+        self.save_goal()
+        check = {
+            "result": runtime_reading.RESULT_CONSISTENT,
+            "cites": [self.passing_check()],
+            "why": runtime_reading.WHY_STANDS,
+        }
+        self.press(_reading({"goal": _unverifiable(), "line_1": check}))
+        self.assertEqual(
+            [{"at": self.now, "outcome": levels.NOT_ENOUGH}], self.raw_entry().get("check_attempts")
+        )
+
     def test_a_press_stores_what_it_read_beside_the_reading(self) -> None:
         self.save_goal(lines=())
         assessment = self.departure()
