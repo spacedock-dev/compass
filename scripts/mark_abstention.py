@@ -323,7 +323,13 @@ def _check_google_model(purpose: object, model: object, effort: object) -> None:
         or model not in analyze_campaign.REVIEW_MODELS
         or analyze_campaign.REVIEW_MODELS[model] != effort
     ):
-        raise abstention_ledger.LedgerError("the Google review model or effort is not approved")
+        pairs = " or ".join(
+            f"{name} with effort {level}" for name, level in analyze_campaign.REVIEW_MODELS.items()
+        )
+        raise abstention_ledger.LedgerError(
+            f"The Google review model or effort is not approved. For AGY review, use {pairs}. "
+            "See docs/abstention/README.md#agy-models-for-review-and-blind-marking"
+        )
     if purpose == "blind-marking" and model not in analyze_campaign.QUALIFIED_MARKERS:
         raise abstention_ledger.LedgerError(
             "AGY blind marking is paused pending owner qualification"

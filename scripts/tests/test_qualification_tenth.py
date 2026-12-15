@@ -547,8 +547,12 @@ class QualificationTenth(unittest.TestCase):
         receipts = self.handoff["receipts"]
         receipts["kind_review"] = {"model": "gemini-4-hydrogen-medium", "effort": "medium"}
         receipts["handoff_review"] = {"model": "gemini-4-hydrogen-high", "effort": "high"}
-        self.write_handoff()
-        self.assertEqual(RECEIPTS["marking"], self.current().handoff["receipts"]["marking"])
+        for effort in ("medium", "high"):
+            with self.subTest(effort=effort):
+                marking = {"model": f"gemini-3.8-flash-{effort}", "effort": effort}
+                receipts["marking"] = marking
+                self.write_handoff()
+                self.assertEqual(marking, self.current().handoff["receipts"]["marking"])
         for key in ("kind_review", "handoff_review"):
             receipts["marking"] = receipts[key]
             self.write_handoff()
@@ -587,9 +591,10 @@ class QualificationTenth(unittest.TestCase):
                 if bad is not None:
                     altered["review"] = bad
                 current.review_batch("qualification", 0, altered)
+        proof["review"] = {"model": "gemini-4-hydrogen-high", "effort": "high"}
         current.review_batch("qualification", 0, proof)
         written = json.loads((current.receipts / "qualification-0-BATCH.json").read_bytes())
-        self.assertEqual({"model": "gemini-3.8-flash-high", "effort": "high"}, written["review"])
+        self.assertEqual({"model": "gemini-4-hydrogen-high", "effort": "high"}, written["review"])
 
     def test_the_handoff_binds_the_carry_and_both_ceilings(self) -> None:
         for field, bad in (

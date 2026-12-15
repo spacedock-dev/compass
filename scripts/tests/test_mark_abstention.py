@@ -7,6 +7,7 @@ measured failures rather than against the happy path.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -61,16 +62,46 @@ def _collect(sink: list[str]) -> Callable[..., None]:
 
 class GoogleSendApprovalTest(unittest.TestCase):
     def test_a_reviewer_cannot_request_a_retired_model_or_the_wrong_effort(self) -> None:
-        for model in ("gemini-3.8-flash-high", "gemini-4-hydrogen-medium"):
-            with self.subTest(model=model), self.assertRaises(abstention_ledger.LedgerError):
-                mark_abstention.prepare_google_send(
-                    [b"screen"],
-                    purpose="review-batch-1",
-                    recipients=["reviewer"],
-                    model=model,
-                    effort="high",
-                    call_ceiling=1,
-                )
+        guidance = (
+            "For AGY review, use gemini-4-hydrogen-medium with effort medium or "
+            "gemini-4-hydrogen-high with effort high. "
+            "See docs/abstention/README.md#agy-models-for-review-and-blind-marking"
+        )
+        for purpose in ("review-batch-1", "blind-marking"):
+            for model, effort in (
+                ("gemini-3.8-flash-medium", "medium"),
+                ("gemini-3.8-flash-high", "high"),
+                ("gemini-4-hydrogen-medium", "high"),
+                ([], "high"),
+            ):
+                with (
+                    self.subTest(purpose=purpose, model=model),
+                    tempfile.TemporaryDirectory() as folder,
+                ):
+                    receipt = Path(folder) / "approval.json"
+                    options: dict[str, Any] = {
+                        "purpose": purpose,
+                        "recipients": ["reviewer"],
+                        "model": model,
+                        "effort": effort,
+                        "call_ceiling": 1,
+                    }
+                    inventory = {
+                        **options,
+                        "v": 1,
+                        "provider": "Google",
+                        "payload_digests": [hashlib.sha256(b"screen").hexdigest()],
+                    }
+                    with self.assertRaises(abstention_ledger.LedgerError) as error:
+                        mark_abstention.approve_google_send(receipt, inventory)
+                    self.assertFalse(receipt.exists())
+                    self.assertIn(guidance, str(error.exception))
+                    with self.assertRaises(abstention_ledger.LedgerError) as error:
+                        mark_abstention.prepare_google_send([b"screen"], **options)
+                    self.assertIn(guidance, str(error.exception))
+                    with self.assertRaises(abstention_ledger.LedgerError) as error:
+                        mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+                    self.assertIn(guidance, str(error.exception))
 
     def test_a_person_cannot_prepare_approve_or_resume_blind_marking_before_qualification(
         self,
