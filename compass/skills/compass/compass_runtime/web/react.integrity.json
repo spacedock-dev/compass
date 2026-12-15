@@ -1927,11 +1927,11 @@
       },
       {
         "file": "package.json",
-        "sha256": "0b1e8bb3a7f5ecf1f722b3c0e44c9aea6717c824bb5fab0257d82cd22168df3f"
+        "sha256": "a5536b6c2de93cbbc29994c3b519c2bd17ab3e764746ea91def457187fe77479"
       },
       {
         "file": "pnpm-lock.yaml",
-        "sha256": "3d319f6330cc8256da46252db91ea1d6b004e4e474a38700c7ff1cbd13df93b0"
+        "sha256": "bf62825c257e680b3571fde8ce7d54f5f0e3a29987df62ca932841d92e255338"
       }
     ]
   }
