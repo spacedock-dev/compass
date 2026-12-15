@@ -101,6 +101,8 @@ class RuntimeState:
     # Registry exchanges only; each outline slot owns its work outside this lock.
     session_outline_lock: LockType = field(default_factory=threading.Lock)
     session_outline_slots: dict[str, Any] = field(default_factory=dict)
+    session_outline_sequence: int = 0
+    session_outline_requests: dict[int, Any] = field(default_factory=dict)
     session_outline_active: int = 0
     session_outline_worker: threading.Thread | None = None
     # "harness:sid" -> the latest summary job this process knows, bounded by max_cache_entries.

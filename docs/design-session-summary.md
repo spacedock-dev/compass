@@ -1752,10 +1752,11 @@ alone does not count as an end. Compass leaves unopened sessions alone and makes
 
 The worker takes one ordinary bounded turn per pending outline in rotation, with a 50 ms
 pause before each turn. It checks the session and transcript again, uses the same lease as the
-page and stops at a terminal answer, eviction, a withdrawn end or server shutdown. Three turns
-without a changed checkpoint or 1,024 turns for one request end the attempt. Gaps and limits
-still count. Only verified coverage can make the outline complete. A later visit can resume a
-partial read.
+page and stops at a confirmed terminal answer, eviction, a withdrawn end or server shutdown.
+If the record grows during the last read, the worker checks again. Three consecutive attempts
+without a changed checkpoint or 1,024 turns for one request end the attempt. A turn when the
+page holds the lease counts only toward the 1,024 turns. Gaps and limits still count. Only
+verified coverage can make the outline complete. A later visit can resume a partial read.
 
 ### The outline always opens at the first prompt
 

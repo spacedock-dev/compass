@@ -2765,6 +2765,174 @@ class OutlineResumeTest(unittest.TestCase):
         )[0]
         return answer
 
+    def observe(self, ended: bool) -> None:
+        self.outline.observe_ends(
+            self.small,
+            self.state,
+            [
+                {"harness": "claude", "sid": "other", "ended_at": 99.0},
+                {"harness": "claude", "sid": "root", "ended_at": 100.0 if ended else None},
+            ],
+        )
+
+    def test_a_reader_only_wakes_the_worker_for_a_requested_partial_outline(self) -> None:
+        self.large(12)
+        with mock.patch.object(self.outline, "_start_worker") as start:
+            self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+            start.assert_not_called()
+        rows = mock.MagicMock()
+        self.outline.observe_ends(self.small, self.state, rows)
+        rows.__iter__.assert_not_called()
+        self.focus(ended=False)
+        unrelated = mock.MagicMock()
+        unrelated.__getitem__.side_effect = {"harness": "claude", "sid": "other"}.__getitem__
+        self.outline.observe_ends(self.small, self.state, [unrelated])
+        unrelated.get.assert_not_called()
+        self.assertIsNone(self.state.session_outline_worker)
+        slot = next(iter(self.state.session_outline_slots.values()))
+        self.assertEqual(1024, slot.focus.remaining)
+
+    def test_a_reader_keeps_progress_if_the_worker_cannot_start_or_exits_early(self) -> None:
+        self.large(12)
+        self.assertFalse(self.focus(ended=False)["coverage"]["complete"])
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError):
+            self.observe(True)
+        self.assertIsNone(self.state.session_outline_worker)
+        self.state.session_outline_worker = threading.current_thread()
+        with (
+            mock.patch.object(self.outline, "_pending", side_effect=RuntimeError),
+            self.assertRaises(RuntimeError),
+        ):
+            self.outline._finish(self.small, self.state)
+        self.assertIsNone(self.state.session_outline_worker)
+        self.observe(False)
+        self.assertFalse(list(self.outline._pending(self.state)))
+        # A normal exit must release ownership in the same lock scope as the empty scan.
+        self.state.session_outline_worker = threading.current_thread()
+        self.outline._run_turns(self.small, self.state)
+        self.assertIsNone(self.state.session_outline_worker)
+        self.observe(True)
+        self.wait_for_outline()
+        self.assertTrue(self.poll(self.small)["coverage"]["complete"])
+
+    def test_a_reader_can_lose_the_cached_checkpoint_between_turns(self) -> None:
+        self.large(12)
+        self.assertFalse(self.focus(ended=False)["coverage"]["complete"])
+        key, slot = next(iter(self.state.session_outline_slots.items()))
+        graph = self.state.session_outlines[key]
+        slot.focus.ended = True
+        for replacement in (None, dataclasses.replace(graph, extras=None)):
+
+            def evict(*_args: Any, value: Any = replacement, **_kwargs: Any) -> None:
+                self.state.session_outlines[key] = value
+
+            with mock.patch.object(self.outline, "for_session_with_plan", side_effect=evict):
+                self.outline._take_turn(self.small, self.state, key, slot.focus)
+            self.assertFalse(list(self.outline._pending(self.state)))
+            self.state.session_outlines[key] = graph
+
+    def test_a_reader_holding_the_page_lease_does_not_exhaust_stall_attempts(self) -> None:
+        self.large(12)
+        self.assertFalse(self.focus(ended=False)["coverage"]["complete"])
+        key, slot = next(iter(self.state.session_outline_slots.items()))
+        slot.focus.ended = True
+        with slot.lock:
+            for _ in range(3):
+                self.outline._take_turn(self.small, self.state, key, slot.focus)
+        self.observe(True)
+        self.wait_for_outline()
+        with mock.patch.object(
+            self.source, "_read_outline", wraps=self.source._read_outline
+        ) as reads:
+            self.assertTrue(self.poll(self.small)["coverage"]["complete"])
+            reads.assert_not_called()
+
+    def test_a_reader_gets_the_latest_board_decision_during_lookup(self) -> None:
+        self.large(16)
+        self.focus(ended=False)
+        for ended in (False, True):
+
+            def resolve(*_args: Any, decision: bool = ended) -> str:
+                self.observe(decision)
+                return str(self.path)
+
+            with mock.patch.object(observer, "resolve_transcript", side_effect=resolve):
+                self.assertFalse(self.focus(ended=not ended)["coverage"]["complete"])
+            self.wait_for_outline(timeout=WAIT_SEC if ended else 5)
+            with mock.patch.object(
+                self.source, "_read_outline", wraps=self.source._read_outline
+            ) as reads:
+                self.assertEqual(ended, self.poll(self.small)["coverage"]["complete"])
+                self.assertEqual(int(not ended), reads.call_count)
+
+    def test_a_reader_finishes_the_last_path_even_when_reopened_during_collection(self) -> None:
+        self.large(16)
+        self.focus(ended=False)
+        other = self.path.with_name("other.jsonl")
+        shutil.copyfile(self.path, other)
+        with mock.patch.object(observer, "resolve_transcript", return_value=str(other)):
+            self.focus(ended=False)
+        self.focus(ended=False)
+
+        def rows() -> Any:
+            self.assertFalse(self.focus(ended=False)["coverage"]["complete"])
+            yield {"harness": "claude", "sid": "root", "ended_at": 90.0}
+
+        self.outline.observe_ends(self.small, self.state, rows())
+        self.wait_for_outline()
+        with mock.patch.object(
+            self.source, "_read_outline", wraps=self.source._read_outline
+        ) as reads:
+            self.assertTrue(self.poll(self.small)["coverage"]["complete"])
+            reads.assert_not_called()
+
+    def test_a_reader_gets_a_confirmed_outline_after_the_last_check_times_out(self) -> None:
+        self.large(1)
+        finish = self.source._outline_finish_stamps
+        checks = 0
+
+        def timeout_once(*args: Any, **kwargs: Any) -> Any:
+            nonlocal checks
+            if "remaining" in kwargs:
+                checks += 1
+                if checks == 1:
+                    raise ValueError("time")
+            return finish(*args, **kwargs)
+
+        with mock.patch.object(self.source, "_outline_finish_stamps", side_effect=timeout_once):
+            self.assertEqual("time", self.focus(ended=True)["reason"])
+            self.wait_for_outline()
+            self.assertEqual(2, checks)
+        self.assertTrue(self.poll(self.small)["coverage"]["complete"])
+
+    def test_a_reader_gets_the_late_records_after_a_final_read(self) -> None:
+        transcript = self.large(10)
+        original = self.outline._read_candidate
+        appended = False
+
+        def flush(*args: Any) -> Any:
+            nonlocal appended
+            result = original(*args)
+            if not appended and result[0][0]["coverage"]["complete"]:
+                appended = True
+                before = len(transcript.rows)
+                for i in range(12):
+                    transcript.prompt(f"Late request {i} {'pad ' * 140}")
+                self.append(transcript, before)
+            return result
+
+        with mock.patch.object(self.outline, "_read_candidate", side_effect=flush):
+            self.focus(ended=True)
+            self.wait_for_outline()
+        self.assertTrue(appended)
+        with mock.patch.object(
+            self.source, "_read_outline", wraps=self.source._read_outline
+        ) as reads:
+            answer = self.poll(self.small)
+            reads.assert_not_called()
+        self.assertTrue(answer["coverage"]["complete"])
+        self.assertEqual(self.oracle(self.small)["blocks"], answer["blocks"])
+
     def test_a_reader_can_close_the_page_before_the_session_ends(self) -> None:
 
         for prompts, helpers in ((8, 0), (10, 2), (16, 4)):
@@ -2819,11 +2987,15 @@ class OutlineResumeTest(unittest.TestCase):
         )[0]
         return result
 
-    def wait_for_outline(self) -> None:
+    def wait_for_outline(self, timeout: float = WAIT_SEC) -> None:
         worker = self.state.session_outline_worker
         if worker:
-            worker.join(WAIT_SEC)
-            self.assertFalse(worker.is_alive())
+            worker.join(timeout)
+            if worker.is_alive():
+                with self.state.session_outline_lock:
+                    self.state.session_outline_slots.clear()
+                worker.join(WAIT_SEC)
+                self.fail("The outline worker did not stop")
 
     def test_a_reader_gets_one_worker_even_when_the_board_repeats_an_end(self) -> None:
         self.large(10)
@@ -2855,7 +3027,8 @@ class OutlineResumeTest(unittest.TestCase):
         row = {"harness": "claude", "sid": "root", "ended_at": None}
 
         def resume(*_args: Any) -> str:
-            self.outline.observe_ends(self.small, self.state, [row])
+            if threading.current_thread() is self.state.session_outline_worker:
+                self.outline.observe_ends(self.small, self.state, [row])
             return str(self.path)
 
         with mock.patch.object(
@@ -2863,9 +3036,19 @@ class OutlineResumeTest(unittest.TestCase):
         ) as reads:
             with mock.patch.object(observer, "resolve_transcript", side_effect=resume):
                 self.focus(ended=True)
-                self.wait_for_outline()
+                self.wait_for_outline(timeout=5)
             self.assertEqual(1, reads.call_count)
         self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+
+        key, slot = next(iter(self.state.session_outline_slots.items()))
+        focus = slot.focus
+        with mock.patch.object(observer, "resolve_transcript") as lookup:
+            self.outline._take_turn(self.small, self.state, key, focus)
+            focus.ended = True
+            slot.focus = None
+            self.outline._take_turn(self.small, self.state, key, focus)
+            self.outline._take_turn(self.small, self.state, "evicted", focus)
+            lookup.assert_not_called()
 
     def test_a_reader_never_gets_background_work_for_a_replacement_path(self) -> None:
         self.large(12)
@@ -2879,11 +3062,35 @@ class OutlineResumeTest(unittest.TestCase):
         self.assertEqual(1, len(self.state.session_outlines))
         self.assertFalse(self.poll(self.small)["coverage"]["complete"])
 
+        key, slot = next(iter(self.state.session_outline_slots.items()))
+        prior = slot.focus
+        self.focus(ended=False)
+        current = slot.focus
+        with mock.patch.object(
+            self.source, "_read_outline", wraps=self.source._read_outline
+        ) as reads:
+            # A lookup started before the page reopened cannot claim its replacement.
+            self.outline.for_session_with_plan(
+                self.small, self.state, "claude", "root", expected=prior
+            )
+            current.ended = True
+            self.outline.for_session_with_plan(
+                self.config, self.state, "claude", "root", expected=current
+            )
+            reads.assert_not_called()
+        self.assertTrue(self.poll()["coverage"]["complete"])
+        self.assertIsNone(self.state.session_outline_slots[key].focus)
+
     def test_a_reader_can_resume_after_a_background_error(self) -> None:
         self.large(12)
-        with mock.patch.object(
-            observer, "resolve_transcript", side_effect=[str(self.path), OSError()]
-        ) as lookup:
+        with (
+            mock.patch.object(self.outline, "_FINISH_PASSES", 2),
+            mock.patch.object(
+                observer,
+                "resolve_transcript",
+                side_effect=[str(self.path), OSError(), str(self.path)],
+            ) as lookup,
+        ):
             self.focus(ended=True)
             self.wait_for_outline()
             self.assertEqual(2, lookup.call_count)
@@ -2909,10 +3116,25 @@ class OutlineResumeTest(unittest.TestCase):
             ) as reads,
         ):
             self.focus(ended=True, stop=stop)
-            self.wait_for_outline()
+            self.wait_for_outline(timeout=5)
             self.assertTrue(stop.is_set())
             self.assertEqual(1, reads.call_count)
         self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+
+        self.assertIsNone(self.state.session_outline_worker)
+        self.assertEqual([], list(self.outline._pending(self.state)))
+        stop.clear()
+
+        def cancel(_delay: float) -> bool:
+            stop.set()
+            return True
+
+        with (
+            mock.patch.object(stop, "wait", side_effect=cancel),
+            mock.patch.object(observer, "resolve_transcript") as lookup,
+        ):
+            self.outline._finish(self.small, self.state)
+            lookup.assert_not_called()
 
     def test_a_reader_keeps_partial_coverage_when_background_reads_stall(self) -> None:
         self.large(12)
@@ -2931,6 +3153,25 @@ class OutlineResumeTest(unittest.TestCase):
             self.assertEqual(4, reads.call_count)
         self.assertFalse(self.poll(self.small)["coverage"]["complete"])
 
+        self.observe(False)
+        attempts = 0
+
+        def intermittent(config: Any, request: Any, cached: Any) -> Any:
+            nonlocal attempts
+            attempts += 1
+            if attempts in {1, 2, 4, 5}:
+                return cached.extras.result, cached
+            return original(config, request, cached)
+
+        with mock.patch.object(self.outline, "_read_candidate", side_effect=intermittent):
+            self.observe(True)
+            self.wait_for_outline()
+        with mock.patch.object(
+            self.source, "_read_outline", wraps=self.source._read_outline
+        ) as reads:
+            self.assertTrue(self.poll(self.small)["coverage"]["complete"])
+            reads.assert_not_called()
+
     def test_a_reader_keeps_partial_coverage_at_the_background_budget(self) -> None:
         self.large(16)
         with (
@@ -2943,6 +3184,14 @@ class OutlineResumeTest(unittest.TestCase):
             self.wait_for_outline()
             self.assertEqual(3, reads.call_count)
             self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+
+            self.observe(True)
+            self.wait_for_outline()
+            self.assertEqual(4, reads.call_count)
+            self.observe(False)
+            self.observe(True)
+            self.wait_for_outline()
+            self.assertEqual(6, reads.call_count)
 
     def oracle(self, config: Any = None) -> dict[str, Any]:
         config = config or self.config
