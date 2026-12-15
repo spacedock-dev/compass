@@ -621,7 +621,8 @@ UNSWEPT_GET = {"/api/stream"}
 # Handlers that read a session's context, each answering something other than the context.
 CONTEXT_READERS = {
     "_paseo_panel": "only cited subjects and results, filtered through for_page by _paseo",
-    "_project_context": "publishes the context, through `for_page`",
+    # `_project_context` only holds the outline watch around this one.
+    "_project_response": "publishes the context, through `for_page`",
     "_compose_reading": "hands the facts to the producer and answers a job",
     "_session_facts": "the bounded fact helper",
     "_direction": "shares listed facts for misses; answers only independently verified native words",
