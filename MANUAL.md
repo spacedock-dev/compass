@@ -225,10 +225,10 @@ before trimming and after redaction. If Compass cannot verify the match, it hide
 the notes and refuses goal and group changes.
 Keep a copy of your goal outside Compass. Even `--forget` keeps these records intact
 and tells you if it kept discard records or progress check history.
-If an annotation repeats a field or its session id needs repair, Compass leaves
-that annotation alone. It also keeps goal revisions with missing or invalid numbers
-and tells you when it finds them. It can still clear progress check history on a
-matched annotation with a damaged revision.
+If Compass finds repeated top-level fields on an annotation, it leaves that annotation
+alone. The same applies if the harness or session id needs repair. Compass keeps goal
+revisions with missing or invalid numbers and tells you when it finds them. It can still
+clear progress check history on a matched annotation with a damaged revision.
 
 | Option | Behavior and default |
 |---|---|

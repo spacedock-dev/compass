@@ -314,9 +314,10 @@ The posture rests on two invariants:
    wants a model-authored reading gone clears that session's annotation, which deletes the reading
    and its earlier departures with the words that produced them.
    The command clears the progress check list and the discard records described below
-   on annotations Compass can match. It skips a record if the harness or session id would
-   change when read or if a field appears twice in the record. It keeps every goal revision,
-   even one with a missing or invalid number. A reading and its earlier departures have no fourteen-day
+   on annotations Compass can match. If Compass finds repeated top-level fields on an annotation,
+   it skips that record. It also skips records whose harness or session id would change when
+   read. It keeps every goal revision, even one with a missing or invalid number.
+   A reading and its earlier departures have no fourteen-day
    expiry. Compass evicts them with the annotation, oldest save first at the session count above. The fourth disk writer, `POST /api/tripwire`, saves, rearms or removes
    workflow stage conditions in Compass's own store; [Saved workflow stage conditions](docs/security/integrations.md#saved-workflow-stage-conditions)
    owns its bounds. The fifth, `POST /api/reading/cancel`, marks the running analysis cancelled,
