@@ -1199,17 +1199,25 @@ class SpendTest(unittest.TestCase):
         route["disclosure"] = (
             "\x1b[31mWords to Claude.\nGitHub or GitLab with your gh or glab login."
         )
-        out = io.StringIO()
+
+        class Display(io.StringIO):
+            visible = ""
+
+            def flush(self) -> None:
+                super().flush()
+                self.visible = self.getvalue()
+
+        out = Display()
         post = board.post
 
         def check(path: str, body: Mapping[str, Any]) -> tuple[int, Any]:
             if path != "/api/reading":
                 return post(path, body)
             self.assertIn(
-                "Words to Claude. GitHub or GitLab with your gh or glab login.", out.getvalue()
+                "Words to Claude. GitHub or GitLab with your gh or glab login.", out.visible
             )
-            self.assertNotIn("\x1b", out.getvalue())
-            self.assertNotIn("Notice:", out.getvalue())
+            self.assertNotIn("\x1b", out.visible)
+            self.assertNotIn("Notice:", out.visible)
             status, answer = post(path, body)
             answer["notice"] = {"provider": "claude", "destination": "gateway"}
             return status, answer
@@ -1237,6 +1245,11 @@ class SpendTest(unittest.TestCase):
         for key, value in (
             ("consent_token", None),
             ("consent_token", "Z" * 64),
+            ("consent_token", 1),
+            ("consent_token", "A" * 64),
+            ("consent_token", "a" * 63),
+            ("consent_token", "a" * 65),
+            ("consent_token", "a" * 64 + "\n"),
             ("disclosure", ""),
             ("ci_read", "unknown"),
         ):
