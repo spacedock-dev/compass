@@ -355,6 +355,7 @@ def _completed(
                 chain(collected.evidence.facts if collected.evidence else (), ci_facts),
                 collected.evidence.scan if collected.evidence else {},
                 collected.recovered_sources or (),
+                settled_through=(inputs["entry"].get("settled") or {}).get("through"),
             )
             progress = deepcopy(finished.progress)
             progress["stage"] = "publication"

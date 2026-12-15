@@ -6188,6 +6188,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 read_ci.append(_read_ci(application, row, entry, transcript, facts, hooks))
                 return read_ci[-1]
 
+            settled_through = settled["through"] if (settled := entry.get("settled")) else None
             outcome = codex_reading.produce(
                 application.config,
                 row,
@@ -6196,7 +6197,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 # Handed over unread: `produce` runs it only once it has decided to read, so a press
                 # it withholds launches no `gh` or `glab`.
                 ci=ci,
-                settled_through=settled["through"] if (settled := entry.get("settled")) else None,
+                settled_through=settled_through,
                 open_call_lookup=(
                     (
                         lambda: runtime_project_context.claude_open_call_at(
@@ -6328,6 +6329,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                     read,
                     _scan_of(context, harness, sid),
                     recovered,
+                    settled_through=settled_through,
                 )
             return outcome
 

@@ -211,12 +211,19 @@ def check_level(
     facts: Iterable[Any],
     scan: Mapping[str, Any],
     recovered: Sequence[Mapping[str, Any]],
+    *,
+    settled_through: float | None = None,
 ) -> str:
     """Snapshot the result before later work can change the page's recomputed level."""
     if record is None or row.get("harness") != "claude":
         return levels.NOT_ENOUGH
     direction = record["direction_at"]
-    settled = _time(row.get("annotation_settled_through"))
+    # Keep can land after the board snapshot. Use the same cutoff as the
+    # producer, including the annotation it checked before the call.
+    settled = (
+        max(_time(settled_through) or 0.0, _time(row.get("annotation_settled_through")) or 0.0)
+        or None
+    )
     if direction is not None and (settled is None or direction > settled):
         return levels.NOT_ENOUGH
     sid = str(row["sid"])

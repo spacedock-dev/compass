@@ -545,6 +545,10 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         saved = self.actual_case(history=True, settled=True)
         self.assertEqual([{"at": self.fixture.now, "outcome": "high"}], saved.get("check_attempts"))
 
+    def test_a_reader_keeps_the_long_check_level_when_keep_follows_the_snapshot(self) -> None:
+        saved = self.actual_case(history=True, keep_after_snapshot=True)
+        self.assertEqual([{"at": self.fixture.now, "outcome": "high"}], saved.get("check_attempts"))
+
     def test_a_completed_long_reading_keeps_the_record_of_what_it_read(self) -> None:
         saved = self.actual_case(history=True)
         self.assertIn("assessment", saved)
@@ -758,6 +762,7 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         target_change: str = "",
         history: bool = False,
         settled: bool = False,
+        keep_after_snapshot: bool = False,
         final_reply: str = "",
     ) -> annotation_store.Annotation:
         fixture = worker_tests.GuardedNativeWorkerTest()
@@ -768,6 +773,20 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         fixture.make_case(
             ci_state="ready" if unstopped == "ci" else "unbound", large=unstopped == "evidence"
         )
+        if keep_after_snapshot:
+            self.assertIsNone(fixture.row.get("annotation_settled_through"))
+            self.assertEqual(
+                "stored",
+                annotation_store.settle(
+                    fixture.config,
+                    fixture.env.state,
+                    "claude",
+                    fixture.row["sid"],
+                    through=fixture.now,
+                    now=fixture.now,
+                    expected_revision=1,
+                ),
+            )
         if settled:
             fixture.row["annotation_settled_through"] = fixture.now
         if history:

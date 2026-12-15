@@ -1973,10 +1973,26 @@ class ConcurrentColdSessionPageTest(_Result):
 class APressKeepsTheRecordOfWhatItReadTest(_Result):
     """The ordinary press stores the record beside its reading, in the one write (DRC-5543)."""
 
-    def press(self, assessment: dict[str, Any], **patches: Any) -> None:
+    def press(
+        self, assessment: dict[str, Any], *, keep_through: float | None = None, **patches: Any
+    ) -> None:
         app = self.app()
         _rev, body = app.collect_json(show_all=True)
         (row,) = [r for r in json.loads(body)["sessions"] if r["sid"] == SHORT]
+        if keep_through is not None:
+            self.assertIsNone(row.get("annotation_settled_through"))
+            self.assertEqual(
+                "stored",
+                annotation_store.settle(
+                    self.config,
+                    self.state,
+                    "claude",
+                    SHORT,
+                    through=keep_through,
+                    now=self.now,
+                    expected_revision=1,
+                ),
+            )
         entry = self.entry()
         handler = types.SimpleNamespace(
             server=types.SimpleNamespace(application=app),
@@ -2001,6 +2017,37 @@ class APressKeepsTheRecordOfWhatItReadTest(_Result):
         thread = reading_jobs.launch(app, job, compose)
         thread.join(timeout=30)
         self.assertFalse(thread.is_alive())
+
+    def test_a_reader_gets_the_same_level_after_keep_on_a_warm_and_cold_board(self) -> None:
+        self.save_goal(lines=())
+        self.session.prompt("Do this first instead.")
+        through = START.timestamp() + self.session.seconds
+        self.now += 30
+        answer = self.departure()
+        self.press(answer, keep_through=through)
+        self.assertEqual(through, self.raw_entry()["reading_evidence"]["direction_at"])
+        self.cold()
+        self.now += 10
+        self.press(answer)
+        self.assertEqual(
+            [
+                {"at": self.now - 10, "outcome": levels.MEDIUM},
+                {"at": self.now, "outcome": levels.MEDIUM},
+            ],
+            self.raw_entry().get("check_attempts"),
+        )
+
+    def test_a_readers_earlier_keep_leaves_a_later_direction_open(self) -> None:
+        self.save_goal(lines=())
+        self.session.prompt("Do this first instead.")
+        through = START.timestamp() + self.session.seconds
+        self.session.prompt("Wait for the report too.")
+        self.now += 30
+        self.press(self.departure(), keep_through=through)
+        self.assertGreater(self.raw_entry()["reading_evidence"]["direction_at"], through)
+        self.assertEqual(
+            [{"at": self.now, "outcome": levels.NOT_ENOUGH}], self.raw_entry().get("check_attempts")
+        )
 
     def test_a_reader_keeps_the_level_then_cant_tell_only_in_the_private_check_record(self) -> None:
         self.save_goal(lines=())
