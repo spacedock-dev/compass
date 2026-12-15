@@ -3995,6 +3995,9 @@ the measured note that DEC-23 reads the root session's calls alone.
 
    `subagent_transcripts_unread` counts admitted children with no readable work and valid plain
    hex IDs named by paired parent Agent or legacy Task results whose child work is unavailable.
+   An agent-team teammate counts too: its paired Agent result says `teammate_spawned` and names
+   a non-blank `agentId` that is not plain hex, and its records are never opened, so it is
+   always unread ([capture](captures/claude/teammate-launch-2.1.347-macos.jsonl)).
    Repeated IDs count once, and a discovered unread file is not counted twice. A numeric
    `reads_from` horizon still marks passes older than a partial window or unread child's possible
    work. If a clipped live parent keeps a valid Agent result but loses its earlier call, that
