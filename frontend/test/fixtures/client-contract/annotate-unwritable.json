@@ -4,6 +4,7 @@
   "notes": "The state home cannot hold the store or its lock: kept for this run only, persisted false.",
   "request": {
     "body": {
+      "expected_resume_id": "a1b2c3d4-full",
       "goal": "Ship the parser",
       "harness": "claude",
       "sid": "a1b2c3d4"

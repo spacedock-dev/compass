@@ -7,6 +7,7 @@
       "adopt": "first-prompt",
       "expected_prompt": "Add retry with backoff to the webhook handler.",
       "expected_prompt_at": 1899996400.0,
+      "expected_resume_id": "a1b2c3d4-full",
       "expected_revision": 0,
       "harness": "claude",
       "sid": "a1b2c3d4"

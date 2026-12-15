@@ -605,7 +605,11 @@ On 2026-12-15, the Sessions page keeps wait reporting separate from store errors
 refreshing the board when sessions may be missing. The page shrank by 32 bytes on Node 26.12.1
 and pnpm 12.23.0. The page bound follows the measured build.
 
-The packaged page may be at most **2,658,487 bytes**.
+On 2026-12-15, keeping each Claude Code draft with its original transcript and showing the
+reason and next step on the Goal card adds 584 bytes on Node 26.13.1 and pnpm 12.23.0. The page
+bound follows the measured build.
+
+The packaged page may be at most **2,659,071 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.

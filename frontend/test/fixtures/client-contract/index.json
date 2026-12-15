@@ -15,7 +15,7 @@
       "method": "POST",
       "name": "annotate-adopted",
       "route": "/api/annotate",
-      "sha256": "8ea6db9ec77b8b103b08dde01a948179c2eac0d824271b45901fcfe8b1cc946a",
+      "sha256": "4a9c9ccd0e07fea4f75589b2c4d5dd92f6aa94e633f8132008b81c73e8e5104c",
       "status": 200
     },
     {
@@ -57,7 +57,7 @@
       "method": "POST",
       "name": "annotate-forbidden-origin",
       "route": "/api/annotate",
-      "sha256": "aa0ac7613d974f0858116afc18f784bf252362703c824672d7c96a3721eab4df",
+      "sha256": "d92648df3383f27a46b31d7ff066c9afbc48946963334d310da41fc0f7644dfd",
       "status": 403
     },
     {
@@ -71,7 +71,7 @@
       "method": "POST",
       "name": "annotate-refused",
       "route": "/api/annotate",
-      "sha256": "be1f48c3cf077d31bb9e2c6e2a5bdf97cc48b3368423d98cce83c48307b4f062",
+      "sha256": "9c6bfee9b855610c10ce31570d1d7d5157fbfeb0ca64841bf27115dde4e1f4af",
       "status": 200
     },
     {
@@ -92,7 +92,7 @@
       "method": "POST",
       "name": "annotate-stored",
       "route": "/api/annotate",
-      "sha256": "ed92bd3bded694470bf88679b832da6701dda1ba83731092ddfb31641b05392e",
+      "sha256": "29dc4cea55455117dcaaceb727586f282e52cdd26a6dc3e511392440a503c958",
       "status": 200
     },
     {
@@ -106,14 +106,21 @@
       "method": "POST",
       "name": "annotate-unchanged",
       "route": "/api/annotate",
-      "sha256": "007faa3c0c314ee92d6063d9178c0a10d50c014da82413111461c65f93dd0a80",
+      "sha256": "725780eee821f31fd7600a1915ffa9d5bdd73a401a15a14060873e7b0c110185",
       "status": 200
     },
     {
       "method": "POST",
       "name": "annotate-unreadable",
       "route": "/api/annotate",
-      "sha256": "c9d8f6dccb98c92e2cb447e0b855a6aa4e821605405790b6ac3a8c4fad64db24",
+      "sha256": "f30af9ab7d6787cbd0c210374b20fce0786f99662488e7de6a977c3594f2a6b2",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "name": "annotate-unreadable-settle",
+      "route": "/api/annotate",
+      "sha256": "483da834fdd5188bfeac2f2a0c2c6737b405945ba4d205903e3900740f2af531",
       "status": 200
     },
     {
@@ -127,7 +134,7 @@
       "method": "POST",
       "name": "annotate-unwritable",
       "route": "/api/annotate",
-      "sha256": "88fb6d4beaa05709792b20519eabd55f305055857a58b0bf2fe637246e0e13ca",
+      "sha256": "33f01316a3766e8c5fbf94579a85d78d513343b2402514d0b5e158e60165ca2f",
       "status": 200
     },
     {

@@ -5,6 +5,7 @@
   "request": {
     "body": {
       "adopt": "last",
+      "expected_revision": 0,
       "harness": "claude",
       "sid": "00000000"
     },
