@@ -336,4 +336,14 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "24834b126fcf33f8999c2393b1a8459a27a2e4cfef966e0429c4e9918a0cf0e4": (
         "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
     ),
+    # Only the Google send refusal changed. Codex case derivation never calls _check_google_model.
+    "1a8f77355620d7077898aeddb006857ac252319270eebea45b77c606ef865159": (
+        "3994721813a7b76f5663aed60930eb7fafc7ccedf7639991baccabb1e1fea03b"
+    ),
+    "75b4dd369cedc5b91025d197f8a3f240d0e35dd49f7535c0f56251e89a32b5a9": (
+        "d52501633d6d903d624ea00da4f0f69b1376830a6f741ada10e08619f3c8c7b7"
+    ),
+    "b29dc12cc764d900cded0326efd4a590c7b6ccc4cad149fee68b06bf8a224340": (
+        "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
+    ),
 }
