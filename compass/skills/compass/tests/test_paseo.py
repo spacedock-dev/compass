@@ -2551,7 +2551,16 @@ class PanelKeepTest(LeaseRoute):
             attempts.assert_not_called()
 
     def test_a_reader_cannot_keep_over_a_cut_ambiguous_or_undated_message(self) -> None:
-        for problem in ("cut", "padded", "duplicate", "undated", "future", "foreign", "unreadable"):
+        for problem in (
+            "cut",
+            "padded",
+            "expanded",
+            "duplicate",
+            "undated",
+            "future",
+            "foreign",
+            "unreadable",
+        ):
             with self.subTest(problem=problem):
                 rows = self.session.rows.copy()
                 message = rows[-2]
@@ -2562,6 +2571,13 @@ class PanelKeepTest(LeaseRoute):
                         "message": {
                             "role": "user",
                             "content": "Keep this" + " " * 2000 + "but remove that",
+                        }
+                    }
+                elif problem == "expanded":
+                    rows[-2] = message | {
+                        "message": {
+                            "role": "user",
+                            "content": "--password 1 " * 86 + " " * 950 + "DELETE EVERYTHING",
                         }
                     }
                 elif problem == "duplicate":
