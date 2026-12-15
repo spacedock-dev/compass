@@ -226,8 +226,8 @@ For a whole OpenCode store failure, the board publishes a fixed sentence in
 
 | When | Code | Server message |
 |---|---|---|
-| Compass cannot open the database or start or finish the read transaction | `refresh_board` | Compass couldn't read all OpenCode sessions. Some sessions may be missing. Try refreshing the board. |
-| Both layouts contain rows or Compass cannot establish a complete listing | `check_opencode` | Compass can't list all OpenCode sessions. Check your sessions in OpenCode. |
+| Compass cannot open the database, a lock blocks the first read, or the transaction cannot start or finish | `refresh_board` | Compass couldn't read all OpenCode sessions. Some sessions may be missing. Try refreshing the board. |
+| After obtaining a snapshot, Compass finds rows in both layouts or cannot establish a complete listing | `check_opencode` | Compass can't list all OpenCode sessions. Check your sessions in OpenCode. |
 
 If separate databases call for both actions, `check_opencode` takes precedence. Refreshing
 cannot settle which table holds the reader's work. A successful collection omits `next_step`.

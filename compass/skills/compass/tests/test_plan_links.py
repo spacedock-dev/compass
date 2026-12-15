@@ -8187,6 +8187,8 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         _, board = app.collect_json(show_all=False)
         payload = json.loads(board)
         harness = next(h for h in payload["harnesses"] if h["key"] == "opencode")
+        if harness["error"] is None:
+            self.assertNotIn("next_step", harness)
         return {s["sid"] for s in payload["sessions"]}, harness["error"], harness.get("next_step")
 
     CHECK = (
@@ -8282,9 +8284,27 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
                     ({"ses_work", "ses_idle"}, None, None), self.board_listing(recovered)
                 )
 
+    def test_a_reader_can_refresh_when_a_writer_locks_the_opencode_store(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.seed_opencode_v2_lanes(time.time())
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        with contextlib.closing(sqlite3.connect(db)) as writer:
+            writer.execute("BEGIN EXCLUSIVE")
+            self.assertEqual((set(), *self.REFRESH), self.board_listing(app))
+            self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+        recovered, _ = self.store_plan_application("opencode.data", self.root)
+        self.assertEqual(({"ses_work", "ses_idle"}, None, None), self.board_listing(recovered))
+
+    def test_a_reader_is_warned_when_only_an_empty_partial_opencode_view_exists(self) -> None:
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con:
+            con.execute("CREATE VIEW session_v2 AS SELECT 1 AS id WHERE 0")
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        self.assertEqual((set(), *self.CHECK), self.board_listing(app))
+
     def test_a_reader_sees_no_warning_for_a_verified_empty_opencode_store(self) -> None:
         db = self.root / "opencode.db"
-        for schema in ("VACUUM", "CREATE TABLE session_v2 (id)"):
+        for schema in ("VACUUM", "CREATE TABLE session_v2 (id)", "CREATE TABLE SeSsIoN_V2 (id)"):
+            db.unlink(missing_ok=True)
             with contextlib.closing(sqlite3.connect(db)) as con:
                 con.execute(schema)
             for plan in (True, False):
@@ -8308,13 +8328,15 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
                 raise sqlite3.OperationalError("private detail")
             return real_open(path, runtime)
 
-        app, _ = self.store_plan_application("opencode.data", self.root)
-        app.config = replace(app.config, plan_enabled=False)
-        with (
-            mock.patch.object(store_coverage, "glob_stores", return_value=[str(db), str(other)]),
-            mock.patch.object(runtime_io, "open_sqlite_read_only", refuse_other),
-        ):
-            self.assertEqual((set(), *self.CHECK), self.board_listing(app))
+        for paths in ([str(db), str(other)], [str(other), str(db)]):
+            with (
+                self.subTest(first=paths[0]),
+                mock.patch.object(store_coverage, "glob_stores", return_value=paths),
+                mock.patch.object(runtime_io, "open_sqlite_read_only", refuse_other),
+            ):
+                app, _ = self.store_plan_application("opencode.data", self.root)
+                app.config = replace(app.config, plan_enabled=False)
+                self.assertEqual((set(), *self.CHECK), self.board_listing(app))
 
     def test_a_reader_never_sees_half_of_one_opencode_commit(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})

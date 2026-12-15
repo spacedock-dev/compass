@@ -985,6 +985,12 @@ class DocumentVocabularyTest(unittest.TestCase):
             set(DOC_VOCABULARY_FILES),
         )
 
+    def test_a_reader_knows_the_board_warns_when_neither_opencode_table_is_readable(self) -> None:
+        dashboard = (SERVER_PATH.parent / "reference" / "dashboard.md").read_text(encoding="utf-8")
+        opencode = dashboard.split("opencode/opencode*.db", 1)[1].split("\n- ", 1)[0]
+        self.assertNotIn("even when the board shows no warning", opencode)
+        self.assertIn("the board warns you even with Work map off", opencode)
+
     def test_a_reader_can_find_the_saved_progress_marks_in_the_dashboard_reference(self) -> None:
         dashboard = (SERVER_PATH.parent / "reference" / "dashboard.md").read_text(encoding="utf-8")
         sessions = dashboard.split("## Session states", 1)[1].split("\n## ", 1)[0]

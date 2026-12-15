@@ -106,6 +106,13 @@ def _session_rows(
                 ).fetchall()
             )
         except sqlite3.Error as exc:
+            # Deferred BEGIN takes its snapshot on the first read. A lock here
+            # says nothing about the layout. Extended codes keep the low byte.
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF in (
+                sqlite3.SQLITE_BUSY,
+                sqlite3.SQLITE_LOCKED,
+            ):
+                raise
             last = exc
             continue
         layout = "session_v2" if select == _SESSION_SELECTS[-1] else "session"
