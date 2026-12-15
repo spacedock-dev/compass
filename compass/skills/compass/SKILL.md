@@ -173,7 +173,8 @@ publication lock; `compass-lifecycle.lock`, the persistent cleanup and state pub
 `compass-<port>.log`, where a
 detached server's output goes; `compass-dismissals.json`, the sessions marked handled;
 `compass-annotations.json`, local group labels, the goal and expected outcome lines you typed against a session, plus a
-text-free record of any session you discarded everything for;
+text-free record of any session you discarded everything for and of each annotation's last 20
+progress checks;
 `declared-parents/claims.json` and its stable `claims.lock`, the received launcher parent claims
 described in the [dashboard reference](reference/dashboard.md#launcher-declarations). `--forget`
 removes claims and leaves the lock;

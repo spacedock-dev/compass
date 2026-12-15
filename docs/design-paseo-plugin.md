@@ -421,6 +421,9 @@ Plugin 0.1.0 was submitted on 2026-12-14 as [getpaseo/plugins#5588](https://gith
 
 The approved mockup and the panel captures are in the plugin's [design folder](https://github.com/spacedock-dev/paseo-plugins/tree/main/compass/design).
 
+The owner ruled on 2026-12-14 that Compass changes run the offline capture tests in the Paseo
+plugin CI. Screenshot generation stays manual.
+
 ## Rules shared with the board
 
 - [DEC-15](design-reading-a-session.md#dec-15-the-floor-and-the-overlay) requires a reader request.
