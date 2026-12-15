@@ -8545,6 +8545,65 @@ class AnnotateRouteTest(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_a_reader_can_clear_an_absent_group_only_on_a_unique_claude_session(self) -> None:
+        config, state = self._runtime(
+            claude_ids=("abcd1234-first", "abcd1234-second", "12345678-only")
+        )
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+            for sid, outcome in (("abcd1234", "refused"), ("12345678", "unchanged")):
+                body = {"harness": "claude", "sid": sid, "group": ""}
+                reply = terminal_client.post(port, "/api/annotate", body)
+                self.assertEqual(200, reply.status)
+                self.assertEqual(outcome, reply.data["outcome"])
+                self.assertIs(reply.data["persisted"], outcome == "unchanged")
+                if outcome == "refused":
+                    self.assertEqual("unmatchable_session", reply.data["reason"]["code"])
+                else:
+                    self.assertIsNone(reply.data["reason"])
+                self.assertIsNone(reply.data["saved_revision"])
+                self.assertIsNone(reply.data["saved_group"])
+                self.assertEqual((), annotation_store.active(config, state))
+                self.assertFalse(Path(annotation_store.store_path(config)).exists())
+
+    def test_a_reader_gets_a_group_label_only_when_the_group_persists(self) -> None:
+        config, state = self._runtime(claude_ids=("abcd1234-first", "abcd1234-second"))
+        with self._serving(cli.build_application(config, state, clock=time.time)) as port:
+
+            def send(**changes: Any) -> Any:
+                body = {"harness": "pi", "sid": "session", **changes}
+                reply = terminal_client.post(port, "/api/annotate", body)
+                self.assertEqual(200, reply.status)
+                return reply.data
+
+            for outcome in ("stored", "unchanged"):
+                result = send(group="  Work  ")
+                self.assertEqual(outcome, result["outcome"])
+                self.assertTrue(result["persisted"])
+                self.assertEqual("Work", result["saved_group"])
+                self.assertIsNone(result["saved_revision"])
+            goal = send(goal="Mine")
+            self.assertNotIn("saved_group", goal)
+            self.assertEqual(1, goal["saved_revision"])
+            collision = send(harness="claude", sid="abcd1234", group="New")
+            self.assertEqual("unmatchable_session", collision["reason"]["code"])
+            stale = send(goal="Other", expected_revision=0, group="New")
+            with mock.patch.object(annotation_store, "save", return_value=False):
+                failed = send(group="New")
+            for result, outcome in (
+                (collision, "refused"),
+                (stale, "refused"),
+                (failed, "unwritable"),
+            ):
+                with self.subTest(outcome=outcome):
+                    self.assertEqual(outcome, result["outcome"])
+                    self.assertFalse(result["persisted"])
+                    self.assertIsNone(result["saved_revision"])
+                    self.assertIsNone(result["saved_group"])
+            cleared = send(group="")
+            self.assertEqual("stored", cleared["outcome"])
+            self.assertTrue(cleared["persisted"])
+            self.assertIsNone(cleared["saved_group"])
+
     def test_a_reader_retrying_an_expanded_codex_key_cannot_evict_another_goal(self) -> None:
         config, state = self._runtime(claude_ids=("12345678-full",))
         root = Path(config.state_home) / "rollouts"
@@ -8554,7 +8613,8 @@ class AnnotateRouteTest(unittest.TestCase):
             store_roots={**config.store_roots, "codex.sessions": (str(root),)},
         )
         now = time.time()
-        ids = ("token=1234567 " + "a" * 47 + "1", "x" * 46 + " password=abcdefg")
+        stem = "token=1234567 " + "a" * 47
+        ids = (stem + "1", "x" * 46 + " password=abcdefg", stem + " ", stem + " x", stem + " y")
         for index, sid in enumerate(ids):
             codex_fixture.CodexUsageTest()._rollout(
                 root,

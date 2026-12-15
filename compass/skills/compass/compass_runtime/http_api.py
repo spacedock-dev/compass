@@ -3808,7 +3808,11 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "removed": receipt.get("removed_revisions"),
         }
         if "group" in payload:
-            answer["saved_group"] = annotation_store.group_text(payload["group"]) or None
+            answer["saved_group"] = (
+                (annotation_store.group_text(payload["group"]) or None)
+                if answer["persisted"]
+                else None
+            )
         self._send(json.dumps(answer, separators=(",", ":")).encode(), "application/json")
 
     def _annotation_outcome(

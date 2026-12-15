@@ -70,6 +70,11 @@ saved over). A save may send `origins`, the saved position each line came from, 
 share text each keep their own source. The page draws a different sentence for each, and
 re-saving the same words never mints a revision.
 
+If you send `group`, the reply includes `saved_group`. Check `persisted` first. When true,
+`saved_group` gives the normalized label, including on an unchanged repeat, or `null` if
+you cleared it. When false, `saved_group` is always `null`. Saving a group alone creates
+no goal revision.
+
 A refused save shows the server's reason beside Save goal and generally keeps your draft. If a
 Find result expires, the page clears it when it is still the same untouched draft and offers
 Find goal again. It keeps any edits, checklist drafts and newer Find results.

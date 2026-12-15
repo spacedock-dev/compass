@@ -2662,7 +2662,8 @@ def _key_part(value: Any) -> str:
 def codex_id_capped(harness: Any, sid: Any) -> bool:
     """An exact fit can be a clipped id. Trimming can hide the cap and redaction can reach it."""
     return _key_part(harness) == "codex" and (
-        len(str(sid or "")) >= KEY_CAP_CHARS or len(_key_part(sid)) >= KEY_CAP_CHARS
+        len(str(sid or "")) >= KEY_CAP_CHARS
+        or len(records.safe_text(sid, KEY_CAP_CHARS)) >= KEY_CAP_CHARS
     )
 
 

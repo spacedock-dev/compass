@@ -103,6 +103,32 @@ class AnnotationStoreTest(unittest.TestCase):
         (entry,) = annotation_store.load(self.config)
         self.assertEqual(("refused", "Mine"), (outcome, entry["revisions"][-1]["goal"]))
 
+    def test_a_reader_sees_only_the_short_codex_goal_in_memory_and_after_restart(self) -> None:
+        # Masking expands the stem to 63 characters. The next space fills the key.
+        stem = "token=1234567 " + "a" * 47
+        capped = (stem + " ", stem + " x", stem + " y")
+        args = (self.config, self.state, "codex")
+        self.assertEqual(
+            "stored", annotation_store.annotate(*args, stem, goal="Mine", group="Work")
+        )
+        restarted = build_runtime_state(self.config, started=self.NOW + 10)
+        for state in (self.state, restarted):
+            rows: list[Any] = [{"harness": "codex", "sid": sid} for sid in (stem, *capped)]
+            aggregate._attach_annotations(rows, annotation_store.active(self.config, state))
+            self.assertEqual(("Mine", "Work"), (rows[0]["annotation_goal"], rows[0]["group"]))
+            for row in rows[1:]:
+                self.assertEqual("", row["annotation_goal"])
+                self.assertIsNone(row["group"])
+                self.assertIsNone(row["annotation_revision"])
+                self.assertTrue(row["annotation_goal_unreadable"])
+                self.assertEqual(annotation_store.CODEX_ID_UNPROVEN, row["annotation_binding_why"])
+        before = Path(annotation_store.store_path(self.config)).read_bytes()
+        for sid in capped:
+            self.assertEqual("refused", annotation_store.annotate(*args, sid, goal="Other"))
+            self.assertEqual("refused", annotation_store.set_group(*args, sid, group="Other"))
+            self.assertEqual("refused", annotation_store.clear(*args, sid))
+        self.assertEqual(before, Path(annotation_store.store_path(self.config)).read_bytes())
+
     def test_a_reader_cannot_attach_a_goal_when_redaction_fills_the_codex_key(self) -> None:
         sid = "token=1234567 " + "a" * 47 + "1"
         legacy = {
@@ -134,6 +160,12 @@ class AnnotationStoreTest(unittest.TestCase):
             },
             {"harness": "codex", "sid": "b" * 65, "revisions": [], "group": "Work"},
             {"harness": "codex", "sid": "c" * 70, "revisions": [], "discarded": 6},
+            {
+                "harness": "codex",
+                "sid": "token=1234567 " + "a" * 47 + " x",
+                "revisions": [],
+                "group": "Other",
+            },
         ]
         self.assertTrue(annotation_store.save(self.config, (), raw=legacy))
         self.assertEqual((), annotation_store.load(self.config))
