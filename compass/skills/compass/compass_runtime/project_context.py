@@ -7595,6 +7595,25 @@ def _scan_records(read: runtime_io.TranscriptRead) -> list[dict[str, Any]]:
     return [record for raw in read.lines if (record := _json_dict(raw)) is not None]
 
 
+_TEAMMATE_SPAWNED = "teammate_spawned"
+
+
+def _result_agent_id(result: dict[str, Any]) -> str | None:
+    """The helper an Agent result names: a plain-hex subagent, or a teammate by its own id.
+
+    A teammate's record is never opened. An in-process one writes `agent-a<name>-<hex>.jsonl`,
+    which the plain-hex rule refuses, and a pane one a top-level transcript of its own, so its
+    id is never among those read and it counts as a helper whose record was not read (#1503).
+    Both shapes are measured in `docs/captures/claude/teammate-launch-2.1.347-macos.jsonl`.
+    """
+    agent_id = result.get("agentId")
+    if not isinstance(agent_id, str) or not agent_id:
+        return None
+    if result.get("status") == _TEAMMATE_SPAWNED:
+        return agent_id
+    return agent_id if re.fullmatch(r"[0-9a-f]+", agent_id) else None
+
+
 def _agent_result_ids(parent: list[dict[str, Any]]) -> tuple[set[str], set[str]]:
     """Pair known Agent results; keep valid orphan results private for clipped reads."""
     calls = {
@@ -7608,10 +7627,10 @@ def _agent_result_ids(parent: list[dict[str, Any]]) -> tuple[set[str], set[str]]
         if record.get("type") != "user" or record.get("isSidechain") is True:
             continue
         result = record.get("toolUseResult")
-        if not isinstance(result, dict) or not isinstance(result.get("agentId"), str):
+        if not isinstance(result, dict):
             continue
-        agent_id = result["agentId"]
-        if re.fullmatch(r"[0-9a-f]+", agent_id) is None:
+        agent_id = _result_agent_id(result)
+        if agent_id is None:
             continue
         content = records.message_dict(record).get("content")
         result_ids = (

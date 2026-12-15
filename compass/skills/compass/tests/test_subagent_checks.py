@@ -836,28 +836,11 @@ class ALinkOutOfTheSessionDirectoryIsNotASubagent(SubagentChecksTestCase):
         self.assertEqual(["make test", "pytest"], sorted(self.titles()))
 
 
-class SixHelpersWroteEightFilesAndNoCheckRan(SubagentChecksTestCase):
-    """The reported shape (#1411): a goal, six helpers that changed eight files between them, the
-    agent's word that the work is done, and no test, lint or build. The answer stays Can't tell,
-    and what the reader is shown says why: the helpers' records were read, and the files changed
-    with nothing run after them. The page's half reads the scan this test pins
-    (`frontend/stories/DriftCardStates.stories.tsx`, `SixHelpersChangedEightFilesAndNoCheckRan`).
-    """
+class ReadingTestCase(SubagentChecksTestCase):
+    """One local reading of the focused session, as the reader is shown it."""
 
-    GOAL = "Review the six modules and fix what you find"
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.session.prompt(self.GOAL + ".")
-        for n, files in enumerate((2, 2, 1, 1, 1, 1)):
-            sub = self.delegate(f"a{n}b2c3d4e5f6071{n}")
-            for k in range(files):
-                sub.edit(self.file(f"src/mod{n}_{k}.py"))
-            self.returns(sub)
-        self.session._entry(
-            "assistant", [{"type": "text", "text": "All six reviews landed and the fixes are in."}]
-        )
-        self.context = self.collect()
+    GOAL = ""
+    context: dict[str, Any]
 
     def _reading(self) -> dict[str, Any]:
         def model(prompt: str, **_kw: Any) -> tuple[str, str]:
@@ -885,6 +868,30 @@ class SixHelpersWroteEightFilesAndNoCheckRan(SubagentChecksTestCase):
         assert got is not None
         return dict(got)
 
+
+class SixHelpersWroteEightFilesAndNoCheckRan(ReadingTestCase):
+    """The reported shape (#1411): a goal, six helpers that changed eight files between them, the
+    agent's word that the work is done, and no test, lint or build. The answer stays Can't tell,
+    and what the reader is shown says why: the helpers' records were read, and the files changed
+    with nothing run after them. The page's half reads the scan this test pins
+    (`frontend/stories/DriftCardStates.stories.tsx`, `SixHelpersChangedEightFilesAndNoCheckRan`).
+    """
+
+    GOAL = "Review the six modules and fix what you find"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.session.prompt(self.GOAL + ".")
+        for n, files in enumerate((2, 2, 1, 1, 1, 1)):
+            sub = self.delegate(f"a{n}b2c3d4e5f6071{n}")
+            for k in range(files):
+                sub.edit(self.file(f"src/mod{n}_{k}.py"))
+            self.returns(sub)
+        self.session._entry(
+            "assistant", [{"type": "text", "text": "All six reviews landed and the fixes are in."}]
+        )
+        self.context = self.collect()
+
     def test_the_scan_counts_every_helper_record_and_every_write_and_no_check(self) -> None:
         scan = self.context["sources"]["work"]["tool_reports"][0]
         self.assertEqual(6, scan["subagent_transcripts"])
@@ -904,3 +911,167 @@ class SixHelpersWroteEightFilesAndNoCheckRan(SubagentChecksTestCase):
         self.assertIn("8 file writes", cutoff)
         self.assertIn("Compass also read the records of 6 helpers this session started.", cutoff)
         self.assertNotIn("not read", cutoff)
+
+
+# The lead's `teammate_spawned` result in the two shapes measured in
+# `docs/captures/claude/teammate-launch-2.1.347-macos.jsonl`; every value here is synthetic.
+TEAM = "session-0a1b2c3d"
+IN_PROCESS = "ahelper-0123456789abcdef"
+PANE = f"reviewer@{TEAM}"
+
+
+class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
+    """#1503: an agent-team teammate's record is never opened, so a check counts it as unread."""
+
+    def spawn(self, agent_id: str, name: str, *, call: str | None = None) -> str:
+        """The lead's Agent call that starts a teammate, and the result that names it."""
+        if call is None:
+            call = self.session.call(
+                "Agent", {"description": "Review", "name": name, "prompt": "Review."}
+            )
+        self.session.result(
+            call,
+            [{"type": "text", "text": "Spawned."}],
+            tool_use_result={
+                "agentId": agent_id,
+                "agent_id": agent_id,
+                "teammate_id": f"{name}@{TEAM}",
+                "name": name,
+                "team_name": TEAM,
+                "status": "teammate_spawned",
+            },
+        )
+        return call
+
+    def test_an_in_process_teammate_counts_unread_though_its_file_is_beside_the_lead(self) -> None:
+        self.session.bash("pytest", "5 passed", is_error=False)
+        self.spawn(IN_PROCESS, "helper")
+        # The in-process teammate's own records sit where a subagent's do, under a name the
+        # plain-hex rule refuses; they are not opened.
+        teammate = Subagent(self.session, IN_PROCESS)
+        teammate.bash("pytest", "1 failed", is_error=True)
+        self.subagents.append(
+            (teammate, self.path.with_suffix("") / "subagents" / f"agent-{IN_PROCESS}.jsonl")
+        )
+        events, scan = self.read()
+        self.assertEqual(0, scan["subagent_transcripts"])
+        self.assertEqual(1, scan["subagent_transcripts_unread"])
+        checks = [e for e in events if e["subject"] == "check"]
+        self.assertEqual(["passed"], [e["result"] for e in checks])
+        self.assertTrue(checks[0]["read_incomplete"])
+
+    def test_a_pane_teammate_withholds_every_pass_and_floors_the_command_counts(self) -> None:
+        self.session.bash("make deploy", "done", is_error=False)
+        self.session.bash("pytest", "5 passed", is_error=False)
+        self.spawn(PANE, "reviewer")
+        self.session.bash("ruff check .", "All checks passed!", is_error=False)
+        events, scan = self.read()
+        self.assertEqual(1, scan["subagent_transcripts_unread"])
+        passes = [e for e in events if e["subject"] == "check"]
+        self.assertEqual(2, len(passes))
+        self.assertTrue(all(e["read_incomplete"] for e in passes))
+        press = project_context.claude_check_press(self.config, str(self.path))
+        self.assertLessEqual(
+            {e["record_id"] for e in passes}, {i for i, _ in press.read_incomplete}
+        )
+        context = {
+            "sources": {"work": {"tool_reports": [{"harness": "claude", "sid": SHORT, **scan}]}}
+        }
+        self.assertIs(True, http_api._command_counts_of(context, "claude", SHORT)["commands_floor"])
+        self.assertEqual(
+            {"subagent_transcripts": 0, "subagent_transcripts_unread": 1},
+            http_api._helper_counts_of(context, "claude", SHORT),
+        )
+
+    def test_a_repeated_teammate_result_counts_one_and_two_teammates_count_two(self) -> None:
+        self.session.bash("pytest", "5 passed", is_error=False)
+        call = self.spawn(PANE, "reviewer")
+        self.spawn(PANE, "reviewer", call=call)
+        _events, scan = self.read()
+        self.assertEqual(1, scan["subagent_transcripts_unread"])
+        self.spawn(IN_PROCESS, "helper")
+        _events, scan = self.read()
+        self.assertEqual(2, scan["subagent_transcripts_unread"])
+
+    def test_an_ordinary_subagent_is_read_beside_an_unread_teammate(self) -> None:
+        sub = self.delegate()
+        sub.bash("pytest", "5 passed", is_error=False)
+        self.returns(sub)
+        self.spawn(PANE, "reviewer")
+        events, scan = self.read()
+        self.assertEqual(1, scan["subagent_transcripts"])
+        self.assertEqual(1, scan["subagent_transcripts_unread"])
+        check = next(e for e in events if e["subject"] == "check")
+        self.assertEqual("subagent", check["worker_kind"])
+        self.assertTrue(check["read_incomplete"])
+
+    def test_only_a_teammate_result_paired_with_its_agent_call_is_counted(self) -> None:
+        unrelated = self.session.call("Bash", {"command": "ls"})
+        self.spawn(PANE, "reviewer", call=unrelated)
+        self.spawn(IN_PROCESS, "helper")
+        _events, scan = self.read()
+        self.assertEqual(1, scan["subagent_transcripts_unread"])
+
+    def test_a_clipped_lead_that_kept_only_the_teammate_result_withholds_its_pass(self) -> None:
+        self.spawn(PANE, "reviewer")
+        self.session.bash("pytest", "5 passed", is_error=False)
+        self.session.save(self.path)
+        raw = self.path.read_bytes()
+        result = json.dumps(self.session.rows[-3]).encode()
+        # Begin one byte before the result: the Agent call that started the teammate is outside
+        # the bounded tail, while its result and the passing check remain.
+        cap = len(raw) - raw.index(result) + 1
+        self.config = dataclasses.replace(self.config, turn_scan_max_bytes=cap)
+        events, scan = project_context.claude_tool_reports(self.config, str(self.path), SHORT)
+        self.assertEqual(0, scan["subagent_transcripts_unread"])
+        self.assertTrue(next(e for e in events if e["subject"] == "check")["read_incomplete"])
+
+    def test_a_status_other_than_teammate_spawned_keeps_the_plain_hex_rule(self) -> None:
+        call = self.session.call("Agent", {"description": "Review", "prompt": "Review."})
+        self.session.result(call, "Done", tool_use_result={"agentId": PANE, "status": "completed"})
+        self.spawn(IN_PROCESS, "helper")
+        _events, scan = self.read()
+        self.assertEqual(1, scan["subagent_transcripts_unread"])
+
+    def test_the_frozen_moment_counts_a_teammate_started_before_it(self) -> None:
+        self.session.bash("pytest", "5 passed", is_error=False)  # call 10 s, result 15 s
+        self.spawn(PANE, "reviewer")  # call 20 s, result 25 s
+        self.save_all()
+        until = (START + dt.timedelta(seconds=27)).timestamp()
+        facts, press = project_context.frozen_claude_checks(
+            self.config, str(self.path), SID, until=until
+        )
+        check = next(f for f in facts if f.get("subject") == "check")
+        self.assertTrue(check["read_incomplete"])
+        self.assertTrue(press.read_incomplete)
+        before = (START + dt.timedelta(seconds=17)).timestamp()
+        facts, _press = project_context.frozen_claude_checks(
+            self.config, str(self.path), SID, until=before
+        )
+        self.assertFalse(next(f for f in facts if f.get("subject") == "check")["read_incomplete"])
+
+
+class ATeammatesUnreadRecordReachesTheCutoff(ReadingTestCase):
+    """What the reader is shown when a session started a teammate whose record was not read."""
+
+    GOAL = "Review the retry module"
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.session.prompt(self.GOAL + ".")
+        call = self.session.call("Agent", {"description": "Review", "name": "reviewer"})
+        self.session.result(
+            call,
+            [{"type": "text", "text": "Spawned."}],
+            tool_use_result={"agentId": PANE, "name": "reviewer", "status": "teammate_spawned"},
+        )
+        self.session._entry("assistant", [{"type": "text", "text": "The review is in."}])
+        self.context = self.collect()
+
+    def test_the_cutoff_says_the_teammates_record_was_not_read(self) -> None:
+        cutoff = self._reading()["cutoff"]
+        self.assertIn(
+            "The record of 1 helper this session started was not read, so its checks, commands "
+            "and file writes may be missing from these counts.",
+            cutoff,
+        )
