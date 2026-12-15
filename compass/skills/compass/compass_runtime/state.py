@@ -102,6 +102,7 @@ class RuntimeState:
     session_outline_lock: LockType = field(default_factory=threading.Lock)
     session_outline_slots: dict[str, Any] = field(default_factory=dict)
     session_outline_active: int = 0
+    session_outline_worker: threading.Thread | None = None
     # "harness:sid" -> the latest summary job this process knows, bounded by max_cache_entries.
     summary_jobs: dict[str, Any] = field(default_factory=dict)
     # (harness, sid) -> (source stamps and stored record identity, out-of-date report).

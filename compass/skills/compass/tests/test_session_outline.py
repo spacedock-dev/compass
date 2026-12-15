@@ -25,6 +25,7 @@ from unittest import mock
 from urllib.parse import urlparse
 
 from compass_runtime import (
+    aggregate,
     http_api,
     observer,
     project_context,
@@ -2763,6 +2764,185 @@ class OutlineResumeTest(unittest.TestCase):
             config or self.config, state or self.state, "claude", "root"
         )[0]
         return answer
+
+    def test_a_reader_can_close_the_page_before_the_session_ends(self) -> None:
+
+        for prompts, helpers in ((8, 0), (10, 2), (16, 4)):
+            with self.subTest(prompts=prompts, helpers=helpers):
+                self.state = build_runtime_state(self.small, started=1)
+                self.large(prompts)
+                for index in range(helpers):
+                    child = Transcript(self.root)
+                    child.calls = index + prompts
+                    child.write(str(self.root / f"helper_{index}.py"))
+                    for record in child.rows:
+                        record["isSidechain"] = True
+                    child.save(self.path.with_suffix("") / "subagents" / f"agent-{index:04x}.jsonl")
+                app = aggregate.Application(
+                    self.small,
+                    self.state,
+                    (),
+                    native_notifier=lambda _: "",
+                    popup_notifier=lambda *_: None,
+                    diagnostic_sink=lambda _: None,
+                )
+                row = {"harness": "claude", "sid": "root", "ended_at": 123.0}
+                with mock.patch.object(app, "collect", return_value={"sessions": [row]}):
+                    app.collect_json(show_all=False)
+                    self.assertFalse(self.state.session_outlines)
+                    first = self.focus(ended=False)
+                    self.assertFalse(first["coverage"]["complete"])
+                    self.assertIsNone(self.state.session_outline_worker)
+                    app.snapshot.clear()
+                    with mock.patch.object(
+                        self.source, "_read_outline", wraps=self.source._read_outline
+                    ) as reads:
+                        app.collect_json(show_all=False)
+                        self.wait_for_outline()
+                        self.assertLessEqual(reads.call_count, 20)
+                        reads.reset_mock()
+                        answer = self.poll(self.small)
+                        self.assertEqual(0, reads.call_count)
+                    self.assertTrue(answer["coverage"]["complete"])
+                    self.assertEqual(
+                        helpers, sum(b["counts"]["subagent_entries"] for b in answer["blocks"])
+                    )
+
+    def focus(self, *, ended: bool, stop: threading.Event | None = None) -> dict[str, Any]:
+        result: dict[str, Any] = self.outline.for_session_with_plan(
+            self.small,
+            self.state,
+            "claude",
+            "root",
+            stopping=stop or threading.Event(),
+            ended=ended,
+        )[0]
+        return result
+
+    def wait_for_outline(self) -> None:
+        worker = self.state.session_outline_worker
+        if worker:
+            worker.join(WAIT_SEC)
+            self.assertFalse(worker.is_alive())
+
+    def test_a_reader_gets_one_worker_even_when_the_board_repeats_an_end(self) -> None:
+        self.large(10)
+        entered, release = threading.Event(), threading.Event()
+        row = {"harness": "claude", "sid": "root", "ended_at": 100.0}
+
+        def resolve(*_args: Any) -> str:
+            if threading.current_thread() is not caller:
+                entered.set()
+                release.wait(HOLD_SEC)
+            return str(self.path)
+
+        caller = threading.current_thread()
+        with mock.patch.object(observer, "resolve_transcript", side_effect=resolve):
+            self.focus(ended=True)
+            try:
+                self.assertTrue(entered.wait(WAIT_SEC))
+                worker = self.state.session_outline_worker
+                self.outline.observe_ends(self.small, self.state, [row])
+                self.assertIs(worker, self.state.session_outline_worker)
+            finally:
+                release.set()
+                self.wait_for_outline()
+        self.assertTrue(self.focus(ended=True)["coverage"]["complete"])
+        self.assertIsNone(self.state.session_outline_worker)
+
+    def test_a_reader_gets_no_more_reads_if_the_end_is_withdrawn_during_lookup(self) -> None:
+        self.large(12)
+        row = {"harness": "claude", "sid": "root", "ended_at": None}
+
+        def resume(*_args: Any) -> str:
+            self.outline.observe_ends(self.small, self.state, [row])
+            return str(self.path)
+
+        with mock.patch.object(
+            self.source, "_read_outline", wraps=self.source._read_outline
+        ) as reads:
+            with mock.patch.object(observer, "resolve_transcript", side_effect=resume):
+                self.focus(ended=True)
+                self.wait_for_outline()
+            self.assertEqual(1, reads.call_count)
+        self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+
+    def test_a_reader_never_gets_background_work_for_a_replacement_path(self) -> None:
+        self.large(12)
+        other = self.path.with_name("other.jsonl")
+        shutil.copyfile(self.path, other)
+        with mock.patch.object(
+            observer, "resolve_transcript", side_effect=[str(self.path), *([str(other)] * 4)]
+        ):
+            self.focus(ended=True)
+            self.wait_for_outline()
+        self.assertEqual(1, len(self.state.session_outlines))
+        self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+
+    def test_a_reader_can_resume_after_a_background_error(self) -> None:
+        self.large(12)
+        with mock.patch.object(
+            observer, "resolve_transcript", side_effect=[str(self.path), OSError()]
+        ) as lookup:
+            self.focus(ended=True)
+            self.wait_for_outline()
+            self.assertEqual(2, lookup.call_count)
+        self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+        self.focus(ended=True)
+        self.wait_for_outline()
+        self.assertTrue(self.poll(self.small)["coverage"]["complete"])
+
+    def test_a_reader_keeps_partial_coverage_when_the_server_stops(self) -> None:
+        self.large(12)
+        stop = threading.Event()
+        caller = threading.current_thread()
+
+        def resolve(*_args: Any) -> str:
+            if threading.current_thread() is not caller:
+                stop.set()
+            return str(self.path)
+
+        with (
+            mock.patch.object(observer, "resolve_transcript", side_effect=resolve),
+            mock.patch.object(
+                self.source, "_read_outline", wraps=self.source._read_outline
+            ) as reads,
+        ):
+            self.focus(ended=True, stop=stop)
+            self.wait_for_outline()
+            self.assertTrue(stop.is_set())
+            self.assertEqual(1, reads.call_count)
+        self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+
+    def test_a_reader_keeps_partial_coverage_when_background_reads_stall(self) -> None:
+        self.large(12)
+        original = self.outline._read_candidate
+
+        def stalled(config: Any, request: Any, cached: Any) -> Any:
+            return (
+                original(config, request, cached)
+                if cached is None
+                else (cached.extras.result, cached)
+            )
+
+        with mock.patch.object(self.outline, "_read_candidate", side_effect=stalled) as reads:
+            self.focus(ended=True)
+            self.wait_for_outline()
+            self.assertEqual(4, reads.call_count)
+        self.assertFalse(self.poll(self.small)["coverage"]["complete"])
+
+    def test_a_reader_keeps_partial_coverage_at_the_background_budget(self) -> None:
+        self.large(16)
+        with (
+            mock.patch.object(self.outline, "_FINISH_PASSES", 2),
+            mock.patch.object(
+                self.source, "_read_outline", wraps=self.source._read_outline
+            ) as reads,
+        ):
+            self.focus(ended=True)
+            self.wait_for_outline()
+            self.assertEqual(3, reads.call_count)
+            self.assertFalse(self.poll(self.small)["coverage"]["complete"])
 
     def oracle(self, config: Any = None) -> dict[str, Any]:
         config = config or self.config

@@ -1088,6 +1088,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # collectors and whichever one is added next. `records` is a leaf, so
         # this stays inward.
         "compass_runtime.aggregate": {
+            # A kept board can report an end after the reader closes the session page.
+            "compass_runtime.session_outline",
             "compass_runtime.store_coverage",
             "compass_runtime.codex_holds",
             # Board polls revalidate the progress words from the focused view.

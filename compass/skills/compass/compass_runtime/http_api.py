@@ -2692,7 +2692,13 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 }
             ]
             outline, plan = (
-                session_outline.for_session_with_plan(application.config, application.state, *focus)
+                session_outline.for_session_with_plan(
+                    application.config,
+                    application.state,
+                    *focus,
+                    stopping=getattr(self.server, "stopping", None),
+                    ended=bool(matching[0].get("ended_at")),
+                )
                 if len(matching) == 1
                 else (session_outline.unmatched(application.config, *focus), None)
             )

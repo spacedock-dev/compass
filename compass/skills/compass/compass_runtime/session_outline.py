@@ -945,6 +945,7 @@ def for_session(
 class _Slot:
     identity: tuple[object, ...]
     generation: int = 0
+    focus: _Focus | None = None
     lock: LockType = field(default_factory=threading.Lock)
 
 
@@ -993,10 +994,22 @@ def _matching_result(
 
 
 def _claim(
-    state: RuntimeState, request: _Request, capacity: int
+    state: RuntimeState,
+    request: _Request,
+    capacity: int,
+    focus: _Focus | None = None,
+    expected: _Focus | None = None,
 ) -> tuple[_Lease | None, tuple[dict[str, Any], dict[str, Any] | None] | None]:
     with state.session_outline_lock:
         slot = state.session_outline_slots.get(request.key)
+        if expected is not None and (
+            slot is None
+            or slot.focus is not expected
+            or slot.identity != request.identity
+            or not expected.ended
+            or expected.stopping.is_set()
+        ):
+            return None, None
         if slot is None:
             while len(state.session_outline_slots) >= capacity > 0:
                 idle = next(
@@ -1018,7 +1031,10 @@ def _claim(
         if slot.identity != request.identity:
             slot.generation += 1
             slot.identity = request.identity
+            slot.focus = None
             state.session_outlines.pop(request.key, None)
+        if focus is not None:
+            slot.focus = focus
         cached = state.session_outlines.get(request.key)
         if state.session_outline_active >= capacity or not slot.lock.acquire(blocking=False):
             return None, _matching_result(cached, request.identity, request.stamps)
@@ -1146,8 +1162,116 @@ def _owned_poll(
         _release(state, lease)
 
 
+# One turn per admitted stream still leaves room for retries and multi-page records.
+_FINISH_PASSES = 1024
+_STALL_LIMIT = 3
+
+
+@dataclass(slots=True)
+class _Focus:
+    harness: str
+    sid: str
+    stopping: threading.Event
+    ended: bool
+    remaining: int
+    stalled: int = 0
+
+
+def observe_ends(
+    config: RuntimeConfig, state: RuntimeState, rows: Iterable[Mapping[str, Any]]
+) -> None:
+    """A SessionEnd drives a collection even when the last browser stream has closed."""
+    with state.session_outline_lock:
+        watched = {
+            (f.harness, f.sid): f
+            for slot in state.session_outline_slots.values()
+            if (f := slot.focus) is not None
+        }
+    if not watched:
+        return
+    observed = {
+        (row["harness"], row["sid"]): bool(row.get("ended_at"))
+        for row in rows
+        if (row["harness"], row["sid"]) in watched
+    }
+    with state.session_outline_lock:
+        for key, ended in observed.items():
+            focus = watched[key]
+            if ended and not focus.ended:
+                focus.remaining = _FINISH_PASSES
+                focus.stalled = 0
+            focus.ended = ended
+        _start_worker(config, state)
+
+
+def _pending(state: RuntimeState) -> Iterator[tuple[str, _Focus]]:
+    for key, slot in state.session_outline_slots.items():
+        focus = slot.focus
+        if not focus or not focus.ended or focus.stopping.is_set() or not focus.remaining:
+            continue
+        cached = state.session_outlines.get(key)
+        if (
+            isinstance(cached, _FactGraph)
+            and isinstance(cached.extras, _Progress)
+            and not cached.extras.terminal
+        ):
+            yield key, focus
+
+
+def _start_worker(config: RuntimeConfig, state: RuntimeState) -> None:
+    # Called under the registry lock, including the handoff at worker exit.
+    if state.session_outline_worker is None and any(_pending(state)):
+        worker = threading.Thread(target=_finish, args=(config, state), daemon=True)
+        state.session_outline_worker = worker
+        try:
+            worker.start()
+        except RuntimeError:
+            state.session_outline_worker = None
+
+
+def _finish(config: RuntimeConfig, state: RuntimeState) -> None:
+    while True:
+        with state.session_outline_lock:
+            turns = list(_pending(state))
+            if not turns:
+                state.session_outline_worker = None
+                return
+        for key, focus in turns:
+            if not focus.stopping.wait(0.05):
+                _take_turn(config, state, key, focus)
+
+
+def _take_turn(config: RuntimeConfig, state: RuntimeState, key: str, focus: _Focus) -> None:
+    with state.session_outline_lock:
+        slot = state.session_outline_slots.get(key)
+        if slot is None or slot.focus is not focus or not focus.ended:
+            return
+        before = state.session_outlines[key].extras.checkpoint
+    try:
+        for_session_with_plan(config, state, focus.harness, focus.sid, expected=focus)
+    except Exception:  # noqa: BLE001 - one unreadable record must not strand the others
+        with state.session_outline_lock:
+            focus.remaining = 0
+        return
+    with state.session_outline_lock:
+        cached = state.session_outlines.get(key)
+        after = cached.extras if isinstance(cached, _FactGraph) else None
+    # Comparing a checkpoint can walk every helper. Keep it outside the registry lock.
+    advanced = isinstance(after, _Progress) and after.checkpoint != before
+    with state.session_outline_lock:
+        focus.stalled = 0 if advanced else focus.stalled + 1
+        focus.remaining = 0 if focus.stalled >= _STALL_LIMIT else focus.remaining - 1
+
+
 def for_session_with_plan(
-    config: RuntimeConfig, state: RuntimeState, harness: str, sid: str
+    config: RuntimeConfig,
+    state: RuntimeState,
+    harness: str,
+    sid: str,
+    *,
+    stopping: threading.Event | None = None,
+    ended: bool = False,
+    expected: _Focus | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """Poll one bounded source generation; registry locks never cover source or projection work."""
     supported = harness in session_source.HARNESSES
@@ -1172,11 +1296,18 @@ def for_session_with_plan(
     if _measure_facts(identity, _SLOT_LIMITS) is None:
         return _status(config, harness, sid, "unavailable", "outline_state_limit")
     request = _Request(path, harness, sid, key, identity, stamps, deadline)
-    lease, accepted = _claim(state, request, min(config.session_outline_cache_limit, _MAX_ACTIVE))
+    focus = _Focus(harness, sid, stopping, ended, _FINISH_PASSES) if stopping is not None else None
+    lease, accepted = _claim(
+        state, request, min(config.session_outline_cache_limit, _MAX_ACTIVE), focus, expected
+    )
     if lease is None:
         return (
             accepted
             if accepted is not None
             else _status(config, harness, sid, "unavailable", "outline_busy")
         )
-    return _owned_poll(config, state, request, lease)
+    result = _owned_poll(config, state, request, lease)
+    if focus is not None:
+        with state.session_outline_lock:
+            _start_worker(config, state)
+    return result
