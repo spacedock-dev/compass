@@ -36,6 +36,7 @@ from compass_runtime import (
     lifecycle,
     notifications,
     reading_policy,
+    session_outline,
     session_source,
     session_summary,
     summary_jobs,
@@ -9511,6 +9512,101 @@ class SummaryStoreHTTPTest(unittest.TestCase):
                 handler._summary_cancel()
             cancel.assert_not_called()
             handler._reject.assert_called_once_with(400)
+
+    def test_a_reader_gets_no_background_reads_for_an_idle_turn_or_after_shutdown(self) -> None:
+        transcript = Transcript(Path(self.temp.name))
+        for index in range(20):
+            transcript.prompt(f"Request {index} {'pad ' * 100}")
+        transcript.save(self.path)
+        self.application.config = dataclasses.replace(self.config, session_outline_max_bytes=3000)
+        route = "/api/project-context?project=synthetic&session=claude:root"
+        idle = dict(self.row, ended_at=None, finished_at=90.0, state="idle")
+        handler = self.handler(route)
+        stop = handler.server.stopping = threading.Event()
+        with mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)):
+            with mock.patch.object(
+                self.application,
+                "collect_json",
+                return_value=((1.0, 1), json.dumps({"sessions": [idle]}).encode()),
+            ):
+                handler._project_context(urlparse(route))
+                answer = json.loads(handler._send.call_args.args[0])["sources"]["outline"]
+                self.assertFalse(answer["coverage"]["complete"])
+                self.assertIsNone(self.state.session_outline_worker)
+            handler._project_context(urlparse(route))
+            answer = json.loads(handler._send.call_args.args[0])["sources"]["outline"]
+            self.assertFalse(answer["coverage"]["complete"])
+            stop.set()
+            worker = self.state.session_outline_worker
+            if worker:
+                worker.join(5)
+            self.assertIsNone(self.state.session_outline_worker)
+            with mock.patch.object(
+                session_source, "_read_outline", wraps=session_source._read_outline
+            ) as reads:
+                handler._project_context(urlparse(route))
+                answer = json.loads(handler._send.call_args.args[0])["sources"]["outline"]
+                self.assertFalse(answer["coverage"]["complete"])
+                reads.assert_called_once()
+
+    def test_a_reader_keeps_a_resume_that_arrives_while_the_first_page_loads(self) -> None:
+        transcript = Transcript(Path(self.temp.name))
+        for index in range(20):
+            transcript.prompt(f"Request {index} {'pad ' * 100}")
+        transcript.save(self.path)
+        self.application.config = dataclasses.replace(self.config, session_outline_max_bytes=3000)
+        route = "/api/project-context?project=synthetic&session=claude:root"
+        handler = self.handler(route)
+        handler.server.stopping = threading.Event()
+
+        def resume(*_args: Any, **_kwargs: Any) -> Any:
+            session_outline.observe_ends(
+                self.application.config, self.state, [dict(self.row, ended_at=None)]
+            )
+            return {"sources": {}}
+
+        with (
+            mock.patch.object(http_api, "assemble_project_drift", side_effect=resume),
+            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+        ):
+            handler._project_context(urlparse(route))
+            answer = json.loads(handler._send.call_args.args[0])["sources"]["outline"]
+            self.assertFalse(answer["coverage"]["complete"])
+            self.assertIsNone(self.state.session_outline_worker)
+            self.assertFalse(self.state.session_outline_requests)
+
+    def test_a_reader_closing_the_server_waits_for_the_last_outline_turn(self) -> None:
+        server = make_server(application=self.application)
+        worker = mock.Mock()
+        self.state.session_outline_worker = worker
+        worker.join.side_effect = lambda: self.assertTrue(server.stopping.is_set())
+        server.server_close()
+        worker.join.assert_called_once_with()
+
+    def test_a_reader_reopens_an_ended_outline_without_waiting_for_another_read(self) -> None:
+        transcript = Transcript(Path(self.temp.name))
+        for index in range(20):
+            transcript.prompt(f"Request {index} {'pad ' * 100}")
+        transcript.save(self.path)
+        self.application.config = dataclasses.replace(self.config, session_outline_max_bytes=3000)
+        route = "/api/project-context?project=synthetic&session=claude:root"
+        with (
+            self.serving() as port,
+            mock.patch.object(runtime_observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(session_summary, "summarize") as model,
+        ):
+            first = self.request(port, "GET", route)[1]["sources"]["outline"]
+            self.assertFalse(first["coverage"]["complete"])
+            worker = self.state.session_outline_worker
+            if worker:
+                worker.join(30)
+            with mock.patch.object(
+                session_source, "_read_outline", wraps=session_source._read_outline
+            ) as read:
+                answer = self.request(port, "GET", route)[1]["sources"]["outline"]
+                self.assertTrue(answer["coverage"]["complete"])
+                read.assert_not_called()
+            model.assert_not_called()
 
     def test_focused_reopen_serves_a_stored_summary_without_a_model_call(self) -> None:
         """Serving only: generating on first open and its summary ledger belong to the job lane.

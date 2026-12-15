@@ -30,6 +30,7 @@ from . import (
     reading_route,
     records,
     row_progress,
+    session_outline,
     sessions,
     settings,
     store_coverage,
@@ -1962,6 +1963,9 @@ class Application:
             # save's four GETs). The next kept collection announces.
             if kept and not passive:
                 self.state.streams.publish(revision)
+                session_outline.observe_ends(
+                    self.config, self.state, collection.get("sessions", ())
+                )
                 if self.warm_row_progress is not None:
                     self.warm_row_progress(collection)
             return revision, body

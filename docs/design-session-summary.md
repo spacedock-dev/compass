@@ -1743,6 +1743,21 @@ Only a focused project/session answer gains `sources.outline`, before `for_page`
 matches no single row, `session_outline.unmatched` returns the same labelled shape with
 `state: unavailable` and `reason: session_not_matched`, reading nothing. Session rows gain nothing.
 
+### Owner ruling, 2026-12-14. Finishing an outline after the session ends
+
+You can close the session page while its outline is partial. If the server still holds that
+request when the board reports an end, one worker continues reading the local records. Opening
+an already ended session starts the same work if the first read leaves more to do. An idle turn
+alone does not count as an end. Compass leaves unopened sessions alone and makes no model call.
+
+The worker takes one ordinary bounded turn per pending outline in rotation, with a 50 ms
+pause before each turn. It checks the session and transcript again, uses the same lease as the
+page and stops at a confirmed terminal answer, eviction, a withdrawn end or server shutdown.
+If the record grows during the last read, the worker checks again. Three consecutive attempts
+without a changed checkpoint or 1,024 turns for one request end the attempt. A turn when the
+page holds the lease counts only toward the 1,024 turns. Gaps and limits still count. Only
+verified coverage can make the outline complete. A later visit can resume a partial read.
+
 ### The outline always opens at the first prompt
 
 An eight-minute session with about 200 thousand output tokens once produced an outline whose

@@ -607,6 +607,13 @@ class CompassHTTPServer(ThreadingHTTPServer):
         self.shutdown_request(request)
 
     def server_close(self) -> None:
+        self.stopping.set()
+        state = getattr(self.application, "state", None)
+        if state is not None and hasattr(state, "session_outline_lock"):
+            with state.session_outline_lock:
+                outline_worker = state.session_outline_worker
+            if outline_worker is not None:
+                outline_worker.join()
         with self._row_progress_start:
             self._row_progress_closed.set()
             worker = self._row_progress_worker
@@ -2663,6 +2670,18 @@ class _RequestHandler(BaseHTTPRequestHandler):
         if refresh and focus is None:
             self.send_error(400, "observer refresh requires an exact focused session")
             return
+        with session_outline.watch(application.state, focus) as ticket:
+            self._project_response(url, project, focus, refresh, ticket)
+
+    def _project_response(
+        self,
+        url: ParseResult,
+        project: str,
+        focus: tuple[str, str] | None,
+        refresh: bool,
+        ticket: session_outline.Ticket | None,
+    ) -> None:
+        application = self.server.application
         _revision, body = application.collect_json(show_all=False)
         collected = board_explanations.expand(json.loads(body))
         result = assemble_project_drift(
@@ -2692,7 +2711,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 }
             ]
             outline, plan = (
-                session_outline.for_session_with_plan(application.config, application.state, *focus)
+                session_outline.for_session_with_plan(
+                    application.config,
+                    application.state,
+                    *focus,
+                    stopping=getattr(self.server, "stopping", None),
+                    ended=bool(matching[0].get("ended_at")),
+                    ticket=ticket,
+                )
                 if len(matching) == 1
                 else (session_outline.unmatched(application.config, *focus), None)
             )
