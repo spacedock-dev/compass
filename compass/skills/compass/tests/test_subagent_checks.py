@@ -862,6 +862,9 @@ class ReadingTestCase(SubagentChecksTestCase):
             model=model,
             read_agent_words=True,
             tool_output=reading.ToolOutput(destination="local", label="Local reader"),
+            command_counts_lookup=lambda: http_api._command_counts_of(
+                self.context, "claude", SHORT
+            ),
             helper_counts_lookup=lambda: http_api._helper_counts_of(self.context, "claude", SHORT),
         )
         self.assertEqual("", why)
@@ -923,7 +926,7 @@ PANE = f"reviewer@{TEAM}"
 class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
     """#1503: an agent-team teammate's record is never opened, so a check counts it as unread."""
 
-    def spawn(self, agent_id: str, name: str, *, call: str | None = None) -> str:
+    def spawn(self, agent_id: object, name: str, *, call: str | None = None) -> str:
         """The lead's Agent call that starts a teammate, and the result that names it."""
         if call is None:
             call = self.session.call(
@@ -942,6 +945,17 @@ class ATeammateIsAHelperWhoseRecordWasNotRead(SubagentChecksTestCase):
             },
         )
         return call
+
+    def test_blank_or_non_string_teammate_ids_leave_the_pass_complete(self) -> None:
+        self.session.bash("pytest", "5 passed", is_error=False)
+        for agent_id in ("", "   ", None, 123, ["x"]):
+            self.spawn(agent_id, "reviewer")
+        events, scan = self.read()
+        self.assertEqual(0, scan["subagent_transcripts_unread"])
+        self.assertEqual("", reading._helpers_note(scan))
+        check = next(e for e in events if e["subject"] == "check")
+        self.assertEqual("passed", check["result"])
+        self.assertFalse(check["read_incomplete"])
 
     def test_an_in_process_teammate_counts_unread_though_its_file_is_beside_the_lead(self) -> None:
         self.session.bash("pytest", "5 passed", is_error=False)
@@ -1059,6 +1073,7 @@ class ATeammatesUnreadRecordReachesTheCutoff(ReadingTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.session.prompt(self.GOAL + ".")
+        self.session.bash("make deploy", "done", is_error=False)
         call = self.session.call("Agent", {"description": "Review", "name": "reviewer"})
         self.session.result(
             call,
@@ -1070,6 +1085,7 @@ class ATeammatesUnreadRecordReachesTheCutoff(ReadingTestCase):
 
     def test_the_cutoff_says_the_teammates_record_was_not_read(self) -> None:
         cutoff = self._reading()["cutoff"]
+        self.assertIn("at least 1 other command", cutoff)
         self.assertIn(
             "The record of 1 helper this session started was not read, so its checks, commands "
             "and file writes may be missing from these counts.",

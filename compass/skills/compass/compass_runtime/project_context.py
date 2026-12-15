@@ -7607,7 +7607,7 @@ def _result_agent_id(result: dict[str, Any]) -> str | None:
     Both shapes are measured in `docs/captures/claude/teammate-launch-2.1.347-macos.jsonl`.
     """
     agent_id = result.get("agentId")
-    if not isinstance(agent_id, str) or not agent_id:
+    if not isinstance(agent_id, str) or not agent_id.strip():
         return None
     if result.get("status") == _TEAMMATE_SPAWNED:
         return agent_id
