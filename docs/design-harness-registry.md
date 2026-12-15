@@ -78,6 +78,10 @@ reads the payload's `harnesses` list, which `Application.collect` derives from
 `default_harnesses()`. Keys, labels, order, discovery state, and capability disclosures therefore
 come from the same registry entry as collection. Adding a harness requires no frontend list edit.
 
+The OpenCode row can carry a `next_step` alongside `error`. The
+[whole-store warning contract](design-unread-sources.md#mixed-opencode-stores-owner-ruling-2026-12-14)
+defines both actions and which one wins when several databases fail.
+
 ## H-4: harness counts are stated in prose, so they drift
 
 Ten rows are described in about fifteen places across the README, the shipped skill body, the design
