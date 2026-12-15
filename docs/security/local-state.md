@@ -959,7 +959,9 @@ credential cue. The value rules below still apply.
 
 All four public text redactors share this credential admission rule. `mask_prose` also masks every
 `NAME=value` assignment independently of credential admission, including ordinary identifiers,
-code references and short values. That broader prose protection remains in place.
+code references and short values. This includes names spelled with a long s, dotted or dotless I
+or the Kelvin sign. For example, the page can show `ſecret=staging` while a summary prompt
+shows `ſecret=…REDACTED`.
 Authorization schemes include Basic, Digest, Token, AWS4-HMAC-SHA256, Negotiate and Bearer;
 an unknown scheme word followed by a credential-shaped value is covered too. Header names are
 case-insensitive. Header lines, quoted JSON and YAML values, curl `-H` and `--header` values,
@@ -969,23 +971,26 @@ an escape after the colon or closing punctuation attached to a value. Joined cur
 and escaped spaces between Digest or AWS parameters are covered. Header-setting call arguments
 and tuples cover every scheme, including complete parameter lists.
 A credential-shaped token directly after the header name is masked without a scheme too.
-Percent-encoded headers such as `Authorization%3A%20Basic%20...` are covered, including
-percent-encoded base64 padding, `+` and `/` characters.
+Compass recognizes encoded separators as in `Authorization%3A%20Basic%20...` and
+`Authorization%3A+Basic+...`. The scheme name must appear literally. Base64 padding,
+`+` and `/` in a Basic value can be percent-encoded. A percent-encoded scheme name or
+percent-encoded quotes around a short value can leave the value visible.
 An explicit Basic header also masks short values, including four-character base64 credentials,
 when the value ends the line, quote or header. Ordinary words followed by more prose stay readable.
 Basic, Token, Negotiate and NTLM also cue a standalone
-credential, including in f-strings, escaped JSON, header-setting calls and wrapped headers.
+credential, including in f-strings, escaped JSON and header-setting calls.
 These standalone values need at least 12 characters from the base64 or token alphabet and
 a digit, `+`, `/` or `=`, or at least eight base64 characters with both uppercase and lowercase
 letters. The mixed-case rule applies at the end of a value. Token, Negotiate and NTLM
 require a capital after the first character. Basic also counts an initial capital on its
 own when the value decodes to bytes containing the colon between a username and password.
-"Basic Authentication" and "Basic JavaScript tutorial" stay readable. Standalone schemes
-and schemes in plain or percent-encoded headers follow the same case rules. Compass reads
-a long s as `s`, dotted and dotless I as `i` and the Kelvin sign as `k` in scheme names.
+"Basic Authentication" and "Basic JavaScript tutorial" stay readable. For standalone credentials
+and single-line headers with literal scheme names, Compass reads a long s as `s`, dotted
+and dotless I as `i` and the Kelvin sign as `k`. This includes quoted values, shell-escaped
+spaces and the encoded separators above. If a command splits the header across arguments
+or a line break splits it in model-bound prose, these spellings can leave credentials visible.
 The standalone example `Token PowerShell` stays readable when written literally at the end of a line.
-In prose, a header's value can continue on the next line when it meets that
-shape; a following ordinary word stays readable. The scheme stays visible and the value becomes the marker, including a complete
+In a single-line header the scheme stays visible and the value becomes the marker, including a complete
 comma-separated Digest or AWS parameter list. Quotes enclose a whole value; an unquoted token
 ends at whitespace or punctuation. A header name or scheme with no value is left alone, as are
 "use basic auth", "Bearer tokens expire" and `grep -n 'Authorization:' server.log`.

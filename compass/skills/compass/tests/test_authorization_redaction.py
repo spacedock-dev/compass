@@ -379,6 +379,49 @@ class APersonSharingAuthorization(unittest.TestCase):
             f"[Authorization: Basic {value}]", "[Authorization: Basic …REDACTED"
         )
 
+    def test_a_person_can_read_the_command_or_prose_after_a_padded_basic_value(self) -> None:
+        for scheme in ("Basic", "Ba\u017fic", "Bas\u0130c", "Bas\u0131c"):
+            for login in (b"a:b", b"a:bc", b"a:bcd"):
+                value = base64.b64encode(login).decode("ascii")
+                for template in (
+                    rf"curl -H Authorization:\ {scheme}\ {{}};echo done",
+                    f"Authorization: {scheme} {{}};retry now",
+                ):
+                    with self.subTest(scheme=scheme, template=template, size=len(login)):
+                        raw = template.format(value)
+                        expected = template.format("…REDACTED")
+                        self.assertEqual(expected, records.redact_secrets(raw))
+                        self.assertEqual(expected, records.safe_text(raw, 4_000))
+
+    def test_a_person_keeps_ambiguous_tails_after_basic_padding_private(self) -> None:
+        value = base64.b64encode(b"a:bc").decode("ascii")
+        for scheme in ("Basic", "Ba\u017fic"):
+            for tail in (";SyntheticSuffix99", ";LongSyntheticSuffix", ";next=keep"):
+                with self.subTest(scheme=scheme, tail=tail):
+                    raw = f"Authorization: {scheme} {value}{tail}"
+                    expected = f"Authorization: {scheme} …REDACTED"
+                    self.assertEqual(expected, records.redact_secrets(raw))
+                    self.assertEqual(expected, records.safe_text(raw, 4_000))
+
+    def test_a_person_keeps_complete_authorization_parameter_lists_private(self) -> None:
+        for scheme, parameters in (
+            ("Digest", 'username="Synthetic Reader", response="Synthetic99"'),
+            ("Dige\u017ft", 'username="Synthetic Reader", response="Synthetic99"'),
+            (
+                "AWS4-HMAC-SHA256",
+                "Credential=Synthetic99, SignedHeaders=host;x-date, Signature=abc123",
+            ),
+            (
+                "AW\u017f4-HMAC-\u017fHA256",
+                "Credential=Synthetic99, SignedHeaders=host;x-date, Signature=abc123",
+            ),
+        ):
+            with self.subTest(scheme=scheme):
+                raw = f"Authorization: {scheme} {parameters}, then retry"
+                expected = f"Authorization: {scheme} …REDACTED, then retry"
+                self.assertEqual(expected, records.redact_secrets(raw))
+                self.assertEqual(expected, records.safe_text(raw, 4_000))
+
     def test_basic_with_escaped_spaces_keeps_prose(self) -> None:
         raw = r"Authorization:\ Basic\ JavaScript clients"
         self.assertEqual(raw, records.redact_secrets(raw))
@@ -849,6 +892,7 @@ class APersonSharingAuthorization(unittest.TestCase):
             ("Token", "To\u212aen", mixed),
             ("Negotiate", "Negot\u0130ate", mixed),
             ("Negotiate", "Negot\u0131ate", mixed),
+            ("Signature", "\u017fignature", "Example123"),
         ):
             for scheme in (ascii_scheme, variant):
                 for template in (
@@ -868,6 +912,7 @@ class APersonSharingAuthorization(unittest.TestCase):
     def test_a_person_can_name_basic_authentication_in_prose(self) -> None:
         for raw in (
             "Authorization: Basic Authentication is deprecated here",
+            "Authorization: Ba\u017fic Authentication is deprecated here",
             "Authorization: Basic Authentication",
             'Use "Authorization: Basic Authentication"',
             "Basic Authentication",

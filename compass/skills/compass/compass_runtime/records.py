@@ -362,11 +362,16 @@ _SECRET_SHAPES: Final = (
         (
             rf"{_AUTH_NAME}[ \t]*(?:[:=]|,){_AUTH_SPACE}*"
             r"(?P<authquote>[\"'])?(?P<authkind>(?:(?P<authparams>(?i:digest|aws4-hmac-sha256))"
+            r"|(?P<authbasic>(?i:basic))"
             rf"|(?i:[a-z][a-z0-9!#$%&'*+.^_`|~-]*))){_AUTH_SPACE}+"
             r"(?P<authval>(?(authquote)"
             r"(?:(?!(?P=authquote))[^\\\r\n]|\\(?:[^\r\n]|(?=[\r\n]|$)))+"
             r"(?:(?=(?P=authquote))|(?=[\r\n])|$)"
-            rf"|(?:(?:{_AUTH_PARAMETER})(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*(?:{_AUTH_PARAMETER}))*"
+            # Basic padding can look like a parameter assignment. Let the token
+            # branch stop at a semicolon before an ordinary word. At the
+            # 16-character credential floor keep the longer parameter mask.
+            r"|(?:(?(authbasic)(?![A-Za-z0-9+/]+={1,2};[A-Za-z]{0,15}(?=\s|$)))"
+            rf"(?:{_AUTH_PARAMETER})(?:{_AUTH_SPACE}*,{_AUTH_SPACE}*(?:{_AUTH_PARAMETER}))*"
             rf"|{_AUTH_QUOTED_VALUE}"
             r"|\{[^{}\s]*\}|[^\s\"'`,;&)}]+)))"
         ),
@@ -804,7 +809,7 @@ def _literal_bearer_value(
 
 
 def _cued_value_is_secret(
-    match: re.Match[str], source_slice: Callable[[int, int], str] | None
+    match: re.Match[str], source_slice: Callable[[int, int], str] | None, *, prose: bool
 ) -> bool:
     """Whether a `cued` candidate holds a credential, per the rules beside the shape."""
     quoted = match.group("cuedquoted")
@@ -836,13 +841,19 @@ def _cued_value_is_secret(
         return False
     if quoted is not None:
         return True
-    if match.group("cuesep") == ":" or name.endswith(_CUE_STRICT):
+    # Preserve the model's earlier mask even where spacing or markup keeps
+    # the assignment out of the word scan. Only the page gains the exemption.
+    strict_name = raw_name.lower() if prose else name
+    if match.group("cuesep") == ":" or strict_name.endswith(_CUE_STRICT):
         return credential_like
     return len(value) >= 3
 
 
 def _mark_secret(
-    match: re.Match[str], *, source_slice: Callable[[int, int], str] | None = None
+    match: re.Match[str],
+    *,
+    source_slice: Callable[[int, int], str] | None = None,
+    prose: bool = False,
 ) -> str | None:
     """The marked replacement, or None if admission rejects the candidate.
 
@@ -867,7 +878,7 @@ def _mark_secret(
         if (previous == "-" and name != "google") or not (name in _SECRET_DISTINCTIVE or evidence):
             return None
     if name == "cued":
-        if not _cued_value_is_secret(match, source_slice):
+        if not _cued_value_is_secret(match, source_slice, prose=prose):
             return None
         quoted = match.group("cuedquoted") is not None
         start = match.start("cuedquoted" if quoted else "cuedvalue") - match.start()
@@ -986,7 +997,7 @@ def _secret_span(first: int, last: int, marked: str, *, contextual: bool = False
 
 
 def _secret_matches(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None
+    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     """Accepted full and masked-body spans, merged by `_write_marked`."""
     found: list[_SecretSpan] = []
@@ -1000,7 +1011,7 @@ def _secret_matches(
     for pattern in _OVERLAP_CONTEXT_RES:
         pos = 0
         while (match := pattern.search(text, pos)) is not None:
-            marked = _mark_secret(match, source_slice=source_slice)
+            marked = _mark_secret(match, source_slice=source_slice, prose=prose)
             if marked is not None:
                 found.append(
                     _secret_span(
@@ -1220,7 +1231,7 @@ def _ordered_secret_spans(found: list[_SecretSpan]) -> list[_SecretSpan]:
 
 
 def _inline_secret_matches(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None
+    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     """Map credentials in a formatting-free view back to their original spans.
 
@@ -1277,7 +1288,7 @@ def _inline_secret_matches(
         )
 
     found = (
-        [original(match) for match in _secret_matches(plain, source_slice=from_source)]
+        [original(match) for match in _secret_matches(plain, source_slice=from_source, prose=prose)]
         if scan
         else []
     )
@@ -1305,7 +1316,7 @@ def _inline_secret_matches(
                 match = matcher.match(piece)
                 if match is not None and match.end() == _CUT_MATCH_CHARS:
                     match = matcher.match(plain[cut : cut + _CUT_MATCH_LONGEST])
-                if match is not None and (marked := _mark_secret(match)) is not None:
+                if match is not None and (marked := _mark_secret(match, prose=prose)) is not None:
                     found.append(
                         original(
                             _secret_span(
@@ -1517,15 +1528,15 @@ def secret_values(text: str) -> list[tuple[str, str, bool]]:
 
 
 def _redaction_spans(
-    text: str, *, source_slice: Callable[[int, int], str] | None = None
+    text: str, *, source_slice: Callable[[int, int], str] | None = None, prose: bool = False
 ) -> list[_SecretSpan]:
     # Primary recognizers read the same input. Publishing a marker between them
     # can destroy a later cue, command opener, or overlapping credential prefix.
-    inline = _inline_secret_matches(text, source_slice=source_slice)
+    inline = _inline_secret_matches(text, source_slice=source_slice, prose=prose)
     found = list(inline)
     found.extend(_curl_secret_matches(text, source_slice=source_slice))
     if _needs_secret_scan(text):
-        found.extend(_secret_matches(text, source_slice=source_slice))
+        found.extend(_secret_matches(text, source_slice=source_slice, prose=prose))
     if inline:
         view, project, source_interval = _marked_view(text, found)
 
@@ -1534,7 +1545,9 @@ def _redaction_spans(
             return text[first:last] if source_slice is None else source_slice(first, last)
 
         derived = (
-            _secret_matches(view, source_slice=derived_source) if _needs_secret_scan(view) else []
+            _secret_matches(view, source_slice=derived_source, prose=prose)
+            if _needs_secret_scan(view)
+            else []
         )
         derived.extend(_curl_secret_matches(view, source_slice=derived_source))
         found.extend(project(derived))
@@ -3412,12 +3425,18 @@ _MASK_QUOTED_USERINFO: Final = re.compile(r"(['\"])([^\s:/@'\"]+:)[^'\"]*@")
 # Only assignments join quoted words here: joining every prose quote would
 # change header and line-wrapped credential recognition. Keep the source quotes
 # so the spans still address the original text.
-_MASK_PROSE_TOKEN: Final = re.compile(
-    r"[A-Za-z_][A-Za-z0-9_]*=(?:[^\s'\"\\]++|\\[\s\S]|'[^']*'"
+_MASK_PROSE_VALUE: Final = (
+    r"(?:[^\s'\"\\]++|\\[\s\S]|'[^']*'"
     r'|"(?:[^"\\]++|\\[\s\S])*"'
     # Userinfo redaction admits an opening quote through `@`, even without
     # its closing quote. That admitted assignment must still be one argument.
-    rf"|{_MASK_QUOTED_USERINFO.pattern}[^\s]*|['\"])*|\S+"
+    rf"|{_MASK_QUOTED_USERINFO.pattern}[^\s]*|['\"])*"
+)
+_MASK_PROSE_TOKEN: Final = re.compile(rf"[A-Za-z_][A-Za-z0-9_]*={_MASK_PROSE_VALUE}|\S+")
+# Keep the command's word boundaries intact. Joining a newly recognized
+# assignment can otherwise change which later words the command masks.
+_MASK_PROSE_ASSIGNMENT: Final = re.compile(
+    rf"(?<!\S)(?P<name>(?i:{_MASK_ASSIGNMENT_NAME}))(?P<value>{_MASK_PROSE_VALUE})"
 )
 _MASK_PROSE_LINE_BREAK: Final = re.compile(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]")
 
@@ -3490,7 +3509,7 @@ def _control_secret_matches(
         parts.extend((context[at:first], original[first:last]))
         at = last
     parts.append(context[at:])
-    return _redaction_spans("".join(parts), source_slice=source_slice)
+    return _redaction_spans("".join(parts), source_slice=source_slice, prose=True)
 
 
 def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
@@ -3526,7 +3545,7 @@ def mask_prose(text: str, *, preserve_layout_if_unmasked: bool = False) -> str:
             _before_view_cut(cuts, removed, first) : _after_view_cut(cuts, removed, last)
         ]
 
-    found = _redaction_spans(text, source_slice=source_slice if cuts else None)
+    found = _redaction_spans(text, source_slice=source_slice if cuts else None, prose=True)
     # An ASCII stand-in keeps a key-shaped NAME=value syntactically an
     # assignment in the derived command view. It is never published.
     raw_evidence = _ordered_secret_spans(found)
@@ -3612,6 +3631,10 @@ def _prose_secret_matches(
     source_slice: Callable[[int, int], str] | None = None,
 ) -> list[_SecretSpan]:
     found = _prose_userinfo_matches(context)
+    if not context.isascii():
+        for assignment in _MASK_PROSE_ASSIGNMENT.finditer(context):
+            if not assignment["name"].isascii() and assignment["value"]:
+                found.append(_secret_span(*assignment.span("value"), _SECRET_MARKER))
     tokens = [(m.start(), m.end(), m.group()) for m in _MASK_PROSE_TOKEN.finditer(context)]
     token_lines: list[list[tuple[int, int, str]]] = []
     previous_end = 0

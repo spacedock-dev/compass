@@ -1282,6 +1282,34 @@ class SessionSummaryTest(unittest.TestCase):
             "completion_claim", data["blocks"][0]["phases"][0]["bullets"][0]["text"]["reason"]
         )
 
+    def test_a_person_keeps_assignment_values_out_of_codex_summary_prompts(self) -> None:
+        for name in (
+            "secret",
+            "\u017fecret",
+            "CLIENT_SECRET",
+            "CLIENT_\u017fECRET",
+            "token",
+            "to\u212aen",
+        ):
+            for value in ("staging", "MadeUpExample", "MadeUpExample99"):
+                with self.subTest(name=name, value=value):
+                    record = {
+                        "type": "response_item",
+                        "timestamp": "2026-11-07T00:00:00Z",
+                        "payload": {
+                            "type": "message",
+                            "role": "user",
+                            "content": [{"type": "input_text", "text": f"Review {name}={value}"}],
+                        },
+                    }
+                    message = session_source._message(
+                        self.config, json.dumps(record).encode(), record, "codex", "synthetic"
+                    )
+                    assert message is not None
+                    lines = list(self.summary._fragments(message, 1, self.config))
+                    prompt = self.summary._prompt(lines, 1, 1, "", self.config)
+                    self.assertEqual(f"[1] asked: Review {name}=…REDACTED\n", record_body(prompt))
+
     def test_redaction_precedes_clips_and_every_prompt(self) -> None:
         secrets = [
             "AK" + "IA" + "A1" * 8,
