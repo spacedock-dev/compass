@@ -545,6 +545,24 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         self.assertEqual(reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld"))
         self.assertFalse(marker.exists())
 
+    def test_a_reader_who_forgot_a_discard_gets_no_orphan_check_on_the_remaining_group(
+        self,
+    ) -> None:
+        self._marker(
+            "abc", json.dumps({"id": "abc", "harness": "claude", "sid": "s1", "pid": 4242})
+        )
+        args = (self.config, self.state, "claude", "s1")
+        self.assertEqual("stored", annotation_store.clear(*args, now=120))
+        self.assertEqual("stored", annotation_store.set_group(*args, group="Billing", now=125))
+        self.assertEqual(annotation_store.FORGET_SWEPT, annotation_store.forget(self.config))
+        self.assertEqual(1, reading_jobs.recover(self.application, alive=lambda _pid: False))
+        path = Path(annotation_store.store_path(self.config))
+        row = json.loads(path.read_bytes())["entries"][0]
+        self.assertEqual("Billing", row["group"])
+        self.assertEqual(1, row["readings"])
+        self.assertNotIn("check_attempts", row)
+        self.assertEqual(annotation_store.FORGET_NOTHING, annotation_store.forget(self.config))
+
     def test_a_marker_whose_process_still_runs_is_another_dashboards_live_job(self) -> None:
         marker = self._marker(
             "abc", json.dumps({"id": "abc", "harness": "claude", "sid": "s1", "pid": 4242})

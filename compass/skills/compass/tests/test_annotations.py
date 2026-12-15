@@ -151,6 +151,35 @@ class AnnotationStoreTest(unittest.TestCase):
         )
         self.assertEqual(legacy, json.loads(path.read_bytes())["entries"])
 
+    def test_a_reader_forgets_checks_without_rewriting_damaged_words_or_unmatched_records(
+        self,
+    ) -> None:
+        entry = {
+            "harness": "pi",
+            "sid": "mine",
+            "revisions": [
+                {"n": 1, "at": 10, "goal": "First", "lines": []},
+                {"at": 11, "goal": "Second", "lines": []},
+            ],
+            "readings": 1,
+            "assessment": {"future": "standing"},
+            "group": "Work",
+        }
+        other = json.dumps(
+            dict(entry, harness="codex", sid="d" * 64, check_attempts=[{"future": 1}]), indent=2
+        )
+        path = Path(annotation_store.store_path(self.config))
+        self.assertTrue(annotation_store.save(self.config, ()))
+        matched = json.dumps(dict(entry, check_attempts=[{"at": 12, "outcome": "failed"}]))
+        path.write_text('{"v":3,"entries":[' + other + "," + matched + ",null]}")
+        self.assertEqual(
+            annotation_store.FORGET_SWEPT_EXCEPT_UNBOUND, annotation_store.forget(self.config)
+        )
+        self.assertIn(other, path.read_text())
+        self.assertEqual(
+            {"v": 3, "entries": [json.loads(other), entry, None]}, json.loads(path.read_bytes())
+        )
+
     def test_a_reader_cannot_save_a_goal_for_a_missing_claude_transcript(self) -> None:
         folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
         folder.mkdir(parents=True)

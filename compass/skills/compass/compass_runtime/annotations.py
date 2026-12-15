@@ -1854,6 +1854,7 @@ class _Store(NamedTuple):
     # may be written, because the write would go ahead without the lock.
     writable: bool = True
     unproven: frozenset[str] = frozenset()
+    source: bytes = b""
 
 
 def load(config: RuntimeConfig) -> tuple[Annotation, ...]:
@@ -1994,9 +1995,9 @@ def _read_store(config: RuntimeConfig) -> _Store:
     if raw == b"":
         return _Store((), (), trusted=True)
     entries = _envelope(raw, cap)
-    if entries is None:
+    if entries is None or raw is None:
         return _Store((), (), trusted=False)
-    return _parse_entries(config, entries)
+    return _parse_entries(config, entries)._replace(source=raw)
 
 
 def _fsync_directory(path: str) -> None:
@@ -2041,6 +2042,7 @@ def _write(
     *,
     diagnostic_sink: Callable[[str], None],
     raw: Sequence[Any] = (),
+    swept: str | None = None,
 ) -> bool:
     """Put these entries on disk, reporting whether they reached it.
 
@@ -2052,14 +2054,17 @@ def _write(
     """
     target = store_path(config)
     try:
-        kept = _kept(config, entries, raw=raw) or ()
-        payload = {
-            "v": SCHEMA_VERSION,
-            "entries": [*(_on_disk(entry) for entry in kept), *raw],
-        }
+        if swept is None:
+            kept = _kept(config, entries, raw=raw) or ()
+            swept = json.dumps(
+                {
+                    "v": SCHEMA_VERSION,
+                    "entries": [*(_on_disk(entry) for entry in kept), *raw],
+                }
+            )
         runtime_io.atomic_write_owner_only(
             target,
-            json.dumps(payload),
+            swept,
             sync=True,
             replace=_replace_over,
             root=str(config.state_home),
@@ -3124,6 +3129,13 @@ def _check_outcome(reason: str | None, level: str, *, stored: bool) -> str:
     return level if level in _CHECK_LEVELS else levels.NOT_ENOUGH
 
 
+def _append_check(existing: Annotation, entry: Annotation, attempt: CheckAttempt) -> None:
+    # Recovery can find only a group after the reader discarded the goal
+    # and forgot the discard. There is no annotation to own a new attempt.
+    if entry["revisions"]:
+        entry["check_attempts"] = [*existing.get("check_attempts", ()), attempt][-_CHECK_CAP:]
+
+
 def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two callers' fields)
     config: RuntimeConfig,
     state: RuntimeState,
@@ -3254,11 +3266,14 @@ def _record(  # noqa: C901, PLR0913 (the shared publication guards and the two c
             updated["withheld"] = ""
         if spent:
             updated["readings"] = existing.get("readings", 0) + 1
-            attempt: CheckAttempt = {
-                "at": reading.valid_prompt_time(completed_at) or written,
-                "outcome": _check_outcome(reason, check_level, stored=stored),
-            }
-            updated["check_attempts"] = [*existing.get("check_attempts", ()), attempt][-_CHECK_CAP:]
+            _append_check(
+                existing,
+                updated,
+                {
+                    "at": reading.valid_prompt_time(completed_at) or written,
+                    "outcome": _check_outcome(reason, check_level, stored=stored),
+                },
+            )
         updated["written"] = written
         others = [e for e in current if (e["harness"], e["sid"]) != key]
         completion = updated.get("reading_completed_at")
@@ -4265,22 +4280,83 @@ def clear(  # noqa: PLR0913 - independent write guards and receipts
         return outcome
 
 
-def _forget_observations(entry: Annotation) -> Annotation | None:
-    if not is_discarded(entry):
-        entry.pop("check_attempts", None)
-        return entry
-    if not entry.get("group"):
-        return None
-    kept: Annotation = {
-        "harness": entry["harness"],
-        "sid": entry["sid"],
-        "revisions": (),
-        "group": entry["group"],
-        "written": entry.get("written") or entry["discarded"],
-    }
-    if "claude_id" in entry:
-        kept["claude_id"] = entry["claude_id"]
-    return kept
+def _json_members(source: str, start: int) -> Iterator[tuple[str, int, int, int, Any]]:
+    """Spans of one already validated object or array, including the original spelling.
+
+    Re-encoding even a refused record can change its numbers or escapes. Let
+    the JSON decoder find value boundaries so nested keys never count here.
+    """
+    decode = json.JSONDecoder().raw_decode
+    is_object = source[start] == "{"
+    pos = start + 1
+    while True:
+        while source[pos] in " \r\n\t,":
+            pos += 1
+        if source[pos] in "]}":
+            return
+        begin = pos
+        key = ""
+        if is_object:
+            key, pos = decode(source, pos)
+            while source[pos] in " \r\n\t:":
+                pos += 1
+        value, end = decode(source, pos)
+        yield key, begin, pos, end, value
+        pos = end
+
+
+def _sweep(config: RuntimeConfig, source: str) -> tuple[str | None, bool]:
+    # The display cap, revision parser and history validator can each hide
+    # records. Only the locked original can account for every owner.
+    (bounds,) = [
+        (pos, end)
+        for key, _, pos, end, _ in _json_members(source, source.index("{"))
+        if key == "entries"
+    ]
+    start, stop = bounds
+    paths = None
+    kept: list[str] = []
+    changed = unbound = False
+    for _, begin, _, end, row in _json_members(source, start):
+        kept.append(source[begin:end])
+        if not isinstance(row, dict):
+            continue
+        discard = (
+            row.get("revisions") == []
+            and reading.valid_prompt_time(row.get("discarded")) is not None
+        )
+        if not discard and not row.get("check_attempts"):
+            continue
+        harness, sid = _key(row.get("harness"), row.get("sid"))
+        if not harness or not sid:
+            unbound = True
+            continue
+        if claude_prefix(harness, sid):
+            if paths is None:
+                paths = _claude_paths(config)
+            native = _native_id(paths.get(sid))
+            if not native or row.get("claude_id") != native:
+                unbound = True
+                continue
+        changed = True
+        if discard and not row.get("group"):
+            kept.pop()
+            continue
+        remove = (
+            {"check_attempts", "discarded", "discarded_revision"} if discard else {"check_attempts"}
+        )
+        kept[-1] = (
+            "{"
+            + ",".join(
+                source[first:last]
+                for key, first, _, last, _ in _json_members(source, begin)
+                if key not in remove
+            )
+            + "}"
+        )
+    if not changed:
+        return None, unbound
+    return source[: start + 1] + ",".join(kept) + source[stop - 1 :], unbound
 
 
 def forget(config: RuntimeConfig) -> str:
@@ -4320,29 +4396,15 @@ def forget(config: RuntimeConfig) -> str:
             # A store this build cannot read is never written over: the sweep
             # would keep only what it could parse, which is nothing.
             return FORGET_UNWRITABLE if store is None else FORGET_UNTRUSTED
-        entries = store.entries
-        kept_unbound = any(
-            "check_attempts" in raw
-            or (
-                raw.get("revisions") == []
-                and reading.valid_prompt_time(raw.get("discarded")) is not None
-                and (
-                    codex_id_capped(raw.get("harness"), raw.get("sid"))
-                    or claude_prefix(*_key(raw.get("harness"), raw.get("sid")))
-                )
+        try:
+            swept, kept_unbound = (
+                _sweep(config, store.source.decode("utf-8")) if store.source else (None, False)
             )
-            for raw in store.kept_raw
-        )
-        if not any(is_discarded(entry) or "check_attempts" in entry for entry in entries):
+        except (ValueError, RecursionError):
+            return FORGET_UNTRUSTED
+        if swept is None:
             return FORGET_KEPT_UNBOUND if kept_unbound else FORGET_NOTHING
-        if not store.writable:
-            return FORGET_UNWRITABLE
-        kept = tuple(
-            replacement
-            for entry in entries
-            if (replacement := _forget_observations(entry)) is not None
-        )
-        if _write(config, kept, diagnostic_sink=silent, raw=store.kept_raw):
+        if store.writable and _write(config, (), diagnostic_sink=silent, swept=swept):
             return FORGET_SWEPT_EXCEPT_UNBOUND if kept_unbound else FORGET_SWEPT
         return FORGET_UNWRITABLE
 
