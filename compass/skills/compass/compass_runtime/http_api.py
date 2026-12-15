@@ -3687,6 +3687,22 @@ class _RequestHandler(BaseHTTPRequestHandler):
             application.snapshot.clear()
         self._send(json.dumps(answer).encode(), "application/json", code=answer["status"])
 
+    def _invalid_paseo_keep(self, payload: dict[str, Any]) -> bool:
+        if "paseo_keep" not in payload and not (
+            "settle_through" in payload
+            and self.headers.get(runtime_config.PASEO_CLIENT_HEADER)
+            == runtime_config.PASEO_CLIENT_VALUE
+        ):
+            return False
+        return (
+            set(payload) != {"harness", "sid", "expected_revision", "settle_through", "paseo_keep"}
+            or payload.get("harness") not in ("claude", "codex")
+            or type(payload.get("expected_revision")) is not int
+            or runtime_reading.valid_prompt_time(payload.get("settle_through")) is None
+            or not isinstance(payload.get("paseo_keep"), str)
+            or not re.fullmatch("[0-9a-f]{64}", payload["paseo_keep"])
+        )
+
     def _annotate(self) -> None:
         """Record what the reader typed this session should achieve, or clear it.
 
@@ -3748,7 +3764,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         # text fields, which let a dict harness land a store entry keyed on its
         # Python repr.
         if (
-            _annotation_body_refused(payload)
+            self._invalid_paseo_keep(payload)
+            or _annotation_body_refused(payload)
             or not isinstance(harness, str)
             or not isinstance(sid, str)
         ):
@@ -3888,29 +3905,37 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 empty_intent_only=payload.get("empty_intent_only") is True,
             )
         elif settle_through is not None:
-            # A third arm on this route rather than a route of its own: the
-            # subject is the same session's annotation, the reply shape is the
-            # same, and `test_history`'s POST inventory is a contract on the
-            # surface's WIDTH. The store clamps `settle_through` to now and
-            # refuses a bool, so nothing here needs to re-check the number
-            # beyond refusing what is not one.
-            outcome = annotation_store.settle(
-                config,
-                state,
-                harness,
-                sid,
-                through=settle_through,
-                now=application.clock(),
-                # Checked when sent: Keep with no reader over saved words names
-                # its revision, and the older "The baseline still applies"
-                # press on the page sends none.
-                expected_revision=payload.get("expected_revision"),
-                reason=reason,
-                diagnostic_sink=application.diagnostic_sink,
-            )
+            outcome = self._settle_annotation(harness, sid, payload, reason)
         else:
             outcome = self._save_annotation_words(harness, sid, payload, receipt, reason)
         return outcome, withdrew, summary
+
+    def _settle_annotation(
+        self, harness: str, sid: str, payload: dict[str, Any], reason: dict[str, str | int]
+    ) -> str:
+        application = self.server.application
+        guard = None
+        if "paseo_keep" in payload:
+            # Rebuild the open set before taking the writer lock. Recheck its sources
+            # under the lock in case the press had to wait behind another writer.
+            _, panel = self._paseo_panel((harness, sid))
+            target = panel.get("keep_goal")
+            if not target or target["request"] != payload:
+                return annotation_store.OUTCOME_REFUSED
+            guard = functools.partial(paseo.keep_current, application, target=target)
+        return annotation_store.settle(
+            application.config,
+            application.state,
+            harness,
+            sid,
+            through=payload["settle_through"],
+            now=application.clock(),
+            # The older "The baseline still applies" press on the board sends no revision.
+            expected_revision=payload.get("expected_revision"),
+            still_current=guard,
+            reason=reason,
+            diagnostic_sink=application.diagnostic_sink,
+        )
 
     def _save_annotation_words(
         self,

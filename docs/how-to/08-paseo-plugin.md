@@ -15,7 +15,7 @@ and Codex sessions.
 - Paseo plugins are trusted code with no sandbox. The plugin's server part runs with the daemon and
   can use that computer's files, processes and network. Its app part runs inside each Paseo app.
 - A plugin is turned on for the whole daemon. Every Paseo app paired with that daemon, phones
-  included, can then read your goals and quotes and press Check progress.
+  included, can then read your goals, quotes and later messages offered for review, and press Check progress.
   [SECURITY.md](../../SECURITY.md#the-compass-plugin-for-paseo) says what that exposes.
 
 ## Install the plugin
@@ -57,13 +57,17 @@ focus. On a phone it opens as Paseo's full-screen Explorer.
 |---|---|
 | This session | The title of the session the panel follows, and its state in Compass's words: Working, Waiting on you, Quiet or Ended. |
 | Goal | Your saved goal, or a draft Compass found. You can edit it. Goal history lists your earlier goals. |
-| At a glance | How long the session has been running and how many files it changed. |
+| At a glance | How long the session has been running and how many files it changed. For a quiet session, Start to last recorded activity stops at its own last activity. |
 | Is it on track? | The latest progress check. A Claude Code session gets a level, such as On track or Off course. A Codex session gets "Departs from your goal" with a count, or "No departure found in what Compass read", and no level. The line under the check says when it ran, such as "Checked 5 minutes ago", and "N new entries since" counts what the session wrote after it. |
 | Quotes | Each quote carries its entry number and time, such as `#41 · 10:58`. |
 | Steer back | When a saved check finds a departure from your saved goal, a suggested message for the agent. The next section says what its buttons do. |
 | A next step | When the answer is Can't tell, one plain sentence says what would help. |
 | Check progress | Runs a new progress check. It uses AI and counts against your daily allowance. The first press shows a notice, and What is sent shows where the session data goes. |
 | Live monitor | A quiet line when the Live monitor is on. The panel never turns it on. |
+
+If Compass asks about a later message, edit the goal if it changed. If the goal still
+fits, review all the messages shown and choose Keep goal. If that button is missing,
+keep the goal on the Compass board. Check progress again when you are ready.
 
 Cancel stops a running check. Closing the panel only stops watching it, and the check finishes on
 the board.

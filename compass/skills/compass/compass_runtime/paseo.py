@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -24,6 +25,7 @@ from . import (
     record_pages,
     records,
     row_progress,
+    transcripts,
 )
 from . import annotations as annotation_store
 from . import io as runtime_io
@@ -178,7 +180,7 @@ def _history(entry: annotation_store.Annotation | None, row: Row) -> list[Row] |
     return history[::-1]
 
 
-def _running_for_seconds(row: Row, board: Row, native_state: str | None) -> int | None:
+def _session_times(row: Row, board: Row, native_state: str | None) -> Row:
     start = reading.valid_prompt_time(row.get("started_at"))
     generated = reading.valid_prompt_time(board.get("generated"))
     # Idle can mean the session ended unseen, even if a linked child is still working.
@@ -186,12 +188,17 @@ def _running_for_seconds(row: Row, board: Row, native_state: str | None) -> int 
         native_state == "needs_input" and not row.get("wait_unconfirmed")
     )
     end = row.get("ended_at")
-    through = generated if end is None and live else reading.valid_prompt_time(end)
+    quiet = native_state == "idle" and end is None
+    through = reading.valid_prompt_time(row.get("own_activity") if quiet else end)
+    if live and end is None:
+        through = generated
+    times: Row = {"running_for_seconds": None}
     if start is None or through is None or generated is None or not start <= through <= generated:
-        return None
-    if through - start >= 2**53:
-        return None
-    return int(through - start)
+        return times
+    if through - start < 2**53:
+        field = "start_to_last_activity_seconds" if quiet else "running_for_seconds"
+        times[field] = int(through - start)
+    return times
 
 
 def _files_changed(scan: Row) -> int | None:
@@ -579,6 +586,166 @@ def _whole_draft(app: Application, session: Row, draft: Row) -> Row:
     return {**draft, "text": whole["text"], "cut": whole["cut"]}
 
 
+def _whole_direction(app: Application, record: Row, harness: str, size: int) -> str | None:
+    # Masking can expand one character to a whole marker before extraction.
+    # Two cuts in the same run of whitespace would strip to the same prefix.
+    full_cap = size * len(records.SECRET_MARKER) + 1
+    if observer.parse_reader_record(record, cap=full_cap) != observer.parse_reader_record(record):
+        return None
+    words = project_context._direction_words(app.config, record, harness)  # noqa: SLF001
+    text, clipped, _ = annotation_store.direction_review(
+        words.text, app.config.annotation_line_cap_chars, cut=words.cut
+    )
+    return None if clipped else text
+
+
+def _review_facts(
+    app: Application,
+    row: Row,
+    transcript: row_progress.Transcript,
+    hold_version: str | None,
+) -> Iterator[tuple[Row, Row, int]]:
+    harness, sid = row_progress.identity(row)
+    windows = codex_holds.for_session(app.config, sid) if harness == "codex" else None
+    if harness == "codex" and codex_holds.version(windows) != hold_version:
+        raise ValueError
+    copied = {item.get("fact_id") for item in row.get(reading.COPIED_PROMPTS) or ()}
+    seen: set[str] = set()
+    for _, _, raw, record in _transcript_rows(app, row, transcript):
+        if not observer.reader_record_candidate(record):
+            continue
+        fact = record_pages._fact(app.config, raw, harness, sid, title_only=True)  # noqa: SLF001
+        if not fact:
+            message = observer.parse_reader_record(record, cap=len(raw))
+            if message and (
+                records.parse_ts(record.get("timestamp")) is None
+                or not transcripts.harness_control_prompt(app.config, message["text"])
+            ):
+                raise ValueError
+            continue
+        key = fact["fact_id"]
+        if key in seen:
+            raise ValueError
+        seen.add(key)
+        if harness == "claude" and key in copied:
+            fact[reading.COPIED_FLAG] = True
+        if harness == "codex" and codex_holds.held(windows, codex_holds.fact_reference(fact, sid)):
+            continue
+        yield fact, record, len(raw)
+
+
+def _review_messages(
+    app: Application,
+    row: Row,
+    transcript: row_progress.Transcript,
+    pending: list[drift_view.Entry],
+    floor: float,
+    hold_version: str | None,
+) -> list[Row] | None:
+    # A page can merge two messages with one fact id. A timestamp would settle both,
+    # so prove the entire open set against the native records, including ties.
+    harness = row["harness"]
+    wanted = {item.id: item.at for item in pending}
+    reviewed: dict[str, Row] = {}
+    try:
+        for fact, record, size in _review_facts(app, row, transcript, hold_version):
+            if not reading.unsettled_direction(
+                fact, floor=floor, settled=row.get("annotation_settled_through")
+            ):
+                continue
+            key = fact["fact_id"]
+            if wanted.get(key) != fact["at"]:
+                return None
+            text = _whole_direction(app, record, harness, size)
+            if not text:
+                return None
+            reviewed[key] = {"fact_id": key, "at": fact["at"], "text": text}
+    except (OSError, TypeError, ValueError, RecursionError, OverflowError):
+        return None
+    if len(reviewed) != len(pending):
+        return None
+    return [reviewed[item.id] for item in pending]
+
+
+def _keep_binding(
+    entry: annotation_store.Annotation,
+    transcript: row_progress.Transcript,
+    messages: list[Row],
+    hold_version: str | None,
+) -> str:
+    # The title in a fact id can stay the same when the rest of the text changes.
+    proof = [
+        entry["harness"],
+        entry["sid"],
+        entry.get("claude_id"),
+        entry["revisions"][-1],
+        entry.get("settled"),
+        transcript,
+        messages,
+        hold_version,
+    ]
+    return hashlib.sha256(json.dumps(proof, sort_keys=True).encode()).hexdigest()
+
+
+def _keep_goal(
+    app: Application,
+    row: Row,
+    entry: annotation_store.Annotation,
+    transcript: row_progress.Transcript,
+    page: Row,
+    pending: list[drift_view.Entry],
+) -> Row | None:
+    harness, sid = row_progress.identity(row)
+    floor = annotation_store.direction_floor(entry, row)
+    hold_version = page.get("hold_version")
+    if (
+        not pending
+        or not entry["revisions"][-1]["goal"].strip()
+        or floor is None
+        or not page.get("reached_start")
+        or page.get("bound")
+        or transcript.size > app.config.session_source_page_max_bytes
+        or (harness == "claude" and entry.get("claude_id") != row.get("resume_id"))
+        or (harness == "codex" and not hold_version)
+        or any(item.type != "user_message" for item in pending)
+        or pending[-1].at > app.clock()
+    ):
+        return None
+    messages = _review_messages(app, row, transcript, pending, floor, hold_version)
+    if (
+        not messages
+        or row_progress.current_transcript(app.state, (harness, sid), transcript.path) != transcript
+    ):
+        return None
+    return {
+        "sentence": drift_steps.PANEL_KEEP,
+        "messages": messages,
+        "request": {
+            "harness": harness,
+            "sid": sid,
+            "expected_revision": row["annotation_revision"],
+            "settle_through": pending[-1].at,
+            "paseo_keep": _keep_binding(entry, transcript, messages, hold_version),
+        },
+    }
+
+
+def keep_current(app: Application, entry: annotation_store.Annotation, target: Row) -> bool:
+    """Recheck after waiting for the annotation writer. Never read the board under its lock."""
+    harness, sid = entry["harness"], entry["sid"]
+    version = None
+    if harness == "codex":
+        completion = annotation_store._hold_completion(entry)  # noqa: SLF001
+        version = codex_holds.version(codex_holds.before_save(app.config, sid, completion))
+    path = observer.resolve_transcript(app.config, app.state, harness, sid)
+    current = row_progress.current_transcript(app.state, (harness, sid), path) if path else None
+    return (
+        current is not None
+        and _keep_binding(entry, current, target["messages"], version)
+        == target["request"]["paseo_keep"]
+    )
+
+
 def panel(
     app: Application,
     board: Row,
@@ -619,6 +786,20 @@ def panel(
     # Codex gets departures and no level, owner ruling 4 in
     # [the Paseo record](docs/design-paseo-plugin.md#compass-rules).
     levelled = harness != "codex"
+    # Both branches of drift_view.analysis_level can withhold a level with the same
+    # reasons. Only the matched above-low row needed a departure to keep its level.
+    no_departure_cited = (
+        available
+        and answer == "cant-tell"
+        and not view.get("stale")
+        and not view.get("latest_check_withheld")
+        and (view.get("analysis") or {}).get("withheld")
+        and published.get("level") in (levels.MEDIUM, levels.HIGH, levels.EXTREME)
+        and not any(
+            criterion.get("result") == reading.RESULT_DEPARTURE and criterion.get("cites")
+            for criterion in assessment.get("criteria", {}).values()
+        )
+    )
     step = (
         _next_step(board, row, view, entries, answer, published, paused=paused)
         if available and (assessment or not job)
@@ -685,15 +866,25 @@ def panel(
         # which line the card's "this line" means.
         if not (key == "goal" and name == step and not _has_lines(row))
     }
+    history = _history(entry, row) if readable else None
+    keep = None
+    if available and entry and history is not None and transcript and view.get("unsettled"):
+        pending = drift_view.conflict_candidates(
+            drift_view.annotation_of(session), entries, session, draft
+        )
+        if len(pending) == view.get("unsettled_count"):
+            keep = _keep_goal(app, row, entry, transcript, page, pending)
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
-        "running_for_seconds": _running_for_seconds(row, board, session.get("state")),
+        **_session_times(row, board, session.get("state")),
         "files_changed": _files_changed(scan),
         "annotate": board.get("annotate", False),
         "annotate_unreadable": board.get("annotate_unreadable", ""),
-        "goal_history": _history(entry, row) if readable else None,
+        "goal_history": history,
+        **({"keep_goal": keep} if keep else {}),
         "draft": draft,
         "drift_view": view,
+        **({"no_departure_cited": True} if no_departure_cited else {}),
         "next_step": next_step,
         # A row that would repeat the card's sentence says nothing: one question gets one answer
         # in the panel (#1477). A row step never carries a control, so comparing whole steps let

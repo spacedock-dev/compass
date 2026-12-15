@@ -4038,6 +4038,7 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
     through: Any,
     now: float | None = None,
     expected_revision: Any = None,
+    still_current: Callable[[Annotation], bool] | None = None,
     diagnostic_sink: Callable[[str], None] = print,
 ) -> str:
     """Record that the reader has answered a later direction. Returns an `OUTCOMES` token.
@@ -4090,6 +4091,8 @@ def settle(  # noqa: PLR0913 - independent write guards and receipts
             return OUTCOME_REFUSED
         revision = existing["revisions"][-1]["n"]
         if expected_revision is not None and expected_revision != revision:
+            return OUTCOME_REFUSED
+        if still_current is not None and not still_current(existing):
             return OUTCOME_REFUSED
         updated: Annotation = {
             "harness": existing["harness"],

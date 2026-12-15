@@ -271,8 +271,7 @@ STEPS: Final[dict[str, Step]] = {
 PANEL_WORDS: Final[dict[str, str]] = {
     # Typed goal words move the floor a later direction is measured from, so editing the goal
     # settles it, as the board's Keep does. Whether the message changed the goal is the
-    # reader's call, never Compass's (`docs/design-reading-a-session.md`), and the panel has no
-    # Keep of its own, so both answers are offered.
+    # reader's call. Older panels need the board fallback even with a newer server.
     "settleDirection": (
         "You sent a later message. If it changes your goal, edit the goal to include it. If it "
         "doesn't, keep the goal on the Compass board. Then check progress again."
@@ -302,6 +301,10 @@ PANEL_WORDS: Final[dict[str, str]] = {
 }
 
 
+PANEL_KEEP: Final = (
+    "You sent a later message. If it changes your goal, edit the goal to include it. If it "
+    "doesn't, keep the goal. Then check progress again."
+)
 PANEL_CONTROLS: Final[dict[str, str]] = {"settleDirection": "goal-editor", "addLine": "goal-editor"}
 
 # Said once, after the card's step, where no check shows the work done and the harness gets a

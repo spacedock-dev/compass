@@ -124,14 +124,14 @@ four or for null. In particular, show "Resume AI use on the Compass board." Poll
 only reads the steps.
 
 The panel's own goal editor takes two of those steps, so the server sends `goal-editor`
-instead of `direction` or `add-line`. A later direction reads "You sent a later message.
+instead of `direction` or `add-line`. The fallback for a later direction reads
+"You sent a later message.
 If it changes your goal, edit the goal to include it. If it doesn't, keep the goal on the
 Compass board. Then check progress again." Whether the message changed the goal is the
 reader's call, so the panel never says it did. New typed goal words move the floor a later
-direction is measured from, which settles it, as the board's Keep does; saving the same
-words leaves it open. Keep posts `settle_through` to `POST /api/annotate`, or keeps through
-`POST /api/reading`; the panel calls neither, so a reader whose message leaves the goal as
-it was keeps it on the board. The panel saves no outcome lines, so where none is saved the
+direction is measured from, which settles it, as the board's Keep does. Saving the
+same words leaves it open. A panel that can [offer Keep goal](#keep-goal) uses the local
+sentence below. The panel saves no outcome lines, so where none is saved the
 goal is the one line, as it is for the level. The board's step that asks for a done line
 never shows: the reading's own reason picks the step, and a step about "this line" names the
 goal, as in "Run a check that shows your goal is done (a test, lint or build), then check
@@ -215,15 +215,23 @@ beside "· N new entries since"; the plugin does not read it yet.
 
 ### At a glance
 
-Both values are top-level integers from zero through `2**53 - 1` or null.
-Leave out a tile when its value is null.
+Running for and Files changed are top-level integers from zero through `2**53 - 1` or null.
 Neither tile needs a progress check or a model call.
 
 Running for measures whole seconds from the first timestamp in a transcript read
 from the start. Stop at the observed session end. For a session still working or
 waiting for input with a confirmed wait, use the board's snapshot time. This includes
-pauses. An idle session without an observed end has no duration, even if a linked
-child is working. Missing, reversed or future times also give null.
+pauses. For a quiet session without an observed end, `running_for_seconds` stays
+null, even if a linked child is working. Missing, reversed or future times also give null.
+
+The owner ruled on 2026-12-14 that a quiet session can still show "Start to last
+recorded activity". Use the optional top-level `start_to_last_activity_seconds`
+under that label. Compass sends it only for a session whose own state is `idle`
+with no recorded end. It counts whole seconds from `started_at` to `own_activity`.
+A child's later work can move `last_activity`, so that time cannot stand in.
+Both times must be positive, in order and no later than the snapshot. Zero seconds
+is valid. If neither span is available, including on an older board, show
+"Unavailable". Never count forward from the last activity.
 
 Files changed counts distinct workspace paths this session's tools reported writing,
 including subagent writes. A deletion alone adds no path. Shell edits count only
@@ -267,6 +275,47 @@ Only a stored analysis with current evidence can supply a level. A missing level
 
 Apply the owner's badge order below across eligible sessions. A workspace with only
 ineligible answers has no badge.
+
+## Keep goal
+
+The owner ruled on 2026-12-14 that the reader can choose "Keep goal" in the panel
+only for a saved goal and only after seeing every open message in full. A timestamp
+alone can cover two messages, including one the reader never saw.
+
+`GET /api/paseo/session` can include a top-level `keep_goal` object. The board
+requires a readable saved goal, a matching revision, a complete record page and a
+stable transcript within the session source limits. It checks the drift view's open
+directions against the native records. Each must be a distinct user message with
+a known time no later than now. A missing, ambiguous, clipped or unverifiable
+message leaves out the entire offer. A draft, even with saved outcome lines, never
+qualifies. The badge reply carries none of these fields.
+
+- `messages` lists every open message in time order, each with `fact_id`, `at` and
+  `text`. Render all the text, with the same masking and whitespace rules as the
+  board's direction review. Check the count against `drift_view.unsettled_count`.
+- `sentence` replaces the later-message advice once the panel shows those words
+  and offers "Keep goal" beside Edit. It drops "on the Compass board". The usual
+  step keeps that phrase for older panels. Leave other advice and the guards on
+  Check progress in place. If the offer is absent (including on
+  older boards), incomplete or cannot be shown in full, keep the board fallback.
+  Never infer an action from a sentence, a count or the time of a quote.
+- `request` contains exactly `harness`, the board `sid`, `expected_revision` of the
+  saved goal, `settle_through` (the last message's `at`) and `paseo_keep` (an opaque
+  digest of the session, revision, previous answer, transcript stamp, messages and
+  Codex hold version, written as 64 lowercase hexadecimal digits). Keep this request with the displayed set. Discard it on a
+  session change, an edit or a different answer. In the shared fixture the digest
+  is 64 zeros because the transcript stamp belongs to one test run.
+
+On a press, recheck the same agent and board on [one connection](#one-connection-per-action).
+Read the panel again and compare the saved goal, revision, all displayed message
+ids, times and words, and the entire request. If they still match, send the original
+`request` once as the body of `POST /api/annotate`. Never substitute a newer target.
+The board rebuilds the offer and checks its sources again under the annotation
+write lock. A malformed request gets 400. A stale offer gets `outcome: refused`
+even on HTTP 200. Require `outcome: stored` and `persisted: true`, then reread the
+panel. Keep records the answer without a new goal revision. A refusal or lost
+reply calls for another look, never an automatic retry. Check progress remains
+a separate press.
 
 ## Actions and polling
 
@@ -441,6 +490,22 @@ The owner settled [#1422](https://github.com/spacedock-dev/compass/issues/1422) 
 >    - The first-press notice shows inside "Is it on track?" while that first check runs, in Compass's own disclosure text.
 >    - "What is sent" expands the same text in place under the privacy line. No dialogs, no browser.
 > 10. **Words:** the follow line uses Compass's session words (Working, Waiting on you, Quiet, Ended). Add glossary rows in both glossaries for the new phrases, worded as in the mockup.
+
+### A check without a cited departure (owner, 2026-12-14)
+
+Keep "Can't tell". Add "The check cited no departure" only when the session reply
+includes `no_departure_cited: true`. Compass sends that field when it withheld a
+level above None or low on the current Can't tell answer because the check cited
+no departure. A departure still counts as cited when the panel cannot show it
+because no reading route is available. The analysis must match the session,
+check time and goal revision.
+A withheld low level can carry the same `line-not-shown-by-a-check` reason, so
+neither the reason nor `withheld` alone justifies the sentence. A failed check
+keeps its own answer and advice.
+
+For an eligible saved check, offer "Check progress again" beside "Edit" even when
+the next step opens the goal editor. The reader can keep the goal as written.
+A pause or a later direction that needs an answer still blocks the check.
 
 ## What the spikes measured
 

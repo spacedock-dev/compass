@@ -615,6 +615,23 @@
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
+      "keep_goal": {
+        "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
+        "messages": [
+          {
+            "fact_id": "fact:3008218073b6c1fe",
+            "at": 1790218820.0,
+            "text": "Now add tests"
+          }
+        ],
+        "request": {
+          "harness": "claude",
+          "sid": "4a1c9e7d",
+          "expected_revision": 1,
+          "settle_through": 1790218820.0,
+          "paseo_keep": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
       "draft": null,
       "drift_view": {
         "harness": "claude",
@@ -990,6 +1007,23 @@
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
+      "keep_goal": {
+        "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
+        "messages": [
+          {
+            "fact_id": "fact:3008218073b6c1fe",
+            "at": 1790218820.0,
+            "text": "Now add tests"
+          }
+        ],
+        "request": {
+          "harness": "claude",
+          "sid": "4a1c9e7d",
+          "expected_revision": 1,
+          "settle_through": 1790218820.0,
+          "paseo_keep": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
       "draft": null,
       "drift_view": {
         "harness": "claude",
@@ -1159,6 +1193,23 @@
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
+      "keep_goal": {
+        "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
+        "messages": [
+          {
+            "fact_id": "fact:3008218073b6c1fe",
+            "at": 1790218820.0,
+            "text": "Now add tests"
+          }
+        ],
+        "request": {
+          "harness": "claude",
+          "sid": "4a1c9e7d",
+          "expected_revision": 1,
+          "settle_through": 1790218820.0,
+          "paseo_keep": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
       "draft": null,
       "drift_view": {
         "harness": "claude",
@@ -1322,6 +1373,23 @@
       "annotate": true,
       "annotate_unreadable": "",
       "goal_history": [],
+      "keep_goal": {
+        "sentence": "You sent a later message. If it changes your goal, edit the goal to include it. If it doesn't, keep the goal. Then check progress again.",
+        "messages": [
+          {
+            "fact_id": "fact:3008218073b6c1fe",
+            "at": 1790218820.0,
+            "text": "Now add tests"
+          }
+        ],
+        "request": {
+          "harness": "claude",
+          "sid": "4a1c9e7d",
+          "expected_revision": 1,
+          "settle_through": 1790218820.0,
+          "paseo_keep": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
       "draft": null,
       "drift_view": {
         "harness": "claude",

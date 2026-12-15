@@ -2630,6 +2630,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.record_pages",
             "compass_runtime.records",
             "compass_runtime.row_progress",
+            "compass_runtime.transcripts",  # Recognize harness commands in Keep reviews.
         },
         "compass_runtime.probe": {"compass_runtime.config"},
         "compass_runtime.records": set(),
