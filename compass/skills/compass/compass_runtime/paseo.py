@@ -619,6 +619,16 @@ def panel(
     # Codex gets departures and no level, owner ruling 4 in
     # [the Paseo record](docs/design-paseo-plugin.md#compass-rules).
     levelled = harness != "codex"
+    # Both branches of drift_view.analysis_level can withhold a level with the same
+    # reasons. Only the matched above-low row needed a departure to keep its level.
+    no_departure_cited = (
+        available
+        and answer == "cant-tell"
+        and not view.get("stale")
+        and not view.get("latest_check_withheld")
+        and (view.get("analysis") or {}).get("withheld")
+        and published.get("level") in (levels.MEDIUM, levels.HIGH, levels.EXTREME)
+    )
     step = (
         _next_step(board, row, view, entries, answer, published, paused=paused)
         if available and (assessment or not job)
@@ -694,6 +704,7 @@ def panel(
         "goal_history": _history(entry, row) if readable else None,
         "draft": draft,
         "drift_view": view,
+        **({"no_departure_cited": True} if no_departure_cited else {}),
         "next_step": next_step,
         # A row that would repeat the card's sentence says nothing: one question gets one answer
         # in the panel (#1477). A row step never carries a control, so comparing whole steps let

@@ -327,6 +327,64 @@ class PaseoTest(RuntimeTestCase):
                         said,
                     )
 
+    def test_a_reader_learns_only_when_a_current_above_low_check_cited_no_departure(self) -> None:
+        cases = {case["name"]: (row, board, ctx) for case, row, board, ctx in self.readings()}
+        row, board, context = cases["no-lines"]
+        work = context["sources"]["work"]
+        analysis = {
+            "harness": "claude",
+            "sid": "s1",
+            "level": levels.MEDIUM,
+            "read_at": 1000,
+            "revision_read": 3,
+            "reasons": [levels.REASON_LINE_NOT_SHOWN],
+        }
+        for changes, expected in (
+            ({}, True),
+            ({"level": levels.HIGH}, True),
+            ({"level": levels.EXTREME}, True),
+            ({"level": levels.NONE_OR_LOW}, False),
+            ({"level": levels.NOT_ENOUGH}, False),
+            ({"read_at": 999}, False),
+            ({"revision_read": 2}, False),
+            ({"sid": "other"}, False),
+        ):
+            with self.subTest(changes=changes):
+                work["analysis_levels"] = [analysis | changes]
+                work["drift_views"] = [
+                    drift_view.derive(*row_progress.derive_inputs(row, board), context, [])
+                ]
+                body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+                view = body["drift_view"]
+                self.assertIsNone(view["pill"])
+                if expected or changes.get("level") == levels.NONE_OR_LOW:
+                    self.assertTrue(view["analysis"]["withheld"])
+                    self.assertEqual(levels.NOT_ENOUGH, view["analysis"]["level"])
+                if expected:
+                    self.assertIs(body.get("no_departure_cited"), True)
+                else:
+                    self.assertNotIn("no_departure_cited", body)
+
+        work["analysis_levels"] = [analysis]
+        for change in (
+            {"annotation_goal_unreadable": True},
+            {"annotation_reading_withheld": True, "annotation_reading_withheld_at": 1001},
+            {"annotation_assessment": row["annotation_assessment"] | {"evidence_through": 100}},
+        ):
+            with self.subTest(change=change):
+                changed = row | change
+                work["drift_views"] = [
+                    drift_view.derive(*row_progress.derive_inputs(changed, board), context, [])
+                ]
+                body = paseo.panel(self.app, board, changed, context, {"entries": []}, None)
+                self.assertNotIn("no_departure_cited", body)
+
+        row, board, context = cases["failed-level"]
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+        self.assertTrue(body["drift_view"]["failed_check"])
+        self.assertIn("Fix the failing check", body["next_step"]["sentence"])
+        self.assertNotIn("no_departure_cited", body)
+
     def test_a_panel_reader_is_told_a_check_failed_and_edits_the_goal_in_the_panel(self) -> None:
         cases = {case["name"]: (case, row, board, ctx) for case, row, board, ctx in self.readings()}
         for name in ("failed-level", "failed-codex", "failed"):

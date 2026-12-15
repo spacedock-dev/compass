@@ -442,6 +442,20 @@ The owner settled [#1422](https://github.com/spacedock-dev/compass/issues/1422) 
 >    - "What is sent" expands the same text in place under the privacy line. No dialogs, no browser.
 > 10. **Words:** the follow line uses Compass's session words (Working, Waiting on you, Quiet, Ended). Add glossary rows in both glossaries for the new phrases, worded as in the mockup.
 
+### A check without a cited departure (owner, 2026-12-14)
+
+Keep "Can't tell". Add "The check cited no departure" only when the session reply
+includes `no_departure_cited: true`. Compass sends that field when it withheld a
+level above None or low on the current Can't tell answer because the check cited
+no departure. The analysis must match the session, check time and goal revision.
+A withheld low level can carry the same `line-not-shown-by-a-check` reason, so
+neither the reason nor `withheld` alone justifies the sentence. A failed check
+keeps its own answer and advice.
+
+For an eligible saved check, offer "Check progress again" beside "Edit" even when
+the next step opens the goal editor. The reader can keep the goal as written.
+A pause or a later direction that needs an answer still blocks the check.
+
 ## What the spikes measured
 
 [The agent mapping spike](https://github.com/spacedock-dev/compass/issues/1417#issuecomment-7645154158)
