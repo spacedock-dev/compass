@@ -2872,6 +2872,40 @@ class PanelKeepTest(_CodexPanel):
     def test_a_reader_cannot_keep_after_the_record_changes_while_waiting_to_save(self) -> None:
         body = self.target()["request"]
         settle = annotation_store.settle
+        original = annotation_store.load(self.config)
+        store = Path(annotation_store.store_path(self.config))
+        other = SID[:-1] + "2"
+
+        def replace_entry(*args: Any, **kwargs: Any) -> str:
+            entries = annotation_store.load(self.config)
+            revision = entries[0]["revisions"][-1]
+            self.assertEqual(1, revision["n"])
+            if field == "goal":
+                revision["goal"] = "Review a different project."
+            else:
+                entries[0]["claude_id"] = other
+            self.assertTrue(annotation_store.save(self.config, entries))
+            if field == "claude_id":
+                # Admit the replacement owner without moving the transcript. A rename
+                # would also change the path in the digest and hide a missing owner.
+                with mock.patch.object(annotation_store, "_native_id", return_value=other):
+                    return settle(*args, **kwargs)
+            return settle(*args, **kwargs)
+
+        for field in ("goal", "claude_id"):
+            with self.subTest(field=field):
+                with mock.patch.object(
+                    annotation_store, "settle", side_effect=replace_entry
+                ) as save:
+                    status, reply = self.press(body)
+                saved = json.loads(store.read_bytes())["entries"][0]
+                self.assertTrue(annotation_store.save(self.config, original))
+                annotation_store.refresh(self.config, self.state)
+                save.assert_called_once()
+                self.assertEqual(
+                    (200, "refused", False), (status, reply["outcome"], reply["persisted"])
+                )
+                self.assertNotIn("settled", saved)
 
         def change(*args: Any, **kwargs: Any) -> str:
             self.session.rows[-2]["message"]["content"][0]["text"] = (
