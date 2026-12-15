@@ -14,7 +14,7 @@ const DELETES = [
   'Saved Work map item states used in the session summary',
   'Saved Work map tracker status names',
   'Copied-correction digests',
-  'Discard records',
+  'Discard records and progress check history on matched annotations',
   'Reading permission',
   'Learned context limits',
 ];
