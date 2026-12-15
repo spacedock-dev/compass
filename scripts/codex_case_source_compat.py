@@ -325,4 +325,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "228d43e064c7684a24a42a7de443816578c165615dd998d312999c8bf1010059": (
         "7aace3578f55e3a55180c574fbcf3f1ec83f7780dac45eb69f0e82e0f1b3f078"
     ),
+    # Only Google send model checks changed in mark_abstention.py. Codex case derivation never calls
+    # them.
+    "4635d47e4ede0cc9baddc799051a744501728984c2a15039dd29df3ce775dc3d": (
+        "3994721813a7b76f5663aed60930eb7fafc7ccedf7639991baccabb1e1fea03b"
+    ),
+    "1f5ba3fc5c97b7b6ecfebafa30c287fff9713ccaad5f137a4ee41a53131cdb57": (
+        "d52501633d6d903d624ea00da4f0f69b1376830a6f741ada10e08619f3c8c7b7"
+    ),
+    "24834b126fcf33f8999c2393b1a8459a27a2e4cfef966e0429c4e9918a0cf0e4": (
+        "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
+    ),
 }
