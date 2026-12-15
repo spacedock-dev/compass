@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -584,6 +585,136 @@ def _whole_draft(app: Application, session: Row, draft: Row) -> Row:
     return {**draft, "text": whole["text"], "cut": whole["cut"]}
 
 
+def _whole_direction(app: Application, record: Row, harness: str, size: int) -> str | None:
+    # Extraction cuts before stripping whitespace and paste tags. A short
+    # result alone cannot prove the rest of this record was shown.
+    if observer.parse_reader_record(record, cap=size) != observer.parse_reader_record(record):
+        return None
+    words = project_context._direction_words(app.config, record, harness)  # noqa: SLF001
+    text, clipped, _ = annotation_store.direction_review(
+        words.text, app.config.annotation_line_cap_chars, cut=words.cut
+    )
+    return None if clipped else text
+
+
+def _review_messages(
+    app: Application,
+    row: Row,
+    transcript: row_progress.Transcript,
+    pending: list[drift_view.Entry],
+    floor: float,
+) -> list[Row] | None:
+    # A page can merge two messages with one fact id. A timestamp would settle both,
+    # so prove the entire open set against the native records, including ties.
+    harness, sid = row_progress.identity(row)
+    wanted = {item.id: item.at for item in pending}
+    reviewed: dict[str, Row] = {}
+    try:
+        for _, _, raw, record in _transcript_rows(app, row, transcript):
+            if not observer.reader_record_candidate(record):
+                continue
+            fact = record_pages._fact(app.config, raw, harness, sid, title_only=True)  # noqa: SLF001
+            if not fact:
+                if observer.parse_reader_record(record, cap=len(raw)):
+                    return None
+                continue
+            if not reading.unsettled_direction(
+                fact, floor=floor, settled=row.get("annotation_settled_through")
+            ):
+                continue
+            key = fact["fact_id"]
+            if key in reviewed or wanted.get(key) != fact["at"]:
+                return None
+            text = _whole_direction(app, record, harness, len(raw))
+            if not text:
+                return None
+            reviewed[key] = {"fact_id": key, "at": fact["at"], "text": text}
+    except (OSError, TypeError, ValueError, RecursionError, OverflowError):
+        return None
+    if len(reviewed) != len(pending):
+        return None
+    return [reviewed[item.id] for item in pending]
+
+
+def _keep_binding(
+    entry: annotation_store.Annotation,
+    transcript: row_progress.Transcript,
+    messages: list[Row],
+    hold_version: str | None,
+) -> str:
+    # The title in a fact id can stay the same when the rest of the text changes.
+    proof = [
+        entry["harness"],
+        entry["sid"],
+        entry.get("claude_id"),
+        entry["revisions"][-1],
+        entry.get("settled"),
+        transcript,
+        messages,
+        hold_version,
+    ]
+    return hashlib.sha256(json.dumps(proof, sort_keys=True).encode()).hexdigest()
+
+
+def _keep_goal(
+    app: Application,
+    row: Row,
+    entry: annotation_store.Annotation,
+    transcript: row_progress.Transcript,
+    page: Row,
+    pending: list[drift_view.Entry],
+) -> Row | None:
+    harness, sid = row_progress.identity(row)
+    floor = annotation_store.direction_floor(entry, row)
+    hold_version = page.get("hold_version")
+    if (
+        not pending
+        or not entry["revisions"][-1]["goal"].strip()
+        or floor is None
+        or not page.get("reached_start")
+        or page.get("bound")
+        or transcript.size > app.config.session_source_page_max_bytes
+        or (harness == "claude" and entry.get("claude_id") != row.get("resume_id"))
+        or (harness == "codex" and not hold_version)
+        or any(item.type != "user_message" for item in pending)
+        or pending[-1].at > app.clock()
+    ):
+        return None
+    messages = _review_messages(app, row, transcript, pending, floor)
+    if (
+        not messages
+        or row_progress.current_transcript(app.state, (harness, sid), transcript.path) != transcript
+    ):
+        return None
+    return {
+        "sentence": drift_steps.PANEL_KEEP,
+        "messages": messages,
+        "request": {
+            "harness": harness,
+            "sid": sid,
+            "expected_revision": row["annotation_revision"],
+            "settle_through": pending[-1].at,
+            "paseo_keep": _keep_binding(entry, transcript, messages, hold_version),
+        },
+    }
+
+
+def keep_current(app: Application, entry: annotation_store.Annotation, target: Row) -> bool:
+    """Recheck after waiting for the annotation writer. Never read the board under its lock."""
+    harness, sid = entry["harness"], entry["sid"]
+    version = None
+    if harness == "codex":
+        completion = annotation_store._hold_completion(entry)  # noqa: SLF001
+        version = codex_holds.version(codex_holds.before_save(app.config, sid, completion))
+    path = observer.resolve_transcript(app.config, app.state, harness, sid)
+    current = row_progress.current_transcript(app.state, (harness, sid), path) if path else None
+    return (
+        current is not None
+        and _keep_binding(entry, current, target["messages"], version)
+        == target["request"]["paseo_keep"]
+    )
+
+
 def panel(
     app: Application,
     board: Row,
@@ -700,13 +831,22 @@ def panel(
         # which line the card's "this line" means.
         if not (key == "goal" and name == step and not _has_lines(row))
     }
+    history = _history(entry, row) if readable else None
+    keep = None
+    if available and entry and history is not None and transcript and view.get("unsettled"):
+        pending = drift_view.conflict_candidates(
+            drift_view.annotation_of(session), entries, session, draft
+        )
+        if len(pending) == view.get("unsettled_count"):
+            keep = _keep_goal(app, row, entry, transcript, page, pending)
     return {
         "session": {field: row.get(field) for field in _SESSION_FIELDS},
         **_session_times(row, board, session.get("state")),
         "files_changed": _files_changed(scan),
         "annotate": board.get("annotate", False),
         "annotate_unreadable": board.get("annotate_unreadable", ""),
-        "goal_history": _history(entry, row) if readable else None,
+        "goal_history": history,
+        **({"keep_goal": keep} if keep else {}),
         "draft": draft,
         "drift_view": view,
         **({"no_departure_cited": True} if no_departure_cited else {}),

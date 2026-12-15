@@ -355,9 +355,11 @@ The posture rests on two invariants:
    the progress check, the count of later numbered entries and
    cited excerpts with their Claude entry UUID or Codex rollout line number when known.
    It also shows the check destination and disclosure, checks left, a running job and
-   the Live monitor state. It strips whole message
-   fields. An unknown session returns 404. An ambiguous session or a transcript that
-   changes identity or shrinks during the read returns 409.
+   the Live monitor state. It strips raw message fields. When it offers Keep goal,
+   it includes the full text of each open message with the masking and limits of
+   [direction review](#analyze-drift-cancel-and-copied-corrections). A clipped message
+   rules out the whole offer. An unknown session returns 404. An ambiguous session or
+   a transcript that changes identity or shrinks during the read returns 409.
    `GET /api/paseo/checks` takes up to 50 `session=harness:id` pairs. It returns identifiers,
    match status and stored check results and times from the published default window, without
    collecting transcripts. A missing, invalidated or five-minute-old snapshot gives no badge.
@@ -3909,9 +3911,9 @@ callers as `/api/data`: loopback only (or a reader signed in under `--login-prox
 same-origin, and refused to a document navigation and to a
 same-site or cross-site fetch, as `POST /api/reading` is, and it answers 503 under
 `--no-annotations`. It writes nothing, stores nothing, reaches no model and sends nothing off the
-machine, and the text never enters session history: no published field carries it and the
-history prompt-text allowlist is unchanged. A local process running as you gains nothing it could
-not read from the transcript file itself. Another account on the machine can reach this route as
+machine, and the text never enters session history. The [Paseo panel](#the-compass-plugin-for-paseo)
+can also show those words. The history prompt-text allowlist is unchanged. A local process
+running as you gains nothing it could not read from the transcript file itself. Another account on the machine can reach this route as
 it can reach `/api/data` (Known and accepted), and for that account it is wider: the whole text of
 any verified later direction within a session's bounded source search, each fact id listed by
 `GET /api/project-context`, where that route gives only the first sentence. A loop over those ids
@@ -6784,6 +6786,12 @@ sends `POST /api/reading/cancel`, saving a goal sends `POST /api/annotate`, Stee
 start time, process id and release, still answers on its open connection, and it sends the write
 once on that connection. If the connection closed, it refuses the write.
 
+A panel that supports [Keep goal](docs/design-paseo-plugin.md#keep-goal) can also send
+`POST /api/annotate` to confirm a saved goal after you review every later message in
+question. The board checks the displayed set and saved revision again. The request
+carries a digest and the last message time. Only the settlement goes into the annotation
+store. Keeping a goal starts no check and sends nothing to a model.
+
 The plugin sends nothing off the machine itself. A Check progress press asks the board for the same
 progress check as the board's own button. The board sends session content through the Claude Code
 or Codex CLI it starts, to the model provider of that session's check route
@@ -7064,7 +7072,8 @@ that was.
 
 The [Compass plugin for Paseo](#the-compass-plugin-for-paseo) accepts Paseo's pairing as
 the trust boundary. When you enable the plugin, all your paired Paseo apps, including phones,
-can read goals, quotes and correction text over Paseo's connection. They can save goals,
+can read goals, quotes, later messages offered for review and correction text over Paseo's
+connection. They can save or keep goals,
 request checks that send session content to the model provider and spend your daily allowance,
 and cancel checks. Pair only apps you trust with those words and actions. The plugin runs
 beside the daemon and calls Compass over loopback. Compass sees that local process and cannot

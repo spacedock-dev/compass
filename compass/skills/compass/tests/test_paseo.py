@@ -15,6 +15,7 @@ from unittest import mock
 from compass_runtime import (
     aggregate,
     analyze_capacity,
+    codex_holds,
     drift_view,
     events,
     focused_reading,
@@ -1975,6 +1976,12 @@ class PaseoProgressTest(_RowProgress):
         self.assertEqual(2, cases[-4]["body"]["citations"][0]["line"])
         self.assertIsNotNone(cases[-4]["body"]["checked_at"])
         self.assertIsNone(cases[-4]["body"]["entries_since"])
+        for case in cases:
+            if "keep_goal" in case["body"]:
+                # The binding includes this run's temporary file identity and timestamps.
+                request = case["body"]["keep_goal"]["request"]
+                self.assertRegex(request["paseo_keep"], r"^[0-9a-f]{64}$")
+                request["paseo_keep"] = "0" * 64
         self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), cases)
 
     def check(self, port: int) -> dict[str, Any]:
@@ -2467,6 +2474,268 @@ class PaseoTranscriptTest(LeaseRoute):
             self.assertIsNone(panel["reading_job"])
             self.assertFalse(panel["live_monitor"]["on"])
             self.assertEqual(0, attempts.call_count)
+
+
+class PanelKeepTest(LeaseRoute):
+    WORDS = (
+        "Verify billing first. " + "Check invoices. " * 14 + "Leave CSV alone.",
+        "Run lint too.",
+    )
+    HEADERS: ClassVar = {"X-Compass-Client": "paseo"}
+
+    def setUp(self) -> None:
+        super().setUp()
+        for words in self.WORDS:
+            self.session.prompt(words)
+        self.session.save(self.path)
+        self.port = self.enterContext(self.serving(self.app(resume_id=SID)))
+
+    def panel(self) -> dict[str, Any]:
+        status, reply = self.call(self.port, "GET", PANEL + SID)
+        self.assertEqual(200, status)
+        return cast("dict[str, Any]", reply)
+
+    def press(self, body: dict[str, Any]) -> tuple[int, Any]:
+        return self.call(self.port, "POST", "/api/annotate", body, self.HEADERS)
+
+    def target(self) -> dict[str, Any]:
+        panel = self.panel()
+        self.assertEqual(2, panel["drift_view"]["unsettled_count"])
+        self.assertIsNotNone(panel.get("keep_goal"))
+        return cast("dict[str, Any]", panel["keep_goal"])
+
+    def test_a_reader_keeps_the_saved_goal_after_reviewing_every_later_message(self) -> None:
+        with mock.patch.object(reading_policy.GuardedModel, "__call__") as attempts:
+            keep = self.target()
+            self.assertEqual(list(self.WORDS), [m["text"] for m in keep["messages"]])
+            self.assertEqual(2, len({m["fact_id"] for m in keep["messages"]}))
+            self.assertIn("keep the goal.", keep["sentence"])
+            self.assertNotIn("on the Compass board", keep["sentence"])
+            body = keep["request"]
+            self.assertEqual(SID[:8], body["sid"])
+            self.assertEqual(1, body["expected_revision"])
+            self.assertEqual(START.timestamp() + self.session.seconds, body["settle_through"])
+            self.assertEqual(body["settle_through"], keep["messages"][-1]["at"])
+            self.assertNotIn("messages", body)
+            status, reply = self.press(body)
+            self.assertEqual((200, "stored", True), (status, reply["outcome"], reply["persisted"]))
+            after = self.panel()
+            self.assertNotIn("keep_goal", after)
+            self.assertFalse(after["drift_view"]["unsettled"])
+            self.assertEqual(GOAL, after["session"]["annotation_goal"])
+            self.assertEqual(1, after["session"]["annotation_revision"])
+            self.assertFalse(self.press(body)[1]["persisted"])
+            attempts.assert_not_called()
+
+    def test_a_reader_cannot_keep_over_a_cut_ambiguous_or_undated_message(self) -> None:
+        for problem in ("cut", "padded", "duplicate", "undated", "future", "foreign", "unreadable"):
+            with self.subTest(problem=problem):
+                rows = self.session.rows.copy()
+                message = rows[-2]
+                if problem == "cut":
+                    rows[-2] = message | {"message": {"role": "user", "content": "x" * 2000}}
+                elif problem == "padded":
+                    rows[-2] = message | {
+                        "message": {
+                            "role": "user",
+                            "content": "Keep this" + " " * 2000 + "but remove that",
+                        }
+                    }
+                elif problem == "duplicate":
+                    rows.append(message)
+                elif problem == "undated":
+                    rows.append(message | {"timestamp": None})
+                elif problem == "future":
+                    rows[-1] = message | {"timestamp": "2099-01-01T00:00:00Z"}
+                elif problem == "foreign":
+                    rows.append(message | {"sessionId": FULL})
+                self.path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+                if problem == "unreadable":
+                    with self.path.open("a") as stream:
+                        stream.write("{\n")
+                self.application.snapshot.clear()
+                self.assertNotIn("keep_goal", self.panel())
+
+    def test_a_reader_with_saved_lines_and_only_a_draft_goal_cannot_keep_it(self) -> None:
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                self.config,
+                self.state,
+                "claude",
+                SID[:8],
+                goal="",
+                expected_revision=1,
+                now=self.now,
+            ),
+        )
+        self.application.snapshot.clear()
+        panel = self.panel()
+        self.assertTrue(panel["session"]["annotation_revision"])
+        self.assertTrue(panel["drift_view"]["unsettled"])
+        self.assertNotIn("keep_goal", panel)
+
+    def test_a_reader_cannot_keep_over_another_answer_to_the_same_revision(self) -> None:
+        keep = self.target()
+        settle = annotation_store.settle
+
+        def answer(*args: Any, **kwargs: Any) -> str:
+            settle(
+                self.config,
+                self.state,
+                "claude",
+                SID[:8],
+                through=keep["messages"][0]["at"],
+                now=self.now,
+            )
+            return settle(*args, **kwargs)
+
+        with mock.patch.object(annotation_store, "settle", side_effect=answer):
+            self.assertFalse(self.press(keep["request"])[1]["persisted"])
+        self.assertEqual(1, self.panel()["drift_view"]["unsettled_count"])
+
+    def test_a_reader_is_sent_to_the_board_when_the_page_or_saved_goal_is_uncertain(self) -> None:
+        # The row must still name the stored owner when individual records omit the id.
+        for message in self.session.rows:
+            message.pop("sessionId", None)
+        self.session.save(self.path)
+        self.target()
+        render = paseo.panel
+
+        def changed(app: Any, board: Any, row: Any, context: Any, page: Any, source: Any) -> Any:
+            view = context["sources"]["work"]["drift_views"][0]
+            view.update(view_change)
+            return render(app, board, row | row_change, context, page | page_change, source)
+
+        for page_change, row_change, view_change in (
+            ({"reached_start": False}, {}, {}),
+            ({"bound": "time"}, {}, {}),
+            ({}, {"annotation_at": self.now}, {}),
+            ({}, {"annotation_goal_unreadable": True}, {}),
+            ({}, {"annotation_revision": 2}, {}),
+            ({}, {"resume_id": FULL}, {}),
+            ({}, {}, {"unsettled_count": 1}),
+            ({}, {}, {"state": "unavailable"}),
+        ):
+            with (
+                self.subTest(page=page_change, row=row_change, view=view_change),
+                mock.patch.object(paseo, "panel", side_effect=changed),
+            ):
+                self.assertNotIn("keep_goal", self.panel())
+        self.application.config = dataclasses.replace(
+            self.config, session_source_page_max_bytes=self.path.stat().st_size - 1
+        )
+        self.assertNotIn("keep_goal", self.panel())
+
+    def test_a_reader_cannot_keep_if_the_panel_skips_or_adds_a_message(self) -> None:
+        candidates = drift_view.conflict_candidates
+
+        def different(*args: Any, **kwargs: Any) -> Any:
+            pending = candidates(*args, **kwargs)
+            if not pending:
+                return []
+            if case == "missing":
+                return pending[1:]
+            if case == "changed time":
+                return [dataclasses.replace(pending[0], at=pending[0].at + 1), *pending[1:]]
+            if case == "gate":
+                return [dataclasses.replace(pending[0], type="gate_decision"), *pending[1:]]
+            return [dataclasses.replace(pending[0], id="extra"), *pending]
+
+        for case in ("missing", "extra", "changed time", "gate"):
+            self.application.state.drift_view_cache.clear()
+            with (
+                self.subTest(case=case),
+                mock.patch.object(drift_view, "conflict_candidates", side_effect=different),
+            ):
+                self.assertNotIn("keep_goal", self.panel())
+
+    def test_a_reader_must_review_changed_words_even_when_the_titles_and_times_match(self) -> None:
+        body = self.target()["request"]
+        with mock.patch.object(
+            annotation_store, "direction_review", return_value=("Different words", False, True)
+        ):
+            self.assertFalse(self.press(body)[1]["persisted"])
+        self.assertTrue(self.panel()["drift_view"]["unsettled"])
+
+    def test_a_reader_gets_no_keep_offer_if_the_record_moves_during_review(self) -> None:
+        review = annotation_store.direction_review
+
+        def append(*args: Any, **kwargs: Any) -> tuple[str, bool, bool]:
+            self.session.prompt("A later message")
+            self.session.save(self.path)
+            return review(*args, **kwargs)
+
+        with mock.patch.object(annotation_store, "direction_review", side_effect=append):
+            self.assertNotIn("keep_goal", self.panel())
+
+    def test_a_reader_sees_masked_words_only_in_the_keep_offer(self) -> None:
+        self.session.prompt("Build first.\nUse --password DEMO_ONLY locally.")
+        self.session.save(self.path)
+        message = self.panel()["keep_goal"]["messages"][-1]
+        self.assertIn("Use --password", message["text"])
+        self.assertNotIn("DEMO_ONLY", message["text"])
+
+    def test_a_reader_cannot_keep_with_a_missing_or_changed_target_or_mix_in_an_edit(self) -> None:
+        body = self.target()["request"]
+        before = annotation_store.load(self.config)
+        for key in ("paseo_keep", "expected_revision", "settle_through"):
+            with self.subTest(missing=key):
+                self.assertEqual(400, self.press({k: v for k, v in body.items() if k != key})[0])
+        for extra in (
+            {"goal": "Other"},
+            {"clear": True},
+            {"expected_revision": True},
+            {"paseo_keep": None},
+            {"paseo_keep": "short"},
+            {"harness": "other"},
+            {"settle_through": True},
+            {"expected_revision": None},
+        ):
+            with self.subTest(extra=extra):
+                self.assertEqual(400, self.press(body | extra)[0])
+        for change in (
+            {"paseo_keep": "0" * 64},
+            {"settle_through": self.now},
+            {"expected_revision": 2},
+        ):
+            with self.subTest(change=change):
+                self.assertFalse(self.press(body | change)[1]["persisted"])
+        self.assertEqual(before, annotation_store.load(self.config))
+
+    def test_a_reader_cannot_keep_over_a_message_that_arrived_at_the_same_time(self) -> None:
+        body = self.target()["request"]
+        self.session.seconds -= 5
+        self.session.prompt("Also change the CSV.")
+        self.session.save(self.path)
+        self.assertFalse(self.press(body)[1]["persisted"])
+        self.assertEqual(3, self.panel()["drift_view"]["unsettled_count"])
+
+    def test_a_reader_cannot_keep_after_the_record_changes_while_waiting_to_save(self) -> None:
+        body = self.target()["request"]
+        settle = annotation_store.settle
+
+        def change(*args: Any, **kwargs: Any) -> str:
+            self.session.rows[-2]["message"]["content"][0]["text"] = (
+                self.WORDS[0][:-10] + "Change CSV."
+            )
+            self.session.save(self.path)
+            return settle(*args, **kwargs)
+
+        with mock.patch.object(annotation_store, "settle", side_effect=change):
+            self.assertFalse(self.press(body)[1]["persisted"])
+        self.assertTrue(self.panel()["drift_view"]["unsettled"])
+
+    def test_a_reader_cannot_keep_after_another_reader_saves_a_new_goal(self) -> None:
+        body = self.target()["request"]
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                self.config, self.state, "claude", SID[:8], goal="Other", now=self.now
+            ),
+        )
+        self.assertFalse(self.press(body)[1]["persisted"])
+        self.assertNotIn("settled", annotation_store.load(self.config)[0])
 
 
 class ReusedPrefixAfterChurnTest(LeaseRoute):
@@ -3249,6 +3518,62 @@ class SettledCheckTest(LeaseRoute):
         status, panel = self.call(port, "GET", f"/api/paseo/session?harness=codex&sid={FULL}")
         self.assertEqual(200, status, panel)
         return cast("dict[str, Any]", panel)
+
+    def test_a_reader_can_keep_a_saved_codex_goal_but_never_a_draft_or_held_message(self) -> None:
+        rollout, stop = self.settled()
+        rollout.prompt("Check the build as well.")
+        app = self.codex_app(rollout, self.now)
+        url = "/api/paseo/session?harness=codex&sid=" + FULL
+        with self.serving(app) as port:
+            draft = self.call(port, "GET", url)[1]
+            self.assertIsNotNone(draft["draft"])
+            self.assertNotIn("keep_goal", draft)
+            self.assertEqual(
+                "stored",
+                annotation_store.annotate(
+                    app.config, app.state, "codex", FULL, goal="Run tests", now=stop
+                ),
+            )
+            app.snapshot.clear()
+            panel = self.call(port, "GET", url)[1]
+            self.assertIsNotNone(panel.get("keep_goal"))
+            keep = panel["keep_goal"]
+            self.assertEqual(["Check the build as well."], [m["text"] for m in keep["messages"]])
+            read = http_api._record_page
+
+            def unverified(*args: Any, **kwargs: Any) -> dict[str, Any]:
+                return read(*args, **kwargs) | {"hold_version": None}
+
+            with mock.patch.object(http_api, "_record_page", side_effect=unverified):
+                self.assertNotIn("keep_goal", self.call(port, "GET", url)[1])
+            with mock.patch.object(codex_holds, "before_save", return_value=None):
+                self.assertFalse(
+                    self.call(port, "POST", "/api/annotate", keep["request"])[1]["persisted"]
+                )
+            self.assertTrue(codex_holds.register(app.config, FULL, stop + 1))
+            self.assertFalse(
+                self.call(port, "POST", "/api/annotate", keep["request"])[1]["persisted"]
+            )
+            self.assertNotIn("keep_goal", self.call(port, "GET", url)[1])
+
+    def test_a_reader_keeps_a_saved_codex_goal_without_starting_a_check(self) -> None:
+        rollout, stop = self.settled()
+        rollout.prompt("Check the build as well.")
+        app = self.codex_app(rollout, self.now)
+        self.assertEqual(
+            "stored",
+            annotation_store.annotate(
+                app.config, app.state, "codex", FULL, goal="Run tests", now=stop
+            ),
+        )
+        url = "/api/paseo/session?harness=codex&sid=" + FULL
+        with self.serving(app) as port:
+            keep = self.call(port, "GET", url)[1]["keep_goal"]
+            reply = self.call(port, "POST", "/api/annotate", keep["request"])[1]
+            self.assertEqual("stored", reply["outcome"])
+            panel = self.call(port, "GET", url)[1]
+            self.assertFalse(panel["drift_view"]["unsettled"])
+            self.assertIsNone(panel["reading_job"])
 
     def test_a_codex_check_is_current_over_trailing_bookkeeping(self) -> None:
         rollout, stop = self.settled()
