@@ -373,4 +373,15 @@ agy plugin validate ./compass
      reference's Working row. The range added the Paseo requirements table; the harness and platform
      matrices still apply. -->
 
-<!-- docs-synced-through: 6fe80c334 (2026-12-14) -->
+<!-- Reconciled 6fe80c334..01125031d: the previous docs pass, burndown issue status and parallel
+     stack layers, POST framing, OpenCode and Goose stores Compass could not open or confirm,
+     credential-shaped tracker statuses in --diagnose, short Basic logins and Unicode cue
+     spellings in records, session outlines (repeated calls, late results, rewrites, finishing
+     after the session ends), --drift steps, goal menu excerpts, Codex 64-character ids, replaced
+     Claude Code transcripts, agent-team teammates as unread helpers, idle-write captures, the AGY
+     review models, the stored progress check history and the Paseo panel. This pass said in the
+     configuration guide and the shipped skill's store list that --forget clears progress check
+     history and that the annotation store keeps it, and recorded the owner's ruling on the Paseo
+     plugin's capture tests. The harness and platform matrices still apply. -->
+
+<!-- docs-synced-through: 01125031d (2026-12-15) -->

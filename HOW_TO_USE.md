@@ -735,7 +735,8 @@ and keeps. **Copy** copies the commands to stop the dashboard and run the cleanu
 `--forget` also stores model calls as paused and session summaries as off, without resetting
 either rolling spend budget. Readings and goal summaries wait for **Resume AI use**, and
 session summaries also wait for **Turn summaries on**. It deletes the local history store, the session-end store and the stored
-session summaries, removes the records of any session you discarded everything for, and exits. It belongs with `--status` and `--stop` rather
+session summaries, removes the records of any session you discarded everything for and the
+progress check history, and exits. It belongs with `--status` and `--stop` rather
 than in the table below, because what it does is not undone by running the next command without it:
 
 ```bash
@@ -749,9 +750,10 @@ session-end store goes with it, because both are the machine's memory of what it
 session whose end was recorded then reads as quiet again. Nothing over the loopback port can delete
 history; this is the only way. It deletes nothing you typed: the goal and the expected outcome lines you wrote against a
 session, any reading made against them, and that session's summary, go when you discard that
-session's words on its session page. The one thing it takes out of that store is the record of a discard, which holds when the act
-happened and no text, and is the machine's memory of something it did rather than anything you
-wrote. It also deletes `compass-copied-corrections.json`, the digests of corrections you copied
+session's words on its session page. It takes two things out of that store, on the annotations it
+can match to a session: the record of a discard, which holds when the act happened and no text, and
+the progress check history, which holds the time and outcome of each recent check and no text. Both
+are the machine's memory of something it did rather than anything you wrote. It also deletes `compass-copied-corrections.json`, the digests of corrections you copied
 from Compass, which hold no text either. It deletes the item states Work map saved for the session summary and the saved tracker status
 records. Codex hold windows are kept so earlier messages stay
 ineligible for adoption. Received launcher parent declarations go too, but the group labels
