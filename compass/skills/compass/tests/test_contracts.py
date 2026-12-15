@@ -1583,7 +1583,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # `reading` for the shape of a stored assessment and the closed
         # vocabularies that validate one. The arrow runs this way because the
         # shape belongs with the producer, and it stays a DAG: `reading`
-        # imports neither this module nor `state`.
+        # imports neither this module nor `state`. `sessions` for the resume
+        # token a Claude Code goal is bound to; it imports only `config`.
         "compass_runtime.annotations": {
             "compass_runtime.codex_holds",
             "compass_runtime.reading_evidence",
@@ -1593,6 +1594,7 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.io",
             "compass_runtime.reading",
             "compass_runtime.records",
+            "compass_runtime.sessions",
             "compass_runtime.state",
             "compass_runtime.ci_read",
         },

@@ -2592,6 +2592,7 @@ def _carried(existing: Annotation, updated: Annotation) -> Annotation:
         "jobs",
         "not_accurate",
         "prior_departures",
+        "claude_id",
     ):
         # The record is the replaced reading's, never the new one's (`_record` sets the new one's).
         if fresh and name in {
