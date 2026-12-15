@@ -50,6 +50,19 @@ when `claude` is on PATH, and Codex reads it when not; the
 [amendment](../design-reading-a-session.md#amended-2026-10-02-claude-code-is-accepted)
 owns that ruling.
 
+## AGY models for review and blind marking
+
+Owner ruling, 2026-12-15, following the 2026-12-14 decision to replace Gemini 3.8 Flash.
+AGY reviewers may now use `gemini-4-hydrogen-medium` with effort `medium` or
+`gemini-4-hydrogen-high` with effort `high`. The owner selected the same models for blind
+markers. **AGY blind marking stays paused** until the owner approves and runs a qualification
+of the new models. The pause covers preparing, approving and consuming a marking send.
+Each review still needs the applicable sharing approval.
+
+Keep historical receipts bound to their original model and effort. A Gemini 3.8 Flash receipt
+remains valid evidence of a past review or mark. It cannot authorize a new send. The scored
+producer and its qualification results are unchanged.
+
 ## What lives here
 
 `results.json` for the Codex producer and `claude-results.json` for Claude Code, once a scoring
@@ -627,8 +640,8 @@ What the software now admits, and nothing more:
 - **Receipts name their model.** A tenth or retry handoff carries `receipts` for `marking`,
   `kind_review` and `handoff_review`, and every batch review carries `review`, each
   `{"model", "effort"}`: `gemini-3.8-flash-medium` with `medium`, or `gemini-3.8-flash-high`
-  with `high` (AGENTS.md, "Models for qualification review and marking"). Anything else is
-  refused, including an unlisted model or a missing effort.
+  with `high` for this run. See the [current rules](#agy-models-for-review-and-blind-marking)
+  for later reviews. An unlisted model or missing effort is refused.
 - **A committed packet can vouch its own stop.** `mark_abstention.py --freeze --prior-packet
   <cases file>` re-freezes a case whose stop both history stores have rolled past, at the
   same recorded stop. The prior packet must be the one a sealed grant names by its case
@@ -643,7 +656,7 @@ What the software now admits, and nothing more:
   and 91.43 s from the stop (contract review), and both transcripts still match their prefix
   digests.
 
-Planned order:
+Planned order for the 2026-10-30 run:
 
 1. The producer guards land before the freeze, so the run measures the corrected reader.
 2. A fresh packet home re-freezes every carried case on merged main, because the parser
@@ -1262,8 +1275,8 @@ still approves the source selection and a separate reviewer establishes each cas
 Two independent blind markers must mark every required constraint against frozen evidence,
 without producer answers. A separate kind review must establish all five core kinds and the
 five adversaries before any producer output. An independent arbiter resolves marking
-disagreements before the key is sealed. Google marking and review receipts must record
-`gemini-3.8-flash-medium` with effort `medium`, or `gemini-3.8-flash-high` with effort `high`.
+disagreements before the key is sealed. For Google marking and review receipts, follow the
+[current model and effort rules and marking pause](#agy-models-for-review-and-blind-marking).
 Reviewer routing and call ceilings must be approved before sharing.
 
 Commit the marks digest, kind-review bindings, rubric/input digest and sealed authority before
@@ -1514,8 +1527,9 @@ study needs a new prospective decision, with the failed record retained.
    propose roles and freeze the packet. No raw content, session mapping or source path enters
    Git or leaves for a provider. Nothing leaves the machine at this gate. Admission must
    establish the five core kinds and five verified adversaries named above.
-3. (c) Google evidence-sharing approval. Present the exact redacted screens locally. Before
-   each send, the owner gives one approval covering exactly the listed payload digests,
+3. (c) Google evidence-sharing approval. Check the
+   [marking pause](#agy-models-for-review-and-blind-marking) first. Present the exact redacted screens
+   locally. Before each send, the owner gives one approval covering exactly the listed payload digests,
    recipients, model/effort, purpose and call ceiling: the blind-marking set, then each review
    batch. Run `mark_abstention.redact_google_screen` on the UTF-8 review text before showing the
    resulting bytes to the owner. `mark_abstention.prepare_google_send` verifies those bytes

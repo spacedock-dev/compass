@@ -107,6 +107,24 @@ def seed_predecessor(campaign: Campaign, lane: str, *, accept: bool = True) -> N
         campaign.accept(lane, acceptance(campaign, lane))
 
 
+class ReviewReceipts(unittest.TestCase):
+    def test_a_reader_can_verify_current_and_historical_reviews_only_at_the_recorded_effort(
+        self,
+    ) -> None:
+        campaign = importlib.import_module("analyze_campaign")
+        for family in ("gemini-3.8-flash", "gemini-4-hydrogen"):
+            for effort in ("medium", "high"):
+                model = f"{family}-{effort}"
+                with self.subTest(model=model):
+                    self.assertTrue(
+                        campaign.review_receipt_valid({"model": model, "effort": effort})
+                    )
+                    other = "high" if effort == "medium" else "medium"
+                    self.assertFalse(
+                        campaign.review_receipt_valid({"model": model, "effort": other})
+                    )
+
+
 class CampaignFixtureIsolation(unittest.TestCase):
     def test_original_fixture_cannot_discover_published_successor_files(self) -> None:
         module = importlib.import_module("analyze_campaign")

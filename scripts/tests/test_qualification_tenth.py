@@ -541,6 +541,20 @@ class QualificationTenth(unittest.TestCase):
         with self.assertRaises(ledger.LedgerError):
             self.current()
 
+    def test_a_reader_can_verify_a_new_review_of_old_marks_but_cannot_substitute_unqualified_marks(
+        self,
+    ) -> None:
+        receipts = self.handoff["receipts"]
+        receipts["kind_review"] = {"model": "gemini-4-hydrogen-medium", "effort": "medium"}
+        receipts["handoff_review"] = {"model": "gemini-4-hydrogen-high", "effort": "high"}
+        self.write_handoff()
+        self.assertEqual(RECEIPTS["marking"], self.current().handoff["receipts"]["marking"])
+        for key in ("kind_review", "handoff_review"):
+            receipts["marking"] = receipts[key]
+            self.write_handoff()
+            with self.subTest(key=key), self.assertRaises(ledger.LedgerError):
+                self.current()
+
     def test_every_receipt_names_an_approved_model_and_its_effort(self) -> None:
         # AGENTS.md: each review or marking receipt is bound to its selected model and effort.
         for name, bad in (

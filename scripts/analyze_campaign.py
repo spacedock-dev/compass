@@ -2165,23 +2165,30 @@ class ConditionalPriorityCampaign(SuccessorCampaign):
 TENTH_SHARED_TOTAL = 279
 
 
-# AGENTS.md, "Models for qualification review and marking": the approved AGY variants, each
-# with the effort its name selects. From the tenth on, every marking and review receipt names
-# one of these, and anything else is refused.
-REVIEW_MODELS = {"gemini-3.8-flash-medium": "medium", "gemini-3.8-flash-high": "high"}
+# Historical handoffs must still verify while new blind marking is paused.
+# See docs/abstention/README.md, "AGY models for review and blind marking".
+REVIEW_MODELS = {"gemini-4-hydrogen-medium": "medium", "gemini-4-hydrogen-high": "high"}
+_HISTORICAL_MODELS = {"gemini-3.8-flash-medium": "medium", "gemini-3.8-flash-high": "high"}
+QUALIFIED_MARKERS: frozenset[str] = frozenset()
 HANDOFF_RECEIPTS = ("marking", "kind_review", "handoff_review")
 
 
-def review_receipt_valid(value: Any) -> bool:
-    """Whether a receipt names exactly one approved model and the effort that model is."""
+def review_receipt_valid(value: Any, *, marking: bool = False) -> bool:
+    """Check recorded evidence, including receipts from retired models."""
+    models = _HISTORICAL_MODELS | REVIEW_MODELS
     return (
         isinstance(value, dict)
         and set(value) == {"model", "effort"}
         and isinstance(value["model"], str)
         and isinstance(value["effort"], str)
         # Membership first: `.get` returns None for an unlisted model, which equals a null effort.
-        and value["model"] in REVIEW_MODELS
-        and REVIEW_MODELS[value["model"]] == value["effort"]
+        and value["model"] in models
+        and models[value["model"]] == value["effort"]
+        and (
+            not marking
+            or value["model"] in _HISTORICAL_MODELS
+            or value["model"] in QUALIFIED_MARKERS
+        )
     )
 
 
@@ -2193,7 +2200,10 @@ def _reviewed_handoff(handoff: Any) -> bool:
         == {"v", "verdict", "prepared_by", "reviewed_by", "receipts", "parent", "successor"}
         and isinstance(handoff["receipts"], dict)
         and set(handoff["receipts"]) == set(HANDOFF_RECEIPTS)
-        and all(review_receipt_valid(handoff["receipts"][k]) for k in HANDOFF_RECEIPTS)
+        and all(
+            review_receipt_valid(handoff["receipts"][k], marking=k == "marking")
+            for k in HANDOFF_RECEIPTS
+        )
         and type(handoff["v"]) is int
         and handoff["v"] == 1
         and handoff["verdict"] == "GO"

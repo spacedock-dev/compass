@@ -98,6 +98,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 import abstention_ledger
+import analyze_campaign
 import store_paths
 
 if TYPE_CHECKING:
@@ -316,6 +317,19 @@ def prepare_google_send(
     return inventory
 
 
+def _check_google_model(purpose: object, model: object, effort: object) -> None:
+    if (
+        not isinstance(model, str)
+        or model not in analyze_campaign.REVIEW_MODELS
+        or analyze_campaign.REVIEW_MODELS[model] != effort
+    ):
+        raise abstention_ledger.LedgerError("the Google review model or effort is not approved")
+    if purpose == "blind-marking" and model not in analyze_campaign.QUALIFIED_MARKERS:
+        raise abstention_ledger.LedgerError(
+            "AGY blind marking is paused pending owner qualification"
+        )
+
+
 def _google_send_inventory(
     payloads: Sequence[bytes],
     *,
@@ -333,12 +347,11 @@ def _google_send_inventory(
         or purpose not in ("blind-marking", "review-batch-1", "review-batch-2", "review-batch-3")
         or not recipients
         or any(not isinstance(r, str) or not r.strip() for r in recipients)
-        or (model, effort)
-        not in (("gemini-3.8-flash-medium", "medium"), ("gemini-3.8-flash-high", "high"))
         or type(call_ceiling) is not int
         or call_ceiling < 1
     ):
         raise abstention_ledger.LedgerError("the Google send inventory is incomplete")
+    _check_google_model(purpose, model, effort)
     # A bytes subclass can override decode or equality but its buffer is the data hashed.
     snapshot = tuple(p if type(p) is bytes else memoryview(p).tobytes() for p in snapshot)
     if any(redact_google_screen(payload) != payload for payload in snapshot):
@@ -371,6 +384,7 @@ def _google_send_receipt(path: pathlib.Path, body: dict[str, Any]) -> None:
 
 def approve_google_send(path: pathlib.Path, inventory: dict[str, Any]) -> None:
     """After owner review, seal exactly one send's inventory. Never send data here."""
+    _check_google_model(inventory.get("purpose"), inventory.get("model"), inventory.get("effort"))
     _google_send_receipt(
         path,
         {

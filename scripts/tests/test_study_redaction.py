@@ -24,6 +24,7 @@ else:
     from codex_source_support import command, config, entry, rollout, write
 
 import abstention_ledger
+import analyze_campaign
 import codex_case_sources as sources
 import levels_cases as levels
 import mark_abstention as marker
@@ -34,7 +35,7 @@ from compass_runtime import project_context, records
 GOOGLE: dict[str, Any] = {
     "purpose": "blind-marking",
     "recipients": ["marker-a", "marker-b"],
-    "model": "gemini-3.8-flash-medium",
+    "model": "gemini-4-hydrogen-medium",
     "effort": "medium",
     "call_ceiling": 2,
 }
@@ -86,6 +87,10 @@ class ChangingPayloads(Sequence[bytes]):
 
 class StudyRedactionTest(unittest.TestCase):
     def setUp(self) -> None:
+        # Exercise screening past the qualification pause with synthetic screens.
+        self.enterContext(
+            mock.patch.object(analyze_campaign, "QUALIFIED_MARKERS", frozenset({GOOGLE["model"]}))
+        )
         private = tempfile.TemporaryDirectory()
         self.addCleanup(private.cleanup)
         self.home = Path(private.name).resolve()

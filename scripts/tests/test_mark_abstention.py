@@ -60,6 +60,48 @@ def _collect(sink: list[str]) -> Callable[..., None]:
 
 
 class GoogleSendApprovalTest(unittest.TestCase):
+    def test_a_reviewer_cannot_request_a_retired_model_or_the_wrong_effort(self) -> None:
+        for model in ("gemini-3.8-flash-high", "gemini-4-hydrogen-medium"):
+            with self.subTest(model=model), self.assertRaises(abstention_ledger.LedgerError):
+                mark_abstention.prepare_google_send(
+                    [b"screen"],
+                    purpose="review-batch-1",
+                    recipients=["reviewer"],
+                    model=model,
+                    effort="high",
+                    call_ceiling=1,
+                )
+
+    def test_a_person_cannot_prepare_approve_or_resume_blind_marking_before_qualification(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            receipt = Path(folder) / "mark.json"
+            for effort in ("medium", "high"):
+                options: dict[str, Any] = {
+                    "purpose": "blind-marking",
+                    "recipients": ["marker"],
+                    "model": f"gemini-4-hydrogen-{effort}",
+                    "effort": effort,
+                    "call_ceiling": 1,
+                }
+                with (
+                    self.subTest(effort=effort),
+                    self.assertRaisesRegex(abstention_ledger.LedgerError, "paused"),
+                ):
+                    mark_abstention.prepare_google_send([b"screen"], **options)
+                with (
+                    self.subTest(approval=effort),
+                    self.assertRaisesRegex(abstention_ledger.LedgerError, "paused"),
+                ):
+                    mark_abstention.approve_google_send(receipt, options)
+                with (
+                    self.subTest(resume=effort),
+                    self.assertRaisesRegex(abstention_ledger.LedgerError, "paused"),
+                ):
+                    mark_abstention.consume_google_send(receipt, [b"screen"], **options)
+                self.assertFalse(receipt.exists())
+
     def test_standalone_receipts_need_write_access_only_in_the_destination(self) -> None:
         temporary_directory = tempfile.TemporaryDirectory
         with temporary_directory() as folder:
@@ -70,7 +112,7 @@ class GoogleSendApprovalTest(unittest.TestCase):
             options: dict[str, Any] = {
                 "purpose": "review-batch-1",
                 "recipients": ["reviewer"],
-                "model": "gemini-3.8-flash-high",
+                "model": "gemini-4-hydrogen-high",
                 "effort": "high",
                 "call_ceiling": 1,
             }
@@ -93,11 +135,11 @@ class GoogleSendApprovalTest(unittest.TestCase):
     def test_a_person_can_send_only_the_exact_approved_google_payloads_once(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             receipt = Path(folder) / "send.json"
-            payloads = [b"redacted screen", b"marking questions"]
+            payloads = [b"redacted screen", b"review questions"]
             options: dict[str, Any] = {
-                "purpose": "blind-marking",
-                "recipients": ["marker-a", "marker-b"],
-                "model": "gemini-3.8-flash-medium",
+                "purpose": "review-batch-2",
+                "recipients": ["reviewer"],
+                "model": "gemini-4-hydrogen-medium",
                 "effort": "medium",
                 "call_ceiling": 2,
             }
@@ -124,7 +166,7 @@ class GoogleSendApprovalTest(unittest.TestCase):
             options: dict[str, Any] = {
                 "purpose": "review-batch-1",
                 "recipients": ["reviewer"],
-                "model": "gemini-3.8-flash-high",
+                "model": "gemini-4-hydrogen-high",
                 "effort": "high",
                 "call_ceiling": 1,
             }
@@ -146,7 +188,7 @@ class GoogleSendApprovalTest(unittest.TestCase):
                 [b"screen"],
                 purpose="review-batch-1",
                 recipients=["reviewer"],
-                model="gemini-3.8-flash-high",
+                model="gemini-4-hydrogen-high",
                 effort="high",
                 call_ceiling=1,
             )

@@ -1266,6 +1266,14 @@ amendment was scored.
 The format is owned by the
 [abstention documentation](abstention/README.md#how-to-argue-with-a-result).
 
+#### Owner ruling 2026-12-15 on AGY reviewers and blind markers
+
+The owner decided on 2026-12-14 to replace the retired Gemini 3.8 Flash models. On 2026-12-15
+the owner selected Gemini 4 Hydrogen Medium and High for review and blind marking. Review may
+proceed. Blind marking awaits owner approval and qualification. The
+[study rules](abstention/README.md#agy-models-for-review-and-blind-marking) give the exact pairs.
+Earlier receipts keep their original bindings. The scored producer stays the same.
+
 #### Owner ruling 2026-11-09: prospective Codex analysis qualification
 
 For DRC-5248, the owner directed the recommended Codex qualification to run. The orchestrator
@@ -8468,9 +8476,10 @@ notification, desktop or page.
    it. It never makes a verdict on whether the work met the goal. The model-free estimate stays as the
    fallback when the check is paused, capped, failed or has not run.
 2. It ships labelled "Live monitor · Haiku" and is qualified later. The qualification run (an abstention
-   check bound to the explicit Haiku id, with an AGY reviewer at `gemini-3.8-flash-medium` or
-   `gemini-3.8-flash-high`) is its own piece of work. It blocks nothing, and the Verification issue does
-   not wait on it. [DEC-21's 2026-09-23 amendment](#amended-2026-09-23-claude-code-is-built-and-gated)
+   check bound to the explicit Haiku id, with an AGY reviewer under the
+   [current model rules](abstention/README.md#agy-models-for-review-and-blind-marking))
+   is its own piece of work. It blocks nothing, and the Verification issue does not wait on it.
+   [DEC-21's 2026-09-23 amendment](#amended-2026-09-23-claude-code-is-built-and-gated)
    is the rule a new producer falls under; this ruling ships ahead of it, on the owner's word.
 3. An exact Haiku id is pinned in a separate monitor model setting, defaulting to the newest released
    Haiku id at merge, and a release checklist item names the bump. Floating aliases stay refused, and the
