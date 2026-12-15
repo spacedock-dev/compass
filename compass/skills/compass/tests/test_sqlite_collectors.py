@@ -2204,6 +2204,33 @@ class CollectorFailureBoundaryTest(RuntimeTestCase):
         self.assertEqual([], sids)
         self.assertIn(str(db), errors)
 
+    def test_a_reader_sees_a_notice_only_while_one_goose_store_fails_to_open(self) -> None:
+        stamp = datetime.fromtimestamp(time.time() - 10, UTC).strftime("%Y-%m-%d %H:%M:%S")
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "one.db", Path(tmp) / "two.db"
+            self._goose_store(first, ["g1"], stamp)
+            self._goose_store(second, ["g2"], stamp)
+            read_only = runtime_io.open_sqlite_read_only
+
+            def refuse_first(path: str, state: Any) -> sqlite3.Connection:
+                if path == str(first):
+                    raise sqlite3.OperationalError(f"private detail: {path}")
+                return read_only(path, state)
+
+            with (
+                store_patch(GOOSE_DB=str(first)),
+                mock.patch.dict(STORE_OVERRIDES, {"goose.db": [str(first), str(second)]}),
+            ):
+                with mock.patch.object(runtime_io, "open_sqlite_read_only", refuse_first):
+                    sids, notice = self._published("goose")
+                self.assertEqual(["g2"], sids)
+                self.assertIn("Try refreshing the board", notice or "")
+                self.assertNotIn("private detail", notice)
+                self.assertNotIn(str(first), notice)
+                sids, notice = self._published("goose")
+                self.assertEqual(["g1", "g2"], sorted(sids))
+                self.assertIsNone(notice)
+
     def test_a_reader_keeps_other_opencode_stores_when_one_mixes_layouts(self) -> None:
         stamp = int(time.time() * 1000)
         with tempfile.TemporaryDirectory() as tmp, store_patch(OPENCODE_DATA=str(tmp)):

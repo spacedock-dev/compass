@@ -840,7 +840,7 @@ export function waitCoverage(
   const meta = new Map(harnesses.map((one) => [one.key, one]));
   const reports = (one: IndexedRow) => {
     const harness = meta.get(one.row.session.harness);
-    return harness !== undefined && harness.reportsWait && !harness.error;
+    return harness?.reportsWait === true;
   };
   const silent = indexed.filter((one) => !one.row.session.blockKnown && one.state !== 'Ended');
   const mute = silent.filter((one) => !reports(one));
@@ -850,7 +850,7 @@ export function waitCoverage(
   const names = namesOf(mute);
   const onBoard = new Set(indexed.map((one) => one.row.session.harness));
   const qualified = harnesses
-    .filter((one) => onBoard.has(one.key) && !one.error && one.reportsWait && one.waitWhen)
+    .filter((one) => onBoard.has(one.key) && one.reportsWait && one.waitWhen)
     .map((one) => one.label)
     .sort(collator.compare);
   const lines: string[] = [];

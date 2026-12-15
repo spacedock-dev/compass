@@ -170,7 +170,9 @@ describe('what the screen says when it has nothing to draw', () => {
       }),
     );
     const note = document.querySelector('[data-next-source-gaps]');
-    expect(note?.textContent).toContain('Codex: Harness source could not be read');
+    expect(note?.textContent).toContain(
+      "Codex: Compass couldn't read a session source. Some sessions may be missing. Try refreshing the board.",
+    );
     expect(note?.textContent).not.toContain('Claude Code');
   });
 });

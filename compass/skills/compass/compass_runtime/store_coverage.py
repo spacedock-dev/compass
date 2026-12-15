@@ -388,6 +388,7 @@ _FD_DIRECTORIES = ("/dev/fd", "/proc/self/fd")
 # sleeping 0.5 ms and growing to 3 ms, bounds the added wait near 40 ms.
 _BIND_BACKOFF = (0.0, 0.0005, 0.001, 0.002, *(0.003,) * 12)
 _BIND_ATTEMPTS = len(_BIND_BACKOFF) + 1
+_OPEN_NOTICE = "Compass couldn't open a session database. Try refreshing the board."
 _CHANGED_DURING_OPEN = "database changed during open"
 _UNBOUND_OPEN = "database open could not be bound to the checked file"
 
@@ -458,7 +459,7 @@ def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
                 return _refuse_open(path, state, bound)
             connection = bound
     except runtime_io.sqlite_module.Error:
-        mark_unread()
+        report_unread_store(_OPEN_NOTICE)
         raise
     # Check while the new connection is open. A replacement can be gone
     # again by the time capture checks what is left at the path.
@@ -469,7 +470,7 @@ def open_database(path: str, state: RuntimeState) -> sqlite3_types.Connection:
 
 
 def _refuse_open(path: str, state: RuntimeState, message: str = _CHANGED_DURING_OPEN) -> NoReturn:
-    mark_unread()
+    report_unread_store(_OPEN_NOTICE)
     error = runtime_io.sqlite_module.OperationalError(message)
     runtime_io.record_store_error(state, path, error)
     raise error

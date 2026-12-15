@@ -591,7 +591,7 @@ function SourceGaps({
       {failed.map((row) => (
         <li
           key={row.key}
-        >{`${row.label ?? row.key}: Harness source could not be read; its sessions are missing here, not absent.`}</li>
+        >{`${row.label ?? row.key}: Compass couldn't read a session source. Some sessions may be missing. Try refreshing the board.`}</li>
       ))}
     </ul>
   );
