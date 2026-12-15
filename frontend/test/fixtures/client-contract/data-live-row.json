@@ -54,7 +54,6 @@
       "dismiss": true,
       "ends_observable": false,
       "explanations": {
-        "why:annotation-prefix": "Bound by an eight-character identity prefix, which is all this harness publishes as the session id. Another session sharing it would share these words.",
         "why:departure-raise-absent": "No notification raise about a departure on this session is on record, so nothing here says one was attempted. Raises this board made about the session for other reasons are not counted here, and the record is bounded and drops its oldest rows, so an older raise can have left it.",
         "why:discard-record": "What you asked of this session was discarded, along with any reading of it. None of it is kept here: this record says only that the act happened and when. Where session history is recording, it holds its own fourteen-day copy of the goal and each outcome line, and --forget deletes that store.",
         "why:raise-absent": "No notification raise about this session is on record, so nothing here says one was attempted. The record is bounded and drops its oldest rows, so an older raise can have left it."
@@ -83,7 +82,7 @@
         }
       ],
       "in_quiet_hours": false,
-      "intent_revision": "9fa639de586206db752ce6c7b04fddb12e4030cb5b4e57a36de6a3b09302ef60",
+      "intent_revision": "88ab37f1b26c17eb7bfe45c34cfd3d67b54a4ebc7cf8c4d1345c98b3a213dcf6",
       "irreversible_enabled": false,
       "native_notify": "disabled",
       "rate_window_sec": 600,
@@ -150,7 +149,7 @@
           "active": true,
           "annotation_assessment": null,
           "annotation_at": 1899998800.0,
-          "annotation_binding_why": "why:annotation-prefix",
+          "annotation_binding_why": "",
           "annotation_discarded_at": null,
           "annotation_discarded_why": "",
           "annotation_goal": "Build the parser",
@@ -365,7 +364,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "15039",
+      "Content-Length": "14838",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

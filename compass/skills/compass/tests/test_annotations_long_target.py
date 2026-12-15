@@ -25,7 +25,11 @@ class LongTargetTest(unittest.TestCase):
     def setUp(self) -> None:
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        self.config, self.state = make_runtime(state_home=home.name, state_dir=Path(home.name))
+        self.config, self.state = make_runtime(
+            claude_ids=("abc123ab-full", "4a1c9e7d-full"),
+            state_home=home.name,
+            state_dir=Path(home.name),
+        )
         self.path = Path(store.store_path(self.config))
         self.seed()
 

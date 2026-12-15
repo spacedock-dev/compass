@@ -4,6 +4,7 @@
   "notes": "First save: stored, revision 1, persisted true.",
   "request": {
     "body": {
+      "expected_resume_id": "a1b2c3d4-full",
       "goal": "Ship the parser",
       "harness": "claude",
       "lines": [

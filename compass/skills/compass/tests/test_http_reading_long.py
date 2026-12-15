@@ -26,7 +26,7 @@ class LongReadingHTTPTest(unittest.TestCase):
     def setUp(self) -> None:
         self.fixture = http_tests.ReadingRouteTest()
         self.addCleanup(self.fixture.doCleanups)
-        self.config, self.state = self.fixture._runtime()
+        self.config, self.state = self.fixture._runtime(claude_ids=("abc123ab-full",))
         self.app: aggregate.Application = self.fixture._app(self.config, self.state, "claude")
         self.row = {"harness": "claude", "sid": "s1", "activity": "working"}
         self.state.snapshot.publish(

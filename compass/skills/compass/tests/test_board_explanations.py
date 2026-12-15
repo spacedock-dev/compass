@@ -115,6 +115,7 @@ class BoardExplanationsTest(unittest.TestCase):
         with regen.guarded():
             rig = regen.Rig(scratch, "discard-words")
             self.addCleanup(rig.close)
+            rig.write_transcript("a1b2c3d4", [])
             annotation_store.annotate(
                 rig.config,
                 rig.state,

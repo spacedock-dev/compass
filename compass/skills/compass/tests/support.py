@@ -315,9 +315,19 @@ def make_config(**changes: Any) -> RuntimeConfig:
 def make_runtime(
     *,
     started: float = 1_700_000_000.0,
+    claude_ids: tuple[str, ...] = (),
     **changes: Any,
 ) -> tuple[RuntimeConfig, RuntimeState]:
     config = make_config(**changes)
+    if claude_ids:
+        projects = Path(changes["state_dir"]) / "projects"
+        folder = projects / "fixture"
+        folder.mkdir(parents=True, exist_ok=True)
+        for sid in claude_ids:
+            (folder / f"{sid}.jsonl").touch()
+        config = dataclasses.replace(
+            config, store_roots={**config.store_roots, "claude.projects": (str(projects),)}
+        )
     return config, build_runtime_state(config, started=started)
 
 

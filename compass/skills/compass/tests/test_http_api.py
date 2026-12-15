@@ -748,7 +748,9 @@ class DismissEndpointTest(RuntimeTestCase):
     def _runtime(self, **changes: Any) -> Any:
         home = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, home, True)
-        return make_runtime(state_home=home, state_dir=Path(home), **changes)
+        return make_runtime(
+            claude_ids=("abcd1234-full",), state_home=home, state_dir=Path(home), **changes
+        )
 
     @contextlib.contextmanager
     def _serving(self, application: Any) -> Any:
@@ -908,15 +910,7 @@ class DismissEndpointTest(RuntimeTestCase):
         self.assertEqual(1, by_key["pi:departed"]["revision"])
         self.assertEqual(1, by_key["pi:departed"]["revision_count"])
 
-    def test_the_reveal_carries_the_binding_caveat_rather_than_claiming_exact(self) -> None:
-        """`published`'s default is BINDING_EXACT, which is a claim.
-
-        Measured by walking the board: every Intent log row served an empty
-        `binding_why`, so a list of Claude sessions asserted exact binding on
-        identities that are eight published characters. Length alone here,
-        because a departed session has no live row to read `resume_id` off and
-        those are exactly the rows this route exists to serve.
-        """
+    def test_the_reader_sees_no_prefix_warning_for_a_goal_bound_to_its_transcript(self) -> None:
         config, state = self._runtime()
         annotation_store.annotate(config, state, "claude", "abcd1234", goal="Short id")
         annotation_store.annotate(config, state, "codex", "a-much-longer-identity", goal="Whole id")
@@ -925,7 +919,7 @@ class DismissEndpointTest(RuntimeTestCase):
 
         self.assertEqual(200, status)
         by_sid = {row["sid"]: row for row in json.loads(body)["annotations"]}
-        self.assertEqual(annotation_store.BINDING_BY_PREFIX, by_sid["abcd1234"]["binding_why"])
+        self.assertEqual("", by_sid["abcd1234"]["binding_why"])
         # And not on an identity long enough to be whole, or the caveat is
         # noise on every row and stops being read.
         self.assertEqual("", by_sid["a-much-longer-identity"]["binding_why"])
@@ -3700,13 +3694,16 @@ class PaseoConnectionTest(RuntimeTestCase):
     MARK = b"X-Compass-Client: paseo\r\n"
     KEEP = b"Connection: keep-alive\r\n"
     OPT_IN = MARK + KEEP
-    SAVE = b'{"harness":"claude","sid":"aaaaaaaa","goal":"Ship it","expected_revision":0}'
+    SAVE = b'{"harness":"claude","sid":"aaaaaaaa","goal":"Ship it","expected_revision":0,"expected_resume_id":"aaaaaaaa-full"}'
 
     def setUp(self) -> None:
         super().setUp()
         home = self.enterContext(tempfile.TemporaryDirectory())
         config, state = make_runtime(
-            state_home=home, state_dir=Path(home), annotations_enabled=True
+            claude_ids=("aaaaaaaa-full", "bbbbbbbb-full", "cccccccc-full"),
+            state_home=home,
+            state_dir=Path(home),
+            annotations_enabled=True,
         )
         self.httpd = make_server(application=cli.build_application(config, state, clock=time.time))
         thread = threading.Thread(target=poll_fast(self.httpd), daemon=True)
@@ -8393,7 +8390,7 @@ class AnnotateRouteTest(unittest.TestCase):
             conn.close()
 
     def test_a_reader_retrying_an_expanded_codex_key_cannot_evict_another_goal(self) -> None:
-        config, state = self._runtime()
+        config, state = self._runtime(claude_ids=("12345678-full",))
         root = Path(config.state_home) / "rollouts"
         config = dataclasses.replace(
             config,
@@ -8515,13 +8512,18 @@ class AnnotateRouteTest(unittest.TestCase):
         session's annotation and the reply shape is the same, so the POST
         inventory's width is unchanged.
         """
-        config, state = self._runtime()
+        config, state = self._runtime(claude_ids=("abcd1234-full",))
         application = cli.build_application(config, state, clock=time.time)
         with self._serving(application) as port:
             typed, _ = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
             settled, body = self._post(
@@ -8571,13 +8573,20 @@ class AnnotateRouteTest(unittest.TestCase):
         # is a file, so `save()`'s makedirs fails while everything else serves.
         blocked = Path(home) / "annotation-home"
         blocked.write_text("not a directory", encoding="utf-8")
-        config, state = make_runtime(state_home=str(blocked), state_dir=Path(home))
+        config, state = make_runtime(
+            claude_ids=("abcd1234-full",), state_home=str(blocked), state_dir=Path(home)
+        )
         application = cli.build_application(config, state, clock=time.time)
         with self._serving(application) as port:
             status, body = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
 
@@ -8599,19 +8608,29 @@ class AnnotateRouteTest(unittest.TestCase):
         store took, so the page can tell a refusal from a failed write and a
         minted revision from a repeat of the last one.
         """
-        config, state = self._runtime()
+        config, state = self._runtime(claude_ids=("abcd1234-full",))
         application = cli.build_application(config, state, clock=time.time)
         with self._serving(application) as port:
             _, stored = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
             _, unchanged = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
             _, refused = self._post(
@@ -8622,13 +8641,20 @@ class AnnotateRouteTest(unittest.TestCase):
         blocked = Path(tempfile.mkdtemp()) / "annotation-home"
         self.addCleanup(shutil.rmtree, blocked.parent, True)
         blocked.write_text("not a directory", encoding="utf-8")
-        config, state = make_runtime(state_home=str(blocked), state_dir=blocked.parent)
+        config, state = make_runtime(
+            claude_ids=("abcd1234-full",), state_home=str(blocked), state_dir=blocked.parent
+        )
         application = cli.build_application(config, state, clock=time.time)
         with self._serving(application) as port:
             _, unwritable = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
 
@@ -8653,9 +8679,48 @@ class AnnotateRouteTest(unittest.TestCase):
         # The unchanged save minted nothing, and the reply itself says so.
         self.assertEqual(1, answers["stored"]["revision_count"])
         self.assertEqual(1, answers["unchanged"]["revision_count"])
+        for change in ({"clear": True}, {"group": "Review"}, {"settle_through": time.time()}):
+            with self.subTest(change=change):
+                config, state = self._runtime(claude_ids=("abcd1234-full",))
+                self.assertEqual(
+                    "stored",
+                    annotation_store.annotate(config, state, "claude", "abcd1234", goal="Original"),
+                )
+                path = Path(annotation_store.store_path(config))
+                before = path.read_bytes()
+                original = (
+                    Path(config.store_roots["claude.projects"][0]) / "fixture/abcd1234-full.jsonl"
+                )
+
+                def replace_after_read(
+                    cfg: Any, original: Path = original, read: Any = annotation_store._read_store
+                ) -> Any:
+                    store = read(cfg)
+                    if original.exists():
+                        original.rename(original.with_name("abcd1234-new.jsonl"))
+                    return store
+
+                with (
+                    self._serving(cli.build_application(config, state, clock=time.time)) as port,
+                    mock.patch.object(
+                        annotation_store, "_read_store", side_effect=replace_after_read
+                    ),
+                ):
+                    reply = terminal_client.post(
+                        port, "/api/annotate", {"harness": "claude", "sid": "abcd1234", **change}
+                    ).data
+                    self.assertFalse(reply["persisted"])
+                    self.assertEqual(
+                        {
+                            "code": "unmatchable_session",
+                            "message": annotation_store.CLAUDE_ID_UNPROVEN,
+                        },
+                        reply["reason"],
+                    )
+                    self.assertEqual(before, path.read_bytes())
 
     def test_a_typed_goal_reaches_the_store_and_drops_the_published_body(self) -> None:
-        config, state = self._runtime()
+        config, state = self._runtime(claude_ids=("abcd1234-full",))
         application = cli.build_application(config, state, clock=time.time)
         with self._serving(application) as port:
             # Warm the published body: without `snapshot.clear()` in the handler
@@ -8664,7 +8729,12 @@ class AnnotateRouteTest(unittest.TestCase):
             status, body = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
         self.assertEqual((200, 200), (first, status))
@@ -9145,7 +9215,11 @@ class ASaveDuringACollectionTest(RuntimeTestCase):
                 port = httpd.server_port
                 try:
                     row = self._request(port, "GET")["sessions"][0]
-                    who = {"harness": row["harness"], "sid": row["sid"]}
+                    who = {
+                        "harness": row["harness"],
+                        "sid": row["sid"],
+                        "expected_resume_id": row["resume_id"],
+                    }
                     first = self._request(port, "POST", {**who, "goal": "First words"})
                     self._request(port, "GET")
                     held = {"armed": False}

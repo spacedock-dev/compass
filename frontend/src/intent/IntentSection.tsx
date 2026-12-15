@@ -43,7 +43,7 @@ import { saveIntentAndLine } from './directions';
 import { ENDED_CAVEAT, INTENT_EDITED_ADD, READ_FROM_NOW_WHY, isReadsFrom } from './sentences';
 import { PromptSelect } from './PromptSelect';
 import { usePanel } from './useIntent';
-import { GoalExplanation } from './HowTo';
+import { GoalBinding, GoalExplanation } from './HowTo';
 
 /* The controls sit together on the left and are always drawn, as the design has them: Save goal and Undo
    changes, inert until there is something to undo. Add a line lives inside the Expected outcome accordion. */
@@ -251,6 +251,7 @@ export function IntentSection({ editable }: { readonly editable: boolean }) {
             </p>
           ) : null}
           {unreadable ? <p className="next-cockpit-held-absent">{unreadable}</p> : null}
+          {goalUnavailable(session) ? <GoalBinding /> : null}
           {stamp ? (
             <div className="next-cockpit-held-stamp">
               <span className="next-cockpit-held-revision">{stamp}</span>

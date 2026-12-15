@@ -388,6 +388,7 @@ class TheJourneyWritesNothingIntoAHarnessStoreTest(_Journey):
                 {
                     "harness": "claude",
                     "sid": SHORT,
+                    "expected_resume_id": self.path.stem,
                     "goal": "Ship the placeholder parser",
                     "lines": ["The parser tests pass"],
                 },

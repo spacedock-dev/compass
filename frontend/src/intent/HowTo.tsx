@@ -17,6 +17,23 @@ import { annotateOn, annotationLines, revisionLine } from './annotation';
 import { usePanel } from './useIntent';
 import { ENDED_CAVEAT, INTENT_MEASURED } from './sentences';
 
+export function GoalBinding() {
+  const { input, session } = usePanel();
+  const annotation = input.annotation;
+  const hasWords = Boolean(
+    annotation?.['goal'] ||
+      annotationLines(annotation).length ||
+      (session['harness'] === 'claude' && session['annotation_goal_unreadable']),
+  );
+  return (
+    <>
+      {hasWords && annotation?.['binding_why'] ? (
+        <p className="max-w-[var(--measure)]">{String(annotation['binding_why'])}</p>
+      ) : null}
+    </>
+  );
+}
+
 export function GoalExplanation() {
   const { input, payload, session, project } = usePanel();
   const scope = compatSessKey(session);
@@ -45,7 +62,6 @@ export function GoalExplanation() {
   const generated = nextNumber(payload['generated']);
   const revision = revisionLine(annotation, generated);
   const start = nextNumber(annotation?.['window_start']);
-  const hasWords = Boolean(annotation?.['goal'] || annotationLines(annotation).length);
   return (
     <Disclosure
       disclosureKey={disclosureKey({
@@ -83,9 +99,7 @@ export function GoalExplanation() {
       <div className="mt-2 grid max-w-[var(--measure)] gap-2 text-body text-muted-foreground">
         <p data-next-intent-measured>{INTENT_MEASURED}</p>
         {endedAt(session) !== null ? <p data-next-ended-goal>{ENDED_CAVEAT}</p> : null}
-        {hasWords && annotation?.['binding_why'] ? (
-          <p>{String(annotation['binding_why'])}</p>
-        ) : null}
+        {session['annotation_goal_unreadable'] ? null : <GoalBinding />}
         {start !== null && start > 0 ? (
           <p data-next-goal-reading-start>
             {`Reads from ${datedClock(start, generated ?? undefined)}. `}

@@ -36,6 +36,7 @@ from compass_runtime import (
     terminal_drift,
     transcripts,
     turns,
+    unasked,
 )
 from compass_runtime import (
     annotations as annotation_store,
@@ -2114,7 +2115,6 @@ class PaseoTranscriptTest(LeaseRoute):
                     tick.assert_not_called()
 
     def test_a_reader_cannot_follow_a_warm_claude_prefix_to_another_transcript(self) -> None:
-        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
         self.now = START.timestamp() + 60
         os.utime(self.path, (self.now, self.now))
         app = self.app()
@@ -2378,7 +2378,6 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
 
     def setUp(self) -> None:
         super().setUp()
-        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
         self.now = START.timestamp() + 60
         os.utime(self.path, (self.now, self.now))
         self.raw = self.path.read_text()
@@ -2387,6 +2386,264 @@ class ReusedPrefixAfterChurnTest(LeaseRoute):
         self.board.harnesses = (
             dataclasses.replace(self.board.harnesses[0], collect=claude.collect),
         )
+
+    def goal_row(self, port: int) -> dict[str, Any]:
+        status, answer = self.call(port, "GET", "/api/session?harness=claude&sid=" + SID[:8])
+        self.assertEqual(200, status)
+        return cast("dict[str, Any]", answer["session"])
+
+    def refused_goal(self, port: int) -> None:
+        row = self.goal_row(port)
+        self.assertEqual("", row["annotation_goal"])
+        self.assertTrue(row["annotation_goal_unreadable"])
+        self.assertIn("Keep a copy", row["annotation_binding_why"])
+        self.assertIsNone(row["annotation_revision"])
+        self.assertEqual([], self.call(port, "GET", "/api/annotations")[1]["annotations"])
+
+    def refused_save(self, port: int, **change: Any) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes() if path.exists() else None
+        status, reply = self.call(
+            port, "POST", "/api/annotate", {"harness": "claude", "sid": SID[:8], **change}
+        )
+        self.assertEqual(200, status)
+        self.assertEqual("refused", reply["outcome"])
+        self.assertFalse(reply["persisted"])
+        self.assertEqual("unmatchable_session", reply["reason"]["code"])
+        self.assertIn("Keep a copy", reply["reason"]["message"])
+        self.assertIsNone(reply["revision"])
+        self.assertIsNone(reply["saved_revision"])
+        self.assertEqual(before, path.read_bytes() if path.exists() else None)
+
+    def test_a_reader_reopening_the_same_goal_after_a_restart_keeps_its_owner_private(self) -> None:
+        self.board.state = build_runtime_state(self.config, started=self.now)
+        with self.serving(self.board) as port:
+            row = self.goal_row(port)
+            self.assertEqual(GOAL, row["annotation_goal"])
+            self.assertEqual("", row["annotation_binding_why"])
+            self.assertNotIn("claude_id", json.dumps(row))
+            history = self.call(port, "GET", "/api/annotations")[1]
+            self.assertEqual(GOAL, history["annotations"][0]["goal"])
+            self.assertNotIn(SID, json.dumps(history))
+            self.assertNotIn("claude_id", json.dumps(history))
+            path = Path(annotation_store.store_path(self.config))
+            raw = json.loads(path.read_bytes())
+            raw["entries"][0]["revisions"] = [{"shape": "from a later build"}]
+            path.write_text(json.dumps(raw))
+            before = path.read_bytes()
+            self.refresh()
+            row = self.goal_row(port)
+            with self.subTest(case="newer schema"):
+                self.assertTrue(row["annotation_goal_unreadable"])
+                self.assertEqual("", row["annotation_binding_why"])
+            for change in ({"goal": "Edited"}, {"settle_through": self.now}):
+                with self.subTest(change=change):
+                    _, reply = self.call(
+                        port,
+                        "POST",
+                        "/api/annotate",
+                        {"harness": "claude", "sid": SID[:8], **change},
+                    )
+                    self.assertFalse(reply["persisted"])
+                    self.assertIsNone(reply["reason"])
+                    self.assertEqual(before, path.read_bytes())
+
+    def test_a_reader_cannot_see_or_edit_the_previous_goal_after_a_cold_replacement(self) -> None:
+        entry = annotation_store.load(self.config)[0]
+        for case in (
+            "changed during collection",
+            "cached legacy",
+            "missing resume",
+            "missing path",
+        ):
+            with self.subTest(case=case):
+                cached = entry.copy()
+                native = SID[:-1] + "2" if case == "changed during collection" else SID
+                if case == "cached legacy":
+                    cached.pop("claude_id", None)
+                row: Any = {
+                    "harness": "claude",
+                    "sid": SID[:8],
+                    "resume_id": None if case == "missing resume" else native,
+                }
+                owner = (
+                    None if case == "missing path" else str(self.path.with_name(native + ".jsonl"))
+                )
+                aggregate._attach_annotations([row], (cached,), claude_owners={SID[:8]: owner})
+                self.assertEqual("", row["annotation_goal"])
+                self.assertTrue(row["annotation_goal_unreadable"])
+                self.assertIn("Keep a copy", row["annotation_binding_why"])
+        self.path.unlink()
+        other = SID[:-1] + "2"
+        self.make(other)
+        self.board.state = build_runtime_state(self.config, started=self.now)
+        with self.serving(self.board) as port:
+            self.assertEqual(other, self.goal_row(port)["resume_id"])
+            self.refused_goal(port)
+            self.refused_save(port, goal="New goal", expected_revision=1)
+            self.assertNotIn(GOAL, json.dumps(self.call(port, "GET", PANEL + other)))
+
+    def test_a_reader_cannot_discard_the_previous_goal_after_a_warm_replacement(self) -> None:
+        with self.serving(self.board) as port:
+            self.assertEqual(GOAL, self.goal_row(port)["annotation_goal"])
+            self.path.unlink()
+            self.make(SID[:-1] + "2")
+            self.assertEqual([], self.call(port, "GET", "/api/annotations")[1]["annotations"])
+            self.refresh()
+            self.refused_goal(port)
+            self.refused_save(port, clear=True, expected_revision=1)
+
+            with self.subTest(case="second dashboard"):
+                Path(annotation_store.store_path(self.config)).unlink()
+                second = build_runtime_state(self.config, started=self.now)
+                self.assertEqual(
+                    "stored",
+                    annotation_store.annotate(
+                        self.config, second, "claude", SID[:8], goal="Second"
+                    ),
+                )
+                self.refresh()
+                self.refused_goal(port)
+                self.refused_save(port, goal="Second", expected_revision=1)
+
+    def test_a_reader_cannot_change_a_goal_while_two_files_share_the_key(self) -> None:
+        with self.serving(self.board) as port:
+            self.assertEqual(GOAL, self.goal_row(port)["annotation_goal"])
+            self.refused_save(
+                port, goal="Wrong view", expected_revision=1, expected_resume_id=SID[:-1] + "2"
+            )
+            twin = self.make(SID[:-1] + "2")
+            hidden = twin.parent.parent / "second"
+            hidden.mkdir()
+            twin.rename(hidden / twin.name)
+            scan = os.scandir
+
+            def partial(directory: Any) -> Any:
+                if str(directory) == str(hidden):
+                    raise PermissionError
+                return scan(directory)
+
+            with (
+                self.subTest(case="partial"),
+                mock.patch.object(os, "scandir", side_effect=partial),
+            ):
+                self.refresh()
+                self.refused_goal(port)
+                self.refused_save(port, goal="Edited", expected_revision=1)
+            self.refresh()
+            self.refused_goal(port)
+            self.refused_save(port, group="Review")
+
+            # Either file can be enumerated last. Neither may win, even on a cold read.
+            store = Path(annotation_store.store_path(self.config))
+            original = store.read_bytes()
+            raw = json.loads(original)
+            for native in (SID, twin.stem):
+                with self.subTest(owner=native):
+                    raw["entries"][0]["claude_id"] = native
+                    store.write_text(json.dumps(raw))
+                    self.assertFalse(annotation_store.load(self.config))
+            store.write_bytes(original)
+            spawn = mock.Mock()
+            self.board.unasked_lane = unasked.Lane(
+                self.config, popup_notifier=mock.Mock(), spawn=spawn
+            )
+            self.board.collect(show_all=True)
+            (hidden / twin.name).unlink()
+            os.utime(self.path, (self.now - 300, self.now - 300))
+            self.board.snapshot.clear()
+            lane = self.board.unasked_lane
+            with mock.patch.object(lane, "consider", wraps=lane.consider) as consider:
+                self.board.collect(show_all=True)
+            with self.subTest(case="unasked"):
+                spawn.assert_not_called()
+                self.assertFalse(consider.call_args.args[2])
+            with self.subTest(case="restored"):
+                self.refused_goal(port)
+            with self.subTest(case="explicit reading"):
+                self.assertFalse(annotation_store.fresh(self.config, self.board.state).entries)
+            for change in (
+                {"group": ""},
+                {"group": "Review"},
+                {"goal": GOAL, "expected_revision": 1},
+            ):
+                with self.subTest(change=change):
+                    self.refused_save(port, **change)
+            self.board.state = build_runtime_state(self.config, started=self.now)
+            self.refresh()
+            self.assertEqual(GOAL, self.goal_row(port)["annotation_goal"])
+
+    def test_a_reader_cannot_save_a_first_goal_if_the_transcript_changed_while_editing(
+        self,
+    ) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        other = SID[:-1] + "2"
+        for case in ("warm", "restart", "eviction"):
+            with self.subTest(case=case), self.serving(self.board) as port:
+                path.unlink(missing_ok=True)
+                self.path.with_name(other + ".jsonl").unlink(missing_ok=True)
+                self.make(SID)
+                self.board.state = build_runtime_state(self.config, started=self.now)
+                self.refresh()
+                draft = self.goal_row(port)
+                self.assertEqual(SID, draft["resume_id"])
+                self.path.unlink()
+                if case == "eviction":
+                    self.refresh()
+                    self.churn(3)
+                    self.assertNotIn(SID[:8], self.board.state.claude_transcript_owners or {})
+                self.make(other)
+                if case == "restart":
+                    self.board.state = build_runtime_state(self.config, started=self.now)
+                if case != "warm":
+                    self.refresh()
+                self.refused_save(
+                    port,
+                    goal="For the original",
+                    expected_revision=0,
+                    expected_resume_id=draft["resume_id"],
+                )
+                self.assertFalse(path.exists())
+                self.board.state = build_runtime_state(self.config, started=self.now)
+                self.refresh()
+                current = self.goal_row(port)
+                self.assertEqual(other, current["resume_id"])
+                self.assertEqual("", current["annotation_goal"])
+                self.refused_save(port, goal="No proof", expected_revision=0)
+                _, reply = self.call(
+                    port,
+                    "POST",
+                    "/api/annotate",
+                    {
+                        "harness": "claude",
+                        "sid": SID[:8],
+                        "goal": "For the new session",
+                        "expected_revision": 0,
+                        "expected_resume_id": current["resume_id"],
+                    },
+                )
+                self.assertTrue(reply["persisted"])
+                self.assertEqual("For the new session", self.goal_row(port)["annotation_goal"])
+
+    def test_a_reader_keeps_a_legacy_goal_on_disk_without_giving_it_to_the_only_match(self) -> None:
+        path = Path(annotation_store.store_path(self.config))
+        legacy = {
+            "harness": "claude",
+            "sid": SID[:8],
+            "revisions": [{"n": 1, "goal": GOAL, "at": 1, "lines": []}],
+        }
+        marker = {"harness": "claude", "sid": "abcd1234", "revisions": [], "discarded": 2}
+        self.assertTrue(annotation_store.save(self.config, (), raw=[legacy, marker]))
+        self.assertEqual(annotation_store.FORGET_KEPT_UNBOUND, annotation_store.forget(self.config))
+        with self.serving(self.board) as port:
+            self.refused_goal(port)
+            self.refused_save(port, goal="Replacement")
+            self.assertEqual(
+                "stored",
+                annotation_store.annotate(self.config, self.state, "pi", SID[:8], goal="Other"),
+            )
+            self.assertIn(legacy, json.loads(path.read_bytes())["entries"])
+            self.assertIn(marker, json.loads(path.read_bytes())["entries"])
 
     def make(self, sid: str) -> Path:
         path = self.path.with_name(sid + ".jsonl")

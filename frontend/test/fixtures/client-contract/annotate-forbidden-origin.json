@@ -4,6 +4,7 @@
   "notes": "An Origin on another local port is not the same origin.",
   "request": {
     "body": {
+      "expected_resume_id": "a1b2c3d4-full",
       "goal": "Ship the parser",
       "harness": "claude",
       "lines": [

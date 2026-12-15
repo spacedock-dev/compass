@@ -241,6 +241,8 @@ class RuntimeState:
     # wrote that this one cannot show. Kept from the same read as `annotations`, so a row can say
     # its goal is unreadable rather than that none was typed. Reads no file of its own.
     annotations_held: frozenset[tuple[str, str]] = frozenset()
+    # Only the Claude keys held for lack of ownership proof get an identity warning.
+    annotations_unproven: frozenset[str] = frozenset()
     # When a dashboard tab last reported a working notification lane in itself,
     # under
     # [DEC-19](docs/design-reading-a-session.md#dec-19-the-page-may-report-a-lane-never-a-delivery).

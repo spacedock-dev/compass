@@ -81,6 +81,7 @@ class LeaseRoute(_Replay):
         patch = mock.patch.object(reading_route, "destination", return_value="api.anthropic.com")
         patch.start()
         self.addCleanup(patch.stop)
+        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
         outcome = annotation_store.annotate(
             self.config,
             self.state,

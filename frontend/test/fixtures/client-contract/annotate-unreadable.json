@@ -4,6 +4,7 @@
   "notes": "This session's own entry was written by a build that reads more than this one; it is kept raw and not written over.",
   "request": {
     "body": {
+      "expected_resume_id": "a1b2c3d4-full",
       "goal": "Ship the parser",
       "harness": "claude",
       "sid": "a1b2c3d4"

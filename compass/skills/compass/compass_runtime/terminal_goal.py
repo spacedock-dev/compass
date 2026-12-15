@@ -79,6 +79,8 @@ def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | 
     if revision is not None and (type(revision) is not int or revision < 0):
         return "Goal not saved: the saved revision could not be read."
     body = {"harness": row["harness"], "sid": row["sid"], "expected_revision": revision or 0}
+    if row["harness"] == "claude" and row.get("resume_id"):
+        body["expected_resume_id"] = row["resume_id"]
     if request.adopt:
         candidate = terminal_drift.session_goal_candidate(row) or terminal_drift.draft(row, payload)
         if candidate is None or row.get("annotation_goal_unreadable"):

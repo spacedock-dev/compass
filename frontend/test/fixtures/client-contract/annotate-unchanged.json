@@ -4,6 +4,7 @@
   "notes": "The same words again: unchanged, still persisted, no new revision.",
   "request": {
     "body": {
+      "expected_resume_id": "a1b2c3d4-full",
       "goal": "Ship the parser",
       "harness": "claude",
       "lines": [

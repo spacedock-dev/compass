@@ -147,9 +147,47 @@ class AnnotationStoreTest(unittest.TestCase):
             "stored", annotation_store.clear(self.config, self.state, "codex", "a" * 63)
         )
         self.assertEqual(
-            annotation_store.FORGET_SWEPT_EXCEPT_CODEX, annotation_store.forget(self.config)
+            annotation_store.FORGET_SWEPT_EXCEPT_UNBOUND, annotation_store.forget(self.config)
         )
         self.assertEqual(legacy, json.loads(path.read_bytes())["entries"])
+
+    def test_a_reader_cannot_save_a_goal_for_a_missing_claude_transcript(self) -> None:
+        folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
+        folder.mkdir(parents=True)
+        for case in ("missing", "invalid", "directory"):
+            with self.subTest(case=case):
+                if case == "invalid":
+                    (folder / "abcdef12.invalid.jsonl").touch()
+                if case == "directory":
+                    (folder / "abcdef12.invalid.jsonl").unlink()
+                    (folder / "abcdef12-original.jsonl").mkdir()
+                self.assertEqual(
+                    "refused",
+                    annotation_store.annotate(
+                        self.config, self.state, "claude", "abcdef12", goal="Mine"
+                    ),
+                )
+                self.assertFalse(Path(annotation_store.store_path(self.config)).exists())
+
+    def test_a_reader_keeps_the_original_goal_if_its_transcript_changes_during_a_save(self) -> None:
+        folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
+        folder.mkdir(parents=True)
+        original = folder / "abcdef12-original.jsonl"
+        original.touch()
+        key = (self.config, self.state, "claude", "abcdef12")
+        self.assertEqual("stored", annotation_store.annotate(*key, goal="Original"))
+        path = Path(annotation_store.store_path(self.config))
+        before = path.read_bytes()
+        read = annotation_store._read_store
+
+        def replace_after_read(config: RuntimeConfig) -> Any:
+            store = read(config)
+            original.rename(folder / "abcdef12-new.jsonl")
+            return store
+
+        with mock.patch.object(annotation_store, "_read_store", side_effect=replace_after_read):
+            self.assertEqual("refused", annotation_store.annotate(*key, goal="Changed"))
+        self.assertEqual(before, path.read_bytes())
 
     def test_a_typed_line_break_is_stored_as_one_space(self) -> None:
         """The product call, recorded where it binds: these fields are one line.
