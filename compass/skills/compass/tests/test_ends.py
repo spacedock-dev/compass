@@ -950,9 +950,9 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
         self.assertEqual({"keep"}, {entry["sid"] for entry in kept})
         self.assertEqual("still mine", kept[0]["revisions"][-1]["goal"])
 
-    def _record_discard(self) -> Path:
+    def _record_discard(self, harness: str = "pi", sid: str = "gone") -> Path:
         state = build_runtime_state(self.config, started=100.0)
-        args = (self.config, state, "pi", "gone")
+        args = (self.config, state, harness, sid)
         self.assertEqual("stored", annotation_store.annotate(*args, goal="Deleted", now=100))
         self.assertEqual("stored", annotation_store.clear(*args, now=200))
         path = Path(annotation_store.store_path(self.config))
@@ -1014,26 +1014,116 @@ class OneShotCommandsAndTheStoreTest(unittest.TestCase):
                 self.assertIn("kept annotations with repeated fields", said)
                 self.assertIn("removed the other discard records", said)
 
-    def test_a_reader_keeps_history_when_a_damaged_session_id_only_looks_like_a_match(
-        self,
-    ) -> None:
-        path = self._record_discard()
-        data = json.loads(path.read_bytes())
-        row = {
-            "harness": "pi",
-            "sid": ["keep"],
-            "revisions": [{"n": 1, "at": 10, "goal": "Mine", "lines": []}],
-            "check_attempts": [{"at": 12, "outcome": "failed"}],
-        }
-        data["entries"].append(row)
-        path.write_text(json.dumps(data))
+    def test_a_reader_removes_the_whole_discard_record_for_a_matched_claude_session(self) -> None:
+        transcript = Path(self.env["CLAUDE_CONFIG_DIR"]) / "projects/billing/abcd1234-mine.jsonl"
+        transcript.parent.mkdir()
+        transcript.touch()
+        path = self._record_discard("claude", "abcd1234")
+        (marker,) = json.loads(path.read_bytes())["entries"]
+        self.assertEqual(transcript.stem, marker["claude_id"])
 
         status, said = self._run_forget()
 
         self.assertEqual(0, status)
-        self.assertEqual([row], json.loads(path.read_bytes())["entries"])
-        self.assertIn("progress check history on unmatched annotations", said)
+        self.assertIn("cleared discard records and progress check history", said)
+        self.assertEqual([], json.loads(path.read_bytes())["entries"])
+
+    def test_a_reader_can_clear_checks_when_the_revision_list_is_damaged_or_missing(self) -> None:
+        path = self._record_discard()
+        original = json.loads(path.read_bytes())
+        for fields in ({"revisions": [None]}, {"revisions": 123}, {}):
+            with self.subTest(fields=fields):
+                row = {"harness": "pi", "sid": "keep", **fields}
+                checked = dict(row, check_attempts=[{"at": 12, "outcome": "failed"}])
+                path.write_text(
+                    json.dumps({**original, "entries": [*original["entries"], checked]})
+                )
+
+                status, said = self._run_forget()
+
+                self.assertEqual(0, status)
+                self.assertEqual([row], json.loads(path.read_bytes())["entries"])
+                self.assertIn("cleared discard records and progress check history", said)
+                self.assertEqual(
+                    fields.get("revisions") == [None],
+                    "kept goal revisions with missing or invalid numbers" in said,
+                )
+
+    def _forget_beside_discard(self, *rows: str) -> str:
+        path = self._record_discard()
+        (marker,) = json.loads(path.read_bytes())["entries"]
+        # Decoding the result would hide repeated fields and changes to the retained bytes.
+        prefix = '{"v":3,"entries":['
+        retained = ",".join(rows) + "]}"
+        path.write_bytes((prefix + json.dumps(marker) + "," + retained).encode())
+
+        status, said = self._run_forget()
+
+        self.assertEqual(0, status)
+        self.assertEqual((prefix + retained).encode(), path.read_bytes())
+        return said
+
+    def test_a_reader_keeps_checks_when_only_the_session_id_is_repeated(self) -> None:
+        said = self._forget_beside_discard(
+            '{"harness":"pi","sid":"keep","sid":"other","revisions":[{"n":1,"goal":"Mine"}],'
+            '"check_attempts":[{"at":12,"outcome":"failed"}]}'
+        )
+        self.assertIn("kept annotations with repeated fields", said)
         self.assertIn("removed the other discard records", said)
+
+    def test_a_reader_hears_both_reasons_when_forget_keeps_two_annotations(self) -> None:
+        said = self._forget_beside_discard(
+            '{"harness":" pi ","sid":"keep","revisions":[],'
+            '"check_attempts":[{"at":12,"outcome":"failed"}]}',
+            '{"harness":"pi","sid":"other","revisions":[],"revisions":[],"discarded":20}',
+        )
+        self.assertIn("progress check history on unmatched annotations", said)
+        self.assertIn("annotations with repeated fields", said)
+        self.assertIn("removed the other discard records", said)
+
+    def test_a_reader_hears_why_the_only_discard_record_was_kept(self) -> None:
+        path = self._record_discard()
+        before = path.read_bytes().replace(b'"revisions":', b'"revisions":[], "revisions":')
+        path.write_bytes(before)
+
+        status, said = self._run_forget()
+
+        self.assertEqual(0, status)
+        self.assertEqual(before, path.read_bytes())
+        self.assertIn("kept annotations with repeated fields", said)
+        self.assertIn("There was nothing else to remove.", said)
+        self.assertNotIn("no discard records or progress check history", said)
+
+    def test_a_reader_gets_no_skip_notice_for_repeated_fields_outside_the_cleanup(self) -> None:
+        said = self._forget_beside_discard(
+            '{"harness":"pi","sid":"keep","revisions":[{"n":1,"goal":"Mine"}],"revisions":[]}'
+        )
+        self.assertIn("cleared discard records and progress check history", said)
+        self.assertNotIn("repeated fields", said)
+
+    def test_a_reader_keeps_history_when_a_damaged_owner_only_looks_like_a_match(self) -> None:
+        path = self._record_discard()
+        original = json.loads(path.read_bytes())
+        for harness, sid in (("pi", ["keep"]), (" pi ", "keep"), (["pi"], "keep")):
+            with self.subTest(harness=harness, sid=sid):
+                row = {
+                    "harness": harness,
+                    "sid": sid,
+                    "revisions": [{"n": 1, "at": 10, "goal": "Mine", "lines": []}],
+                    "check_attempts": [{"at": 12, "outcome": "failed"}],
+                }
+                path.write_bytes(
+                    json.dumps({**original, "entries": [*original["entries"], row]}).encode()
+                )
+
+                status, said = self._run_forget()
+
+                self.assertEqual(0, status)
+                self.assertEqual(
+                    json.dumps({**original, "entries": [row]}).encode(), path.read_bytes()
+                )
+                self.assertIn("progress check history on unmatched annotations", said)
+                self.assertIn("removed the other discard records", said)
 
     def test_a_reader_keeps_unrelated_fields_beside_a_discard_marker(self) -> None:
         path = self._record_discard()

@@ -1597,12 +1597,12 @@ class ForgetPreservesStoresWhoseDashboardMayBeElsewhereTest(HistoryStoreTestCase
         def during_cleanup(module: Any) -> Any:
             original = module.forget
 
-            def attempt(config: RuntimeConfig) -> Any:
+            def attempt(config: RuntimeConfig, **kwargs: Any) -> Any:
                 attempts.append(module.__name__)
                 with self.assertRaisesRegex(lifecycle.StateOwnershipError, "cleanup|lifecycle"):
                     lifecycle.write_state(config, 9554, started=2.0)
                 self.assertFalse(Path(self.state_home, "compass-9554.json").exists())
-                return original(config)
+                return original(config, **kwargs)
 
             return attempt
 
