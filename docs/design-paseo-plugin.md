@@ -496,7 +496,9 @@ The owner settled [#1422](https://github.com/spacedock-dev/compass/issues/1422) 
 Keep "Can't tell". Add "The check cited no departure" only when the session reply
 includes `no_departure_cited: true`. Compass sends that field when it withheld a
 level above None or low on the current Can't tell answer because the check cited
-no departure. The analysis must match the session, check time and goal revision.
+no departure. A departure still counts as cited when the panel cannot show it
+because no reading route is available. The analysis must match the session,
+check time and goal revision.
 A withheld low level can carry the same `line-not-shown-by-a-check` reason, so
 neither the reason nor `withheld` alone justifies the sentence. A failed check
 keeps its own answer and advice.

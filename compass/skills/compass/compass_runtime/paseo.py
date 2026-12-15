@@ -764,6 +764,10 @@ def panel(
         and not view.get("latest_check_withheld")
         and (view.get("analysis") or {}).get("withheld")
         and published.get("level") in (levels.MEDIUM, levels.HIGH, levels.EXTREME)
+        and not any(
+            criterion.get("result") == reading.RESULT_DEPARTURE and criterion.get("cites")
+            for criterion in assessment.get("criteria", {}).values()
+        )
     )
     step = (
         _next_step(board, row, view, entries, answer, published, paused=paused)

@@ -1775,6 +1775,29 @@ class PaseoTest(RuntimeTestCase):
 
 
 class PaseoProgressTest(_RowProgress):
+    def test_a_reader_is_not_told_a_hidden_departure_went_uncited(self) -> None:
+        self.path = self.path.rename(self.path.with_name(SID + ".jsonl"))
+        self.save_goal(lines=("Leave unrelated.py alone",))
+        assessment = self.departure()
+        criteria = assessment["criteria"]
+        criteria["line_1"] = criteria.pop("goal")
+        criteria["goal"] = _unverifiable()
+        self.record(assessment)
+        self.assertEqual(1, len(self.entry()["assessment"]["criteria"]["line_1"]["cites"]))
+        for providers in (("claude",), ()):
+            with (
+                self.subTest(providers=providers),
+                named_machine(),
+                cli_on_path(*providers),
+                self.serving(self.cold(resume_id=SID)) as port,
+            ):
+                status, body = LeaseRoute.call(port, "GET", PANEL + SID)
+                self.assertEqual(200, status)
+                view = body["drift_view"]
+                self.assertEqual(not providers, view["limited"])
+                self.assertEqual(["line_1"] if providers else [], view["departures"])
+                self.assertNotIn("no_departure_cited", body)
+
     def on_track(self) -> dict[str, Any]:
         through = START.timestamp() + self.session.seconds
         return _reading(
