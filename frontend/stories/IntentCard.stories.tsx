@@ -585,6 +585,31 @@ export const RefusedStatus: Story = {
 const ownershipMessage =
   'This Codex session ID is too long for Compass to match a goal safely. Keep a copy of your goal outside Compass.';
 
+const claudeOwnershipMessage =
+  'Compass cannot match this goal to one Claude Code session. Keep a copy of your goal outside Compass.';
+
+export const UnprovenClaudeGoal: Story = {
+  args: {
+    setup: {
+      session: {
+        harness: 'claude',
+        annotation_goal_unreadable: true,
+        annotation_goal_why: '',
+        annotation_lines_why: '',
+        annotation_binding_why: claudeOwnershipMessage,
+        annotation_revision: null,
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const view = within(card);
+    await expect(view.getByText('Saved goal unavailable')).toBeVisible();
+    await expect(view.getByText(claudeOwnershipMessage)).toBeVisible();
+    await expect(view.getByRole('textbox', { name: 'Goal' })).toHaveValue('');
+  },
+};
+
 export const UnprovenCodexGoal: Story = {
   args: {
     setup: {

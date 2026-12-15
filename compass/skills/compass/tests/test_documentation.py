@@ -368,6 +368,15 @@ class APersonKnowsTheTerminalConsentLimitsTest(unittest.TestCase):
 
 
 class APersonCanReadEachReferenceOnItsOwnTest(unittest.TestCase):
+    def test_a_reader_can_find_the_next_step_for_both_ownership_refusals(self) -> None:
+        reference = SERVER_PATH.parent / "reference" / "intent-and-drift.md"
+        text = reference.read_text(encoding="utf-8")
+        refusal = text.split('"unmatchable_session"', 1)[1].split("\n-", 1)[0]
+        for term in ("Claude Code", "Codex", "reason.message"):
+            with self.subTest(term=term):
+                self.assertIn(term, refusal)
+        self.assertIn("expected_resume_id", text)
+
     def test_the_stale_find_refusal_is_in_both_annotation_references(self) -> None:
         root = SERVER_PATH.parents[3]
         fixture = root / "frontend/test/fixtures/client-contract/annotate-stale-found-goal.json"

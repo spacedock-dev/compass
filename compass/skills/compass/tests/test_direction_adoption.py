@@ -1139,7 +1139,12 @@ class DirectionRouteTest(_ClaudeSession):
             status, body = self._post(
                 port,
                 "/api/annotate",
-                {"harness": "claude", "sid": SHORT, "goal": "Ship the placeholder parser"},
+                {
+                    "harness": "claude",
+                    "sid": SHORT,
+                    "expected_resume_id": self.path.stem,
+                    "goal": "Ship the placeholder parser",
+                },
             )
             self.assertEqual((200, "stored"), (status, body["outcome"]))
             opened = annotation_store.load(self.config)[0]["revisions"][-1]["window_start"]

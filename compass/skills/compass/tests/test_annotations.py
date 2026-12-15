@@ -152,11 +152,22 @@ class AnnotationStoreTest(unittest.TestCase):
         self.assertEqual(legacy, json.loads(path.read_bytes())["entries"])
 
     def test_a_reader_cannot_save_a_goal_for_a_missing_claude_transcript(self) -> None:
-        self.assertEqual(
-            "refused",
-            annotation_store.annotate(self.config, self.state, "claude", "abcdef12", goal="Mine"),
-        )
-        self.assertFalse(Path(annotation_store.store_path(self.config)).exists())
+        folder = Path(self.config.store_roots["claude.projects"][0]) / "project"
+        folder.mkdir(parents=True)
+        for case in ("missing", "invalid", "directory"):
+            with self.subTest(case=case):
+                if case == "invalid":
+                    (folder / "abcdef12.invalid.jsonl").touch()
+                if case == "directory":
+                    (folder / "abcdef12.invalid.jsonl").unlink()
+                    (folder / "abcdef12-original.jsonl").mkdir()
+                self.assertEqual(
+                    "refused",
+                    annotation_store.annotate(
+                        self.config, self.state, "claude", "abcdef12", goal="Mine"
+                    ),
+                )
+                self.assertFalse(Path(annotation_store.store_path(self.config)).exists())
 
     def test_a_reader_keeps_the_original_goal_if_its_transcript_changes_during_a_save(self) -> None:
         folder = Path(self.config.store_roots["claude.projects"][0]) / "project"

@@ -197,7 +197,13 @@ def _annotation_body_refused(payload: dict[str, Any]) -> bool:
     origins, replace = payload.get("origins"), payload.get("replace")
     # `add_direction` names the fact and `text` is the reader's review of it;
     # the server, not the body, makes the line an entry line.
-    texts = (goal, output, payload.get("add_direction"), payload.get("text"))
+    texts = (
+        goal,
+        output,
+        payload.get("expected_resume_id"),
+        payload.get("add_direction"),
+        payload.get("text"),
+    )
     # Not accurate is a bool naming the reading it marks by its time
     # (`annotations.mark_not_accurate` checks it against the reading it holds).
     marked, read_at = payload.get("not_accurate"), payload.get("read_at")
@@ -3728,16 +3734,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
         outcome, withdrew, summary = self._annotation_outcome(
             harness, sid, payload, receipt=receipt, reason=reason
         )
-        key = annotation_store._key(harness, sid)  # noqa: SLF001 - store identity
-        if (
-            outcome == annotation_store.OUTCOME_REFUSED
-            and annotation_store.claude_prefix(*key)
-            and (
-                key in state.annotations_held
-                or not annotation_store.claude_owner(config, state, key[1])
-            )
-        ):
-            reason.update(code="unmatchable_session", message=annotation_store.CLAUDE_ID_UNPROVEN)
         # Dropped rather than waited out, for `_dismiss`'s reason: the next GET
         # would otherwise serve the pre-save payload for up to `collect_memo_sec`.
         state.snapshot.clear()
@@ -3815,6 +3811,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 state,
                 harness,
                 sid,
+                reason=reason,
                 diagnostic_sink=application.diagnostic_sink,
                 receipt=counted,
                 # Checked when sent, as Keep's is: a discard from a page drawn
@@ -3847,6 +3844,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 sid,
                 read_at=payload.get("read_at"),
                 on=payload.get("not_accurate"),
+                reason=reason,
                 diagnostic_sink=application.diagnostic_sink,
             )
         elif "adopt" in payload:
@@ -3858,6 +3856,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 sid,
                 payload,
                 standalone=True,
+                reason=reason,
                 settle_through=settle_through,
                 receipt=receipt,
                 empty_intent_only=payload.get("empty_intent_only") is True,
@@ -3880,6 +3879,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 # its revision, and the older "The baseline still applies"
                 # press on the page sends none.
                 expected_revision=payload.get("expected_revision"),
+                reason=reason,
                 diagnostic_sink=application.diagnostic_sink,
             )
         else:
@@ -3934,6 +3934,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
             state,
             harness,
             sid,
+            expected_resume_id=payload.get("expected_resume_id") or "",
             goal=goal,
             group=payload.get("group"),
             output=output,
@@ -5259,13 +5260,14 @@ class _RequestHandler(BaseHTTPRequestHandler):
             202,
         )
 
-    def _adopt_prompt(
+    def _adopt_prompt(  # noqa: PLR0913 - independent write guards and receipts
         self,
         harness: str,
         sid: str,
         payload: dict[str, Any],
         *,
         standalone: bool = False,
+        reason: dict[str, str | int] | None = None,
         settle_through: Any = None,
         now: float | None = None,
         receipt: dict[str, int] | None = None,
@@ -5289,6 +5291,10 @@ class _RequestHandler(BaseHTTPRequestHandler):
             if rows:
                 break
         if len(rows) != 1:
+            if reason is not None and annotation_store.claude_prefix(harness, sid):
+                reason.update(
+                    code="unmatchable_session", message=annotation_store.CLAUDE_ID_UNPROVEN
+                )
             return annotation_store.OUTCOME_REFUSED
         source = str(payload.get("adopt") or "")
         return annotation_store.adopt(
@@ -5296,6 +5302,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
             application.state,
             rows[0],
             source=source,
+            reason=reason,
+            expected_resume_id=payload.get("expected_resume_id"),
             expected_text=payload.get("expected_prompt"),
             expected_at=payload.get("expected_prompt_at"),
             now=application.clock() if now is None else now,
@@ -5873,7 +5881,16 @@ class _RequestHandler(BaseHTTPRequestHandler):
             self._store_unreadable(read.refusal)
             return
         entry = annotation_store.find(read.entries, harness, sid)
-        if not rows or entry is None:
+        if (
+            not rows
+            or entry is None
+            or rows[0].get("annotation_goal_unreadable")
+            or (
+                annotation_store.claude_prefix(harness, sid)
+                and rows[0].get("resume_id")
+                and rows[0]["resume_id"] != entry.get("claude_id")
+            )
+        ):
             self._send(
                 self._reading_json(
                     {"ok": True, "produced": False, "reason": "no annotated session by that name"}

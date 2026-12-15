@@ -2152,6 +2152,15 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual({"code": "too_many_lines", "count": 7, "max": 6}, answer["reason"])
         self.assertEqual((), annotation_store.load(self.config))
         self.assertEqual((), annotation_store.active(self.config, self.state))
+        for lines, reason in (
+            (["x"] * 7, {"code": "too_many_lines", "count": 7, "max": 6}),
+            (["x" * 801], {"code": "line_too_long", "line": 1, "length": 801, "cap": 800}),
+        ):
+            with self.subTest(reason=reason):
+                _, body = self.post(
+                    json.dumps({"harness": "claude", "sid": "aaaaaaaa", "lines": lines}).encode()
+                )
+                self.assertEqual(reason, json.loads(body)["reason"])
 
     def test_an_overlong_line_names_its_posted_position_and_stores_nothing(self) -> None:
         status, body = self.post(
@@ -2226,7 +2235,13 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
     def test_a_seventh_line_with_a_goal_preserves_stored_and_cached_words(self) -> None:
         self.post(
             json.dumps(
-                {"harness": "claude", "sid": "abcd1234", "goal": "Original goal", "lines": SIX}
+                {
+                    "harness": "claude",
+                    "sid": "abcd1234",
+                    "goal": "Original goal",
+                    "lines": SIX,
+                    "expected_resume_id": "abcd1234-full",
+                }
             ).encode()
         )
         path = Path(annotation_store.store_path(self.config))
@@ -2261,7 +2276,14 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
     def test_a_240_character_line_with_a_claude_board_sid_is_stored(self) -> None:
         line = "x" * 240
         status, body = self.post(
-            json.dumps({"harness": "claude", "sid": "abcd1234", "lines": [line]}).encode(),
+            json.dumps(
+                {
+                    "harness": "claude",
+                    "sid": "abcd1234",
+                    "lines": [line],
+                    "expected_resume_id": "abcd1234-full",
+                }
+            ).encode(),
         )
 
         self.assertEqual(200, status)
@@ -2352,7 +2374,14 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
 
     def test_a_padded_valid_claude_identity_stores_under_the_normalized_key(self) -> None:
         status, body = self.post(
-            json.dumps({"harness": "claude", "sid": " \tabcd1234\t ", "goal": "Ship it"}).encode()
+            json.dumps(
+                {
+                    "harness": "claude",
+                    "sid": " \tabcd1234\t ",
+                    "goal": "Ship it",
+                    "expected_resume_id": "abcd1234-full",
+                }
+            ).encode()
         )
 
         self.assertEqual(200, status)
@@ -2449,7 +2478,14 @@ class AnnotateRefusalReasonsTest(unittest.TestCase):
         self.assertEqual((), annotation_store.load(self.config))
 
     def test_an_unchanged_save_answers_reason_null(self) -> None:
-        posted = json.dumps({"harness": "claude", "sid": "abcd1234", "goal": "Ship it"}).encode()
+        posted = json.dumps(
+            {
+                "harness": "claude",
+                "sid": "abcd1234",
+                "goal": "Ship it",
+                "expected_resume_id": "abcd1234-full",
+            }
+        ).encode()
         self.post(posted)
         status, body = self.post(posted)
 

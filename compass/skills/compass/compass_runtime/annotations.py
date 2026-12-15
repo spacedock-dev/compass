@@ -865,6 +865,7 @@ def _locked_store(
             # Kept from every whole read, not only a collection's: a save sees entries another
             # dashboard wrote since, and the next row published must say which of them are held.
             if state is not None:
+                state.annotations_unproven = store.unproven
                 state.annotations_held = frozenset(
                     _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
                 )
@@ -1873,9 +1874,28 @@ def claude_prefix(harness: Any, sid: Any) -> bool:
 def _claude_paths(config: RuntimeConfig) -> dict[str, str | None]:
     """Match the resolver's namespace, including files too old to appear on the board."""
     paths: dict[str, str | None] = {}
-    for path in runtime_io.glob_stores(config, "claude.projects", "*", "*.jsonl"):
-        prefix = os.path.basename(path).removesuffix(".jsonl")[:DISPLAY_ID_FLOOR]
-        paths[prefix] = None if prefix in paths else path
+    # glob suppresses listing errors. One unseen project can hide a second match.
+    try:
+        for root in config.store_roots.get("claude.projects", ()):
+            try:
+                os.lstat(root)
+            except FileNotFoundError:
+                continue
+            if not runtime_io.admit_harness_root(root):
+                return {}
+            with os.scandir(root) as projects:
+                for project in projects:
+                    if project.name.startswith(".") or not project.is_dir():
+                        continue
+                    with os.scandir(project.path) as files:
+                        for file in files:
+                            if file.name.startswith(".") or not file.name.endswith(".jsonl"):
+                                continue
+                            prefix = file.name.removesuffix(".jsonl")[:DISPLAY_ID_FLOOR]
+                            path = file.path if file.is_file(follow_symlinks=False) else None
+                            paths[prefix] = None if prefix in paths else path
+    except OSError:
+        return {}
     return paths
 
 
@@ -2062,20 +2082,31 @@ def _stored(entries: tuple[Annotation, ...]) -> tuple[dict[str, Any], ...]:
 
 def claude_owner(config: RuntimeConfig, state: RuntimeState, sid: str) -> str | None:
     """Re-resolve even a warm board. A first save has no stored owner to compare."""
-    path = _claude_paths(config).get(sid)
+    return _board_owner(state, sid, _claude_paths(config).get(sid))
+
+
+def _board_owner(state: RuntimeState, sid: str, path: str | None) -> str | None:
     owners = state.claude_transcript_owners
     if owners is not None and owners.get(sid) != path:
         return None
     return _native_id(path)
 
 
-def _commit(
+def _unmatched(reason: MutableMapping[str, str | int] | None) -> str:
+    if reason is not None:
+        reason.update(code="unmatchable_session", message=CLAUDE_ID_UNPROVEN)
+    return OUTCOME_REFUSED
+
+
+def _commit(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
     store: _Store,
     key: tuple[str, str],
     entries: Iterable[Annotation],
     *,
+    expected_resume_id: str | None = None,
+    reason: MutableMapping[str, str | int] | None = None,
     diagnostic_sink: Callable[[str], None],
     preserve_intent: bool = False,
 ) -> str:
@@ -2089,7 +2120,9 @@ def _commit(
         native = claude_owner(config, state, key[1])
         previous = find(store.entries, *key)
         if not native or (previous and previous.get("claude_id") != native):
-            return OUTCOME_REFUSED
+            return _unmatched(reason)
+        if expected_resume_id is not None and expected_resume_id != native:
+            return _unmatched(reason)
         entries = tuple(entries)
         target = find(entries, *key)
         if target is not None:
@@ -2121,7 +2154,15 @@ def _held(store: _Store, key: tuple[str, str]) -> bool:
     return any(_key(value.get("harness"), value.get("sid")) == key for value in store.kept_raw)
 
 
-def _unwritten(store: _Store | None, key: tuple[str, str]) -> str:
+def _unwritten(
+    config: RuntimeConfig,
+    state: RuntimeState,
+    store: _Store | None,
+    key: tuple[str, str],
+    reason: MutableMapping[str, str | int] | None = None,
+    expected_resume_id: str | None = None,
+    expected_revision: int | None = None,
+) -> str:
     """Why a write to this session must not go ahead, or "" when it may.
 
     Busy (another dashboard held the lock), a file this build cannot trust,
@@ -2132,8 +2173,26 @@ def _unwritten(store: _Store | None, key: tuple[str, str]) -> str:
     if not store.trusted:
         return OUTCOME_UNTRUSTED
     if key[0] == "claude" and key[1] in store.unproven:
-        return OUTCOME_REFUSED
-    return OUTCOME_UNREADABLE if _held(store, key) else ""
+        return _unmatched(reason)
+    if _held(store, key):
+        return OUTCOME_UNREADABLE
+    # Even repeats and empty labels acknowledge a save without reaching _commit.
+    if claude_prefix(*key):
+        native = claude_owner(config, state, key[1])
+        previous = find(store.entries, *key)
+        # None is a local writer. An empty string is an HTTP draft missing its
+        # proof. Older clients can still edit a known, nonzero revision.
+        if (
+            not native
+            or (previous and previous.get("claude_id") != native)
+            or (expected_resume_id and expected_resume_id != native)
+            or (
+                expected_resume_id == ""
+                and (not previous or not previous["revisions"] or expected_revision == 0)
+            )
+        ):
+            return _unmatched(reason)
+    return ""
 
 
 def _cache(state: RuntimeState, entries: tuple[Annotation, ...]) -> None:
@@ -2176,6 +2235,7 @@ def refresh(
         with state.annotation_lock:
             state.annotations = ()
             state.annotations_trusted = True
+            state.annotations_unproven = frozenset()
             state.annotations_held = frozenset()
         return ()
     # No file, so no handle to hold open, and a collection on a home that never
@@ -2186,6 +2246,7 @@ def refresh(
         if not os.path.lexists(store_path(config)):
             state.annotations = ()
             state.annotations_trusted = True
+            state.annotations_unproven = frozenset()
             state.annotations_held = frozenset()
             return ()
         cold = state.annotations is None
@@ -2202,6 +2263,7 @@ def refresh(
         store = _read_store(config)
         state.annotations = _stored(store.entries)
         state.annotations_trusted = store.trusted
+        state.annotations_unproven = store.unproven
         state.annotations_held = frozenset(
             _key(value.get("harness"), value.get("sid")) for value in store.kept_raw
         )
@@ -2236,7 +2298,7 @@ def fresh(
         if not store.trusted:
             return Fresh(None, FRESH_UNAVAILABLE)
         _cache(state, store.entries)
-        return Fresh(store.entries)
+        return Fresh(_visible(config, state, store.entries))
 
 
 def store_notice(state: RuntimeState) -> str:
@@ -2248,17 +2310,25 @@ def active(config: RuntimeConfig, state: RuntimeState) -> tuple[Annotation, ...]
     """This process's copy, loading it once if no collection has run yet."""
     with state.annotation_lock:
         cached = state.annotations
-    if cached is None:
-        return refresh(config, state)
-    entries = cast("tuple[Annotation, ...]", cached)
-    # Goal history can open before the next board collection notices a replacement.
-    if not any("claude_id" in entry for entry in entries):
+    entries = refresh(config, state) if cached is None else cast("tuple[Annotation, ...]", cached)
+    return _visible(config, state, entries)
+
+
+def _visible(
+    config: RuntimeConfig, state: RuntimeState, entries: tuple[Annotation, ...]
+) -> tuple[Annotation, ...]:
+    # History and a reading can open before the next collection sees a replacement.
+    if not any(claude_prefix(e["harness"], e["sid"]) for e in entries):
         return entries
     paths = _claude_paths(config)
     return tuple(
         entry
         for entry in entries
-        if "claude_id" not in entry or entry["claude_id"] == _native_id(paths.get(entry["sid"]))
+        if not claude_prefix(entry["harness"], entry["sid"])
+        or (
+            entry.get("claude_id")
+            and entry["claude_id"] == _board_owner(state, entry["sid"], paths.get(entry["sid"]))
+        )
     )
 
 
@@ -3193,6 +3263,7 @@ def set_group(
     harness: Any,
     sid: Any,
     *,
+    reason: MutableMapping[str, str | int] | None = None,
     group: Any,
     now: float | None = None,
     diagnostic_sink: Callable[[str], None] = print,
@@ -3203,7 +3274,7 @@ def set_group(
     if not config.annotations_enabled or not all(key) or label is None:
         return OUTCOME_REFUSED
     with _locked_store(config, state, diagnostic_sink) as store:
-        refused = _unwritten(store, key)
+        refused = _unwritten(config, state, store, key, reason)
         if store is None or refused:
             return refused
         existing = find(store.entries, *key)
@@ -3221,7 +3292,14 @@ def set_group(
         if label or updated["revisions"] or is_discarded(updated):
             others.append(updated)
         return _commit(
-            config, state, store, key, others, diagnostic_sink=diagnostic_sink, preserve_intent=True
+            config,
+            state,
+            store,
+            key,
+            others,
+            reason=reason,
+            diagnostic_sink=diagnostic_sink,
+            preserve_intent=True,
         )
 
 
@@ -3233,6 +3311,7 @@ def annotate(  # noqa: PLR0913
     harness: Any,
     sid: Any,
     *,
+    expected_resume_id: str | None = None,
     group: Any = None,
     goal: Any = None,
     output: Any = None,
@@ -3251,8 +3330,7 @@ def annotate(  # noqa: PLR0913
 ) -> str:
     """Save what the reader typed. Returns an `OUTCOMES` token.
 
-    An optional `reason` mapping receives only posted-line refusals from
-    `_typed_lines`; it is cleared on every call, including other refusals.
+    An optional `reason` mapping receives line validation or transcript ownership refusals.
 
     `lines` replaces the whole outcome list, `[]` clears it, and None leaves it
     alone. Replacing a stored list needs `expected_revision`, the revision the
@@ -3277,7 +3355,14 @@ def annotate(  # noqa: PLR0913
         return OUTCOME_REFUSED
     if group is not None and goal is None and output is None and lines is None:
         return set_group(
-            config, state, harness, sid, group=group, now=now, diagnostic_sink=diagnostic_sink
+            config,
+            state,
+            harness,
+            sid,
+            group=group,
+            now=now,
+            reason=reason,
+            diagnostic_sink=diagnostic_sink,
         )
     if reason is not None:
         reason.clear()
@@ -3317,6 +3402,7 @@ def annotate(  # noqa: PLR0913
         lines=lines,
         now=now,
         adoption=options,
+        expected_resume_id=expected_resume_id,
         receipt=receipt,
         reason=reason,
         window_start=window_start,
@@ -3661,6 +3747,7 @@ def _annotate(  # noqa: PLR0913
     state: RuntimeState,
     identity: tuple[Any, Any],
     *,
+    expected_resume_id: str | None = None,
     group: Any = None,
     goal: Any = None,
     lines: Any = None,
@@ -3718,7 +3805,9 @@ def _annotate(  # noqa: PLR0913
         # A session held raw is refused like an unreadable store: its words
         # are on disk, this build cannot read them, and a save here would
         # renumber from 1 over them.
-        refused = _unwritten(store, key)
+        refused = _unwritten(
+            config, state, store, key, reason, expected_resume_id, options.get("expected_revision")
+        )
         if store is None or refused:
             return refused
         current = store.entries
@@ -3848,7 +3937,14 @@ def _annotate(  # noqa: PLR0913
         # would erase the earlier one. Holding the lock across the write costs
         # one file write and closes the window in and across processes.
         outcome = _commit(
-            config, state, store, key, [*others, updated], diagnostic_sink=diagnostic_sink
+            config,
+            state,
+            store,
+            key,
+            [*others, updated],
+            expected_resume_id=expected_resume_id or None,
+            reason=reason,
+            diagnostic_sink=diagnostic_sink,
         )
         # The receipt belongs to this write under the lock. A route's later
         # reread may already show another tab's revision, and a discarded
@@ -3859,12 +3955,13 @@ def _annotate(  # noqa: PLR0913
         return outcome
 
 
-def settle(
+def settle(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
     harness: Any,
     sid: Any,
     *,
+    reason: MutableMapping[str, str | int] | None = None,
     through: Any,
     now: float | None = None,
     expected_revision: Any = None,
@@ -3907,8 +4004,10 @@ def settle(
     # second dashboard since this one's last collection is carried forward
     # rather than written away.
     with _locked_store(config, state, diagnostic_sink) as store:
-        if store is None or not store.trusted:
-            return OUTCOME_UNWRITABLE if store is None else OUTCOME_UNTRUSTED
+        refused = _unwritten(config, state, store, key, reason)
+        if store is None or refused:
+            # Settlement has always refused a baseline this build cannot read.
+            return OUTCOME_REFUSED if refused == OUTCOME_UNREADABLE else refused
         current = store.entries
         existing = find(current, *key)
         # A discard record has no baseline to answer about, which is the rule
@@ -3934,7 +4033,13 @@ def settle(
         # request, so a settle that skipped this would answer with the mark it
         # had just written missing.
         return _commit(
-            config, state, store, key, [*others, updated], diagnostic_sink=diagnostic_sink
+            config,
+            state,
+            store,
+            key,
+            [*others, updated],
+            reason=reason,
+            diagnostic_sink=diagnostic_sink,
         )
 
 
@@ -3944,6 +4049,7 @@ def mark_not_accurate(
     harness: Any,
     sid: Any,
     *,
+    reason: MutableMapping[str, str | int] | None = None,
     read_at: Any,
     on: Any,
     diagnostic_sink: Callable[[str], None] = print,
@@ -3971,7 +4077,7 @@ def mark_not_accurate(
     ):
         return OUTCOME_REFUSED
     with _locked_store(config, state, diagnostic_sink) as store:
-        refused = _unwritten(store, key)
+        refused = _unwritten(config, state, store, key, reason)
         if store is None or refused:
             return refused
         current = store.entries
@@ -3994,16 +4100,23 @@ def mark_not_accurate(
         updated["written"] = time.time()
         others = [e for e in current if (e["harness"], e["sid"]) != key]
         return _commit(
-            config, state, store, key, [*others, updated], diagnostic_sink=diagnostic_sink
+            config,
+            state,
+            store,
+            key,
+            [*others, updated],
+            reason=reason,
+            diagnostic_sink=diagnostic_sink,
         )
 
 
-def clear(
+def clear(  # noqa: PLR0913 - independent write guards and receipts
     config: RuntimeConfig,
     state: RuntimeState,
     harness: Any,
     sid: Any,
     *,
+    reason: MutableMapping[str, str | int] | None = None,
     now: float | None = None,
     diagnostic_sink: Callable[[str], None] = print,
     receipt: dict[str, int] | None = None,
@@ -4056,7 +4169,7 @@ def clear(
         return OUTCOME_REFUSED
     stamp = time.time() if now is None else now
     with _locked_store(config, state, diagnostic_sink) as store:
-        refused = _unwritten(store, key)
+        refused = _unwritten(config, state, store, key, reason)
         if store is None or refused:
             return refused
         current = store.entries
@@ -4086,7 +4199,9 @@ def clear(
             }
             kept = [*others, record]
         # Inside the lock, for `annotate`'s reason.
-        outcome = _commit(config, state, store, key, kept, diagnostic_sink=diagnostic_sink)
+        outcome = _commit(
+            config, state, store, key, kept, reason=reason, diagnostic_sink=diagnostic_sink
+        )
         if receipt is not None and outcome == OUTCOME_STORED:
             receipt["removed_revisions"] = removed
         return outcome
@@ -4452,6 +4567,8 @@ def adopt(  # noqa: PLR0913
     state: RuntimeState,
     row: dict[str, Any],
     *,
+    expected_resume_id: str | None = None,
+    reason: MutableMapping[str, str | int] | None = None,
     source: str,
     expected_text: Any,
     expected_at: Any,
@@ -4518,6 +4635,8 @@ def adopt(  # noqa: PLR0913
         state,
         (row.get("harness"), row.get("sid")),
         goal=text,
+        reason=reason,
+        expected_resume_id=expected_resume_id,
         now=now,
         receipt=receipt,
         adoption={

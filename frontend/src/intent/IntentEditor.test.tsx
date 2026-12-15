@@ -146,8 +146,19 @@ describe('typing in the goal box', () => {
 });
 
 describe('Save goal', () => {
+  it('keeps an unsaved draft with the transcript that supplied the box across a refresh', async () => {
+    const page = mountSession({ session: { resume_id: 's1-original' } });
+    await settle(page);
+    type(goalBox(), 'Only for the original');
+    await page.poll(board({ resume_id: 's1-replacement' }));
+    expect(goalBox().value).not.toBe('Only for the original');
+    await page.poll(board({ resume_id: 's1-original' }));
+    expect(goalBox().value).toBe('Only for the original');
+  });
+
   it('sends the typed goal once, with the revision both boxes were drawn against, and says it saved', async () => {
     const page = mountSession({
+      session: { resume_id: 's1-original' },
       routes: {
         '/api/annotate': (request) => {
           page.state.data = await_board(request.body?.['goal'] as string);
@@ -156,7 +167,7 @@ describe('Save goal', () => {
       },
     });
     function await_board(goal: string) {
-      return board({}, { goal, revision: 1, goal_source: '' });
+      return board({ resume_id: 's1-original' }, { goal, revision: 1, goal_source: '' });
     }
     await settle(page);
     type(goalBox(), 'Land the worker behind a flag');
@@ -172,6 +183,7 @@ describe('Save goal', () => {
       sid: 's1',
       goal: 'Land the worker behind a flag',
       expected_revision: 0,
+      expected_resume_id: 's1-original',
     });
     expect(footerCue()).toBe('Saved.');
     // And once, in the polite region, after the paint that shows it.

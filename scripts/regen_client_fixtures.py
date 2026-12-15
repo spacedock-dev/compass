@@ -1405,7 +1405,12 @@ def annotation_scenarios(recorder: Recorder, scratch: Scratch) -> None:
             get("/api/annotations"),
             "An empty store reads as an empty list.",
         )
-        goal = {**SESSION, "goal": "Ship the parser", "lines": ["Tests pass"]}
+        goal = {
+            **SESSION,
+            "expected_resume_id": "a1b2c3d4-full",
+            "goal": "Ship the parser",
+            "lines": ["Tests pass"],
+        }
         recorder.capture(
             rig,
             "annotate-stored",
@@ -1449,7 +1454,10 @@ def annotation_scenarios(recorder: Recorder, scratch: Scratch) -> None:
         recorder.capture(
             rig,
             "annotate-refused",
-            post("/api/annotate", {**SESSION, "sid": "00000000", "adopt": "last"}),
+            post(
+                "/api/annotate",
+                {**SESSION, "sid": "00000000", "adopt": "last", "expected_revision": 0},
+            ),
             "Adopting a prompt for a session the board does not publish is refused, with "
             "persisted false.",
         )
@@ -1513,9 +1521,18 @@ def _annotation_store_failures(recorder: Recorder, scratch: Scratch) -> None:
         recorder.capture(
             rig,
             "annotate-unreadable",
-            post("/api/annotate", {**SESSION, "goal": "Ship the parser"}),
+            post(
+                "/api/annotate",
+                {**SESSION, "goal": "Ship the parser", "expected_resume_id": "a1b2c3d4-full"},
+            ),
             "This session's own entry was written by a build that reads more than this one; "
             "it is kept raw and not written over.",
+        )
+        recorder.capture(
+            rig,
+            "annotate-unreadable-settle",
+            post("/api/annotate", {**SESSION, "settle_through": NOW}),
+            "A newer revision format prevents settlement even though the transcript matches.",
         )
     finally:
         rig.close()
@@ -1526,7 +1543,10 @@ def _annotation_store_failures(recorder: Recorder, scratch: Scratch) -> None:
         recorder.capture(
             rig,
             "annotate-unwritable",
-            post("/api/annotate", {**SESSION, "goal": "Ship the parser"}),
+            post(
+                "/api/annotate",
+                {**SESSION, "goal": "Ship the parser", "expected_resume_id": "a1b2c3d4-full"},
+            ),
             "The state home cannot hold the store or its lock: kept for this run only, "
             "persisted false.",
         )
@@ -2076,6 +2096,7 @@ def adoption_scenarios(recorder: Recorder, scratch: Scratch) -> None:
                 {
                     **SESSION,
                     "adopt": "first-prompt",
+                    "expected_resume_id": "a1b2c3d4-full",
                     "expected_prompt": FIRST_PROMPT,
                     "expected_prompt_at": first_at,
                     "expected_revision": 0,
@@ -2693,6 +2714,7 @@ def generate_terminal_goals() -> list[dict[str, Any]]:
     try:
         with guarded():
             row = healthy_rows()["claude"][0]
+            row["resume_id"] = row["sid"] + "-full"
             rig = Rig(scratch, "terminal-goal", rows={"claude": [row]})
             try:
                 first_at, goal_at = NOW - 600, NOW - 100
@@ -2701,7 +2723,12 @@ def generate_terminal_goals() -> list[dict[str, Any]]:
                 rig.write_transcript(row["sid"], transcript)
 
                 def save(body: dict[str, Any]) -> None:
-                    answer = rig.send(post("/api/annotate", {**SESSION, **body}))
+                    answer = rig.send(
+                        post(
+                            "/api/annotate",
+                            {**SESSION, "expected_resume_id": row["resume_id"], **body},
+                        )
+                    )
                     if answer["status"] != 200 or not answer["body"].get("persisted"):
                         msg = f"terminal goal fixture save failed: {answer}"
                         raise AssertionError(msg)

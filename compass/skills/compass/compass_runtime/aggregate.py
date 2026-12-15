@@ -683,6 +683,7 @@ def _attach_annotations(
     now: float | None = None,
     settle_sec: float = 0.0,
     held: frozenset[tuple[str, str]] = frozenset(),
+    unproven: frozenset[str] = frozenset(),
     claude_owners: Mapping[str, str | None] | None = None,
     configured_prompt_bytes: int | None = None,
 ) -> None:
@@ -717,7 +718,7 @@ def _attach_annotations(
         ):
             native = row.get("resume_id")
             if (
-                unreadable
+                sid in unproven
                 or (claude_owners is not None and (not native or not claude_owners.get(sid)))
                 or (
                     entry
@@ -1046,6 +1047,7 @@ class Application:
             now=now if config.annotations_enabled else None,
             settle_sec=config.reading_settle_sec,
             held=state.annotations_held if config.annotations_enabled else frozenset(),
+            unproven=state.annotations_unproven if config.annotations_enabled else frozenset(),
             claude_owners=state.claude_transcript_owners if config.annotations_enabled else None,
             configured_prompt_bytes=settings.load(config).analyze_prompt_bytes
             if any(entry.get("prompt_sizing") for entry in annotation_entries)
@@ -1342,6 +1344,13 @@ class Application:
         their words behind their back. It does dictionary work and hands any
         reading to a worker.
         """
+        # A collection can discover a new owner after it read the store.
+        withheld = {
+            (row.get("harness"), row.get("sid"))
+            for row in rows
+            if row.get("annotation_goal_unreadable")
+        }
+        entries = tuple(e for e in entries if (e["harness"], e["sid"]) not in withheld)
         stored = departures.load(self.config)
         for row in rows:
             row.update(unasked.published(self.config, stored, row, entries=entries, now=now))

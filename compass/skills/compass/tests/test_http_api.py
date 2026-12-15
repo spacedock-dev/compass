@@ -3694,7 +3694,7 @@ class PaseoConnectionTest(RuntimeTestCase):
     MARK = b"X-Compass-Client: paseo\r\n"
     KEEP = b"Connection: keep-alive\r\n"
     OPT_IN = MARK + KEEP
-    SAVE = b'{"harness":"claude","sid":"aaaaaaaa","goal":"Ship it","expected_revision":0}'
+    SAVE = b'{"harness":"claude","sid":"aaaaaaaa","goal":"Ship it","expected_revision":0,"expected_resume_id":"aaaaaaaa-full"}'
 
     def setUp(self) -> None:
         super().setUp()
@@ -8518,7 +8518,12 @@ class AnnotateRouteTest(unittest.TestCase):
             typed, _ = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
             settled, body = self._post(
@@ -8576,7 +8581,12 @@ class AnnotateRouteTest(unittest.TestCase):
             status, body = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
 
@@ -8604,13 +8614,23 @@ class AnnotateRouteTest(unittest.TestCase):
             _, stored = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
             _, unchanged = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
             _, refused = self._post(
@@ -8629,7 +8649,12 @@ class AnnotateRouteTest(unittest.TestCase):
             _, unwritable = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
 
@@ -8654,6 +8679,45 @@ class AnnotateRouteTest(unittest.TestCase):
         # The unchanged save minted nothing, and the reply itself says so.
         self.assertEqual(1, answers["stored"]["revision_count"])
         self.assertEqual(1, answers["unchanged"]["revision_count"])
+        for change in ({"clear": True}, {"group": "Review"}, {"settle_through": time.time()}):
+            with self.subTest(change=change):
+                config, state = self._runtime(claude_ids=("abcd1234-full",))
+                self.assertEqual(
+                    "stored",
+                    annotation_store.annotate(config, state, "claude", "abcd1234", goal="Original"),
+                )
+                path = Path(annotation_store.store_path(config))
+                before = path.read_bytes()
+                original = (
+                    Path(config.store_roots["claude.projects"][0]) / "fixture/abcd1234-full.jsonl"
+                )
+
+                def replace_after_read(
+                    cfg: Any, original: Path = original, read: Any = annotation_store._read_store
+                ) -> Any:
+                    store = read(cfg)
+                    if original.exists():
+                        original.rename(original.with_name("abcd1234-new.jsonl"))
+                    return store
+
+                with (
+                    self._serving(cli.build_application(config, state, clock=time.time)) as port,
+                    mock.patch.object(
+                        annotation_store, "_read_store", side_effect=replace_after_read
+                    ),
+                ):
+                    reply = terminal_client.post(
+                        port, "/api/annotate", {"harness": "claude", "sid": "abcd1234", **change}
+                    ).data
+                    self.assertFalse(reply["persisted"])
+                    self.assertEqual(
+                        {
+                            "code": "unmatchable_session",
+                            "message": annotation_store.CLAUDE_ID_UNPROVEN,
+                        },
+                        reply["reason"],
+                    )
+                    self.assertEqual(before, path.read_bytes())
 
     def test_a_typed_goal_reaches_the_store_and_drops_the_published_body(self) -> None:
         config, state = self._runtime(claude_ids=("abcd1234-full",))
@@ -8665,7 +8729,12 @@ class AnnotateRouteTest(unittest.TestCase):
             status, body = self._post(
                 port,
                 json.dumps(
-                    {"harness": "claude", "sid": "abcd1234", "goal": "Ship the cockpit"}
+                    {
+                        "harness": "claude",
+                        "sid": "abcd1234",
+                        "goal": "Ship the cockpit",
+                        "expected_resume_id": "abcd1234-full",
+                    }
                 ).encode(),
             )
         self.assertEqual((200, 200), (first, status))
@@ -9146,7 +9215,11 @@ class ASaveDuringACollectionTest(RuntimeTestCase):
                 port = httpd.server_port
                 try:
                     row = self._request(port, "GET")["sessions"][0]
-                    who = {"harness": row["harness"], "sid": row["sid"]}
+                    who = {
+                        "harness": row["harness"],
+                        "sid": row["sid"],
+                        "expected_resume_id": row["resume_id"],
+                    }
                     first = self._request(port, "POST", {**who, "goal": "First words"})
                     self._request(port, "GET")
                     held = {"armed": False}

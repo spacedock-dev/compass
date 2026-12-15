@@ -121,7 +121,7 @@ class APersonUsesTheirGoal(LeaseRoute):
     ) -> None:
         before = self.entry()["revisions"][-1]
         with (
-            self.serving() as port,
+            self.serving(self.app(resume_id=SID)) as port,
             mock.patch.object(terminal_client, "post", wraps=terminal_client.post) as post,
         ):
             code, out, err = self.command(
@@ -138,6 +138,7 @@ class APersonUsesTheirGoal(LeaseRoute):
                     "harness": "claude",
                     "sid": SHORT,
                     "goal": "  Ship the parser  ",
+                    "expected_resume_id": SID,
                     "expected_revision": 1,
                 },
                 body,

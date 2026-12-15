@@ -315,6 +315,7 @@ export interface GoalFindRequest extends SessionIdentity {
 }
 
 export interface AnnotateRequest {
+  readonly expected_resume_id?: string;
   readonly harness: string;
   readonly sid: string;
   readonly expected_revision?: number;

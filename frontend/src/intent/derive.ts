@@ -56,7 +56,11 @@ import { conflictCandidates, type WorkEntry, type WorkSource } from './work';
 export { PROMPT_CHOSEN, PROMPT_SOURCES, SESSION_GOAL };
 
 export function heldKey(session: Row | null | undefined, kind: string): string {
-  return `held:${String(session?.['harness'] || '')}:${String(session?.['sid'] || '')}:${kind}`;
+  const owner =
+    session?.['harness'] === 'claude' && session['resume_id']
+      ? String(session['resume_id'])
+      : session?.['sid'];
+  return `held:${String(session?.['harness'] || '')}:${String(owner || '')}:${kind}`;
 }
 
 /* Not a goal source the server knows: a found goal is typed words once saved. It names where the box's words began. */

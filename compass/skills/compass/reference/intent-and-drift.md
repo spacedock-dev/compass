@@ -32,7 +32,9 @@ whole checklist) does the same thing without the page. Use the `harness` and `si
 `/api/data` or `/api/session`: Claude Code's `sid` is the eight-character transcript prefix,
 and saving words under a full native session UUID is refused rather than stored under a key
 no row can show. Discard and settle can still reach entries an earlier build stored under one.
-Compass checks the full Claude Code transcript id before saving. If the transcript
+When saving a Claude Code draft, send the original row's `resume_id` as
+`expected_resume_id` alongside the short `sid`. A first save needs this proof even
+if the dashboard restarted. Compass checks the id again before saving. If the transcript
 is missing, has changed ids or shares its prefix with another file, Compass cannot
 match the goal safely. The same applies to older notes without a full id. Compass
 keeps the notes on disk and refuses to show or change them. Keep a copy of your
@@ -82,8 +84,10 @@ Every HTTP 200 reply also carries `reason`, which is `null` except for these dia
 - `{"code": "too_many_lines", "count": 7, "max": 6}` counts non-blank lines after sanitizing.
   The first overlong line takes precedence if the list breaks both limits.
 - `{"code": "unmatchable_session"}` means the id cannot match a published row or Compass
-  cannot verify which session owns the notes. For a Codex id at or above the limit,
-  `reason.message` also explains what to do. Malformed body fields still answer 400.
+  cannot verify which session owns the notes. If Compass cannot match a Claude Code
+  goal to one transcript or a Codex id reaches the limit, `reason.message` gives
+  the next step. Keep a copy of your goal outside Compass. Malformed body fields
+  still answer 400.
 - `{"code": "stale_found_goal"}` means the Codex Find result's receipt no longer verifies,
   for example after the dashboard restarts. Run Find goal again to get a fresh result.
 

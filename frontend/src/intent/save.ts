@@ -53,6 +53,11 @@ import {
    reconnect; a request is sent once, and an answer the page could not read is said as unknown, never as a
    refusal. */
 
+const draftOwner = (row: Row) =>
+  row['harness'] === 'claude' && typeof row['resume_id'] === 'string'
+    ? { expected_resume_id: row['resume_id'] }
+    : {};
+
 const compat = (row: Row): string =>
   `${String(row['harness'] || '')}:${String(row['sid'] || row['session'] || '')}`;
 
@@ -162,6 +167,7 @@ export async function adoptPrompt(
       {
         ...identity,
         ...adoption(candidate),
+        ...draftOwner(row),
         expected_revision: expected,
         ...(fromNow ? { read_from_now: true } : {}),
       },
@@ -358,7 +364,11 @@ async function saveWork(
     }
     return null;
   }
-  const body: Record<string, unknown> = { harness: identity.harness, sid: identity.sid };
+  const body: Record<string, unknown> = {
+    harness: identity.harness,
+    sid: identity.sid,
+    ...draftOwner(row),
+  };
   const found = changes.goal ? foundGoal(input) : null;
   if (changes.goal) {
     body['goal'] = changes.typed;
