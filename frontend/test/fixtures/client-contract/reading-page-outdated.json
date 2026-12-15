@@ -49,7 +49,7 @@
         "harness": "claude",
         "label": "Claude Code",
         "model": "claude-sonnet-5-5",
-        "note": "This page is from an older version of Compass, so nothing was sent. Reload the page to analyze.",
+        "note": "Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.",
         "provider": "",
         "reason": "page-outdated",
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
@@ -59,7 +59,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "1148",
+      "Content-Length": "1166",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },
