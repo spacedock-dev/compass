@@ -224,7 +224,7 @@ id stay on disk. For Codex, the session id must be shorter than 64 characters bo
 before trimming and after redaction. If Compass cannot verify the match, it hides
 the notes and refuses goal and group changes.
 Keep a copy of your goal outside Compass. Even `--forget` keeps these records intact
-and tells you if it kept any discard records.
+and tells you if it kept discard records or progress check history.
 
 | Option | Behavior and default |
 |---|---|
@@ -233,7 +233,7 @@ and tells you if it kept any discard records.
 | `--no-history` | Do not read or write observation history for this run. Existing history is left on disk. Does not disable the separate annotations or session-end store. |
 | `--no-annotations` | Do not read or write saved goals, expected outcome lines, readings or group labels for this run. The page offers no editable goal fields. Check progress remains visible but disabled with a reason. Existing annotations are left on disk. Does not govern the separate session-summary store. |
 | `--no-dismiss` | Do not read or write the handled-session store. Previously handled sessions return to the board and its dismiss control is unavailable for this run. |
-| `--forget` | A one-shot cleanup: delete observation history, recorded session ends, launcher parent declarations, stored session summaries, copied-correction digests, learned context limits, the lane states saved for the session summary and saved tracker status records; sweep annotation discard records; store model calls as paused, which stops readings, goal summaries and session summaries until you use Resume AI use on the page, and store session summaries as off, which stays after you resume until you turn summaries on again. Preserve the words and group labels you typed, unexpired model-spend timestamps and `compass-typed-presses.json`, which like those timestamps guards what a press may spend: deleting it would let a typed command that already paid for a reading pay for another. Refused while a dashboard answers on the selected port or any dashboard state file in the Compass home lacks proof that its writer is gone. A refusal for a recorded writer names its state file; stop that dashboard in the environment where it runs first. The deletions are irreversible. |
+| `--forget` | A one-shot cleanup: delete observation history, recorded session ends, launcher parent declarations, stored session summaries, copied-correction digests, learned context limits, the lane states saved for the session summary and saved tracker status records; clear discard records and progress check history on matched annotations; store model calls as paused, which stops readings, goal summaries and session summaries until you use Resume AI use on the page, and store session summaries as off, which stays after you resume until you turn summaries on again. Preserve the words and group labels you typed, unexpired model-spend timestamps and `compass-typed-presses.json`, which like those timestamps guards what a press may spend: deleting it would let a typed command that already paid for a reading pay for another. Refused while a dashboard answers on the selected port or any dashboard state file in the Compass home lacks proof that its writer is gone. A refusal for a recorded writer names its state file; stop that dashboard in the environment where it runs first. The deletions are irreversible. |
 
 `--forget` checks the selected port and every dashboard state file in that Compass home. A recorded
 writer is proven gone only with matching machine, boot, network and process namespace evidence and
@@ -342,7 +342,7 @@ covers instance control and the stores addressed above; it is not a complete inv
 | `compass-ends.json` | Recorded session ends from the event coordinator. |
 | `compass-lifecycle.lock` | Stable OS lock shared by cleanup and dashboard state publication in this folder. It remains after cleanup; killing a holder releases the lock. |
 | `declared-parents/claims.json` and `claims.lock` beside it | Bounded launcher parent claims and their stable writer lock. `--forget` removes claims and leaves the lock file. See the [security contract](SECURITY.md#launcher-parent-declarations-and-group-labels) for retention and failure behavior. |
-| `compass-annotations.json` | Saved reader goals, outcome lines, readings, local group labels and discard records. |
+| `compass-annotations.json` | Saved reader goals, outcome lines, readings, local group labels and discard records. For each annotation, `check_attempts` holds the time and outcome of the last 20 progress checks, including failures and discarded results. |
 | `compass-summaries.json` | Stored session summaries and word-free source comparison metadata. Independent of annotations; Delete summary removes one session and `--forget` deletes the store. |
 | `compass-dismissals.json` | Sessions marked handled. |
 | `compass-project-checks.json` | Commands you list as checks for a project. You write it; Compass only reads it. [How to list one](HOW_TO_USE.md#list-a-projects-checks). |

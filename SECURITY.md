@@ -197,6 +197,15 @@ The posture rests on two invariants:
    `not verifiable` since 2026-12-01: the store refuses any other value, and the words shown for it
    are Compass's own.
 
+   The private `check_attempts` list holds the last 20 progress checks counted for this
+   annotation. Each row has a time in Unix seconds and one outcome from a fixed list.
+   It can record a level, Can't tell, failure or a discarded result. It contains no session
+   text, model output, error messages or identifiers. The list stays out of model requests
+   and API responses. Discarding the annotation removes it. `--forget` clears it even
+   with annotations off, subject to the matching limits below. The last reading and the
+   total count survive that command.
+   See [the retention rule](docs/design-reading-a-session.md#owner-ruling-2026-12-14-the-last-twenty-progress-checks).
+
    Since 2026-10-30 the entry can also hold up to seven **earlier departures**, one per Goal or
    outcome line: a departure a reading found that the reading replacing it no longer finds, kept
    so the page can list it beside the later reading. Each carries the same scrubbed `detail` and
@@ -244,10 +253,9 @@ The posture rests on two invariants:
    a reader typed and no reading of it**, nor any earlier departure kept beside one, so a reader who
    wants a model-authored reading gone clears that session's annotation, which deletes the reading
    and its earlier departures with the words that produced them.
-   The one thing that command does take out of this file is the discard records described below,
-   which hold no text at all. And there is no
-   fourteen-day expiry: a reading and its earlier departures are evicted when the annotation is, oldest-save-first at the
-   session count above. The fourth disk writer, `POST /api/tripwire`, saves, rearms or removes
+   The command clears the progress check list and the discard records described below
+   on annotations Compass can match. A reading and its earlier departures have no fourteen-day
+   expiry. Compass evicts them with the annotation, oldest save first at the session count above. The fourth disk writer, `POST /api/tripwire`, saves, rearms or removes
    workflow stage conditions in Compass's own store; [Saved workflow stage conditions](#saved-workflow-stage-conditions)
    owns its bounds. The fifth, `POST /api/reading/cancel`, marks the running analysis cancelled,
    rewrites its recovery marker under the state directory, and kills its CLI's process group; the
@@ -393,7 +401,8 @@ The posture rests on two invariants:
    no reading, no withheld reason and no press count -- the parser drops every other intent or reading field of a
    record unread, so a file rewritten by any local process to hang text off one reads back with
    none. It is what lets a surface say a discard happened without restating what was discarded,
-   and it is the only thing in this file `--forget` removes. The two stores are written one after the other and the
+   and `--forget` removes it along with the progress check list on matched annotations.
+   The two stores are written one after the other and the
    second write can fail on its own, in which case the annotation is gone and the quotations are
    not; the reply carries that answer as `withdrew` and the board prints a sentence saying the
    raises still quote those words, rather than the one saying nothing does. That is the `clear`
@@ -6674,7 +6683,8 @@ under the configured state directory, and can invoke the installed Codex CLI for
 This is separate from quota fetching and from the session-history switch. The prototype retains
 its own semantic-history store. `--forget` deletes the session-history, session-end and summary
 stores, removes annotation discard records and copied-correction digests, and withdraws model
-permission; it does not reach this semantic-history store.
+permission; it does not reach this semantic-history store. It also clears progress check history
+on matched annotations.
 
 That store carries session text in both directions, and this document did not say so until the
 annotation work re-counted which files hold what a person typed. A fact's `summary` is bounded at
