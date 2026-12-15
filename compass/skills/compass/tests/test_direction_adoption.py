@@ -1913,6 +1913,14 @@ class _ReadingRouteHandler(unittest.TestCase):
             (json.loads(body), code)
         )
         handler._reject = lambda code, *_a: self.replies.append(({}, code))
+        if payload.get("press") and "consent_token" not in payload:
+            with mock.patch.object(reading_route, "destination", return_value=""):
+                drawn = reading_route.resolve(
+                    "claude",
+                    config=config,
+                    binary_resolver=lambda name: "/fixture/codex" if name == "codex" else None,
+                )
+            payload = {**payload, "consent_token": drawn["consent_token"]}
         body = json.dumps(payload).encode()
         # A parsed header block, as the server builds one: admission counts each field.
         handler.headers = http.client.HTTPMessage()
@@ -1999,6 +2007,17 @@ class KeepRouteTest(_ReadingRouteHandler):
         ):
             handler._reading()
         return compose
+
+    def test_a_reader_keeps_the_settlement_when_changed_settings_stop_the_check(self) -> None:
+        config, state = self._runtime()
+        compose = self._press(config, state, consent_token="0" * 64)
+        answer, code = self.replies[-1]
+        self.assertEqual(
+            (409, "send-settings-changed", "stored"),
+            (code, answer.get("reason"), answer["settled"]),
+        )
+        compose.assert_not_called()
+        self.assertEqual(FIRST_AT + 60, annotation_store.load(config)[0]["settled"]["through"])
 
     def test_the_keep_press_adopts_and_settles_before_the_job(self) -> None:
         config, state = self._runtime()

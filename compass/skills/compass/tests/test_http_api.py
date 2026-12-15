@@ -31,9 +31,11 @@ from compass_runtime import (
     analyze_diagnostics,
     claude_settings,
     cli,
+    codex_reading,
     departures,
     http_api,
     lifecycle,
+    live_monitor,
     notifications,
     reading_policy,
     session_outline,
@@ -4979,6 +4981,8 @@ class ReadingRouteTest(unittest.TestCase):
     cannot tell those apart.
     """
 
+    press_config: runtime_config.RuntimeConfig | None = None
+
     def test_failed_claude_context_hint_counts_once_and_keeps_safe_input_diagnostics(self) -> None:
         config, state = self._runtime()
         actual_model = runtime_reading.ClaudeReadingModel
@@ -5226,8 +5230,8 @@ class ReadingRouteTest(unittest.TestCase):
                     kwargs["stdout"].write(b"{}")
                     return subprocess.CompletedProcess(command, 0)
 
-                press = self._claude_press(provider="claude", words_destination="Anthropic")
                 with self._claude_route_with_two_sessions(runner) as (config, application, port):
+                    press = self._claude_press(provider="claude", words_destination="Anthropic")
                     self.assertEqual(202, self._post(port, press)[0])
                     # At 300,000 tokens, the reported limit exceeds the reported count.
                     # The three-quarter margin on the refused prompt caps both sessions.
@@ -5267,8 +5271,8 @@ class ReadingRouteTest(unittest.TestCase):
             kwargs["stdout"].write(b"{}")
             return subprocess.CompletedProcess(command, 0)
 
-        press = self._claude_press(provider="claude", words_destination="Anthropic")
         with self._claude_route_with_two_sessions(runner) as (config, _, port):
+            press = self._claude_press(provider="claude", words_destination="Anthropic")
             self.assertEqual(202, self._post(port, press)[0])
             runtime_settings.save(config, {"analyze_prompt_bytes": 1_048_576})
             route_preview = runtime_reading_route.resolve("claude", config=config)["capacity"]
@@ -5302,8 +5306,8 @@ class ReadingRouteTest(unittest.TestCase):
             kwargs["stdout"].write(b"{}")
             return subprocess.CompletedProcess(command, 0)
 
-        press = self._claude_press(provider="claude", words_destination="Anthropic")
         with self._claude_route_with_two_sessions(runner) as (config, _, port):
+            press = self._claude_press(provider="claude", words_destination="Anthropic")
             self.assertEqual(202, self._post(port, press)[0])
             runtime_settings.save(config, {"analyze_prompt_bytes": 1_048_576})
             self.assertEqual(202, self._post(port, press)[0])
@@ -5342,8 +5346,8 @@ class ReadingRouteTest(unittest.TestCase):
             self._write_context_overflow(kwargs["stdout"])
             return subprocess.CompletedProcess(command, 1)
 
-        press = self._claude_press(provider="claude", words_destination="Anthropic")
         with self._claude_route_with_two_sessions(runner) as (config, _, port):
+            press = self._claude_press(provider="claude", words_destination="Anthropic")
             try:
                 status, body = self._post(port, press, settle=False)
                 self.assertEqual(202, status)
@@ -5389,8 +5393,8 @@ class ReadingRouteTest(unittest.TestCase):
             self._write_context_overflow(kwargs["stdout"], limit=20_000)
             return subprocess.CompletedProcess(command, 1)
 
-        press = self._claude_press(provider="claude", words_destination="Anthropic")
         with self._claude_route_with_two_sessions(runner) as (config, _, port):
+            press = self._claude_press(provider="claude", words_destination="Anthropic")
             try:
                 self.assertEqual(202, self._post(port, {**press, "sid": "s2"}, settle=False)[0])
                 self.assertTrue(entered.wait(WAIT_SEC))
@@ -5802,7 +5806,8 @@ class ReadingRouteTest(unittest.TestCase):
         application = self._app(config, state)
         with self._counting_model() as calls, self._serving(application) as port:
             _, board = application.collect_json(show_all=False)
-            self.assertTrue(json.loads(board)["reading_routes"]["pi"]["notice_due"])
+            drawn = json.loads(board)["reading_routes"]["pi"]
+            self.assertTrue(drawn["notice_due"])
             status, body = self._post(port, self._press())
             self.assertEqual(202, status, body)
             answer = json.loads(body)
@@ -5810,7 +5815,9 @@ class ReadingRouteTest(unittest.TestCase):
             self.assertEqual("codex", answer["notice"]["provider"])
             self.assertEqual(answer["notice"], answer["job"]["notice"])
             _, board = application.collect_json(show_all=False)
-            self.assertFalse(json.loads(board)["reading_routes"]["pi"]["notice_due"])
+            refreshed = json.loads(board)["reading_routes"]["pi"]
+            self.assertFalse(refreshed["notice_due"])
+            self.assertTrue(drawn["consent_token"] == refreshed["consent_token"])
             self.assertEqual(
                 answer["notice"], json.loads(board)["reading"]["notices"]["reading"]["codex"]
             )
@@ -5976,6 +5983,7 @@ class ReadingRouteTest(unittest.TestCase):
         thread = serve_until_closed(httpd)
         try:
             with (
+                mock.patch.object(self, "press_config", application.config),
                 mock.patch.object(annotation_store, "record_reading", reading_written),
                 mock.patch.object(annotation_store, "record_withheld", withheld_written),
             ):
@@ -6118,6 +6126,7 @@ class ReadingRouteTest(unittest.TestCase):
             yield calls
 
     def _press(self, **over: Any) -> dict[str, Any]:
+        """Draw under the serving machine's pins. Keep any explicitly drawn token unchanged."""
         body = {
             "harness": "pi",
             "sid": "s1",
@@ -6128,6 +6137,10 @@ class ReadingRouteTest(unittest.TestCase):
         body.update(over)
         if body["provider"] == "claude":
             body.setdefault("model", runtime_observer.CLAUDE_READING_MODEL)
+        if "mode" not in body and "consent_token" not in body and self.press_config is not None:
+            route = runtime_reading_route.resolve(str(body["harness"]), config=self.press_config)
+            if "consent_token" in route:
+                body["consent_token"] = route["consent_token"]
         return body
 
     def test_a_reader_pressing_while_the_check_has_not_run_spends_nothing(self) -> None:
@@ -6376,6 +6389,124 @@ class ReadingRouteTest(unittest.TestCase):
             self.stub, self.model_calls = stub, calls
             yield port
 
+    def _drawn_press(self, port: int) -> dict[str, Any]:
+        route = self._data(port)["reading_routes"]["pi"]
+        return self._press(consent_token=route["consent_token"])
+
+    def _nothing_started(self, config: Any, port: int, payload: dict[str, Any]) -> tuple[int, Any]:
+        with (
+            mock.patch.object(
+                http_api._RequestHandler, "_reading_permission", return_value={"reason": ""}
+            ) as permission,
+            mock.patch.object(annotation_store, "adopt", return_value="refused") as adopt,
+            mock.patch.object(live_monitor, "start_with_priority") as slot,
+            mock.patch.object(reading_policy, "note") as note,
+            mock.patch.object(http_api, "_read_ci") as ci,
+        ):
+            status, raw = self._post(port, payload)
+            for action in (permission, adopt, slot, note, ci):
+                action.assert_not_called()
+        answer = json.loads(raw)
+        self.assertFalse(answer["ok"])
+        self.assertFalse(answer["produced"])
+        self.assertNotIn("job", answer)
+        self.assertNotIn("notice", answer)
+        self.assertEqual([], self.model_calls)
+        self.assertEqual([], self.stub.calls)
+        self.assertEqual(0, reading_policy.status(config, now=1_700_000_100.0)["used"])
+        return status, answer
+
+    def test_a_reader_with_an_old_page_must_reload_before_a_check_can_start(self) -> None:
+        config, state = self._runtime()
+        with self._github(config, state) as port:
+            payload = self._press(adopt="first-prompt")
+            payload.pop("consent_token", None)
+            invalid: tuple[Any, ...] = (
+                None,
+                1,
+                [],
+                "a" * 63,
+                "a" * 65,
+                "A" * 64,
+                "g" * 64,
+                "a" * 64 + "\n",
+            )
+            for fields in [{}, *({"consent_token": value} for value in invalid)]:
+                status, answer = self._nothing_started(config, port, {**payload, **fields})
+                self.assertEqual((400, "page-outdated"), (status, answer["reason"]))
+                self.assertFalse(answer["route"]["provider"])
+                self.assertNotIn("consent_token", answer["route"])
+                self.assertIn("Reload", answer["route"]["note"])
+
+    def test_a_reader_must_review_changed_ci_or_destination_before_spending_once(self) -> None:
+        for before, after, moved in ((True, False, ""), (False, True, ""), (True, True, "gateway")):
+            with self.subTest(before=before, after=after, moved=moved):
+                config, state = self._runtime()
+                self.assertTrue(runtime_ci_read.set_setting(config, on=before))
+                with self._github(config, state) as port:
+                    drawn = self._drawn_press(port)
+                    self.assertTrue(runtime_ci_read.set_setting(config, on=after))
+                    with mock.patch.object(
+                        runtime_reading_route, "destination", return_value=moved
+                    ):
+                        status, answer = self._nothing_started(
+                            config, port, {**drawn, "adopt": "first-prompt"}
+                        )
+                        self.assertEqual((409, "send-settings-changed"), (status, answer["reason"]))
+                        route = answer["route"]
+                        self.assertEqual(moved, route["words_destination"])
+                        self.assertEqual(
+                            after, runtime_reading_route.CI_READ_PART in route["disclosure"]
+                        )
+                        self.assertTrue(route["consent_token"] != drawn["consent_token"])
+                        status, _ = self._post(
+                            port, {**drawn, "consent_token": route["consent_token"]}
+                        )
+                        self.assertEqual(202, status)
+                        self.assertEqual(1, len(self.model_calls))
+                        self.assertEqual(
+                            1, reading_policy.status(config, now=1_700_000_100.0)["used"]
+                        )
+
+    def test_a_reader_can_stop_a_pending_ci_read_but_cannot_add_one_to_a_running_check(
+        self,
+    ) -> None:
+        for before, after in ((False, True), (True, False), (True, True)):
+            with self.subTest(before=before, after=after):
+                self._switch_during_check(before=before, after=after)
+
+    def _switch_during_check(self, *, before: bool, after: bool) -> None:
+        config, state = self._runtime()
+        self.assertTrue(runtime_ci_read.set_setting(config, on=before))
+        ready = threading.Event()
+        resume = threading.Event()
+        produce = codex_reading.produce
+
+        def paused(*args: Any, **kwargs: Any) -> Any:
+            ready.set()
+            resume.wait(WAIT_SEC)
+            return produce(*args, **kwargs)
+
+        with (
+            self._github(config, state) as port,
+            mock.patch.object(codex_reading, "produce", paused),
+            mock.patch.object(runtime_ci_read, "read", wraps=runtime_ci_read.read) as read,
+        ):
+            try:
+                status, _ = self._post(port, self._drawn_press(port), settle=False)
+                self.assertEqual(202, status)
+                self.assertTrue(ready.wait(WAIT_SEC))
+                self.assertTrue(runtime_ci_read.set_setting(config, on=after))
+            finally:
+                resume.set()
+            self._settle()
+            self.assertEqual(int(before and after), read.call_count)
+            self.assertEqual(before and after, bool(self.stub.calls))
+            if before and after:
+                self.assertEqual("acme/widgets", read.call_args.args[0].repository)
+                self.assertEqual(12, read.call_args.args[0].number)
+            self.assertEqual(1, len(self.model_calls))
+
     def test_a_press_reads_the_goals_pull_request_and_stores_what_it_read(self) -> None:
         config, state = self._runtime()
         with self._github(config, state) as port:
@@ -6561,15 +6692,8 @@ class ReadingRouteTest(unittest.TestCase):
                     gate.set()
                 self._settle()
 
-    def _job_presses(self) -> Any:
-        """The Codex route and the Claude Code route, each pressed as the page would."""
-        return (
-            ("pi", self._press()),
-            ("claude", self._claude_press(provider="claude")),
-        )
-
     def test_a_press_answers_at_once_with_its_job_and_a_reload_shows_the_same_job(self) -> None:
-        for harness, press in self._job_presses():
+        for harness, provider in (("pi", "codex"), ("claude", "claude")):
             with self.subTest(harness=harness):
                 config, state = self._runtime()
                 reading_policy.set_consent(config, True, now=1_700_000_100.0, provider="claude")
@@ -6577,6 +6701,7 @@ class ReadingRouteTest(unittest.TestCase):
                     self._delayed_provider(config, state, harness) as (gates, reached, calls, _),
                     self._serving(self._app(config, state, harness)) as port,
                 ):
+                    press = self._press(harness=harness, provider=provider)
                     status, body = self._post(port, press, settle=False)
                     self.assertEqual(202, status, body)
                     job = json.loads(body)["job"]
@@ -6607,7 +6732,7 @@ class ReadingRouteTest(unittest.TestCase):
                 self.assertIn("assessment", entry)
 
     def test_the_phases_published_are_the_three_real_ones_in_order(self) -> None:
-        for harness, press in self._job_presses():
+        for harness, provider in (("pi", "codex"), ("claude", "claude")):
             with self.subTest(harness=harness):
                 config, state = self._runtime()
                 reading_policy.set_consent(config, True, now=1_700_000_100.0, provider="claude")
@@ -6620,6 +6745,7 @@ class ReadingRouteTest(unittest.TestCase):
                     ),
                     self._serving(self._app(config, state, harness)) as port,
                 ):
+                    press = self._press(harness=harness, provider=provider)
                     self._post(port, press, settle=False)
                     self.assertTrue(reached["prepare"].wait(WAIT_SEC))
                     gates["prepare"].set()
@@ -6639,7 +6765,7 @@ class ReadingRouteTest(unittest.TestCase):
                 )
 
     def test_a_second_press_during_an_analysis_starts_no_second_call(self) -> None:
-        for harness, press in self._job_presses():
+        for harness, provider in (("pi", "codex"), ("claude", "claude")):
             with self.subTest(harness=harness):
                 config, state = self._runtime()
                 reading_policy.set_consent(config, True, now=1_700_000_100.0, provider="claude")
@@ -6647,6 +6773,7 @@ class ReadingRouteTest(unittest.TestCase):
                     self._delayed_provider(config, state, harness) as (gates, reached, calls, _),
                     self._serving(self._app(config, state, harness)) as port,
                 ):
+                    press = self._press(harness=harness, provider=provider)
                     _, body = self._post(port, press, settle=False)
                     job = json.loads(body)["job"]
                     self.assertTrue(reached["prepare"].wait(WAIT_SEC))
@@ -7743,7 +7870,7 @@ class ReadingRouteTest(unittest.TestCase):
             ) as calls,
             self._serving(self._app(config, state, "claude")) as port,
         ):
-            status, body = self._post(port, payload)
+            status, body = self._post(port, self._press(**payload))
         return status, json.loads(body), calls
 
     @staticmethod
@@ -8091,7 +8218,14 @@ class ReadingRouteTest(unittest.TestCase):
     ) -> tuple[int, bytes]:
         return self._post(
             port,
-            {**self._press(), "job": job_id, **over},
+            {
+                "harness": "pi",
+                "sid": "s1",
+                "press": True,
+                "observer_model": 1,
+                "job": job_id,
+                **over,
+            },
             settle=False,
             headers=headers,
             path="/api/reading/cancel",
@@ -9305,6 +9439,7 @@ class ConsentNoticeHandlerTest(unittest.TestCase):
                 return record_withheld(*args, **kwargs)
 
             with (
+                mock.patch.object(fixture, "press_config", app.config),
                 mock.patch.object(annotation_store, "record_reading", written),
                 mock.patch.object(annotation_store, "record_withheld", withheld),
             ):

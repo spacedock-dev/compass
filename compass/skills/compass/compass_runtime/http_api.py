@@ -743,8 +743,8 @@ def published_settings(config: RuntimeConfig) -> dict[str, Any]:
 
 PAGE_OUTDATED_REASON = "page-outdated"
 PAGE_OUTDATED = (
-    "This page is from an older version of Compass, so nothing was sent. Reload the page "
-    "to analyze."
+    "Compass could not confirm what this check would send. No check started. "
+    "Reload this page and review What is sent."
 )
 
 # The page shows its own copy of this sentence (frontend/src/shell/Notices.tsx), never this one.
@@ -756,8 +756,10 @@ LOOPBACK_ONLY_SENTENCE = (
 
 def _outdated_route(route: runtime_reading_route.Route) -> runtime_reading_route.Route:
     """The route an older page draws as "reload", in place of the one that runs."""
+    disabled = route.copy()
+    disabled.pop("consent_token", None)
     return {
-        **route,
+        **disabled,
         "provider": "",
         "reason": PAGE_OUTDATED_REASON,
         "note": PAGE_OUTDATED,
@@ -1647,23 +1649,7 @@ def _adopted_goal_sources(
     return codex_holds.mark_facts(config, marked["semantic"]["facts"])
 
 
-def _press_content(harness: str) -> int:
-    """The disclosure version a press on this harness needs an Allow to cover.
-
-    A Claude Code session's press carries the agent's messages, read by Claude
-    Code or by Codex, so it needs an Allow given under the disclosure that names
-    them. A press on any other harness carries none of them, and an Allow from
-    before that disclosure still covers it (final review, 2026-10-03).
-    """
-    return (
-        reading_policy.CONTENT_VERSION
-        if harness in runtime_project_context.AGENT_MESSAGE_HARNESSES
-        else reading_policy.REQUESTED_WORDS_CONTENT_VERSION
-        if harness == "codex"
-        else reading_policy.WORDS_CONTENT_VERSION
-    )
-
-
+_press_content = runtime_reading_route.press_content
 _analysis_levels = focused_reading.analysis_levels
 _facts_of = focused_reading.facts_of
 _line_requests = focused_reading.line_requests
@@ -4506,11 +4492,26 @@ class _RequestHandler(BaseHTTPRequestHandler):
         route = self._reading_route(harness, payload)
         if route is None:
             return
+        if payload.get("mode") != "long" and not self._send_settings_match(payload, route):
+            return
         permission = self._reading_permission(payload, route)
         if permission["reason"]:
             self._reading_permission_reply(permission, route=route)
             return
         self._reading_adoption(harness, sid, payload, route)
+
+    def _send_settings_match(
+        self, payload: dict[str, Any], route: runtime_reading_route.Route
+    ) -> bool:
+        token = payload.get("consent_token")
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token):
+            self._reading_route_refusal(route, 400, PAGE_OUTDATED_REASON)
+        elif token != route.get("consent_token"):
+            self.server.application.state.snapshot.clear()
+            self._reading_route_refusal(route, 409, "send-settings-changed")
+        else:
+            return True
+        return False
 
     def _press_revision_current(self, harness: str, sid: str, payload: dict[str, Any]) -> bool:
         """Whether a plain press names the revision stored now, or names none (DRC-4732).
@@ -5147,7 +5148,12 @@ class _RequestHandler(BaseHTTPRequestHandler):
         )
         if refusal is None:
             return route
-        code, reason = refusal
+        self._reading_route_refusal(route, *refusal)
+        return None
+
+    def _reading_route_refusal(
+        self, route: runtime_reading_route.Route, code: int, reason: str
+    ) -> None:
         if reason == PAGE_OUTDATED_REASON:
             route = _outdated_route(route)
         self._send(
@@ -5155,7 +5161,6 @@ class _RequestHandler(BaseHTTPRequestHandler):
             "application/json",
             code,
         )
-        return None
 
     def _keep(self, harness: str, sid: str, payload: dict[str, Any]) -> bool:
         """ "Keep my intent and analyze": settle first, and answer 422 if that is refused.
@@ -6210,6 +6215,9 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 return recovered
 
             def ci() -> dict[str, Any] | None:
+                # The live switch can veto this read, never add one the press did not cover.
+                if route.get("ci_read") != ci_read.SETTING_ON:
+                    return None
                 read_ci.append(_read_ci(application, row, entry, transcript, facts, hooks))
                 return read_ci[-1]
 

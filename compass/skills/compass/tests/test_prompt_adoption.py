@@ -167,6 +167,10 @@ class AdoptionRouteTest(unittest.TestCase):
             # What the page names for a Claude Code session with only Codex on PATH.
             "provider": "codex",
         }
+        with helper._counting_model(harness="claude"):
+            payload["consent_token"] = reading_route.resolve("claude", config=config)[
+                "consent_token"
+            ]
         body = json.dumps(payload).encode()
         handler.headers = test_http_api._headers(
             {"Host": "127.0.0.1:4580", "Content-Length": str(len(body))}
@@ -339,7 +343,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                         status, raw = self.route._post(
                             port,
                             {
-                                **self.payload,
+                                **self.route._press(**self.payload),
                                 **(
                                     {"settle_through": 1_700_000_050.0}
                                     if boundary.startswith("Keep")
@@ -367,7 +371,9 @@ class APersonAnalyzesADraft(unittest.TestCase):
             self.route._counting_model(harness="claude") as calls,
             self.route._serving(self.application) as port,
         ):
-            status, raw = self.route._post(port, {**self.payload, "expected_revision": 1})
+            status, raw = self.route._post(
+                port, self.route._press(**{**self.payload, "expected_revision": 1})
+            )
         self.assertEqual(202, status, raw)
         self.assertTrue(json.loads(raw)["ok"])
         self.assertEqual(1, len(calls))

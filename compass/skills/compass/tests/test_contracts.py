@@ -2047,6 +2047,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
         # a producer, and uses credential shapes in `records` so no key names a host.
         "compass_runtime.claude_settings": set(),
         "compass_runtime.reading_route": {
+            # The send settings include the same disclosure tier as the reservation.
+            "compass_runtime.reading_policy",
             "compass_runtime.settings",
             "compass_runtime.context_windows",
             "compass_runtime.analyze_capacity",

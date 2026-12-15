@@ -1749,6 +1749,21 @@ def record_regranted_permission(recorder: Recorder, dormant: Rig, press: dict[st
         )
 
 
+def record_send_refusals(recorder: Recorder, rig: Rig, ordinary: dict[str, Any]) -> None:
+    recorder.capture(
+        rig,
+        "reading-missing-consent-token",
+        post("/api/reading", ordinary),
+        "An old page cannot confirm what the check would send. Reload before pressing.",
+    )
+    recorder.capture(
+        rig,
+        "reading-send-settings-changed",
+        post("/api/reading", {**ordinary, "consent_token": "0" * 64}),
+        "A stale press gets the current disclosure and starts no job.",
+    )
+
+
 def reading_scenarios(recorder: Recorder, scratch: Scratch) -> None:
     press = {**SESSION, "observer_model": 1, "press": True}
     rig = Rig(scratch, "reading-disabled")
@@ -1822,7 +1837,8 @@ def reading_scenarios(recorder: Recorder, scratch: Scratch) -> None:
 
     rig = Rig(scratch, "reading", model_calls_disabled=False)
     try:
-        model = runtime_reading_route.resolve("claude", config=rig.config)["model"]
+        drawn = runtime_reading_route.resolve("claude", config=rig.config)
+        ordinary = {**press, "provider": "claude", "model": drawn["model"]}
         same_site = {"Sec-Fetch-Site": "same-site"}
         recorder.capture(
             rig,
@@ -1878,7 +1894,7 @@ def reading_scenarios(recorder: Recorder, scratch: Scratch) -> None:
         recorder.capture(
             rig,
             "reading-page-outdated",
-            post("/api/reading", {**press, "provider": "claude", "model": model, "allow": True}),
+            post("/api/reading", {**ordinary, "allow": True}),
             "An Allow from a page that predates words_destination is refused 400 and records "
             "no consent.",
         )
@@ -1888,9 +1904,7 @@ def reading_scenarios(recorder: Recorder, scratch: Scratch) -> None:
             post(
                 "/api/reading",
                 {
-                    **press,
-                    "provider": "claude",
-                    "model": model,
+                    **ordinary,
                     "allow": True,
                     "words_destination": "Somewhere else",
                 },
@@ -1898,13 +1912,14 @@ def reading_scenarios(recorder: Recorder, scratch: Scratch) -> None:
             "An Allow given for a destination other than today's is refused 409, and records "
             "no consent.",
         )
+        record_send_refusals(recorder, rig, ordinary)
         # A fresh store no longer refuses a press (DEC-28), so the refusal recorded is a
         # stored Pause model calls, the one answer that still stops a reader-started call.
         rig.send(post("/api/reading", {**press, "consent": "off"}))
         off = recorder.capture(
             rig,
             "reading-off",
-            post("/api/reading", {**press, "provider": "claude", "model": model}),
+            post("/api/reading", {**ordinary, "consent_token": drawn["consent_token"]}),
             "With model calls paused, a resolved route answers 403 model-calls-paused and "
             "names its route; nothing is read.",
         )
@@ -1921,6 +1936,7 @@ def reading_scenarios(recorder: Recorder, scratch: Scratch) -> None:
                     "sid": "00000000",
                     "provider": route.get("provider"),
                     "model": route.get("model"),
+                    "consent_token": route["consent_token"],
                 },
             ),
             "With the route's provider and model echoed back, a session that is not published "

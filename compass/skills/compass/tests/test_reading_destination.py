@@ -202,8 +202,7 @@ class ThePressAndTheJobAgree(RuntimeTestCase):
                     self.assertFalse("4598" in where, "a host the CLI never reaches was bound")
 
     def test_a_press_after_a_moved_destination_runs_and_names_the_new_one(self) -> None:
-        """DEC-28: a page drawn before the move presses, the reading runs, and the reply's
-        notice names where the words go now, rather than a blocking Allow."""
+        """A reader who reviews the new destination can press again without a new Allow."""
         config, state = self.route._runtime()
         self._give(config, state, "Anthropic", False)
         stack, _calls = self._on("Anthropic")
@@ -215,7 +214,16 @@ class ThePressAndTheJobAgree(RuntimeTestCase):
         self.assertFalse(drawn["reading"]["providers"]["claude"], "narrow Allow widened the grant")
         stack, calls = self._on("gw.corp.example")
         with stack, self.route._serving(self.route._app(config, state)) as port:
-            status, raw = self.route._post(port, self.route._press(provider="claude"))
+            press = self.route._press(
+                provider="claude", consent_token=drawn["reading_routes"]["pi"]["consent_token"]
+            )
+            status, raw = self.route._post(port, press)
+            changed = json.loads(raw)
+            self.assertEqual((409, "send-settings-changed"), (status, changed["reason"]))
+            self.assertEqual([], calls)
+            route = changed["route"]
+            self.assertEqual("gw.corp.example", route["words_destination"])
+            status, raw = self.route._post(port, {**press, "consent_token": route["consent_token"]})
         reply = json.loads(raw)
         self.assertEqual(202, status, raw)
         self.assertEqual(1, len(calls))

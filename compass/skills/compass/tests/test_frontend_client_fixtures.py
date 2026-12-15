@@ -110,6 +110,8 @@ REQUIRED = frozenset(
         "context-project-key",
         "reading-destination-changed",
         "reading-page-outdated",
+        "reading-missing-consent-token",
+        "reading-send-settings-changed",
         "reading-stale-model",
         "tripwire-invalid",
         "tripwire-removed",

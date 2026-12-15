@@ -296,6 +296,7 @@ class _Journey(_App):
             "observer_model": 1,
             "provider": "claude",
             "model": observer.CLAUDE_READING_MODEL,
+            "consent_token": reading_route.resolve("claude", config=self.config)["consent_token"],
             "allow": True,
             "words_destination": "",
         }

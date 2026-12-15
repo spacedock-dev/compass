@@ -19,7 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import http_api, observer, typed_press
+from compass_runtime import http_api, observer, reading_route, typed_press
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
 
@@ -281,6 +281,35 @@ class ACodexPressRouteTest(CodexTypedPressCase):
         payload, _kind, status = handler._send.call_args.args
         self.assertEqual(409, status)
         return str(json.loads(payload)["reason"])
+
+    def test_a_reader_keeps_the_typed_command_after_a_send_settings_refusal(self) -> None:
+        self.say("$compass drift")
+        self.save()
+        handler = self.handler(starts=False)
+        del handler._reading_press
+        handler._reading_permission = mock.Mock(return_value={"reason": "model-calls-paused"})
+        handler._reading_permission_reply = mock.Mock()
+        route = {"provider": "codex", "model": "test", "consent_token": "1" * 64}
+        with (
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(reading_route, "resolve", return_value=route),
+        ):
+            handler._reading_dispatch(
+                {
+                    "harness": "codex",
+                    "sid": "abc",
+                    "press": True,
+                    "observer_model": 1,
+                    "provider": "codex",
+                    "model": "test",
+                    "typed_action": "drift",
+                    "consent_token": "0" * 64,
+                }
+            )
+        handler._reading_permission.assert_not_called()
+        body, _, status = handler._send.call_args.args
+        self.assertEqual((409, "send-settings-changed"), (status, json.loads(body)["reason"]))
+        self.press(typed_action="drift")._reading_press.assert_called_once()
 
     def test_a_person_s_typed_codex_command_reaches_the_press_once(self) -> None:
         self.say("$compass drift")

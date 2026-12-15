@@ -15,6 +15,8 @@ See [DEC-21](docs/design-reading-a-session.md#amended-2026-09-23-claude-code-is-
 from __future__ import annotations
 
 import configparser
+import hashlib
+import json
 import os
 import platform
 import stat
@@ -28,6 +30,7 @@ from . import (
     claude_settings,
     context_windows,
     observer,
+    reading_policy,
     records,
     settings,
 )
@@ -114,6 +117,7 @@ class Route(TypedDict):
     # `on`, `off` (the page's setting) or `flag-off` (`--no-ci-read`). The unasked lane is
     # never `on`, because no network call happens without a press.
     ci_read: str
+    consent_token: NotRequired[str]
     # Requested Analyze only: a policy preview, never a measured prompt or fit receipt.
     capacity: NotRequired[dict[str, Any]]
     learned_context: NotRequired[dict[str, int]]
@@ -447,6 +451,42 @@ def tails_for(
     return {call: tail for call, tail in tails.items() if call not in tier3_calls}
 
 
+def press_content(harness: str) -> int:
+    """The requested disclosure tier shared by the route, notice and reservation."""
+    if harness in AGENT_MESSAGE_HARNESSES:
+        return reading_policy.CONTENT_VERSION
+    if harness == "codex":
+        return reading_policy.REQUESTED_WORDS_CONTENT_VERSION
+    return reading_policy.WORDS_CONTENT_VERSION
+
+
+def _other_commands(provider: str, harness: str, where: str) -> str:
+    if not where or harness not in TOOL_OUTPUT_HARNESSES:
+        return "none"
+    return "output" if same_vendor(provider, harness) else "status"
+
+
+def _consent_token(route: Route) -> str:
+    """Bind the send rules, independent of wording, notice history and prompt sizing."""
+    harness = route["harness"]
+    commands = _other_commands(route["provider"], harness, route["destination"])
+    send = {
+        # Advance when a disclosed rule changes without changing any input below.
+        "domain": "compass-reading-send-v1",
+        "harness": harness,
+        "provider": route["provider"],
+        "model": route["model"],
+        "words_destination": route["words_destination"],
+        "destination": route["destination"],
+        "content": press_content(harness),
+        "other_commands": commands,
+        "tail_chars": TOOL_OUTPUT_TAIL_CHARS if commands != "none" else 0,
+        "ci_read": route["ci_read"],
+    }
+    encoded = json.dumps(send, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _tool_output_sentence(provider: str, harness: str, where: str) -> str:
     """What a check sends, or that none is sent; where it goes is the `To:` item after it.
 
@@ -468,7 +508,7 @@ def _tool_output_sentence(provider: str, harness: str, where: str) -> str:
         )
     commands = (
         "Other commands go too, with their output"
-        if same_vendor(provider, harness)
+        if _other_commands(provider, harness, where) == "output"
         else "Other commands go with their exit status and no output"
     )
     # A created pull request and a skill are read from Claude Code's own records alone; a Codex
@@ -703,6 +743,8 @@ def resolve(
         unasked=unasked,
     )
     if not unasked:
+        if route["provider"]:
+            route["consent_token"] = _consent_token(route)
         key = context_windows.route_key(
             route["provider"], route["model"], route["words_destination"]
         )
