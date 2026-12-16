@@ -229,6 +229,34 @@ ROOT_DOCS = (
     "SECURITY.md",
     ".github/PULL_REQUEST_TEMPLATE.md",
 )
+# Size ceilings for the user-facing docs, in bytes. Bytes rather than lines: a
+# paragraph rewrapped from one line to five leaves a line count unmoved or
+# lower while the reader's page grows, and a table row holding a whole
+# paragraph is one line. A pull request may lower an entry and never raise one,
+# like the coverage thresholds. The validator cannot see the merge base
+# offline, so it checks size against the table and review checks the direction
+# (AGENTS.md). A new guide under docs/how-to/ needs an entry, set at its size.
+# SECURITY.md is not listed; its own budget comes with its restructure.
+DOC_SIZE_CEILINGS_BYTES = {
+    "README.md": 14437,
+    "HOW_TO_USE.md": 86988,
+    "HOW_TO_USE_TERMINAL.md": 33049,
+    "MANUAL.md": 71233,
+    "COMPATIBILITY.md": 60283,
+    "docs/how-it-works.md": 29801,
+    "docs/how-to/05-plan-board.md": 19987,
+    "docs/how-to/05-work-map-reference.md": 28421,
+    "docs/how-to/08-paseo-plugin.md": 7054,
+    "docs/how-to/README.md": 2928,
+}
+# The longest table cell, in words, that MANUAL.md and COMPATIBILITY.md may
+# hold. Same ratchet rule. Set at today's longest cell in each file.
+TABLE_CELL_CEILINGS_WORDS = {
+    "MANUAL.md": 909,
+    "COMPATIBILITY.md": 463,
+}
+_TABLE_CELL_SPLIT = re.compile(r"(?<!\\)\|")
+
 # The server binds IPv4 loopback only, and on some systems `localhost` resolves
 # to ::1 first. Every document says 127.0.0.1; the dashboard tests pin this for the
 # shipped SKILL.md, and this pins it for the rest.
@@ -1911,6 +1939,50 @@ def check_installed_runtime(plugin_root: Path) -> int:
     return 0
 
 
+def validate_doc_budgets(validation: Validation) -> None:
+    """Hold each user-facing doc under its ceiling in DOC_SIZE_CEILINGS_BYTES.
+
+    Also holds the longest table cell in the two reference tables, which is
+    where a doc grows without its line count moving.
+    """
+    guides = sorted((ROOT / "docs/how-to").glob("*.md"))
+    for path in guides:
+        name = path.relative_to(ROOT).as_posix()
+        if name not in DOC_SIZE_CEILINGS_BYTES:
+            validation.error(
+                path, "has no size ceiling; add it to DOC_SIZE_CEILINGS_BYTES at its current size"
+            )
+    for name, ceiling in DOC_SIZE_CEILINGS_BYTES.items():
+        path = ROOT / name
+        if not path.is_file():
+            validation.error(path, "has a size ceiling but is missing")
+            continue
+        size = path.stat().st_size
+        if size > ceiling:
+            validation.error(
+                path,
+                f"is {size} bytes, over its ceiling of {ceiling} bytes; "
+                "shorten it, because a ceiling is lowered and never raised",
+            )
+    for name, ceiling in TABLE_CELL_CEILINGS_WORDS.items():
+        path = ROOT / name
+        if not path.is_file():
+            continue
+        longest, at = 0, 0
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.lstrip().startswith("|"):
+                continue
+            for cell in _TABLE_CELL_SPLIT.split(line.strip().strip("|")):
+                if len(cell.split()) > longest:
+                    longest, at = len(cell.split()), number
+        if longest > ceiling:
+            validation.error(
+                path,
+                f"line {at} has a table cell of {longest} words, over the ceiling of "
+                f"{ceiling} words; move the detail out of the table",
+            )
+
+
 def main() -> int:
     if "--public-text" in sys.argv[1:]:
         if len(sys.argv) != 3 or sys.argv[1] != "--public-text":
@@ -1963,6 +2035,7 @@ def main() -> int:
     validate_readme(skill_names, validation)
     validate_repository_skills(validation)
     validate_repo_docs(validation)
+    validate_doc_budgets(validation)
     validate_public_docs(validation)
     validate_promise_parity(validation)
 
