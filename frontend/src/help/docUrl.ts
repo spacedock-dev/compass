@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
-import { useShell } from '../shell/context';
-
 const REPOSITORY = 'https://github.com/spacedock-dev/compass/blob';
 
 /* The setup prompt tells the agent to read the guide for the running version and to fall back to main
    only when that address fails. A page cannot try an address first, so it pins the tag when the server
-   reports a release version and uses main when it reports none, as a development checkout does. */
+   reports a release version and uses main when it reports none. A source checkout of main reports the
+   manifest's version, the last release, so between releases a guide added since then is missing at that
+   tag; a released install is always consistent. */
 const RELEASE = /^\d+\.\d+\.\d+$/;
 
 export function docUrl(path: string, version?: string | null): string {
@@ -32,19 +31,3 @@ export const HELP_DOCS = {
   workMap: { label: 'Set up Work map', path: 'docs/how-to/17-work-map.md' },
   troubleshooting: { label: 'Fix a problem', path: 'docs/how-to/26-troubleshooting.md' },
 } as const;
-
-/* The release the running server reports, or null until it answers or when it reports none. */
-export function useReleaseVersion(): string | null {
-  const { runtime } = useShell();
-  const [version, setVersion] = useState<string | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    void runtime.client.getHealth(controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
-      const reported = result.kind === 'ok' ? result.body?.version : null;
-      setVersion(typeof reported === 'string' ? reported : null);
-    });
-    return () => controller.abort();
-  }, [runtime]);
-  return version;
-}

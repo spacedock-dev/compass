@@ -13,11 +13,14 @@ export function HeaderExample({
   fragment,
   plan,
   version,
+  onHealth,
 }: {
   readonly fragment: string;
   readonly plan?: unknown;
   /** The release `/api/health` reports; absent, as in a development checkout, when not given. */
   readonly version?: string;
+  /** Called on every `/api/health` request, so a story can count them. */
+  readonly onHealth?: () => void;
 }) {
   const [shell] = useState(() => {
     const backend = fakeBackend();
@@ -34,7 +37,8 @@ export function HeaderExample({
           url.startsWith('/api/data')
             ? new Response(JSON.stringify(headerBoard()))
             : url === '/api/health'
-              ? new Response(JSON.stringify(version === undefined ? {} : { version }))
+              ? (onHealth?.(),
+                new Response(JSON.stringify(version === undefined ? {} : { version })))
               : url.startsWith('/api/plan') && plan !== undefined
                 ? new Response(JSON.stringify(plan))
                 : new Response('{}'),

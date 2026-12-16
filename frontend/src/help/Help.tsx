@@ -11,6 +11,7 @@ import { STATUS_LEGEND } from '../ui/statusLegendEntries';
 import { SUPPORTED_AGENTS } from './agents';
 import { HELP_DOCS } from './docUrl';
 import { HelpDocLinks } from './HelpDocLinks';
+import { useReleaseVersion } from './useReleaseVersion';
 
 const HELP_EXAMPLE = {
   view: 'session',
@@ -87,6 +88,7 @@ function HelpCard({
 }
 
 export function Help() {
+  const version = useReleaseVersion();
   const plan = useDisplayed((snapshot) => planListed(snapshot.plan));
   return (
     <div className="mx-auto my-8 grid w-full max-w-[920px] gap-6" data-next-view-body="help">
@@ -133,7 +135,11 @@ export function Help() {
             </li>
           ))}
         </ul>
-        <HelpDocLinks label="More on icons" docs={[HELP_DOCS.sessionStates, HELP_DOCS.words]} />
+        <HelpDocLinks
+          version={version}
+          label="More on icons"
+          docs={[HELP_DOCS.sessionStates, HELP_DOCS.words]}
+        />
       </HelpCard>
       <HelpCard
         title="Goals and progress checks"
@@ -168,7 +174,11 @@ export function Help() {
         <RouteLink route={{ ...HELP_EXAMPLE, explain: 'goal' }} className="mx-6 text-primary">
           {EXPLANATIONS.goals}
         </RouteLink>
-        <HelpDocLinks label="More on goals" docs={[HELP_DOCS.goals, HELP_DOCS.checkProgress]} />
+        <HelpDocLinks
+          version={version}
+          label="More on goals"
+          docs={[HELP_DOCS.goals, HELP_DOCS.checkProgress]}
+        />
       </HelpCard>
       <HelpCard title="Common questions">
         <Disclosure
@@ -229,6 +239,7 @@ export function Help() {
           </p>
         </Disclosure>
         <HelpDocLinks
+          version={version}
           label="More on common questions"
           docs={[HELP_DOCS.workMap, HELP_DOCS.troubleshooting]}
         />

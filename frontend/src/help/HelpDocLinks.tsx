@@ -1,14 +1,17 @@
-import { HELP_DOCS, docUrl, useReleaseVersion } from './docUrl';
+import { HELP_DOCS, docUrl } from './docUrl';
 
 /* One card's closing row of links, pinned to the running version. */
 export function HelpDocLinks({
   label,
   docs,
+  version,
 }: {
   readonly label: string;
   readonly docs: readonly (typeof HELP_DOCS)[keyof typeof HELP_DOCS][];
+  /** From `useReleaseVersion`: undefined until the server answers, when nothing renders. */
+  readonly version: string | null | undefined;
 }) {
-  const version = useReleaseVersion();
+  if (version === undefined) return null;
   return (
     <ul aria-label={label} className="m-0 flex list-none flex-wrap gap-x-6 gap-y-2 p-6 pt-4">
       {docs.map(({ label: text, path }) => (

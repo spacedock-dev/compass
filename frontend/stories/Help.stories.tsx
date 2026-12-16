@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { EXPLANATIONS, GLOSSARY, SESSION_ROW_WORDS } from '../src/language/glossary';
 import { HeaderExample } from './Header.stories';
 import { atPageWidth } from './PageFit';
@@ -214,7 +214,7 @@ async function expectCardLinks(canvasElement: HTMLElement, ref: string) {
   const canvas = within(canvasElement);
   for (const [card, list, links] of CARD_LINKS) {
     const region = canvas.getByRole('region', { name: card });
-    const row = within(region).getByRole('list', { name: list });
+    const row = await within(region).findByRole('list', { name: list });
     await waitFor(() => {
       expect(
         within(row)
@@ -245,6 +245,14 @@ export const CardLinksPinnedToVersion: Story = {
   args: { version: '3.6.0' },
   play: async ({ canvasElement }) => {
     await expectCardLinks(canvasElement, 'v3.6.0');
+  },
+};
+
+export const CardLinksAskTheServerOnce: Story = {
+  args: { version: '3.6.0', onHealth: fn() },
+  play: async ({ canvasElement, args }) => {
+    await expectCardLinks(canvasElement, 'v3.6.0');
+    await expect(args.onHealth).toHaveBeenCalledTimes(1);
   },
 };
 

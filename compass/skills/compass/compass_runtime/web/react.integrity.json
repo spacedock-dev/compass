@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2663827,
+    "bytes": 2663895,
     "file": "react.html",
-    "sha256": "a8b38271c54c999127b151b7d3a4340deab18588dbbbbeae1caf90974cb9d213"
+    "sha256": "829e640403d2d63d2bb4e55b339200c3d4ee982f8240b6008e5acbaa073ed045"
   },
   "format": 1,
   "frontend": "react",
@@ -751,7 +751,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "38922b89bef49d3bc3fe91697757a8564f5336b4a0f31f2fa41cc6c95ad4547a"
+        "sha256": "925047b9e6af0d7d2c9a2a7fa39c596f114ea02b6373267603637b58eb47d896"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -787,11 +787,11 @@
       },
       {
         "file": "frontend/src/help/Help.tsx",
-        "sha256": "be7f37b648932761466f27be852ea88815bcbcae82b571d8f94fda54bc06bd32"
+        "sha256": "887e0e584d8881014ab59bc94cb32f052af8f1619b425780597b52f2251bb426"
       },
       {
         "file": "frontend/src/help/HelpDocLinks.tsx",
-        "sha256": "600ea2ece19afb96553609cc57b777dbb619d9eb9d4cf75cd370a714bdba0e25"
+        "sha256": "f4c6a19d7cfa69a90c204aa3610804b81a1d57091de0522fd161799a2b2db1cd"
       },
       {
         "file": "frontend/src/help/agents.ts",
@@ -799,7 +799,11 @@
       },
       {
         "file": "frontend/src/help/docUrl.ts",
-        "sha256": "a97b91d130a0f85aa9a2e2c518a29dad9b256c2f0ed379a090e8436443bf132f"
+        "sha256": "cbc0afad1243caa16afc11527f03c2764a78d67e5a9499faf2aebefd2d3b0512"
+      },
+      {
+        "file": "frontend/src/help/useReleaseVersion.ts",
+        "sha256": "969dcd90fb0ca3147de3835fb4f5ea1c7c387bb6e9a897aa7fa959064175ca69"
       },
       {
         "file": "frontend/src/intent/ActionButton.tsx",
