@@ -1440,6 +1440,7 @@ class LedgerEntry(TypedDict):
     # run that has one: what `_ran_unrecorded_before` reads for a claim made after any of them.
     earlier_unrecorded_ats: NotRequired[list[float]]
     changed_after: NotRequired[bool]
+    created_artifact: NotRequired[bool]
     read_incomplete: NotRequired[bool]
     # When a check's result arrived, where one did (DRC-4702).
     result_at: NotRequired[float]
@@ -4771,8 +4772,14 @@ def _subjectless_pi_check(entry: Mapping[str, Any]) -> bool:
 
 def _changed_after_pass(entry: Mapping[str, Any], window_start: float) -> bool:
     """A check that would carry a consistent but for a later command."""
-    return entry.get("changed_after") is True and check_supports(
-        {**entry, "changed_after": False, "read_incomplete": False}, RESULT_CONSISTENT, window_start
+    return (
+        entry.get("subject") != COMMAND_SUBJECT
+        and entry.get("changed_after") is True
+        and check_supports(
+            {**entry, "changed_after": False, "read_incomplete": False},
+            RESULT_CONSISTENT,
+            window_start,
+        )
     )
 
 

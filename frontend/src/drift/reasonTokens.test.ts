@@ -46,6 +46,12 @@ describe('unknown and inherited reason tokens', () => {
 });
 
 describe('registered reasons keep their explanation and level', () => {
+  it('tells the reader a command ran when no write followed the check', () => {
+    expect(reasons('medium', ['pass-then-command']).first).toBe(
+      'A check passed, then a command ran after it.',
+    );
+  });
+
   it.each([
     ['failed-check', 'A failed check is counted but its entry is not listed.'],
     ['departure', 'The model assessed a departure from your intent.'],

@@ -59,6 +59,7 @@ ANALYSIS_SOURCE_LINE = (
 # sentence it owns and no producer prose reaches it through this field.
 REASON_DRAFT_UNSAVED = "draft-unsaved"
 REASON_FAILED_CHECK = "failed-check"
+REASON_PASS_THEN_COMMAND = "pass-then-command"  # noqa: S105 - a reason token
 REASON_PASS_THEN_WRITE = "pass-then-write"  # noqa: S105 - a reason token
 REASON_SOME_OUTSIDE = "writes-outside-folders"
 REASON_MOST_OUTSIDE = "most-writes-outside-folders"
@@ -97,6 +98,7 @@ REASONS = (
     REASON_DRAFT_UNSAVED,
     REASON_FAILED_CHECK,
     REASON_PASS_THEN_WRITE,
+    REASON_PASS_THEN_COMMAND,
     REASON_SOME_OUTSIDE,
     REASON_MOST_OUTSIDE,
     REASON_NO_FOLDER,
@@ -518,8 +520,10 @@ class _LineTally:
     by_id: Mapping[str, reading.LedgerEntry]
     window: float | None = None
     scope: str = ""
+    read_at: float | None = None
     departed: bool = False
     aged: bool = False
+    written_after: bool = False
     not_shown: int = 0
     not_reached: bool = False
     claim_contradicted: bool = False
@@ -601,8 +605,10 @@ class _LineTally:
         # followed by a change, whatever `why` the reading stored (L5).
         stale = [f for f in passes if f.get("stale") is True or f.get("changed_after") is True]
         if stale or why == reading.WHY_CHANGED_AFTER_CHECK:
-            self.aged = True
-            self.cites.extend(f["id"] for f in stale or passes)
+            checks = [f for f in stale or passes if f.get("subject") != reading.COMMAND_SUBJECT]
+            self.aged |= bool(checks) or (not cited and self._changed_check(window))
+            self.written_after |= any(f.get("stale") is True for f in checks)
+            self.cites.extend(f["id"] for f in checks)
             self.not_shown += 1
             return
         # A pass shows a line only inside the reading's window, as
@@ -630,16 +636,42 @@ class _LineTally:
             )
             and f.get("work") is True
         ]
-        if resolved.get("result") == reading.RESULT_CONSISTENT and not why and (passes or done):
-            self.shown.extend(resolved["cites"])
-        elif resolved.get("result") == reading.RESULT_CONSISTENT and not why and self._ci_green():
-            # The pull request's own checks back a consistent line the model did not cite them for,
-            # when every check that counts passed on the session's commit or on a pull request
-            # merged into its branch (owner, 2026-10-28): a burndown's goal is shown done by its
-            # merged pull requests, and the model cites what the agent said about them instead.
-            self.shown.extend(self._ci_passes())
-        else:
+        if resolved.get("result") != reading.RESULT_CONSISTENT or why:
             self.not_shown += 1
+            return
+        if passes or done:
+            self.shown.extend(resolved["cites"])
+        else:
+            # The model may cite only the agent's account of the result (owner, 2026-10-28).
+            backing = (
+                self._ci_passes() if self._ci_green() else self._creations(window, requested_at)
+            )
+            self.shown.extend(backing)
+            self.not_shown += not backing
+
+    def _changed_check(self, window: float) -> bool:
+        # The resolver withdraws citations on demotion. Older readings also used this
+        # reason for plain commands, so the reason alone cannot establish a check.
+        return any(
+            reading._changed_after_pass(entry, window)  # noqa: SLF001
+            for entry in self.by_id.values()
+        )
+
+    def _creations(self, window: float, requested_at: float | None) -> list[str]:
+        # A later command can invalidate a test, but cannot undo the record of creation.
+        return [
+            entry_id
+            for entry_id, entry in self.by_id.items()
+            if entry.get("created_artifact") is True
+            and entry.get("subject") == reading.COMMAND_SUBJECT
+            and entry.get("work") is True
+            and entry.get("result") == reading.RESULT_PASSED
+            and (at := reading.evidence_at(entry)) is not None
+            and at > 0
+            and at >= window
+            and (self.read_at is None or at <= self.read_at)
+            and reading.after_line_request(entry, requested_at)
+        ]
 
     def _ci_passes(self) -> list[str]:
         return [
@@ -681,6 +713,7 @@ def _analysis_entries(facts: Sequence[Mapping[str, Any]]) -> dict[str, reading.L
             # No press and no output read: the published flag is today's
             # observation, not a pair recovered from an output grant.
             entry["changed_after"] = fact.get("changed_after") is True
+            entry["created_artifact"] = fact.get("created_artifact") is True
             entries[entry["id"]] = entry
     return entries
 
@@ -731,7 +764,7 @@ def analysis_level(
     Zero outcome lines no longer makes it too little (L7 is retired, owner, 2026-10-22): the Goal
     then stands as the one line, its own end state the outcome. A Goal the model found no end
     state in has no level (`REASON_GOAL_UNCLEAR`). Medium: a
-    departure, a line whose cited pass was followed by a change, or a claim of
+    departure, a line whose cited check passed before a change, or a claim of
     the agent's that the record contradicts or does not show. High: a
     failed check in the evidence window, cited or not, where a check with no
     time counts as inside it (L3). A failed check outside the window still
@@ -760,7 +793,7 @@ def analysis_level(
         return Level(NOT_ENOUGH, SOURCE_ANALYSIS, (REASON_GOAL_UNCLEAR,), computed_at=computed_at)
     window = _number(reading_row.get("window_start"))
     tally = _LineTally(
-        _analysis_entries(evidence.facts), window, str(reading_row.get("scope") or "")
+        _analysis_entries(evidence.facts), window, str(reading_row.get("scope") or ""), computed_at
     )
     texts = [line for line in lines if line.strip()]
     by_name = dict(zip(reading.constraints_for(texts)[1:], texts, strict=True))
@@ -797,7 +830,8 @@ def analysis_level(
         for reason, holds in (
             (REASON_DEPARTURE, tally.departed),
             (REASON_FAILED_CHECK, bool(in_window)),
-            (REASON_PASS_THEN_WRITE, tally.aged),
+            (REASON_PASS_THEN_WRITE, tally.written_after),
+            (REASON_PASS_THEN_COMMAND, tally.aged and not tally.written_after),
             (REASON_CLAIM_CONTRADICTED, tally.claim_contradicted),
             (REASON_CLAIM_NOT_SHOWN, tally.claim_unshown),
         )

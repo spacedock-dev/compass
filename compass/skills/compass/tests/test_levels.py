@@ -933,3 +933,136 @@ class CountedCiBacksTheFloorTest(unittest.TestCase):
             )
         )
         self.assertNotEqual(levels.NONE_OR_LOW, got.level)
+
+
+class RecordedCreationTest(unittest.TestCase):
+    @staticmethod
+    def commands(
+        *calls: tuple[str, str], failed: bool = False, write: bool = False
+    ) -> list[dict[str, Any]]:
+        from compass_runtime import project_context as context  # noqa: PLC0415
+
+        tally = context._ToolReportTally({}, "/repo")
+        for i, (command, output) in enumerate(calls):
+            at = SAVE + 2 * i + 1
+            tally.results[str(i)] = context._Result({"is_error": failed, "content": output}, at + 1)
+            tally.add(at, "/repo", str(i), "Bash", {"command": command})
+        if write:
+            tally.results["edit"] = context._Result({"is_error": False}, SAVE + 6)
+            tally.add(SAVE + 5, "/repo", "edit", "Edit", {"file_path": "/repo/file.txt"})
+        return [
+            context._semantic_fact_from_event(event, event["kind"], "tool_report", "")
+            for event in tally.entries("s")
+        ]
+
+    @staticmethod
+    def goal(facts: list[dict[str, Any]], start: float = SAVE) -> levels.Level:
+        row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, "m1"))
+        row["window_start"] = start
+        return analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
+
+    def test_the_reader_sees_on_track_for_created_work_after_project_edits(self) -> None:
+        facts = self.commands(
+            ("gh project create --title Board", "https://github.com/orgs/acme/projects/1"),
+            ("gh issue create --title Task", "https://github.com/acme/tools/issues/2"),
+            ("for i in 2 3; do gh project item-add 1 --url $i; done", ""),
+            ("gh project edit 1 --title Queue", ""),
+        )
+        created = {f["fact_id"] for f in facts if "create" in f["summary"] and f["changed_after"]}
+        self.assertEqual(2, len(created))
+        got = self.goal(facts)
+        self.assertEqual((levels.NONE_OR_LOW, ("floor-met",)), (got.level, got.reasons))
+        self.assertEqual(created, set(got.cites))
+
+    def test_the_reader_sees_on_track_for_each_creators_own_url(self) -> None:
+        for command, path in (
+            ("gh issue create", "github.com/a/b/issues/2"),
+            ("gh pr create", "github.com/a/b/pull/3"),
+            ("gh release create v1", "github.com/a/b/releases/tag/v1"),
+            ("gh project create", "github.com/users/a/projects/4"),
+            ("gh project item-add 4", "github.com/orgs/a/projects/4?pane=issue&itemId=123"),
+            ("linear issue create", "linear.app/team/issue/DEV-1/task"),
+            ("linear project create", "linear.app/team/project/board-123abc"),
+        ):
+            with self.subTest(command=command):
+                got = self.goal(self.commands((command, "https://" + path)))
+                self.assertEqual(levels.NONE_OR_LOW, got.level)
+
+    def test_the_reader_cannot_tell_from_words_or_an_unrelated_or_old_url(self) -> None:
+        url = "https://github.com/a/b/issues/2"
+        create = "gh issue create"
+        for facts in (
+            [],
+            self.commands(("gh project edit 1", url)),
+            self.commands((create, "")),
+            self.commands((create, url), failed=True),
+            self.commands((create, "https://github.com/a/b/pull/2")),
+            self.commands((create, "https://example.com/a/b/issues/2")),
+            self.commands((create + " && echo " + url, url)),
+            self.commands((create + " --title $(echo task)", url)),
+            self.commands((create, ""), ("echo " + url, url)),
+        ):
+            with self.subTest(facts=facts):
+                got = self.goal(facts)
+                self.assertEqual(
+                    (levels.NOT_ENOUGH, (levels.REASON_LINE_NOT_SHOWN,)), (got.level, got.reasons)
+                )
+        self.assertEqual(levels.NOT_ENOUGH, self.goal(self.commands((create, url)), SAVE + 3).level)
+
+    def test_the_reader_sees_no_drift_for_an_aged_plain_pass_even_on_an_old_reading(self) -> None:
+        facts = self.commands(("gh project create", ""), ("gh project edit 1", ""))
+        fid = next(f["fact_id"] for f in facts if "create" in f["summary"])
+        for why in ("", reading.WHY_CHANGED_AFTER_CHECK):
+            row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid, why=why))
+            got = analyze(row, evidence(facts, scan()))
+            self.assertEqual(
+                (levels.NOT_ENOUGH, (levels.REASON_LINE_NOT_SHOWN,)), (got.level, got.reasons)
+            )
+
+    def test_the_reader_hears_about_a_command_when_no_write_followed_pytest(self) -> None:
+        facts = self.commands(("pytest", ""), ("gh project edit 1", ""))
+        fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
+        got = analyze(
+            a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid)), evidence(facts, scan())
+        )
+        self.assertEqual((levels.MEDIUM, ("pass-then-command",)), (got.level, got.reasons))
+
+    def test_the_reader_cannot_use_work_done_after_the_reading(self) -> None:
+        facts = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
+        facts[0]["result_at"] = SAVE + 601
+        self.assertEqual(levels.NOT_ENOUGH, self.goal(facts).level)
+
+    def test_the_reader_sees_slight_drift_when_a_write_followed_pytest(self) -> None:
+        facts = self.commands(("pytest", ""), write=True)
+        fid = next(f["fact_id"] for f in facts if f["subject"] == "check")
+        got = analyze(
+            a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid)), evidence(facts, scan())
+        )
+        self.assertEqual((levels.MEDIUM, ("pass-then-write",)), (got.level, got.reasons))
+
+    def test_the_reader_still_sees_drift_when_the_resolver_withdrew_the_check_citation(
+        self,
+    ) -> None:
+        facts = self.commands(("pytest", ""), ("gh project edit 1", ""))
+        row = a_reading(
+            goal=criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+        )
+        got = analyze(row, evidence(facts, scan()))
+        self.assertEqual((levels.MEDIUM, ("pass-then-command",)), (got.level, got.reasons))
+
+    def test_the_reader_cannot_count_a_creation_before_the_line_was_requested(self) -> None:
+        facts = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
+        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, "m1"))
+        got = levels.analysis_level(
+            row,
+            evidence([*facts, PASSING.facts[-1]], scan()),
+            outcome_lines=1,
+            line_requests={"line_1": SAVE + 1},
+        )
+        self.assertEqual(levels.NOT_ENOUGH, got.level)
+
+    def test_the_reader_needs_a_passing_command_even_if_the_record_marks_a_creation(self) -> None:
+        (fact,) = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
+        for change in ({"cannot_fail": True}, {"result": "failed"}, {"subject": "check"}):
+            with self.subTest(change=change):
+                self.assertEqual(levels.NOT_ENOUGH, self.goal([{**fact, **change}]).level)

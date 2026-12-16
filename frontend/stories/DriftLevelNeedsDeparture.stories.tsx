@@ -846,3 +846,30 @@ export const AMidFlightReadingStaysProvisionalAfterTheSessionGoesQuiet: Story = 
     await expect(header).toHaveTextContent('Slightly off course so far');
   },
 };
+
+function afterCheck(reason: string, write: boolean): Story {
+  return {
+    ...scenario({
+      session: { ...READ({ goal: { ...CONSISTENT, cites: ['c2', 'c3'] } }), annotation_line_1: '' },
+      facts: [
+        PERSON,
+        PASSED,
+        { ...passedCheck('c3', 500), changed_after: true, before_last_change: write },
+        AGENT,
+      ],
+      work: {
+        analysis_levels: [{ ...analysisRow('claude', 'medium'), reasons: [reason], cites: ['c3'] }],
+      },
+    }),
+    play: async ({ canvasElement }) => {
+      const verdict = await verdictOf(await evidencePanel(canvasElement));
+      await expect(verdict).toHaveTextContent(
+        write ? /files were written after it/ : /a command ran after it/,
+      );
+      await expect(canvasElement.querySelector('[data-next-drift-pill]')).toBeNull();
+    },
+  };
+}
+
+export const ACommandFollowedTheCheck = afterCheck('pass-then-command', false);
+export const AWriteFollowedTheCheck = afterCheck('pass-then-write', true);

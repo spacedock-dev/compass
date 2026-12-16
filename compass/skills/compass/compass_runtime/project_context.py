@@ -4844,6 +4844,25 @@ def _clustered_web_flag(rest: list[str]) -> bool:
     return False
 
 
+_GH_REPO = r"https://github\.com/[\w.-]+/[\w.-]+/"
+_GH_PROJECT = r"https://github\.com/(?:users|orgs)/[\w.-]+/projects/[0-9]+"
+_LINEAR = r"https://linear\.app/[\w-]+/"
+_CREATION_URLS: dict[tuple[str, ...], str] = {
+    ("gh", "issue", "create"): _GH_REPO + r"issues/[0-9]+",
+    ("gh", "pr", "create"): _GH_REPO + r"pull/[0-9]+",
+    ("gh", "release", "create"): _GH_REPO + r"releases/tag/[\w.%+/-]+",
+    ("gh", "project", "create"): _GH_PROJECT,
+    ("gh", "project", "item-add"): _GH_PROJECT + r"(?:/views/[0-9]+)?\?(?:[\w=-]+&)*itemId=[0-9]+",
+    ("linear", "issue", "create"): _LINEAR + r"issue/[A-Z][A-Z0-9]*-[0-9]+(?:/[\w-]+)?",
+    ("linear", "project", "create"): _LINEAR + r"project/[\w-]+",
+}
+
+
+def _created_artifact(words: list[str], text: str) -> bool:
+    pattern = _CREATION_URLS.get(tuple(words[:3]))
+    return bool(pattern and re.search(r"(?<!\S)" + pattern + r"(?!\S)", text))
+
+
 def _ci_run_kind(words: list[str]) -> str:
     """The tier-2 CI read a read-only segment is, or "" where it records no result.
 
@@ -6684,6 +6703,11 @@ class _ToolReportTally:
                 "worker": worker,
                 "subject": CI_SUBJECT if ci else COMMAND_SUBJECT,
                 "ci_poll": poll,
+                # Output belongs to the whole call. Another segment or substitution can print a URL.
+                "created_artifact": outcome == "passed"
+                and len(call.parts) == 1
+                and not any(_SUBSTITUTED in word for word in words)
+                and _created_artifact(words, text),
                 # An unplaced directory binds nothing: a `cd` the shell decides could be anywhere.
                 "cwd": call.directories[index]
                 if call.placed[index] and not call.directory_decided_before(index)
@@ -6734,6 +6758,8 @@ class _ToolReportTally:
         # Always published, so a reader can tell a command that can fail from an older fact that
         # never said: only the latter is read by its text.
         entry["cannot_fail"] = bool(latest["cannot_fail"])
+        if latest.get("created_artifact"):
+            entry["created_artifact"] = True
         unrecorded = _earlier_unrecorded_ats(history, index)
         if unrecorded:
             entry["earlier_unrecorded_ats"] = unrecorded
@@ -12391,6 +12417,7 @@ def _semantic_fact_from_event(
         "earlier_failed",
         "earlier_unrecorded_ats",
         "before_last_change",
+        "created_artifact",
         "changed_after",
         "read_incomplete",
         "result_at",

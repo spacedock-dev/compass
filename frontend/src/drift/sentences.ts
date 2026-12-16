@@ -746,6 +746,7 @@ export const REASON_LINES: Readonly<Record<string, (n: string) => string>> = {
   'failed-check': (n) => (n ? `A check failed at ${n}.` : 'A check failed.'),
   departure: (n) =>
     n ? `Departure evidence: ${n}.` : 'The model assessed a departure from your intent.',
+  'pass-then-command': () => 'A check passed, then a command ran after it.',
   'pass-then-write': () => 'A check passed, then files were written after it.',
   'claim-contradicted': (n) =>
     n

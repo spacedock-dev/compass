@@ -1072,6 +1072,23 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             facts, {"line_1": {"result": result, "cites": [n], "detail": "The command ran."}}
         )
 
+    def test_the_reader_is_not_told_to_repeat_a_plain_command_as_a_check(self) -> None:
+        assessment, why, _spent = self._produce(
+            [base.WORDS_FACT, self.command()],
+            model=self._model(
+                json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
+            ),
+            tool_output=reading.ToolOutput(
+                destination="Anthropic",
+                label="Claude Code",
+                changed_after=frozenset({("call-cmd-1", "make deploy")}),
+            ),
+        )
+        self.assertEqual("", why)
+        row = assessment["criteria"]["line_1"]
+        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+
     def test_a_command_that_can_fail_settles_a_line_consistent_with_its_label(self) -> None:
         row = self.cite(self.command())
         self.assertEqual(reading.RESULT_CONSISTENT, row["result"])
