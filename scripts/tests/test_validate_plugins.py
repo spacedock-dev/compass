@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -993,6 +995,25 @@ class DocBudgetTests(unittest.TestCase):
         self.assertIn("12 words", errors[0])
         self.assertIn("ceiling of 10 words", errors[0])
         self.assertEqual(paragraph, [])
+
+    def test_the_compatibility_cell_ceiling_is_held_too(self) -> None:
+        long_cell = "| `--x` | " + "word " * 12 + "|\n"
+        errors = self.check({"COMPATIBILITY.md": long_cell}, {}, {"COMPATIBILITY.md": 10})
+
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("COMPATIBILITY.md", errors[0])
+        self.assertIn("ceiling of 10 words", errors[0])
+        self.assertIn("COMPATIBILITY.md", validator.TABLE_CELL_CEILINGS_WORDS)
+
+    def test_main_runs_the_doc_budget_check(self) -> None:
+        # A guard that main() stops calling passes every direct test of it and every CI run.
+        with (
+            mock.patch.object(validator, "validate_doc_budgets") as budgets,
+            mock.patch.object(sys, "argv", ["validate_plugins.py"]),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            validator.main()
+        budgets.assert_called_once()
 
     def test_an_escaped_pipe_does_not_split_a_cell(self) -> None:
         row = "| a | " + "word " * 8 + "\\| " + "word " * 8 + "|\n"

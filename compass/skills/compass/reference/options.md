@@ -49,9 +49,9 @@ These older rules cannot protect a dashboard in another namespace sharing the st
 | `--no-plan` | Skip reading Work map settings and sources for this run. |
 | `--no-plan-trackers` | Stop configured GitHub and Linear CLI reads for Work map this run. Work map can still read its configured file sources. |
 | `--no-reach` | For this run, disable outbound reach nudges: no webhook URL is resolved and no off-machine nudge is posted. |
-| `--reach-url URL` | HTTPS webhook URL for off-machine reach nudges when sessions need input or finish unread while away from the desk. HTTP is refused to protect the credential in the URL. Overrides `COMPASS_REACH_URL` and `~/.compass/reach_url`. |
+| `--reach-url URL` | HTTPS webhook URL for off-machine, counts-only reach nudges when sessions need input or finish unread while away from the desk. HTTP is refused to protect the credential in the URL. Overrides `COMPASS_REACH_URL` and `~/.compass/reach_url`. |
 | `--no-quiet-hours` | For this run, disable quiet hours notification suppression: notifications fire regardless of local time or configured window. |
-| `--quiet-hours WINDOW` | Local time window (`HH:MM-HH:MM`) during which non-urgent notifications (popups, unasked checks, tripwires, reach nudges) are suppressed, except direct questions. Overrides `COMPASS_QUIET_HOURS` and `~/.compass/quiet_hours`. |
+| `--quiet-hours WINDOW` | Local time window (`HH:MM-HH:MM`) during which non-urgent notifications (popups, unasked checks, workflow stage condition notifications, reach nudges) are suppressed, except direct questions. Conditions are still evaluated. Overrides `COMPASS_QUIET_HOURS` and `~/.compass/quiet_hours`. |
 | `--history-days DAYS` | How long the local history keeps an observation, in days (default 14). Eviction is age first, so narrowing this drops what falls outside the window and widening it again brings nothing back. Zero or negative is refused. |
 | `--history-max-bytes BYTES` | The size cap on the local history store, in bytes (default 1048576). It is the read cap too: a file larger than it is discarded unread rather than parsed. Zero or negative is refused. |
 | `http://127.0.0.1:4553/?all=1` | Show all sessions ever, including idle ones |

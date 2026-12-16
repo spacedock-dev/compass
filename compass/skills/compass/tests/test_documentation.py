@@ -269,7 +269,34 @@ OPTION_FACT_RE = re.compile(r"compass-[a-z0-9-]+(?:-N)?\.json|COMPASS_[A-Z_]+|~/
 OPTION_REQUIRED_FACTS = {
     "--forget": ("compass-typed-presses.json", "item states"),
     "--no-events": ("terminal focus", "command-shape"),
+    "--reach-url": ("counts-only", "http is refused"),
+    "--quiet-hours": ("conditions are still evaluated",),
 }
+# A default a row states, such as `(default 24)` or `Default: `4553``. Both tables must state the
+# same ones, because a changed default is the drift a reader acts on first.
+OPTION_DEFAULT_RE = re.compile(r"default:?\s*`?(\d+(?:\.\d+)?)", re.IGNORECASE)
+# Terminal operations MANUAL.md documents and the shipped skill names only in prose, never in a
+# row of the options table. Every other option MANUAL.md and the table share must stay a row
+# there: a substring anywhere in the skill is not a table.
+OPTIONS_PROSE_ONLY = frozenset(
+    {
+        "--adopt",
+        "--again",
+        "--clear",
+        "--drift",
+        "--goal",
+        "--json",
+        "--monitor",
+        "--off",
+        "--pause-model-calls",
+        "--project",
+        "--session",
+        "--summaries",
+        "--summary",
+        "--unasked-readings",
+        "--update",
+    }
+)
 # Options only MANUAL.md documents, because the shipped skill does not use them.
 OPTIONS_MANUAL_ONLY = frozenset(
     {"--help", "--lane", "--no-harness-usage", "--plan-slice", "--version"}
@@ -288,12 +315,19 @@ def option_rows(markdown: str) -> dict[str, tuple[str, str]]:
     return rows
 
 
-def option_table_problems(manual: str, options: str, shipped_skill_text: str) -> list[str]:
+def option_table_problems(
+    manual: str,
+    options: str,
+    shipped_skill_text: str,
+    prose_only: frozenset[str] = OPTIONS_PROSE_ONLY,
+) -> list[str]:
     """List every way MANUAL.md's option rows and the shipped options table disagree.
 
     The two tables are worded differently on purpose, so this compares what a reader could act
     on rather than sentences: which options exist, how each is spelled with its argument name,
-    which files and environment variables each names, and the facts in OPTION_REQUIRED_FACTS.
+    which files, environment variables and defaults each names, and the facts in
+    OPTION_REQUIRED_FACTS. An option in prose_only needs only a mention in the shipped skill;
+    any other must keep its row in the options table.
     """
     problems: list[str] = []
     in_manual, in_options = option_rows(manual), option_rows(options)
@@ -301,10 +335,16 @@ def option_table_problems(manual: str, options: str, shipped_skill_text: str) ->
         f"{option} is in the shipped options table but not in MANUAL.md"
         for option in sorted(set(in_options) - set(in_manual))
     )
+    missing = sorted(set(in_manual) - set(in_options) - OPTIONS_MANUAL_ONLY)
+    problems.extend(
+        f"{option} is in MANUAL.md but has no row in the shipped options table"
+        for option in missing
+        if option not in prose_only
+    )
     problems.extend(
         f"{option} is in MANUAL.md but nowhere in the shipped skill"
-        for option in sorted(set(in_manual) - set(in_options) - OPTIONS_MANUAL_ONLY)
-        if option not in shipped_skill_text
+        for option in missing
+        if option in prose_only and option not in shipped_skill_text
     )
     for option in sorted(set(in_manual) & set(in_options)):
         (manual_arg, manual_row), (options_arg, options_row) = in_manual[option], in_options[option]
@@ -317,6 +357,13 @@ def option_table_problems(manual: str, options: str, shipped_skill_text: str) ->
         if manual_facts != options_facts:
             problems.append(
                 f"{option} names {sorted(manual_facts ^ options_facts)} in only one of the tables"
+            )
+        manual_defaults = set(OPTION_DEFAULT_RE.findall(manual_row))
+        options_defaults = set(OPTION_DEFAULT_RE.findall(options_row))
+        if manual_defaults != options_defaults:
+            problems.append(
+                f"{option} defaults to {sorted(manual_defaults)} in MANUAL.md,"
+                f" {sorted(options_defaults)} in options"
             )
         for fact in OPTION_REQUIRED_FACTS.get(option, ()):
             for label, row in (("MANUAL.md", manual_row), ("options", options_row)):
@@ -343,8 +390,8 @@ class CommandManualOptionsTest(unittest.TestCase):
         self.assertEqual(problems, [], "Change both tables together")
 
     def test_a_row_changed_in_one_table_only_is_reported(self) -> None:
-        manual = "| `--port PORT` | Change port. |\n| `--forget` | Keeps compass-typed-presses.json, item states. |\n"
-        options = "| `--port PORT` | Change port. |\n| `--forget` | Keeps compass-typed-presses.json, item states. |\n"
+        manual = "| `--port PORT` | Change port. Default: `4553`. |\n| `--forget` | Keeps compass-typed-presses.json, item states. |\n"
+        options = "| `--port PORT` | Change port (default 4553). |\n| `--forget` | Keeps compass-typed-presses.json, item states. |\n"
         self.assertEqual(option_table_problems(manual, options, ""), [])
         for label, new_manual, new_options in (
             ("argument name", manual, options.replace("`--port PORT`", "`--port N`")),
@@ -355,9 +402,45 @@ class CommandManualOptionsTest(unittest.TestCase):
             ),
             ("a fact one row drops", manual, options.replace("item states", "lane states")),
             ("an option only options has", manual, options + "| `--extra` | Extra. |\n"),
+            (
+                "a default one row changes",
+                manual,
+                options.replace("(default 4553)", "(default 4554)"),
+            ),
         ):
             with self.subTest(drift=label):
                 self.assertTrue(option_table_problems(new_manual, new_options, ""))
+
+    def test_a_shared_option_row_deleted_from_options_is_reported_even_when_prose_names_it(
+        self,
+    ) -> None:
+        manual = "| `--daemon` | Detach. |\n| `--drift` | Read drift. |\n"
+        options = "| `--daemon` | Detach. |\n"
+        prose = "Run it with --daemon or --drift."
+        # --drift is prose-only today, so only a tabulated option's missing row is a problem.
+        prose_only = frozenset({"--drift"})
+        self.assertEqual(option_table_problems(manual, options, prose, prose_only), [])
+        self.assertTrue(option_table_problems(manual, "", prose, prose_only))
+        self.assertTrue(option_table_problems(manual, options, "", prose_only))
+
+    def test_the_pinned_privacy_and_quiet_hours_facts_are_held_in_both_real_tables(self) -> None:
+        manual = (SERVER_PATH.parents[3] / "MANUAL.md").read_text(encoding="utf-8")
+        options = (SERVER_PATH.parent / "reference" / "options.md").read_text(encoding="utf-8")
+        shipped = options + "".join(f"`{o}`" for o in option_rows(manual))
+        for label, old, new in (
+            ("counts-only", "counts-only", "short"),
+            ("HTTP is refused", "HTTP is refused", "HTTP is not used"),
+            ("conditions evaluated", "Conditions are still evaluated.", ""),
+        ):
+            for table in ("MANUAL.md", "options"):
+                with self.subTest(fact=label, table=table):
+                    changed_manual = manual.replace(old, new) if table == "MANUAL.md" else manual
+                    changed_options = options.replace(old, new) if table == "options" else options
+                    self.assertTrue(option_table_problems(changed_manual, changed_options, shipped))
+
+    def test_the_prose_only_options_have_no_row_in_the_shipped_options_table_today(self) -> None:
+        options = option_rows((SERVER_PATH.parent / "reference" / "options.md").read_text("utf-8"))
+        self.assertEqual(set(options) & OPTIONS_PROSE_ONLY, set(), "Remove it from the list")
 
     def test_a_person_is_told_the_monitor_can_spend_in_its_own_option_row(self) -> None:
         manual = (SERVER_PATH.parents[3] / "MANUAL.md").read_text(encoding="utf-8")
