@@ -3495,10 +3495,27 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
                     header,
                 )
                 self.assertIn(
-                    "Agent messages alone leave it unverifiable unless asked to report.", header
+                    "Messages alone show only the requested report. They leave work unverifiable.",
+                    header,
                 )
                 self.assertIn('With "unverifiable" only, give "lean"', header)
                 self.assertNotIn("consistent may cite one", header)
+
+    def test_the_reader_can_use_messages_for_the_report_alone_in_a_non_code_request(self) -> None:
+        report = "Report which installation steps changed."
+        combined = "Update the installation guide and report back."
+        for goal, lines in ((report, ()), (combined, ()), (combined, (report,))):
+            with self.subTest(goal=goal, lines=lines):
+                prompt, _ = reading.build_prompt(
+                    self.ledger, goal=goal, lines=lines, max_bytes=16384, scope=reading.SCOPE_FINAL
+                )
+                header, intent = prompt.split("<goal>", 1)
+                self.assertIn(goal, intent)
+                if lines:
+                    self.assertIn(report, intent)
+                self.assertIn("Messages alone show only the requested report.", header)
+                self.assertIn("They leave work unverifiable.", header)
+                self.assertNotIn("unless asked to report", header)
 
     def test_unknown_conditions_are_distinguished_before_the_reader_and_record_values(self) -> None:
         for scope in (reading.SCOPE_LAST_TURN, reading.SCOPE_MID_FLIGHT):
@@ -3638,7 +3655,7 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
         # Re-pinned 2026-12-16 to ask for recorded outcome evidence and a lean when unsettled.
         self.assertEqual(
-            "38e00586b6bb1e7cf7af0b2e611af88bd01461f93519aaea51ad92cbd49ee9c2",
+            "ee8e92ccc3dd0821e1aa5d03bb026310eeae2b448cf0511dd3b20525a0f9190c",
             hashlib.sha256(
                 original_product_name(
                     json.dumps(finals, ensure_ascii=False, separators=(",", ":"))
@@ -3697,7 +3714,7 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
         # Re-pinned 2026-12-16 to ask for recorded outcome evidence and a lean when unsettled.
         self.assertEqual(
-            "3dd3f7f21ea401ffa6c0ed61896d0c8a861ccbb10043dd2e863229ee0d9a6d5e",
+            "9d91dfddbe31d20d27e1a2a14f817a2d3753e62e7bdb17aad03117504f7aec9f",
             hashlib.sha256(original_product_name(header).encode()).hexdigest(),
         )
 

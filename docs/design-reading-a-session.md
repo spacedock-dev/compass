@@ -8775,13 +8775,14 @@ On December 16 the model cited three agent messages for a project the commands
 had created. None mentioned the project. Both the short reading and the final
 pass of a long reading now ask for the entry that shows the end state. That can
 be a command and its result, a write backed by a check, or a pull request. A
-write alone carries no passing result. Messages can show what the agent reported
-when the reader asked for a report.
+write alone carries no passing result. Messages alone can show the requested
+report itself. If the reader asks the agent to update an installation guide and
+report back, the report alone cannot show the edit.
 
 If the record leaves the outcome unsettled, the model should answer
 `unverifiable` and give a lean when the cited entries point one way. The
 rules for keeping a lean and for assigning a level stay the same. The two
-widest headers in the byte tests now take 12,781 of 12,800 bytes and 9,741
+widest headers in the byte tests now take 12,796 of 12,800 bytes and 9,756
 of 9,856 bytes.
 
 ## DEC-27: the first view of a session is the goal, Analyze drift and the result
