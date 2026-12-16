@@ -242,7 +242,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "HOW_TO_USE.md": 5753,
     "HOW_TO_USE_TERMINAL.md": 32813,
     "MANUAL.md": 57337,
-    "COMPATIBILITY.md": 60141,
+    "COMPATIBILITY.md": 60019,
     "docs/how-it-works.md": 27396,
     "docs/how-to/01-find-launcher.md": 207,
     "docs/how-to/02-old-python.md": 2155,
