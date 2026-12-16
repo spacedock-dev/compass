@@ -197,3 +197,24 @@ export const CancelledPress: Story = {
     await expect(evidence.queryByText(/Claude Code exited with code/)).toBeNull();
   },
 };
+
+export const AFailedCheckSpentAnAttempt: Story = {
+  args: {
+    scenario: {
+      session: {
+        annotation_reading_withheld:
+          'The progress check failed: Claude Code returned an error. Nothing was saved; press Check progress to try again. This check counted against your daily limit.',
+        annotation_reading_withheld_at: 1100,
+        annotation_reading_withheld_reason: 'claude-failed',
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const progress = await within(canvasElement).findByRole('region', { name: 'Is it on track?' });
+    await expect(
+      await within(progress).findByText(
+        /Claude Code returned an error.*This check counted against your daily limit/,
+      ),
+    ).toBeVisible();
+  },
+};

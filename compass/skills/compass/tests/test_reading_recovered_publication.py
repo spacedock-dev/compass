@@ -83,8 +83,13 @@ class RecoveredPublicationTest(unittest.TestCase):
         self.fixture.reserve()
         self.die()
         self.assertTrue(self.publish().receipt_released)
+        self.assertIn(
+            "This check counted against your daily limit.",
+            store.published(self.fixture.entry())["reading_withheld"],
+        )
         self.assertEqual(
-            [{"at": 101, "outcome": "failed"}], self.fixture.entry().get("check_attempts")
+            [{"at": 101, "outcome": "failed", "reason": "long-interrupted"}],
+            self.fixture.entry().get("check_attempts"),
         )
 
     def test_multiple_charges_after_pause_count_one_job(self) -> None:

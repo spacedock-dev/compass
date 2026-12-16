@@ -238,7 +238,13 @@ describe('a withheld cause says what actually opens a reading', () => {
 
 describe('a goal written in the terminal is saved with the goal command', () => {
   it('R6: the terminal never sends a reader to the session page for the goal', () => {
-    for (const name of ['addGoal', 'rewriteGoal', 'excerptGoal', 'checkFolders'] as const) {
+    for (const name of [
+      'addGoal',
+      'rewriteGoal',
+      'excerptGoal',
+      'checkFolders',
+      'nameResult',
+    ] as const) {
       expect(terminalStep(name), name).toMatch(/goal command/);
       expect(terminalStep(name), name).not.toMatch(/session page/);
     }

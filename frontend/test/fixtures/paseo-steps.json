@@ -440,8 +440,8 @@
       "step": "excerptGoal",
       "control": "goal-editor",
       "lines": {
-        "goal": "runCheckLine",
-        "line_1": "runCheckLine"
+        "goal": "excerptGoal",
+        "line_1": "excerptGoal"
       }
     },
     {
@@ -676,7 +676,7 @@
       "step": "addLine",
       "control": "add-line",
       "lines": {
-        "goal": "runCheckLine"
+        "goal": "runCheck"
       }
     },
     {
@@ -835,7 +835,7 @@
       "step": "addLine",
       "control": "add-line",
       "lines": {
-        "goal": "runCheckLine"
+        "goal": "runCheck"
       }
     },
     {

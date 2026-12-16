@@ -340,3 +340,145 @@ export const AHarnessThatRecordsNoChecksSaysNothingHelps: Story = {
     await expect(line).toHaveAttribute('data-next-step-control', 'none');
   },
 };
+
+const messages = ['m1', 'm2', 'm3'].map((id, i) =>
+  fact(id, 400 + i, { type: 'agent_message', by: 'agent' }),
+);
+const zero = {
+  tool_reports: [
+    {
+      harness: 'claude',
+      sid: 's1',
+      window_start: 100,
+      check_runs: 0,
+      background: 0,
+      passed: 0,
+      failed: 0,
+      not_recorded: 0,
+      ci_passed: 0,
+      ci_failed: 0,
+      ci_not_recorded: 0,
+    },
+  ],
+};
+const goalOnly = (cites: string[], reason = 'line-not-shown-by-a-check') => ({
+  session: {
+    ...READ({
+      criteria: { goal: { ...CANT_TELL, result: 'consistent with the evidence read', cites } },
+    }),
+    annotation_line_1: '',
+  },
+  facts: [PERSON, ...messages],
+  work: {
+    ...zero,
+    analysis_levels: [{ ...analysisRow('claude', 'not_enough'), reasons: [reason], cites: [] }],
+  },
+});
+export const OnlyAgentMessagesSupportTheGoal: Story = {
+  ...scenario(goalOnly(['m1', 'm2', 'm3'])),
+  play: async ({ canvasElement }) => {
+    const line = await stepOf(canvasElement);
+    await expect(await card(canvasElement)).toHaveTextContent(
+      'Compass’s reader thought your goal looked done. It cited only the agent’s messages, so Compass couldn’t verify the result.',
+    );
+    await expect(line).toHaveTextContent('a created issue, a merged pull request or a file');
+    await userEvent.click(within(line).getByRole('button', { name: 'Edit goal' }));
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('TEXTAREA'));
+  },
+};
+export const MixedSourcesDoNotProveTheGoal: Story = {
+  ...scenario(goalOnly(['m1', 'u1'])),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('name a recorded result');
+    await expect(await card(canvasElement)).not.toHaveTextContent('only the agent’s messages');
+  },
+};
+export const NoRecordedChecksOnALine: Story = {
+  ...scenario({ session: READ(), facts: [PERSON], work: zero }),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('name a recorded result');
+    const evidence = await openSessionTechnicalTab('Evidence', canvasElement);
+    await expect(evidence.getAllByText(/name a recorded result/)[0]).toBeVisible();
+    await expect(canvasElement).not.toHaveTextContent('test, lint or build');
+  },
+};
+export const UnknownCheckCount: Story = {
+  ...scenario({ session: READ(), facts: [PERSON] }),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('Check progress again.');
+  },
+};
+export const RecordedCiCommand: Story = {
+  ...scenario({
+    session: READ(),
+    work: goalOnly([]).work,
+    facts: [
+      PERSON,
+      fact('ci', 500, { type: 'tool_report', subject: 'ci_command', result: 'passed' }),
+    ],
+  }),
+  play: async ({ canvasElement }) => {
+    await expect(await stepOf(canvasElement)).toHaveTextContent('Run a check that shows this line');
+  },
+};
+const idle = goalOnly(['m1'], 'outcome-not-reached');
+function lastTurn(
+  words: string,
+  session: Record<string, unknown> = {},
+  scope = 'last-turn',
+  failed = false,
+  mixed = false,
+): Story {
+  return {
+    ...scenario({
+      ...idle,
+      facts: failed ? [...idle.facts, FAILED] : idle.facts,
+      work: mixed
+        ? {
+            analysis_levels: [
+              {
+                ...analysisRow('claude', 'not_enough'),
+                reasons: ['outcome-not-reached', 'scan-incomplete'],
+                cites: [],
+              },
+            ],
+          }
+        : idle.work,
+      session: {
+        ...idle.session,
+        state: 'idle',
+        annotation_assessment: {
+          ...idle.session.annotation_assessment,
+          scope,
+          criteria: {
+            goal: {
+              ...CANT_TELL,
+              result: 'not reached at this stop',
+              cites: ['m1'],
+              detail: 'Work remains.',
+            },
+          },
+        },
+        ...session,
+      },
+    }),
+    play: async ({ canvasElement }) => {
+      const step = await stepOf(canvasElement);
+      await expect(step).toHaveTextContent(words);
+      if (!words.startsWith('Ask'))
+        await expect(step).not.toHaveTextContent('Ask the agent to continue');
+    },
+  };
+}
+export const WaitingAfterTheLastTurn = lastTurn('Ask the agent to continue');
+export const WaitingForInput = lastTurn('pending input', { state: 'needs_input' });
+export const SessionEnded = lastTurn('Review the result', { ended_at: 1050 });
+export const WorkingAgain = lastTurn('Let the session', { state: 'working' });
+export const StillInFlight = lastTurn('Let the session', {}, 'mid-flight');
+export const AnotherBlocker = lastTurn('Let the session', {}, 'last-turn', false, true);
+export const FailedCheckAfterWork = lastTurn('Let the session', {}, 'last-turn', true);
+export const NewerFailedPress = lastTurn('Check progress again', {
+  annotation_reading_withheld: 'The check failed.',
+  annotation_reading_withheld_at: 1100,
+  annotation_reading_withheld_reason: 'claude-failed',
+});

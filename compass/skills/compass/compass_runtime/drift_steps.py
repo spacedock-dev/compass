@@ -101,6 +101,17 @@ STEPS: Final[dict[str, Step]] = {
     "reconnect": Step(
         sentence="Reconnect to the network, then check progress again.", control="check-progress"
     ),
+    "nameResult": Step(
+        sentence=(
+            "Check progress again, or edit your goal to name a recorded result, such as a "
+            "created issue, a merged pull request or a file."
+        ),
+        control="goal-editor",
+    ),
+    "continueSession": Step(
+        sentence="Ask the agent to continue in its session, then check progress again.",
+        control="check-progress",
+    ),
     "runCheck": Step(
         sentence=(
             "Run a check that shows your goal is done (a test, lint or build), then check "
@@ -306,6 +317,11 @@ PANEL_KEEP: Final = (
     "doesn't, keep the goal. Then check progress again."
 )
 PANEL_CONTROLS: Final[dict[str, str]] = {"settleDirection": "goal-editor", "addLine": "goal-editor"}
+
+GOAL_MESSAGES_ONLY: Final = (
+    "Compass\u2019s reader thought your goal looked done. It cited only the agent\u2019s messages, "
+    "so Compass couldn\u2019t verify the result."
+)
 
 # Said once, after the card's step, where no check shows the work done and the harness gets a
 # level, so a reader learns why the answer stays Can't tell. A level can also rest on a

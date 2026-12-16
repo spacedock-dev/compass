@@ -1465,6 +1465,13 @@ recorded-side Drift snapshot; the remaining limits and privacy disclosures are s
 
 ## The Drift card, Analyze and Steer back
 
+A missing passing check alone leaves a live estimate at Not checked yet. The card offers
+Check progress. A last turn that fell short while the session waits asks the reader to
+continue it. When the only evidence for a consistent goal is the agent's messages and
+that alone costs the reading its level, the card says so. Without recorded checks the
+card and rows suggest naming a recorded result. The evidence verdict leaves advice to
+those steps.
+
 The Drift section of the session page (the live and analysis levels, the reading card, Analyze and its
 consent, the result, Cancel, Steer back and the departures raised while the reader was away) and the
 numbered activity list it cites are ports of the drift half of `next-cockpit.js`. The pure parts (the

@@ -523,6 +523,33 @@ function measured(scan: Row, key: string): number | null {
   return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : null;
 }
 
+export function recordedChecks(
+  shape: Shape | null,
+  scan: Row | null | undefined,
+  entries: readonly WorkEntry[],
+): 'observed' | 'zero' | 'unknown' {
+  const ci = shape?.ci;
+  if (ci && !ci.error && (ci.head_matches || ci.merged_in) && ci.checks.length) return 'observed';
+  if (
+    entries.some(
+      (e) => e.type === 'tool_report' && (e.subject === 'check' || e.subject === 'ci_command'),
+    )
+  )
+    return 'observed';
+  if (!scan) return 'unknown';
+  const counts = CHECK_COUNTS.map((key) => measured(scan, key));
+  if (counts.some((n) => n !== null && n > 0)) return 'observed';
+  if (
+    scan['commands_unreadable'] ||
+    scan['reads_from'] != null ||
+    scan['unread_calls'] ||
+    scan['subagent_transcripts_unread'] ||
+    counts.includes(null)
+  )
+    return 'unknown';
+  return 'zero';
+}
+
 /* How many files the agent changed in the reading's window with no test, lint or build after the last change,
    where that is why the Goal reads Can't tell: the Goal rests on the agent's word (`no-work-shown`, which the
    page words as ASSISTANT_ONLY) and the window holds a write (#1411). Derived from the counts the scan publishes

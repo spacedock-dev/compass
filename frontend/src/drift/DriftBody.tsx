@@ -10,7 +10,7 @@ import { ProgressAnswer } from './DriftLevelView';
 import { ReadingControl } from './ReadingControl';
 import { ReadingResult, ResultFoot } from './ReadingResult';
 import { checkProgressShown, routeRefusal } from './route';
-import { steerFrom } from './sentences';
+import { MODEL_OFF, MODEL_OFF_PLAIN, steerFrom } from './sentences';
 import { SteerBox, SteerButton, SteerSection, UpdateGoalButton } from './SteerBack';
 import { useFollowCorrection } from './useFollowCorrection';
 import { useRunBoard } from './useRunBoard';
@@ -18,7 +18,14 @@ import { useRunBoard } from './useRunBoard';
 export function DriftBody({ primary }: { readonly primary: boolean }) {
   const { ctx, model } = useDrift();
   const { session, payload, annotation, key, annotate, shape, raw, job, stale } = model;
-  const { board, refusal } = useRunBoard(true);
+  const { board: pressBoard, refusal } = useRunBoard(true);
+  const board =
+    !raw && pressBoard.reason === MODEL_OFF
+      ? {
+          ...pressBoard,
+          reason: MODEL_OFF_PLAIN,
+        }
+      : pressBoard;
   const press = checkProgressShown(model);
   const offered = steerOffer({
     session,
@@ -63,7 +70,10 @@ export function DriftBody({ primary }: { readonly primary: boolean }) {
           ? { inert: true, 'aria-busy': true, 'data-next-result-dimmed': '' }
           : {})}
       >
-        <ProgressAnswer focus={Boolean(readable && !job && !stale && !model.unsettled)} />
+        <ProgressAnswer
+          refusal={board.reason}
+          focus={Boolean(readable && !job && !stale && !model.unsettled)}
+        />
         {readable && (!stale || (stale.kind === 'work' && steerable)) ? (
           <ReadingResult historical={historical} />
         ) : null}

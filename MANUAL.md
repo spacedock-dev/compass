@@ -342,7 +342,7 @@ covers instance control and the stores addressed above; it is not a complete inv
 | `compass-ends.json` | Recorded session ends from the event coordinator. |
 | `compass-lifecycle.lock` | Stable OS lock shared by cleanup and dashboard state publication in this folder. It remains after cleanup; killing a holder releases the lock. |
 | `declared-parents/claims.json` and `claims.lock` beside it | Bounded launcher parent claims and their stable writer lock. `--forget` removes claims and leaves the lock file. See the [security contract](SECURITY.md#launcher-parent-declarations-and-group-labels) for retention and failure behavior. |
-| `compass-annotations.json` | Saved reader goals, outcome lines, readings, local group labels and discard records. For each annotation, `check_attempts` holds the time and outcome of the last 20 progress checks, including failures and discarded results. |
+| `compass-annotations.json` | Saved reader goals, outcome lines, readings, local group labels and discard records. Each annotation keeps the last 20 checks in `check_attempts`, with time, outcome (including discards) and any failure label. |
 | `compass-summaries.json` | Stored session summaries and word-free source comparison metadata. Independent of annotations; Delete summary removes one session and `--forget` deletes the store. |
 | `compass-dismissals.json` | Sessions marked handled. |
 | `compass-project-checks.json` | Commands you list as checks for a project. You write it; Compass only reads it. [How to list one](docs/how-to/14-project-checks.md). |

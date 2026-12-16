@@ -90,12 +90,14 @@ const ANALYSIS = (level: string) => ({
 });
 
 async function open(options: {
+  readonly policy?: Record<string, unknown>;
   readonly work: Record<string, unknown>;
   readonly reading?: boolean;
   readonly facts?: typeof FACTS;
   readonly on?: boolean;
 }) {
   const page = mountDrift({
+    payload: { reading: { ...POLICY, ...options.policy } },
     session: options.reading
       ? {
           annotation_assessment: READING,
@@ -331,4 +333,39 @@ describe('the estimate after the monitor ends', () => {
     await page.go(SESSION_HASH);
     expect(pill()).toBeNull();
   });
+});
+
+it.each([
+  [true, ['no-passing-check']],
+  [true, ['intent-names-no-folder', 'no-passing-check']],
+  [false, ['no-passing-check', 'scan-incomplete']],
+  [false, ['no-passing-check', 'unknown']],
+  [false, []],
+] as const)(
+  'offers the reader a first check only for a missing pass (%s, %j)',
+  async (only, reasons) => {
+    await open({ work: { live_levels: [{ ...ESTIMATE('not_enough'), reasons }] } });
+    const answer = textOf('[data-next-progress-absence]');
+    expect(answer).toContain(only ? 'Not checked yet' : 'Too early to tell');
+    if (only) {
+      expect(answer).toContain('Check progress');
+      expect(answer).not.toContain('too little work');
+    }
+  },
+);
+
+it.each([
+  [{ reason: 'daily-cap', retry_at: 2000 }, /Daily check limit reached.*again at .*:.*33/],
+  [{ off: true, reason: 'model-calls-paused' }, /Resume AI use/],
+  [{ reason: 'run-disabled' }, /Model calls are off for this run/],
+] as const)('shows the reader why the first check cannot run for %j', async (policy, why) => {
+  await open({
+    policy,
+    facts: [],
+    work: { live_levels: [{ ...ESTIMATE('not_enough'), reasons: ['no-passing-check'] }] },
+  });
+  const answer = textOf('[data-next-progress-absence]');
+  expect(answer).toContain('Not checked yet');
+  expect(answer).toMatch(why);
+  expect(answer).not.toContain('Check progress to read');
 });

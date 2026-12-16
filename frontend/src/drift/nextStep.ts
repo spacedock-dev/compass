@@ -11,7 +11,24 @@
    would help, the step says so and names none, so no reason is left without a next step.
    `nextStep.test.ts` enumerates every token against the producer's own vocabulary. */
 
+import { annotationLines } from '../intent/annotation';
+import { recordedChecks } from './result';
+import { isOutcomeLine } from './shape';
+import type { DriftModel } from './model';
 import { BASELINE_OPEN, STORED_WHY } from './sentences';
+
+export function checkStep({ shape, annotation, source, entries }: DriftModel, line = true) {
+  const coverage = shape?.coverage;
+  if (coverage && ['excerpt', 'unroomed'].includes(coverage.goal_source)) return 'excerptGoal';
+  if (coverage?.unread_checks) return 'raisePrompt';
+  const runs = recordedChecks(shape, source.scan, entries);
+  if (runs === 'unknown') return 'checkAgain';
+  if (runs === 'zero') return 'nameResult';
+  return line &&
+    (annotationLines(annotation).length || shape?.criteria.some((row) => isOutcomeLine(row.key)))
+    ? 'runCheckLine'
+    : 'runCheck';
+}
 
 export type NextControl =
   | 'direction'
@@ -96,6 +113,14 @@ export const STEPS = {
     'Make sure your Claude Code account can use the model Compass asked for, then check progress again.',
   ),
   reconnect: step('check-progress', 'Reconnect to the network, then check progress again.'),
+  nameResult: step(
+    'goal-editor',
+    'Check progress again, or edit your goal to name a recorded result, such as a created issue, a merged pull request or a file.',
+  ),
+  continueSession: step(
+    'check-progress',
+    'Ask the agent to continue in its session, then check progress again.',
+  ),
   runCheck: step(
     'check-progress',
     'Run a check that shows your goal is done (a test, lint or build), then check progress again.',
