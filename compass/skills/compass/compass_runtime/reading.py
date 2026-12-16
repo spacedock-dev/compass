@@ -1398,7 +1398,7 @@ AGENT_MESSAGE_TYPE = "agent_message"
 # clause at its largest counts, and the wording of a stage's unshown result (#1411), raise it
 # to 1,066. With work results, the outcome note and unsent checks the large-count fixture
 # reaches 1,483 bytes. Leave room for the other entry kinds in the mix.
-CUTOFF_CAP_CHARS = 1_800
+CUTOFF_CAP_CHARS = records.CUTOFF_CAP_CHARS
 
 
 class LedgerEntry(TypedDict):
@@ -3297,6 +3297,13 @@ def _commands_note(measured: Mapping[str, Any]) -> str:
         if floor
         else "none of them read-only"
     )
+    work = _command_counts(measured, COVERAGE_WORK_KEYS)
+    if work and work[0]:
+        calls = "call" if other == 1 else "calls"
+        return (
+            f" The scan found {least}{other} shell {calls} without a check, {apart}."
+            " The counts may overlap."
+        )
     return f" {ran}, {apart}; Compass did not read what they did."
 
 

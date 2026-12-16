@@ -231,6 +231,43 @@ class TheLaneIsHandedFailuresAndNothingElse(unittest.TestCase):
         ended = {**row, "state": "idle", "ended_at": 4_900.0}
         lane.consider(self.state, [ended], [cast("Any", entry)], now=NOW)
 
+    def test_the_published_cutoff_keeps_the_outside_failure(self) -> None:
+        facts = [
+            _report("old", "failed", 3800.0),
+            WORDS,
+            _report("bad", "failed", 4200.0),
+            _report("publish", "passed", 4300.0, subject="command", summary="publish item"),
+        ]
+        lane = self._lane(
+            facts,
+            {"goal": {"result": "departure", "cites": [2], "detail": "the retry test failed"}},
+            counts={
+                "other_commands": 1,
+                "read_only_commands": 0,
+                "work_commands": 1,
+                "work_results": 1,
+                "commands_floor": True,
+            },
+            coverage={"tail_truncated": True, "tail_start": 4100.0},
+            helpers={"subagent_transcripts": 1, "subagent_transcripts_unread": 0},
+        )
+        original = lane.produce
+        produced = []
+
+        def capture(*args: Any, **kwargs: Any) -> Any:
+            result = original(*args, **kwargs)
+            assert result[0] is not None
+            produced.append(result[0]["cutoff"])
+            return result
+
+        with mock.patch.object(lane, "produce", side_effect=capture):
+            self._consider(lane)
+        (cutoff,) = produced
+        self.assertIn("A failed check was recorded outside the window this check read.", cutoff)
+        saved = departures.load(self.config)
+        self.assertEqual(cutoff, saved[0]["cutoff_text"])
+        self.assertEqual(cutoff, departures.published(saved, "claude", "s-1")[0]["cutoff_text"])
+
     def test_a_failed_check_after_the_goal_raises_a_departure_citing_it(self) -> None:
         facts = [WORDS, _report("ok", "passed", 4_100.0), _report("bad", "failed", 4_200.0)]
         answer = {"goal": {"result": "departure", "cites": [2], "detail": "the retry test failed"}}

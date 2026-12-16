@@ -1097,14 +1097,19 @@ contributes to its analysis level or Steer back composition. This changes use of
 its stored shape or exposure; independent recorded facts still count. Clearing the mark restores
 the reading.
 
-Reading coverage, owner amendment of 2026-10-04. A pressed reading may store and publish an
-optional `coverage` mapping beside its existing assessment: whether the bounded transcript tail
-was truncated (boolean or unknown), its earliest time (or unknown), counts of unlisted passes or
-writes and checks with no prompt room, the counts of other commands that ran and of those that were read-only (both or neither; session-wide from a scan that read the whole transcript, or a lower bound marked by a boolean when the scan began late, cut from the tail, pushed to a later horizon by an unread subagent transcript, or missing a named subagent's transcript; an older reading has neither and says the count was not recorded), and a closed adopted-source state. The state is `typed`,
-`whole`, `excerpt`, `unroomed` or `unknown`; it holds no source words. The file identity used to
-bind the measurement to fact collection stays in memory and is not part of that mapping. Missing
-legacy coverage stays unknown. The metadata is never sent to a model, copied into session history
-or used to alter a verdict. It permits no additional transcript text to be stored or published
+Reading coverage, owner amendment of 2026-10-04. A pressed reading may store and publish
+`coverage` with the assessment. It records transcript tail truncation (boolean or unknown),
+earliest time if known, unlisted passes or writes, checks without prompt room and adopted
+source (`typed`, `whole`, `excerpt`, `unroomed` or `unknown`). Each integer pair is optional.
+One counts shell calls without a check and how many were read-only. The other counts distinct
+work commands (`work_commands`) and how many showed a pass or failure on their latest run
+(`work_results`). Counts cover the session unless `commands_floor` is true. Then they cover
+only the portion scanned. A late start, tail cut, missing helper transcript, later start
+forced by an unread helper transcript, failed parent read (`parent_failed`) or unread calls
+(`unread_calls`) can trigger this flag. The last two markers stay out of storage.
+Missing legacy coverage stays unknown. File identity stays in memory. Coverage adds no
+command text, source words or paths, never goes to a model or session history and cannot
+change a verdict
 ([the ruling](../design-reading-a-session.md#amended-2026-10-04-owner-disclose-measured-reading-coverage)).
 For a Claude Code press that read back (2026-10-13), the two message measurements describe what the
 project cap kept rather than the 400,000-byte tail: the boolean is true when the read stopped before the

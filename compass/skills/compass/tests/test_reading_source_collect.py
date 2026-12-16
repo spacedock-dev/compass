@@ -10,8 +10,8 @@ from dataclasses import replace
 from typing import Any
 from unittest import mock
 
+from compass_runtime import ci_read, git_status, reading, reading_source
 from compass_runtime import project_context as context
-from compass_runtime import reading, reading_source
 from compass_runtime import reading_source_collect as collector
 from compass_runtime import reading_source_inventory as inventory_source
 from compass_runtime import reading_source_stream as raw_source
@@ -439,6 +439,40 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
 
 
 class WorkCommandCoverage(BoundedReadingCollectionFixture):
+    def test_a_complete_scan_counts_no_work_even_with_a_bound_ci_result(self) -> None:
+        parent = Transcript(self.root)
+        parent.prompt("Check the pull request")
+        identity = git_status.GitIdentity("a" * 40, "github.com", "acme/widgets")
+        self.enterContext(mock.patch.object(ci_read, "probe_session", return_value=identity))
+        for poll in (False, True):
+            if poll:
+                parent.bash("gh pr checks 4 --repo acme/widgets")
+            parent.save(self.path)
+            _, scan = context.claude_tool_reports(
+                self.config,
+                str(self.path),
+                SHORT,
+                goal_texts=("https://github.com/acme/widgets/pull/4",),
+            )
+            with self.subTest(poll=poll):
+                self.assertEqual(int(poll), scan["ci_passed"])
+                self.assertEqual((0, 0), (scan.get("work_commands"), scan.get("work_results")))
+
+    def test_the_share_includes_a_pipeline_with_no_known_result(self) -> None:
+        parent = Transcript(self.root)
+        parent.bash("publish item | tail")
+        parent.save(self.path)
+        evidence = self.collect().evidence
+        assert evidence is not None
+        report = dict(evidence.scan, harness="claude", sid=SHORT)
+        source = {"sources": {"work": {"tool_reports": [report]}}}
+        counts = reading._counted(lambda: context.command_counts_of(source, "claude", SHORT))
+        self.assertEqual((1, 0), (counts.get("work_commands"), counts.get("work_results")))
+        self.assertIn(
+            "Of 1 command read, 0 showed a result and 1 did not.",
+            reading.cutoff_text([], 0, 200.0, coverage=counts),
+        )
+
     def test_the_reader_counts_latest_results_before_listing_even_for_an_old_failure(self) -> None:
         parent = Transcript(self.root)
         parent.bash("publish old", is_error=True)

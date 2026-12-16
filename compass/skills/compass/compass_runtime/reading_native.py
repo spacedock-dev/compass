@@ -49,6 +49,7 @@ class Prepared:
     usage: Usage
     ancillary: AncillaryInfo
     ci_read: str
+    work_counts: tuple[int, int] | None
     ci_record: Mapping[str, Any] | None = None
     ci_unbound: bool = False
 
@@ -481,6 +482,7 @@ def prepare(  # noqa: C901, PLR0911, PLR0912, PLR0913 - ordered preparation refu
             collection.usage,
             collection.ancillary_info,
             route["ci_read"],
+            reading._command_counts(collection.evidence.scan, reading.COVERAGE_WORK_KEYS),  # noqa: SLF001
             ci_record,
             ci_unbound,
         ),
@@ -537,6 +539,8 @@ def assessment(
         "unread_checks": len(selected.unread_checks),
         "goal_source": prepared.context.value()["provenance"]["goal_status"],
     }
+    if prepared.work_counts is not None:
+        coverage.update(zip(reading.COVERAGE_WORK_KEYS, prepared.work_counts, strict=True))
     cutoff = (
         f"Native source: {prepared.usage.source_bytes} bytes read from verified streams. "
         f"Evidence prompts: {sum(p.state == 'mapped' for p in series.passes)} usable "
