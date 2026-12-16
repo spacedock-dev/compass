@@ -4110,6 +4110,7 @@ class OneNamePerThingTest(unittest.TestCase):
         "SECURITY.md",
         "docs/how-it-works.md",
         "docs/how-to/05-plan-board.md",
+        "docs/promise-map.md",
     )
 
     def read(self, relative: str) -> str:
@@ -4426,9 +4427,11 @@ class UserDocsCorrectionsTest(unittest.TestCase):
 class PauseAllAiUseHasOneListTest(unittest.TestCase):
     """What Pause all AI use stops is listed once, in options.md, and matches the runtime.
 
-    The runtime's stop sites are `HttpApi._pause_model_calls` and the Find goal refusal in
-    `HttpApi._goal_find`; the first two lists below were read from them. Add a path there and
-    this fails until options.md names it.
+    The runtime's stop sites are `HttpApi._pause_model_calls`, which cancels what is running, and
+    the admission refusals for Find goal (`HttpApi._goal_find`) and the Codex goal-line call
+    (`CodexGoalModel._refusal`), which refuse a call that has not started and let a running one
+    finish. The lists below were read from them. A new `application.<lane>.<stop>(` call in
+    `_pause_model_calls` fails here until the list names it.
     """
 
     ROOT = Path(__file__).resolve().parents[4]
@@ -4442,8 +4445,8 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
         ("live_leases.stop_all", "Live monitor"),
         ("summary_jobs.stop_running", "Session summaries"),
     )
-    # Paths the pause refuses at admission rather than stops: goal summaries ride the reading
-    # permission (`_reading_response_available`), and Find goal returns before any prompt is read.
+    # Paths the pause refuses at admission and cannot cancel: goal summaries ride the reading
+    # permission, and Find goal's model has no cancel hook, so a call in flight finishes.
     REFUSED_PATHS = ("Goal summaries", "Find goal")
     LIST_TERMS = (
         "progress checks",
@@ -4452,52 +4455,107 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
         "unasked checks",
         "long analyses",
         "live monitor",
+        "find goal",
     )
+    CONTROL = re.compile(r"Pause all AI use|--pause-model-calls")
 
     def _section(self) -> str:
         text = (self.ROOT / self.OWNER).read_text(encoding="utf-8")
         return text.split("## What Pause all AI use stops", 1)[1].split("\n## ", 1)[0]
 
-    def test_the_owner_list_names_every_path_the_runtime_stops(self) -> None:
+    def _items(self) -> list[str]:
+        return [line[2:] for line in self._section().splitlines() if line.startswith("- ")]
+
+    @staticmethod
+    def _has(words: str, text: str) -> bool:
+        return re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text) is not None
+
+    def _pause_body(self) -> str:
         source = (self.ROOT / "compass/skills/compass/compass_runtime/http_api.py").read_text(
             encoding="utf-8"
         )
-        body = source.split("def _pause_model_calls", 1)[1].split("\n    def ", 1)[0]
-        section = self._section()
+        return source.split("def _pause_model_calls", 1)[1].split("\n    def ", 1)[0]
+
+    def test_the_owner_list_names_every_path_the_runtime_stops(self) -> None:
+        body = self._pause_body()
+        items = " ".join(self._items())
+        listed = {call for call, _ in self.PAUSE_CALLS}
+        found = set(re.findall(r"application\.(\w+\.\w+)\(", body))
+        self.assertEqual(set(), found - listed, "a stop site `_pause_model_calls` gained")
         for call, words in self.PAUSE_CALLS:
             with self.subTest(call=call):
                 self.assertIn(call, body)
-                self.assertIn(words, section)
+                self.assertTrue(self._has(words, items), words)
         for words in self.REFUSED_PATHS:
             with self.subTest(refused=words):
-                self.assertIn(words, section)
+                self.assertTrue(self._has(words, items), words)
 
-    def test_find_goal_is_refused_while_paused_in_the_runtime_and_named_in_the_list(self) -> None:
-        find = (self.ROOT / "compass/skills/compass/compass_runtime/http_api.py").read_text(
+    def test_the_list_says_what_a_call_already_running_does(self) -> None:
+        """Derived from `_pause_model_calls`: it cancels the PAUSE_CALLS lanes and no others."""
+        text = re.sub(r"\s+", " ", self._section())
+        self.assertNotIn("A call already running is stopped", text)
+        stopped = re.search(r"A running ([^.]*?) call is stopped\.", text)
+        assert stopped is not None
+        for words in (
+            "Check progress",
+            "long analysis",
+            "unasked check",
+            "summary",
+            "Live monitor",
+        ):
+            with self.subTest(stopped=words):
+                self.assertIn(words, stopped.group(1))
+        self.assertNotIn("Find goal", stopped.group(1))
+        self.assertNotIn("goal-line", stopped.group(1))
+        finishes = re.search(r"A running ([^.]*?) call finishes", text)
+        assert finishes is not None
+        self.assertIn("Find goal", finishes.group(1))
+        self.assertIn("Codex goal-line", finishes.group(1))
+        self.assertIn("A call that has not started is refused", text)
+
+    def test_no_page_says_a_pause_recalls_a_call_already_sent(self) -> None:
+        for relative in (
+            "SECURITY.md",
+            "MANUAL.md",
+            "HOW_TO_USE.md",
+            "compass/skills/compass/SKILL.md",
+        ):
+            text = re.sub(r"\s+", " ", (self.ROOT / relative).read_text(encoding="utf-8"))
+            with self.subTest(page=relative):
+                self.assertNotIn("so no session text is sent until you resume", text)
+                self.assertNotIn("Paused, Compass sends no session text", text)
+        security = re.sub(r"\s+", " ", (self.ROOT / "SECURITY.md").read_text(encoding="utf-8"))
+        self.assertIn("no session text is sent after the pause lands", security)
+
+    def test_find_goal_is_refused_while_paused_and_named_in_the_list(self) -> None:
+        # The refusal itself is `test_goal_find.test_nothing_runs_while_model_calls_are_paused`.
+        refusal = (self.ROOT / "compass/skills/compass/tests/test_goal_find.py").read_text(
             encoding="utf-8"
         )
-        goal = find.split("def _goal_find(", 1)[1].split("\n    def ", 1)[0]
-        self.assertIn("_reading_permission", goal)
-        self.assertIn('permission["reason"]', goal)
-        self.assertIn("Find goal", self._section())
+        self.assertIn("def test_nothing_runs_while_model_calls_are_paused", refusal)
+        self.assertTrue(self._has("Find goal", " ".join(self._items())))
 
     def test_the_other_pages_link_the_list_instead_of_restating_it(self) -> None:
-        for relative in ("MANUAL.md", "SECURITY.md", "HOW_TO_USE.md", "HOW_TO_USE_TERMINAL.md"):
+        for relative in (
+            "MANUAL.md",
+            "SECURITY.md",
+            "HOW_TO_USE.md",
+            "HOW_TO_USE_TERMINAL.md",
+            "docs/how-it-works.md",
+            "docs/promise-map.md",
+        ):
             raw = (self.ROOT / relative).read_text(encoding="utf-8")
             with self.subTest(page=relative):
-                for line in raw.splitlines():
-                    if not re.search(r"Pause all AI use|--pause-model-calls", line):
+                # A whole physical line or table row, not the sentence that names the control.
+                for row in raw.splitlines():
+                    if not self.CONTROL.search(row):
                         continue
-                    sentences = re.split(r"(?<=[.;])\s", line)
-                    for sentence in sentences:
-                        if not re.search(r"Pause all AI use|--pause-model-calls", sentence):
-                            continue
-                        named = [t for t in self.LIST_TERMS if t in sentence.lower()]
-                        self.assertLess(
-                            len(named),
-                            3,
-                            f"{relative} restates the pause list ({named}): link {self.ANCHOR}",
-                        )
+                    named = [t for t in self.LIST_TERMS if self._has(t, row.lower())]
+                    self.assertLess(
+                        len(named),
+                        2,
+                        f"{relative} restates the pause list ({named}): link {self.ANCHOR}",
+                    )
         for relative in ("MANUAL.md", "SECURITY.md", "docs/promise-map.md"):
             self.assertIn(self.ANCHOR, (self.ROOT / relative).read_text(encoding="utf-8"), relative)
 
@@ -4553,3 +4611,19 @@ class StateNotKnownAndStateNotPublishedHaveOneMeaningTest(unittest.TestCase):
                 self.assertNotIn("State not published beside the State not known tile", text)
                 self.assertNotIn("State not published means Compass lacks evidence", text)
                 self.assertNotIn("cannot say whether it is quiet or stopped. It also shows", text)
+
+    def test_the_state_words_say_idle_not_waiting_and_a_scan_that_works_is_working(self) -> None:
+        terminal = re.sub(r"\s+", " ", (self.ROOT / "HOW_TO_USE_TERMINAL.md").read_text("utf-8"))
+        self.assertIn(
+            "State not published means an agent that is not working and has no recorded turn stop",
+            terminal,
+        )
+        self.assertNotIn("means a waiting agent", terminal)
+        dashboard = re.sub(r"\s+", " ", (self.ROOT / self.DASHBOARD).read_text("utf-8"))
+        # `sessionState` returns Working before it looks at a scan, so only an idle scan is unknown.
+        self.assertIn("an idle scan with no turn stop, it shows State not known", dashboard)
+        self.assertNotIn("an unpublished state or a scan, it shows", dashboard)
+        for relative in ("HOW_TO_USE_TERMINAL.md", "docs/how-it-works.md"):
+            with self.subTest(page=relative):
+                text = (self.ROOT / relative).read_text(encoding="utf-8")
+                self.assertIn("reference/dashboard.md#words-on-the-board", text)

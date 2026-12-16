@@ -221,13 +221,13 @@ your machine.
 | You press Summarize this session under Show technical details on the project page | Codex, to summarize the focused session and up to three active child sessions |
 | You turn on the Live monitor on a Claude Code session | Haiku through your Claude Code, about once a minute while you view it or a terminal holder keeps it on |
 
-Compass shows what each kind of call sends and where the first time it runs, and again if the
-destination or the kind of content changes. Session summaries run without asking first; the notice
+Compass shows what each call sends and where the first time it runs, and again if the
+destination or the content changes. Session summaries run without asking first; the notice
 appears beside them.
 
-To stop model calls, press Pause all AI use in the page, run `--pause-model-calls` from a shell or
-invoke the skill's `pause` action: it stops all of them, the Live monitor
-included, until you press Resume AI use on the page. `--no-observer-model` does the same for a whole run.
+To stop model calls, press Pause all AI use in the page, run `--pause-model-calls` or invoke the skill's `pause` action. Each
+[stops every model call](../compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)
+until you press Resume AI use. `--no-observer-model` does the same for a whole run.
 Turn off summaries stops session summaries only. Checks that read sessions without a press stay off
 unless you start Compass with `--unasked-readings`.
 
@@ -291,11 +291,9 @@ parent gets a second line, `Waiting on child "title"`. Sessions and the session 
 child even when a filter hides the child. An open question takes precedence over the child wait.
 A reported session end takes precedence in the state label. If the board still publishes a
 question for that session, you can answer it on the session page. Every Sessions row shows a
-status tile beside the title, and the tiles line up in one column. The legend names each tile,
-including Quiet for an observed turn stop, Ended for a reported session end, and State not known
-when Compass cannot name the state. A row waiting on a child
-shows the tile of its own state when Compass knows it. If scanning cannot see a turn end, the
-row also explains that in words. The Goal cell can show a goal, a prompt or an expected outcome
+status tile beside the title. The legend names each tile,
+including Quiet for an observed turn stop, Ended for a reported session end, and [State not known](../compass/skills/compass/reference/dashboard.md#words-on-the-board). A row waiting on a child
+shows the tile of its own state when Compass knows it. If scanning cannot see a turn end, the row says so. The Goal cell can show a goal, a prompt or an expected outcome
 you saved. An empty cell says No goal yet when annotations are available. An unreadable goal says
 Saved goal unavailable. At the far right, a saved check can show a Slightly off course or
 Off course pill while its evidence still matches. Out of date and Goal too vague to check appear

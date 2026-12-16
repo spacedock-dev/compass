@@ -11,7 +11,7 @@ data. The model lane is the one path that can send session content off this mach
 reader's action starts (a focused refresh for a goal line, a press for a reading, or the open of a
 finished session or a press for a session summary) runs without a prior question and shows a
 one-time, non-blocking notice naming what is sent and where, with its off switch beside it. Pause
-all AI use stops every model call, so no session text is sent until you resume
+all AI use stops every model call, so no session text is sent after the pause lands
 ([the list](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)). Turn off summaries stops session summaries alone. Turning on the Live
 monitor starts a Haiku check about once a minute while the session is viewed or a terminal holder
 keeps the lease, and shows its own notice. Unasked checks stay off by default, and
@@ -2508,7 +2508,7 @@ The bounds, all of which hold together:
   refresh that the reader starts; a document navigation never authorizes a call. Quota consent
   does not authorize sending transcripts. This parameter is not per-user authentication: a local
   process can imitate it. The per-session in-flight gate and prompt and time bounds limit that
-  exposure. Pause all AI use stops goal summaries too. No per-run event capability is implemented
+  exposure. No per-run event capability is implemented
   on this route. Goal calls are not charged to the 100-attempt rolling cap below and have no rolling
   cap of their own: what bounds them is one call in flight per session, the refresh guards, and a
   focused refresh reaching only its session and up to three active child sessions.

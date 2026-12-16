@@ -70,7 +70,7 @@ A command that spends or saves (`--drift`, `--summary`, `--monitor`, a goal save
 dashboard when none answers and the selected port can be safely reused. A dead target record can
 be recovered; an unknown target record refuses with its filename. An unrelated record does not
 block startup. That dashboard gets your `--port` but none of your other options. To keep an off
-switch on, start the dashboard yourself first. Off switches saved on the board, such as Pause all AI use, still apply.
+switch on, start the dashboard yourself first. Off switches saved on the board still apply.
 
 ## See what your sessions are doing
 
@@ -105,14 +105,14 @@ Quiet  Claude Code  beta-api
   Resume: claude --resume d4e5f6a7-11111111-2222-4333-8444-555500000004
 ```
 
-- Ignore the first line. It is there for an agent reading the output.
+- Ignore the first line; it is for an agent reading the output.
 - Right now lists sessions waiting on you first, then sessions with a recorded departure, then
-  working sessions. Quiet means a turn stop was observed. State not published means a waiting
-  agent with no recorded turn stop, or no state.
+  working sessions. Quiet means a turn stop was observed. State not published means an agent that is not
+  working and has no recorded turn stop, or no state ([words table](compass/skills/compass/reference/dashboard.md#words-on-the-board)).
 - A `Goal ·` label that starts with `from` or reads `your words` is a saved goal. Other labels
   can identify a draft, which the first check saves.
 - `Not checked yet` matches the label at the right of a board row. Compass needs a reading route,
-  a saved goal, expected outcome or draft it can check, and no recorded check or attempt. Codex
+  a saved goal, expected outcome or draft to check, and no recorded check or attempt. Codex
   rows omit the label. An unsaved prompt you chose in the dashboard stays in that browser, so
   the terminal cannot use it as a draft. If the saved goal is unreadable, the terminal prints
   `Goal: Saved goal unavailable` and offers no prompt. If there are no words to show, it omits
@@ -121,8 +121,7 @@ Quiet  Claude Code  beta-api
   while its evidence still matches. `Out of date` and `Goal too vague to check` also follow
   the row. When Compass has no answer it can show, it leaves out the progress line. Run
   [`--drift`](#check-a-session-for-drift) to see the stored reading in detail.
-- `Resume:` is the command to reopen a stopped session, and it holds the session's id. For a session
-  that is still running, go to the terminal it runs in.
+- `Resume:` reopens a stopped session by its id. For a running session, go to its terminal.
 - The earlier group names the dashboard's published window. A session you marked handled on the
   board stays hidden until it shows new activity.
 

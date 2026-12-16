@@ -61,7 +61,7 @@ check can produce a level.
 
 `pause` sends Pause all AI use to the running dashboard from any shell. It needs no
 session or typed-command check, starts nothing and spends nothing. It stops that dashboard's running
-readings, summaries and Live monitor holders. The success line names the dashboard address and port
+readings, summaries and Live monitor holders; a Find goal call already running finishes. The success line names the dashboard address and port
 that received the pause. Use Resume AI use on the board.
 
 `project` reads this Claude Code session's project label, its sessions and the project brief.

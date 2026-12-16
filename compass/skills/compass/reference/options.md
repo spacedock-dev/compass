@@ -115,8 +115,10 @@ shell. It stops every model call Compass makes, and these are all of them:
 - Find goal.
 - The Live monitor, for a browser tab and for a terminal holder.
 
-A call already running is stopped, and a later press is refused until you
-press Resume AI use on the board. Resume does not restart a stopped job. Charged attempts still
+A call that has not started is refused until you press Resume AI use on the board. A running
+Check progress, long analysis, unasked check, summary or Live monitor call is stopped. A running
+Find goal or Codex goal-line call finishes, and its charge stays spent; no session text is sent
+after the pause lands. Resume does not restart a stopped job. Charged attempts still
 count against the rolling cap. `--no-observer-model` refuses the same calls for a whole run
 instead of until you resume. Turn off summaries is separate and covers session summaries only.
 

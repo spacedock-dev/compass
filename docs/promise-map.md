@@ -243,7 +243,7 @@ The page says beside the reading if `gh` is missing or signed out. The same
 read works for a GitLab merge request your goal names by its URL, through your own `glab` and only on a
 host `glab`'s own configuration already names; a session record never binds a merge request, because
 what Claude Code writes for one is not measured. Otherwise only `github.com` is read, and the Live
-monitor, the unasked lane and every refresh never read it.
+monitor, unasked checks and every refresh never read it.
 Session summaries are Claude Code only, and the outline beside them covers Claude Code and Codex.
 A summary has its own cap of 200 model calls in a rolling twenty-four hours, so it never spends
 the 100 attempts for Check progress, and each one stops at 37 calls, 768 KiB sent and ten minutes.

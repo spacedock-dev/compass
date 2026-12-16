@@ -61,7 +61,7 @@ Ended with a checkmark and State not known with a dashed circle. The warning tri
 A wait on a child, an
 unpublished state or a scan without a turn stop is explained in a secondary text line. Such a
 row still has a tile. A row waiting on a child shows the tile of its own state when Compass knows
-it, Working or Quiet. Otherwise, and for an unpublished state or a scan, it shows State not known.
+it, Working or Quiet. Otherwise, and for an unpublished state or an idle scan with no turn stop, it shows State not known.
 The Words on the board table defines State not known and State not published.
 
 | State | Meaning | Derived from |
