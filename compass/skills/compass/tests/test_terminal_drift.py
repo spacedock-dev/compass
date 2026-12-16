@@ -513,6 +513,38 @@ class ANextStepUnderEveryReasonTest(unittest.TestCase):
                 self.assertIn("your own terminal", out)
                 self.assertNotIn("Add a line", out)
 
+    def test_a_reader_rewriting_a_vague_goal_resumes_an_ended_session_first(self) -> None:
+        for harness, skill in (("claude", False), ("claude", True), ("codex", True)):
+            for end, reason, resume in (
+                (NOW - 100, None, True),
+                (NOW - 1, "settling", True),
+                (None, "revision-after-end", True),
+                (None, "turn-stop", False),
+                (0, None, False),
+            ):
+                with self.subTest(harness=harness, skill=skill, end=end, reason=reason):
+                    board = stored(
+                        harness=harness,
+                        ended_at=end,
+                        reading_eligibility={"ok": reason is None, "reason": reason},
+                    )
+                    board.view = a_view(harness=harness, departures=[])
+                    board.view["lines"][0].update(
+                        state="cant-tell", result="goal too vague to analyze against"
+                    )
+                    code, out, err = drift(
+                        board, harness=harness, in_session=skill, at_shell=not skill
+                    )
+                    self.assertEqual((0, ""), (code, err))
+                    expected = (
+                        GOAL_STEP.split(", then", maxsplit=1)[0]
+                        + ". Resume work in this session before you check progress again."
+                        if resume
+                        else GOAL_STEP
+                    )
+                    self.assertEqual(expected, out.split("Next step: ")[-1].splitlines()[0])
+                    self.assertEqual([], board.posts)
+
     def test_a_reader_reviews_a_later_message_on_the_session_page_before_checking_again(
         self,
     ) -> None:
@@ -1176,17 +1208,13 @@ class SpendTest(unittest.TestCase):
     def test_a_person_whose_reading_finishes_but_whose_view_cannot_be_built_is_told_so(
         self,
     ) -> None:
+        failure = f"Compass couldn't show the progress check. Open the session page. Once it loads, look for the last saved check before trying again. {PAGE}"
         for reason, sentence in (
-            (
-                "derivation-failed",
-                "Compass could not build this session's drift view, so nothing was read or spent.",
-            ),
+            ("derivation-failed", failure),
+            ("unknown", failure),
             (
                 "identity-not-unique",
-                (
-                    "Compass could not uniquely identify this session for its drift view, "
-                    "so nothing was read or spent."
-                ),
+                "Compass couldn't tell which session you meant. Open the board and choose the session.",
             ),
         ):
             with self.subTest(reason=reason):
@@ -1292,6 +1320,53 @@ class SpendTest(unittest.TestCase):
         self.assertIn("What is sent", err)
         self.assertIn(PAGE, err)
         self.assertEqual(1, board.readings_started())
+
+    def test_a_reader_can_find_the_last_check_before_a_press_or_after_joining_one(self) -> None:
+        view = {
+            "harness": "claude",
+            "sid": "abc",
+            "state": "unavailable",
+            "reason": "derivation-failed",
+        }
+        for join in (False, True):
+            with self.subTest(join=join):
+                board = FakeBoard(view=view, finished_view=view, job_polls=1)
+                if join:
+                    board._start({})
+                code, _, err = drift(board)
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    f"Compass couldn't show the progress check. Open the session page. Once it loads, look for the last saved check before trying again. {PAGE}\n",
+                    err,
+                )
+                self.assertEqual(0, board.readings_started())
+
+    def test_a_reader_joining_a_check_gets_the_page_when_the_result_is_missing_or_malformed(
+        self,
+    ) -> None:
+        for problem in ("lost", "unsupported", "missing", "malformed"):
+            with self.subTest(problem=problem):
+                view = a_view()
+                view["lines"][0]["state"] = "unknown"
+                board = FakeBoard(
+                    job_polls=1, finished_view=view, publishes_views=problem != "unsupported"
+                )
+                if problem == "lost":
+
+                    def lost(_project: str, _session: str) -> Any:
+                        raise terminal_drift.Lost("/api/project-context")
+
+                    board.context = lost  # type: ignore[method-assign,assignment]
+                if problem == "missing":
+                    board.finished_view = {"sid": "other"}
+                board._start({})
+                code, _, err = drift(board)
+                self.assertEqual(1, code)
+                self.assertEqual(
+                    f"Compass couldn't show the progress check. Open the session page. Once it loads, look for the last saved check before trying again. {PAGE}\n",
+                    err,
+                )
+                self.assertEqual([], board.posts)
 
     def test_a_person_reads_the_allowance_before_the_reading_is_sent(self) -> None:
         board = FakeBoard()
@@ -2277,6 +2352,20 @@ class RefusalTest(unittest.TestCase):
         self.refuse(
             FakeBoard(a_payload(row)), f"{KEY} · {PAGE} · {terminal_drift.PROMPT_TIME_UNPUBLISHED}"
         )
+
+    def test_a_reader_sees_why_the_saved_goal_cannot_be_checked_instead_of_a_prompt(self) -> None:
+        why = "Compass found a saved goal record for this session but can't read it. Open the session in the version of Compass that saved it."
+        row = a_row(
+            annotation_goal="",
+            annotation_goal_unreadable=True,
+            annotation_goal_why=why,
+            annotation_binding_why="Prefix",
+            first_prompt="Draft",
+            first_prompt_at=NOW,
+        )
+        board = FakeBoard(a_payload(row))
+        self.assertEqual((1, "", why + "\n"), drift(board))
+        self.assertEqual([], board.posts)
 
     def test_a_reader_checks_a_withheld_goal_without_adopting_a_prompt(self) -> None:
         reason = "Compass cannot match this goal safely. Keep a copy outside Compass."

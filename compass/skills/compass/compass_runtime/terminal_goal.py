@@ -23,7 +23,7 @@ class Board(Protocol):
 
 def _goal_lines(row: Mapping[str, Any], payload: Mapping[str, Any]) -> list[str]:
     if row.get("annotation_goal_unreadable"):
-        return ["Goal: Saved goal unavailable"]
+        return [printable(row.get("annotation_goal_why")) or "Goal: Saved goal unavailable"]
     lines = ["Goal: " + (terminal_drift.goal_text(row, payload) or "No goal offered.")]
     source = terminal_drift.goal_source_line(row, payload)
     if source:
@@ -46,7 +46,12 @@ def render(payload: Mapping[str, Any], *, port: int) -> list[str]:
     lines = _goal_lines(row, payload)
     lines.extend(
         note
-        for note in (payload.get("annotate_unreadable"), row.get("annotation_binding_why"))
+        for note in (
+            payload.get("annotate_unreadable"),
+            row.get("annotation_binding_why")
+            if not (row.get("annotation_goal_unreadable") and row.get("annotation_goal_why"))
+            else None,
+        )
         if isinstance(note, str) and note
     )
     if payload.get("annotate") is not True:
@@ -71,6 +76,14 @@ def _snapshot(board: Board, named: Session) -> dict[str, Any] | None:
     return payload if names(row, named.sid) else None
 
 
+def _adopt_refusal(row: Mapping[str, Any]) -> str:
+    if not row.get("annotation_goal_unreadable"):
+        return "No goal candidate is offered to adopt."
+    if why := printable(row.get("annotation_goal_why")):
+        return why + " Your changes weren't saved. Keep a copy of what you typed."
+    return terminal_drift.unavailable_goal_reason(row)
+
+
 def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | str:
     row = payload["session"]
     if payload.get("annotate") is not True or payload.get("annotate_unreadable"):
@@ -84,11 +97,7 @@ def _body(request: GoalRequest, payload: Mapping[str, Any]) -> dict[str, Any] | 
     if request.adopt:
         candidate = terminal_drift.session_goal_candidate(row) or terminal_drift.draft(row, payload)
         if candidate is None or row.get("annotation_goal_unreadable"):
-            return (
-                terminal_drift.unavailable_goal_reason(row)
-                if row.get("annotation_goal_unreadable")
-                else "No goal candidate is offered to adopt."
-            )
+            return _adopt_refusal(row)
         body.update(
             adopt=candidate.source, expected_prompt=candidate.text, expected_prompt_at=candidate.at
         )
@@ -111,9 +120,11 @@ def _save_refusal(answer: Any, subject: str, fallback: str) -> str:
     refusal = answer.get("reason") if isinstance(answer, dict) else None
     if (
         isinstance(refusal, dict)
-        and refusal.get("code") == "unmatchable_session"
+        and refusal.get("code") in ("unmatchable_session", "unreadable_revision")
         and (message := printable(refusal.get("message")))
     ):
+        if refusal["code"] == "unreadable_revision":
+            return message
         return f"{subject} not saved. {message}"
     return fallback
 

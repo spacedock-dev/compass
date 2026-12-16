@@ -220,6 +220,13 @@ spacedock-compass --drift --session claude:ID         # the stored reading, or a
 spacedock-compass --drift again --session codex:ID    # a new reading, or wait on one already running
 ```
 
+If Compass finds a saved goal it can't read, open the session in the version of Compass that
+saved it. Compass keeps the record and refuses edits. Keep a copy of any changes you typed.
+
+If a check says your goal is too vague and the session has ended, save a clearer goal and
+resume work in the session before checking again. If Compass can't show the result, follow
+the session link and look for the last saved check. The check may already have run.
+
 For Codex, `--goal` offers the latest eligible prompt if Compass cannot tell the opening
 prompts apart. If no draft is available, type the goal or open the session page to choose a prompt.
 

@@ -3720,7 +3720,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         changes truth value (decisions.md, DRC-4543).
 
         Each HTTP 200 reply carries `reason`: a closed object for `line_too_long`,
-        `too_many_lines`, `unmatchable_session` or `stale_found_goal`, and null on every other
+        `too_many_lines`, `unmatchable_session`, `unreadable_revision` or `stale_found_goal`,
+        and null on every other
         arm. Line diagnostics come from the store. An identity that cannot
         match a published row uses HTTP 200 with `outcome: refused`, rather
         than the malformed-body 400, so clients receive this structured

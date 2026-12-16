@@ -131,6 +131,13 @@ def published_check() -> str:
     return ABSTENTION_CHECK
 
 
+UNREADABLE_REVISION = (
+    "Compass found a saved goal record for this session but can't read it. "
+    "Open the session in the version of Compass that saved it."
+)
+UNREADABLE_SAVE = (
+    UNREADABLE_REVISION + " Your changes weren't saved. Keep a copy of what you typed."
+)
 NO_GOAL_TYPED = "No goal typed for this session."
 NO_LINES_TYPED = "No expected outcome typed."
 
@@ -2285,6 +2292,8 @@ def _unwritten(
     if key[0] == "claude" and key[1] in store.unproven:
         return _unmatched(reason)
     if _held(store, key):
+        if reason is not None:
+            reason.update(code="unreadable_revision", message=UNREADABLE_SAVE)
         return OUTCOME_UNREADABLE
     # Even repeats and empty labels acknowledge a save without reaching _commit.
     if claude_prefix(*key):
@@ -2543,14 +2552,15 @@ def published(
     # same slots, and the sentence that says "nobody typed here" over a
     # session whose words a reader deleted is the false one this replaces.
     discarded = is_discarded(entry)
+    goal_why = "" if goal else DISCARDED_GOAL if discarded else NO_GOAL_TYPED
+    if held:
+        # A withheld identity does not prove this session owns a record.
+        goal_why = (
+            "" if binding_why in (CLAUDE_ID_UNPROVEN, CODEX_ID_UNPROVEN) else UNREADABLE_REVISION
+        )
     return {
         "goal": goal,
-        # A session held raw has words this build cannot show. "No goal typed" would be a sentence
-        # about a session whose words exist, so it publishes no reason and says so in
-        # `goal_unreadable`.
-        "goal_why": (DISCARDED_GOAL if discarded else NO_GOAL_TYPED)
-        if not goal and not held
-        else "",
+        "goal_why": goal_why,
         "goal_unreadable": held,
         "lines_why": (DISCARDED_LINES if discarded else NO_LINES_TYPED)
         if not lines and not held

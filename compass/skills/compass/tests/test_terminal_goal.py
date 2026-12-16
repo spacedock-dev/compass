@@ -302,6 +302,38 @@ class APersonUsesTheirGoal(LeaseRoute):
         self.assertEqual((1, ""), (code, out))
         self.assertIn("not saved", err)
 
+    def test_a_reader_can_find_the_build_that_saved_an_unreadable_goal_and_keep_their_edit(
+        self,
+    ) -> None:
+        why = "Compass found a saved goal record for this session but can't read it. Open the session in the version of Compass that saved it."
+        refusal = why + " Your changes weren't saved. Keep a copy of what you typed."
+        with self.serving() as port:
+            annotation_store.annotate(
+                self.config, self.state, "claude", SHORT, goal="Private", lines=["Outcome"]
+            )
+            path = Path(annotation_store.store_path(self.config))
+            raw = json.loads(path.read_bytes())
+            raw["entries"][0]["revisions"][0]["lines"][0]["source"] = "future"
+            path.write_text(json.dumps(raw))
+            before = path.read_bytes()
+            args = ("--session", "claude:" + SID)
+            code, out, err = self.command(port, "--goal", *args)
+            self.assertEqual((0, ""), (code, err))
+            self.assertEqual([why], out.splitlines()[:-1])
+            self.assertEqual(
+                (1, "", refusal + "\n"), self.command(port, "--goal", "--adopt", *args)
+            )
+            reply = terminal_client.post(
+                port,
+                "/api/annotate",
+                {"harness": "claude", "sid": SHORT, "goal": "Edit", "expected_resume_id": SID},
+            ).data
+            self.assertEqual("unreadable", reply["outcome"])
+            self.assertIs(False, reply["persisted"])
+            self.assertEqual({"code": "unreadable_revision", "message": refusal}, reply["reason"])
+            self.assertEqual((1, "", refusal + "\n"), self.command(port, "--goal", "Edit", *args))
+            self.assertEqual(before, path.read_bytes())
+
     def test_a_reader_sees_a_withheld_goal_without_a_draft_or_absence_claims(self) -> None:
         sid = "a" * 64
         app = self.app(

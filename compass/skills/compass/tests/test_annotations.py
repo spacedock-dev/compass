@@ -1842,7 +1842,11 @@ class AnnotationOnTheRowTest(unittest.TestCase):
 
         self.assertIs(True, rows[0]["annotation_goal_unreadable"])
         self.assertEqual("", rows[0]["annotation_goal"])
-        self.assertEqual("", rows[0]["annotation_goal_why"])
+        self.assertEqual(
+            "Compass found a saved goal record for this session but can't read it. Open the session in the version of Compass that saved it.",
+            rows[0]["annotation_goal_why"],
+        )
+        self.assertEqual("", rows[0]["annotation_lines_why"])
         self.assertIs(False, rows[1]["annotation_goal_unreadable"])
         self.assertTrue(rows[1]["annotation_goal_why"])
 
@@ -1862,6 +1866,7 @@ class AnnotationOnTheRowTest(unittest.TestCase):
         for row in rows[:-1]:
             self.assertEqual("", row["annotation_goal"])
             self.assertIsNone(row["group"])
+            self.assertEqual("", row["annotation_goal_why"])
             self.assertIsNone(row["annotation_revision"])
             self.assertTrue(row["annotation_goal_unreadable"])
             self.assertIn("Keep a copy", row["annotation_binding_why"])

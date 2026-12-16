@@ -187,7 +187,11 @@ export function IntentSection({ editable }: { readonly editable: boolean }) {
   const stamp = discardStamp(annotation, generated);
   const drafted = intentDrafted(input);
   const why = drafted ? '' : noDraftWhy(session, annotation, payload);
-  const unreadable = storeUnreadable(payload) || (goalUnavailable(session) ? GOAL_UNAVAILABLE : '');
+  const unreadable =
+    storeUnreadable(payload) ||
+    (goalUnavailable(session) ? String(session['annotation_goal_why'] || GOAL_UNAVAILABLE) : '');
+  const explainedBySave =
+    ctx.held.kind(intentKey(session)) === 'unreadable' && status === 'Not saved';
   const key = goalKey(session);
   const saved =
     !editable || unreadable || annotationDiscarded(annotation)
@@ -250,7 +254,9 @@ export function IntentSection({ editable }: { readonly editable: boolean }) {
               {why}
             </p>
           ) : null}
-          {unreadable ? <p className="next-cockpit-held-absent">{unreadable}</p> : null}
+          {unreadable && !explainedBySave ? (
+            <p className="next-cockpit-held-absent">{unreadable}</p>
+          ) : null}
           {goalUnavailable(session) ? <GoalBinding /> : null}
           {stamp ? (
             <div className="next-cockpit-held-stamp">

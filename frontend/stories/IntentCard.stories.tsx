@@ -2545,3 +2545,68 @@ export const ReadSavedGoalOnEndedSession: Story = {
     await expect(goal.getByRole('button', { name: /^What “done” looks like/ })).toBeVisible();
   },
 };
+
+const unreadableGoal =
+  "Compass found a saved goal record for this session but can't read it. Open the session in the version of Compass that saved it.";
+const unreadableSave =
+  unreadableGoal + " Your changes weren't saved. Keep a copy of what you typed.";
+
+export const ReaderOpensAnUnreadableGoal: Story = {
+  args: {
+    setup: {
+      session: {
+        annotation_goal_unreadable: true,
+        annotation_goal_why: unreadableGoal,
+        annotation_lines_why: '',
+        first_prompt: 'Draft',
+        first_prompt_at: FIRST_START,
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    await expect(within(card).getByText(unreadableGoal)).toBeVisible();
+    await expect(within(card).getByRole('textbox', { name: 'Goal' })).toHaveValue('');
+    await expect(card).not.toHaveTextContent(/No goal typed|No expected outcome typed/);
+  },
+};
+
+const refusedEdit = (session: Record<string, unknown>): Story => ({
+  args: {
+    setup: {
+      session,
+      onAnnotate: () =>
+        Response.json({
+          ok: true,
+          outcome: 'unreadable',
+          persisted: false,
+          reason: { code: 'unreadable_revision', message: unreadableSave },
+        }),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('region', { name: 'Goal' });
+    const view = within(card);
+    await enterGoalEditor(view);
+    const goal = view.getByRole('textbox', { name: 'Goal' });
+    await userEvent.type(goal, 'Ship the parser');
+    await userEvent.click(view.getByRole('button', { name: 'Save goal' }));
+    await waitFor(async () => {
+      await expect(
+        card.querySelector('.next-cockpit-held-footer .next-cockpit-held-cue'),
+      ).toHaveTextContent(unreadableSave);
+    });
+    await expect(goal).toHaveValue('Ship the parser');
+    await expect(card.textContent?.split(unreadableGoal)).toHaveLength(2);
+  },
+});
+
+export const ReaderKeepsAnEditAfterAnUnreadableSave = refusedEdit({
+  first_prompt: '',
+  latest_prompt: '',
+});
+export const ReaderSeesTheReasonOnceAfterEditingAnUnreadableGoal = refusedEdit({
+  annotation_goal_unreadable: true,
+  annotation_goal_why: unreadableGoal,
+  annotation_lines_why: '',
+});
