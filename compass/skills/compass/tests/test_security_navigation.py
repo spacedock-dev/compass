@@ -41,6 +41,17 @@ class SecurityTopTest(unittest.TestCase):
             with self.subTest(switch=switch):
                 self.assertIn(f"`{switch}`", top())
 
+    def test_the_summary_says_what_the_release_lookup_sends(self) -> None:
+        # The request carries a User-Agent, not only a version string
+        # (`SECURITY.md#daily-update-checks`), so the summary names every part of it.
+        clause = re.search(r"release lookup \((.*?)\)\.", before_contents(), re.DOTALL)
+        assert clause is not None
+        words = " ".join(clause.group(1).split())
+        self.assertIn("User-Agent", words)
+        for part in ("Compass version", "OS", "architecture"):
+            with self.subTest(part=part):
+                self.assertIn(part, words)
+
     def test_how_to_report_comes_before_the_first_section_and_resolves(self) -> None:
         self.assertIn("(#reporting-a-vulnerability)", before_contents())
         self.assertIn(

@@ -2,8 +2,8 @@
 
 **What can leave this machine, and how to stop it.** Compass reads your agents' session records
 locally and serves one dashboard on `127.0.0.1`. Two things run by default: a quota reading (your
-login token to your own vendor, no session content) and a once-a-day release lookup (a version
-string). The rest starts from something you do, and each has an off switch: model calls through
+login token to your own vendor, no session content) and a once-a-day release lookup (a
+User-Agent naming the Compass version, your OS and architecture). The rest starts from something you do, and each has an off switch: model calls through
 the Claude Code or Codex CLI already on your machine (Pause all AI use, `--no-observer-model`),
 CI check reads through your own `gh` or `glab` (`--no-ci-read`), Work map tracker reads through the
 tracker's own CLI (`--no-plan-trackers`) and counts-only reach nudges to an endpoint you set
