@@ -211,15 +211,12 @@ reading it asks for is stored on the session's page alongside readings from Chec
 ### What calls a model
 
 Compass has no model of its own. When it needs one, it runs the Claude Code or Codex CLI already on
-your machine.
-
-| What happens | Which CLI |
-|---|---|
-| You press Check progress | Claude Code for a Claude Code session (Codex if `claude` is not installed), Codex for a Codex session, and Codex first for other harnesses |
-| You open a finished Claude Code session, press Summarize or Update summary, or request a summary from the terminal | Claude Code, to write the session summary; a stored terminal read spends nothing |
-| You press Find goal | A model reads the prompts you typed to find the session's goal |
-| You press Summarize this session under Show technical details on the project page | Codex, to summarize the focused session and up to three active child sessions |
-| You turn on the Live monitor on a Claude Code session | Haiku through your Claude Code, about once a minute while you view it or a terminal holder keeps it on |
+your machine, signed in as you. Seven things start a call: Check progress, Long analysis, unasked
+checks, Find goal, a goal summary, a session summary and the Live monitor.
+[What each model call sends](../compass/skills/compass/reference/intent-and-drift.md#what-each-model-call-sends)
+gives each one's trigger, content, destination, limit and off switch. Check progress reads a Claude
+Code session with Claude Code and the rest with Codex first, and
+[six harnesses have no reader](../COMPATIBILITY.md#harness-matrix).
 
 Compass shows what each call sends and where the first time it runs, and again if the
 destination or the content changes. Session summaries run without asking first; the notice

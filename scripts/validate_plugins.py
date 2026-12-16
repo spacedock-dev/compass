@@ -238,13 +238,13 @@ ROOT_DOCS = (
 # (AGENTS.md). A new guide under docs/how-to/ needs an entry, set at its size.
 # SECURITY.md is not listed; its own budget comes with its restructure.
 DOC_SIZE_CEILINGS_BYTES = {
-    "README.md": 13752,
+    "README.md": 13749,
     "HOW_TO_USE.md": 5753,
-    "HOW_TO_USE_TERMINAL.md": 33028,
-    "MANUAL.md": 70865,
-    "COMPATIBILITY.md": 60229,
-    "docs/how-it-works.md": 27758,
-    "docs/how-to/01-find-launcher.md": 3262,
+    "HOW_TO_USE_TERMINAL.md": 32813,
+    "MANUAL.md": 57337,
+    "COMPATIBILITY.md": 60019,
+    "docs/how-it-works.md": 27396,
+    "docs/how-to/01-find-launcher.md": 315,
     "docs/how-to/02-old-python.md": 2155,
     "docs/how-to/03-ask-from-a-session.md": 9429,
     "docs/how-to/04-ask-lane.md": 10787,
@@ -258,7 +258,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/how-to/09-opencode-waits.md": 3044,
     "docs/how-to/10-missing-harness.md": 1279,
     "docs/how-to/11-nest-a-run.md": 4005,
-    "docs/how-to/12-check-progress.md": 12975,
+    "docs/how-to/12-check-progress.md": 12954,
     "docs/how-to/13-managed-settings.md": 5341,
     "docs/how-to/14-project-checks.md": 3235,
     "docs/how-to/15-gitlab-pipeline.md": 3679,
@@ -266,21 +266,21 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/how-to/17-work-map.md": 20713,
     "docs/how-to/18-work-map-settings.md": 28409,
     "docs/how-to/19-usage-quota.md": 2612,
-    "docs/how-to/20-status-line.md": 14605,
+    "docs/how-to/20-status-line.md": 14604,
     "docs/how-to/21-reach-nudges.md": 1922,
     "docs/how-to/22-quiet-hours.md": 1717,
     "docs/how-to/23-ports-and-state.md": 7108,
     "docs/how-to/24-stop-dashboard.md": 2123,
     "docs/how-to/25-turn-off.md": 3830,
-    "docs/how-to/26-troubleshooting.md": 1547,
+    "docs/how-to/26-troubleshooting.md": 10252,
     "docs/how-to/27-paseo-plugin.md": 7054,
     "docs/how-to/README.md": 2582,
 }
 # The longest table cell, in words, that MANUAL.md and COMPATIBILITY.md may
 # hold. Same ratchet rule. Set at today's longest cell in each file.
 TABLE_CELL_CEILINGS_WORDS = {
-    "MANUAL.md": 909,
-    "COMPATIBILITY.md": 463,
+    "MANUAL.md": 118,
+    "COMPATIBILITY.md": 133,
 }
 _TABLE_CELL_SPLIT = re.compile(r"(?<!\\)\|")
 

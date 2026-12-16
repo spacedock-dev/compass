@@ -1,5 +1,53 @@
 # Security policy
 
+**What can leave this machine, and how to stop it.** Compass reads your agents' session records
+locally and serves one dashboard on `127.0.0.1`. Two things run by default: a quota reading (your
+login token to your own vendor, no session content) and a once-a-day release lookup (a
+User-Agent naming the Compass version, your OS and architecture). The rest starts from something you do, and each has an off switch: model calls through
+the Claude Code or Codex CLI already on your machine (Pause all AI use, `--no-observer-model`),
+CI check reads through your own `gh` or `glab` (`--no-ci-read`), Work map tracker reads through the
+tracker's own CLI (`--no-plan-trackers`) and counts-only reach nudges to an endpoint you set
+(`--no-reach`). [What each model call sends](compass/skills/compass/reference/intent-and-drift.md#what-each-model-call-sends)
+puts the content, destination, limit and off switch of each call in one table, and
+[how Compass works](docs/how-it-works.md#what-can-leave-your-machine) walks through the rest. The
+sections below are the policy and take precedence over this summary.
+
+**Found a vulnerability?** Please do not open a public issue. [Report it privately](#reporting-a-vulnerability).
+
+**Contents**
+
+- [Scope](#scope)
+- [Launcher parent declarations and group labels](#launcher-parent-declarations-and-group-labels)
+- [Find goal](#find-goal)
+- [Daily update checks](#daily-update-checks)
+- [What launches and what sends](#what-launches-and-what-sends)
+- [Project reads (Spacedock stage strips)](#project-reads-spacedock-stage-strips)
+- [Saved workflow stage conditions](#saved-workflow-stage-conditions)
+- [Repository git reads (the end-of-session probe)](#repository-git-reads-the-end-of-session-probe)
+- [Reaching a session's terminal (the focus command)](#reaching-a-sessions-terminal-the-focus-command)
+- [Usage quota reads (the quota fetcher)](#usage-quota-reads-the-quota-fetcher)
+- [Light harness usage (asking a harness a bounded question)](#light-harness-usage-asking-a-harness-a-bounded-question)
+- [Antigravity directions (a directions-only transcript read)](#antigravity-directions-a-directions-only-transcript-read)
+- [Off-machine nudges (reaching the operator away from the desk)](#off-machine-nudges-reaching-the-operator-away-from-the-desk)
+- [Process lifecycle: written paths, and `/api/shutdown`](#process-lifecycle-written-paths-and-apishutdown)
+- [Unasked checks](#unasked-checks)
+- [Session ends](#session-ends)
+- [Delivery records](#delivery-records)
+- [Dismissals](#dismissals)
+- [Local history (the session history store)](#local-history-the-session-history-store)
+- [Irreversible actions (hook-side destructive-shape matching)](#irreversible-actions-hook-side-destructive-shape-matching)
+- [The ask lane (`ask_operator`)](#the-ask-lane-ask_operator)
+- [Hand-off requests (one verb into a session)](#hand-off-requests-one-verb-into-a-session)
+- [Operator-cockpit prototype](#operator-cockpit-prototype)
+- [The Compass plugin for Paseo](#the-compass-plugin-for-paseo)
+- [Published text (credential redaction)](#published-text-credential-redaction)
+- [Known and accepted](#known-and-accepted)
+- [Dependency checks](#dependency-checks)
+- [Release workflow (the deploy key)](#release-workflow-the-deploy-key)
+- [Merge queue re-queue (the queue token)](#merge-queue-re-queue-the-queue-token)
+- [Reporting a vulnerability](#reporting-a-vulnerability)
+- [Supported versions](#supported-versions)
+
 ## Scope
 
 Compass ships three kinds of component that touch the network. The dashboard server

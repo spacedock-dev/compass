@@ -1,14 +1,13 @@
 # How-to guides
 
-Step-by-step guides to set up Compass, in the order most people need them. Each is one task
-your coding agent can follow.
+Step-by-step guides in the order most people need them. Each is one task your agent can follow.
 
 The plugin install gets you the dashboard. For Claude Code it registers the ask-lane MCP server
-and ten lifecycle events. What is left is configuration a plugin does not write: Claude Code's
+and ten lifecycle events. What is left is configuration it cannot write: Claude Code's
 `Notification` hook, Codex's hook approval and MCP registration, Antigravity's status line, a
-relocated store. These guides cover them.
+relocated store.
 
-Every command and snippet in guides 1 to 16 and 19 to 26 was run before it was written down, except
+Every command in guides 1 to 16 and 19 to 26 was run before it was written down, except
 guide 24's port commands. Where something could not be run, the guide says so.
 Each setup guide ends with Check it worked, and says so where it was not run.
 
@@ -51,6 +50,8 @@ Each setup guide ends with Check it worked, and says so where it was not run.
 20. [Show waiting sessions and quota in the Claude Code status line](20-status-line.md)
 21. [Reach nudges away from the desk](21-reach-nudges.md)
 22. [Quiet hours](22-quiet-hours.md)
+
+No alert? [No notifications](26-troubleshooting.md#no-notifications).
 
 ## 7. Run the dashboard
 

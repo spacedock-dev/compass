@@ -6,7 +6,8 @@ Return to [start, status and stop](../SKILL.md#start).
 
 ## Notifications
 
-Three paths manage Claude's needs-input state, and a question registered through the ask lane is a
+[The harness matrix](https://github.com/spacedock-dev/compass/blob/main/COMPATIBILITY.md#harness-matrix) says which harnesses report a wait at all, and whether a wait raises a
+desktop notification. Three paths manage Claude's needs-input state, and a question registered through the ask lane is a
 fourth alert rather than needs-input state. On macOS the server can deliver native notifications
 through `osascript`, even with no dashboard tab open. Find Desktop notifications in Settings. Gate alerts have a 60-second per-session
 cooldown and a 15-second lane-wide floor; questions have their own 15-second floor. Linux and
@@ -44,8 +45,8 @@ you have given none. Pause all AI use stops both providers. A pause followed by 
 clears the Codex grant. With the startup flag off, neither the toggle nor the Needs you cue appears.
 It checks on an observed state
 change rather than every turn, it raises a departure and never a reassurance, and it stops at a
-limit of three per session and twelve per rolling day, with a fifteen-minute floor. It reads your typed goal alone, never your expected outcome
-lines, and a session with lines and no goal is not checked this way. On a Claude Code session it also reads the checks
+limit of three per session and twelve per rolling day, with a fifteen-minute floor. It reads your typed goal and your messages, never the agent's messages or
+your expected outcome lines, and a session with lines and no goal is not checked this way. On a Claude Code session it also reads the checks
 and commands that failed, with their output, so a failing test or CI run against your goal can raise a departure while
 you are away; a check that passed is never sent, because the lane does not reassure. A shell call that also held a
 run that passed, ran more than one thing, or whose output is not one failed check's own is sent without its

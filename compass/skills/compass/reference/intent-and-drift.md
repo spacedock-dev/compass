@@ -263,7 +263,8 @@ check is off" with the whole reason. When no reader is available on this machine
 stands in place of the control. An acceptance of each provider's checks enables that control (the
 captain's of Codex's case review on 2026-09-14; the owner's of Claude Code on 2026-10-02, after its
 scored runs failed): a
-Claude Code session is read by Claude Code when `claude` is on PATH and by Codex otherwise, and the
+Claude Code session is read by Claude Code when `claude` is on PATH and by Codex otherwise
+([which reader reads which harness](https://github.com/spacedock-dev/compass/blob/main/COMPATIBILITY.md#harness-matrix)), and the
 evidence stays readable
 whether or not you ask for a reading. A press that waits on the server shows a spinner and a busy
 label ("Saving…", "Starting…") and takes no second press until it is answered, and when the progress controls
@@ -448,3 +449,18 @@ may be removed while its receipt cleanup remains unconfirmed. `Analysis cleanup 
 keeps the long job blocked and the previous reading visible; it is not completion or permission
 to start another job.
 
+## What each model call sends
+
+Compass has no model of its own. Each call below runs the Claude Code or Codex CLI already on your machine, signed in as you, and counts against your plan or API usage. The table summarizes. [SECURITY.md](https://github.com/spacedock-dev/compass/blob/main/SECURITY.md#observer-model-calls) is the authority on what each call sends and how much.
+
+| Call and what starts it | What it sends | Where it goes | Limit | Off switch |
+|---|---|---|---|---|
+| **Check progress**, when you press it | Your goal, your messages and the agent's messages (each redacted, up to 1,000 characters, the newest reply that ended a turn whole up to 16,384), the checks run with the last 180 characters of each result, the files written, and every other command as its masked line and exit status. Your own `gh` or `glab` also reads one pull request's or merge request's CI checks | Claude Code for a Claude Code session, Codex first for every other harness ([which reader reads which harness](https://github.com/spacedock-dev/compass/blob/main/COMPATIBILITY.md#harness-matrix)) | 100 attempts per rolling 24 hours, one in flight per session, 180 seconds | Pause all AI use, `--no-observer-model`; Read pull request status or `--no-ci-read` stops the CI read alone |
+| **Long analysis**, when you press Start long analysis on a Claude Code session | The same evidence in up to 16 windows, then one final call | Claude Code or Codex, as the route says | 17 calls at most, each prompt up to 512 KiB by default (2 MiB at most), 16 MiB in all, each reply 8,192 bytes. Drawn from the same 100 attempts | Pause all AI use, `--no-observer-model` |
+| **Unasked checks**, when you start Compass with `--unasked-readings`; nobody presses anything | Your goal and your messages. Never the agent's messages or your outcome lines. Failed commands only, on Claude Code | Claude Code for most sessions, Codex for a Codex session; Codex also needs its stored Allow | 3 per session and 12 per rolling 24 hours, one running on the whole board, 15 minutes between checks of one session. Not charged to the 100 | Leave the flag off, which is the default; Pause all AI use, `--no-observer-model` |
+| **Find goal**, when you press it | The prompts you typed in one session, masked: at most 40, 24,000 characters. Nothing from the agent | The route Check progress names for that harness | Counted in the 100 attempts. A press with no prompts, or no CLI, is free | Pause all AI use, `--no-observer-model` |
+| **Goal summary**, when you press Summarize this session under Show technical details on the project page | Redacted words from the focused session and up to three active child sessions, in a prompt of at most 16 KiB | Codex | No rolling limit. One in flight per session, 60 seconds | Pause all AI use, `--no-observer-model` |
+| **Session summary**, when you open a finished Claude Code session, press Summarize or Update summary, or ask from the terminal | Your words, the agent's replies and check names with their result, redacted, in parts | Claude Code | 37 calls, 768 KiB and 600 seconds for one summary, and 200 calls per rolling 24 hours of their own | Turn off summaries; Pause all AI use, `--no-observer-model` |
+| **Live monitor**, when you turn it on for a Claude Code session, then about once a minute after new work, while the session is on screen or a terminal holder keeps it on | Your saved goal and the recent turns: your messages, the agent's replies, the checks with their result, other commands as masked lines with exit status, and the paths of files written. No tool output | Haiku, through Claude Code | A prompt of 6,000 characters, a reply of 2,048 bytes, 45 seconds, 30 checks per session per 30 minutes and 240 per rolling 24 hours, apart from the 100 | Switch it off on the page, or `monitor off`; Pause all AI use, `--no-observer-model` |
+
+A stored result costs nothing to read again, and a call that sends nothing is not charged. The limits above are the shipped defaults.

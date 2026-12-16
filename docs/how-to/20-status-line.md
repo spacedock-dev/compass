@@ -33,7 +33,7 @@ What the line says, and when it says nothing:
   out when it is zero, when the dashboard is not running, or when the file is more than a minute old.
   While nothing is collecting, the dashboard restamps a file whose content has not changed every 15 seconds,
   so a state that changes only with the passing of time is not seen until the next event or collection.
-- `waits not reported for Cursor, Droid` names the harnesses on your board that cannot say when they are
+- `waits not reported for Goose, Droid` names the harnesses on your board that cannot say when they are
   waiting, so a quiet line is not read as a quiet board. These are the names the board's coverage note uses.
 - `5h 82% resets in 2h 9m` is whichever of the five-hour and seven-day windows is the more used. Claude
   Code supplies it, only for Pro and Max subscriptions and only after the session's first reply. A window
