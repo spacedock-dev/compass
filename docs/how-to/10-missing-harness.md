@@ -3,7 +3,7 @@
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 
 A collector skips a store it cannot read rather than taking the dashboard down, so a wrong path and an
 idle machine look identical on the board. `--diagnose` checks local paths and reports what it
@@ -22,3 +22,5 @@ Two traps in reading its output, both reproduced:
   still printed `[ok  ] <Harness> 0 session(s)`, with the real problem further down under the stores.
 - **The `overrides` line is narrower than it reads.** It lists only the per-harness store variables,
   so `COMPASS_HOME` can move everything Compass writes while that line still says `none`.
+
+[A harness is missing](26-troubleshooting.md#a-harness-is-missing) says what each result means and what to do about it.

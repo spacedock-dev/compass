@@ -3,7 +3,7 @@
 ## Before you start
 
 - Codex with the Compass plugin installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 
 Codex runs Compass's hooks only after you trust them, and skips untrusted ones silently,
 so Codex sessions stay scan-only until then. On Codex 0.177.4:

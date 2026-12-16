@@ -6,7 +6,7 @@ dashboards on different ports coexist, each with its own state file.
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - **Security.** `--host 0.0.0.0` lets whatever reaches the port read and act on the whole board, with no authentication. Try the ssh tunnel below first. [SECURITY.md](../../SECURITY.md#known-and-accepted) states the scope.
 
 ## Point each client at the new port

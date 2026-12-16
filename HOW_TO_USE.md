@@ -8,7 +8,7 @@ else is.
 
 Links to a section of the old page land here, and each line below points to the guide that holds it.
 
-- <a id="find-the-copy-your-commands-will-run"></a>[Find the copy your commands will run](docs/how-to/01-find-launcher.md)
+- <a id="find-the-copy-your-commands-will-run"></a>[Find the copy your commands will run](docs/how-to/26-troubleshooting.md#several-installed-copies)
 - <a id="when-python3-is-older-than-312"></a>[When `python3` is older than 3.12](docs/how-to/02-old-python.md)
 - <a id="ask-compass-from-inside-a-session"></a>[Ask Compass from inside a session](docs/how-to/03-ask-from-a-session.md)
 - <a id="let-a-session-ask-you-a-question"></a>[Let a session ask you a question](docs/how-to/04-ask-lane.md)

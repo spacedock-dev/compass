@@ -8,9 +8,10 @@ reader and where. The first check runs on your press and shows a notice about th
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - A running dashboard, open in your browser, and a session on its board.
-- Claude Code or Codex installed. Either reads the session, and whichever one does draws from your AI allowance.
+- Claude Code or Codex installed **and signed in**. Either reads the session, and whichever one does draws from your AI allowance.
+  Signed out, the check spends nothing and says so: "Claude Code said it is not logged in", then "Next step: Sign in to Claude Code on this machine, then check progress again."
 - **Security.** A check sends session text to your model provider; **What is sent** shows what and where before you press. [SECURITY.md](../../SECURITY.md#long-analysis) has the long-analysis limits and data handling.
 
 With no saved goal, the check adopts the goal drafted from your first

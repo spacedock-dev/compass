@@ -2,14 +2,14 @@
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 - A Claude Code or Codex coordinator, and a running dashboard that each child harness reports to.
 - Codex hooks approved, when a child runs under Codex. [Approve Codex lifecycle hooks](06-codex-hooks.md) says how.
 
 Keep Compass running and each child harness reporting to it. A declaration links
 only to a parent already visible on that board; it creates no row. From a Claude Code
 coordinator's shell commands, `CLAUDE_CODE_SESSION_ID` names that coordinator (measured on
-Claude Code 2.1.325). After [choosing the installed copy](01-find-launcher.md):
+Claude Code 2.1.325). After [choosing the installed copy](26-troubleshooting.md#several-installed-copies):
 
 ```bash
 COORDINATOR_SID="$CLAUDE_CODE_SESSION_ID"

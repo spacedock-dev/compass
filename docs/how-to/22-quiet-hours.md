@@ -2,7 +2,7 @@
 
 ## Before you start
 
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 
 When configured, Compass suppresses non-urgent notifications (native popups, unasked checks,
 tripwire alerts, and reach nudges) during a specified local time window. Set it:

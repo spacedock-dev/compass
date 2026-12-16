@@ -80,13 +80,14 @@ class GuidesKeepTheirSnippetsTest(unittest.TestCase):
         self.assertIn("unset SKILL", skill_snippets()[0])
         self.assertEqual(18, len(skill_snippets()), "Every snippet moved with its guide")
 
-    def test_every_guide_that_runs_a_skill_snippet_links_the_one_that_sets_it(self) -> None:
+    def test_every_guide_that_runs_a_skill_snippet_links_the_section_that_sets_it(self) -> None:
         for guide in GUIDES[1:]:
             source = (ROOT / guide).read_text(encoding="utf-8")
             if not any("$SKILL" in block for block in FENCED_BASH.findall(source)):
                 continue
             with self.subTest(guide=guide):
-                self.assertIn("(01-find-launcher.md)", source)
+                self.assertIn("(26-troubleshooting.md#several-installed-copies)", source)
+                self.assertNotIn("(01-find-launcher.md)", source)
 
 
 @unittest.skipUnless(os.name == "posix" and BASH, "The documented snippets use POSIX Bash")
@@ -264,7 +265,13 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
         for snippet in snippets:
             with self.subTest(snippet=snippet):
                 # Each example gets the same validated selection, never a real launcher.
-                script = snippets[0] if snippet == snippets[0] else snippets[0] + "\n" + snippet
+                # Guide 05 sets PORT once on its own line, so a reader's shell has it by the
+                # time the check commands run.
+                script = (
+                    snippets[0]
+                    if snippet == snippets[0]
+                    else snippets[0] + "\nPORT=4553\n" + snippet
+                )
                 result = self.run_snippet(script, str(chosen) + "\n")
                 self.assertEqual(0, result.returncode, result.stderr)
                 calls = self.recorded_calls()
@@ -295,7 +302,10 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
                         # The check steps feed the board a hook event the way a harness would.
                         self.assertEqual(str(chosen / "launch.py"), call[0])
                         self.assertEqual(str(chosen / "event_hook.py"), call[1])
-                        self.assertIn(call[2:], [["claude"], ["codex"], ["claude", "4871"]])
+                        self.assertIn(
+                            call[2:],
+                            [["claude"], ["codex"], ["claude", "4871"], ["claude", "4553"]],
+                        )
                     elif len(call) > 1 and Path(call[1]).name == "notify_hook.py":
                         # Guide 05's Notification check names the board by URL, not by port.
                         self.assertEqual(str(chosen / "launch.py"), call[0])

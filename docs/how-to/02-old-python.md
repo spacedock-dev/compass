@@ -3,7 +3,7 @@
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 
 Every hook, the MCP server and the start command run through `launch.py`, so an older `python3`
 gets one sentence instead of a traceback. Claude Code shows it once, when a session starts, as a

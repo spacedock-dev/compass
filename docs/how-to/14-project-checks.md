@@ -3,7 +3,7 @@
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
-- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- Set `SKILL` to your Compass skill directory, as [Several installed copies](26-troubleshooting.md#several-installed-copies) shows.
 
 Compass counts a command as a check when it is a known test or lint runner, or a test, lint or build script
 that a project's own `package.json`, Makefile or justfile declares. A custom script or `bazel test //...` is
