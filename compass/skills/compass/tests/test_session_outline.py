@@ -2719,10 +2719,9 @@ class SessionOutlineTest(unittest.TestCase):
 class OutlineResumeTest(unittest.TestCase):
     """A growing record keeps its outline progress, and no answer rests on unconfirmed bytes.
 
-    Every test compares against an oracle: one fresh read of the final bytes with a large
-    allowance. An answer may be incomplete, or complete and equal to it, never complete and
-    different. A grown record that fits one refresh is read again from zero, so a test of
-    resuming reads with an allowance its record exceeds.
+    Compare completed answers with a fresh read of the final bytes, except when a check
+    reuses a discarded Read id. A grown record that fits one refresh is read again from zero,
+    so a test of resuming reads with an allowance its record exceeds.
     """
 
     def setUp(self) -> None:
@@ -4172,6 +4171,34 @@ class OutlineResumeTest(unittest.TestCase):
 
     def test_the_reader_sees_no_file_after_a_late_write_failure(self) -> None:
         self.check_reused_call("write created gap fail")
+
+    def test_the_reader_sees_a_check_under_the_later_request_when_it_reuses_a_paged_read_id(
+        self,
+    ) -> None:
+        transcript = Transcript(Path("/nonexistent/compass-review"))
+        transcript.prompt("First request")
+        call = transcript.call("Read", {"file_path": "a.py"})
+        transcript.result(call, "contents", is_error=False)
+        for n in range(16):
+            transcript.prompt(f"next {n} " + "pad " * 36)
+        transcript.calls = 0
+        self.assertEqual(call, transcript.call("Bash", {"command": "pytest tests/A.py"}))
+        transcript.result(call, "1 passed", is_error=False)
+        for n in range(10):
+            transcript.prompt(f"after {n} " + "pad " * 36)
+        transcript.save(self.path)
+
+        def requests(answer: dict[str, Any]) -> list[str]:
+            return [b["prompt"]["title"] for b in answer["blocks"] for _ in b["checks"]]
+
+        self.assertEqual(["First request"], requests(self.oracle()))
+        for _ in range(60):
+            paged = self.poll(self.small)
+            if paged["coverage"]["complete"]:
+                break
+        self.assertTrue(paged["coverage"]["complete"])
+        (request,) = requests(paged)
+        self.assertTrue(request.startswith("next 15 "), request)
 
     def test_the_reader_sees_a_repeated_check_under_its_first_request(self) -> None:
         transcript = self.large(8)

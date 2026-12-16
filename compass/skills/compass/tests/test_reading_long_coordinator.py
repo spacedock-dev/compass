@@ -17,6 +17,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    drift_view,
     observer,
     reading,
     reading_evidence,
@@ -541,6 +542,64 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         )
         self.assertEqual(reading.RESULT_DEPARTURE, assessment["criteria"]["line_1"]["result"])
 
+    def copied_case(self, copies: int, expected_open: int) -> annotation_store.Annotation:
+        # History keeps only the latest direction time. Count all open directions
+        # on the page using the exact facts handed to history.
+        with mock.patch.object(
+            reading_evidence, "capture", wraps=reading_evidence.capture
+        ) as capture:
+            saved = self.actual_case(history=True, copies=copies)
+        row = dict(self.fixture.row)
+        row.update({f"annotation_{k}": v for k, v in annotation_store.published(saved).items()})
+        context = {"semantic": {"facts": list(capture.call_args.args[1])}}
+        view = drift_view.derive(row, {"annotate": True}, context)
+        self.assertEqual(expected_open, view["unsettled_count"])
+        return saved
+
+    def test_a_reader_keeps_the_long_check_level_after_pasting_a_correction(self) -> None:
+        saved = self.copied_case(copies=2, expected_open=0)
+        fixture = self.fixture
+        key = reading_evidence.project_key(fixture.row)
+        verdict = reading_evidence.held(
+            saved,
+            fixture.row,
+            mark=semantic_history.mark_for(fixture.config, fixture.env.state, key),
+            transcript_bytes=os.stat(fixture.source.path).st_size,
+            floor=annotation_store.direction_floor(saved, fixture.row),
+        )
+        record = saved["reading_evidence"]
+        assert record is not None
+        self.assertEqual(
+            (None, [{"at": fixture.now, "outcome": "high"}], reading_evidence.Held(True)),
+            (record["direction_at"], saved.get("check_attempts"), verdict),
+        )
+
+    def test_a_reader_still_has_an_open_direction_before_a_copied_correction(self) -> None:
+        saved = self.copied_case(copies=1, expected_open=1)
+        evidence = self.fixture.collection.evidence
+        assert evidence is not None
+        copy, first = [f for f in evidence.facts if f["type"] == "user_message"]
+        self.assertLess(first["at"], copy["at"])
+        record = saved["reading_evidence"]
+        assert record is not None
+        self.assertEqual(first["at"], record["direction_at"])
+        self.assertEqual(
+            [{"at": self.fixture.now, "outcome": "not_enough"}], saved.get("check_attempts")
+        )
+
+    def test_a_reader_sees_both_lines_confirmed_by_passing_ci_in_a_completed_long_check(
+        self,
+    ) -> None:
+        with mock.patch.object(finalization, "completed", wraps=finalization.completed) as publish:
+            saved = self.actual_case(history=True, settled=True, passing_ci=True)
+        diagnostic = saved["long_diagnostic"]
+        assert diagnostic is not None
+        self.assertEqual("completed", diagnostic["outcome"])
+        self.assertEqual(
+            [{"at": self.fixture.now, "outcome": "none_or_low"}], saved.get("check_attempts")
+        )
+        self.assertEqual({"goal", "line_1"}, publish.call_args.kwargs["on_a_check"])
+
     def test_a_reader_keeps_one_check_for_a_long_reading_with_two_calls(self) -> None:
         saved = self.actual_case(history=True, settled=True)
         self.assertEqual([{"at": self.fixture.now, "outcome": "high"}], saved.get("check_attempts"))
@@ -761,6 +820,8 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         preflight: str = "",
         target_change: str = "",
         history: bool = False,
+        passing_ci: bool = False,
+        copies: int = 0,
         settled: bool = False,
         keep_after_snapshot: bool = False,
         final_reply: str = "",
@@ -768,11 +829,31 @@ class ActualLongCoordinatorTest(unittest.TestCase):
         fixture = worker_tests.GuardedNativeWorkerTest()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
-        if unstopped != "ci":
-            fixture.goal = "Keep the retry safe."
-        fixture.make_case(
-            ci_state="ready" if unstopped == "ci" else "unbound", large=unstopped == "evidence"
-        )
+        if passing_ci:
+            # Leave CI as the only check and the final reply as the only agent message.
+            say = fixture.source.say
+
+            def final_only(_text: str, stop: str = "end_turn") -> None:
+                if stop == "end_turn":
+                    say("The retry check passed.")
+
+            with (
+                mock.patch.object(fixture.source.parent, "bash"),
+                mock.patch.object(fixture.source, "say", side_effect=final_only),
+            ):
+                fixture.make_case(ci_state="ready")
+        else:
+            if unstopped != "ci":
+                fixture.goal = "Keep the retry safe."
+            fixture.make_case(
+                ci_state="ready" if unstopped == "ci" else "unbound", large=unstopped == "evidence"
+            )
+        if copies:
+            assert fixture.collection.evidence is not None
+            prompts = [f for f in fixture.collection.evidence.facts if f["type"] == "user_message"]
+            fixture.row[reading.COPIED_PROMPTS] = [
+                {"fact_id": f["fact_id"]} for f in prompts[:copies]
+            ]
         if keep_after_snapshot:
             self.assertIsNone(fixture.row.get("annotation_settled_through"))
             self.assertEqual(
@@ -898,10 +979,36 @@ class ActualLongCoordinatorTest(unittest.TestCase):
                 return popen([sys.executable, "-c", f"print({value!r})"], **kwargs)
             if command[0] == "/owned/gh":
                 ci_calls.append(command)
+                if passing_ci:
+                    response = (
+                        {"headRefOid": "a" * 40, "number": 12, "state": "OPEN", "mergeCommit": None}
+                        if "view" in command
+                        else [
+                            {
+                                "name": "retry-ci",
+                                "state": "SUCCESS",
+                                "bucket": "pass",
+                                "completedAt": "2026-09-24T03:00:00Z",
+                            }
+                        ]
+                    )
+                    return popen(
+                        [sys.executable, "-c", f"print({json.dumps(response)!r})"], **kwargs
+                    )
                 return popen([sys.executable, "-c", "print('{}')"], **kwargs)
             if command[0] != "/owned/claude":
                 return popen(command, **kwargs)
             calls.append(command)
+            if passing_ci:
+                script = (
+                    "import json; print(json.dumps({'version':1,'candidates':[]}))"
+                    if len(calls) == 1
+                    else "import sys,json,re; p=sys.stdin.read(); "
+                    "n=int(re.search(r'^\\[(\\d+)\\] ci_check.*retry-ci',p,re.M)[1]); "
+                    "row={'result':'consistent','cites':[n],'detail':''}; "
+                    "print(json.dumps({'goal':row,'line_1':row}))"
+                )
+                return popen([sys.executable, "-c", script], **kwargs)
             script = (
                 "import sys,json,re; p=sys.stdin.read(); "
                 "n=int(re.search(r'^\\[(\\d+)\\] tool_report.*pytest tests/retry.py',p,re.M)[1]); "

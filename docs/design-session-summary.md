@@ -1605,13 +1605,20 @@ keep physical order within each stream, even when its clock moves backward. Stre
 time, parent first and then stream name at ties. Gaps break groups in their own stream. All retained
 facts contribute to check reconciliation before the display cap is applied.
 
-Within one record, the first row for a call sets its place in the outline. The last call
+When Compass reads a record in one pass, the first row for a call id sets its place in the
+outline. A paged read keeps that position across updates for calls it retains. The last call
 input, last hook rewrite and last result for that id determine what appears there, even
 when they fall in different updates. Until the forward read reaches the end, the checkpoint
 keeps verified line locations for resolved shell and write calls within its existing limits.
 A later result can then use the original input. Within that read, a repeated call or a rewrite
 after a result queues a replay so the new facts replace the earlier ones before the outline
-can finish. Read-only tools such as Read produce no outline facts and need no such history.
+can finish.
+
+To bound the checkpoint, Compass drops resolved read-only calls, such as Read, that leave
+no outline facts. If a later Bash check reuses a dropped call's id, a paged outline can
+finish with the check under the later prompt. A whole read puts the same check under the
+prompt that led to the read-only call. Restarting after an append does not restore a position
+that the next paged read drops again.
 
 A later recorded write can withdraw a project declaration, a reader-listed script or a script-shell
 assumption used to classify an earlier check. The source carries the canonical withdrawal union
@@ -1681,7 +1688,7 @@ the identity, so a record that grows keeps its progress. A growing record resume
    were read in full. A stream stopped on a limit is never confirmed and is not marked
    unconfirmed: its limit already keeps the outline incomplete.
 5. **A row naming an earlier call.** After a resume, Compass keeps the first position of a
-   resolved call if the repeated input matches, including its time, directory and effective
+   retained resolved call if the repeated input matches, including its time, directory and effective
    command. It checks a hook rewrite against the command that ran and classifies a later
    result again to compare the facts the outline shows. The checkpoint keeps digests and
    line locations for up to 256 recent resolved shell and write calls per stream after the

@@ -211,3 +211,23 @@ No measured store has both tables populated. Choosing either table could hide cu
 We have no evidence that matching IDs identify the same session across versions or that
 different IDs rule out a duplicate. A single row in the other table settles the decision,
 even if its columns are unfamiliar or the first table filled the board's 200-row limit.
+
+Compass reads both layouts and checks the schema in one SQLite read transaction per database.
+A single commit can add sessions to both tables. The listing sees either side of that commit
+in full. Compass ends the transaction before reading messages and parts.
+
+A missing table can mean the other layout holds all the sessions. A view with a missing
+backing table leaves the listing uncertain. Compass also warns when neither layout can be
+read, even with Work map off. A database with no schema and a lone empty 2.x session table
+with fewer columns are two known empty cases.
+
+For a whole OpenCode store failure, the board publishes a fixed sentence in
+`harnesses[].error` and an action code in `harnesses[].next_step`.
+
+| When | Code | Server message |
+|---|---|---|
+| Compass cannot open the database, a lock blocks the first read, or the transaction cannot start or finish | `refresh_board` | Compass couldn't read all OpenCode sessions. Some sessions may be missing. Try refreshing the board. |
+| After obtaining a snapshot, Compass finds rows in both layouts or cannot establish a complete listing | `check_opencode` | Compass can't list all OpenCode sessions. Check your sessions in OpenCode. |
+
+If separate databases call for both actions, `check_opencode` takes precedence. Refreshing
+cannot settle which table holds the reader's work. A successful collection omits `next_step`.

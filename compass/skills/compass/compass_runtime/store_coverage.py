@@ -62,6 +62,7 @@ def capture(
 @dataclass
 class HarnessReport:
     error: str | None = None
+    next_step: str | None = None
 
 
 # The board needs store warnings even when Work map coverage is off.
@@ -84,12 +85,14 @@ def collecting(harness: str | None) -> Iterator[HarnessReport]:
             coverage.harness = previous
 
 
-def report_unread_store(message: str) -> None:
+def report_unread_store(message: str, *, next_step: str | None = None) -> None:
     """Keep readable siblings while warning both views about a whole missing store."""
     mark_unread()
     report = _harness_report.get()
-    if report is not None:
+    # A retry for another database cannot resolve an incomplete OpenCode listing.
+    if report is not None and report.next_step != "check_opencode":
         report.error = message
+        report.next_step = next_step
 
 
 def tracking() -> bool:

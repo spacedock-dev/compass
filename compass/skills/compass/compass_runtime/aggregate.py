@@ -954,6 +954,8 @@ class Application:
                 try:
                     out_sessions.extend(spec.collect(config, state, now, window_hours, show_all))
                     harness["error"] = report.error
+                    if report.next_step is not None:
+                        harness["next_step"] = report.next_step
                 except Exception as e:  # noqa: BLE001 — one broken harness must not take down the rest
                     store_coverage.mark_unread()
                     harness["error"] = f"{type(e).__name__}: {e}"

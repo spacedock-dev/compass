@@ -72,6 +72,21 @@ def discover(config: RuntimeConfig, _state: RuntimeState) -> bool:
     return store_coverage.discover_sqlite_store(config, "opencode.data", *_DB_GLOB)
 
 
+def _incomplete_listing() -> None:
+    store_coverage.report_unread_store(
+        "Compass can't list all OpenCode sessions. Check your sessions in OpenCode.",
+        next_step="check_opencode",
+    )
+
+
+def _retry_read() -> None:
+    store_coverage.report_unread_store(
+        "Compass couldn't read all OpenCode sessions. Some sessions may be missing. "
+        "Try refreshing the board.",
+        next_step="refresh_board",
+    )
+
+
 def _session_rows(
     con: Any,
     state: RuntimeState,
@@ -91,6 +106,13 @@ def _session_rows(
                 ).fetchall()
             )
         except sqlite3.Error as exc:
+            # Deferred BEGIN takes its snapshot on the first read. A lock here
+            # says nothing about the layout. Extended codes keep the low byte.
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF in (
+                sqlite3.SQLITE_BUSY,
+                sqlite3.SQLITE_LOCKED,
+            ):
+                raise
             last = exc
             continue
         layout = "session_v2" if select == _SESSION_SELECTS[-1] else "session"
@@ -98,9 +120,7 @@ def _session_rows(
             # Matching IDs across versions do not establish that the sessions are the same.
             if _other_layout_empty(con, layout, empty_layouts):
                 return rows
-            store_coverage.report_unread_store(
-                "Compass can't list all sessions. Check your sessions in OpenCode."
-            )
+            _incomplete_listing()
             return None
         empty_layouts.add(layout)
     # An empty read rules out sessions only in its own layout. The other table
@@ -109,12 +129,13 @@ def _session_rows(
     if empty_layouts:
         empty = _other_layout_empty(con, next(iter(empty_layouts)), empty_layouts)
     else:
-        empty = _empty_v2_store(con)
+        empty = _empty_v2_store(con) or store_coverage.database_has_no_schema(con)
     if empty:
         return []
     # Not every layout answered, so a select failed and `last` is set.
     if last is not None:
-        store_coverage.record_database_error(state, db, last, check_empty=con)
+        store_coverage.record_database_error(state, db, last)
+    _incomplete_listing()
     return None
 
 
@@ -122,15 +143,17 @@ def _other_layout_empty(con: Any, layout: str, empty_layouts: set[str]) -> bool:
     other = "session_v2" if layout == "session" else "session"
     if other in empty_layouts:
         return True
-    return _empty_or_missing(con, f"SELECT 1 FROM {other} LIMIT 1")  # noqa: S608 -- fixed names
+    return _empty_or_missing(con, other)
 
 
-def _empty_or_missing(con: Any, probe: str) -> bool:
+def _empty_or_missing(con: Any, table: str) -> bool:
     """A missing or empty table has no rows. A failed probe leaves rows possible."""
     try:
+        probe = f"SELECT 1 FROM {table} LIMIT 1"  # noqa: S608 -- fixed layout names
         return con.execute(probe).fetchone() is None
     except runtime_io.sqlite_module.OperationalError as exc:
-        return "no such table" in str(exc)
+        # A broken view names its missing dependency instead.
+        return str(exc) == f"no such table: {table}"
     except runtime_io.sqlite_module.Error:
         return False
 
@@ -143,13 +166,13 @@ def _empty_v2_store(con: Any) -> bool:
     """
     try:
         tables = {
-            row[0]
+            (row[0], row[1])
             for row in con.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' "
-                "AND name IN ('session', 'session_v2')"
+                "SELECT type, lower(name) FROM sqlite_master WHERE type IN ('table', 'view') "
+                "AND name COLLATE NOCASE IN ('session', 'session_v2')"
             )
         }
-        if tables != {"session_v2"}:
+        if tables != {("table", "session_v2")}:
             return False
         return con.execute("SELECT 1 FROM session_v2 LIMIT 1").fetchone() is None
     except runtime_io.sqlite_module.Error:
@@ -327,13 +350,21 @@ def collect(
         try:
             con = store_coverage.open_database(db, state)
         except sqlite3.Error:
-            continue
-        # ?all=1 promises every session ever; LIMIT -1 is SQLite's "no limit".
-        rows = _session_rows(con, state, db, -1 if show_all else 200)
-        if rows is None:
-            con.close()
+            _retry_read()
             continue
         try:
+            # A writer can populate both layouts in one commit between SELECTs.
+            # Release the snapshot before scanning messages and parts.
+            try:
+                con.execute("BEGIN")
+                rows = _session_rows(con, state, db, -1 if show_all else 200)
+                con.rollback()
+            except sqlite3.Error as exc:
+                store_coverage.record_database_error(state, db, exc)
+                _retry_read()
+                continue
+            if rows is None:
+                continue
             children: dict[
                 Any, list[tuple[str, float, str | None]]
             ] = {}  # parent session id -> [(title, epoch, model)]

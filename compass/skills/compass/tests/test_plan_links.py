@@ -8183,6 +8183,203 @@ class OpenCodeTableChoiceTest(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con, con:
             con.execute(f"CREATE TABLE session ({columns})")
 
+    def board_listing(self, app: Application) -> tuple[set[str], Any, Any]:
+        _, board = app.collect_json(show_all=False)
+        payload = json.loads(board)
+        harness = next(h for h in payload["harnesses"] if h["key"] == "opencode")
+        if harness["error"] is None:
+            self.assertNotIn("next_step", harness)
+        return {s["sid"] for s in payload["sessions"]}, harness["error"], harness.get("next_step")
+
+    CHECK = (
+        "Compass can't list all OpenCode sessions. Check your sessions in OpenCode.",
+        "check_opencode",
+    )
+    REFRESH = (
+        "Compass couldn't read all OpenCode sessions. Some sessions may be missing. Try refreshing the board.",
+        "refresh_board",
+    )
+
+    def test_a_reader_is_warned_when_an_opencode_view_loses_its_backing_table(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.root / "opencode.db"
+        for view, table in (
+            ("session_v2", "session (id, parent_id, directory, title, time_updated)"),
+            (
+                "session",
+                "session_v2 (id, parent_id, directory, title, time_updated, time_archived, model, time_busy, time_idle)",
+            ),
+            ("SeSsIoN", "session_v2 (id)"),
+        ):
+            with self.subTest(view=view):
+                db.unlink(missing_ok=True)
+                with contextlib.closing(sqlite3.connect(db)) as con:
+                    con.execute(f"CREATE TABLE {table}")
+                    con.execute(f"CREATE VIEW {view} AS SELECT * FROM gone")  # noqa: S608 -- fixed names
+                app, _ = self.store_plan_application("opencode.data", self.root)
+                self.assertEqual((set(), *self.CHECK), self.board_listing(app))
+                self.assertEqual((None, "cannot-match"), self.published_sessions(app, GH_LANE))
+                self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_keeps_the_healthy_store_when_neither_opencode_table_can_be_listed(
+        self,
+    ) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        self.seed_opencode_v2_lanes(time.time()).rename(self.root / "opencode-good.db")
+        db = self.root / "opencode.db"
+        for partial in (True, False):
+            db.unlink(missing_ok=True)
+            if partial:
+                with contextlib.closing(sqlite3.connect(db)) as con:
+                    con.executescript("""
+                        CREATE TABLE session (id);
+                        CREATE TABLE session_v2 (id);
+                        INSERT INTO session VALUES ('old');
+                        INSERT INTO session_v2 VALUES ('new');
+                    """)
+            else:
+                self.seed_opencode_v2_lanes(time.time())
+                self.create_legacy_session_table(
+                    "id, parent_id, directory, title, time_updated, time_archived, model"
+                )
+                with contextlib.closing(sqlite3.connect(db)) as con, con:
+                    con.execute(
+                        "INSERT INTO session VALUES ('old', NULL, '.', CAST(x'80' AS TEXT), 1, NULL, NULL)"
+                    )
+                    con.execute("UPDATE session_v2 SET title = CAST(x'80' AS TEXT)")
+            for plan in (True, False):
+                with self.subTest(partial=partial, plan=plan):
+                    app, _ = self.store_plan_application("opencode.data", self.root)
+                    app.config = replace(app.config, plan_enabled=plan)
+                    self.assertEqual(
+                        ({"ses_work", "ses_idle"}, *self.CHECK), self.board_listing(app)
+                    )
+                    if plan:
+                        self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+
+    def test_a_reader_can_refresh_after_an_opencode_open_or_transaction_failure(self) -> None:
+        self.seed_opencode_v2_lanes(time.time())
+        real_open = runtime_io.open_sqlite_read_only
+        for failure in ("open", "BEGIN", "ROLLBACK"):
+
+            def refuse(path: str, runtime: Any, failure: str = failure) -> sqlite3.Connection:
+                if failure == "open":
+                    raise sqlite3.OperationalError("private detail")
+                con = real_open(path, runtime)
+                con.set_authorizer(
+                    lambda op, arg, *_: (
+                        sqlite3.SQLITE_DENY
+                        if op == sqlite3.SQLITE_TRANSACTION and arg == failure
+                        else sqlite3.SQLITE_OK
+                    )
+                )
+                return con
+
+            with self.subTest(failure=failure):
+                app, _ = self.store_plan_application("opencode.data", self.root)
+                with mock.patch.object(runtime_io, "open_sqlite_read_only", refuse):
+                    self.assertEqual((set(), *self.REFRESH), self.board_listing(app))
+                recovered, _ = self.store_plan_application("opencode.data", self.root)
+                self.assertEqual(
+                    ({"ses_work", "ses_idle"}, None, None), self.board_listing(recovered)
+                )
+
+    def test_a_reader_can_refresh_when_a_writer_locks_the_opencode_store(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        db = self.seed_opencode_v2_lanes(time.time())
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        with contextlib.closing(sqlite3.connect(db)) as writer:
+            writer.execute("BEGIN EXCLUSIVE")
+            self.assertEqual((set(), *self.REFRESH), self.board_listing(app))
+            self.assertEqual(["opencode"], self.read_plan(app)["unreadSessionStores"])
+        recovered, _ = self.store_plan_application("opencode.data", self.root)
+        self.assertEqual(({"ses_work", "ses_idle"}, None, None), self.board_listing(recovered))
+
+    def test_a_reader_is_warned_when_only_an_empty_partial_opencode_view_exists(self) -> None:
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as con:
+            con.execute("CREATE VIEW session_v2 AS SELECT 1 AS id WHERE 0")
+        app, _ = self.store_plan_application("opencode.data", self.root)
+        self.assertEqual((set(), *self.CHECK), self.board_listing(app))
+
+    def test_a_reader_sees_no_warning_for_a_verified_empty_opencode_store(self) -> None:
+        db = self.root / "opencode.db"
+        for schema in ("VACUUM", "CREATE TABLE session_v2 (id)", "CREATE TABLE SeSsIoN_V2 (id)"):
+            db.unlink(missing_ok=True)
+            with contextlib.closing(sqlite3.connect(db)) as con:
+                con.execute(schema)
+            for plan in (True, False):
+                with self.subTest(schema=schema, plan=plan):
+                    app, _ = self.store_plan_application("opencode.data", self.root)
+                    app.config = replace(app.config, plan_enabled=plan)
+                    self.assertEqual((set(), None, None), self.board_listing(app))
+
+    def test_a_reader_keeps_the_instruction_to_check_opencode_when_another_open_fails(self) -> None:
+        self.create_legacy_session_table("id")
+        self.create_empty_v2_table()
+        db = self.root / "opencode.db"
+        with contextlib.closing(sqlite3.connect(db)) as con, con:
+            con.execute("INSERT INTO session VALUES ('old')")
+        other = self.root / "opencode-other.db"
+        other.touch()
+        real_open = runtime_io.open_sqlite_read_only
+
+        def refuse_other(path: str, runtime: Any) -> sqlite3.Connection:
+            if path == str(other):
+                raise sqlite3.OperationalError("private detail")
+            return real_open(path, runtime)
+
+        for paths in ([str(db), str(other)], [str(other), str(db)]):
+            with (
+                self.subTest(first=paths[0]),
+                mock.patch.object(store_coverage, "glob_stores", return_value=paths),
+                mock.patch.object(runtime_io, "open_sqlite_read_only", refuse_other),
+            ):
+                app, _ = self.store_plan_application("opencode.data", self.root)
+                app.config = replace(app.config, plan_enabled=False)
+                self.assertEqual((set(), *self.CHECK), self.board_listing(app))
+
+    def test_a_reader_never_sees_half_of_one_opencode_commit(self) -> None:
+        self.settings(lane_folders={GH_LANE: str(self.repo)})
+        app, now = self.store_plan_application("opencode.data", self.root)
+        real_open = store_coverage.open_database
+        with contextlib.closing(sqlite3.connect(self.root / "opencode.db")) as writer:
+            writer.execute("PRAGMA journal_mode=WAL")
+
+            self.create_legacy_session_table(
+                "id, parent_id, directory, title, time_updated, time_archived, model"
+            )
+            self.create_empty_v2_table()
+            writer.execute("SELECT 1 FROM session LIMIT 1").fetchall()
+
+            def observe(path: str, runtime: Any) -> Any:
+                con = real_open(path, runtime)
+                reader = mock.Mock(wraps=con)
+
+                def execute(sql: str, *args: Any) -> sqlite3.Cursor:
+                    if "FROM session_v2" in sql and not writer.total_changes:
+                        with writer:
+                            writer.execute(
+                                "INSERT INTO session VALUES ('old', NULL, '.', 'Old', ?, NULL, NULL)",
+                                (int(now * 1000),),
+                            )
+                            writer.execute(
+                                "INSERT INTO session_v2 VALUES ('new', NULL, '.', 'New', ?, NULL, NULL, NULL, NULL)",
+                                (int(now * 1000),),
+                            )
+
+                    return con.execute(sql, *args)
+
+                reader.execute.side_effect = execute
+                return reader
+
+            with mock.patch.object(store_coverage, "open_database", observe):
+                self.assertEqual((set(), None, None), self.board_listing(app))
+            self.assertEqual(2, writer.total_changes)
+            self.assertEqual(([], "none-found"), self.published_sessions(app, GH_LANE))
+        later, _ = self.store_plan_application("opencode.data", self.root)
+        self.assertEqual((set(), *self.CHECK), self.board_listing(later))
+        self.assertEqual(["opencode"], self.read_plan(later)["unreadSessionStores"])
+
     def test_a_reader_is_warned_on_both_views_when_both_opencode_tables_hold_sessions(self) -> None:
         self.settings(lane_folders={GH_LANE: str(self.repo)})
         for legacy_first in (True, False):
@@ -8407,7 +8604,7 @@ class OpenCodeEmptyLayoutProbeTest(unittest.TestCase):
         con = _ScriptedConnection(
             legacy=[], v2=[], probe=sqlite3.OperationalError("no such table: session_v2")
         )
-        self.assertTrue(opencode._empty_or_missing(con, "SELECT 1 FROM session_v2 LIMIT 1"))
+        self.assertTrue(opencode._empty_or_missing(con, "session_v2"))
 
 
 class StoreIdentityAtOpenTest(unittest.TestCase):
