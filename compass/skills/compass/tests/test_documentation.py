@@ -4633,6 +4633,8 @@ class UserDocsFrontDoorTest(unittest.TestCase):
     """What a new reader finds on the front door: one install table, one quick start, one map."""
 
     ROOT = SERVER_PATH.parents[3]
+    DESIGN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]*design-[a-z-]+\.md[^)\s]*)\)")
+    DESIGN_FREE_PAGES = ("docs/how-it-works.md", "sample-session/README.md")
 
     def text(self, name: str) -> str:
         return (self.ROOT / name).read_text(encoding="utf-8")
@@ -4730,3 +4732,26 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         self.assertIn("## Before you open a PR", self.text("CONTRIBUTING.md"))
         self.assertIn("## 1. How to set up", readme)
         self.assertIn("### Standalone binary", readme)
+
+    def test_the_tour_leaves_harness_state_internals_to_the_dashboard_reference(self) -> None:
+        tour = self.text("docs/how-it-works.md")
+        for internal in ("SIGKILL", "900-second", "write_stdin", ".jsonl", "exec_command"):
+            with self.subTest(internal=internal):
+                self.assertNotIn(internal, tour)
+        self.assertIn("reference/dashboard.md#session-states)", tour)
+        self.assertNotIn("compass/SKILL.md", tour)
+        reference = self.text("compass/skills/compass/reference/dashboard.md")
+        for kept in ("SIGKILL", "900", "write_stdin", "session-end-2.1.261-macos.jsonl"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, reference)
+
+    def test_a_design_record_is_only_ever_a_closing_background_link(self) -> None:
+        pages = (*self.DESIGN_FREE_PAGES, "docs/promise-map.md", "COMPATIBILITY.md")
+        for name in pages:
+            blocks = re.split(r"\n\s*\n|\n(?=[-|] )", self.text(name))
+            for block in blocks:
+                for match in self.DESIGN_LINK.finditer(block):
+                    after = re.sub(r"\]\([^)]*\)", "]", block[match.end() :])
+                    after = re.sub(r"`[^`]*`", "", after).strip()
+                    with self.subTest(page=name, link=match.group(1)):
+                        self.assertRegex(after, r"^[^.!?]*[.!?)\s|]*$")
