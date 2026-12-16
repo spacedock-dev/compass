@@ -405,6 +405,27 @@ minutes, a Python version. Stale counts are this repository's most common drift.
    in the Linear project description. Change one and change all three. `sync-project` owns the third
    copy; make sure the first two agree before handing over.
 
+7a. **Prune what the change touched.** Repository docs have the blind spot the paragraph above names
+   for the tracker: a staleness diff passes a page that is entirely accurate and four times too long.
+   For each user-facing doc this branch edited or whose feature it changed (the set `AGENTS.md`
+   lists as user-facing), look for what has outlived its use and take it out:
+   - **A superseded caveat.** A "currently", "until", "not yet" or "for now" sentence whose condition
+     the code no longer has, and a workaround for a bug that has shipped a fix. Delete it, and the
+     test assertion or link that named it if nothing else needs it.
+   - **A fact stated twice.** Pick the owner (the ownership map above, and `reference/*.md` for what
+     a feature is and its limits), keep the fact there, and replace the other copy with a link. A
+     test that requires the sentence in both places is a ruling: leave both, and note the test in
+     your report rather than edit it in a docs pass.
+   - **A page past its budget.** Keep every user-facing doc within the validator's size ceilings. A
+     change that would push one over cuts something of the same weight first. Raising a ceiling is
+     not a docs-pass decision; it goes to the owner.
+
+   This step never removes a security fact, a consent requirement or a measured limitation, even
+   when the same text appears twice or reads as long (the public documentation rule in `AGENTS.md`).
+   Where one is stated twice, link the copy to the other; do not delete either. When unsure whether a
+   sentence is one of those, keep it and say so. Report what you pruned, page by page, with the lines
+   removed, so a reviewer can check that nothing load-bearing went with it.
+
 8. **Bring the tone back to the standard.** The prose docs are written for humans, and the fastest
    way for that to rot is an agent topping them up in model-default voice one sync at a time. Apply
    the Voice and tone section to every human-facing doc this pass edited, and re-read the result: it
