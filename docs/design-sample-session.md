@@ -620,7 +620,11 @@ On 2026-12-16, linking each Help card to its guide or reference at the running v
 version request per Help visit, adds 2,448 bytes on Node 26.12.1 and pnpm 12.25.1. The page bound
 follows the measured build.
 
-The packaged page may be at most **2,663,895 bytes**.
+On 2026-12-16, counting a recorded creation as work and withholding the level after a later
+plain command add 208 bytes on Node 26.12.1 and pnpm 12.25.1. The page bound follows the
+measured build.
+
+The packaged page may be at most **2,664,103 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
