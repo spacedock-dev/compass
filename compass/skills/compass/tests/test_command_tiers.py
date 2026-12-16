@@ -68,6 +68,17 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
     def commands(self, subject: str = "command") -> list[dict[str, Any]]:
         return [event for event in self.read()[0] if event["subject"] == subject]
 
+    def test_the_reader_needs_the_checkout_repository_unless_the_command_names_one(self) -> None:
+        self.remote = ("github.com", "acme/tools")
+        url = "https://github.com/other/repo/issues/2"
+        self.session.bash("gh issue create --title Task", url)
+        self.session.bash("gh issue create --repo other/repo --title Task", url)
+        by_title = {event["title"]: event for event in self.commands()}
+        self.assertNotIn("created_artifact", by_title["gh issue create --title Task"])
+        self.assertTrue(
+            by_title["gh issue create --repo other/repo --title Task"]["created_artifact"]
+        )
+
     def test_a_command_off_both_lists_is_a_tier_3_fact_apart_from_a_check(self) -> None:
         self.session.bash("make deploy", "done", is_error=False)
         (command,) = self.commands()

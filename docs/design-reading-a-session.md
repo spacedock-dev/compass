@@ -8748,8 +8748,11 @@ alone still leaves the level at Can't tell.
 The list is closed. GitHub's commands are `gh issue create`, `gh pr create`, `gh project create`,
 `gh release create` and `gh project item-add`. Linear's are `linear issue create` and
 `linear project create`. The URL must name the corresponding kind of artifact on that
-service. For a project item the link must identify the item. A URL in an argument or
-a second command's output proves nothing. The fact records only whether the output
+service and match the known repository, owner, workspace, project number or release tag.
+`item-add` counts only where the CLI prints the new item's own link, which gh 2.107
+does not. Its status text, node ID and the original issue or pull request URL do not
+identify the new item. Help, previews, custom output templates and output shared with
+a second command or substitution prove nothing. The fact records only whether the output
 qualified. Compass never opens the link.
 
 On December 16 the session created a project and issues, then added items and edited

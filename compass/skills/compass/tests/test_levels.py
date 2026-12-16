@@ -1066,3 +1066,91 @@ class RecordedCreationTest(unittest.TestCase):
         for change in ({"cannot_fail": True}, {"result": "failed"}, {"subject": "check"}):
             with self.subTest(change=change):
                 self.assertEqual(levels.NOT_ENOUGH, self.goal([{**fact, **change}]).level)
+
+    def test_the_reader_cannot_count_examples_previews_or_substituted_output(self) -> None:
+        issue = "https://github.com/acme/tools/issues/2"
+        for command, output in (
+            ("gh issue create --help", "EXAMPLES\n  gh issue create --body " + issue),
+            ("gh issue create -h", issue),
+            ("gh pr create --dry-run", "body:\nSee https://github.com/acme/tools/pull/2"),
+            ('gh issue create --title "${X:-$(echo x)}"', issue),
+            ('gh issue create --title "${X:-${Y:-$(echo x)}}"', issue),
+            ("X=$(echo x) gh issue create", issue),
+            ("gh issue create 2>$(echo path)", issue),
+            ("gh issue create", "Related issue " + issue),
+            ("gh issue create", issue + "\nNo changes"),
+        ):
+            with self.subTest(command=command, output=output):
+                facts = self.commands((command, output))
+                self.assertEqual(levels.NOT_ENOUGH, self.goal(facts).level)
+                self.assertFalse(any(f.get("created_artifact") for f in facts))
+
+    def test_the_reader_needs_the_requested_repository_owner_workspace_and_tag(self) -> None:
+        for command, path in (
+            ("gh issue create -R acme/tools", "github.com/b/c/issues/2"),
+            ("gh pr create --repo=acme/tools", "github.com/b/c/pull/3"),
+            ("gh release create -Racme/tools v1", "github.com/b/c/releases/tag/v1"),
+            ("gh release create --repo acme/tools v2", "github.com/acme/tools/releases/tag/v1"),
+            ("gh project create --owner=acme", "github.com/users/b/projects/1"),
+            ("linear issue create --workspace team", "linear.app/other/issue/DEV-1"),
+            ("linear project create --workspace=team", "linear.app/other/project/board-123"),
+        ):
+            with self.subTest(command=command):
+                facts = self.commands((command, "https://" + path))
+                self.assertEqual(levels.NOT_ENOUGH, self.goal(facts).level)
+                self.assertNotIn("created_artifact", facts[0])
+
+    def test_the_reader_can_count_matching_targets_and_an_encoded_release_tag(self) -> None:
+        for command, path in (
+            ("gh issue create -R github.com/Acme/tools", "github.com/acme/tools/issues/2"),
+            ("gh pr create --repo=acme/tools", "github.com/acme/tools/pull/3"),
+            ("gh release create --notes text v/2", "github.com/acme/tools/releases/tag/v%2F2"),
+            ("gh project create --owner=Acme", "github.com/orgs/acme/projects/1"),
+            ("linear issue create --workspace team", "linear.app/team/issue/DEV-1"),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(
+                    levels.NONE_OR_LOW, self.goal(self.commands((command, "https://" + path))).level
+                )
+
+    def test_the_reader_needs_the_new_project_items_own_link(self) -> None:
+        issue = "https://github.com/acme/tools/issues/2"
+        project = "https://github.com/orgs/acme/projects/1"
+        add = "gh project item-add 1 --owner acme --url " + issue
+        for command, output in (
+            (add, "Added item"),
+            (add, "PVTI_example"),
+            (add, issue),
+            (add, project),
+            (add, project + "?pane=issue"),
+            (add, project + "8?itemId=91"),
+            (add, "https://github.com/orgs/other/projects/1?itemId=91"),
+            (add + " --format json --jq .url", issue),
+            (add + " --format json --template fake", project + "?itemId=91"),
+        ):
+            with self.subTest(command=command, output=output):
+                self.assertEqual(
+                    levels.NOT_ENOUGH, self.goal(self.commands((command, output))).level
+                )
+
+    def test_the_reader_needs_a_whole_url_of_the_right_kind(self) -> None:
+        issue = "https://github.com/acme/tools/issues/"
+        for command, output in (
+            ("gh issue create", "info=" + issue + "2"),
+            ("gh issue create", issue + "2/comments"),
+            ("gh issue create", issue + "new"),
+            ("linear project create", "https://linear.app/team/issue/DEV-1"),
+        ):
+            with self.subTest(output=output):
+                self.assertEqual(
+                    levels.NOT_ENOUGH, self.goal(self.commands((command, output))).level
+                )
+
+    def test_the_reader_sees_no_creation_fact_for_a_failed_or_masked_command(self) -> None:
+        issue = "https://github.com/acme/tools/issues/2"
+        for facts in (
+            self.commands(("gh issue create", "Exit code 1\n" + issue), failed=True),
+            self.commands(("gh issue create || true", issue)),
+        ):
+            self.assertTrue(facts)
+            self.assertNotIn("created_artifact", facts[0])
