@@ -4224,9 +4224,7 @@ class OneNamePerThingTest(unittest.TestCase):
         ):
             with self.subTest(file=relative):
                 text = self.read(relative)
-                self.assertNotRegex(
-                    text, r"(?i)optional session summary(?!, including)|plan summary|lane summary"
-                )
+                self.assertNotRegex(text, r"(?i)optional session summary|plan summary|lane summary")
         self.assertIn("calls no model", self.read(GUIDE_WORK_MAP))
 
     def test_codex_hooks_have_one_procedure_that_names_the_measured_prompt(self) -> None:

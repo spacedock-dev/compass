@@ -346,4 +346,15 @@ COMPATIBLE_PARSER_STAMPS: dict[str, str] = {
     "b29dc12cc764d900cded0326efd4a590c7b6ccc4cad149fee68b06bf8a224340": (
         "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
     ),
+    # reading.py: press-time idle sentence names a guide by title; no Codex path calls
+    # press_eligibility
+    "7c6d5741db6367bf67283433f69df1a349ea33c2d8bd5fd81d8b0a396b2974d4": (
+        "3994721813a7b76f5663aed60930eb7fafc7ccedf7639991baccabb1e1fea03b"
+    ),
+    "5a23bcf92b2246525d7db545b3fe1c3c72b1b3b4330d3cc76880003f6ddf22c9": (
+        "d52501633d6d903d624ea00da4f0f69b1376830a6f741ada10e08619f3c8c7b7"
+    ),
+    "92e313acba7e9355a44d416da9519877628df80146c482747f62acb453e4db53": (
+        "b7ce4e93c11acd940b05d7258c39db140ea9edbb48e2a14908fc3c8eab37dbb1"
+    ),
 }

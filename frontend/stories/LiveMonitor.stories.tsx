@@ -298,7 +298,7 @@ export const RefusedToStartByClaudeCodeSettings: Story = {
     await userEvent.click(toggle);
     await waitFor(() =>
       expect(note()).toHaveTextContent(
-        'Live monitor did not start: your Claude Code settings could send its checks somewhere Compass cannot name. Nothing was sent or charged. Check the Claude Code settings your organization manages (for example apiKeyHelper, a login gateway, or telemetry that logs prompts or replies) and the folder CLAUDE_CONFIG_DIR names. Claude Code also refuses readings while its managed-mcp.json file exists. How to use Compass lists every cause under When Claude Code settings stop a check.',
+        'Live monitor did not start: your Claude Code settings could send its checks somewhere Compass cannot name. Nothing was sent or charged. Check the Claude Code settings your organization manages (for example apiKeyHelper, a login gateway, or telemetry that logs prompts or replies) and the folder CLAUDE_CONFIG_DIR names. Claude Code also refuses readings while its managed-mcp.json file exists. The guide "When Claude Code settings stop a check" lists every cause.',
       ),
     );
     await expect(note()).not.toHaveTextContent(/not available to monitor/);
@@ -316,7 +316,7 @@ export const TurnedOffByClaudeCodeSettings: Story = {
     await endsBy('settings-refused', args);
     await waitFor(() =>
       expect(note()).toHaveTextContent(
-        'Live monitor turned off: your Claude Code settings could send its checks somewhere Compass cannot name, so that check was not sent or charged. Check the Claude Code settings your organization manages (for example apiKeyHelper, a login gateway, or telemetry that logs prompts or replies) and the folder CLAUDE_CONFIG_DIR names. Claude Code also refuses readings while its managed-mcp.json file exists. How to use Compass lists every cause under When Claude Code settings stop a check.',
+        'Live monitor turned off: your Claude Code settings could send its checks somewhere Compass cannot name, so that check was not sent or charged. Check the Claude Code settings your organization manages (for example apiKeyHelper, a login gateway, or telemetry that logs prompts or replies) and the folder CLAUDE_CONFIG_DIR names. Claude Code also refuses readings while its managed-mcp.json file exists. The guide "When Claude Code settings stop a check" lists every cause.',
       ),
     );
     await expect(await monitorSwitch()).toHaveAttribute('aria-checked', 'false');

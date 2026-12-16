@@ -367,7 +367,7 @@ def _add_local_store_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--plan-slice",
         action="store_true",
-        help="preview the enabled SessionStart plan summary without starting the dashboard",
+        help="preview the enabled SessionStart Work map summary without starting the dashboard",
     )
     parser.add_argument(
         "--lane",

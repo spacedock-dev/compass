@@ -27,7 +27,7 @@ describe('the Plan setup prompt', () => {
 
   it('links to the public guide', () => {
     expect(PLAN_GUIDE_URL).toBe(
-      'https://github.com/spacedock-dev/compass/blob/main/docs/how-to/05-plan-board.md',
+      'https://github.com/spacedock-dev/compass/blob/main/docs/how-to/17-work-map.md',
     );
   });
 });

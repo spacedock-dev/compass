@@ -44,7 +44,7 @@ It will ask you:
 Please set up Work map in Compass for me.
 
 1. Find the Compass launcher I use and run it with --version. Read the guide for that version at
-   https://raw.githubusercontent.com/spacedock-dev/compass/v<version>/docs/how-to/05-plan-board.md
+   https://raw.githubusercontent.com/spacedock-dev/compass/v<version>/docs/how-to/17-work-map.md
    and use main in place of v<version> only if that address fails. Follow its steps for plan
    files (under Set it up yourself), GitHub or Linear. Use only the settings that guide lists.
 2. Ask which sources I use. For GitHub, ask which milestone, parent issue or project to read.
@@ -62,7 +62,7 @@ Please set up Work map in Compass for me.
    Open Work map and check Sources to see whether each read finished, or ask me what it says.
    Then run --diagnose again and map any status it lists as not in your words map.
 7. Ask me to open Work map on the dashboard and tell you whether it looks right.
-8. If I use plan files, explain the optional session summary, including what it sends. Turn it
+8. If I use plan files, explain the Work map summary, including what it sends. Turn it
    on only if I say yes.
 
 When you're done, tell me what you set up and anything Compass refused.

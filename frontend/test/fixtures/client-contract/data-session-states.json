@@ -88,7 +88,7 @@
         "why:goal-absent": "No goal typed for this session.",
         "why:lines-absent": "No expected outcome typed.",
         "why:never-checked": "Compass has not checked this session against what you asked for. Nothing here says whether it would have found anything.",
-        "why:press-idle-unknown-poll": "No event from this session has reached this board since it started, so no session end can be seen here, and a reading can run only while the session works. Pointing this harness's hooks at this board lets a reading run after the session ends (How to use: \"Make the board live rather than polled\").",
+        "why:press-idle-unknown-poll": "No event from this session has reached this board since it started, so no session end can be seen here, and a reading can run only while the session works. Pointing this harness's hooks at this board lets a reading run after the session ends (the guide \"Make the board live rather than polled\").",
         "why:raise-absent": "No notification raise about this session is on record, so nothing here says one was attempted. The record is bounded and drops its oldest rows, so an older raise can have left it."
       },
       "generated": 1900000000.0,
@@ -2501,7 +2501,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "71936",
+      "Content-Length": "71934",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json",
       "X-Compass-Revision": "1900000000.1"

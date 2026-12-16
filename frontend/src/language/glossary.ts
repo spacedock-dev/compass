@@ -1480,6 +1480,13 @@ export const GLOSSARY = /* @__PURE__ */ (() =>
       'Items in a numbered step',
       'Counts once in the goal bar only',
     ]),
+    workMapSummary: kept([
+      'Work map summary',
+      'Optional session summary',
+      'The text Work map gives a new session about its item, when plan files turn it on',
+      'A session summary, the stored account of what a session did',
+      'Work map setup',
+    ]),
   }) as const)();
 
 /* Only literal retired labels are compiled from Replaces. Rows that describe

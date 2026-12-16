@@ -409,6 +409,7 @@ wording when its redesign ships. Route tokens still belong to the router.
 | step | Keeps current label | A named group of items within a goal | Across all steps | Work map |
 | item | Lane on Work map | A tracker issue or a line of work from files | A session linked to it | Lane stays in setup |
 | Across all steps | New group | Items that serve the whole goal | Items in a numbered step | Counts once in the goal bar only |
+| Work map summary | Optional session summary | The text Work map gives a new session about its item, when plan files turn it on | A session summary, the stored account of what a session did | Work map setup |
 
 Check means a Compass progress check on the first layer. Use "tests and builds" for the
 agent's own runs. Allowance belongs to the plan quota. The

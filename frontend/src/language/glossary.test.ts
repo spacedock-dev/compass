@@ -141,7 +141,7 @@ describe('the first-layer glossary', () => {
       Object.entries(GLOSSARY)
         .filter(([key]) => key.startsWith('workMap'))
         .map(([, { plain }]) => plain),
-    ).toEqual(['Work map', 'goal', 'step', 'item', 'Across all steps']);
+    ).toEqual(['Work map', 'goal', 'step', 'item', 'Across all steps', 'Work map summary']);
   });
 
   it('has no open rows and keeps the Needs you navigation name', () => {

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { EXPLANATIONS, GLOSSARY, SESSION_ROW_WORDS } from '../src/language/glossary';
 import { HeaderExample } from './Header.stories';
 import { atPageWidth } from './PageFit';
@@ -86,8 +86,11 @@ export const Guide: Story = {
       EXPLANATIONS.aiAllowance,
     ])
       await userEvent.click(canvas.getByRole('button', { name: question }));
+    // Links inside the page stay in the page; the guide and reference links each sit in a card's
+    // "More on" list (CardLinksOnMain asserts those).
     for (const link of canvas.getAllByRole('link'))
-      await expect(link.getAttribute('href')).toMatch(/^#n=/);
+      if (!link.closest('[aria-label^="More on"]'))
+        await expect(link.getAttribute('href')).toMatch(/^#n=/);
   },
 };
 
@@ -170,6 +173,93 @@ export const GoalExplainer: Story = {
     await expect(crumb.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '#n=help');
     await userEvent.click(crumb.getByRole('link', { name: 'Help' }));
     await expect(await canvas.findByRole('heading', { name: 'How Compass works' })).toBeVisible();
+  },
+};
+
+const DOCS = 'https://github.com/spacedock-dev/compass/blob';
+const CARD_LINKS = [
+  [
+    'What the icons mean',
+    'More on icons',
+    [
+      ['What each state means', 'compass/skills/compass/reference/dashboard.md#session-states'],
+      [
+        'Every word on the board',
+        'compass/skills/compass/reference/dashboard.md#words-on-the-board',
+      ],
+    ],
+  ],
+  [
+    'Goals and progress checks',
+    'More on goals',
+    [
+      [
+        'How goals and progress checks work',
+        'compass/skills/compass/reference/intent-and-drift.md#goals-and-progress-checks',
+      ],
+      ['Set up progress checks', 'docs/how-to/12-check-progress.md'],
+    ],
+  ],
+  [
+    'Common questions',
+    'More on common questions',
+    [
+      ['Set up Work map', 'docs/how-to/17-work-map.md'],
+      ['Fix a problem', 'docs/how-to/26-troubleshooting.md'],
+    ],
+  ],
+] as const;
+
+async function expectCardLinks(canvasElement: HTMLElement, ref: string) {
+  const canvas = within(canvasElement);
+  for (const [card, list, links] of CARD_LINKS) {
+    const region = canvas.getByRole('region', { name: card });
+    const row = await within(region).findByRole('list', { name: list });
+    await waitFor(() => {
+      expect(
+        within(row)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(links.map(([text]) => text));
+      for (const [text, path] of links)
+        expect(within(row).getByRole('link', { name: text })).toHaveAttribute(
+          'href',
+          `${DOCS}/${ref}/${path}`,
+        );
+    });
+    for (const link of within(row).getAllByRole('link')) {
+      await expect(link).toHaveAttribute('target', '_blank');
+      await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      await expect(link.getAttribute('href')).not.toContain('SKILL.md');
+    }
+  }
+}
+
+export const CardLinksOnMain: Story = {
+  play: async ({ canvasElement }) => {
+    await expectCardLinks(canvasElement, 'main');
+  },
+};
+
+export const CardLinksPinnedToVersion: Story = {
+  args: { version: '3.6.0' },
+  play: async ({ canvasElement }) => {
+    await expectCardLinks(canvasElement, 'v3.6.0');
+  },
+};
+
+export const CardLinksAskTheServerOnce: Story = {
+  args: { version: '3.6.0', onHealth: fn() },
+  play: async ({ canvasElement, args }) => {
+    await expectCardLinks(canvasElement, 'v3.6.0');
+    await expect(args.onHealth).toHaveBeenCalledTimes(1);
+  },
+};
+
+export const CardLinksIgnoreAnUnreleasedVersion: Story = {
+  args: { version: 'not-a-release' },
+  play: async ({ canvasElement }) => {
+    await expectCardLinks(canvasElement, 'main');
   },
 };
 

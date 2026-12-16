@@ -2980,9 +2980,9 @@ PRESS_WITHHELD = (
 # The press-time explanations that differ from the job-time
 # `WITHHELD` default (owner, 2026-10-02): each says what opens a reading, or
 # what the reader can do, and none promises an end Compass may never see. The
-# page cannot link `HOW_TO_USE.md`, which the installed plugin does not ship,
-# so a sentence names its section in words.
-_HOW_TO_LIVE = 'How to use: "Make the board live rather than polled"'
+# page cannot link a guide under `docs/how-to/`, which the installed plugin does not ship,
+# so a sentence names its guide by title in words.
+_HOW_TO_LIVE = 'the guide "Make the board live rather than polled"'
 _IDLE_UNREACHED = (
     "No event from this session has reached this board since it started, so no session end "
     "can be seen here, and a reading can run only while the session works. Pointing this "
