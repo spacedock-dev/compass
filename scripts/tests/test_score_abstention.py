@@ -1045,15 +1045,16 @@ class TheReportNamesThePacketItReadTest(unittest.TestCase):
 
 
 class TheDisclosureIsWrittenWhereTheCodeSaysItIs(unittest.TestCase):
-    """AC4: the answer lives in SECURITY.md, and the scorer points at it."""
+    """AC4: the answer lives in the security policy's readings page, and the scorer points at it."""
 
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    PAGE = "docs/security/readings.md"
+    SECURITY = (ROOT / PAGE).read_text(encoding="utf-8")
 
     def test_the_docstring_links_a_security_heading_that_resolves(self) -> None:
         doc = score_abstention.__doc__ or ""
-        match = re.search(r"\]\(SECURITY\.md#([a-z0-9-]+)\)", doc)
-        assert match is not None, "the scorer's docstring does not link SECURITY.md"
-        self.assertIn(match.group(1), heading_slugs(ROOT / "SECURITY.md"))
+        match = re.search(r"\]\(docs/security/readings\.md#([a-z0-9-]+)\)", doc)
+        assert match is not None, "the scorer's docstring does not link the readings page"
+        self.assertIn(match.group(1), heading_slugs(ROOT / self.PAGE))
 
     def test_the_section_names_what_stays_local_and_what_may_be_committed(self) -> None:
         start = self.SECURITY.index("### The abstention check")

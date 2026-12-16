@@ -1188,10 +1188,13 @@ class FooterDocumentationTest(unittest.TestCase):
     def test_the_security_policy_names_the_line_files_and_says_the_footer_sends_nothing(
         self,
     ) -> None:
+        # The outbound table stays in SECURITY.md; the line files' section moved to
+        # the local-state page with the rest of what the dashboard writes.
         security = self.doc("SECURITY.md")
+        local_state = self.doc("docs/security/local-state.md")
 
-        self.assertIn("### The status line files", security)
-        self.assertIn("footer/claude-<hash>.json", security)
+        self.assertIn("### The status line files", local_state)
+        self.assertIn("footer/claude-<hash>.json", local_state)
         self.assertIn("| `--footer`, the status line segment | Nothing.", security)
 
     def test_how_to_use_gives_the_plain_procedure_and_the_wrapper_procedure(self) -> None:
@@ -1203,7 +1206,12 @@ class FooterDocumentationTest(unittest.TestCase):
         self.assertIn("input=$(cat)", how)
 
     def test_no_public_document_names_a_tracker_for_it(self) -> None:
-        for name in ("docs/how-to/20-status-line.md", "MANUAL.md", "SECURITY.md"):
+        for name in (
+            "docs/how-to/20-status-line.md",
+            "MANUAL.md",
+            "SECURITY.md",
+            "docs/security/local-state.md",
+        ):
             with self.subTest(name=name):
                 self.assertNotRegex(self.doc(name), r"DRC-\d+|linear\.app")
 

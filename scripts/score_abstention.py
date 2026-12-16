@@ -86,7 +86,7 @@ The yardstick, the two constant sentences in `mark_abstention`, is handed to
 `reading.produce` as a synthetic revision. Nothing is written to the
 annotation store, no reading count moves, and the Intent log stays the
 reader's. The disclosure this rests on is written at
-[The abstention check](SECURITY.md#the-abstention-check).
+[The abstention check](docs/security/readings.md#the-abstention-check).
 """
 
 from __future__ import annotations
