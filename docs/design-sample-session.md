@@ -628,7 +628,10 @@ On 2026-12-16, explaining a goal only the agent's messages support, offering a n
 the session's state and saying when a failed check counted add 3,920 bytes on Node 26.12.1 and
 pnpm 12.25.1. The page bound follows the measured build.
 
-The packaged page may be at most **2,668,023 bytes**.
+On 2026-12-16, keeping a loaded read citation as a read rather than as work adds 156 bytes on
+Node 26.12.1 and pnpm 12.25.1. The page bound follows the measured build.
+
+The packaged page may be at most **2,668,179 bytes**.
 
 Codex Steer back, delivery hints, hold receipts and source-backed goal saves package at 2,539,575
 bytes on Node 26.10.0 and pnpm 12.19.0.
