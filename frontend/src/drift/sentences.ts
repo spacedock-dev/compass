@@ -104,6 +104,9 @@ export const CANCEL_FAILED =
   'Could not confirm the cancel. The analysis may still be running; refresh to check.';
 export const MODEL_OFF =
   'Model calls are off for this run. Restart without --no-observer-model or its alias --no-harness-usage to allow a reading.';
+/* The same refusal on the first layer, where CLI flags stay in technical details. */
+export const MODEL_OFF_PLAIN =
+  'Model calls are off for this run. Restart Compass with model calls enabled.';
 export const UNAUTHORIZED =
   'Progress checks are unavailable in this build because the required accuracy check has not been recorded. It waits on a later release; nothing on this page lifts it.';
 export const ANNOTATIONS_OFF =
@@ -123,6 +126,7 @@ export const REFUSAL_ABSENCE: ReadonlyMap<string, string> = new Map([
   [NO_WORDS, 'waiting-on-you'],
   [MODEL_UNREAD, 'not-observed'],
   [MODEL_OFF, 'run-config'],
+  [MODEL_OFF_PLAIN, 'run-config'],
   [UNAUTHORIZED, 'run-config'],
   [ANNOTATIONS_OFF, 'run-config'],
 ]);
@@ -635,6 +639,9 @@ export const PRESS_LINES: Readonly<Record<string, string>> = {
   'revision-after-end': 'Your goal was saved after this session ended.',
 };
 export const PRESS_EVENTS = '{control} opens while this session runs or once it ends.';
+/* A refusal repeated as the card's next step, in first-layer words: the glossary retires "harness" there. */
+export const firstLayerRefusal = (sentence: string): string =>
+  sentence.replace(/^This harness sends no events, /, 'This agent sends no events, ');
 export const WHY_OFF = 'Why the progress check is off';
 
 export const FLIP_HOLD_MS = 10_000;

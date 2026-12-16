@@ -37,6 +37,7 @@ import { endedAt, isRecord, nativeSession } from '../observed';
 import {
   BLOCKER_LINES,
   CONSISTENT,
+  firstLayerRefusal,
   HARNESS_LIMIT,
   WORK_HARNESSES,
   LEVEL_SCALE,
@@ -499,7 +500,10 @@ function absence(model: ReturnType<typeof useDrift>['model'], refusal: string): 
   if (!readingRoute(model.payload, model.session)) return null;
   const noReader = routeRefusal(model.payload, model.session);
   const blocked: NextStep | null = refusal
-    ? { control: null, sentence: readingsOff(model.payload) ? STEPS.resumeAi.sentence : refusal }
+    ? {
+        control: null,
+        sentence: readingsOff(model.payload) ? STEPS.resumeAi.sentence : firstLayerRefusal(refusal),
+      }
     : null;
   return [
     GLOSSARY.notCheckedYet.plain,

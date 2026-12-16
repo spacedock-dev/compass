@@ -10,7 +10,7 @@ import { ProgressAnswer } from './DriftLevelView';
 import { ReadingControl } from './ReadingControl';
 import { ReadingResult, ResultFoot } from './ReadingResult';
 import { checkProgressShown, routeRefusal } from './route';
-import { MODEL_OFF, steerFrom } from './sentences';
+import { MODEL_OFF, MODEL_OFF_PLAIN, steerFrom } from './sentences';
 import { SteerBox, SteerButton, SteerSection, UpdateGoalButton } from './SteerBack';
 import { useFollowCorrection } from './useFollowCorrection';
 import { useRunBoard } from './useRunBoard';
@@ -23,7 +23,7 @@ export function DriftBody({ primary }: { readonly primary: boolean }) {
     !raw && pressBoard.reason === MODEL_OFF
       ? {
           ...pressBoard,
-          reason: 'Model calls are off for this run. Restart Compass with model calls enabled.',
+          reason: MODEL_OFF_PLAIN,
         }
       : pressBoard;
   const press = checkProgressShown(model);
