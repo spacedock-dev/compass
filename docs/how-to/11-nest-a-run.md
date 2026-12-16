@@ -60,7 +60,7 @@ unlinked; self-links and cycles are refused.
 
 ## Check it worked
 
-Once the child has started, run the launcher with `--sessions`. The coordinator's row carries
+Once the child has started, run the launcher with `--sessions` (for a dashboard not on port 4553, add `--port PORT`). The coordinator's row carries
 `Group: Parser team`. The child's row carries `Group: Parser team (from parent)` and `Child of` followed by the coordinator's title.
 
 If the child has no `Child of` line, no link was made: the parent was not on the board when the child started, its id was misspelled,

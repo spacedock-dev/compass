@@ -30,7 +30,7 @@ sent, what comes back, and what is never touched.
    curl -s http://127.0.0.1:4553/api/data | python3 -c 'import json,sys; print(json.load(sys.stdin)["usage"])'
    ```
 
-   An entry such as `{'harness': 'claude', 'state': 'ok', 'fiveH': {'pct': 40, ...}}` is one harness's figure. `[]` means none.
+   This reads the dashboard on port 4553; for another dashboard, use its port. An entry such as `{'harness': 'claude', 'state': 'ok', 'fiveH': {'pct': 40, ...}}` is one harness's figure. `[]` means none.
 
 If the list is empty, nothing has reported yet or `--no-usage` is set. A Mac login in a Keychain item Compass does not read leaves Claude
 out: [show it from your status line](20-status-line.md#show-claudes-allowance-on-the-board-from-your-status-line). The fetch from

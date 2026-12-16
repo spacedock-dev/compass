@@ -239,9 +239,11 @@ printf '{"session_id":"YOUR-SESSION-ID"}' | python3 /path/to/skills/compass/laun
 ```
 
 A second session left waiting on a permission prompt makes the first one's line read `1 waiting`, such as
-`1 waiting · waits not reported for Droid`. To check the allowance, send the payload in the section above and read `{"ok":true,"usage":1}`.
+`1 waiting · waits not reported for Droid`. To check the allowance, send the payload in the section above, to the dashboard on port 4553 or, for another dashboard, its port, and read
+`{"ok":true,"usage":1}`.
 
-If it prints nothing, that session has no file yet, which takes one dashboard collection after the session first appears. On Windows the standard input is read in a thread that is given a quarter of a second and
+If the allowance post answers `"usage":0`, the window was refused, or the dashboard was started with `--no-usage`, which drops the figures on arrival.
+If `--footer` prints nothing, that session has no file yet, which takes one dashboard collection after the session first appears. On Windows the standard input is read in a thread that is given a quarter of a second and
 then abandoned, because a pipe cannot be polled there. That path has not been measured.
 
 Background: [the recorded idle refresh check](../design-runtime-architecture.md#r-1-one-responsibility-per-file-and-the-launcher-owns-none), which used scratch settings.

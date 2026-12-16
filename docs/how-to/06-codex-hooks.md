@@ -27,8 +27,11 @@ used it. Steps: [notifications.md](../../compass/skills/compass/reference/notifi
      | python3 "$SKILL/launch.py" "$SKILL/event_hook.py" codex
    ```
 
-3. Two seconds later, `--sessions` lists the row as `Waiting on you`, with `Waiting for: Block reported`. Send
-   `UserPromptSubmit` the same way to clear it.
+3. Within a few seconds, `--sessions` lists the row as `Waiting on you`, with `Waiting for: Block reported`. If it still reads `Working`,
+   run `--sessions` again. Send `UserPromptSubmit` the same way to clear it.
+
+These commands reach the dashboard on port 4553. For another dashboard, add `--port PORT` to `--sessions` and its port last to
+`event_hook.py`, as in `codex 4871`.
 
 If the row does not move, the dashboard is not taking Codex events: see [Make the board live](05-live-board.md#check-it-worked). That check
 cannot show whether Codex trusts the hooks. For that, ask a Codex session to run a command that needs approval. Its row should turn

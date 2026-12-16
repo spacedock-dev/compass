@@ -44,7 +44,7 @@ withdrawn for that session, and the page says so.
    python3 "$SKILL/launch.py" "$SKILL/server.py" --diagnose
    ```
 
-2. Read `Reader-listed checks`. It names the file, then a count such as `1 command(s) for 1 project(s) count as checks`. Each entry
+2. Read `Reader-listed checks`. It names the file and, if it could not read it, says `not read:` and why, such as `not read: could not be parsed`. Otherwise it gives a count such as `1 command(s) for 1 project(s) count as checks`. Each entry
    Compass ignores follows with its reason, for example `echo` with `ignored: cannot fail, so it is never a check`, or `make` with
    `ignored: is not one plain command`.
 3. Press Check progress on a session that ran a listed command. Its check is marked "counted because you listed it".

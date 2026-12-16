@@ -18,6 +18,8 @@ Quiet hours can be disabled for any run with `--no-quiet-hours`.
 
 ## Check it worked
 
+These commands reach the dashboard on port 4553. For another dashboard, use its port in both.
+
 1. Ask the dashboard whether it is inside the window now:
 
    ```bash
