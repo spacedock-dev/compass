@@ -295,6 +295,17 @@ class LargeTranscriptTest(EntryNumbersTestCase):
 
 
 class ToolPositionTest(EntryNumbersTestCase):
+    def test_a_reader_keeps_the_same_file_number_when_a_helper_returns(self) -> None:
+        call = self.session.call("Agent", {"prompt": "Review docs"})
+        self.session.write(self.file("notes.md"))
+        before = self.positions()["notes.md"]
+        self.session.result(
+            call, "Done", tool_use_result={"status": "completed", "agentId": "a12345"}
+        )
+        after = self.positions()
+        self.assertEqual(before, after["notes.md"])
+        self.assertEqual({(1, 1), (1, 2)}, set(after.values()))
+
     def test_a_check_or_file_is_numbered_by_the_message_it_follows(self) -> None:
         self.session.bash("pytest tests/a.py", "1 passed")
         self.session.write(self.file("src/one.py"))

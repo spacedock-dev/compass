@@ -423,16 +423,16 @@ admits it by default to a reader-pressed reading for a named destination, disclo
 With no named destination it drops it, and unasked checks keep only a failed result ([the amendment](../design-reading-a-session.md#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results)). The
 named read is listed under Irreversible actions.
 
-The delegated launch summary added on 2026-10-04 reads the same bounded parent
-and admitted child records. It publishes counts and launch, completion and
-activity times, with no command, task description or notification output. Those
-fields are held in memory and published on the session row; they do not enter
-session history. Launch facts are excluded from every progress check ledger, including
-one carrying tool output. Terminal task notifications pair only within the
-originating admitted stream. Each notification block in a batched record is read independently,
-so its identity and terminal status cannot come from another block. When launch metadata supplies
-a task id, a notification carrying both task and tool-use ids must agree with that pairing. A
-notification carrying only one id can still join the launch. Their text is never published or stored.
+The launch summary reads bounded parent and admitted child records. The session row holds
+counts and launch, completion and activity times in memory, outside history. It omits commands,
+task descriptions and notification text. Launches stay out of every progress check ledger.
+Attention pairs each terminal notification within its own stream and batch block. One id can
+suffice. When both task and tool-use ids appear, they must agree with the launch metadata.
+
+Under the same named grant, Claude Code and Codex can send the fact that a helper ran
+when the harness recorded a unique launch and successful return. The existing row sends
+no new field, assignment, report or helper id. It proves no finding or check result.
+Unasked checks never receive it.
 
 Two more kinds join it by the owner's ruling of 2026-10-23
 ([the amendment](../design-reading-a-session.md#amended-2026-10-23-owner-pr-and-skill-facts)): a pull

@@ -457,6 +457,16 @@ class FloorTest(unittest.TestCase):
         self.assertEqual(got.level, levels.NONE_OR_LOW)
         self.assertNotIn(levels.REASON_NO_OUTCOME_LINE, got.reasons)
 
+    def test_a_reader_can_cite_a_helper_for_the_goal_or_line_beside_a_write_only_on_analysis(
+        self,
+    ) -> None:
+        helper = {**done_fact("h", "helper", "Helper finished", SAVE - 10), "result_at": SAVE + 10}
+        facts = evidence([helper, wrote("w", SAVE + 5, "notes.md")], scan(written_paths=1))
+        goal = criterion(reading.RESULT_CONSISTENT, "h")
+        for row in (a_reading(goal=goal), a_reading(goal=goal, line_1=goal)):
+            self.assertEqual(levels.NONE_OR_LOW, analyze(row, facts).level)
+        self.assertEqual(levels.NOT_ENOUGH, levels.live_level(facts, intent("Review docs")).level)
+
     def test_recorded_harness_facts_show_a_goal_and_its_line_with_no_passing_check(self) -> None:
         # DEC-26's 2026-10-24 amendment: a created pull request or a used skill is a recorded
         # harness fact, so a consistent line that cites one reaches the floor without a pass.

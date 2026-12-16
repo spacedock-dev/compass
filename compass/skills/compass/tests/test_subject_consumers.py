@@ -26,7 +26,7 @@ from .test_claude_checks import SHORT, ClaudeChecksTestCase
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-ALL_SUBJECTS = ("check", "write", "pr", "skill", "launch", "command", "ci_command")
+ALL_SUBJECTS = ("check", "write", "pr", "skill", "helper", "launch", "command", "ci_command")
 SESSION = {"harness": "claude", "sid": "s1"}
 
 
@@ -54,6 +54,8 @@ def fact(subject: str, result: str = "passed") -> dict[str, Any]:
             pr_number=7,
             pr_url="https://github.com/acme/widgets/pull/7",
         )
+    if subject == "helper":
+        row.update(summary="Helper finished", result_at=lv.SAVE + 40)
     if subject == "skill":
         row["summary"] = "widget-skill"
     if subject == "ci_command":
@@ -209,6 +211,10 @@ class TheProducerEmitsOnlyNamedSubjects(ClaudeChecksTestCase):
         self.session.bash("make deploy", "done", is_error=False)
         self.session.bash("gh pr checks 1", "ok", is_error=False)
         self.session.write(self.file("src/a.py"))
+        helper = self.session.call("Agent", {"prompt": "Review docs"})
+        self.session.result(
+            helper, "Done", tool_use_result={"status": "completed", "agentId": "a1234567"}
+        )
         call_id = self.session.call("Skill", {"skill": "widget-skill"})
         self.session.result(call_id, "Launching skill", tool_use_result={"success": True})
         call_id = self.session.call("Bash", {"command": "npm run dev", "run_in_background": True})
@@ -217,7 +223,7 @@ class TheProducerEmitsOnlyNamedSubjects(ClaudeChecksTestCase):
         self.assertLessEqual({event["subject"] for event in entries}, set(ALL_SUBJECTS))
         self.assertGreaterEqual(
             {event["subject"] for event in entries},
-            {"check", "command", "ci_command", "write", "skill", "launch"},
+            {"check", "command", "ci_command", "write", "skill", "helper", "launch"},
         )
 
 

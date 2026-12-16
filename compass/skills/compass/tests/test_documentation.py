@@ -3331,7 +3331,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
                 "claude_data.py": 2,
                 "codex.py": 1,
                 "compass_turns.py": 2,
-                "project_context.py": 6,
+                "project_context.py": 7,
                 "reading_long_coordinator.py": 1,
                 "reading_long_diagnostics.py": 3,
                 "reading_long_reconcile.py": 4,
@@ -3340,7 +3340,9 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             },
             self.counted(self.INPUT_READS),
         )
-        self.assertIn("sixteen expressions in `compass_runtime` reach an input payload", self.FLAT)
+        self.assertIn(
+            "seventeen expressions in `compass_runtime` reach an input payload", self.FLAT
+        )
         self.assertIn(
             "Long coordinator, worker, reconciliation and diagnostic `input` fields are closed "
             "call measurements, not tool payloads.",
@@ -3359,6 +3361,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             "`project_context._pi_bash_check_runs`",
             "`project_context._pi_changes`",
             "`project_context.codex_dispatch_events`",
+            "`project_context._HelperStream`",
             "`project_context.claude_tool_reports`",
             "`project_context.codex_tool_reports`",
         ):
@@ -3449,7 +3452,8 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # carries the record.
         # `ci_read.py` reads a `pr-link` row's fields, `toolUseResult` and `gitOperation.push` for a
         # pushed branch name, and SECURITY.md's Pull request CI reads section says so.
-        self.assertEqual({"ci_read.py": 3, "observer.py": 1, "project_context.py": 6}, found)
+        # The seventh pairs the helper status and id with its launch.
+        self.assertEqual({"ci_read.py": 3, "observer.py": 1, "project_context.py": 7}, found)
         self.assertIn("`toolUseResult.gitOperation.push` (`branch`)", self.READINGS_FLAT)
         for phrase in (
             "the `skill` name of a `Skill` call",

@@ -250,3 +250,21 @@ export const EverythingReadCarriesNoMark: Story = {
     await expect(await sentence(canvasElement)).not.toHaveTextContent('not read');
   },
 };
+
+export const OneHelperFinished: Story = {
+  ...scanned({ helpers_finished: 1 }),
+  play: async ({ canvasElement }) => {
+    const node = await sentence(canvasElement);
+    await expect(node).toHaveTextContent('1 helper finished.');
+    await expect(node).not.toHaveTextContent('file written');
+  },
+};
+
+export const NoHelperReturned: Story = {
+  ...scanned({ helpers_finished: 0 }),
+  play: async ({ canvasElement }) => {
+    const node = await sentence(canvasElement);
+    await expect(node).not.toHaveTextContent('helper finished');
+    await expect(node).toHaveTextContent('No check ran');
+  },
+};

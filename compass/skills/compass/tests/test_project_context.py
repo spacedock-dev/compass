@@ -1626,6 +1626,29 @@ class ProjectContextTest(unittest.TestCase):
         self.assertEqual(4, len(model["work_items"]))
         self.assertEqual(1, sum(item["kind"] == "one_off" for item in model["work_items"]))
 
+    def test_a_reader_cannot_count_detached_pi_or_mixed_batch_prose_as_finished_helpers(
+        self,
+    ) -> None:
+        for text in (
+            "Async: worker [...] The async run is detached and running in the background.",
+            "1 completed, 1 failed",
+        ):
+            events = project_context._subagent_events(
+                {"tasks": [{"task": "review"}, {"task": "file issue"}]},
+                call_key="batch",
+                at=2.0,
+                result={"succeeded": True, "at": 3.0, "text": text},
+                harness="pi",
+                sid=self.SID,
+            )
+            self.assertTrue(events)
+            self.assertFalse(
+                any(
+                    fact.get("subject") == "helper"
+                    for fact in project_context._semantic_model(events, [])["facts"]
+                )
+            )
+
     def test_async_dispatch_ack_is_birth_only_and_artifact_supplies_identity(self) -> None:
         artifact = "/tmp/spacedock-dispatch/spacedock-ensign-search-review.md"
         events = project_context._subagent_events(

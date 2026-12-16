@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
@@ -162,6 +162,7 @@ _SEMANTIC_FACT_TYPES = {
     # [DEC-23](docs/design-reading-a-session.md#amended-2026-10-23-owner-pr-and-skill-facts)
     "pr_created": "tool_report",
     "skill_used": "tool_report",
+    "helper_finished": "tool_report",
     # A command that is neither a closed-list check nor on the read-only list, and the two CI
     # reads that carry an exit status: a subject apart from `check`, never reusing it. The tiers:
     # [DEC-29](docs/design-reading-a-session.md#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)  # noqa: E501
@@ -2150,7 +2151,15 @@ def work_events(
 # the history store never sees these facts; `semantic_history._FACT_EVENT_TYPES`
 # not naming the type is the second wall (item 6).
 _TOOL_REPORT_KINDS = frozenset(
-    {"check_run", "path_written", "background_launch", "pr_created", "skill_used", "command_run"}
+    {
+        "check_run",
+        "path_written",
+        "background_launch",
+        "pr_created",
+        "skill_used",
+        "helper_finished",
+        "command_run",
+    }
 )
 TOOL_REPORT_MAX_ENTRIES = 12
 TOOL_REPORT_LINE_CHARS = 120
@@ -5995,6 +6004,7 @@ class _ToolReportTally:
         # Pull requests Claude Code recorded as created, by repository and number, and the skills
         # a Skill call launched, by name. The first of each is kept: it is when the work was done.
         self.prs: dict[str, dict[str, Any]] = {}
+        self.helpers: list[dict[str, Any]] = []
         self.skills: dict[str, dict[str, Any]] = {}
         # The latest delete or move away of each path, for the press alone (`removals`).
         self.removed: dict[str, dict[str, Any]] = {}
@@ -6954,6 +6964,7 @@ class _ToolReportTally:
             written_paths=len(self.writes),
             pull_requests=len(self.prs),
             skills_used=len(self.skills),
+            **({"helpers_finished": len(self.helpers)} if self.helpers else {}),
             listed=len(listed),
             more=sum(row["subject"] != "launch" and row not in listed for row in candidates[cap:]),
             background_unpaired=sum(
@@ -7068,6 +7079,7 @@ class _ToolReportTally:
             )
         candidates.extend(self._write_entry(path, write) for path, write in self.writes.items())
         candidates.extend(self._pr_entry(key, pr) for key, pr in self.prs.items())
+        candidates.extend(self.helpers)
         candidates.extend(self._skill_entry(name, skill) for name, skill in self.skills.items())
         candidates.extend(
             {**launch, "rank": 4, "_key": f"launch:{call_id}", "_first_at": launch["at"]}
@@ -8210,6 +8222,187 @@ def _live_check_scan(
     )
 
 
+def _finished_helper(
+    source: str, identity: tuple[str, ...], at: float, returned: float
+) -> dict[str, Any]:
+    # Anchor the new number at arrival. Inserting it back at launch would renumber work
+    # already cited while the helper was running.
+    key = _semantic_id("helper", source, json.dumps(identity))
+    return {
+        "kind": "helper_finished",
+        "subject": "helper",
+        "at": at,
+        "result_at": returned,
+        "record_id": key,
+        "title": "The helper ran. Its report and the outcome are unverified.",
+        "source": source,
+        "worker_kind": SUBAGENT_WORKER,
+        "rank": _SKILL_RANK,
+        "_key": key,
+        "_first_at": returned,
+    }
+
+
+def _helper_notice(record: dict[str, Any]) -> tuple[str, str, str] | None:
+    # Attention can use a pasted notification to stop a clock. Evidence needs the
+    # harness envelope, and only its header, before any helper-authored output.
+    attachment = records.as_dict(record.get("attachment"))
+    origin = records.as_dict(attachment.get("origin"))
+    text = attachment.get("prompt")
+    if (
+        record.get("type") != "attachment"
+        or attachment.get("commandMode") != "task-notification"
+        or origin.get("kind") != "task-notification"
+        or origin.get("producer") != "session-task"
+        or not isinstance(text, str)
+        or text.count("<task-notification>") != 1
+        or not text.strip().endswith("</task-notification>")
+    ):
+        return None
+    header = re.split(r"<(?:result|summary)>", text.strip(), maxsplit=1)[0]
+    if not header.startswith("<task-notification>") or any(
+        header.count(f"<{name}>") != 1 for name in ("task-id", "tool-use-id", "status")
+    ):
+        return None
+    return (
+        _notification_field(header, "tool-use-id"),
+        _notification_field(header, "task-id"),
+        _notification_field(header, "status"),
+    )
+
+
+def _helper_blocks(record: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    content = records.message_dict(record).get("content")
+    if not isinstance(content, list):
+        return
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if record.get("type") == "assistant" and block.get("type") == "tool_use":
+            key = block.get("id")
+        elif record.get("type") == "user" and block.get("type") == "tool_result":
+            key = block.get("tool_use_id")
+        else:
+            continue
+        if isinstance(key, str) and key:
+            yield key, block
+
+
+@dataclasses.dataclass
+class _HelperStream:
+    # Keep these joins separate from Attention. A failure stops its clock, but
+    # cannot establish that a helper finished the assigned work.
+    calls: dict[str, float] = dataclasses.field(default_factory=dict)
+    polls: dict[str, tuple[str, float]] = dataclasses.field(default_factory=dict)
+    results: dict[str, tuple[float, str, str]] = dataclasses.field(default_factory=dict)
+    notices: dict[tuple[str, str], tuple[float, str]] = dataclasses.field(default_factory=dict)
+    outputs: dict[str, tuple[float, str]] = dataclasses.field(default_factory=dict)
+    ambiguous: set[str] = dataclasses.field(default_factory=set)
+
+    def add(self, record: dict[str, Any], at: float) -> None:
+        if notice := _helper_notice(record):
+            call, task, status = notice
+            first = self.notices.setdefault((call, task), (at, status))
+            if first[1] != status:
+                self.ambiguous.add(call)
+        blocks = list(_helper_blocks(record))
+        for call, block in blocks:
+            if block["type"] == "tool_use":
+                self.launch(call, block, at)
+            elif len(blocks) != 1 or block.get("is_error", False) is not False:
+                self.ambiguous.add(call)
+            else:
+                self.result(call, records.as_dict(record.get("toolUseResult")), at)
+
+    def launch(self, call: str, block: dict[str, Any], at: float) -> None:
+        if call in self.calls or call in self.polls:
+            self.ambiguous.add(call)
+        args = block.get("input")
+        if not isinstance(args, dict):
+            self.ambiguous.add(call)
+        elif block.get("name") in ("Agent", "Task"):
+            self.calls[call] = at
+        elif block.get("name") == "TaskOutput" and isinstance(args.get("task_id"), str):
+            self.polls[call] = (args["task_id"], at)
+        else:
+            self.ambiguous.add(call)
+
+    def result(self, call: str, meta: dict[str, Any], at: float) -> None:
+        if call in self.polls:
+            task, started = self.polls[call]
+            output = records.as_dict(meta.get("task"))
+            state = output.get("status")
+            if (
+                output.get("task_id") == task
+                and started <= at
+                and state in ("completed", "failed", "killed")
+            ):
+                first = self.outputs.setdefault(call, (at, state))
+                if first[1] != state:
+                    self.ambiguous.add(call)
+            return
+        agent = _result_agent_id(meta)
+        status = meta.get("status")
+        if (
+            not agent
+            or status not in ("completed", "async_launched")
+            or call not in self.calls
+            or (call in self.results and self.results[call][1:] != (agent, status))
+        ):
+            self.ambiguous.add(call)
+            return
+        self.results.setdefault(call, (at, agent, status))
+
+    def finished(self, session: str, stream: str) -> Iterator[dict[str, Any]]:
+        # A TaskOutput result names the task alone. It cannot disambiguate two
+        # calls with the same agent id, even when the calls have different names.
+        counts = Counter(agent for _, agent, _ in self.results.values())
+        polled: dict[str, tuple[float, str]] = {}
+        for poll, answer in self.outputs.items():
+            if poll not in self.ambiguous:
+                task = self.polls[poll][0]
+                first = polled.setdefault(task, answer)
+                if first[1] != answer[1]:
+                    polled[task] = (answer[0], "conflict")
+        for call, (ack, agent, status) in self.results.items():
+            if call in self.ambiguous or ack < self.calls[call]:
+                continue
+            returned = ack
+            if status == "async_launched":
+                ends = [
+                    self.notices.get((call, agent)),
+                    polled.get(agent) if counts[agent] == 1 else None,
+                ]
+                valid = [end for end in ends if end and end[0] >= ack]
+                if not valid or any(state != "completed" for _, state in valid):
+                    continue
+                returned = min(valid)[0]
+            yield _finished_helper(
+                "Claude helper launch and return",
+                (session, stream, call),
+                self.calls[call],
+                returned,
+            )
+
+
+def _claude_helpers(
+    rows: list[dict[str, Any]], session: str, *, sidechain: bool
+) -> Iterator[dict[str, Any]]:
+    streams: dict[str, _HelperStream] = {}
+    for record in rows:
+        if record.get("sessionId") != session or record.get("isSidechain") is not sidechain:
+            continue
+        stream = record.get("agentId") if sidechain else "parent"
+        at = _record_timestamp(record)
+        if not isinstance(stream, str) or not stream or not at or at <= 0:
+            continue
+        if stream not in streams:
+            streams[stream] = _HelperStream()
+        streams[stream].add(record, at)
+    for stream, pairs in streams.items():
+        yield from pairs.finished(session, stream)
+
+
 def _tally_of(  # noqa: PLR0913 - the scan's own facts ride beside what it reads
     parent: list[dict[str, Any]],
     subagents: list[list[dict[str, Any]]],
@@ -8247,6 +8440,11 @@ def _tally_of(  # noqa: PLR0913 - the scan's own facts ride beside what it reads
     tally.named_unread = named_unread
     tally.parent_failed = parent_failed
     tally.orphan_unread = orphan_unread
+    session = next((r.get("sessionId") for r in parent if r.get("sessionId")), None)
+    if isinstance(session, str) and not parent_failed:
+        tally.helpers.extend(_claude_helpers(parent, session, sidechain=False))
+        for child in subagents:
+            tally.helpers.extend(_claude_helpers(child, session, sidechain=True))
     tally.completed_launch_calls = _stream_completed_background_calls(parent, subagents)
     for call in _merged_check_calls(parent, subagents):
         tally.add(*call)
@@ -8485,6 +8683,7 @@ class _CodexRead:
     ends: dict[str, float] = dataclasses.field(default_factory=dict)
     # Child threads the read names by their own ids ("" where an item names none), and how many
     # `spawn_agent` calls it holds; `_codex_children` compares both with the rollouts it found.
+    launches: dict[str, list[tuple[str, float]]] = dataclasses.field(default_factory=dict)
     threads: set[str] = dataclasses.field(default_factory=set)
     spawns: int = 0
     # The `spawn_agent` calls whose output says the spawn failed, by call id: no child follows them.
@@ -8811,6 +9010,18 @@ def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - on
         item_type, item_id = item.get("type"), item.get("id")
         if item_type in _CODEX_SUBAGENT_ITEMS:
             thread = item.get("agent_thread_id")
+            started = _codex_ms(payload.get("started_at_ms"))
+            if (
+                item_type == "SubAgentActivity"
+                and item.get("kind") == "started"
+                and isinstance(thread, str)
+                and thread
+                and isinstance(item_id, str)
+                and item_id
+                and started
+                and payload.get("thread_id") == records.as_dict(rollout[0].get("payload")).get("id")
+            ):
+                found.launches.setdefault(thread, []).append((item_id, started))
             found.threads.add(thread if isinstance(thread, str) and thread else "")
             continue
         if isinstance(item_id, str) and item_id:
@@ -8926,6 +9137,7 @@ class _CodexChildren(NamedTuple):
     # The newest record any child read holds, and its scripts that never returned, by prefixed id.
     newest: float | None = None
     unreturned: tuple[str, ...] = ()
+    helpers: tuple[dict[str, Any], ...] = ()
 
 
 def _codex_child_calls(
@@ -8955,6 +9167,81 @@ def _codex_child_calls(
     return [own[key] for key in child.unreturned]
 
 
+def _child_turns(
+    rows: list[dict[str, Any]], thread: str
+) -> tuple[dict[str, float], dict[str, float]]:
+    starts: dict[str, float] = {}
+    ends: dict[str, float] = {}
+    aborted: set[str] = set()
+    for row in rows:
+        payload = records.as_dict(row.get("payload"))
+        kind = payload.get("type")
+        if row.get("type") != "event_msg" or kind not in (
+            "task_started",
+            "task_complete",
+            "turn_aborted",
+        ):
+            continue
+        turn = payload.get("turn_id")
+        at = _record_timestamp(row)
+        if (
+            not isinstance(turn, str)
+            or not turn
+            or not at
+            or payload.get("thread_id", thread) != thread
+        ):
+            return {}, {}
+        if kind == "task_started":
+            if turn in starts:
+                return {}, {}
+            starts[turn] = at
+        elif (
+            kind == "turn_aborted"
+            or turn not in starts
+            or payload.get("error")
+            or payload.get("status", "completed") != "completed"
+        ):
+            aborted.add(turn)
+        else:
+            ends.setdefault(turn, at)
+    return starts, {turn: end for turn, end in ends.items() if turn not in aborted}
+
+
+def _codex_helpers(
+    root: str,
+    parent: str,
+    thread: str,
+    launches: list[tuple[str, float]],
+    rows: list[dict[str, Any]],
+) -> Iterator[dict[str, Any]]:
+    """A thread may be reused. Match each recorded start to exactly one turn
+    before the next dispatch, including interrupted turns in the accounting."""
+    meta = records.as_dict(rows[0].get("payload"))
+    if (
+        not launches
+        or rows[0].get("type") != "session_meta"
+        or meta.get("id") != thread
+        or meta.get("session_id", root) != root
+        or parent != root
+        or thread == root
+    ):
+        return
+    starts, ends = _child_turns(rows, thread)
+    if len(starts) != len(launches) or len({call for call, _ in launches}) != len(launches):
+        return
+    for index, ((call, at), (turn, start)) in enumerate(zip(launches, starts.items(), strict=True)):
+        end = ends.get(turn)
+        if (
+            end is None
+            or not 0 < at <= start <= end
+            or (index + 1 < len(launches) and launches[index + 1][1] <= end)
+        ):
+            continue
+        yield _finished_helper(
+            "Codex helper launch and return", (root, thread, call, turn), at, end
+        )
+
+
 def _codex_children(
     config: RuntimeConfig,
     root: _CodexRead,
@@ -8979,6 +9266,8 @@ def _codex_children(
     read_from = horizon
     paths = sorted(child_paths, key=lambda path: (-(_mtime(path) or 0), path))
     found = _CodexChildren([], {}, {}, 0, 0, horizon)
+    helpers: list[dict[str, Any]] = []
+    counts = Counter(_codex_thread_of(path) for path in paths)
     named = {root_thread: {thread for thread in root.threads if thread}}
     anonymous = "" in root.threads or root.delegated
     spawns = {root_thread: root.spawns}
@@ -9003,6 +9292,12 @@ def _codex_children(
         if not scan.read.complete:
             found = found._replace(horizon=_later(found.horizon, _oldest_at(scan.rollout) or mtime))
         parents[path] = scan.parent
+        if counts[thread] == 1 and scan.read.complete:
+            helpers.extend(
+                _codex_helpers(
+                    root_thread, scan.parent, thread, root.launches.get(thread, []), scan.rollout
+                )
+            )
         child = scan.found
         threads_read.add(thread)
         named[thread] = named.get(thread, set()) | {name for name in child.threads if name}
@@ -9030,6 +9325,7 @@ def _codex_children(
         withheld=bool(missing) or within,
         newest=newest,
         unreturned=tuple(unreturned),
+        helpers=tuple(helpers),
     )
 
 
@@ -9105,6 +9401,17 @@ def _codex_tally(
         _CiBinding(config, rollout_path, goal_texts, remotes, claude_records=False),
         _CODEX_EDGES,
     )
+    root = _codex_thread_of(rollout_path)
+    head = scan.rollout[0] if scan.rollout else {}
+    meta = records.as_dict(head.get("payload"))
+    if (
+        scan.read.complete
+        and not scan.read.failed
+        and head.get("type") == "session_meta"
+        and meta.get("id") == root
+        and meta.get("session_id", root) == root
+    ):
+        tally.helpers.extend(children.helpers)
     tally.reads_from = children.horizon
     tally.change_ends = {**scan.found.ends, **children.ends}
     # A script that sent input and never returned may still be writing at the newest record read

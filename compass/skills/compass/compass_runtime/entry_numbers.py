@@ -195,9 +195,9 @@ def tool_positions(
 ) -> dict[str, tuple[int, int]]:
     """Each check, file or launch's `(number of the message it follows, place after that message)`.
 
-    `candidates` is every one the transcript read holds, listed or not, as `(key, time of its first
-    call)`. Counting the unlisted ones is what keeps a number fixed when the listing of twelve
-    evicts one: the evicted entry's number is a gap and nothing after it moves. The place breaks
+    `candidates` includes unlisted entries as `(key, time)`. A helper joins at its return,
+    other entries at their first call. An evicted entry leaves a gap so the listing cap
+    never moves the numbers that follow it. The place breaks
     ties by key, so two entries that share a time keep the same order on every read.
     """
     groups: dict[int, list[tuple[float, str]]] = {}

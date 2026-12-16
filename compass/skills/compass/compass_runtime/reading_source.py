@@ -35,6 +35,7 @@ def from_complete_scan(
 ) -> CanonicalEvidence:
     """Project a caller-owned native scan; reject a known incomplete read.
 
+    The shared tally pairs helper returns before the cap, as it does for the live listing.
     Admission and bounds belong to the scan's producer. Its complete byte reads
     do not prove strict newest-final identity or the absence of malformed records.
     The default listing cap remains a display bound, not a coverage claim.

@@ -728,6 +728,116 @@ class ASubagentsWorkIsReadFromItsOwnRollout(CodexChecksTestCase):
         self.assertEqual(1, len(found), self.of("check"))
         return found[0]
 
+    def lifecycle(self, child: Rollout, *events: str, turn: str = "one") -> None:
+        for event in events:
+            child._tick()
+            child.rows.append(
+                {
+                    "timestamp": child._iso(),
+                    "type": "event_msg",
+                    "payload": {
+                        "type": event,
+                        "turn_id": turn,
+                        "last_agent_message": "PRIVATE REPORT",
+                    },
+                }
+            )
+
+    def test_a_reader_cannot_count_two_rollouts_for_one_thread(self) -> None:
+        self.rollout.subagent()
+        child = self.child()
+        self.lifecycle(child, "task_started", "task_complete")
+        self.keep(child)
+        self.keep(child)
+        self.assertEqual([], self.of("helper"))
+
+    def test_a_reader_never_counts_an_ambiguous_or_failed_child(self) -> None:
+        self.rollout.subagent()
+        for case in (
+            "wrong root",
+            "failed",
+            "reversed",
+            "thread",
+            "missing turn",
+            "two starts",
+            "unlinked followup",
+            "two launches",
+        ):
+            with self.subTest(case=case):
+                self.children.clear()
+                child = self.child()
+                self.lifecycle(child, "task_started", "task_complete")
+                if case == "wrong root":
+                    self.rollout.rows[0]["payload"]["session_id"] = GRANDCHILD
+                if case == "failed":
+                    child.rows[-1]["payload"]["status"] = "failed"
+                if case == "reversed":
+                    child.rows[-1]["timestamp"] = START.isoformat()
+                if case == "thread":
+                    child.rows[-1]["payload"]["thread_id"] = GRANDCHILD
+                if case == "missing turn":
+                    child.rows[-1]["payload"].pop("turn_id")
+                if case == "two starts":
+                    self.lifecycle(child, "task_started")
+                if case == "unlinked followup":
+                    self.lifecycle(child, "task_started", "task_complete", turn="second")
+                if case == "two launches":
+                    self.rollout.subagent()
+                self.keep(child)
+                self.assertEqual([], self.of("helper"))
+            self.rollout.rows[0]["payload"]["session_id"] = SID
+
+    def test_a_reader_counts_only_the_completed_followup_after_an_interruption(self) -> None:
+        self.rollout.subagent()
+        child = self.child()
+        self.lifecycle(child, "task_started", "turn_aborted")
+        self.rollout.ms = child.ms
+        self.rollout.subagent()
+        child.ms = self.rollout.ms
+        self.lifecycle(child, "task_started", "task_complete", "task_complete", turn="two")
+        self.keep(child)
+        (row,) = self.of("helper")
+        self.assertEqual("subagent", row["worker_kind"])
+        self.assertEqual(START.timestamp() + 37, row["result_at"])
+        self.assertNotIn("PRIVATE", json.dumps(row))
+
+    def test_a_reader_needs_the_parent_thread_and_both_ends_of_the_same_turn(self) -> None:
+        self.rollout.subagent()
+        child = self.child()
+        self.lifecycle(child, "task_started", "task_complete")
+        self.keep(child)
+        self.assertEqual(1, len(self.of("helper")))
+        for case in (
+            "wrong turn",
+            "missing start",
+            "missing end",
+            "wrong parent",
+            "wrong session",
+            "other thread",
+            "aborted",
+            "no launch",
+        ):
+            with self.subTest(case=case):
+                self.children.clear()
+                child = self.child(parent=GRANDCHILD if case == "wrong parent" else SID)
+                self.lifecycle(child, "task_started", "task_complete")
+                if case == "wrong turn":
+                    child.rows[-1]["payload"]["turn_id"] = "other"
+                if case == "missing start":
+                    child.rows.pop(1)
+                if case == "missing end":
+                    child.rows.pop()
+                if case == "wrong session":
+                    child.rows[0]["payload"]["session_id"] = GRANDCHILD
+                if case == "other thread":
+                    child.rows[0]["payload"]["id"] = GRANDCHILD
+                if case == "aborted":
+                    self.lifecycle(child, "turn_aborted")
+                if case == "no launch":
+                    self.rollout.rows.pop()
+                self.keep(child)
+                self.assertEqual([], self.of("helper"))
+
     def test_a_childs_failing_test_is_listed_as_subagent_work(self) -> None:
         self.rollout.subagent()
         child = self.child()

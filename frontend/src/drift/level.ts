@@ -280,13 +280,15 @@ export function evidenceRows(
           ? 'File write'
           : entry.subject === 'pr'
             ? 'Pull request created'
-            : entry.subject === 'skill'
-              ? 'Skill used'
-              : entry.subject === 'ci'
-                ? ciEntryKind(String(entry.by || ''))
-                : agentMessage(entry)
-                  ? 'Agent message'
-                  : String(entry.type || 'Recorded entry');
+            : entry.subject === 'helper'
+              ? 'Helper finished'
+              : entry.subject === 'skill'
+                ? 'Skill used'
+                : entry.subject === 'ci'
+                  ? ciEntryKind(String(entry.by || ''))
+                  : agentMessage(entry)
+                    ? 'Agent message'
+                    : String(entry.type || 'Recorded entry');
     return {
       id: String(entry.id || ''),
       label: [

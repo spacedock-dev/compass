@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONSISTENT, DEPARTURE } from './sentences';
+import { checkScan, toolReportParts } from './workList';
+import { citedKind, citedLine, entryKind } from './result';
 import { checkSupports } from './shape';
 import type { WorkEntry } from '../intent/work';
 
@@ -33,4 +35,17 @@ describe('a pull request or skill entry in the shape contract', () => {
       expect(checkSupports(entry(subject, 0), CONSISTENT, null)).toBe(false);
     },
   );
+});
+
+it('shows a finished helper only from its return, without a write or check', () => {
+  const helper = { ...entry('helper', 50), resultAt: 120 };
+  expect(checkSupports(helper, CONSISTENT, 100)).toBe(true);
+  expect(checkSupports(helper, CONSISTENT, 121)).toBe(false);
+  expect(checkSupports(helper, DEPARTURE, 100)).toBe(false);
+  expect(checkSupports(entry('helper', 50), CONSISTENT, 10)).toBe(false);
+  expect(entryKind(helper)).toBe('Helper finished');
+  expect(citedKind(helper)).toBe('Helper finished');
+  expect(citedLine(helper)).toContain('Helper finished');
+  expect(toolReportParts(helper)).toMatchObject({ type: 'helper finished', check: null });
+  expect(checkScan({ helpers_finished: 2 })).toContain('2 helpers finished');
 });

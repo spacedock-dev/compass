@@ -628,7 +628,7 @@ class _LineTally:
             f
             for f in cited
             if (
-                f.get("subject") in (reading.PR_SUBJECT, reading.SKILL_SUBJECT)
+                f.get("subject") in reading.DONE_SUBJECTS
                 or (
                     f.get("subject") == reading.CI_CHECK_SUBJECT
                     and f.get("result") == reading.CI_RESULT_PASSED

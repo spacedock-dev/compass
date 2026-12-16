@@ -243,7 +243,21 @@ export function checkSupports(
   ) {
     return false;
   }
-  if (!report && entry.subject !== 'check') return !subjectlessPiCheck(entry);
+  if (!report && entry.subject !== 'check' && entry.subject !== 'helper')
+    return !subjectlessPiCheck(entry);
+  if (entry.subject === 'helper') {
+    const start = nextNumber(entry.at);
+    const end = nextNumber(entry.resultAt);
+    return (
+      report &&
+      result === CONSISTENT &&
+      start !== null &&
+      end !== null &&
+      0 < start &&
+      start <= end &&
+      end >= (windowStart ?? 0)
+    );
+  }
   if (entry.subject === 'pr' || entry.subject === 'skill') {
     /* A created pull request or a launched skill shows something done and has no result to fail: it carries a
        consistent inside the window and nothing else
@@ -451,14 +465,16 @@ export function criterion(
           entry.readIncomplete &&
           checkSupports({ ...entry, readIncomplete: false }, result, windowStart),
       );
-    const supporting = cited.filter((entry) =>
-      checkSupports(
-        entry,
-        result,
-        windowStart,
-        stored === RECORDED_WRITE,
-        stored === RECORDED_COMMAND,
-      ),
+    const supporting = cited.filter(
+      (entry) =>
+        (entry.subject !== 'helper' || key === 'goal' || isOutcomeLine(key)) &&
+        checkSupports(
+          entry,
+          result,
+          windowStart,
+          stored === RECORDED_WRITE,
+          stored === RECORDED_COMMAND,
+        ),
     );
     droppedCheck = supporting.length < cited.length;
     cited = supporting;

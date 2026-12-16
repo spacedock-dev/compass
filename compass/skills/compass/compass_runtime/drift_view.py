@@ -768,8 +768,18 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
         not report or entry.cannot_fail or entry.read_only
     ):
         return False
-    if not report and entry.subject != "check":
+    if not report and entry.subject not in ("check", "helper"):
         return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))
+    if entry.subject == "helper":
+        start, end = _number(entry.at), _number(entry.result_at)
+        return (
+            report
+            and result == reading.RESULT_CONSISTENT
+            and start is not None
+            and end is not None
+            and 0 < start <= end
+            and end >= (window_start or 0)
+        )
     if entry.subject in ("pr", "skill"):
         at = _evidence_at(entry)
         return (
@@ -965,7 +975,8 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
         supporting = [
             entry
             for entry in cited
-            if check_supports(
+            if (entry.subject != "helper" or key == "goal" or _outcome_line(key))
+            and check_supports(
                 entry,
                 result,
                 window_start,

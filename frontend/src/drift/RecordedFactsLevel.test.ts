@@ -34,6 +34,7 @@ const fact = (id: string, type: string, subject: string, summary: string, at: nu
   evidence: { source: 'transcript', confidence: 'exact' },
 });
 const FACTS = [
+  { ...fact('h', 'tool_report', 'helper', 'Helper finished', NOW - 500), result_at: NOW - 300 },
   fact('skill1', 'tool_report', 'skill', 'linear-deep-dive', NOW - 300),
   fact('pr1', 'tool_report', 'pr', 'example-org/example-repo#7', NOW - 280),
   fact('said1', 'agent_message', '', 'Done: PR opened.', NOW - 270),
@@ -57,7 +58,7 @@ const row = {
   cites: [],
 };
 
-function derive(cites: readonly string[]) {
+function derive(cites: readonly string[], withClaim = false) {
   const session = { ...SESSION, annotation_assessment: reading(cites) };
   const annotation = annotationOf(session as never);
   const contexts = new Map<string, ContextEntry>([
@@ -74,14 +75,27 @@ function derive(cites: readonly string[]) {
     ],
   ]);
   const work = workSource(contexts, '/p', session as never);
+  const assessment = reading(cites);
   const shape = readingShape(
-    annotation?.['assessment'],
+    withClaim
+      ? {
+          ...assessment,
+          criteria: {
+            ...assessment.criteria,
+            claims: { result: CONSISTENT, cites: ['said1', 'h'], detail: 'PR opened.', clause: '' },
+          },
+        }
+      : annotation?.['assessment'],
     annotation,
     work.all || work.entries || [],
     '',
     false,
     () => 'typed',
   );
+  if (withClaim)
+    expect(shape.criteria.find((line) => line.key === 'claims')?.result).toBe(
+      'not verifiable from available evidence',
+    );
   return analysisLevel({
     contexts,
     projectKey: '/p',
@@ -95,7 +109,13 @@ function derive(cites: readonly string[]) {
 }
 
 describe('the analysis level over recorded harness facts', () => {
-  it.each([['pr1'], ['skill1', 'pr1']])('draws None or low on a line citing %s', (...cites) => {
-    expect(derive(cites)?.level).toBe('none_or_low');
+  it('keeps the helper from verifying a claim', () => {
+    derive(['h'], true);
   });
+  it.each([['h'], ['pr1'], ['skill1', 'pr1']])(
+    'draws None or low on a line citing %s',
+    (...cites) => {
+      expect(derive(cites)?.level).toBe('none_or_low');
+    },
+  );
 });

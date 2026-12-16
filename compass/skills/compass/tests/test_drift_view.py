@@ -297,6 +297,44 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         self.assertTrue(page["entries"][0].get("read_only"))
         self.assertNotIn("read_only", page["entries"][1])
 
+    def test_a_terminal_reader_cannot_verify_a_claim_from_the_helpers_return(self) -> None:
+        case = self.case()
+        facts = case["context"]["semantic"]["facts"]
+        facts.append(
+            {
+                **facts[0],
+                "fact_id": "h",
+                "type": "tool_report",
+                "subject": "helper",
+                "at": 110,
+                "result_at": 120,
+                "summary": "The helper ran.",
+            }
+        )
+        case["session"]["annotation_assessment"]["criteria"]["claims"] = {
+            "result": reading.RESULT_CONSISTENT,
+            "detail": "Tests passed.",
+            "cites": ["m1", "h"],
+            "clause": "",
+        }
+        claims = next(line for line in view(case)["lines"] if line["key"] == "claims")
+        self.assertEqual(reading.RESULT_UNVERIFIABLE, claims["result"])
+
+    def test_a_terminal_reader_sees_a_helper_return_only_in_its_window(self) -> None:
+        case = self.case()
+        fact = case["context"]["semantic"]["facts"][0]
+        fact.update(
+            type="tool_report", subject="helper", at=50, result_at=150, summary="The helper ran."
+        )
+        goal = case["session"]["annotation_assessment"]["criteria"]["goal"]
+        goal.update(result=reading.RESULT_CONSISTENT, detail="The helper ran.")
+        (analysis,) = case["context"]["sources"]["work"]["analysis_levels"]
+        analysis.update(level="none_or_low", reasons=["floor-met"])
+        self.assertEqual("none_or_low", self.drawn(case)[1])
+        for end in (None, 99):
+            fact["result_at"] = end
+            self.assertNotEqual("none_or_low", self.drawn(case)[1])
+
     def test_the_reader_keeps_a_verified_creation_after_a_later_command(self) -> None:
         session = {"harness": "claude", "sid": "s"}
         fact = {
