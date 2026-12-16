@@ -265,10 +265,10 @@ Session page: http://127.0.0.1:4553/#n=session:compass:claude:abc
 - A line Compass can't tell about, a level held back by an unsettled later direction, and a check
   that produced no reading each end with `Next step:` and one plain sentence for what would help,
   such as `Run a check that shows this line is done (a test, lint or build), then check progress
-  again.` If the goal is unclear, run `spacedock-compass --goal "..." --session HARNESS:ID`
-  in your own terminal. Replace the dots with the result you expect and use the session ID at the
-  top of the reading. If a later message could change the reading, open the session page and
-  decide whether it changes your goal. Running `--drift again` cannot decide that for you.
+  again.` With no check recorded, it suggests naming a result such as a created issue in the
+  goal. If the goal is unclear, run `spacedock-compass --goal "..." --session HARNESS:ID` in
+  your own terminal with the result you expect and the session ID shown above. If a later
+  message could change the reading, decide on the session page whether it changes your goal.
   Edit outcome lines on the session page and use the board for Settings or resuming AI use.
   Where nothing you can do would help, the reading says so.
 - Where the model leaned one way on a line it could not settle, that line says

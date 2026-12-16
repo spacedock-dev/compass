@@ -258,9 +258,9 @@ The posture rests on two invariants:
    are Compass's own.
 
    The private `check_attempts` list holds the last 20 progress checks counted for this
-   annotation. Each row has a time in Unix seconds and one outcome from a fixed list.
-   It can record a level, Can't tell, failure or a discarded result. It contains no session
-   text, model output, error messages or identifiers. The list stays out of model requests
+   annotation. Each row has a Unix time and one fixed outcome: a level, Can't tell, failure
+   or discard. A failure may add a fixed failure label. It holds no session text, model
+   output, error messages or identifiers. The list stays out of model requests
    and API responses. Discarding the annotation removes it. `--forget` clears it even
    with annotations off, subject to the matching limits below. The last reading and the
    total count survive that command.
