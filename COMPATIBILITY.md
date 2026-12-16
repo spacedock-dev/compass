@@ -313,4 +313,16 @@ claude plugin validate ./compass --strict
 agy plugin validate ./compass
 ```
 
-<!-- docs-synced-through: 01125031d (2026-12-15) -->
+<!-- Reconciled 01125031d..22c6f7ec3: the user docs restructure and what landed beside it. One
+     install table, quick start and docs map in the README; one setup guide per task under
+     docs/how-to, each ending in a check that names what you should see, with HOW_TO_USE.md keeping
+     every old link working; one harness matrix, one troubleshooting guide and one table of what
+     each model call sends; SECURITY.md split into one page per feature; size ceilings on the
+     user-facing docs; the progress check sending only the settings the reader was shown; OpenCode
+     sessions that cannot all be listed; release 3.10.0 and tooling bumps. The harness and platform
+     matrices still apply. This pass sent the setup guides to Troubleshooting's section on several
+     installed copies, made the live board check follow one PORT line and show a change at each
+     step, said the progress check needs a signed-in Claude Code or Codex, and removed the earlier
+     reconciliation notes, which git history keeps. -->
+
+<!-- docs-synced-through: 22c6f7ec3 (2026-12-16) -->

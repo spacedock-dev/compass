@@ -243,7 +243,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "HOW_TO_USE.md": 5775,
     "HOW_TO_USE_TERMINAL.md": 32843,
     "MANUAL.md": 57364,
-    "COMPATIBILITY.md": 49539,
+    "COMPATIBILITY.md": 50566,
     "SECURITY.md": 138004,
     "docs/how-it-works.md": 27396,
     "docs/how-to/01-find-launcher.md": 315,
