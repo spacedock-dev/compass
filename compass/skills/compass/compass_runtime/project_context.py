@@ -11181,16 +11181,25 @@ def _read_first_prompt_words(
         command = transcripts.command_direction(config, text) if peer is None else None
         cut = transcripts.command_cut(text) if command else False
         text = command or text
-    folded = " ".join(records.mask_prose(text).split())
-    words = records.safe_text(folded, READER_WORDS_CAP_CHARS)
+    words, clipped = _goal_words(text)
     if not words:
         return None
     fields = {
         name: published.get(name)
         for name in ("first_prompt", "first_prompt_at", "native_first_prompt")
     }
-    # `safe_text` bounds without a mark, so words past the bound say so here.
-    return fields, words, cut or len(folded) > READER_WORDS_CAP_CHARS
+    return fields, words, cut or clipped
+
+
+def _goal_words(text: str) -> tuple[str, bool]:
+    folded = " ".join(records.mask_prose(text).split())
+    offered = records.safe_text(folded, READER_WORDS_CAP_CHARS)
+    # Turning bidi controls into spaces can expose another value to mask.
+    # A completed marker can cross the cap without losing a single word.
+    clipped = len(offered) >= READER_WORDS_CAP_CHARS and offered != records.safe_text(
+        folded, len(folded) * len(records.SECRET_MARKER) + 1
+    )
+    return offered, clipped
 
 
 def _failed_user_read(coverage: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -11300,7 +11309,7 @@ def _complete_request_digest(source: DirectionText) -> str:
     if source.cut or not source.text.strip():
         return ""
     masked = records.mask_prose(source.text)
-    normalised = records.safe_text(masked, len(masked) + 1)
+    normalised = records.safe_text(masked, len(masked) * len(records.SECRET_MARKER) + 1)
     return hashlib.sha256(
         json.dumps(normalised, ensure_ascii=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -11414,14 +11423,9 @@ def _transcript_user_scan(
             goal_sources[fact_id] = source
             # This uncached menu-only arm sees raw separators before masking;
             # the default Analyze words and its cache remain unchanged.
-            folded = " ".join(records.mask_prose(source_words.text).split())
-            offered = records.safe_text(folded, READER_WORDS_CAP_CHARS)
+            offered, clipped = _goal_words(source_words.text)
             fact[READER_WORDS_FIELD] = offered
-            # safe_text can pass the cap to finish a redaction marker.
-            fact[records.GOAL_SOURCE_CUT_FIELD] = source_words.cut or (
-                len(folded) > READER_WORDS_CAP_CHARS
-                and offered != records.safe_text(folded, 2 * len(folded) + 64)
-            )
+            fact[records.GOAL_SOURCE_CUT_FIELD] = source_words.cut or clipped
         key = (str(fact["fact_id"]), str(fact.get(READER_WORDS_FIELD) or ""))
         if key in seen:
             return
@@ -11863,15 +11867,16 @@ def _direction_words(config: RuntimeConfig, record: Any, harness: str) -> Direct
     if harness in observer.DIRECTION_HARNESSES:
         direction = transcripts.antigravity_direction(record)
         return DirectionText(direction.text if direction and not direction.truncated else "")
-    message = observer.parse_reader_record(record)
+    extraction = observer.Extraction()
+    message = observer.parse_reader_record(record, extraction=extraction)
     if not message:
         return DirectionText("")
     text = str(message["text"])
     command = transcripts.command_direction(config, text) if harness == "claude" else None
     return (
-        DirectionText(command, transcripts.command_cut(text))
+        DirectionText(command, extraction.cut or transcripts.command_cut(text))
         if command
-        else DirectionText(text, len(text) >= records.EXTRACT_TEXT_CAP_CHARS)
+        else DirectionText(text, extraction.cut or len(text) >= records.EXTRACT_TEXT_CAP_CHARS)
     )
 
 

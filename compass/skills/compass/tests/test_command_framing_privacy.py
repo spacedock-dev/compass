@@ -40,6 +40,27 @@ class TheObserverRetainsOriginalCommandFraming(_SlashSession):
             self.config, self.state, str(self.board.path), now=NOW, window_sec=86400, model=model
         )
 
+    def test_the_reader_sees_literal_tags_in_a_command_but_no_flag_value(self) -> None:
+        for command in (prompt_command, local_command):
+            raw = command("review", "Change <header>\n<b>only</b> --token DEMO_ONLY")
+            title = transcripts.prompt_title(self.config, raw)
+            self.assertIn("Change <header> <b>only</b>", title or "")
+            self.assertNotIn("DEMO_ONLY", title or "")
+        hidden = prompt_command("review", "--token<em>DEMO_ONLY</em>")
+        self.assertNotIn("DEMO_ONLY", self.observe(hidden)["goal"])
+        partial = prompt_command("review", "Change <header>").removesuffix("</command-args>")
+        self.assertEqual("/review Change <header>…", self.observe(partial)["goal"])
+
+    def test_the_reader_never_sees_a_value_masked_after_tags_and_lines_become_spaces(self) -> None:
+        for raw in (
+            "Change <header> Authorization: Basic<header>\nDEMO_ONLY</em>",
+            "Change <footer> --token\u202e<header> DEMO_ONLY",
+        ):
+            with self.subTest(raw=raw):
+                goal = self.observe(prompt_command("review", raw))["goal"]
+                self.assertNotIn("DEMO_ONLY", goal)
+                self.assertIn(records.SECRET_MARKER, goal)
+
     def test_complete_ordinary_cue_arguments_reach_the_observer_goal_without_a_false_cut(
         self,
     ) -> None:

@@ -357,6 +357,11 @@ a known time no later than now. A missing, ambiguous, clipped or unverifiable
 message leaves out the entire offer. A draft, even with saved outcome lines, never
 qualifies. The badge reply carries none of these fields.
 
+A slash command keeps literal argument text such as `<header>` after masking.
+If a second delimiter makes the end of the arguments unclear, the panel leaves
+out Keep goal. The same applies when extraction stops in a run of spaces, even
+if only spaces remain.
+
 - `messages` lists every open message in time order, each with `fact_id`, `at` and
   `text`. Render all the text, with the same masking and whitespace rules as the
   board's direction review. Check the count against `drift_view.unsettled_count`.

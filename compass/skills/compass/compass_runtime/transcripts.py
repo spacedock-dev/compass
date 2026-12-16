@@ -268,6 +268,24 @@ def clip(text: str, limit: int) -> str:
     return kept + "…"
 
 
+def _command_argument(raw: str) -> str:
+    masked = records.redact_secrets(raw)
+    plain = _PROMPT_TAG_RE.sub(" ", masked)
+    if plain == masked:
+        return masked.strip()
+    # The old title made tags spaces. That can expose a flag or a cue
+    # invisible in the literal argument, as in --token<em>value</em>.
+    # Never undo either mask when the two readings disagree.
+    literal = records.mask_prose(masked)
+    folded = " ".join(plain.split())
+    projected = " ".join(_PROMPT_TAG_RE.sub(" ", literal).split())
+    legacy = records.mask_prose(folded)
+    scrubbed = records.safe_text(legacy, len(legacy) * len(records.SECRET_MARKER) + 1)
+    if scrubbed not in (folded, projected):
+        return records.SECRET_MARKER
+    return literal
+
+
 def prompt_title(config: RuntimeConfig, text: str, limit: int | None = 80) -> str | None:
     """A readable one-line title from a raw user prompt, or None.
 
@@ -284,9 +302,7 @@ def prompt_title(config: RuntimeConfig, text: str, limit: int | None = 80) -> st
     if name and name.group(1):
         args = _COMMAND_ARGS_RE.search(text)
         command = records.redact_secrets(name.group(1)).strip()
-        argument = (
-            _PROMPT_TAG_RE.sub(" ", records.redact_secrets(args.group(1))).strip() if args else ""
-        )
+        argument = _command_argument(args.group(1)) if args else ""
         joined = f"{command} {argument}".strip() if argument else command
         rendered = " ".join(shorten_paths(config, joined).split())
         return (clip(rendered, limit) if limit is not None else rendered) or None
@@ -382,29 +398,38 @@ def command_direction(config: RuntimeConfig, text: str) -> str | None:
     # first-prompt read, and this is skipped past like an injected record (`_first_prompt_record`).
     if harness_control_prompt(config, text) or records.compass_command(text):
         return ""
-    # Decide whether the original record was cut, before redaction can remove
-    # a wrapper. Mask only the captured arguments before their tags become spaces.
-    if command_cut(text):
+    if "<command-args>" in text and "</command-args>" not in text:
         name = _COMMAND_NAME_RE.search(text)
-        arrived = _PROMPT_TAG_RE.sub(
-            " ", records.redact_secrets(text.split("<command-args>", 1)[1])
-        )
+        arrived = _command_argument(text.split("<command-args>", 1)[1])
         joined = " ".join(shorten_paths(config, arrived).split())
         command = records.redact_secrets(name.group(1)).strip() if name else ""
         return f"{command} {joined}".strip() + "\u2026"
     return prompt_title(config, text, limit=None) or ""
 
 
-def command_cut(text: str) -> bool:
-    """Whether a command's arguments were cut before their closing tag arrived.
+_COMMAND_FIELD = re.compile(r"</?command-(?:message|name|args)>")
 
-    The record reader bounds a message at `records.EXTRACT_TEXT_CAP_CHARS`, and
-    a command over it loses `</command-args>`: 2 of the 1,477 measured prompt
-    commands. `prompt_title` then finds no arguments at all and renders the bare
-    name as if it were the whole command, so the summary, the ledger and "Add it
-    to my intent" all called a cut command whole (DRC-4764 review).
+
+def command_cut(text: str) -> bool:
+    """Only a single native frame accounts for every word the reader can Keep.
+
+    A literal closing delimiter can look like the end of the field. Even two
+    identical parses cannot prove completeness when words follow it or another
+    field begins inside it.
     """
-    return "<command-args>" in text and "</command-args>" not in text
+    position = 0
+    fields = iter(_COMMAND_FIELD.finditer(text))
+    for field in ("message", "name", "args"):
+        opening = next(fields, None)
+        if opening is None:
+            return field != "args" or bool(text[position:].strip())
+        if text[position : opening.start()].strip() or opening.group() != f"<command-{field}>":
+            return True
+        closing = next(fields, None)
+        if closing is None or closing.group() != f"</command-{field}>":
+            return True
+        position = closing.end()
+    return bool(text[position:].strip())
 
 
 # ---------------------------------------------------------------------------
