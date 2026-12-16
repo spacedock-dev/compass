@@ -10,12 +10,14 @@
 OpenCode needs a copy in each project. From that project, with `SKILL` set to the
 installed skill directory [chosen in the first guide](01-find-launcher.md):
 
-```bash
-mkdir -p .opencode/plugin
-cp "$SKILL/opencode_plugin.js" .opencode/plugin/compass.js
-```
+1. Copy the plugin in:
 
-Start Compass, then start a fresh OpenCode session. The adapter observes the passive
+   ```bash
+   mkdir -p .opencode/plugin
+   cp "$SKILL/opencode_plugin.js" .opencode/plugin/compass.js
+   ```
+
+2. Start Compass, then start a fresh OpenCode session. The adapter observes the passive
 `permission.asked` / `permission.replied` pair; answer in OpenCode. A standing parent-session
 permission appears in Needs you and clears after its last outstanding request is answered.
 The default dashboard port is 4553. For a different local port, start OpenCode with
@@ -34,3 +36,14 @@ names the installation requirement; it does not verify that a project has instal
 The adapter keeps at most 128 active/queued sessions and 64 outstanding requests per session;
 request overflow retains that session's wait until the plugin restarts. It remembers the most recent
 8,192 answered request identities to suppress duplicate delivery.
+
+## Check it worked
+
+1. In the project, `ls .opencode/plugin/compass.js` lists the file. It is the only thing this guide changed.
+2. In a fresh OpenCode session there, ask for something that needs a permission, and leave it unanswered.
+3. The board lists the session as `Waiting on you`, with `Waiting for input` and the time. Answer in OpenCode and the row clears.
+
+If the row never appears, the session is not a parent session, or it began before you copied the file, or the dashboard was started with
+`--no-events` or a different `COMPASS_PORT` or `COMPASS_HOME`. A row with no current observation says block state is unknown, which is not
+the same as nothing waiting. The plugin was driven with the two events OpenCode sends, against a dashboard on a spare port. A real
+permission was not run for this guide: OpenCode v2.5.1 was installed but not signed in, and the measured version is 1.18.30.

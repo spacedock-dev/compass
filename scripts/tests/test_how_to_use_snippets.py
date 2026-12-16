@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -46,14 +47,16 @@ GUIDES = (
     "docs/how-to/26-troubleshooting.md",
 )
 NEST_GUIDE = "docs/how-to/11-nest-a-run.md"
-FENCED_BASH = re.compile(r"^```bash\n(.*?)^```", re.MULTILINE | re.DOTALL)
+# A fence may sit inside a numbered step, so it is indented; textwrap.dedent in skill_snippets()
+# gives bash the same text a column-0 fence would.
+FENCED_BASH = re.compile(r"^[ ]*```bash\n(.*?)^[ ]*```", re.MULTILINE | re.DOTALL)
 
 
 def skill_snippets() -> list[str]:
     commands: list[str] = []
     for guide in GUIDES:
         source = (ROOT / guide).read_text(encoding="utf-8")
-        blocks = FENCED_BASH.findall(source)
+        blocks = [textwrap.dedent(block) for block in FENCED_BASH.findall(source)]
         commands.extend(block for block in blocks if "$SKILL" in block or "SKILL=" in block)
         # The status example lives in a table rather than a fenced shell block.
         commands.extend(re.findall(r'`(python3 "\$SKILL/[^`]+)`', source))
@@ -73,7 +76,7 @@ class GuidesKeepTheirSnippetsTest(unittest.TestCase):
     def test_a_reader_is_taught_to_choose_the_copy_before_the_first_snippet_runs(self) -> None:
         self.assertEqual("docs/how-to/01-find-launcher.md", GUIDES[0])
         self.assertIn("unset SKILL", skill_snippets()[0])
-        self.assertEqual(13, len(skill_snippets()), "Every snippet moved with its guide")
+        self.assertEqual(18, len(skill_snippets()), "Every snippet moved with its guide")
 
     def test_every_guide_that_runs_a_skill_snippet_links_the_one_that_sets_it(self) -> None:
         for guide in GUIDES[1:]:
@@ -286,6 +289,15 @@ class AReaderChoosesTheInstalledCopyTest(unittest.TestCase):
                             ],
                             call[1:],
                         )
+                    elif len(call) > 1 and Path(call[1]).name == "event_hook.py":
+                        # The check steps feed the board a hook event the way a harness would.
+                        self.assertEqual(str(chosen / "launch.py"), call[0])
+                        self.assertEqual(str(chosen / "event_hook.py"), call[1])
+                        self.assertIn(call[2:], [["claude"], ["codex"], ["claude", "4871"]])
+                    elif len(call) > 1 and Path(call[1]).name == "notify_hook.py":
+                        # Guide 05's Notification check names the board by URL, not by port.
+                        self.assertEqual(str(chosen / "launch.py"), call[0])
+                        self.assertEqual(["http://127.0.0.1:4553/api/notify"], call[2:])
                     else:
                         self.assertEqual(str(chosen / "launch.py"), call[0])
                         self.assertEqual(str(chosen / "server.py"), call[1])

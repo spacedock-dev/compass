@@ -150,7 +150,9 @@ stdio server, a command and its arguments, and there is no field to put it in. G
 root carries hooks only and has no manifest surface to declare a server in. Neither is a gap waiting
 on a small fix, and neither has a hand configuration you could add today.
 
-## Checking it worked
+<a id="checking-it-worked"></a>
+
+## Check it worked
 
 | Check | Command | Good looks like |
 |---|---|---|
@@ -158,6 +160,11 @@ on a small fix, and neither has a hand configuration you could add today.
 | The lane is on | `curl -s http://127.0.0.1:4601/api/data \| python3 -c 'import json,sys; print(json.load(sys.stdin).get("ask"))'` | `True`. Anything else means the lane is off. Do not grep for `"ask":true`: the payload is serialised with spaces after the colon, so that never matches |
 | The harness has the server | `claude mcp list` or `codex mcp list` | connected, or `enabled` |
 | The tool is reachable | ask the session to name its ask tool | the qualified name above, not a guess |
+
+If the lane reads anything but `True`, it is off: see [The off switch](#the-off-switch). In a folder Claude Code does not yet trust,
+`claude mcp list` reports ``folder not trusted; run `claude` here`` instead of a connection. Open `claude` there and trust the folder first.
+The last two rows were not run for this guide: no harness was signed in, and Claude Code 2.1.348 would not start the server in an
+untrusted folder.
 
 `--diagnose` will not help here: it reports where session stores are searched, says nothing about the
 ask lane, and its `--json` output carries no ask-related key. Use it for a missing harness, not a

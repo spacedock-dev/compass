@@ -4487,6 +4487,275 @@ class HowToGuidesAreGuardedTest(unittest.TestCase):
                 self.assertRegex(text, r"\]\((?:\.\./how-to/)?01-find-launcher\.md\)")
 
 
+# The guides that change a setting, install something or wire a harness up. Each ends its steps
+# with a "Check it worked" section that names what the reader sees. The rest are reference-shaped:
+# they find, read, stop, turn off or explain, and have no result to check. Paseo's own check is
+# step 3 of its install section and its panel table.
+SETUP_GUIDES = (
+    "docs/how-to/02-old-python.md",
+    "docs/how-to/04-ask-lane.md",
+    "docs/how-to/05-live-board.md",
+    "docs/how-to/06-codex-hooks.md",
+    "docs/how-to/07-droid-hooks.md",
+    "docs/how-to/08-pi-prompts.md",
+    "docs/how-to/09-opencode-waits.md",
+    "docs/how-to/11-nest-a-run.md",
+    "docs/how-to/14-project-checks.md",
+    "docs/how-to/15-gitlab-pipeline.md",
+    "docs/how-to/16-stage-alert.md",
+    "docs/how-to/17-work-map.md",
+    "docs/how-to/19-usage-quota.md",
+    "docs/how-to/20-status-line.md",
+    "docs/how-to/21-reach-nudges.md",
+    "docs/how-to/22-quiet-hours.md",
+    "docs/how-to/23-ports-and-state.md",
+)
+REFERENCE_GUIDES = (
+    "docs/how-to/01-find-launcher.md",
+    "docs/how-to/03-ask-from-a-session.md",
+    "docs/how-to/10-missing-harness.md",
+    "docs/how-to/12-check-progress.md",
+    "docs/how-to/13-managed-settings.md",
+    "docs/how-to/18-work-map-settings.md",
+    "docs/how-to/24-stop-dashboard.md",
+    "docs/how-to/25-turn-off.md",
+    "docs/how-to/26-troubleshooting.md",
+    "docs/how-to/27-paseo-plugin.md",
+)
+# The setup guides whose check, or a part of it, was not run for the guide, because it needs a
+# signed-in harness, a model call, a tracker or a host the run did not have. Each says so in
+# the words guide 24 uses. Add a guide here only after saying what was not run.
+CHECK_NOT_RUN_IN = (
+    "docs/how-to/04-ask-lane.md",
+    "docs/how-to/05-live-board.md",
+    "docs/how-to/06-codex-hooks.md",
+    "docs/how-to/08-pi-prompts.md",
+    "docs/how-to/09-opencode-waits.md",
+    "docs/how-to/14-project-checks.md",
+    "docs/how-to/15-gitlab-pipeline.md",
+    "docs/how-to/16-stage-alert.md",
+    "docs/how-to/17-work-map.md",
+    "docs/how-to/19-usage-quota.md",
+)
+
+
+RUNTIME = "compass/skills/compass/compass_runtime/"
+GLOSSARY = "frontend/src/language/glossary.ts"
+# What each setup guide's check quotes, word for word. Each row is the words the guide prints, the
+# file that prints them, and the words to find there (the guide's own, when the row names none).
+# A file of "" is a program Compass does not own: a harness's output or a command the reader
+# types. A wording change in a guide or in its source turns the test red, so a check cannot drift
+# from what the board and the commands say.
+CHECK_WORDS: dict[str, tuple[tuple[str, str, tuple[str, ...]], ...]] = {
+    "docs/how-to/02-old-python.md": (
+        (
+            "Compass needs Python 3.12 or newer",
+            "compass/skills/compass/launch.py",
+            ("Compass needs Python ", " or newer"),
+        ),
+        ("--diagnose", "", ()),
+    ),
+    "docs/how-to/04-ask-lane.md": (
+        ("Compass: running on port 4601", RUNTIME + "lifecycle.py", ("Compass: running on port ",)),
+        ("folder not trusted", "", ()),
+    ),
+    "docs/how-to/05-live-board.md": (
+        ("Waiting on you", RUNTIME + "terminal_sessions.py", ()),
+        (
+            "Waiting for: Block reported",
+            RUNTIME + "terminal_sessions.py",
+            ("Waiting for: ", "Block reported"),
+        ),
+        ("http://127.0.0.1:4553/api/notify", "compass/skills/compass/notify_hook.py", ()),
+        ("a URL, not a port", "", ()),
+    ),
+    "docs/how-to/06-codex-hooks.md": (
+        ("Waiting on you", RUNTIME + "terminal_sessions.py", ()),
+        (
+            "Waiting for: Block reported",
+            RUNTIME + "terminal_sessions.py",
+            ("Waiting for: ", "Block reported"),
+        ),
+    ),
+    "docs/how-to/07-droid-hooks.md": (
+        ("State not published", RUNTIME + "terminal_sessions.py", ()),
+        ("Ended", RUNTIME + "terminal_sessions.py", ()),
+        ("No plugins installed.", "", ()),
+    ),
+    "docs/how-to/08-pi-prompts.md": (
+        ("Waiting on you", RUNTIME + "terminal_sessions.py", ()),
+        ("Waiting for input", RUNTIME + "aggregate.py", ()),
+        ("Failed to load extension", "", ()),
+    ),
+    "docs/how-to/09-opencode-waits.md": (
+        ("Waiting on you", RUNTIME + "terminal_sessions.py", ()),
+        ("Waiting for input", RUNTIME + "aggregate.py", ()),
+    ),
+    "docs/how-to/11-nest-a-run.md": (
+        (
+            "Group: Parser team (from parent)",
+            RUNTIME + "terminal_sessions.py",
+            ("Group: ", " (from parent)"),
+        ),
+        ("Child of", RUNTIME + "terminal_sessions.py", ()),
+    ),
+    "docs/how-to/14-project-checks.md": (
+        ("Reader-listed checks", RUNTIME + "diagnostics.py", ()),
+        ("command(s) for", RUNTIME + "diagnostics.py", ()),
+        ("none listed", RUNTIME + "diagnostics.py", ()),
+        ("not read:", RUNTIME + "diagnostics.py", ()),
+        ("ignored: cannot fail", RUNTIME + "diagnostics.py", ("ignored: ",)),
+        ("counted because you listed it", RUNTIME + "reading.py", ()),
+    ),
+    "docs/how-to/15-gitlab-pipeline.md": (
+        (
+            "glab is not signed in, so run glab auth login to let Compass read them",
+            "frontend/src/drift/sentences.ts",
+            (),
+        ),
+        ("glab auth status", "", ()),
+    ),
+    "docs/how-to/16-stage-alert.md": (("Show technical details", GLOSSARY, ()),),
+    "docs/how-to/17-work-map.md": (
+        ("Plan settings", RUNTIME + "diagnostics.py", ()),
+        ("branch missing", RUNTIME + "git_status.py", ()),
+        ("Lane state:", RUNTIME + "plan/publish.py", ()),
+        ("Progress:", RUNTIME + "plan/publish.py", ()),
+    ),
+    "docs/how-to/19-usage-quota.md": (
+        ("Your AI allowance", GLOSSARY, ()),
+        ("--no-usage", "", ()),
+    ),
+    "docs/how-to/20-status-line.md": (
+        ("1 waiting", RUNTIME + "terminal_client.py", (" waiting",)),
+        ("waits not reported for", RUNTIME + "terminal_client.py", ()),
+        ('{"ok":true,"usage":1}', RUNTIME + "quota.py", ('"ok": True, "usage"',)),
+        ('"usage":0', RUNTIME + "quota.py", ('"usage": 0',)),
+        ("--no-usage", "", ()),
+    ),
+    "docs/how-to/21-reach-nudges.md": (
+        ("finished_unread", RUNTIME + "reach.py", ()),
+        ("needs_input", RUNTIME + "reach.py", ()),
+    ),
+    "docs/how-to/22-quiet-hours.md": (
+        ("in_quiet_hours", RUNTIME + "aggregate.py", ()),
+        (
+            '{"ok":true,"suppressed":"quiet_hours"}',
+            RUNTIME + "notifications.py",
+            ('"suppressed": "quiet_hours"',),
+        ),
+    ),
+    "docs/how-to/23-ports-and-state.md": (
+        ("Compass: running on port 4871", RUNTIME + "lifecycle.py", ("Compass: running on port ",)),
+        ("compass-4871.json", RUNTIME + "lifecycle.py", ('f"compass-{port}.json"',)),
+    ),
+}
+
+
+class HowToChecksTest(unittest.TestCase):
+    """Every setup guide ends its steps with a check the reader can run, and says what was not run."""
+
+    ROOT = SERVER_PATH.parents[3]
+    HEADING = "## Check it worked"
+
+    def check_section(self, relative: str) -> str:
+        text = (self.ROOT / relative).read_text(encoding="utf-8")
+        self.assertEqual(1, text.count(f"\n{self.HEADING}\n"), f"{relative}: one check section")
+        return text.split(f"\n{self.HEADING}\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_every_numbered_guide_is_either_a_setup_guide_or_reference_shaped(self) -> None:
+        on_disk = {
+            path.relative_to(self.ROOT).as_posix()
+            for path in (self.ROOT / "docs/how-to").glob("[0-9][0-9]-*.md")
+        }
+        stubs = set(OLD_GUIDE_REDIRECTS)
+        self.assertEqual(
+            on_disk - stubs,
+            {*SETUP_GUIDES, *REFERENCE_GUIDES},
+            "Say whether a new guide is a setup guide in test_documentation.py",
+        )
+        self.assertFalse(set(SETUP_GUIDES) & set(REFERENCE_GUIDES))
+
+    def test_a_setup_guide_ends_its_steps_with_a_check_that_names_what_the_reader_sees(
+        self,
+    ) -> None:
+        for relative in SETUP_GUIDES:
+            with self.subTest(guide=relative):
+                section = self.check_section(relative)
+                self.assertGreater(len(section.strip()), 200, "A heading with nothing under it")
+                command = r"```|`[^`]*(?:--[a-z]|launch\.py|plugin list|glab auth|curl )"
+                self.assertRegex(section, command, "Name the command to run and what it prints")
+                self.assertRegex(
+                    section,
+                    r"(?m)^(?:- |\d\. |\| )?.*\b(?:Waiting on you|Working|Ended|Quiet|Needs you|"
+                    r"Work map|Your AI allowance|row|prints|reads|shows|lists|says|returns)\b",
+                )
+
+    def test_a_check_says_what_it_means_when_the_expected_thing_does_not_appear(self) -> None:
+        for relative in SETUP_GUIDES:
+            with self.subTest(guide=relative):
+                self.assertRegex(self.check_section(relative), r"(?m)^(?:- )?If ")
+
+    def test_a_check_that_was_not_run_says_so_in_guide_24s_words(self) -> None:
+        for relative in SETUP_GUIDES:
+            with self.subTest(guide=relative):
+                section = " ".join(self.check_section(relative).split())
+                if relative in CHECK_NOT_RUN_IN:
+                    self.assertIn("not run for this guide", section)
+                else:
+                    self.assertNotIn("not run for this guide", section)
+
+    def test_the_index_says_every_setup_guide_has_the_step_and_what_a_missing_run_looks_like(
+        self,
+    ) -> None:
+        index = " ".join((self.ROOT / "docs/how-to/README.md").read_text(encoding="utf-8").split())
+        self.assertIn("Each setup guide ends with Check it worked", index)
+        self.assertIn("says so where it was not run", index)
+
+    def test_every_setup_guide_pins_the_words_its_check_quotes(self) -> None:
+        self.assertEqual(set(SETUP_GUIDES), set(CHECK_WORDS))
+
+    def test_a_check_quotes_the_words_the_board_and_the_commands_print(self) -> None:
+        for relative, rows in CHECK_WORDS.items():
+            section = " ".join(self.check_section(relative).split())
+            for words, source, source_words in rows:
+                with self.subTest(guide=relative, words=words):
+                    self.assertIn(words, section, "The check no longer quotes these words")
+                    if not source:
+                        continue
+                    printed = " ".join((self.ROOT / source).read_text(encoding="utf-8").split())
+                    for found in source_words or (words,):
+                        self.assertIn(found, printed, f"{source} no longer prints this")
+
+    def test_no_check_promises_a_speed_the_runs_did_not_measure(self) -> None:
+        # A Codex session took about 6 s to read Waiting on you after a PermissionRequest.
+        for relative in SETUP_GUIDES:
+            with self.subTest(guide=relative):
+                self.assertNotIn("Two seconds later", self.check_section(relative))
+
+    def test_a_check_that_posts_to_a_dashboard_says_how_to_name_another(self) -> None:
+        notify = (self.ROOT / "compass/skills/compass/notify_hook.py").read_text(encoding="utf-8")
+        self.assertIn('DEFAULT_URL = "http://127.0.0.1:4553/api/notify"', notify)
+        for relative in (
+            "docs/how-to/05-live-board.md",
+            "docs/how-to/06-codex-hooks.md",
+            "docs/how-to/07-droid-hooks.md",
+            "docs/how-to/11-nest-a-run.md",
+            "docs/how-to/19-usage-quota.md",
+            "docs/how-to/20-status-line.md",
+            "docs/how-to/22-quiet-hours.md",
+        ):
+            with self.subTest(guide=relative):
+                section = " ".join(self.check_section(relative).split())
+                self.assertRegex(section, r"4553")
+                self.assertRegex(section, r"another dashboard|dashboard not on port 4553")
+
+    def test_the_paseo_guide_keeps_its_own_check(self) -> None:
+        paseo = (self.ROOT / "docs/how-to/27-paseo-plugin.md").read_text(encoding="utf-8")
+        self.assertIn("Run `paseo plugin ls` and check that `compass` shows `running`.", paseo)
+        self.assertIn("| This session |", paseo)
+
+
 class LauncherDeclarationContractTest(unittest.TestCase):
     def test_the_launcher_examples_use_measured_coordinator_identities_and_retain_hook_trust_guidance(
         self,

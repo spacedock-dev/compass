@@ -23,7 +23,7 @@ dashboards on different ports coexist, each with its own state file.
 | The Paseo panel | Nothing: it picks the newest dashboard from `compass-<port>.json` in `PASEO_COMPASS_HOME`, `COMPASS_HOME` or `~/.compass` ([guide](27-paseo-plugin.md)) |
 
 A hook reads the dashboard's capability from `compass-<port>.json` in its `COMPASS_HOME`; the right
-port in the wrong home does nothing. Check with `--status --port 4871`.
+port in the wrong home does nothing. [Check it worked](#check-it-worked) shows how to tell.
 
 The per-harness store variables `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`,
 `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` point Compass at a store somewhere other
@@ -86,5 +86,24 @@ Both `--status` and `--stop` find a live instance by probing the port, so neithe
 dashboard was started with. Tested: a dashboard started under a scratch `COMPASS_HOME` was stopped
 by a `--stop` issued with no `COMPASS_HOME` at all, and its state file was cleaned up anyway, because
 the process removes its own on the way out.
+
+## Check it worked
+
+For a second dashboard on port 4871 with its own home:
+
+1. `COMPASS_HOME=~/.compass-b python3 "$SKILL/launch.py" "$SKILL/server.py" --port 4871 --status` prints
+   `Compass: running on port 4871 (pid ..., since 12:16) http://127.0.0.1:4871/`.
+2. `ls ~/.compass-b/compass-4871.json` lists the file. `--status` finds a dashboard by probing the port, so it answers from any home. This
+   file is what tells a hook the dashboard is there.
+3. Send a hook event with the port last, from that home, as in [Make the board live](05-live-board.md#check-it-worked):
+
+   ```bash
+   printf '{"hook_event_name":"PermissionRequest","session_id":"SESSION-ID"}' \
+     | COMPASS_HOME=~/.compass-b python3 "$SKILL/launch.py" "$SKILL/event_hook.py" claude 4871
+   ```
+
+   The row moves on that dashboard.
+
+If the row stays put, the port or the home differs from the dashboard's. The right port with another home leaves it as it was.
 
 <a id="analyze-a-session"></a>

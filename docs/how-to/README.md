@@ -10,6 +10,7 @@ relocated store. These guides cover them.
 
 Every command and snippet in guides 1 to 16 and 19 to 26 was run before it was written down, except
 guide 24's port commands. Where something could not be run, the guide says so.
+Each setup guide ends with Check it worked, and says so where it was not run.
 
 ## 1. Find your install
 
