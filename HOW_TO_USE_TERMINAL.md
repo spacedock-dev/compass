@@ -194,7 +194,7 @@ Inside a Claude Code session, a command without `--session` uses that session. `
 | `--monitor` | A quick check after new work, until it stops |
 
 Compass has no account of its own. A model call runs the `claude` or `codex` CLI signed in as you,
-and it counts against your plan or API usage ([which reads what](HOW_TO_USE.md#analyze-a-session)).
+and it counts against your plan or API usage ([which reads what](HOW_TO_USE.md#check-progress)).
 Each limit runs over a rolling 24 hours. Progress checks share the board's limit of 100 attempts,
 summaries have a separate limit of 200 calls, and all Live monitors together get 240 checks
 ([what is sent](SECURITY.md#drift-commands-and-typed-consent)).
@@ -387,20 +387,22 @@ Run the command in your own terminal to keep the output there. If an agent runs 
 call inside a session, other sessions' words can reach that session's model provider.
 [What can reach into a session](SECURITY.md#what-can-reach-into-a-session).
 
-## Preview the plan summary
+<a id="preview-the-plan-summary"></a>
 
-Use `spacedock-compass --plan-slice` from the session's working folder to see the file-based
-summary the hook would provide. The preview and hook open no socket and start no tracker CLI. To inspect a specific lane, pass its brief slug
+## Preview the Work map summary
+
+Run `spacedock-compass --plan-slice` in the session's working folder to see the summary the
+hook would add. The preview and hook open no socket and start no tracker CLI. To inspect a specific lane, pass its brief slug
 with `--lane hull`. With no flag, `COMPASS_LANE` takes precedence over the folder match.
 
 The preview works with the dashboard down. Lane state and progress come from the
-[saved lane states](SECURITY.md#saved-lane-states-for-the-session-summary) and read "not measured"
-if those states are unavailable. Empty output means the
+[saved lane states](SECURITY.md#saved-lane-states-for-the-session-summary), and read "not measured"
+without them. Empty output means the
 [summary is off](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary), the plan
 could not be read, or Compass could not select a single lane. `--plan-slice` runs on its own:
 with any option but `--lane`, `--no-plan` or `--no-update-check`, such as `--stop` or `--port`,
-it stops with a usage error. Codex can act on hook context without quoting it.
-Use the preview to read the text directly.
+it stops with a usage error. Codex can act on hook context without quoting it,
+so use the preview to read the text.
 
 ## Ask from inside a Claude Code or Codex session
 

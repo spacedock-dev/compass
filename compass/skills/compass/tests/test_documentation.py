@@ -2967,7 +2967,7 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
         self.assertNotIn("Until then", self.SECTION)
         self.assertNotIn("consent change ships", self.FLAT)
         self.assertIn("spends their capacity rather than reading a number", self.FLAT)
-        self.assertIn("unasked drift checks", self.SECTION)
+        self.assertIn("unasked checks", self.SECTION)
 
     def test_the_pathway_adds_no_credential_and_no_endpoint(self) -> None:
         # The quota section owns the endpoint list and the token rules, and this
@@ -4097,6 +4097,108 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
             "turned off or the session ends, under its caps.",
             text,
         )
+
+
+class OneNamePerThingTest(unittest.TestCase):
+    ROOT = SERVER_PATH.parents[3]
+    PROSE_FILES = (
+        "README.md",
+        "HOW_TO_USE.md",
+        "HOW_TO_USE_TERMINAL.md",
+        "MANUAL.md",
+        "COMPATIBILITY.md",
+        "SECURITY.md",
+        "docs/how-it-works.md",
+        "docs/how-to/05-plan-board.md",
+    )
+
+    def read(self, relative: str) -> str:
+        return (self.ROOT / relative).read_text(encoding="utf-8")
+
+    def test_a_link_to_a_renamed_heading_still_lands_on_it(self) -> None:
+        for relative, old_id, heading in (
+            ("HOW_TO_USE.md", "analyze-a-session", "## Check progress"),
+            (
+                "HOW_TO_USE.md",
+                "give-a-new-session-its-summary",
+                "### Give a new session its Work map summary",
+            ),
+            (
+                "SECURITY.md",
+                "analyze-drift-cancel-and-copied-corrections",
+                "### Check progress, Cancel and copied corrections",
+            ),
+            ("SECURITY.md", "unasked-readings", "## Unasked checks"),
+            (
+                "HOW_TO_USE_TERMINAL.md",
+                "preview-the-plan-summary",
+                "## Preview the Work map summary",
+            ),
+            (
+                "docs/how-to/05-plan-board.md",
+                "optional-session-summary",
+                "## Optional Work map summary",
+            ),
+        ):
+            with self.subTest(old_id=old_id):
+                anchor = f'<a id="{old_id}"></a>'
+                self.assertRegex(
+                    self.read(relative),
+                    re.escape(anchor) + r"(<a [^>]*></a>)?\n\n" + re.escape(heading) + "\n",
+                )
+
+    def test_a_reader_meets_one_name_for_unasked_checks(self) -> None:
+        stray = re.compile(r"(?i)(?<!-)\bunasked (drift checks|readings?|lane|reader)\b")
+        for relative in self.PROSE_FILES:
+            with self.subTest(file=relative):
+                self.assertIsNone(stray.search(self.read(relative)))
+
+    def test_a_reader_meets_one_spelling_for_the_install_folder(self) -> None:
+        for relative in ("compass/skills/compass/reference/notifications.md", "HOW_TO_USE.md"):
+            with self.subTest(file=relative):
+                self.assertNotIn("{baseDir}", self.read(relative))
+
+    def test_the_compatibility_title_names_no_subset_of_the_harnesses(self) -> None:
+        title = self.read("COMPATIBILITY.md").splitlines()[0]
+        self.assertEqual("# Compass compatibility across harnesses", title)
+
+    def test_the_work_map_summary_is_not_called_a_session_summary(self) -> None:
+        for relative in (
+            "docs/how-to/05-plan-board.md",
+            "docs/how-it-works.md",
+            "HOW_TO_USE_TERMINAL.md",
+        ):
+            with self.subTest(file=relative):
+                text = self.read(relative)
+                self.assertNotRegex(
+                    text, r"(?i)optional session summary(?!, including)|plan summary|lane summary"
+                )
+        self.assertIn("calls no model", self.read("docs/how-to/05-plan-board.md"))
+
+    def test_codex_hooks_have_one_procedure_that_names_the_measured_prompt(self) -> None:
+        how = (
+            self.read("HOW_TO_USE.md")
+            .split("## Approve Codex lifecycle hooks", 1)[1]
+            .split("\n## ", 1)[0]
+        )
+        reference = (
+            self.read("compass/skills/compass/reference/notifications.md")
+            .split("### Codex", 1)[1]
+            .split("\n### ", 1)[0]
+        )
+        for name, text in (("HOW_TO_USE.md", how), ("notifications.md", reference)):
+            with self.subTest(file=name):
+                for word in (
+                    "0.177.4",
+                    "Hooks need review",
+                    "Review hooks",
+                    "Trust all and continue",
+                    "Continue without trusting",
+                ):
+                    self.assertIn(word, text)
+                self.assertNotIn("trust each hook once", text)
+        self.assertNotIn("the same hook sources", how)
+        self.assertNotIn("noninteractive child", how)
 
 
 class LauncherDeclarationContractTest(unittest.TestCase):

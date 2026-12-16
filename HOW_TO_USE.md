@@ -60,7 +60,7 @@ else
 fi
 ```
 
-Keep that `SKILL` for every command in this shell, including `--status` and `--stop`. Repeat the
+`SKILL` holds what other pages write as `<skill-dir>`. Keep it for every command in this shell, including `--status` and `--stop`. Repeat the
 selection after a plugin update or when switching harnesses. The `$SKILL` snippets were checked with
 an isolated home and stub launchers, including paths with spaces; they did not contact a real board.
 
@@ -640,10 +640,12 @@ dashboard was started with. Tested: a dashboard started under a scratch `COMPASS
 by a `--stop` issued with no `COMPASS_HOME` at all, and its state file was cleaned up anyway, because
 the process removes its own on the way out.
 
-## Analyze a session
+<a id="analyze-a-session"></a>
 
-Press **Check progress** (Analyze drift) in the session header. Before you press it, **What is sent**
-in the **Is it on track?** card is one click away. It shows what would go to the reader and where,
+## Check progress
+
+Press **Check progress** (Analyze drift) in the session header.
+Before you press it, **What is sent** in the **Is it on track?** card is one click away. It shows what would go to the reader and where,
 and can name the receiver in its label. The first check runs on your press and shows a notice
 about what was sent and where.
 
@@ -674,8 +676,7 @@ read by Codex, or by Claude Code on a machine without Codex. The check draws fro
 AI allowance. Once the result is available, look in the footer of **Is it on track?** for **What is
 sent**. If neither CLI is installed, the button's place explains why no check can run. Paused,
 Compass sends no session text to Claude Code or Codex and uses none of your tokens. An off saved before an upgrade stays paused. On **What's happened so far**, **Turn off summaries**
-stops session summaries alone. While AI use is paused, that control stays disabled with "Model calls
-are paused" beside it. On the same card, **Delete summary** takes two presses,
+stops session summaries alone. On the same card, **Delete summary** takes two presses,
 says what it removes before the second, and reports the deletion with its time; it removes one
 session's saved summary, but it lasts until that finished session is opened again: opening it makes
 a new summary and sends its text once more, unless summaries are turned off or model calls are paused.
@@ -745,8 +746,7 @@ and keeps. **Copy** copies the commands to stop the dashboard and run the cleanu
 `--forget` also stores model calls as paused and session summaries as off, without resetting
 either rolling spend budget. Readings and goal summaries wait for **Resume AI use**, and
 session summaries also wait for **Turn summaries on**. It deletes the local history store, the session-end store and the stored
-session summaries, removes the records of any session you discarded everything for and the
-progress check history, and exits. It belongs with `--status` and `--stop` rather
+session summaries, and exits. It belongs with `--status` and `--stop` rather
 than in the table below, because what it does is not undone by running the next command without it:
 
 ```bash
@@ -764,7 +764,7 @@ session's words on its session page. It takes two things out of that store, on t
 can match to a session: the record of a discard, which holds when the act happened and no text, and
 the progress check history, which holds the time and outcome of each recent check and no text. Both
 are the machine's memory of something it did rather than anything you wrote. It also deletes `compass-copied-corrections.json`, the digests of corrections you copied
-from Compass, which hold no text either. It deletes the item states Work map saved for the session summary and the saved tracker status
+from Compass, which hold no text either. It deletes the item states saved for the Work map summary and the saved tracker status
 records. Codex hold windows are kept so earlier messages stay
 ineligible for adoption. Received launcher parent declarations go too, but the group labels
 you typed stay. The declarations' stable lock file remains.
@@ -903,9 +903,11 @@ every bound the read keeps, the 60 second deadline over the whole GitLab read am
 
 [Set up Work map](docs/how-to/05-plan-board.md) for local files, GitHub or Linear.
 
-### Give a new session its summary
+<a id="give-a-new-session-its-summary"></a>
 
-See [the optional session summary](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary).
+### Give a new session its Work map summary
+
+See [the optional Work map summary](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary).
 
 ## Turn a feature off
 
@@ -1301,9 +1303,8 @@ COMPASS_PARENT_SESSION="codex:$CODEX_THREAD_ID" codex exec 'Review the parser te
 COMPASS_PARENT_SESSION="codex:$CODEX_THREAD_ID" claude -p 'Review the parser documentation'
 ```
 
-Codex noninteractive runs silently skip untrusted hooks, with no skip warning in the measured
-build. [Approve Codex lifecycle hooks](#approve-codex-lifecycle-hooks) before launching workers.
-The variable cannot declare a parent if the child's SessionStart hook never runs.
+Codex noninteractive runs silently skip untrusted hooks, so the child's SessionStart never
+declares its parent. [Approve Codex lifecycle hooks](#approve-codex-lifecycle-hooks) first.
 
 Outside those coordinator shells, use the published harness and session id in `/api/data`, keep
 `session_id` from the coordinator's SessionStart hook input, or choose its UUID before starting
@@ -1333,11 +1334,14 @@ unlinked; self-links and cycles are refused.
 
 ## Approve Codex lifecycle hooks
 
-Start Codex interactively with the same hook sources enabled. Its startup review offers
-Review hooks and Trust all and continue. Inspect the commands before trusting those sources;
-Continue without trusting leaves the hooks unable to run. This is separate from approval of
-model tool calls. A noninteractive child cannot answer that startup review.
+Codex runs Compass's hooks only after you trust them, and skips untrusted ones silently,
+so Codex sessions stay scan-only until then. On Codex 0.177.4:
 
-Codex also exposes `--dangerously-bypass-hook-trust` for an invocation whose automation already
-vets its hook sources. The isolated offline measurement used that switch to confirm that a
-trusted SessionStart forwards the parent variable; it did not change the account's saved trust.
+1. Start `codex` interactively. `codex exec` cannot answer the review.
+2. At **Hooks need review**, choose **Review hooks** and read each command.
+3. Choose **Trust all and continue**. It covers every listed hook, other plugins' included.
+   **Continue without trusting (hooks won't run)** leaves Compass's skipped.
+
+The wording comes from the release's binary, not a live run. `--dangerously-bypass-hook-trust`
+skips the review for one invocation and saves no trust; the offline parent-variable measurement
+used it. Steps: [notifications.md](compass/skills/compass/reference/notifications.md#codex).

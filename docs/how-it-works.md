@@ -192,8 +192,8 @@ source is unmeasured. Local file rows stay on the page. A tracker source's name 
 item's title open that milestone, issue or project on github.com or in Linear in a new tab. That is
 your own visit to the tracker; Compass sends nothing when you open one.
 
-If you turn on the session summary in `compass-plan.json`, Claude Code or Codex adds the file-based
-summary to a new session's context. The harness sends it to its model provider and stores it
+If you turn on the Work map summary in `compass-plan.json`, Claude Code or Codex adds the summary to a
+new session's context. The harness sends it to its model provider and stores it
 with the session. Turn off `summary.enabled` to stop delivery on the next session start.
 [What the summary contains](../SECURITY.md#what-can-reach-into-a-session).
 

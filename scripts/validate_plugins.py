@@ -238,16 +238,16 @@ ROOT_DOCS = (
 # (AGENTS.md). A new guide under docs/how-to/ needs an entry, set at its size.
 # SECURITY.md is not listed; its own budget comes with its restructure.
 DOC_SIZE_CEILINGS_BYTES = {
-    "README.md": 14380,
-    "HOW_TO_USE.md": 86977,
-    "HOW_TO_USE_TERMINAL.md": 33033,
-    "MANUAL.md": 70883,
-    "COMPATIBILITY.md": 60283,
-    "docs/how-it-works.md": 29759,
-    "docs/how-to/05-plan-board.md": 19987,
+    "README.md": 14364,
+    "HOW_TO_USE.md": 86940,
+    "HOW_TO_USE_TERMINAL.md": 33032,
+    "MANUAL.md": 70865,
+    "COMPATIBILITY.md": 60244,
+    "docs/how-it-works.md": 29749,
+    "docs/how-to/05-plan-board.md": 19983,
     "docs/how-to/05-work-map-reference.md": 28421,
     "docs/how-to/08-paseo-plugin.md": 7054,
-    "docs/how-to/README.md": 2928,
+    "docs/how-to/README.md": 2922,
 }
 # The longest table cell, in words, that MANUAL.md and COMPATIBILITY.md may
 # hold. Same ratchet rule. Set at today's longest cell in each file.

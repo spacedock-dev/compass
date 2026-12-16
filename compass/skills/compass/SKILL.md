@@ -105,7 +105,7 @@ them. Compass writes into a session only through the opt-in plan summary at sess
 is off until the person turns it on in `compass-plan.json`. A reading is evidence for the person to review;
 it does not authorize an agent to change the goal or act on the reading.
 
-Before configuring hooks, notifications, off-machine reach or unasked readings, read the
+Before configuring hooks, notifications, off-machine reach or unasked checks, read the
 [notification reference](reference/notifications.md), including its approval and opt-in rules.
 The [options and troubleshooting reference](reference/options.md) holds the full flag and API
 tables, interpretation notes and common mistakes. Read the relevant entry before changing an
@@ -179,7 +179,7 @@ progress checks;
 described in the [dashboard reference](reference/dashboard.md#launcher-declarations). `--forget`
 removes claims and leaves the lock;
 `compass-deliveries.json`, what became of each notification the board raised;
-`compass-departures.json`, what an unasked reading raised, written only with `--unasked-readings`;
+`compass-departures.json`, what an unasked check raised, written only with `--unasked-readings`;
 `compass-ends.json`, the session ends the board observed, so a session that finished still reads as
 ended after a restart;
 `ci-read-off`, a one-line marker left while the page's switch for the pull request CI read is off;
@@ -238,5 +238,5 @@ the person asks about that subject; the commands above are complete without load
 
 - [Dashboard, data sources, session states, Needs you and usage](reference/dashboard.md)
 - [Goals, progress checks, model disclosures, summaries and long analysis](reference/intent-and-drift.md)
-- [Notifications, hooks, approvals and unasked readings](reference/notifications.md)
+- [Notifications, hooks, approvals and unasked checks](reference/notifications.md)
 - [Options, APIs, interpretation notes and troubleshooting](reference/options.md)

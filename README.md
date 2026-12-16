@@ -11,7 +11,7 @@ Run as many coding agents as you like. Compass tells you which ones need you, wh
 and when it is safe to walk away. One local screen, every harness you use, and nothing leaves your
 machine that you cannot switch off.
 
-Open a session, set a goal and press Check progress (Analyze drift) to compare its recorded work
+Open a session, set a goal and press Check progress to compare its recorded work
 with your goal. How goals work on the Goal card explains what the check reads and where it stops,
 including what it can read against when you haven't described what done looks like. The Claude reader's
 accuracy check has not passed, and its latest correction is unmeasured, so read a level as an

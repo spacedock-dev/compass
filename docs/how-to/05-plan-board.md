@@ -38,7 +38,7 @@ It will ask you:
 - which sources to read;
 - to approve `compass-plan.json` before it is saved;
 - whether Work map looks right;
-- for plan files, whether to turn on the session summary, which sends text to your model provider.
+- for plan files, whether to turn on the Work map summary, which sends text to your model provider.
 
 ```text
 Please set up Work map in Compass for me.
@@ -357,12 +357,12 @@ When Compass cannot be sure, an item says "Compass can't tell which sessions wor
 [what an item says about its sessions](05-work-map-reference.md#what-an-item-says-about-its-sessions)
 and [branch matching limits](05-work-map-reference.md#branch-matching-limits).
 
-<a name="optional-give-each-new-session-its-lane-summary"></a>
+<a name="optional-give-each-new-session-its-lane-summary"></a><a id="optional-session-summary"></a>
 
-## Optional session summary
+## Optional Work map summary
 
-With the summary on, a Claude Code or Codex session started in a file-based item's folder begins
-with that item's goal, state and progress in its context. It works for plan files only.
+With it on, a Claude Code or Codex session started in a file-based item's folder begins
+with that item's goal, state and progress in its context. Compass calls no model for it. It covers plan files only.
 
 That text goes to the session's model provider and is saved in the harness's session files. Read
 [what the hook sends](../../SECURITY.md#what-can-reach-into-a-session) before turning it on.
@@ -370,8 +370,7 @@ That text goes to the session's model provider and is saved in the harness's ses
 1. Install the Compass plugin in each Claude Code or Codex account that should get the summary.
    `python3` on the harness's PATH must be
    [3.12 or newer](../../HOW_TO_USE.md#when-python3-is-older-than-312).
-2. In Codex, trust the Compass hooks when asked. Codex skips an untrusted hook silently in
-   `codex exec`, and asks again after the hook changes.
+2. In Codex, [approve the hooks](../../HOW_TO_USE.md#approve-codex-lifecycle-hooks).
 3. Add `"summary": {"enabled": true}` at the top level of `compass-plan.json`.
 4. Start each session inside its item's folder from `briefs.lane_folders`, or set `COMPASS_LANE` to
    the item's brief slug in the session's environment.

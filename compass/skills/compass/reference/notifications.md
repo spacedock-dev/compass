@@ -128,7 +128,17 @@ This path needs no configured secret. Each run of the dashboard generates its ow
 
 ### Codex
 
-Codex sessions report through the **plugin's own bundled hooks** at `hooks/codex-hooks.json`, so there is nothing to add to a settings file. Codex asks the user to trust each hook once, and silently skips any hook it has not been asked about, so after installing the plugin tell the user to approve Compass's hooks when Codex prompts. Until they do, Codex rows keep the same scan-only behaviour they have today.
+Codex sessions report through the **plugin's own bundled hooks** at `hooks/codex-hooks.json`, so there is nothing to add to a settings file. Codex runs a hook only after the user trusts it, and silently skips any it has not been asked about, so approve Compass's hooks once after installing the plugin. Until then, Codex rows keep the same scan-only behaviour they have today.
+
+**Approve the hooks (Codex 0.177.4).** The wording below is read from that release's installed binary. A live render needs a Codex login, and none was used, so no screenshot backs it.
+
+1. Start `codex` interactively. A noninteractive `codex exec` cannot answer the review, and skips untrusted hooks with no warning.
+2. When a hook is new or changed, Codex opens **Hooks need review**: "N hooks need review before they can run. Hooks can run outside the sandbox after you trust them."
+3. Choose **Review hooks** to read each command. Compass's are `python3` running `launch.py` with `event_hook.py` or `plan_summary_hook.py`.
+4. Choose **Trust all and continue**. It trusts every hook in that review, so use Review hooks first when another plugin's hooks are listed. **Continue without trusting (hooks won't run)** leaves Compass's skipped.
+5. Approve again after a plugin update changes a hook. The review returns for it.
+
+This is separate from approving model tool calls. For automation that already vets its hook sources, `--dangerously-bypass-hook-trust` skips the review for that invocation and saves no trust.
 
 Eight events are registered: `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `PostToolUse`, `Stop`, `PostCompact`, `SubagentStart` and `SubagentStop`. Seven have been seen firing in a real session; `PostCompact` is the exception and is mapped on Codex accepting Claude's schema rather than on a capture, which is worth knowing before trusting a compaction row. `PreToolUse` fires too and is deliberately not used, because `PostToolUse` reports the same turn once the store has actually changed.
 
@@ -176,7 +186,7 @@ The second is subagents. A Cursor child keeps its own store and appears as a pil
 
 ### OpenCode
 
-Copy `{baseDir}/opencode_plugin.js` into each project's `.opencode/plugin/compass.js`, then
+Copy `<skill-dir>/opencode_plugin.js` into each project's `.opencode/plugin/compass.js`, then
 start a fresh OpenCode session. Remove that copy and start a fresh session to uninstall.
 The passive plugin reports parent `permission.asked` and matching `permission.replied` events;
 Compass never answers them. Use `COMPASS_PORT` for a local port other than 4553 and the same
