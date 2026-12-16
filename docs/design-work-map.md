@@ -213,7 +213,7 @@ A replay with 100 issues and a 335-byte description per issue added 49,181 CLI s
 across five GitHub calls or 45,145 across five Linear calls. The published item fields added
 40,800 bytes of compact UTF-8 JSON per provider. The existing ceilings are 256 KiB per stdout
 capture, 1 MiB across the refresh and 32 commands per source.
-The [published fields boundary](../SECURITY.md#published-plan-fields) owns the exposure contract.
+The [published fields boundary](security/work-map.md#published-plan-fields) owns the exposure contract.
 
 ## Missing and partial reads
 

@@ -218,8 +218,9 @@ class RuntimeConfig:
     claude_reading_model: str
     # Whether the end-of-session git probe, and the read of a project's own check scripts,
     # run at all. `--no-git` is the off
-    # switch [DEC-3](SECURITY.md#repository-git-reads-the-end-of-session-probe) made part of its
-    # ruling, and off means no git command runs and
+    # switch
+    # [DEC-3](docs/security/repository-reads.md#repository-git-reads-the-end-of-session-probe)
+    # made part of its ruling, and off means no git command runs and
     # both published fields stay `None` — never a confident clean.
     git_probe_enabled: bool
     # Whether an Analyze press may read a pull or merge request's CI checks with `gh` or `glab`.
@@ -258,8 +259,8 @@ class RuntimeConfig:
     unasked_enabled: bool
     # Whether the local history store is read and written at all.
     # `--no-history` is the off switch
-    # [DEC-6](SECURITY.md#local-history-the-session-history-store)'s contract made part of the
-    # feature, and off means off in both directions: nothing is written and an
+    # [DEC-6](docs/security/local-state.md#local-history-the-session-history-store)'s contract
+    # made part of the feature, and off means off in both directions: nothing is written and an
     # existing store is not read back, so the board opens with no memory
     # exactly as it did before the store existed. A store still written while
     # the feature is off is a security bug by that contract's own terms.
@@ -272,7 +273,7 @@ class RuntimeConfig:
     # offers no control rather than one that answers 503.
     ask_enabled: bool
     # Off-machine reach nudges (H2, DRC-4034,
-    # [DEC-4](SECURITY.md#off-machine-nudges-reaching-the-operator-away-from-the-desk)).
+    # [DEC-4](docs/security/reaching-sessions.md#off-machine-nudges-reaching-the-operator-away-from-the-desk)).  # noqa: E501
     # `--no-reach` is the off switch that disables all outbound off-machine nudges for this run.
     reach_enabled: bool
     reach_url: str | None

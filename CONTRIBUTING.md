@@ -382,7 +382,7 @@ pass expressions through `env` instead of shell source, deny npm install scripts
 requirements by hash. The workflow tests reject examples that violate each boundary.
 
 Dependency audits run separately in `sast.yml`, weekly and on dependency-file pull requests.
-[SECURITY.md](SECURITY.md#dependency-checks) owns their scope and the Dependabot age check. For a bot
+[docs/security/repository-ci.md](docs/security/repository-ci.md#dependency-checks) owns their scope and the Dependabot age check. For a bot
 bump, regenerate hashed requirements from their source with the documented two-week cutoff just as
 for a manual bump; a generated bot hash is not a substitute for that procedure.
 

@@ -1577,8 +1577,9 @@ _REFUSED_REF = re.compile(
 class PlanCheckout:
     """A session checkout's branch and its `origin` host and repository, for the lane join.
 
-    Neither is published, logged or sent (SECURITY.md#plan-session-join), so neither shows
-    in a repr. A None branch is a detached HEAD or no checkout: no evidence either way.
+    Neither is published, logged or sent (docs/security/work-map.md#plan-session-join), so
+    neither shows in a repr. A None branch is a detached HEAD or no checkout: no evidence either
+    way.
     `branch_read` False is a checkout whose HEAD names a branch this read cannot see, such as
     a name Git would refuse or a reftable stack it cannot place: its branch might name any
     issue its origin allows. A None origin is

@@ -1,8 +1,8 @@
 """Off-machine nudge delivery: reaches the operator away from the desk.
 
 DRC-4034. Implements the
-[DEC-4](SECURITY.md#off-machine-nudges-reaching-the-operator-away-from-the-desk) ruling and the
-non-negotiable security boundaries defined in SECURITY.md ("Off-machine nudges"):
+[DEC-4](docs/security/reaching-sessions.md#off-machine-nudges-reaching-the-operator-away-from-the-desk)
+ruling and the non-negotiable security boundaries defined in SECURITY.md ("Off-machine nudges"):
 1. Off until a URL exists. No default endpoint.
 2. One destination: operator's webhook URL, follows no redirects, ignores proxies.
 3. Strictly counts and states: needs_input and finished_unread only. Never any

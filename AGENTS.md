@@ -502,7 +502,7 @@ is required.
   removal, or a missing `MERGE_QUEUE_TOKEN` secret leaves it out for you to queue again. It runs on
   `pull_request_target`, which GitHub refuses to start in a public repository without an Actions
   policy allowing it: a `startup_failure` on every run means that policy is gone
-  ([SECURITY.md](SECURITY.md#merge-queue-re-queue-the-queue-token)). The queue
+  ([docs/security/repository-ci.md](docs/security/repository-ci.md#merge-queue-re-queue-the-queue-token)). The queue
   runs no macOS leg ([Quality Gate](#quality-gate) says why), so a macOS runner shortage cannot hold
   it. If you queue it again yourself first, the workflow leaves it alone. If putting it back fails, that comment
   changes to say it is not in the queue and why. When GitHub refused the token, as it did once, the
@@ -1005,7 +1005,7 @@ The Release workflow is nine jobs, split by what each may hold:
 Each distribution job binds `GITHUB_TOKEN` in the publish step's environment for the SSH host-key
 lookup. `scripts/fetch-github-host-keys.sh` uses `ssh-keygen` from the runner's existing OpenSSH
 client to check the keys before either clone. See the
-[release credential boundary](SECURITY.md#release-workflow-the-deploy-key).
+[release credential boundary](docs/security/repository-ci.md#release-workflow-the-deploy-key).
 
 The archives are what Spacedock's installer reads. Each unpacks to one `compass/` directory holding the `compass` program and the interpreter and modules it carries, so a user needs no Python, and Spacedock's install table row for it is kind `tree` with program `compass/compass`. The `CLI package` workflow (`.github/workflows/cli-package.yml`) runs the same build and smoke run on all four targets for any pull request that touches the runtime, the packaging scripts or `requirements-cli.txt`, so a break is found in review instead of in a release; it is not a required check, because a path filter would leave a required context pending. COMPATIBILITY.md owns what the binary does and does not cover.
 
@@ -1028,7 +1028,7 @@ or failed GitHub reads fail the job.
 
 An older, internally consistent asset set can still satisfy this completion check on the first
 attempt. The check reads release metadata and digests, and attestation lookup is a separate part of
-[reader verification](SECURITY.md#release-workflow-the-deploy-key). Use **Re-run all jobs** on the
+[reader verification](docs/security/repository-ci.md#release-workflow-the-deploy-key). Use **Re-run all jobs** on the
 same run to bypass the check, rebuild and attest the resolved target's archives, replace the assets
 and retry distribution. If attestation fails during a resume, the existing release keeps its assets
 until a successful upload. A rerun can attest the same digests again, and the upload replaces the

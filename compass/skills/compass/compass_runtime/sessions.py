@@ -54,7 +54,7 @@ def capture_edits(*, enabled: bool) -> Iterator[CapturedEdits]:
     """Keep the folders each collected row edited files in, for the Work map join only.
 
     Like the working folder, they stay in memory and are never published
-    (SECURITY.md#plan-session-join).
+    (docs/security/work-map.md#plan-session-join).
     """
     edits: CapturedEdits = {}
     token = _collected_edits.set(edits if enabled else None)
@@ -109,7 +109,7 @@ def project_label(config: RuntimeConfig, dirname: str) -> str:
 # figure `history.PROJECT_SEGMENT_CAP` applies to the `/` form, written twice
 # rather than shared because `history` is a leaf over `config` alone and may not
 # import this module. Both implement the
-# [history contract](SECURITY.md#local-history-the-session-history-store),
+# [history contract](docs/security/local-state.md#local-history-the-session-history-store),
 # which authorizes a derived two-segment label and nothing wider.
 PROJECT_SEGMENT_CAP: Final = 2
 

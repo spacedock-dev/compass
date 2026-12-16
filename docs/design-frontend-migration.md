@@ -519,7 +519,7 @@ held to the recording, and `Page.test.tsx` restates the one fixture title that w
 page` stories hold the edge, the block, the title and the icon.
 
 2026-10-27, the quota fetch is on until turned off
-([the amendment](../SECURITY.md#usage-quota-reads-the-quota-fetcher)). The recorded capacity answers hold the
+([the amendment](security/outbound-lookups.md#usage-quota-reads-the-quota-fetcher)). The recorded capacity answers hold the
 retired page's question ("Read your quota from the vendor?", Read my quota and No thanks) and its switch
 ("Vendor quota fetch: on"), and the page now draws one line, "Quota is read with the Claude Code and Cursor
 logins on this machine. No session content is sent.", with Turn off, or "Quota reading is off. ..." with Turn

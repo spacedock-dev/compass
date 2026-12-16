@@ -1,7 +1,7 @@
 # Workflow stage conditions
 
 The [runtime map](design-runtime-architecture.md) owns module boundaries and
-[SECURITY.md](../SECURITY.md#saved-workflow-stage-conditions) owns the read and persistence limits.
+[docs/security/integrations.md](security/integrations.md#saved-workflow-stage-conditions) owns the read and persistence limits.
 This document records why a stage condition needs its own evidence and latch.
 
 ## Exact workflow identity

@@ -2,8 +2,8 @@
 
 The Plan page links each tracker source, tracker lane and tracker ask to the page Compass read.
 A session outside all admitted lane folders can join a tracker lane by its checkout's branch.
-[Tracker links](../SECURITY.md#tracker-links) and the
-[session join](../SECURITY.md#plan-session-join) in SECURITY.md own the contract;
+[Tracker links](security/work-map.md#tracker-links) and the
+[session join](security/work-map.md#plan-session-join) in SECURITY.md own the contract;
 [the module map](design-runtime-architecture.md) says which files implement it. This record keeps
 the owner rulings and the alternatives that were weighed and rejected.
 
