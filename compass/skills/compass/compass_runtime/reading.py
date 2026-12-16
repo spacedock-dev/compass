@@ -8135,7 +8135,8 @@ def _ledger_to_read(
     if any(entry.get("subject") == HELPER_SUBJECT for entry in kept):
         kept = [entry for entry in kept if entry.get("subject") != HELPER_SUBJECT]
         if not any(entry["type"] != CI_CHECK_TYPE for entry in kept):
-            return (), stopped, left_out, WITHHELD_LEDGER_EMPTY
+            # The check could not produce a result, but the helper does name this session.
+            return (), stopped, left_out, WITHHELD_MODEL_FAILED
     return (
         tuple(kept),
         stopped,
