@@ -1154,3 +1154,54 @@ class RecordedCreationTest(unittest.TestCase):
         ):
             self.assertTrue(facts)
             self.assertNotIn("created_artifact", facts[0])
+
+    @staticmethod
+    def resolve(facts: list[dict[str, Any]], subject: str) -> dict[str, Any]:
+        entry = next(e for e in levels._analysis_entries(facts).values() if e["subject"] == subject)
+        return dict(
+            reading._resolve_one(
+                {"token": "consistent", "cites": [1], "detail": ""},
+                {1: entry},
+                name="line_1",
+                clause="Do the work",
+                detail_cap_chars=40,
+                window_start=SAVE,
+            )
+        )
+
+    def test_the_reader_keeps_a_cited_creation_when_a_later_command_runs(self) -> None:
+        create = ("gh issue create", "https://github.com/a/b/issues/2")
+        row = a_reading(line_1=self.resolve(self.commands(create), "command"))
+        facts = self.commands(create, ("gh project edit 1", ""))
+        got = analyze(row, evidence(facts, scan()))
+        self.assertEqual((levels.NONE_OR_LOW, ("floor-met",)), (got.level, got.reasons))
+
+    def test_the_reader_counts_creation_results_at_either_boundary(self) -> None:
+        (fact,) = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
+        for at in (SAVE + 2, SAVE + 600):
+            with self.subTest(at=at):
+                got = self.goal([{**fact, "result_at": at}], SAVE + 2)
+                self.assertEqual(levels.NONE_OR_LOW, got.level)
+
+    def test_the_reader_needs_a_dated_creation_with_a_source_by_the_cutoff(self) -> None:
+        (fact,) = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
+        for start, change in (
+            (SAVE, {"result_at": None, "at": None}),
+            (0, {"result_at": None, "at": 0}),
+            (SAVE, {"result_at": SAVE + 601}),
+            (SAVE, {"evidence": {}}),
+        ):
+            for cite in ("m1", fact["fact_id"]):
+                with self.subTest(cite=cite, change=change):
+                    row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, cite))
+                    row["window_start"] = start
+                    got = analyze(row, evidence([{**fact, **change}, PASSING.facts[-1]], scan()))
+                    self.assertEqual(levels.NOT_ENOUGH, got.level)
+
+    def test_the_reader_cannot_use_creation_to_override_a_stored_reason(self) -> None:
+        facts = self.commands(("gh issue create", "https://github.com/a/b/issues/2"))
+        row = a_reading(
+            goal=criterion(reading.RESULT_CONSISTENT, "m1", why=reading.WHY_CHECK_DOES_NOT_SHOW_IT)
+        )
+        got = analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
+        self.assertEqual(levels.NOT_ENOUGH, got.level)

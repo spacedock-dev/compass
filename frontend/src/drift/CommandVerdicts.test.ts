@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkEntry } from '../intent/work';
+import { type WorkEntry, workEntries } from '../intent/work';
 import { driftReasons } from './level';
 import { departureTitle, departureWhat, titledEntry } from './result';
 import { CONSISTENT, DEPARTURE } from './sentences';
@@ -23,6 +23,21 @@ const entry = (subject: string, result: string, extra: Partial<WorkEntry> = {}):
   }) as unknown as WorkEntry;
 
 describe('a command or CI read in the shape contract', () => {
+  it('lets the reader keep a verified creation after a later command', () => {
+    const session = { harness: 'claude', sid: 's' };
+    const fact = {
+      source_session: session,
+      type: 'tool_report',
+      subject: 'command',
+      at: 150,
+      result: 'passed',
+      changed_after: true,
+      created_artifact: true,
+    };
+    const [creation] = workEntries(session, { facts: [fact] });
+    expect(creation && checkSupports(creation, CONSISTENT, 100)).toBe(true);
+  });
+
   it.each(['command', 'ci_command'])('carries a consistent or a departure (%s)', (subject) => {
     expect(checkSupports(entry(subject, 'passed'), CONSISTENT, 100)).toBe(true);
     expect(checkSupports(entry(subject, 'failed'), DEPARTURE, 100)).toBe(true);

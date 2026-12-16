@@ -142,7 +142,9 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         resultReason: String(fact['result_reason'] || ''),
         earlierFailed: fact['earlier_failed'] === true,
         beforeLastChange: fact['before_last_change'] === true,
-        changedAfter: fact['changed_after'] === true,
+        changedAfter:
+          fact['changed_after'] === true &&
+          !(fact['subject'] === 'command' && fact['created_artifact'] === true),
         readIncomplete: fact['read_incomplete'] === true,
         ...(fact['cannot_fail'] === true ? { cannotFail: true } : {}),
         ...(fact['listed_by_reader'] === true ? { listedByReader: true } : {}),

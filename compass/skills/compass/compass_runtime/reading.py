@@ -2779,6 +2779,11 @@ def _unrecorded_times(value: Any) -> list[float]:
     return sorted(times)[-MAX_UNRECORDED_TIMES:]
 
 
+def recorded_creation(fact: Mapping[str, Any]) -> bool:
+    """A later command cannot undo the record of a creation (DEC-26, 2026-12-16)."""
+    return fact.get("subject") == COMMAND_SUBJECT and fact.get("created_artifact") is True
+
+
 def _add_report_fields(
     row: LedgerEntry,
     fact: Mapping[str, Any],
@@ -2804,7 +2809,10 @@ def _add_report_fields(
         row["tail"] = _tail_field(tail)
     if cannot_fail(fact):
         row["cannot_fail"] = True
-    row["changed_after"] = (record_id, fact.get("summary")) in changed_after
+    row["changed_after"] = (
+        record_id,
+        fact.get("summary"),
+    ) in changed_after and not recorded_creation(fact)
     row["read_incomplete"] = (
         fact.get("read_incomplete") is True or (record_id, fact.get("summary")) in read_incomplete
     )

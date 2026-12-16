@@ -1083,6 +1083,24 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             facts, {"line_1": {"result": result, "cites": [n], "detail": "The command ran."}}
         )
 
+    def test_the_reader_can_cite_a_verified_creation_after_a_later_command(self) -> None:
+        assessment, why, _spent = self._produce(
+            [base.WORDS_FACT, self.command(summary="gh issue create", created_artifact=True)],
+            model=self._model(
+                json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
+            ),
+            tool_output=reading.ToolOutput(
+                destination="Anthropic",
+                label="Claude Code",
+                changed_after=frozenset({("call-cmd-1", "gh issue create")}),
+            ),
+        )
+        self.assertEqual("", why)
+        row = assessment["criteria"]["line_1"]
+        self.assertEqual(
+            (reading.RESULT_CONSISTENT, ("cmd-1",)), (row["result"], tuple(row["cites"]))
+        )
+
     def test_the_reader_is_not_told_to_repeat_a_plain_command_as_a_check(self) -> None:
         assessment, why, _spent = self._produce(
             [base.WORDS_FACT, self.command()],

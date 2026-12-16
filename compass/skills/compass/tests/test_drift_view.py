@@ -252,6 +252,20 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         shown = view(case)
         return shown["pill"], terminal_drift.adapt(shown).level
 
+    def test_the_reader_keeps_a_verified_creation_after_a_later_command(self) -> None:
+        session = {"harness": "claude", "sid": "s"}
+        fact = {
+            "source_session": session,
+            "type": "tool_report",
+            "subject": "command",
+            "at": 150,
+            "result": "passed",
+            "changed_after": True,
+            "created_artifact": True,
+        }
+        (entry,) = drift_view.work_entries(session, {"facts": [fact]})
+        self.assertTrue(drift_view.check_supports(entry, drift_view.reading.RESULT_CONSISTENT, 100))
+
     def test_the_level_a_reader_sees_is_drawn_and_printed(self) -> None:
         pill, printed = self.drawn(self.case())
         self.assertEqual(

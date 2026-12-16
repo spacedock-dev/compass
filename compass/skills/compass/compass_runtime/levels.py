@@ -547,6 +547,11 @@ class _LineTally:
             if c in self.by_id
             and reading._citable(self.by_id[c])  # noqa: SLF001 - the resolver owns citation validity
             and not reading._before_window(self.by_id[c], window)  # noqa: SLF001
+            and (
+                not reading.recorded_creation(self.by_id[c])
+                or self.read_at is None
+                or (reading.evidence_at(self.by_id[c]) or 0) <= self.read_at
+            )
         ]
         # Stored verdicts are read against today's entries by the same
         # resolver that first accepted them. Explanatory prose is not read
@@ -663,6 +668,7 @@ class _LineTally:
             entry_id
             for entry_id, entry in self.by_id.items()
             if entry.get("created_artifact") is True
+            and reading._citable(entry)  # noqa: SLF001
             and entry.get("subject") == reading.COMMAND_SUBJECT
             and entry.get("work") is True
             and entry.get("result") == reading.RESULT_PASSED
@@ -712,7 +718,9 @@ def _analysis_entries(facts: Sequence[Mapping[str, Any]]) -> dict[str, reading.L
         ):
             # No press and no output read: the published flag is today's
             # observation, not a pair recovered from an output grant.
-            entry["changed_after"] = fact.get("changed_after") is True
+            entry["changed_after"] = fact.get(
+                "changed_after"
+            ) is True and not reading.recorded_creation(fact)
             entry["created_artifact"] = fact.get("created_artifact") is True
             entries[entry["id"]] = entry
     return entries
