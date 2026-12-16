@@ -293,7 +293,7 @@ A reported session end takes precedence in the state label. If the board still p
 question for that session, you can answer it on the session page. Every Sessions row shows a
 status tile beside the title, and the tiles line up in one column. The legend names each tile,
 including Quiet for an observed turn stop, Ended for a reported session end, and State not known
-when the agent reports it is idle but Compass saw no finished turn. A row waiting on a child
+when Compass cannot name the state. A row waiting on a child
 shows the tile of its own state when Compass knows it. If scanning cannot see a turn end, the
 row also explains that in words. The Goal cell can show a goal, a prompt or an expected outcome
 you saved. An empty cell says No goal yet when annotations are available. An unreadable goal says

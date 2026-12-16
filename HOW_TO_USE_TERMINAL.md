@@ -107,8 +107,8 @@ Quiet  Claude Code  beta-api
 
 - Ignore the first line. It is there for an agent reading the output.
 - Right now lists sessions waiting on you first, then sessions with a recorded departure, then
-  working sessions. Quiet means a turn stop was observed. State not published means Compass
-  lacks evidence for a state.
+  working sessions. Quiet means a turn stop was observed. State not published means a waiting
+  agent with no recorded turn stop, or no state.
 - A `Goal ·` label that starts with `from` or reads `your words` is a saved goal. Other labels
   can identify a draft, which the first check saves.
 - `Not checked yet` matches the label at the right of a board row. Compass needs a reading route,
@@ -301,9 +301,9 @@ count.
 
 ## Pause all AI use
 
-`spacedock-compass --pause-model-calls` stops the running dashboard's readings, its summaries and
-every Live monitor. `spacedock-compass --summaries off` keeps summaries off for every session, even
-after you resume. Run it before you pause AI use. Choose Resume AI use on the board to resume.
+`spacedock-compass --pause-model-calls` [stops every model call](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)
+the dashboard makes. To keep summaries off after you resume, run `spacedock-compass --summaries off`
+first. Resume on the board.
 
 ## Keep the Live monitor on without a browser (Claude Code)
 

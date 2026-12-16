@@ -1360,11 +1360,15 @@ class DocumentVocabularyTest(unittest.TestCase):
                 "such as one that ended with uncommitted work."
             ),
             "State not known": (
-                "The agent reports it is idle, but Compass saw no finished turn, so it cannot "
-                "say whether it is quiet or stopped. It also shows when the agent publishes no "
-                "state at all."
+                "The dashed-circle tile. It shows on every row whose state Compass cannot name "
+                "as Working, Waiting on you, Quiet or Ended: the agent reports idle but Compass "
+                "saw no finished turn, the agent publishes no state, or the row waits on a child "
+                "whose own state is not known."
             ),
-            "State not published": "Compass has no published state for this session.",
+            "State not published": (
+                "The text line beside that tile on a row that is idle without a recorded turn "
+                "stop, or that publishes no state. A scan-only row shows its scanning line instead."
+            ),
             "Waiting on child": "Compass has evidence that a linked child is still working.",
             "Read by scanning: no turn end can be observed here": (
                 "A scan reports activity without evidence of whether the turn ended."
@@ -4082,7 +4086,7 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
         self.assertIn("the Live monitor", self._text("docs/promise-map.md"))
         self.assertRegex(
             self._text("docs/promise-map.md"),
-            r"Pause all AI use stops progress checks, goal summaries, session summaries and the Live monitor",
+            r"Pause all AI use stops every model call \(\[the list\]\([^)]*options\.md#what-pause-all-ai-use-stops\)\)",
         )
 
     def test_a_person_knows_when_terminal_monitoring_spends_with_nobody_watching(self) -> None:
@@ -4315,3 +4319,135 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         self.assertIn(
             "Not now hides the invitation above the list.", self.read("docs/how-it-works.md")
         )
+
+
+class PauseAllAiUseHasOneListTest(unittest.TestCase):
+    """What Pause all AI use stops is listed once, in options.md, and matches the runtime.
+
+    The runtime's stop sites are `HttpApi._pause_model_calls` and the Find goal refusal in
+    `HttpApi._goal_find`; the first two lists below were read from them. Add a path there and
+    this fails until options.md names it.
+    """
+
+    ROOT = Path(__file__).resolve().parents[4]
+    OWNER = "compass/skills/compass/reference/options.md"
+    ANCHOR = "what-pause-all-ai-use-stops"
+    # Each stop call in `_pause_model_calls`, and the words the owner list uses for it.
+    PAUSE_CALLS = (
+        ("reading_long_coordinator.stop_all", "long analysis"),
+        ("runtime_reading_jobs.pause_all", "Check progress"),
+        ("unasked_lane.stop", "Unasked checks"),
+        ("live_leases.stop_all", "Live monitor"),
+        ("summary_jobs.stop_running", "Session summaries"),
+    )
+    # Paths the pause refuses at admission rather than stops: goal summaries ride the reading
+    # permission (`_reading_response_available`), and Find goal returns before any prompt is read.
+    REFUSED_PATHS = ("Goal summaries", "Find goal")
+    LIST_TERMS = (
+        "progress checks",
+        "goal summaries",
+        "session summaries",
+        "unasked checks",
+        "long analyses",
+        "live monitor",
+    )
+
+    def _section(self) -> str:
+        text = (self.ROOT / self.OWNER).read_text(encoding="utf-8")
+        return text.split("## What Pause all AI use stops", 1)[1].split("\n## ", 1)[0]
+
+    def test_the_owner_list_names_every_path_the_runtime_stops(self) -> None:
+        source = (self.ROOT / "compass/skills/compass/compass_runtime/http_api.py").read_text(
+            encoding="utf-8"
+        )
+        body = source.split("def _pause_model_calls", 1)[1].split("\n    def ", 1)[0]
+        section = self._section()
+        for call, words in self.PAUSE_CALLS:
+            with self.subTest(call=call):
+                self.assertIn(call, body)
+                self.assertIn(words, section)
+        for words in self.REFUSED_PATHS:
+            with self.subTest(refused=words):
+                self.assertIn(words, section)
+
+    def test_find_goal_is_refused_while_paused_in_the_runtime_and_named_in_the_list(self) -> None:
+        find = (self.ROOT / "compass/skills/compass/compass_runtime/http_api.py").read_text(
+            encoding="utf-8"
+        )
+        goal = find.split("def _goal_find(", 1)[1].split("\n    def ", 1)[0]
+        self.assertIn("_reading_permission", goal)
+        self.assertIn('permission["reason"]', goal)
+        self.assertIn("Find goal", self._section())
+
+    def test_the_other_pages_link_the_list_instead_of_restating_it(self) -> None:
+        for relative in ("MANUAL.md", "SECURITY.md", "HOW_TO_USE.md", "HOW_TO_USE_TERMINAL.md"):
+            raw = (self.ROOT / relative).read_text(encoding="utf-8")
+            with self.subTest(page=relative):
+                for line in raw.splitlines():
+                    if not re.search(r"Pause all AI use|--pause-model-calls", line):
+                        continue
+                    sentences = re.split(r"(?<=[.;])\s", line)
+                    for sentence in sentences:
+                        if not re.search(r"Pause all AI use|--pause-model-calls", sentence):
+                            continue
+                        named = [t for t in self.LIST_TERMS if t in sentence.lower()]
+                        self.assertLess(
+                            len(named),
+                            3,
+                            f"{relative} restates the pause list ({named}): link {self.ANCHOR}",
+                        )
+        for relative in ("MANUAL.md", "SECURITY.md", "docs/promise-map.md"):
+            self.assertIn(self.ANCHOR, (self.ROOT / relative).read_text(encoding="utf-8"), relative)
+
+
+class StateNotKnownAndStateNotPublishedHaveOneMeaningTest(unittest.TestCase):
+    """The words table owns both state words, and each matches how the board derives them."""
+
+    ROOT = Path(__file__).resolve().parents[4]
+    DASHBOARD = "compass/skills/compass/reference/dashboard.md"
+
+    def _rows(self) -> dict[str, str]:
+        text = (self.ROOT / self.DASHBOARD).read_text(encoding="utf-8")
+        table = text.split("## Words on the board", 1)[1]
+        rows = {}
+        for line in table.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) == 3:
+                rows[cells[0]] = cells[2]
+        return rows
+
+    def test_the_board_draws_the_not_known_tile_for_exactly_the_not_published_state(self) -> None:
+        session = (self.ROOT / "frontend/src/observed/session.ts").read_text(encoding="utf-8")
+        state = session.split("export function sessionState(", 1)[1].split("\n}\n", 1)[0]
+        tile = session.split("export function sessionTile(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("endKind === 'turn-stop'", state)
+        self.assertTrue(state.rstrip().endswith("'State not published';"))
+        self.assertIn("state === 'State not published' ? 'State not known'", tile)
+        terminal = (
+            self.ROOT / "compass/skills/compass/compass_runtime/terminal_sessions.py"
+        ).read_text(encoding="utf-8")
+        row_state = terminal.split("def row_state(", 1)[1].split("\n\n\ndef ", 1)[0]
+        self.assertIn('"Quiet" if observed_quiet(source) else "State not published"', row_state)
+
+    def test_the_words_table_defines_the_tile_and_the_line_apart(self) -> None:
+        rows = self._rows()
+        known, published = rows["State not known"], rows["State not published"]
+        self.assertIn("tile", known)
+        self.assertIn("Working, Waiting on you, Quiet or Ended", known)
+        self.assertIn("publishes no state", known)
+        self.assertIn("child", known)
+        self.assertIn("text line", published)
+        self.assertIn("without a recorded turn stop", published)
+        self.assertNotIn("Compass has no published state", published)
+
+    def test_no_page_calls_an_idle_report_without_a_turn_stop_something_else(self) -> None:
+        for relative in (
+            self.DASHBOARD,
+            "HOW_TO_USE_TERMINAL.md",
+            "docs/how-it-works.md",
+        ):
+            text = re.sub(r"\s+", " ", (self.ROOT / relative).read_text(encoding="utf-8"))
+            with self.subTest(page=relative):
+                self.assertNotIn("State not published beside the State not known tile", text)
+                self.assertNotIn("State not published means Compass lacks evidence", text)
+                self.assertNotIn("cannot say whether it is quiet or stopped. It also shows", text)

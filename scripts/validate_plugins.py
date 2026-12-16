@@ -240,10 +240,10 @@ ROOT_DOCS = (
 DOC_SIZE_CEILINGS_BYTES = {
     "README.md": 14380,
     "HOW_TO_USE.md": 86977,
-    "HOW_TO_USE_TERMINAL.md": 33038,
-    "MANUAL.md": 70888,
+    "HOW_TO_USE_TERMINAL.md": 33033,
+    "MANUAL.md": 70883,
     "COMPATIBILITY.md": 60283,
-    "docs/how-it-works.md": 29791,
+    "docs/how-it-works.md": 29759,
     "docs/how-to/05-plan-board.md": 19987,
     "docs/how-to/05-work-map-reference.md": 28421,
     "docs/how-to/08-paseo-plugin.md": 7054,

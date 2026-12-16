@@ -89,8 +89,8 @@ disabled rather than silently missing.
 current turn it is, and an estimate of when that turn ends. It tells you when that changes instead
 of making you poll. The first screen sets your goal or a permitted prompt beside current activity
 and brings recorded departures forward. The session page tells you what a reading sends and where. AI use and privacy in technical
-details keeps the disclosure with exact sizes in bytes. Pause all AI use stops progress checks, goal summaries, session
-summaries and the Live monitor until Resume AI use. Turn off summaries stops session summaries
+details keeps the disclosure with exact sizes in bytes. Pause all AI use stops every model call
+([the list](../compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)) until Resume AI use. Turn off summaries stops session summaries
 only; while paused it stays disabled and keeps its saved answer. Open a session, set a goal and
 press Check progress. The Goal card's How goals work disclosure explains
 the steps and the limits; with no outcome line, Compass reads your goal's end state; a goal too
