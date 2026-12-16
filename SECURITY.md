@@ -18,7 +18,15 @@ sections below are the policy and take precedence over this summary.
 
 Sections about one feature each live on their own pages under `docs/security/`, and their entries
 below go straight there. Each left its heading in this file with a link to its page, so an older
-link still finds it.
+link still finds it. The pages are [integrations](docs/security/integrations.md),
+[local state and published text](docs/security/local-state.md),
+[model calls](docs/security/model-calls.md),
+[quota reads and update checks](docs/security/outbound-lookups.md),
+[reaching a session and the operator](docs/security/reaching-sessions.md),
+[readings, progress checks and corrections](docs/security/readings.md),
+[repository CI and releases](docs/security/repository-ci.md),
+[repository reads](docs/security/repository-reads.md) and
+[Work map reads](docs/security/work-map.md).
 
 - [Scope](#scope)
 - [Launcher parent declarations and group labels](docs/security/integrations.md#launcher-parent-declarations-and-group-labels)
