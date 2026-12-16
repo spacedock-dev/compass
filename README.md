@@ -160,8 +160,8 @@ Installing the plugin is most of the setup. What it registers and what is left t
 
 | Harness | The plugin registers | Left to you |
 |---|---|---|
-| Claude Code | The ask-lane MCP server and ten lifecycle events | Optional: the `Notification` hook, for permission prompts with no tab open |
-| Codex | Eight lifecycle events | Approve the hooks when Codex asks; register the ask-lane MCP server |
+| Claude Code | The ask-lane MCP server and ten lifecycle events | Optional: the `Notification` hook, for permission prompts with no tab open, and a `SessionEnd` hook beside it |
+| Codex | Eight lifecycle events | Approve the hooks when asked; register the ask-lane MCP server |
 | Antigravity | Two lifecycle events | Optional: the status line |
 
 See [HOW_TO_USE.md](HOW_TO_USE.md) for one procedure per task.
@@ -194,9 +194,9 @@ already write, never changes them, and serves one dashboard at `http://127.0.0.1
 Six kinds of traffic can leave your machine, and you can switch off each one. The quota reading
 is on by default: it sends your login token to your vendor, and no session content. Model calls, CI
 check reads and counts-only reach nudges start from something you do. Declaring a tracker source for Work map
-enables automatic reads through its installed CLI, such as `gh` for GitHub. Run with
+enables reads through its installed CLI, such as `gh` for GitHub. Use
 `--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off
-**Look for new versions once a day** in Settings or run with `--no-update-check` to stop it. What each
+**Look for new versions once a day** in Settings, or use `--no-update-check`. What each
 one sends, and how to stop it, is in
 [What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine);
 [SECURITY.md](SECURITY.md#scope) is the authority on all six. The server listens only on `127.0.0.1`. `--host`

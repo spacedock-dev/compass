@@ -408,11 +408,11 @@ which ones matter. The snippets need an absolute path the shipped skill cannot n
 `$SKILL` from the first section.
 
 The plugin registers its own lifecycle events: ten for Claude Code, eight for Codex (approve them
-when Codex asks; until then Codex rows are only scanned) and two for Antigravity. Left to you: Claude Code's `Notification` hook and Antigravity's status line, each in its own settings.
+when Codex asks, or its rows are only scanned) and two for Antigravity. Left to you: Claude Code's `Notification` hook, with a `SessionEnd` hook beside it; Antigravity's status line.
 "Hooks" here are yours; the plugin's are "events".
 
 Check progress reads a Claude Code session's last turn once Claude Code records it finishing, which
-it does when Stop hooks are registered (the plugin registers them), whichever board you view. An
+it does when the Stop event is registered (the plugin registers it), whichever board you view. An
 idle Claude Code session whose last turn has no recorded finish, such as an interrupted turn, is
 read up to its last recorded entry instead, and the result says so. A Codex session is read the same
 way: through its last turn once its own record shows a turn finished, with or without hooks reaching
@@ -437,7 +437,7 @@ droid plugin uninstall compass
 droid plugin install /path/to/compass-droid
 ```
 
-This ensures Droid's `SessionStart` and `SessionEnd` hooks run with the `droid` harness argument and route to `/api/events/droid` rather than `/api/events/claude`, so Droid session lifecycle events join the existing Droid collector row. Droid Notification and permission events are not mapped.
+This ensures Droid's `SessionStart` and `SessionEnd` hooks run with the `droid` harness argument and route to `/api/events/droid` rather than `/api/events/claude`, so Droid session events join the Droid collector row. Droid Notification and permission events are not mapped.
 
 ## Report Pi extension prompts
 
@@ -554,30 +554,29 @@ withdrawn for that session, and the page says so. Check it with:
 python3 "$SKILL/launch.py" "$SKILL/server.py" --diagnose
 ```
 
-The `Reader-listed checks` section names the file, any read failure, and each ignored entry with its reason.
+The `Reader-listed checks` section names the file, any read failure and each ignored entry with its reason.
 
 ## Move it: ports, a second dashboard, and where state lives
 
-`--port` moves the listener. `COMPASS_HOME` moves everything Compass writes, which is its state
-file, the dismissal store, the history store, the annotation store and the daemon log. Two
-dashboards on different ports coexist, and each
-publishes its own state file.
+`--port` moves the listener. `COMPASS_HOME` moves everything Compass writes: its state
+file, the dismissal, history and annotation stores and the daemon log. Two
+dashboards on different ports coexist, each with its own state file.
 
 ### Point each client at the new port
 
-`--port` moves the dashboard only. A client left at the default reaches nothing, or another dashboard. Only the OpenCode plugin and the Pi extension read `COMPASS_PORT`.
+`--port` moves the dashboard only. A client left at the default reaches nothing, or another dashboard. Only OpenCode and Pi read `COMPASS_PORT`.
 
 | Client | What to give it |
 |---|---|
-| The plugin's bundled lifecycle events (Claude Code, Codex, Antigravity) | Nothing can be given: they name no port and reach only 4553. Add your own hook, from [notifications.md](compass/skills/compass/reference/notifications.md#notifications), with the port last: `event_hook.py claude 4871`, `event_hook.py codex 4871`, `agy_hook.py <hook> 4871` |
+| The plugin's bundled lifecycle events (Claude Code, Codex, Antigravity) | They name no port and reach only 4553. Add a hook per event, from [notifications.md](compass/skills/compass/reference/notifications.md#notifications), section 3, with the port last: `event_hook.py claude 4871`, `event_hook.py codex 4871`, `agy_hook.py <hook> 4871` |
 | The `Notification` hook | The whole URL: `notify_hook.py http://127.0.0.1:4871/api/notify` |
 | Antigravity's status line | The port: `statusline_hook.py 4871` |
-| The ask-lane MCP server | Nothing, when the dashboard's state file is in the `COMPASS_HOME` the harness inherits. Otherwise the port after `mcp_server.py` ([Codex](#register-the-mcp-server-in-codex)) |
+| The ask-lane MCP server | Claude Code: no argument, the plugin registers it; start the session with the dashboard's `COMPASS_HOME`. Codex: nothing in the inherited `COMPASS_HOME`, else the port after `mcp_server.py` ([Codex](#register-the-mcp-server-in-codex)) |
 | OpenCode and Pi | `COMPASS_PORT=4871`, and the dashboard's `COMPASS_HOME` if it is not `~/.compass` |
 | The Paseo panel | Nothing: it picks the newest dashboard from `compass-<port>.json` in `PASEO_COMPASS_HOME`, `COMPASS_HOME` or `~/.compass` ([guide](docs/how-to/08-paseo-plugin.md)) |
 
-A hook reads the dashboard's capability from `compass-<port>.json` in its `COMPASS_HOME`: the right
-port with the wrong home does nothing. Check with `--status --port 4871`.
+A hook reads the dashboard's capability from `compass-<port>.json` in its `COMPASS_HOME`; the right
+port in the wrong home does nothing. Check with `--status --port 4871`.
 
 The per-harness store variables `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_CLI_HOME`, `COPILOT_HOME`,
 `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR` point Compass at a store somewhere other
@@ -669,7 +668,7 @@ destinations cannot be detected.
 When a session that ran with `/goal` ends on Claude Code's own "goal met" verdict, or a Codex session's agent marks its goal complete, the **Is it on track?** card says so as the harness's claim, with the time and, for Claude Code, the reason it gave. After a progress check, Compass compares that claim against the files it wrote and the checks it ran, and says whether the record agrees, disputes it or cannot confirm it. A file the claim names that a later command deleted or moved away is a dispute, and the card names the file and the time. When the reason puts text in quotes that a check Compass recorded printed, the card names that check by its number, and still says it could not confirm the claim: output that holds a phrase is not a pass. Compass looks only at the last lines of a check that ran alone in its call, never at an `echo` or a file you read, and a quoted name of a remote CI job is left to the pull request's own checks. The claim never changes the progress level and never counts as a passing check.
 When Claude Code gives up on a `/goal` it judged unreachable, the goal is over, and the **Is it on track?** card says so as the harness's claim with the time and the reason it gave. Compass has not checked that claim, and it changes no level. Above the Goal field, the Goal card says what became of an earlier `/goal` (replaced, met or given up, with the time) and, when you cleared it, "Your /goal was cleared" with the time. It never repeats the earlier goal's words, and it stays quiet while Compass is offering your newer `/goal`.
 
-Use **Pause all AI use** in **Settings** or under **Show technical details**, **AI use and privacy** on a session page. Both controls apply to every session. Use **Resume AI use** to resume. Settings keeps the **Summaries** switch below it. While AI use is paused, Summaries is disabled and resumes with its saved preference. These controls also work with `--no-annotations`. A Claude Code session is read by Claude
+Use **Pause all AI use** in **Settings** or under **Show technical details**, **AI use and privacy** on a session page. Both apply to every session; **Resume AI use** resumes. Settings keeps the **Summaries** switch below it. While AI use is paused, Summaries is disabled and resumes with its saved preference ([options.md](compass/skills/compass/reference/options.md#options)). These controls also work with `--no-annotations`. A Claude Code session is read by Claude
 Code when `claude` is on the dashboard's PATH, and by Codex when it is not; every other session is
 read by Codex, or by Claude Code on a machine without Codex. The check draws from the reader's
 AI allowance. Once the result is available, look in the footer of **Is it on track?** for **What is
@@ -719,8 +718,8 @@ A Claude Code reading includes its checks by default where Compass can name the 
 command, result, last 180 characters of output, written paths, every other command as its masked line
 and exit status (with its output only when the reading runs on Claude Code itself), the repository and
 number of a pull request the session created and the names of skills it used. The notice names tool output too.
-`--observer-model`, `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted for
-compatibility and have no effect. Pause all AI use or
+`--observer-model`, `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1`: Accepted for
+compatibility; has no effect. Pause all AI use or
 `--no-observer-model` stops these calls.
 
 On a Claude Code session, open **Show technical details**, then **AI use and privacy**, to
@@ -1279,7 +1278,7 @@ security contact is in [SECURITY.md](SECURITY.md).
 
 ## Nest a launched run under its coordinator
 
-Install the lifecycle hooks for each child harness and keep Compass running. A declaration links
+Keep Compass running and each child harness reporting to it. A declaration links
 only to a parent already visible on that board; it creates no row. From a Claude Code
 coordinator's shell commands, `CLAUDE_CODE_SESSION_ID` names that coordinator (measured on
 Claude Code 2.1.325). After [choosing the installed copy](#find-the-copy-your-commands-will-run):

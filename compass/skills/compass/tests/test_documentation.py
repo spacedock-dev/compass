@@ -4194,6 +4194,10 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         hooks = json.loads((self.ROOT / "compass/hooks/hooks.json").read_text())
         self.assertIn("compass", manifest["mcpServers"])
         self.assertEqual(10, len(hooks["hooks"]))
+        codex = json.loads((self.ROOT / "compass/hooks/codex-hooks.json").read_text())
+        self.assertEqual(8, len(codex["hooks"]))
+        agy = json.loads((self.ROOT / "compass/hooks.json").read_text())
+        self.assertEqual(2, len(agy["compass"]))
         for name in self.USER_DOCS:
             with self.subTest(doc=name):
                 text = self.read(name)
@@ -4203,6 +4207,9 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         self.assertIn("| Claude Code | The ask-lane MCP server and ten lifecycle events |", readme)
         live = self.read("HOW_TO_USE.md")
         self.assertIn("ten for Claude Code, eight for Codex", live)
+        self.assertIn("| Codex | Eight lifecycle events |", readme)
+        self.assertIn("| Antigravity | Two lifecycle events |", readme)
+        self.assertIn("and two for Antigravity", live)
 
     def test_the_retired_flags_promise_no_removal_date(self) -> None:
         for name in (*self.USER_DOCS, "compass/skills/compass/reference/options.md"):
@@ -4225,12 +4232,27 @@ class UserDocsCorrectionsTest(unittest.TestCase):
             usage,
         )
         self.assertNotIn("are the outbound requests Compass can make", usage)
+        counted = 0
+        for name in self.USER_DOCS:
+            for word in re.findall(
+                r"(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten) kinds of (?:outbound )?(?:traffic|requests?)",
+                self.read(name),
+            ):
+                counted += 1
+                with self.subTest(doc=name):
+                    self.assertEqual("six", word.lower())
+        self.assertGreaterEqual(counted, 3)
 
     def test_the_release_lookup_is_described_in_full_only_where_it_is_owned(self) -> None:
-        for name in ("README.md", "HOW_TO_USE.md", "COMPATIBILITY.md"):
+        # reference/options.md keeps the installed agent's detail on purpose, and
+        # SECURITY.md owns the exact request, so neither is in this list.
+        for name in ("README.md", "HOW_TO_USE.md", "COMPATIBILITY.md", "MANUAL.md"):
             with self.subTest(doc=name):
                 self.assertNotIn("derives approximate location", self.read(name))
         self.assertIn("derives approximate location", self.read("docs/how-it-works.md"))
+        manual = self.read("MANUAL.md")
+        self.assertIn("docs/how-it-works.md#what-can-leave-your-machine", manual)
+        self.assertIn("SECURITY.md#daily-update-checks", manual)
 
     def test_a_reader_is_told_once_that_only_the_skill_opens_a_browser(self) -> None:
         self.assertIn("The skill opens the dashboard", self.read("docs/how-it-works.md"))
@@ -4256,3 +4278,40 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         manual = self.read("MANUAL.md")
         self.assertNotIn("`COMPASS_PORT`, used by hook and MCP clients", manual)
         self.assertIn("read by the OpenCode plugin and the Pi extension", manual)
+
+    def test_a_limit_the_stop_command_has_is_stated_beside_it(self) -> None:
+        manual = self.read("MANUAL.md")
+        self.assertIn(
+            "Stopping only the selected local port does not stop a dashboard in another environment.",
+            manual,
+        )
+        self.assertIn("(MANUAL.md#history-and-annotations)", self.read("HOW_TO_USE.md"))
+
+    def test_the_notification_hook_and_its_session_end_pair_are_told_the_same_way(self) -> None:
+        for name in ("README.md", "HOW_TO_USE.md"):
+            with self.subTest(doc=name):
+                self.assertIn("a `SessionEnd` hook beside it", self.read(name))
+        reference = self.read("compass/skills/compass/reference/notifications.md")
+        self.assertIn("only with the `Notification` hook", reference)
+
+    def test_the_claude_code_mcp_setting_is_the_home_not_a_port_argument(self) -> None:
+        section = (self.ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
+        section = section.split("## Move it: ports", 1)[1].split("\n## ", 1)[0]
+        row = next(line for line in section.splitlines() if line.startswith("| The ask-lane MCP"))
+        self.assertIn("Claude Code", row)
+        self.assertIn("`COMPASS_HOME`", row)
+        self.assertIn("[Codex](#register-the-mcp-server-in-codex)", row)
+        events = next(line for line in section.splitlines() if "bundled lifecycle events" in line)
+        self.assertIn("notifications.md#notifications), section 3", events)
+
+    def test_moved_facts_keep_a_link_and_wording_stays_exact(self) -> None:
+        usage = self.read("HOW_TO_USE.md")
+        self.assertIn(
+            "reference/options.md", usage.split("Delete summary", 1)[0].rsplit("Pause all", 1)[-1]
+        )
+        self.assertNotIn("Install the lifecycle hooks for each child harness", usage)
+        self.assertNotIn("Stop hooks are registered", usage)
+        self.assertIn("Accepted for compatibility; has no effect.", usage)
+        self.assertIn(
+            "Not now hides the invitation above the list.", self.read("docs/how-it-works.md")
+        )
