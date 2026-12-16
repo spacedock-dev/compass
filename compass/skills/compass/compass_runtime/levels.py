@@ -548,7 +548,10 @@ class _LineTally:
             and reading._citable(self.by_id[c])  # noqa: SLF001 - the resolver owns citation validity
             and not reading._before_window(self.by_id[c], window)  # noqa: SLF001
             and (
-                not reading.recorded_creation(self.by_id[c])
+                (
+                    not reading.recorded_creation(self.by_id[c])
+                    and why != reading.WHY_CHANGED_AFTER_CHECK
+                )
                 or self.read_at is None
                 or (reading.evidence_at(self.by_id[c]) or 0) <= self.read_at
             )
@@ -606,14 +609,7 @@ class _LineTally:
             and f.get("result") == reading.RESULT_PASSED
             and f.get("work") is True
         ]
-        # A cited pass aged now, or said to have aged when read, is a pass
-        # followed by a change, whatever `why` the reading stored (L5).
-        stale = [f for f in passes if f.get("stale") is True or f.get("changed_after") is True]
-        if stale or why == reading.WHY_CHANGED_AFTER_CHECK:
-            checks = [f for f in stale or passes if f.get("subject") != reading.COMMAND_SUBJECT]
-            self.aged |= bool(checks) or (not cited and self._changed_check(window))
-            self.written_after |= any(f.get("stale") is True for f in checks)
-            self.cites.extend(f["id"] for f in checks)
+        if self._withheld_pass(row, cited, passes, resolved["cites"], window):
             self.not_shown += 1
             return
         # A pass shows a line only inside the reading's window, as
@@ -654,13 +650,66 @@ class _LineTally:
             self.shown.extend(backing)
             self.not_shown += not backing
 
+    def _withheld_pass(
+        self,
+        row: Mapping[str, Any],
+        cited: Sequence[reading.LedgerEntry],
+        passes: Sequence[reading.LedgerEntry],
+        kept: Sequence[str],
+        window: float,
+    ) -> bool:
+        why = row.get("why")
+        # A cited pass aged now, or said to have aged when read, is a pass
+        # followed by a change, whatever `why` the reading stored (L5).
+        stale = [f for f in passes if f.get("stale") is True or f.get("changed_after") is True]
+        if not stale and why != reading.WHY_CHANGED_AFTER_CHECK:
+            return False
+        checks = [f for f in stale or passes if f.get("subject") != reading.COMMAND_SUBJECT]
+        if not checks and why != reading.WHY_CHANGED_AFTER_CHECK:
+            # Only a remaining check or verified creation can independently
+            # show the line alongside an aged plain command.
+            return not any(
+                f["id"] in kept
+                and (f.get("subject") != reading.COMMAND_SUBJECT or reading.recorded_creation(f))
+                for f in passes
+            )
+        ids = _cites(row)
+        if ids and not cited:
+            # The resolver now keeps the original check id on withdrawal. A
+            # rerun can replace it, but cannot change that stored finding.
+            self.aged |= any(fid not in self.by_id for fid in ids)
+        else:
+            self.aged |= bool(checks) or (not cited and self._changed_check(window))
+        self.written_after |= any(f.get("stale") is True for f in checks)
+        self.cites.extend(f["id"] for f in checks)
+        return True
+
     def _changed_check(self, window: float) -> bool:
-        # The resolver withdraws citations on demotion. Older readings also used this
-        # reason for plain commands, so the reason alone cannot establish a check.
-        return any(
-            reading._changed_after_pass(entry, window)  # noqa: SLF001
-            for entry in self.by_id.values()
-        )
+        # Legacy rows lost the id and used the same reason for plain passes.
+        # Recover only an unambiguous check that the reading could have seen.
+        candidates = []
+        for original in self.by_id.values():
+            entry: reading.LedgerEntry = {**original, "stale": False}
+            at = reading.evidence_at(entry)
+            if (
+                not reading._citable(entry)  # noqa: SLF001
+                or at is None
+                or (self.read_at is not None and at > self.read_at)
+            ):
+                continue
+            if (
+                entry.get("subject") == reading.COMMAND_SUBJECT
+                and entry.get("changed_after")
+                and entry.get("result") == reading.RESULT_PASSED
+                and not reading._before_window(entry, window)  # noqa: SLF001
+            ):
+                return False
+            if reading._changed_after_pass(entry, window):  # noqa: SLF001
+                candidates.append(original)
+        if len(candidates) != 1:
+            return False
+        self.written_after |= candidates[0].get("stale") is True
+        return True
 
     def _creations(self, window: float, requested_at: float | None) -> list[str]:
         # A later command can invalidate a test, but cannot undo the record of creation.

@@ -10531,7 +10531,9 @@ departed from the goal.
 A known test, lint, build or CI check keeps its earlier rule. Its aged pass can
 still raise the analysis to Medium. When the record shows only a later command,
 the board says a command ran after the check. It names file writes only when
-the record shows them.
+the record shows them. When Compass withdraws a pass, it keeps the check's
+citation so a rerun cannot erase the finding from the earlier reading. An older
+reading without that citation needs one identifiable aged check in its window.
 
 ## DEC-30: Compass may read a pull request's CI state when the reader presses Analyze
 

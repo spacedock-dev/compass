@@ -994,6 +994,7 @@ class RecordedCreationTest(unittest.TestCase):
         for facts in (
             [],
             self.commands(("gh project edit 1", url)),
+            self.commands(("gh issue edit 2", url)),
             self.commands((create, "")),
             self.commands((create, url), failed=True),
             self.commands((create, "https://github.com/a/b/pull/2")),
@@ -1205,3 +1206,72 @@ class RecordedCreationTest(unittest.TestCase):
         )
         got = analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
         self.assertEqual(levels.NOT_ENOUGH, got.level)
+
+    def test_the_reader_keeps_the_original_check_through_a_write_or_later_rerun(self) -> None:
+        calls = (("pytest", ""), ("gh project edit 1", ""))
+        original = self.resolve(self.commands(*calls), "check")
+        row = a_reading(line_1=original)
+        row["read_at"] = SAVE + 4
+        for facts, reason in (
+            (self.commands(*calls), "pass-then-command"),
+            (self.commands(*calls, write=True), "pass-then-write"),
+            (self.commands(*calls, ("pytest", "")), "pass-then-command"),
+        ):
+            with self.subTest(reason=reason, facts=[f["summary"] for f in facts]):
+                got = analyze(row, evidence(facts, scan()))
+                self.assertEqual((levels.MEDIUM, (reason,)), (got.level, got.reasons))
+
+    def test_the_reader_can_recover_a_withdrawn_check_only_inside_the_reading(self) -> None:
+        calls = (("pytest", ""), ("gh project edit 1", ""))
+        old = criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+        for start, end, facts in (
+            (SAVE + 3, SAVE + 4, self.commands(*calls)),
+            (SAVE, SAVE + 1, self.commands(*calls)),
+            (SAVE, SAVE + 4, self.commands(("make prep", ""), ("gh project edit 1", ""), *calls)),
+            (SAVE, SAVE + 6, self.commands(("make prep", ""), *calls)),
+            (SAVE, SAVE + 4, self.commands(("make prep", ""), ("gh project edit 1", ""))),
+        ):
+            with self.subTest(start=start, end=end, facts=[f["summary"] for f in facts]):
+                row = dict(a_reading(line_1=old), window_start=start, read_at=end)
+                got = analyze(row, evidence(facts, scan()))
+                self.assertEqual(
+                    (levels.NOT_ENOUGH, ("line-not-shown-by-a-check",)), (got.level, got.reasons)
+                )
+
+    def test_the_reader_cannot_replace_a_plain_citation_with_an_unrelated_check(self) -> None:
+        facts = self.commands(("pytest", ""), ("gh project edit 1", ""))
+        plain = next(f["fact_id"] for f in facts if f["subject"] == "command")
+        row = a_reading(
+            line_1=criterion(
+                reading.RESULT_UNVERIFIABLE, plain, why=reading.WHY_CHANGED_AFTER_CHECK
+            )
+        )
+        self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence(facts, scan())).level)
+
+    def test_the_reader_sees_no_check_reason_for_a_withdrawn_plain_pass(self) -> None:
+        facts = self.commands(("make prep", ""), ("gh project edit 1", ""))
+        row = self.resolve([f for f in facts if f["changed_after"]], "command")
+        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
+
+    def test_the_reader_keeps_a_fresh_check_beside_an_aged_plain_command(self) -> None:
+        facts = self.commands(("make prep", ""), ("gh project edit 1", ""), ("pytest", ""))
+        plain = next(f["fact_id"] for f in facts if f["summary"] == "make prep")
+        check_id = next(f["fact_id"] for f in facts if f["subject"] == "check")
+        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, plain, check_id))
+        got = analyze(row, evidence(facts, scan()))
+        self.assertEqual(
+            (levels.NONE_OR_LOW, ("floor-met",), (check_id,)), (got.level, got.reasons, got.cites)
+        )
+
+    def test_the_reader_cannot_replace_an_aged_plain_pass_with_another_plain_pass(self) -> None:
+        facts = self.commands(("make prep", ""), ("gh project edit 1", ""))
+        row = a_reading(line_1=criterion(reading.RESULT_CONSISTENT, *(f["fact_id"] for f in facts)))
+        self.assertEqual(levels.NOT_ENOUGH, analyze(row, evidence(facts, scan())).level)
+
+    def test_the_reader_sees_a_write_after_a_legacy_withdrawn_check(self) -> None:
+        facts = self.commands(("pytest", ""), ("gh project edit 1", ""), write=True)
+        row = a_reading(
+            line_1=criterion(reading.RESULT_UNVERIFIABLE, why=reading.WHY_CHANGED_AFTER_CHECK)
+        )
+        got = analyze(row, evidence(facts, scan()))
+        self.assertEqual((levels.MEDIUM, ("pass-then-write",)), (got.level, got.reasons))

@@ -1101,6 +1101,23 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             (reading.RESULT_CONSISTENT, ("cmd-1",)), (row["result"], tuple(row["cites"]))
         )
 
+    def test_the_reader_can_identify_the_check_that_lost_its_pass(self) -> None:
+        assessment, why, _spent = self._produce(
+            [base.WORDS_FACT, base.check_fact(result="passed", summary="pytest")],
+            model=self._model(
+                json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
+            ),
+            tool_output=reading.ToolOutput(
+                destination="Anthropic",
+                label="Claude Code",
+                changed_after=frozenset({("call-1", "pytest")}),
+            ),
+        )
+        self.assertEqual("", why)
+        row = assessment["criteria"]["line_1"]
+        self.assertEqual(reading.WHY_CHANGED_AFTER_CHECK, row["why"])
+        self.assertEqual(("check-1",), tuple(row["cites"]))
+
     def test_the_reader_is_not_told_to_repeat_a_plain_command_as_a_check(self) -> None:
         assessment, why, _spent = self._produce(
             [base.WORDS_FACT, self.command()],

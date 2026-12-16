@@ -5315,9 +5315,11 @@ def _evidence_rules(  # noqa: PLR0913 - one keyword per fact a rule reads
         and not _reported_after(supporting, cited, latest_check_at)
     ):
         why = WHY_TELLS_THE_PERSON
+    if why == WHY_CHANGED_AFTER_CHECK:
+        # Keep the identity of the withdrawn pass. A later rerun replaces its ledger row.
+        return [entry for entry in cited if _changed_after_pass(entry, window_start)], why
     withdrawn = why in {
         WHY_CHECK_DOES_NOT_SHOW_IT,
-        WHY_CHANGED_AFTER_CHECK,
         WHY_CHECK_READ_INCOMPLETE,
         WHY_FAILED_CHECK_ON_RECORD,
         WHY_TELLS_THE_PERSON,

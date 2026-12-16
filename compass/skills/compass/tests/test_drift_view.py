@@ -16,7 +16,7 @@ import unittest
 from typing import Any
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, drift_view, levels, record_pages, terminal_drift
+from compass_runtime import correction, drift_view, levels, reading, record_pages, terminal_drift
 
 from .support import SERVER_PATH
 
@@ -264,7 +264,7 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             "created_artifact": True,
         }
         (entry,) = drift_view.work_entries(session, {"facts": [fact]})
-        self.assertTrue(drift_view.check_supports(entry, drift_view.reading.RESULT_CONSISTENT, 100))
+        self.assertTrue(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
 
     def test_the_level_a_reader_sees_is_drawn_and_printed(self) -> None:
         pill, printed = self.drawn(self.case())
