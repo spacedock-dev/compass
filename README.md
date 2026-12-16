@@ -44,7 +44,7 @@ This repo contains one plugin, `compass`, the agent cartography dashboard skill.
 
 Upgrading: [GitHub Releases](https://github.com/spacedock-dev/compass/releases) lists what changed in
 each version. A pre-2.0 `--unasked-readings` flag now also checks Claude Code sessions, with no
-separate permission and still off by default; [SECURITY.md](SECURITY.md#unasked-checks) says what it sends.
+separate permission and still off by default. Pause all AI use stops them; [SECURITY.md](SECURITY.md#unasked-checks) says what it sends.
 
 ## Where to read next
 
@@ -82,7 +82,7 @@ never hears about permission prompts, Codex approvals or questions until you add
 | Codex | From the clone: `codex plugin marketplace add .`, then `codex plugin add compass@compass-marketplace`. Restart Codex. | Ask "open compass", or run `$compass` |
 | Antigravity / AGY | From the clone: `agy plugin install "$PWD/compass"`. Restart AGY. | Ask "open compass" |
 | Gemini CLI | From the clone: `gemini extensions install "$PWD/compass-gemini"`. Restart Gemini CLI. It carries hooks only, so there is no skill to ask. | Start the dashboard from the clone: `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon`, then open `http://127.0.0.1:4553/` |
-| Droid | From the clone: `droid plugin install "$PWD/compass-droid"`. Droid 1.33.0 refused a folder path (`Invalid plugin format`), so its hooks may not install; [Droid hooks](HOW_TO_USE.md#install-or-migrate-droid-hooks) has the procedure. The dashboard needs none of it. | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
+| Droid | From the clone, no hooks: Droid 1.33.0 accepts only `plugin@marketplace` and none offers `compass-droid/` ([why](HOW_TO_USE.md#install-or-migrate-droid-hooks)). The dashboard needs none. | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
 | Homebrew | `brew install spacedock-dev/tap/compass` (macOS or Linux). Dashboard alone. | `spacedock-compass --daemon`, then open `http://127.0.0.1:4553/` |
 | A release archive | [Download and verify one](#standalone-binary). Dashboard alone. | `./compass/compass --daemon` from the folder you unpacked it in, then open `http://127.0.0.1:4553/` |
 

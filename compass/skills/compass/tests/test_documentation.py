@@ -4744,6 +4744,46 @@ class UserDocsFrontDoorTest(unittest.TestCase):
         for kept in ("SIGKILL", "900", "write_stdin", "session-end-2.1.261-macos.jsonl"):
             with self.subTest(kept=kept):
                 self.assertIn(kept, reference)
+        self.assertIn(
+            "A session killed mid-tool without an observed end (SIGKILL) can read Working until "
+            "the 900-second cap",
+            reference,
+        )
+        self.assertIn("this is an accepted limit", reference)
+
+    def test_droid_hooks_are_not_offered_as_an_install_that_fails(self) -> None:
+        row = next(r for r in self.install_rows() if r[0] == "Droid")
+        self.assertNotIn("droid plugin install", row[1])
+        for said in ("1.33.0", "plugin@marketplace", "compass-droid/"):
+            with self.subTest(said=said, page="README.md"):
+                self.assertIn(said, row[1])
+        section = self.text("HOW_TO_USE.md").split("## Install or migrate Droid hooks", 1)[1]
+        section = section.split("\n## ", 1)[0]
+        self.assertNotIn("droid plugin install", section)
+        self.assertNotIn("no Droid marketplace lists Compass", section)
+        for said in ("1.33.0", "plugin@marketplace", "compass-droid/", "Claude Code plugin"):
+            with self.subTest(said=said, page="HOW_TO_USE.md"):
+                self.assertIn(said, section)
+        compat = self.text("COMPATIBILITY.md")
+        self.assertIn("Droid 1.33.0", compat)
+        self.assertIn("plugin@marketplace", compat)
+
+    def test_the_promise_map_keeps_the_moment_worth_waiting_for(self) -> None:
+        promises = " ".join(self.text("docs/promise-map.md").split())
+        self.assertIn("The moment worth waiting for is not the layout", promises)
+        self.assertIn("blocked on you for eleven minutes", promises)
+        self.assertIn("no single harness can see the others", promises)
+
+    def test_the_sample_session_page_names_both_bounds_it_says_it_has(self) -> None:
+        readme = self.text("sample-session/README.md")
+        bounds = readme.split("## How big it may be", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("250,000 bytes", bounds)
+        self.assertIn("2,294,347 bytes", bounds)
+        self.assertIn("2,294,347", self.text("docs/design-sample-session.md"))
+
+    def test_the_readme_upgrade_line_names_the_switch_that_stops_the_checks(self) -> None:
+        readme = " ".join(self.text("README.md").split())
+        self.assertIn("Pause all AI use stops them", readme)
 
     def test_a_design_record_is_only_ever_a_closing_background_link(self) -> None:
         pages = (*self.DESIGN_FREE_PAGES, "docs/promise-map.md", "COMPATIBILITY.md")

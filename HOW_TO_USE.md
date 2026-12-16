@@ -412,26 +412,21 @@ after its session ends only when its hooks reach this board.
 ## Install or migrate Droid hooks
 
 Droid loads plugin hooks from `<root>/hooks/hooks.json` and supports Factory plugins via `.factory-plugin/plugin.json`.
-Install Droid hooks from `compass-droid/`:
+The Droid hooks live in `compass-droid/`, but Droid 1.33.0 cannot install them from this repository.
+It refused a folder path (`Invalid plugin format`) and accepts only `plugin@marketplace`, and no
+marketplace offers `compass-droid/`. The shared marketplace lists only the Claude Code plugin, which
+must not be installed into Droid: its hooks would send Droid's events to `/api/events/claude`.
 
-```bash
-droid plugin install /path/to/compass-droid
-```
+The dashboard needs none of these hooks and still maps Droid's sessions. Start it from a clone with
+the launch step in the [install table](README.md#install).
 
-Droid 1.33.0 refused a folder path here (`Invalid plugin format`, asking for `plugin@marketplace`),
-and no Droid marketplace lists Compass. The dashboard needs none of these hooks, and still maps
-Droid's sessions.
-
-Restart Droid after installation.
-
-If you previously installed the Claude root (`compass/`) into Droid, migrate by uninstalling that copy first:
+If you previously installed the Claude root (`compass/`) into Droid, remove that copy:
 
 ```bash
 droid plugin uninstall compass
-droid plugin install /path/to/compass-droid
 ```
 
-This ensures Droid's `SessionStart` and `SessionEnd` hooks run with the `droid` harness argument and route to `/api/events/droid` rather than `/api/events/claude`, so Droid session events join the Droid collector row. Droid Notification and permission events are not mapped.
+Droid Notification and permission events are not mapped.
 
 ## Report Pi extension prompts
 
