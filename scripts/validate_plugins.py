@@ -241,7 +241,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "README.md": 14437,
     "HOW_TO_USE.md": 86988,
     "HOW_TO_USE_TERMINAL.md": 33049,
-    "MANUAL.md": 71247,
+    "MANUAL.md": 71246,
     "COMPATIBILITY.md": 60283,
     "docs/how-it-works.md": 29801,
     "docs/how-to/05-plan-board.md": 19987,
