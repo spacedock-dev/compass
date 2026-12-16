@@ -1159,6 +1159,8 @@ class RuntimeImportGraphTest(unittest.TestCase):
             "compass_runtime.codex_holds",
             "compass_runtime.declared_sessions",
             "compass_runtime.ci_read",
+            # The next-step kinds the terminal, board and Paseo share; a leaf module.
+            "compass_runtime.drift_steps",
             # The level names, spelt where the producer owns them.
             "compass_runtime.levels",
             "compass_runtime.reading",

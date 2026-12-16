@@ -4968,6 +4968,14 @@ class InstalledContractCharacterizationTest(unittest.TestCase):
 _FOLDER_IDENTITY = runtime_git_status.GitIdentity("b" * 40, "github.com", "acme/widgets")
 
 
+def _charged(sentence: str) -> str:
+    """The published form of a withheld sentence once the check is confirmed charged."""
+    return (
+        sentence.replace("The check was counted and nothing was saved.", "Nothing was saved.")
+        + " This check counted against your daily limit."
+    )
+
+
 class ReadingRouteTest(unittest.TestCase):
     """POST /api/reading over a real socket, and what it refuses to spend.
 
@@ -5029,7 +5037,7 @@ class ReadingRouteTest(unittest.TestCase):
         public = annotation_store.published(entry)
         self.assertIsNone(public["assessment"])
         self.assertEqual(
-            runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT],
+            _charged(runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT]),
             public["reading_withheld"],
         )
         self.assertNotEqual(
@@ -5107,7 +5115,7 @@ class ReadingRouteTest(unittest.TestCase):
         self.assertGreater(sent[0], 16_384)
         # The first refusal promises less, keeps the closed copy and no sizing of its own.
         self.assertEqual(
-            runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED],
+            _charged(runtime_reading.WITHHELD[runtime_reading.WITHHELD_CONTEXT_LIMIT_SIZED]),
             first["reading_withheld"],
         )
         failure = first["reading_diagnostic"]["cli_failure"]
