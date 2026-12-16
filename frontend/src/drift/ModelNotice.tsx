@@ -37,6 +37,7 @@ export function DisclosureParts({
 /* What a notice says, with no frame: open as the card while the request it came with runs, and inside the one
    "What is sent" disclosure once the result it came with is in. */
 export function NoticeBody({
+  previous = false,
   notice,
   provider,
   parts,
@@ -44,11 +45,14 @@ export function NoticeBody({
   readonly notice: Row;
   readonly provider: string;
   readonly parts: readonly string[];
+  readonly previous?: boolean;
 }) {
   const output = String(notice['tool_output'] || '');
   return (
     <>
-      <p className="next-cockpit-reading-why">{NOTICE_SENT}</p>
+      <p className="next-cockpit-reading-why">
+        {previous ? <strong>Previous check notice</strong> : NOTICE_SENT}
+      </p>
       <DisclosureParts parts={parts} />
       <div>
         <p className="next-cockpit-reading-why">{noticeProvider(provider)}</p>

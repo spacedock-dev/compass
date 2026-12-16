@@ -554,21 +554,21 @@
       "method": "GET",
       "name": "data-unasked-dormant",
       "route": "/api/data",
-      "sha256": "67be8ae8599d6695a2fba5b7bc6deda56b837f7b97008a7bb9b3a5ac8cd2ccef",
+      "sha256": "5f2ceb10c6a6b7067e314a75f112dce91fb5d69e202e1f3af2e83da32999737b",
       "status": 200
     },
     {
       "method": "GET",
       "name": "data-unasked-regranted",
       "route": "/api/data",
-      "sha256": "677dc80ece1073b5491dd46c41bf1be193ec8203e65a75c8ec1dcea8f45e8093",
+      "sha256": "4358b185f064edd9953b735c43e7c848c1535b3e18b204cbd7b113f123dad7b3",
       "status": 200
     },
     {
       "method": "GET",
       "name": "data-unasked-revoked",
       "route": "/api/data",
-      "sha256": "66b50039e4728acf91e865ca436086a8744ab8569e7fedb4aaa05c6bd65c1ce9",
+      "sha256": "5fcea9f1dd0f646e3735c23a061adb06bf01e3f975f3ee7ab427c76b6265970e",
       "status": 200
     },
     {
@@ -757,7 +757,7 @@
       "method": "POST",
       "name": "reading-destination-changed",
       "route": "/api/reading",
-      "sha256": "63ae09b505c547488f026d6ea968ba10223f6dd0eea338f652ce1002b48c3bbd",
+      "sha256": "f88476edb5f4fec197e6135559ee708616f7de3afeae7a50c9322b41ca361844",
       "status": 409
     },
     {
@@ -783,6 +783,13 @@
     },
     {
       "method": "POST",
+      "name": "reading-missing-consent-token",
+      "route": "/api/reading",
+      "sha256": "cad01006f0efdb4f99febf02336399e5f3296bd179629fbc57d9a7e0165ec7c0",
+      "status": 400
+    },
+    {
+      "method": "POST",
       "name": "reading-model-disabled",
       "route": "/api/reading",
       "sha256": "1519e5fa967c57fa044cd4b54e78926d413c11a16eac230c4a013a1e89ca4047",
@@ -792,21 +799,21 @@
       "method": "POST",
       "name": "reading-off",
       "route": "/api/reading",
-      "sha256": "5a93d518eed2a44aeda464cd42ed2bcdbdff2393a2e96747fc61a0b5a2508394",
+      "sha256": "d544ad5f449f97be59363f3987e49cc1fa65ed5fb77ff9d908f06cd81b552d61",
       "status": 403
     },
     {
       "method": "POST",
       "name": "reading-page-outdated",
       "route": "/api/reading",
-      "sha256": "0024837c4dc7e19eb66755e985ce4aea6724e5af5fd4195c8fb1542a990b5f4b",
+      "sha256": "b4a13fa818425db24d1d4f39f94b5d5eef1ee14beda0d1fc8f42778c5ac93b1c",
       "status": 400
     },
     {
       "method": "POST",
       "name": "reading-provider-changed",
       "route": "/api/reading",
-      "sha256": "4c7603556c613b9255f2f36a0bfcc08f333f277b1c97ed4e51247b28485b6582",
+      "sha256": "9decf86e400708680ce979bb2ce4a25dadf945471e0d1dcefc14d6a289f8bd34",
       "status": 409
     },
     {
@@ -818,9 +825,16 @@
     },
     {
       "method": "POST",
+      "name": "reading-send-settings-changed",
+      "route": "/api/reading",
+      "sha256": "6c780cbc4bf6b6ba252413e813f881deb64b7ed57e74c594a9bcebe7d8ba9374",
+      "status": 409
+    },
+    {
+      "method": "POST",
       "name": "reading-stale-model",
       "route": "/api/reading",
-      "sha256": "93f04aa94929ffbf7821b2e03d4d254b060f90c9a164568c535cf10ab487b736",
+      "sha256": "d6db57b1801288325a6542133a1a1302afc8167a106b2ca1ef7cf21a4203a223",
       "status": 409
     },
     {
@@ -848,7 +862,7 @@
       "method": "POST",
       "name": "reading-unknown-session",
       "route": "/api/reading",
-      "sha256": "4adba973bd42cf751af1b85e37b23ce1a80ffa7b1c714e41c8b9fcfbd014b2af",
+      "sha256": "06601a8e7c878a928c163c258beb65a0756271f2fd2106aa71a90e0f2a455666",
       "status": 200
     },
     {

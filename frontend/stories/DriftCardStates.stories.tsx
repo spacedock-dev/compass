@@ -1,7 +1,13 @@
 import { openSessionTechnicalTab } from './sessionTechnical';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
-import { JOB_TITLE, LIVE_HINT, LIVE_MONITOR_DETAILS, RESULT_DEPARTS } from '../src/drift/sentences';
+import {
+  STORE_BUSY_PRESS,
+  JOB_TITLE,
+  LIVE_HINT,
+  LIVE_MONITOR_DETAILS,
+  RESULT_DEPARTS,
+} from '../src/drift/sentences';
 import { clock } from '../src/observed';
 import { neverDone } from './drift.checks';
 import {
@@ -10,6 +16,7 @@ import {
   DriftScenario,
   fact,
   failedCheck,
+  healthyRoute,
   JOB,
   passedCheck,
   readingScenario,
@@ -494,6 +501,46 @@ export const Paused: Story = {
   },
 };
 
+export const ReviewedSettingsStayWithTheOpenEditor: Story = {
+  ...scenario({
+    session: STORED_READING,
+    facts: READ_FACTS,
+    work: HIGH,
+    board: {},
+    payload: {},
+    correction: { ok: true, parts: ['Back to my goal: Ship the queue.'] },
+    readingRefusal: { status: 503, body: { ok: false, reason: 'annotation-store-busy' }, posts: 0 },
+  }),
+  play: async ({ canvasElement, args }) => {
+    const card = await drawn(canvasElement);
+    await userEvent.click(await within(card).findByRole('button', { name: 'Steer back' }));
+    const editor = await within(card).findByRole('textbox');
+    editor.focus();
+    const { payload, board, readingRefusal } = args.scenario;
+    if (!payload || !board?.refresh) throw new Error('Missing board refresh');
+    payload['reading_routes'] = {
+      claude: { ...healthyRoute('claude'), ci_read: 'off', consent_token: 'b'.repeat(64) },
+    };
+    await board.refresh();
+    delete payload['reading_routes'];
+    // Activate without moving focus out of the correction box.
+    const check = within(card).getByRole('button', { name: 'Check progress again' });
+    check.click();
+    await waitFor(() =>
+      expect(card).toHaveTextContent('Check settings changed. No check started.'),
+    );
+    await expect(readingRefusal?.posts).toBe(0);
+    const off = 'Pull request checks are not read from GitHub or GitLab.';
+    await waitFor(() => expect(within(card).getByText(off)).toBeVisible());
+    check.click();
+    await waitFor(() => expect(card).toHaveTextContent(STORE_BUSY_PRESS));
+    await expect(editor).toHaveFocus();
+    await expect(card).toHaveTextContent(off);
+    await expect(card).not.toHaveTextContent('with your gh or glab login');
+    await expect(readingRefusal?.posts).toBe(1);
+  },
+};
+
 const NOTICE = {
   kind: 'reading',
   provider: 'claude',
@@ -504,16 +551,17 @@ const NOTICE = {
 };
 
 /* A one-time notice is open while the analysis it came with runs, and is collapsed under What is sent on the
-   result that follows, where it is one disclosure with the rest of what is sent. */
+   result that follows, below the route for the next check. */
 const noticed = readingScenario([NOTICE]);
 export const NoticeCollapsesOnceRead: Story = {
   ...scenario({
     reading: noticed,
+    payload: {},
     session: STORED_READING,
     facts: READ_FACTS,
     work: HIGH,
   }),
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, args }) => {
     const card = await drawn(canvasElement);
     await readingDrawn(card);
     await expect(card.querySelector('[data-next-reading-notice]')).toBeNull();
@@ -525,7 +573,21 @@ export const NoticeCollapsesOnceRead: Story = {
     });
     await expect(open).toBeVisible();
     await expect(open).toHaveTextContent('Words go to: first.example');
+    const payload = args.scenario.payload;
+    if (!payload) throw new Error('Missing board payload');
+    payload['reading_routes'] = {
+      claude: {
+        ...healthyRoute('codex'),
+        harness: 'claude',
+        fallback: true,
+        words_destination: 'second.example',
+        consent_token: 'b'.repeat(64),
+        disclosure: 'This sends the session to Codex at second.example.',
+        disclosure_parts: ['Codex words.', 'To: second.example'],
+      },
+    };
     await noticed.finish?.();
+    delete payload['reading_routes'];
     await waitFor(() => expect(card.querySelector('[data-next-analyzing]')).toBeNull());
     await readingDrawn(card);
     await expect(card.querySelector('[data-next-reading-notice]')).toBeNull();
@@ -535,7 +597,10 @@ export const NoticeCollapsesOnceRead: Story = {
     await userEvent.click(summary);
     const panel = document.getElementById(summary.getAttribute('aria-controls') ?? '');
     if (!panel || !card.contains(panel)) throw new Error('What is sent did not open in the card');
-    await waitFor(() => expect(panel).toHaveTextContent('Words go to: first.example'));
+    await waitFor(() => expect(panel).toHaveTextContent('To: second.example'));
+    await waitFor(() => expect(within(panel).getByText('Previous check notice')).toBeVisible());
+    await expect(panel).toHaveTextContent('Provider: Claude Code');
+    await expect(panel).toHaveTextContent('Words go to: first.example');
     await waitFor(() =>
       expect(within(panel).getByRole('button', { name: 'Pause all AI use' })).toBeVisible(),
     );

@@ -1915,6 +1915,10 @@ class PaseoProgressTest(_RowProgress):
             read(BATCH + key)
             read(PANEL + SID)
             read("/api/paseo/session?harness=codex&sid=" + FULL)
+            routes = self.get(port, "/api/data")["reading_routes"]
+            for case, harness in zip(cases[1:3], ("claude", "codex"), strict=True):
+                route = case["body"]["reading_route"]
+                self.assertTrue(route["consent_token"] == routes[harness]["consent_token"])
             read(
                 BATCH
                 + key

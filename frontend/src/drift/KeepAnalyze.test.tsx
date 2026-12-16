@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byAction, fact, json, mountDrift, press, readingPosts } from './testing';
+import { ROUTE, byAction, fact, json, mountDrift, press, readingPosts } from './testing';
 
 /* Check progress stays beside a later direction's choices, and settling and analyzing are two presses. */
 const LATER = fact('d1', 995, { summary: 'Do it the careful way' });
@@ -25,7 +25,11 @@ describe('Check progress beside a later direction', () => {
     await press(byAction('reading-ask'));
     await page.settle();
     expect(readingPosts(page)).toHaveLength(1);
-    expect(readingPosts(page)[0]?.body).toMatchObject({ provider: 'claude', press: true });
+    expect(readingPosts(page)[0]?.body).toMatchObject({
+      provider: 'claude',
+      press: true,
+      consent_token: ROUTE.consent_token,
+    });
     expect(readingPosts(page)[0]?.body).not.toHaveProperty('settle_through');
     expect(readingPosts(page)[0]?.body).not.toHaveProperty('allow');
     expect(

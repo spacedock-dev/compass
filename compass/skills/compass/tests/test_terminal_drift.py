@@ -61,6 +61,9 @@ CAPACITY = {
     "can_lower_prompt_setting": False,
 }
 ROUTE = {
+    "consent_token": "a" * 64,
+    "disclosure": "Words to Claude. GitHub or GitLab with your gh or glab login.",
+    "ci_read": "on",
     "provider": "claude",
     "model": "claude-sonnet-5-5",
     "note": "",
@@ -1190,6 +1193,91 @@ class SpendTest(unittest.TestCase):
                 self.assertNotIn("written by a model", out)
                 self.assertEqual(1, board.readings_started())
 
+    def test_a_reader_sees_the_safe_disclosure_before_the_post_and_notice_after(self) -> None:
+        board = FakeBoard()
+        route = board.payload["reading_routes"]["claude"]
+        route["disclosure"] = (
+            "\x1b[31mWords to Claude.\nGitHub or GitLab with your gh or glab login."
+        )
+
+        class Display(io.StringIO):
+            visible = ""
+
+            def flush(self) -> None:
+                super().flush()
+                self.visible = self.getvalue()
+
+        out = Display()
+        post = board.post
+
+        def check(path: str, body: Mapping[str, Any]) -> tuple[int, Any]:
+            if path != "/api/reading":
+                return post(path, body)
+            self.assertIn(
+                "Words to Claude. GitHub or GitLab with your gh or glab login.", out.visible
+            )
+            self.assertNotIn("\x1b", out.visible)
+            self.assertNotIn("Notice:", out.visible)
+            status, answer = post(path, body)
+            answer["notice"] = {"provider": "claude", "destination": "gateway"}
+            return status, answer
+
+        with mock.patch.object(board, "post", check):
+            clock = Clock()
+            terminal_drift.run(
+                "claude",
+                "abc",
+                again=False,
+                at_shell=True,
+                in_session=False,
+                board=board,
+                port=PORT,
+                out=out,
+                err=io.StringIO(),
+                clock=clock,
+                sleep=clock.sleep,
+                began=None,
+                note="",
+            )
+        self.assertIn("Notice:", out.getvalue())
+
+    def test_a_reader_with_an_incomplete_route_can_read_for_free_but_cannot_spend(self) -> None:
+        for key, value in (
+            ("consent_token", None),
+            ("consent_token", "Z" * 64),
+            ("consent_token", 1),
+            ("consent_token", "A" * 64),
+            ("consent_token", "a" * 63),
+            ("consent_token", "a" * 65),
+            ("consent_token", "a" * 64 + "\n"),
+            ("disclosure", ""),
+            ("ci_read", "unknown"),
+        ):
+            with self.subTest(key=key):
+                board = stored()
+                route = board.payload["reading_routes"]["claude"]
+                route["ci_read"] = "off"
+                if value is None:
+                    del route[key]
+                else:
+                    route[key] = value
+                self.assertEqual(0, drift(board)[0])
+                code, _, err = drift(board, again=True)
+                self.assertEqual(1, code)
+                self.assertIn("Update", err)
+                self.assertEqual(0, board.readings_started())
+
+    def test_a_reader_reviews_changed_settings_on_the_session_page_without_another_post(
+        self,
+    ) -> None:
+        board = FakeBoard(reply=(409, {"reason": "send-settings-changed", "route": ROUTE}))
+        code, _, err = drift(board, in_session=True, at_shell=False)
+        self.assertEqual(1, code)
+        self.assertIn("No check started", err)
+        self.assertIn("What is sent", err)
+        self.assertIn(PAGE, err)
+        self.assertEqual(1, board.readings_started())
+
     def test_a_person_reads_the_allowance_before_the_reading_is_sent(self) -> None:
         board = FakeBoard()
         _code, out, _err = drift(board)
@@ -1208,6 +1296,7 @@ class SpendTest(unittest.TestCase):
                 "provider": "claude",
                 "press": True,
                 "observer_model": 1,
+                "consent_token": "a" * 64,
                 "expected_revision": 3,
                 "model": "claude-sonnet-5-5",
             },
@@ -1565,7 +1654,7 @@ class SpendTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertNotIn("spacedock-compass", err)
         self.assertIn("/compass:compass", err)
-        self.assertIn("nothing was sent", err)
+        self.assertIn("No check started", err)
 
     def test_a_person_in_a_session_reads_that_compass_was_started_first(self) -> None:
         _code, out, _err = drift(stored(), at_shell=False, in_session=True, note="Started.")
@@ -1785,7 +1874,15 @@ class OtherHarnessTest(unittest.TestCase):
 
 
 CODEX_KEY = "codex:abc"
-CODEX_ROUTE = {"provider": "codex", "model": "", "note": "", "capacity": CAPACITY}
+CODEX_ROUTE = {
+    "consent_token": "b" * 64,
+    "disclosure": "Words to Codex.",
+    "ci_read": "off",
+    "provider": "codex",
+    "model": "",
+    "note": "",
+    "capacity": CAPACITY,
+}
 
 
 def a_codex_view(**fields: Any) -> dict[str, Any]:
@@ -1890,7 +1987,20 @@ class ACodexReadingTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(1, board.model_calls)
         body = board.posts[0][1]
-        self.assertEqual(("codex", "abc", True), (body["provider"], body["sid"], body["press"]))
+        self.assertEqual(
+            {
+                "harness": "codex",
+                "sid": "abc",
+                "provider": "codex",
+                "press": True,
+                "observer_model": 1,
+                "expected_revision": 3,
+                "consent_token": "b" * 64,
+            },
+            body,
+        )
+        self.assertIn("Words to Codex.", out)
+        self.assertIn("Pull request checks are off", out)
         self.assertNotIn("model", body)
         self.assertNotIn("Level:", out)
 

@@ -27,6 +27,7 @@ import {
   READINGS_OFF,
   MODEL_PAUSE_EXPLANATION,
   WHY_OFF,
+  SEND_SETTINGS_CHANGED,
 } from './sentences';
 import { Why } from './Why';
 import { CiReadSettingNote } from './CiReadNote';
@@ -439,8 +440,12 @@ export function WhatIsSent({
   const provider = route?.['provider'] ? String(route['provider']) : '';
   const disclosure = provider && route?.['disclosure'] ? String(route['disclosure']) : '';
   const off = readingsOff(model.payload);
+  const request = ctx.intent.held.requests.get(model.key);
+  // A prior notice names the last destination. A refused check needs the current one.
   const notice =
-    off && !technical ? null : sessionNotice(ctx.intent.held.requests.get(model.key), model.job);
+    (off && !technical) || request?.message === SEND_SETTINGS_CHANGED
+      ? null
+      : sessionNotice(request, model.job);
   const aboutWhy = about ? (
     <Why name="reading-about" summary="What a reading reads" body={about} />
   ) : null;
@@ -465,13 +470,7 @@ export function WhatIsSent({
             : 'What is sent'
         }
       >
-        {notice ? (
-          <NoticeBody
-            notice={notice}
-            provider={noticeLabel(notice)}
-            parts={sizes(noticeParts(notice, route))}
-          />
-        ) : parts.length ? (
+        {parts.length ? (
           <DisclosureParts parts={parts} {...(!technical ? { id: DISCLOSURE_ID } : {})} />
         ) : null}
         <p className="next-cockpit-reading-why" data-next-reading-prompt-limit>
@@ -486,6 +485,14 @@ export function WhatIsSent({
         {about ? <p className="next-cockpit-reading-why">{about}</p> : null}
         {off || technical ? null : <TurnOff closes="reading-sent" />}
         {technical ? null : <CiReadSettingNote />}
+        {notice ? (
+          <NoticeBody
+            previous
+            notice={notice}
+            provider={noticeLabel(notice)}
+            parts={sizes(noticeContentParts(notice))}
+          />
+        ) : null}
       </Why>
     </SampleBeside>
   );
@@ -550,6 +557,7 @@ export function RunPress({
           if (identity) {
             void askForReading(ctx, identity, {
               route,
+              sentKey: disclosureKey({ project: model.project, scope: key, name: 'reading-sent' }),
               revision: nextNumber(annotation?.['revision']) || 0,
             });
           }

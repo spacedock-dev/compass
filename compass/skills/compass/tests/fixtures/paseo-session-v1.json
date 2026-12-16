@@ -151,6 +151,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
         "words_destination": "Anthropic",
         "ci_read": "on",
+        "consent_token": "d39848e881e3b06d8f21add7240c313f8be100ee7b16301e75ea724492238775",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",
@@ -325,6 +326,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, and the paths of the files it wrote. Other commands go too, with their output.",
         "words_destination": "OpenAI",
         "ci_read": "on",
+        "consent_token": "20197b0aba83e0005653a7a7efd47f277a16308eb9de4c23764e6b577fe405a4",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",
@@ -552,6 +554,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, and the paths of the files it wrote. Other commands go too, with their output.",
         "words_destination": "OpenAI",
         "ci_read": "on",
+        "consent_token": "20197b0aba83e0005653a7a7efd47f277a16308eb9de4c23764e6b577fe405a4",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",
@@ -737,6 +740,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
         "words_destination": "Anthropic",
         "ci_read": "on",
+        "consent_token": "d39848e881e3b06d8f21add7240c313f8be100ee7b16301e75ea724492238775",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",
@@ -944,6 +948,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, and the paths of the files it wrote. Other commands go too, with their output.",
         "words_destination": "OpenAI",
         "ci_read": "on",
+        "consent_token": "20197b0aba83e0005653a7a7efd47f277a16308eb9de4c23764e6b577fe405a4",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",
@@ -1114,6 +1119,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
         "words_destination": "Anthropic",
         "ci_read": "on",
+        "consent_token": "d39848e881e3b06d8f21add7240c313f8be100ee7b16301e75ea724492238775",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",
@@ -1294,6 +1300,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
         "words_destination": "Anthropic",
         "ci_read": "on",
+        "consent_token": "d39848e881e3b06d8f21add7240c313f8be100ee7b16301e75ea724492238775",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",
@@ -1474,6 +1481,7 @@
         "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
         "words_destination": "Anthropic",
         "ci_read": "on",
+        "consent_token": "d39848e881e3b06d8f21add7240c313f8be100ee7b16301e75ea724492238775",
         "capacity": {
           "kind": "capacity-preview",
           "policy": "analyze-context-v1",

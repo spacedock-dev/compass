@@ -225,6 +225,15 @@ spacedock-compass --drift again --session codex:ID    # a new reading, or wait o
 For Codex, `--goal` offers the latest eligible prompt if Compass cannot tell the opening
 prompts apart. If no draft is available, type the goal or open the session page to choose a prompt.
 
+Before it asks for a new check, Compass prints the prompt allowance, what it will send,
+where it goes and whether it can read pull request checks. The command runs without a
+confirmation prompt. Any first-use notice follows acceptance. Inside a session you may
+see all the output together when the command returns.
+
+If the settings changed, no check started. Open the session link and review What is sent
+before running the command again. If Compass cannot confirm the settings, update Compass
+and restart the board on the computer running it. The command never retries a refused check.
+
 Plain `--drift` costs nothing when a reading is stored. If the reading is stale, it says Out of date
 and prints no current level. When the only reason is newer work in the session, the line under Out
 of date keeps the check's level and when it was read, as the session page does:

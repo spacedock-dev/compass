@@ -18,7 +18,14 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from compass_runtime import http_api, observer, reading_long_preview, records, typed_press
+from compass_runtime import (
+    http_api,
+    observer,
+    reading_long_preview,
+    reading_route,
+    records,
+    typed_press,
+)
 from compass_runtime import io as runtime_io
 from compass_runtime.config import build_runtime_config
 from compass_runtime.state import build_runtime_state
@@ -657,6 +664,35 @@ class ReadingRouteTest(TypedPressCase):
                     typed_press.REQUIRED,
                     self.refused_with(self.press(typed_action="drift again")),
                 )
+
+    def test_a_reader_keeps_the_typed_command_after_a_send_settings_refusal(self) -> None:
+        self.typed("drift")
+        self.session.save(self.path)
+        handler = self.handler(starts=False)
+        del handler._reading_press
+        handler._reading_permission = mock.Mock(return_value={"reason": "model-calls-paused"})
+        handler._reading_permission_reply = mock.Mock()
+        route = {"provider": "claude", "model": "test", "consent_token": "1" * 64}
+        with (
+            mock.patch.object(observer, "resolve_transcript", return_value=str(self.path)),
+            mock.patch.object(reading_route, "resolve", return_value=route),
+        ):
+            handler._reading_dispatch(
+                {
+                    "harness": "claude",
+                    "sid": "abc",
+                    "press": True,
+                    "observer_model": 1,
+                    "provider": "claude",
+                    "model": "test",
+                    "typed_action": "drift",
+                    "consent_token": "0" * 64,
+                }
+            )
+        handler._reading_permission.assert_not_called()
+        body, _, status = handler._send.call_args.args
+        self.assertEqual((409, "send-settings-changed"), (status, json.loads(body)["reason"]))
+        self.press(typed_action="drift")._reading_press.assert_called_once()
 
     def test_a_typed_press_reaches_the_page_s_press(self) -> None:
         self.typed("drift")

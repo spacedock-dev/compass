@@ -25,6 +25,7 @@ import { acknowledgeFlip } from './flip';
 import { requestFocus } from './focus';
 import { currentPayload, showJob, showReading, showRoute } from './overlay';
 import {
+  consentToken,
   policyReason,
   pressRefusal,
   promptReadingRefusal,
@@ -37,7 +38,9 @@ import {
   DESTINATION_CHANGED,
   PROVIDER_CHANGED,
   RESULT_MARK_UNSAVED,
-  PAGE_OUTDATED,
+  CHECK_BOARD_OUTDATED,
+  CHECK_PAGE_OUTDATED,
+  SEND_SETTINGS_CHANGED,
   STORE_BUSY_PRESS,
   STORE_UNREADABLE_PRESS,
 } from './sentences';
@@ -69,6 +72,7 @@ export interface Drawn {
   readonly route: Row | null;
   readonly revision: number;
   readonly longPlan?: LongPlanDescriptor;
+  readonly sentKey?: string;
   readonly focusKey?: string;
 }
 
@@ -133,13 +137,33 @@ export async function askForReading(
   if (!route || !live) return;
   const liveRevision = nextNumber(annotationOf(session)?.['revision']) || 0;
   const plan = drawn.longPlan;
+  const token = consentToken(route);
+  function reviewSettings(current: Row | null): string {
+    const latest = consentToken(current);
+    if (!token || !latest) return CHECK_BOARD_OUTDATED;
+    if (token === latest) return '';
+    return changedSettings();
+  }
+  function changedSettings(): string {
+    if (drawn.sentKey) shell.controls.disclosures.set(drawn.sentKey, true);
+    return SEND_SETTINGS_CHANGED;
+  }
+  const longSend =
+    plan?.binding && plan.route
+      ? {
+          mode: 'long' as const,
+          plan_binding: plan.binding,
+          model: plan.route.model,
+          destination: plan.route.destination,
+          words_destination: plan.route.words_destination,
+        }
+      : null;
   const longMoved =
     plan &&
     (!plan.can_start ||
       !plan.supported ||
-      !plan.binding ||
+      !longSend ||
       plan.intent.revision !== drawn.revision ||
-      !plan.route ||
       ['provider', 'model', 'harness', 'destination', 'words_destination', 'ci_read'].some(
         (field) =>
           String((plan.route as unknown as Row)[field] || '') !== String(live[field] || ''),
@@ -149,6 +173,7 @@ export async function askForReading(
       ? 'Refresh the long preview before starting; the saved intent or destination changed.'
       : '') ||
     movedSince(route, live) ||
+    (!plan && reviewSettings(live)) ||
     (liveRevision !== drawn.revision ? KEEP_REFUSED : '');
   if (moved) {
     held.requests.set(key, { ...request, pending: false, message: moved });
@@ -173,7 +198,7 @@ export async function askForReading(
   if (foundGoal(input)) {
     const saved = await saveFoundGoal(intent, identity, session, press.signal);
     const fresh = saved ? pressDetails(ctx, identity) : null;
-    if (!fresh) {
+    if (!fresh || !saved) {
       pendingEnd(intent, control, press);
       held.requests.set(key, {
         ...request,
@@ -184,17 +209,24 @@ export async function askForReading(
       held.notify();
       return;
     }
-    expected = nextNumber(annotationOf(fresh.session)?.['revision']) || 0;
-    if (plan) {
+    const currentRevision = nextNumber(annotationOf(fresh.session)?.['revision']);
+    const afterSave = plan
+      ? SAVED_LONG_GOAL
+      : routeRefusal(fresh.payload, fresh.session) ||
+        reviewSettings(readingRoute(fresh.payload, fresh.session));
+    if (afterSave || saved.revision === null || saved.revision !== currentRevision) {
       pendingEnd(intent, control, press);
       held.requests.set(key, {
         ...request,
         pending: false,
-        message: SAVED_LONG_GOAL,
+        message:
+          afterSave ||
+          'No check started. Review the saved goal before pressing Check progress again.',
       });
       held.notify();
       return;
     }
+    expected = saved.revision;
   }
   const reading = intentForReading(shell, identity);
   const adoption = reading?.adoption ?? {};
@@ -230,7 +262,7 @@ export async function askForReading(
   held.requests.set(key, note);
   held.notify();
   try {
-    const body: Record<string, unknown> = {
+    const body: ReadingRequest = {
       harness: identity.harness,
       sid: identity.sid,
       provider,
@@ -238,19 +270,12 @@ export async function askForReading(
       observer_model: 1,
       ...adoption,
       expected_revision: expected,
-      ...(provider === 'claude' || plan ? { model: String(route['model'] || '') } : {}),
-      ...(plan
-        ? {
-            mode: 'long',
-            plan_binding: plan.binding,
-            destination: plan.route?.destination,
-            words_destination: plan.route?.words_destination,
-          }
-        : {}),
+      ...(longSend ?? {
+        consent_token: token,
+        ...(provider === 'claude' ? { model: String(route['model'] || '') } : {}),
+      }),
     };
-    const reply = answered(
-      await shell.runtime.client.postReading(body as unknown as ReadingRequest, press.signal),
-    );
+    const reply = answered(await shell.runtime.client.postReading(body, press.signal));
     if (reply.kind === 'lost') throw new Error('reading not confirmed');
     const answer: Row | null = reply.body as Row | null;
     const status = reply.status;
@@ -311,7 +336,11 @@ export async function askForReading(
       return;
     }
     if (status === 400 && answer?.['reason'] === 'page-outdated') {
-      note.message = PAGE_OUTDATED;
+      note.message = CHECK_PAGE_OUTDATED;
+      return;
+    }
+    if (status === 409 && answer?.['reason'] === 'send-settings-changed') {
+      note.message = changedSettings();
       return;
     }
     if (status === 409 && answer?.['reason'] === 'destination-changed') {
@@ -387,7 +416,10 @@ export async function askForReading(
   } finally {
     note.pending = false;
     pendingEnd(intent, control, press);
-    requestFocus(ctx, drawn.focusKey ?? `reading:${key}`);
+    // A settings retry can finish while the reader is still editing a correction.
+    if (request?.message !== SEND_SETTINGS_CHANGED || ctx.drift.editor.focused !== key) {
+      requestFocus(ctx, drawn.focusKey ?? `reading:${key}`);
+    }
   }
 }
 

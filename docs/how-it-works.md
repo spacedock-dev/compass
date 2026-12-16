@@ -42,8 +42,11 @@ A check goes like this:
    change the words, or Use your prompt to start with a message from the session. The prompt
    picker says when it finds no usable prompts or cannot read them. You can save up to six
    lines describing what done looks like.
-2. Press Check progress. This sends the session's content to a model (see
-   [what can leave your machine](#what-can-leave-your-machine)).
+2. Open What is sent to see [what can leave your machine](#what-can-leave-your-machine)
+   and where it goes. Press Check progress to send the session's content to a model.
+   If Compass says the check settings changed, no check started. Review the new details
+   under What is sent before pressing again. If Compass asks you to reload the page,
+   reload it first.
 3. Is it on track? shows On track, Slightly off course, Off course or Way off course when
    the record supports a level. On track means "No departure found in what Compass read".
    If Compass found a departure but has no level, the card shows the finding. Codex checks

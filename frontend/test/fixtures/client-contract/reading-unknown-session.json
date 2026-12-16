@@ -4,6 +4,7 @@
   "notes": "With the route's provider and model echoed back, a session that is not published answers 200 produced:false, never a 404 that would reveal which sids exist.",
   "request": {
     "body": {
+      "consent_token": "d39848e881e3b06d8f21add7240c313f8be100ee7b16301e75ea724492238775",
       "harness": "claude",
       "model": "claude-sonnet-5-5",
       "observer_model": 1,

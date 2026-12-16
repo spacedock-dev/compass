@@ -1,4 +1,5 @@
 import './drift.css';
+import { SEND_SETTINGS_CHANGED } from './sentences';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { payloadSessions } from '../api/bootstrap';
 import { compatSessKey, contextKey, stableProjectKey } from '../api/identity';
@@ -81,6 +82,18 @@ export function DriftProvider({
   const [shown, setShown] = useState(live);
   const waiting = engaged(ctx, key);
   if (!waiting && shown !== live) setShown(live);
+  // Advance just the disclosure in the held card. The next press replaces the refusal
+  // message, but the route the reader reviewed must stay beside the editor.
+  if (
+    waiting &&
+    ctx.intent.held.requests.get(key)?.message === SEND_SETTINGS_CHANGED &&
+    shown.payload['reading_routes'] !== live.payload['reading_routes']
+  ) {
+    setShown({
+      ...shown,
+      payload: { ...shown.payload, reading_routes: live.payload['reading_routes'] },
+    });
+  }
   const view = waiting ? shown : live;
   const projectKey = useMemo(
     () =>

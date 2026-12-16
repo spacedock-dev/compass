@@ -202,7 +202,14 @@ describe('POST adapters', () => {
     const client = createApiClient({ fetch });
     const identity = { harness: 'claude', sid: 's' };
     await client.postDirection({ ...identity, fact_id: 'f' });
-    await client.postReading({ ...identity, provider: 'claude', press: true, observer_model: 1 });
+    await client.postReading({
+      ...identity,
+      provider: 'claude',
+      press: true,
+      observer_model: 1,
+      expected_revision: 0,
+      consent_token: 'a'.repeat(64),
+    });
     await client.postReadingCancel({ ...identity, job: 'j', press: true, observer_model: 1 });
     await client.postGoalFind({ ...identity, provider: 'claude', press: true, observer_model: 1 });
     await client.postCorrection(identity);
@@ -386,7 +393,14 @@ describe('no adapter ever retries an action', () => {
       postDirection: (c) => c.postDirection({ ...identity, fact_id: 'f' }),
       postDirections: (c) => c.postDirections({ ...identity, fact_ids: ['f', 'g'] }),
       postReading: (c) =>
-        c.postReading({ ...identity, provider: 'claude', press: true, observer_model: 1 }),
+        c.postReading({
+          ...identity,
+          provider: 'claude',
+          press: true,
+          observer_model: 1,
+          expected_revision: 0,
+          consent_token: 'a'.repeat(64),
+        }),
       postReadingCancel: (c) =>
         c.postReadingCancel({ ...identity, job: 'j', press: true, observer_model: 1 }),
       postReadingLongDiscard: (c) =>

@@ -69,13 +69,14 @@ describe('Analyze starts only on a press', () => {
     });
     expect(readingPosts(page)).toHaveLength(1);
     const body = readingPosts(page)[0]?.body;
-    expect(body).toMatchObject({
+    expect(body).toEqual({
       harness: 'claude',
       sid: 's1',
       provider: 'claude',
       press: true,
       observer_model: 1,
       expected_revision: 3,
+      consent_token: ROUTE.consent_token,
       model: 'm',
     });
     // A poll, a refresh and a route change while it is open send nothing more and retry nothing.
@@ -187,6 +188,92 @@ const sentText = () =>
     '[data-next-session-drift] [data-slot="accordion-content"]:has([data-next-reading-prompt-limit])',
   )?.textContent ?? '';
 
+describe('what a reader agrees to send', () => {
+  it.each(
+    [
+      undefined,
+      1,
+      'a'.repeat(63),
+      'F'.repeat(64),
+      ['a'.repeat(64)],
+      'x' + 'a'.repeat(64),
+      'a'.repeat(64) + 'x',
+    ].map((consent_token) => ({ consent_token })),
+  )(
+    'asks the reader to update an incompatible board before sending anything (case %#)',
+    async ({ consent_token }) => {
+      const page = mountDrift({
+        payload: { reading_routes: { claude: { ...ROUTE, consent_token } } },
+      });
+      await page.settle();
+      await press(byAction('reading-ask'));
+      await page.settle();
+      expect(readingPosts(page)).toEqual([]);
+      expect(textOf('.next-session-drift')).toContain(
+        'Update and restart Compass on the computer running the board.',
+      );
+    },
+  );
+
+  it('tells the reader to reload an outdated page without retrying the check', async () => {
+    const page = mountDrift({
+      routes: {
+        '/api/reading': () => json({ ok: false, produced: false, reason: 'page-outdated' }, 400),
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(textOf('.next-session-drift')).toContain(
+      'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.',
+    );
+    await page.advance(5000);
+    expect(readingPosts(page)).toHaveLength(1);
+  });
+
+  it('shows the reader the returned disclosure and waits for another press to use it', async () => {
+    const route = {
+      ...ROUTE,
+      ci_read: 'off',
+      consent_token: 'b'.repeat(64),
+      disclosure_parts: ['Your goal goes to the new destination.'],
+    };
+    let attempts = 0;
+    const page = mountDrift({
+      routes: {
+        '/api/reading': () =>
+          ++attempts === 1
+            ? json({ ok: false, produced: false, reason: 'send-settings-changed', route }, 409)
+            : 'hold',
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(textOf('.next-session-drift')).toContain(
+      'Check settings changed. No check started. Review What is sent, then press Check progress again.',
+    );
+    expect(screen.getByRole('button', { name: 'What is sent' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    );
+    expect(sentText()).toContain('Your goal goes to the new destination.');
+    expect(sentText()).not.toContain('Your saved words.');
+    expect(sentText()).toContain('Pull request checks are not read from GitHub or GitLab.');
+    expect(readingPosts(page)).toHaveLength(1);
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page).map((p) => p.body)).toMatchObject([
+      { consent_token: ROUTE.consent_token },
+      { consent_token: route.consent_token },
+    ]);
+    await page.poll({
+      ...driftBoard({ payload: { reading_routes: { claude: route } } }),
+      generated: 1200,
+    });
+    expect(readingPosts(page)).toHaveLength(2);
+  });
+});
+
 describe('notices and the durable off switch', () => {
   const fresh = {
     reading: { consent: true, off: false, providers: {}, words: {}, used: 0, limit: 10 },
@@ -199,6 +286,35 @@ describe('notices and the durable off switch', () => {
     tool_output: 'tools.example',
     at: 1000,
   };
+
+  it('shows the reader the new destination even when a prior check left a notice', async () => {
+    let first = true;
+    const route = {
+      ...ROUTE,
+      consent_token: 'b'.repeat(64),
+      words_destination: 'new.example',
+      disclosure_parts: ['Your goal goes to new.example.'],
+    };
+    const page = mountDrift({
+      routes: {
+        '/api/reading': () => {
+          if (first) {
+            first = false;
+            return json({ ok: true, job: { id: 'j1', steps: [] }, notice }, 202);
+          }
+          return json({ ok: false, produced: false, reason: 'send-settings-changed', route }, 409);
+        },
+      },
+    });
+    await page.settle();
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(sentText()).toContain('first.example');
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(sentText()).toContain('new.example');
+    expect(sentText()).not.toContain('first.example');
+  });
 
   it('runs on the first press, keeps its notice through refresh and navigation, and clears it on a press without one', async () => {
     let calls = 0;
@@ -248,7 +364,17 @@ describe('notices and the durable off switch', () => {
     expect(sentText()).not.toContain('first.example');
   });
 
-  it('names the provider the notice was recorded for after the route falls back to another', async () => {
+  it('shows the reader the next destination separately from the previous provider notice', async () => {
+    const next = {
+      ...ROUTE,
+      provider: 'codex',
+      label: 'Codex',
+      fallback: true,
+      consent_token: 'b'.repeat(64),
+      words_destination: 'second.example',
+      disclosure: 'This sends the session to Codex at second.example.',
+      disclosure_parts: ['Codex words.', 'To: second.example'],
+    };
     const page = mountDrift({
       payload: fresh,
       routes: {
@@ -263,22 +389,26 @@ describe('notices and the durable off switch', () => {
     await page.poll({
       ...(page.state.data as object),
       generated: 1200,
-      reading_routes: {
-        claude: {
-          ...ROUTE,
-          provider: 'codex',
-          label: 'Codex',
-          fallback: true,
-          disclosure: 'This sends the session to Codex.',
-          disclosure_parts: ['Codex words.'],
-        },
-      },
+      reading_routes: { claude: next },
     });
+    const accordion = screen.getByRole('button', { name: 'What is sent to Codex' });
+    await press(accordion);
+    expect(accordion.getAttribute('aria-expanded')).toBe('true');
     const shown = sentText();
+    expect(shown).toContain('To: second.example');
+    expect(shown.indexOf('second.example')).toBeLessThan(shown.indexOf('Previous check notice'));
+    expect(shown.indexOf('Previous check notice')).toBeLessThan(shown.indexOf('first.example'));
     expect(shown).toContain('Provider: Claude Code');
     expect(shown).toContain('first.example');
     expect(shown).not.toContain('Provider: Codex');
     expect(shown).toContain("The session's words and the agent's messages.");
+    await press(byAction('reading-ask'));
+    await page.settle();
+    expect(readingPosts(page)).toHaveLength(2);
+    expect(readingPosts(page)[1]?.body).toMatchObject({
+      provider: next.provider,
+      consent_token: next.consent_token,
+    });
   });
 
   it('draws one Pause model calls beside a notice when no disclosure popover is drawn', async () => {
@@ -490,7 +620,13 @@ describe('notices and the durable off switch', () => {
 
 describe('a press names the session by its exact harness and sid', () => {
   it('sends the codex pair for a codex session that shares its sid with a claude one', async () => {
-    const codexRoute = { ...ROUTE, provider: 'codex', harness: 'codex', model: '' };
+    const codexRoute = {
+      ...ROUTE,
+      consent_token: 'c'.repeat(64),
+      provider: 'codex',
+      harness: 'codex',
+      model: '',
+    };
     const payload = driftBoard();
     const claudeRow = (payload.sessions as Record<string, unknown>[])[0] as Record<string, unknown>;
     const page = mountDrift({
@@ -516,6 +652,7 @@ describe('a press names the session by its exact harness and sid', () => {
     expect(readingPosts(page)[0]?.body).toMatchObject({
       harness: 'codex',
       sid: 'x:y',
+      consent_token: codexRoute.consent_token,
       provider: 'codex',
     });
   });

@@ -47,6 +47,11 @@ export function readingRoute(payload: Row, session: Row | null | undefined): Row
   return isRecord(route) ? route : null;
 }
 
+export function consentToken(route: Row | null): string {
+  const token = route?.['consent_token'];
+  return typeof token === 'string' && /^[0-9a-f]{64}$/.test(token) ? token : '';
+}
+
 /* Who an unasked check of this session would reach. Not `reading_routes`: on a harness with no producer of its
    own the lane prefers Claude Code where Analyze reads with Codex, so the toggle asks only where the lane sends. */
 export function unaskedRoute(payload: Row, session: Row | null | undefined): Row | null {

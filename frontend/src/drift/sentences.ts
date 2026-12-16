@@ -802,6 +802,12 @@ export const absenceAttr = (text: string): Record<string, string> => {
 export const MODEL_PAUSE_EXPLANATION =
   'Compass stops sending session text to Claude Code or Codex, so it uses none of your tokens, and stays paused until you resume.';
 export const READINGS_OFF = 'AI use is paused. Nothing is sent until you resume.';
+export const CHECK_PAGE_OUTDATED =
+  'Compass could not confirm what this check would send. No check started. Reload this page and review What is sent.';
+export const CHECK_BOARD_OUTDATED =
+  'Compass could not confirm what this check would send. No check started. Update and restart Compass on the computer running the board.';
+export const SEND_SETTINGS_CHANGED =
+  'Check settings changed. No check started. Review What is sent, then press Check progress again.';
 export const PAGE_OUTDATED = 'Reload this page before resuming model calls. Nothing was sent.';
 /* The store of what the reader typed could not take a press: another writer held it past the wait, or its
    file could not be used (unreadable, or its lock refused this user). Nothing was started or spent, so neither

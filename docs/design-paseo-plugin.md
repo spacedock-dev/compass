@@ -105,7 +105,7 @@ publish a missing answer. The names below identify today's producers in the
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
 | Entries since the check | The panel counts later numbered work entries in `entries_since`. The optional diagnostic `selection.selected_entries` measures prompt selection. The selected numbers can have gaps. |
 | Prompt size in technical details | Exists when `analyze_diagnostics.validate` accepts the reading diagnostic. Its optional `capacity` has `prompt_bytes` and `maximum_prompt_bytes`. These measure the prompt, not the transcript. |
-| Check route and disclosure | Exists. `aggregate._reading_permissions` publishes `reading_routes` by harness from `reading_route.resolve_all`, including provider, model, destinations, reason, `disclosure` and `disclosure_parts`. Use the selected route even when the provider differs from the harness. |
+| Check route and disclosure | Exists. `aggregate._reading_permissions` publishes `reading_routes` by harness from `reading_route.resolve_all`, including provider, model, destinations, reason, `disclosure`, `disclosure_parts` and, for usable requested routes, `consent_token`. Use the selected route even when the provider differs from the harness. |
 | First press | Exists. `reading_policy.notice_due` sets the route flag. `reading_policy.note` supplies the actual `notice` on the press and running job. |
 | Job and progress | Exists. `reading.published_jobs` supplies `reading_jobs` by harness and board sid, with `id`, `phase`, `phase_at`, `started_at`, `steps` and `cancelling`. Show phases for an ordinary check. Numeric long-analysis progress belongs to long jobs. |
 | Checks left and availability | Exists as inputs. `reading_policy.status` supplies `reading.limit`, `used` and `reason`. Withhold the count for `store-unavailable`, `run-disabled` or missing inputs. Show `max(0, limit - used)` only when both values are safe integers, `used >= 0` and `limit > 0`. `reading.press_eligibility` supplies the session's `reading_eligibility`. |
@@ -322,7 +322,10 @@ a separate press.
 A panel press is the reader's own. Omit `typed_action`. Use the displayed revision for
 `expected_revision`, zero when no revision exists. Never retry a spend on reconnect.
 
-1. For a saved goal, send one short `POST /api/reading` with `{harness, sid, press: true, observer_model: 1, provider, model, expected_revision}`.
+1. For a saved goal, send one short `POST /api/reading` with `{harness, sid, press: true, observer_model: 1, provider, model, expected_revision, consent_token}`.
+   Keep the displayed `reading_route.consent_token` in the panel binding. Compare it on
+   the panel reread and echo the same value. A final health check cannot detect a settings
+   change on the same board.
    The plugin RPC times out at 30 seconds, so return the job without waiting for completion.
    Take provider and model from the check route. Include `model` for the Claude provider
    and omit it for an ordinary Codex provider check. A 202 returns the job and any notice.
@@ -373,6 +376,8 @@ while the panel is hidden or closed. On return, read Compass again to recover an
 | AI use paused or daily cap reached | Distinguish `model-calls-paused` from `daily-cap`. Leave spending off and keep stored results identifiable. |
 | Check failed or cancelled | Show the board's reason or cancellation. A stopped job alone does not prove success. Leave another press to the reader. |
 | Revision conflict | On a refused save check the current revision. Keep the edit for comparison and reload before saving again. A check can also return `revision-changed`. |
+| 400 `page-outdated` | No check started. Update the Compass plugin in Paseo. |
+| 409 `send-settings-changed` | No check started. Show the current disclosure from `route` and ask the reader to review What is sent before pressing again. |
 | Check already running | On 409 `in-flight`, follow the returned job if present. A busy slot can have no job. On 409 `not-running` after Cancel, reread before offering Cancel again. |
 
 ## Versioning and open questions
@@ -380,6 +385,9 @@ while the panel is hidden or closed. On return, read Compass again to recover an
 Both reads put the integer `contract_version: 1` at the top of every admitted JSON
 reply, including errors. Check it on the first reply from the selected board.
 A missing or different version is incompatible. The release version stays on health.
+The session's `reading_route.consent_token` is an additive field in v1. The ordinary
+Check progress write requires it. If a usable route lacks the field, disable only that
+action and ask the reader to update and restart Compass on the board's computer.
 Within a compatible contract, changes are additive only. Ignore unknown additions on a newer compatible board.
 For an incompatible newer board, disable actions and ask the reader to update the plugin.
 An older board missing required answers needs a Compass update. The minimum

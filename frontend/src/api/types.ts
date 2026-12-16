@@ -291,21 +291,30 @@ export interface UnaskedGrantRequest extends SessionIdentity {
   readonly observer_model: 1;
 }
 
-export interface ReadingRequest {
-  readonly mode?: 'long';
-  readonly plan_binding?: string;
-  readonly destination?: string;
-  readonly words_destination?: string;
-  readonly harness: string;
-  readonly sid: string;
+interface ReadingPress extends SessionIdentity {
   readonly provider: string;
   readonly press: true;
   readonly observer_model: 1;
-  readonly expected_revision?: number;
-  readonly settle_through?: unknown;
-  readonly model?: string;
+  readonly expected_revision: number;
   readonly [adoption: string]: unknown;
 }
+
+export type ReadingRequest = ReadingPress &
+  (
+    | {
+        readonly mode?: never;
+        readonly consent_token: string;
+        readonly model?: string;
+      }
+    | {
+        readonly mode: 'long';
+        readonly plan_binding: string;
+        readonly destination: string;
+        readonly words_destination: string;
+        readonly model: string;
+        readonly consent_token?: never;
+      }
+  );
 
 export interface GoalFindRequest extends SessionIdentity {
   readonly provider: string;

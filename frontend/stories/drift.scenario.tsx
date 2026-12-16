@@ -48,6 +48,7 @@ export function routeOf(harness: string, fields: RouteFields): Record<string, un
     tool_output: claude ? 'Tool output goes to the api.' : '',
     words_destination: reads ? 'api' : '',
     ci_read: 'on',
+    ...(reads ? { consent_token: 'a'.repeat(64) } : {}),
   };
 }
 
@@ -188,9 +189,10 @@ export interface Scenario {
   readonly directionText?: string;
   /** Every `POST /api/correction` body the page sent, for a story about what the request carries. */
   readonly correctionPosts?: Record<string, unknown>[];
-  /** Answers `POST /api/reading` with a 503 and this body, as a store that cannot take the press does, and
+  /** Answers `POST /api/reading` with the refusal and
       publishes `after` on every board read from then on, as the server would once it has noticed. */
-  readonly readingStoreRefusal?: {
+  readonly readingRefusal?: {
+    readonly status: 400 | 409 | 503;
     readonly body: Record<string, unknown>;
     readonly after?: Record<string, unknown>;
     posts: number;
@@ -275,7 +277,7 @@ function resetRecorders(scenario: Scenario): void {
     scenario.longHistory.gets = 0;
     scenario.longHistory.posts.length = 0;
   }
-  if (scenario.readingStoreRefusal) scenario.readingStoreRefusal.posts = 0;
+  if (scenario.readingRefusal) scenario.readingRefusal.posts = 0;
 }
 
 /* Hands a story the controls it asked for: the ones its scenario carries a slot for. */
@@ -377,10 +379,10 @@ function DriftScenario({ scenario }: { readonly scenario: Scenario }) {
             saved_revision: 4,
           });
         }
-        if (url.startsWith('/api/reading') && scenario.readingStoreRefusal) {
-          scenario.readingStoreRefusal.posts += 1;
-          afterRefusal = scenario.readingStoreRefusal.after ?? {};
-          return new Response(JSON.stringify(scenario.readingStoreRefusal.body), { status: 503 });
+        if (url.startsWith('/api/reading') && scenario.readingRefusal) {
+          scenario.readingRefusal.posts += 1;
+          afterRefusal = scenario.readingRefusal.after ?? {};
+          return json(scenario.readingRefusal.body, scenario.readingRefusal.status);
         }
         if (url.startsWith('/api/reading') && ciPosts) {
           const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;

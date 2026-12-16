@@ -1,0 +1,78 @@
+{
+  "format": 1,
+  "name": "reading-send-settings-changed",
+  "notes": "A stale press gets the current disclosure and starts no job.",
+  "request": {
+    "body": {
+      "consent_token": "0000000000000000000000000000000000000000000000000000000000000000",
+      "harness": "claude",
+      "model": "claude-sonnet-5-5",
+      "observer_model": 1,
+      "press": true,
+      "provider": "claude",
+      "sid": "a1b2c3d4"
+    },
+    "headers": {
+      "Origin": "{origin}"
+    },
+    "method": "POST",
+    "path": "/api/reading",
+    "query": ""
+  },
+  "response": {
+    "body": {
+      "ok": false,
+      "produced": false,
+      "reason": "send-settings-changed",
+      "route": {
+        "capacity": {
+          "can_lower_prompt_setting": true,
+          "cli_reserve_tokens": 16384,
+          "configuration_reason": "",
+          "estimate_method": "utf8-bytes-div-3",
+          "estimated_system_tokens": 58,
+          "fit_verified": false,
+          "generation_reserve_tokens": 128000,
+          "kind": "capacity-preview",
+          "maximum_prompt_bytes": 2097152,
+          "policy": "analyze-context-v1",
+          "policy_verified": false,
+          "reason": "estimated",
+          "window_source": "documented",
+          "window_tokens": 1000000
+        },
+        "ci_read": "on",
+        "consent_token": "d39848e881e3b06d8f21add7240c313f8be100ee7b16301e75ea724492238775",
+        "destination": "Anthropic",
+        "disclosure": "This session's own harness reads it. Sent: your goal, a bounded set of entries, and your messages and the agent's messages, whole or partial, within the prompt budget, and your expected outcome lines. The agent's newest final reply, as its transcript records one, goes whole, up to 16,384 characters. Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output. To: Anthropic, off this machine, with credential shapes redacted, through your Claude Code CLI and its sign-in using claude-sonnet-5-5, spending your capacity. That CLI also sends its working directory, platform, shell, OS version, date and device identifier, and under a Claude account sign-in your email address and account ID. GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it. A reading is a model's account of the evidence, never a verification that the work was done.",
+        "disclosure_parts": [
+          "This session's own harness reads it.",
+          "Sent: your goal, a bounded set of entries, and your messages and the agent's messages, whole or partial, within the prompt budget, and your expected outcome lines.",
+          "The agent's newest final reply, as its transcript records one, goes whole, up to 16,384 characters.",
+          "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
+          "To: Anthropic, off this machine, with credential shapes redacted, through your Claude Code CLI and its sign-in using claude-sonnet-5-5, spending your capacity.",
+          "That CLI also sends its working directory, platform, shell, OS version, date and device identifier, and under a Claude account sign-in your email address and account ID.",
+          "GitHub or GitLab: a request your goal or session names has checks read with your gh or glab login, sending repository and number or branch. --no-ci-read or the switch stops it.",
+          "A reading is a model's account of the evidence, never a verification that the work was done."
+        ],
+        "fallback": false,
+        "harness": "claude",
+        "label": "Claude Code",
+        "model": "claude-sonnet-5-5",
+        "note": "This session's own harness reads it.",
+        "provider": "claude",
+        "reason": "own-harness",
+        "tool_output": "Tool output is included by default: a check's command, result and last 180 characters of output as printed, the paths of the files it wrote, the repository and number of a pull request it created, and the names of skills it used; agent messages may quote it. Other commands go too, with their output.",
+        "vendor": "Anthropic",
+        "words_destination": "Anthropic"
+      }
+    },
+    "headers": {
+      "Cache-Control": "no-store",
+      "Content-Length": "3602",
+      "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      "Content-Type": "application/json"
+    },
+    "status": 409
+  }
+}

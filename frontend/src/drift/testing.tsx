@@ -17,6 +17,7 @@ export { json, LEASE_ROUTE, SESSION_HASH, type Handler };
 
 export const ROUTE = {
   provider: 'claude',
+  consent_token: 'a'.repeat(64),
   harness: 'claude',
   destination: 'api',
   words_destination: 'api',

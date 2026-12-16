@@ -802,6 +802,9 @@ class TheUnaskedLaneSendsNothingTheAgentSaidTest(words_tests._Collected):
                     "press": True,
                     "observer_model": 1,
                     "provider": "codex",
+                    "consent_token": reading_route.resolve("claude", config=self.config)[
+                        "consent_token"
+                    ],
                 },
             )
             self.assertEqual(202, status)

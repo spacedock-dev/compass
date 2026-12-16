@@ -9,6 +9,7 @@ and the route is the single place both are decided.
 
 from __future__ import annotations
 
+import hashlib
 import itertools
 import json
 import os
@@ -23,6 +24,7 @@ from unittest import mock
 
 from compass_runtime import (
     aggregate,
+    ci_read,
     claude_settings,
     observer,
     project_context,
@@ -69,6 +71,73 @@ def _world(claude: str, codex: str) -> tuple[Any, Any]:
         ),
     )
     return gate, _resolver(installed)
+
+
+class WhatTheReaderAgreedTo(unittest.TestCase):
+    def test_a_reader_can_echo_exactly_the_send_described_for_each_harness(self) -> None:
+        for harness, content in (("claude", 6), ("codex", 5), ("pi", 1)):
+            for provider, where in itertools.product(("claude", "codex"), ("", "gateway")):
+                with (
+                    self.subTest(harness=harness, provider=provider, where=where),
+                    mock.patch.object(reading_route, "destination", return_value=where),
+                ):
+                    route = reading_route.resolve(harness, binary_resolver=_resolver({provider}))
+                    tool = where if harness != "pi" else ""
+                    output = "none"
+                    if tool:
+                        output = "output" if harness == provider else "status"
+                        self.assertIn(
+                            "with their output"
+                            if output == "output"
+                            else "exit status and no output",
+                            route["disclosure"],
+                        )
+                        self.assertIn("180 characters", route["disclosure"])
+                    else:
+                        self.assertNotIn("180 characters", route["disclosure"])
+                    send = {
+                        "domain": "compass-reading-send-v1",
+                        "harness": harness,
+                        "provider": provider,
+                        "model": route["model"],
+                        "words_destination": where,
+                        "destination": tool,
+                        "content": content,
+                        "other_commands": output,
+                        "tail_chars": 180 if tool else 0,
+                        "ci_read": "on",
+                    }
+                    encoded = json.dumps(send, sort_keys=True, separators=(",", ":")).encode()
+                    self.assertTrue(
+                        route.get("consent_token") == hashlib.sha256(encoded).hexdigest()
+                    )
+
+    def test_a_reader_reviews_a_changed_model_limit_or_ci_setting_but_not_new_prose(self) -> None:
+        def drawn() -> reading_route.Route:
+            return reading_route.resolve(
+                "codex", binary_resolver=_resolver({"codex"}), config=make_config()
+            )
+
+        with mock.patch.object(reading_route, "destination", return_value="gateway"):
+            first = drawn()["consent_token"]
+            with mock.patch.object(reading_route, "CAVEAT", "Different words."):
+                self.assertTrue(first == drawn()["consent_token"])
+            with mock.patch.dict(reading_route.MODELS, codex="other"):
+                self.assertTrue(first != drawn()["consent_token"])
+            with mock.patch.object(reading_route, "TOOL_OUTPUT_TAIL_CHARS", 99):
+                self.assertTrue(first != drawn()["consent_token"])
+            with mock.patch.object(ci_read, "setting", side_effect=["off", "flag-off", "on"]):
+                self.assertEqual(
+                    3, len({first, drawn()["consent_token"], drawn()["consent_token"]})
+                )
+                self.assertTrue(first == drawn()["consent_token"])
+
+    def test_a_reader_gets_no_press_token_for_unasked_or_unavailable_routes(self) -> None:
+        for installed, unasked in (({"claude"}, True), (set(), False)):
+            route = reading_route.resolve(
+                "claude", binary_resolver=_resolver(installed), unasked=unasked
+            )
+            self.assertNotIn("consent_token", route)
 
 
 class TheOwnerAcceptedTheClaudeCodeCheck(unittest.TestCase):

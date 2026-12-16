@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import signal
 import time
 from decimal import ROUND_HALF_UP, Decimal
@@ -129,13 +130,18 @@ REVISION_CHANGED: Final = (
     "No analysis was started: your intent changed while this was sending. "
     "Run it again to read against your words as they stand."
 )
+SEND_SETTINGS_CHANGED: Final = (
+    "Check settings changed. No check started. Review What is sent on the session page "
+    "before running the command again."
+)
 CLIENT_OUTDATED: Final = (
-    "The dashboard refused this request as outdated, so nothing was sent. Restart it with "
-    "`spacedock-compass --stop` and `spacedock-compass --daemon`."
+    "Compass could not confirm what this check would send. No check started. "
+    "Update Compass and restart the board on the computer running it."
 )
 CLIENT_OUTDATED_IN_SESSION: Final = (
-    "The dashboard refused this request as outdated, so nothing was sent. Ask "
-    f"`{SKILL_COMMAND}` to stop the dashboard, then type `{SKILL_COMMAND}` to start this version."
+    "Compass could not confirm what this check would send. No check started. "
+    f"Update Compass, then ask `{SKILL_COMMAND}` to stop the board and type "
+    f"`{SKILL_COMMAND}` to start this version."
 )
 
 
@@ -893,6 +899,24 @@ def press_refusal(  # noqa: C901, PLR0911, PLR0912 - the page's rank order, one 
     return _route_refusal(route)
 
 
+def _press_disclosure(route: Mapping[str, Any]) -> str:
+    token = route.get("consent_token")
+    if not isinstance(token, str) or not re.fullmatch(r"[0-9a-f]{64}", token):
+        return ""
+    disclosure = printable(_text(route.get("disclosure")))
+    if not disclosure:
+        return ""
+    match route.get("ci_read"):
+        case "on":
+            return disclosure
+        case "off":
+            return f"{disclosure} Pull request checks are off."
+        case "flag-off":
+            return f"{disclosure} Pull request checks are off (--no-ci-read)."
+        case _:
+            return ""
+
+
 def press_body(row: Mapping[str, Any], route: Mapping[str, Any], drafted: Draft | None) -> Row:
     """The page's Analyze press (`drift/actions.ts`), with no `settle_through` and no long mode."""
     provider = str(route.get("provider"))
@@ -900,6 +924,7 @@ def press_body(row: Mapping[str, Any], route: Mapping[str, Any], drafted: Draft 
         "harness": row.get("harness"),
         "sid": row.get("sid"),
         "provider": provider,
+        "consent_token": route["consent_token"],
         "press": True,
         "observer_model": 1,
     }
@@ -939,6 +964,7 @@ def press_outcome(  # noqa: C901, PLR0911 - the page's reply order, one exit per
         (409, "provider-changed"): PROVIDER_CHANGED,
         (409, "revision-changed"): REVISION_CHANGED,
         (400, "page-outdated"): CLIENT_OUTDATED,
+        (409, "send-settings-changed"): SEND_SETTINGS_CHANGED,
         (409, "destination-changed"): DESTINATION_CHANGED,
         (409, "typed-command-required"): typed_required(_text(row.get("harness"))),
         (409, "typed-command-unconfirmed"): TYPED_UNCONFIRMED,
@@ -1471,6 +1497,8 @@ class _Run:
         return EXIT_INTERRUPTED
 
     def refuse(self, sentence: str) -> int:
+        if sentence == SEND_SETTINGS_CHANGED:
+            sentence = f"{sentence} {self.page}"
         if self.in_session and sentence == CLIENT_OUTDATED:
             sentence = CLIENT_OUTDATED_IN_SESSION.replace(
                 SKILL_COMMAND, skill_command(self.harness)
@@ -1574,8 +1602,11 @@ class _Run:
         if left is not None and left < PRESS_RESERVE_SEC:
             return self.refuse(NO_TIME)
         route = _route(payload, self.harness) or {}
+        disclosure = _press_disclosure(route)
+        if not disclosure:
+            return self.refuse(CLIENT_OUTDATED)
         drafted = draft(row, payload)
-        _emit(self.out, allowance_lines(route))
+        _emit(self.out, [*allowance_lines(route), disclosure])
         body = press_body(row, route, drafted)
         if self.in_session:
             # The server reads the transcript for the person's own typed command for this action.

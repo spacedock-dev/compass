@@ -2005,16 +2005,36 @@ class DriftCommandTest(HomeCase):
                         "generated": 1100.0,
                         "sessions": [self.ROW],
                         "reading_jobs": {},
-                        "reading_routes": {"claude": {"provider": "claude", "model": "m"}},
+                        "reading_routes": {
+                            "claude": {
+                                "provider": "claude",
+                                "model": "m",
+                                "consent_token": "d" * 64,
+                                "disclosure": "Words to Claude.",
+                                "ci_read": "flag-off",
+                            }
+                        },
                         "reading": {"consent": True},
                         "reading_check": "passed",
                     }
                 ).encode(),
             )
-            code, _out, err = self.run_drift(again=True, session="claude:abc", port=fake.port)
-
-        self.assertEqual(1, code)
-        self.assertEqual(terminal_drift.PROVIDER_CHANGED + "\n", err)
+            for status, reason, step in (
+                (409, "provider-changed", terminal_drift.PROVIDER_CHANGED),
+                (409, "send-settings-changed", "What is sent"),
+                (400, "page-outdated", "Update"),
+            ):
+                answers["/api/reading"] = (
+                    status,
+                    {},
+                    json.dumps({"ok": False, "reason": reason}).encode(),
+                )
+                count = len(fake.posts())
+                code, out, err = self.run_drift(again=True, session="claude:abc", port=fake.port)
+                self.assertEqual(1, code)
+                self.assertIn(step, err)
+                self.assertIn("--no-ci-read", out)
+                self.assertEqual(count + 1, len(fake.posts()))
 
     def test_a_press_against_another_release_sends_nothing(self) -> None:
         with FakeDashboard(version="0.0.1", answers=self.answers()) as fake:

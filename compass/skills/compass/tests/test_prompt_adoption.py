@@ -167,6 +167,10 @@ class AdoptionRouteTest(unittest.TestCase):
             # What the page names for a Claude Code session with only Codex on PATH.
             "provider": "codex",
         }
+        with helper._counting_model(harness="claude"):
+            payload["consent_token"] = reading_route.resolve("claude", config=config)[
+                "consent_token"
+            ]
         body = json.dumps(payload).encode()
         handler.headers = test_http_api._headers(
             {"Host": "127.0.0.1:4580", "Content-Length": str(len(body))}
@@ -236,6 +240,27 @@ class APersonAnalyzesADraft(unittest.TestCase):
 
     def entry(self) -> Any:
         return annotation_store.find(annotation_store.load(self.config), "claude", "s1")
+
+    def test_a_reader_sees_the_kept_draft_immediately_when_an_outdated_page_cannot_start_analysis(
+        self,
+    ) -> None:
+        through = 1_700_000_050.0
+        payload = {**self.payload, "settle_through": through}
+        payload.pop("consent_token", None)
+        with (
+            self.route._counting_model(harness="claude") as calls,
+            self.route._serving(self.application) as port,
+        ):
+            self.assertFalse(self.route._data(port)["sessions"][0].get("annotation_goal"))
+            status, raw = self.route._post(port, payload)
+            reply = json.loads(raw)
+            self.assertEqual(
+                (400, "page-outdated", "stored"), (status, reply["reason"], reply["settled"])
+            )
+            self.assertEqual([], calls)
+            row = self.route._data(port)["sessions"][0]
+            self.assertEqual("Build the parser", row.get("annotation_goal"))
+            self.assertEqual(through, row.get("annotation_settled_through"))
 
     def test_a_persons_discard_survives_keep_when_no_analysis_starts(self) -> None:
         # Losing the Keep opt-in to the locked discard guard resurrects the
@@ -339,7 +364,7 @@ class APersonAnalyzesADraft(unittest.TestCase):
                         status, raw = self.route._post(
                             port,
                             {
-                                **self.payload,
+                                **self.route._press(**self.payload),
                                 **(
                                     {"settle_through": 1_700_000_050.0}
                                     if boundary.startswith("Keep")
@@ -367,7 +392,9 @@ class APersonAnalyzesADraft(unittest.TestCase):
             self.route._counting_model(harness="claude") as calls,
             self.route._serving(self.application) as port,
         ):
-            status, raw = self.route._post(port, {**self.payload, "expected_revision": 1})
+            status, raw = self.route._post(
+                port, self.route._press(**{**self.payload, "expected_revision": 1})
+            )
         self.assertEqual(202, status, raw)
         self.assertTrue(json.loads(raw)["ok"])
         self.assertEqual(1, len(calls))
