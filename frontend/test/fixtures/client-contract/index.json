@@ -197,7 +197,7 @@
       "method": "GET",
       "name": "context-codex-ambiguous-prompts",
       "route": "/api/project-context",
-      "sha256": "9c576c1db769c00e9e46857aef14c72fbed670d8fd3618ce2d1becbb505bcc20",
+      "sha256": "e0c6e8391def44da2fa598e1029822fc8b08017837c8adc8ac51ba5eb7425dff",
       "status": 200
     },
     {
