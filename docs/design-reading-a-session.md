@@ -346,8 +346,9 @@ each annotation keeps the last 20 completed attempts in `check_attempts`, oldest
 in the order Compass recorded them. Each has a completion time (`at`, Unix seconds)
 and one `outcome`. Failed attempts now also keep the closed `reason` label, such as
 `claude-timed-out`. Older attempts can lack it. No free text, citations, job ids or
-error messages enter this list. The current failure keeps its own spend flag so an
-uncharged retry never inherits an earlier check's daily limit notice.
+error messages enter this list. A daily limit notice requires a confirmed charge for that
+failure. Recovery counts an attempt locally even if its reservation can no longer be verified.
+An uncharged retry never inherits an earlier check's notice.
 
 The same write that counts a check adds one entry. A long check counts once across all
 its calls. A press refused before it spends an attempt leaves no entry. Recovery uses

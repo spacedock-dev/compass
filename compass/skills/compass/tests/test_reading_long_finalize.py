@@ -229,6 +229,10 @@ class WithheldFinalizationTest(unittest.TestCase):
         with mock.patch.object(reading_long_inspection, "_retire_locked", return_value=False):
             self.assertTrue(self.finalize(now=101).acknowledged)
         self.assertTrue(self.finalize(now=102).receipt_released)
+        self.assertIn(
+            "This check counted against your daily limit.",
+            store.published(self.entry())["reading_withheld"],
+        )
         self.assertEqual(
             [{"at": 100, "outcome": "failed", "reason": "model-failed"}],
             self.entry().get("check_attempts"),

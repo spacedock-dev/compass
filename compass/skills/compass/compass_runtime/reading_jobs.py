@@ -621,7 +621,7 @@ def _recover(application: Application, alive: Callable[[int], bool]) -> int:
         try:
             marker = json.loads(text)
             harness, sid, job_id = marker["harness"], marker["sid"], str(marker["id"])
-            reason, spent = _recovered(application, marker, job_id)
+            reason, charged = _recovered(application, marker, job_id)
         except (ValueError, KeyError, TypeError, AttributeError):
             with contextlib.suppress(OSError):
                 claimed.unlink()
@@ -632,7 +632,8 @@ def _recover(application: Application, alive: Callable[[int], bool]) -> int:
             harness,
             sid,
             reason=reason,
-            spent=spent,
+            spent=charged is not False,
+            charge_unknown=charged is None,
             completed_at=application.clock(),
             diagnostic_sink=application.diagnostic_sink,
             job_id=job_id,
@@ -645,8 +646,10 @@ def _recover(application: Application, alive: Callable[[int], bool]) -> int:
     return recorded
 
 
-def _recovered(application: Application, marker: dict[str, Any], job_id: str) -> tuple[str, bool]:
-    """The outcome a left marker records, and whether it spent.
+def _recovered(
+    application: Application, marker: dict[str, Any], job_id: str
+) -> tuple[str, bool | None]:
+    """The outcome a left marker records and the ledger answer, including unknown.
 
     Spent only when the ledger holds a charge for the job, or cannot say: a
     charged attempt recorded as unspent would be the silent loss Q2 ruled out,
@@ -654,6 +657,7 @@ def _recovered(application: Application, marker: dict[str, Any], job_id: str) ->
     the unspent outcome it was, a stop, or the cancel it says it was.
     """
     kept = marker.get("reason")
+    answer = None
     if marker.get("ledger") is True:
         answer = reading_policy.charged(
             application.config,
@@ -666,8 +670,8 @@ def _recovered(application: Application, marker: dict[str, Any], job_id: str) ->
                 return reading.WITHHELD_CANCELLED_UNSENT, False
             return reading.WITHHELD_STOPPING, False
     if kept in (*_KEPT_REASONS, reading.WITHHELD_UNSTORED):
-        return kept, True
-    return reading.WITHHELD_INTERRUPTED, True
+        return kept, answer
+    return reading.WITHHELD_INTERRUPTED, answer
 
 
 @contextlib.contextmanager

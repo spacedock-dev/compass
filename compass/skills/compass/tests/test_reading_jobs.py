@@ -721,6 +721,10 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         self._ledgered("dead")
         reading_jobs.recover(self.application, alive=lambda _pid: False)
         entry = self._entry()
+        self.assertNotIn(
+            "This check counted against your daily limit.",
+            annotation_store.published(entry)["reading_withheld"],
+        )
         self.assertNotIn("readings", entry)
         self.assertEqual(reading.WITHHELD[reading.WITHHELD_STOPPING], entry.get("withheld"))
         self.assertEqual(1, self._used(), "recovery charged or refunded the budget")
@@ -731,6 +735,10 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
         self._ledgered("dead")
         reading_jobs.recover(self.application, alive=lambda _pid: False)
         entry = self._entry()
+        self.assertIn(
+            "This check counted against your daily limit.",
+            annotation_store.published(entry)["reading_withheld"],
+        )
         self.assertEqual(1, entry.get("readings"))
         self.assertEqual(reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld"))
         self.assertEqual(1, self._used())
@@ -766,6 +774,10 @@ class ARestartRecordsTheAttemptItInterruptedTest(unittest.TestCase):
                 with patch or contextlib.nullcontext():
                     reading_jobs.recover(self.application, alive=lambda _pid: False)
                 entry = self._entry()
+                self.assertNotIn(
+                    "This check counted against your daily limit.",
+                    annotation_store.published(entry)["reading_withheld"],
+                )
                 self.assertEqual(count, entry.get("readings"))
                 self.assertEqual(
                     reading.WITHHELD[reading.WITHHELD_INTERRUPTED], entry.get("withheld")
