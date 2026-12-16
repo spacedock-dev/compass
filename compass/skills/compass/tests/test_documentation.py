@@ -5891,6 +5891,19 @@ class AnOldSecurityLinkStillLandsTest(unittest.TestCase):
                 if stub.group(3) != new:
                     self.assertFalse(lines[positions[old]].startswith("#"))
 
+    def test_the_plain_known_and_accepted_slug_names_one_heading(self) -> None:
+        # Before the split a same-named subsection came first and took this slug, so
+        # every link meant for the accepted exposures landed on it. A second heading
+        # of that name anywhere in the file would do it again.
+        lines = self.validate.markdown_prose(security_text("SECURITY.md")).splitlines()
+        named = [
+            line
+            for line in lines
+            if (heading := re.match(r"\s{0,3}#{1,6}\s+(.*?)\s*#*$", line))
+            and self.validate.slugify_heading(heading.group(1)) == "known-and-accepted"
+        ]
+        self.assertEqual(["## Known and accepted"], named)
+
     def test_the_moved_text_is_not_also_left_behind(self) -> None:
         # A stub holds its heading and one line. A section copied rather than moved
         # would leave two homes for one rule, which is how they drift apart.
