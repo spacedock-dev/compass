@@ -1,8 +1,8 @@
 {
   "document": {
-    "bytes": 2663895,
+    "bytes": 2664103,
     "file": "react.html",
-    "sha256": "829e640403d2d63d2bb4e55b339200c3d4ee982f8240b6008e5acbaa073ed045"
+    "sha256": "bb4f0a73dfc25b7fc1688189db35912e23efa69e862cf4f578220889cba4bb86"
   },
   "format": 1,
   "frontend": "react",
@@ -723,7 +723,7 @@
       },
       {
         "file": "frontend/src/drift/nextStep.ts",
-        "sha256": "fe1a5d73b58027fcd1cea419807dce448f76745a4e0c1e9653f71d6205a994f0"
+        "sha256": "abdd52aaa2ba1a84fe01a788cf207c1689e821ea2c8481a4f564216c38f6b71f"
       },
       {
         "file": "frontend/src/drift/notice.ts",
@@ -751,7 +751,7 @@
       },
       {
         "file": "frontend/src/drift/sentences.ts",
-        "sha256": "925047b9e6af0d7d2c9a2a7fa39c596f114ea02b6373267603637b58eb47d896"
+        "sha256": "05bd385db4df9479e9e6fa0d57cd3530feb30a72e2759e5716de82fe18e3d545"
       },
       {
         "file": "frontend/src/drift/shape.ts",
@@ -951,7 +951,7 @@
       },
       {
         "file": "frontend/src/intent/work.ts",
-        "sha256": "1af8a2029cdedc88c15f542c9907955e5785dfeeca333f4728c70b62952206a5"
+        "sha256": "48bcb6c0b3b8f93cb3b6cdd1ab89a7530ed1a4ddc6b324eeaa7e1664933eeb1c"
       },
       {
         "file": "frontend/src/language/glossary.ts",

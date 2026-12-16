@@ -325,7 +325,7 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
             before_last_change=fact.get("before_last_change") is True,
-            changed_after=fact.get("changed_after") is True,
+            changed_after=fact.get("changed_after") is True and not reading.recorded_creation(fact),
             read_incomplete=fact.get("read_incomplete") is True,
             cannot_fail=fact.get("cannot_fail") is True,
             ordinal=_position(fact.get("ordinal")),

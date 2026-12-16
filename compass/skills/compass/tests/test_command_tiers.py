@@ -68,6 +68,17 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
     def commands(self, subject: str = "command") -> list[dict[str, Any]]:
         return [event for event in self.read()[0] if event["subject"] == subject]
 
+    def test_the_reader_needs_the_checkout_repository_unless_the_command_names_one(self) -> None:
+        self.remote = ("github.com", "acme/tools")
+        url = "https://github.com/other/repo/issues/2"
+        self.session.bash("gh issue create --title Task", url)
+        self.session.bash("gh issue create --repo other/repo --title Task", url)
+        by_title = {event["title"]: event for event in self.commands()}
+        self.assertNotIn("created_artifact", by_title["gh issue create --title Task"])
+        self.assertTrue(
+            by_title["gh issue create --repo other/repo --title Task"]["created_artifact"]
+        )
+
     def test_a_command_off_both_lists_is_a_tier_3_fact_apart_from_a_check(self) -> None:
         self.session.bash("make deploy", "done", is_error=False)
         (command,) = self.commands()
@@ -1071,6 +1082,58 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
         return self.line(
             facts, {"line_1": {"result": result, "cites": [n], "detail": "The command ran."}}
         )
+
+    def test_the_reader_can_cite_a_verified_creation_after_a_later_command(self) -> None:
+        assessment, why, _spent = self._produce(
+            [base.WORDS_FACT, self.command(summary="gh issue create", created_artifact=True)],
+            model=self._model(
+                json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
+            ),
+            tool_output=reading.ToolOutput(
+                destination="Anthropic",
+                label="Claude Code",
+                changed_after=frozenset({("call-cmd-1", "gh issue create")}),
+            ),
+        )
+        self.assertEqual("", why)
+        row = assessment["criteria"]["line_1"]
+        self.assertEqual(
+            (reading.RESULT_CONSISTENT, ("cmd-1",)), (row["result"], tuple(row["cites"]))
+        )
+
+    def test_the_reader_can_identify_the_check_that_lost_its_pass(self) -> None:
+        assessment, why, _spent = self._produce(
+            [base.WORDS_FACT, base.check_fact(result="passed", summary="pytest")],
+            model=self._model(
+                json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
+            ),
+            tool_output=reading.ToolOutput(
+                destination="Anthropic",
+                label="Claude Code",
+                changed_after=frozenset({("call-1", "pytest")}),
+            ),
+        )
+        self.assertEqual("", why)
+        row = assessment["criteria"]["line_1"]
+        self.assertEqual(reading.WHY_CHANGED_AFTER_CHECK, row["why"])
+        self.assertEqual(("check-1",), tuple(row["cites"]))
+
+    def test_the_reader_is_not_told_to_repeat_a_plain_command_as_a_check(self) -> None:
+        assessment, why, _spent = self._produce(
+            [base.WORDS_FACT, self.command()],
+            model=self._model(
+                json.dumps({"line_1": {"result": "consistent", "cites": [2], "detail": ""}})
+            ),
+            tool_output=reading.ToolOutput(
+                destination="Anthropic",
+                label="Claude Code",
+                changed_after=frozenset({("call-cmd-1", "make deploy")}),
+            ),
+        )
+        self.assertEqual("", why)
+        row = assessment["criteria"]["line_1"]
+        self.assertEqual(reading.RESULT_UNVERIFIABLE, row["result"])
+        self.assertEqual(reading.WHY_CHECK_DOES_NOT_SHOW_IT, row["why"])
 
     def test_a_command_that_can_fail_settles_a_line_consistent_with_its_label(self) -> None:
         row = self.cite(self.command())

@@ -23,6 +23,7 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
+from urllib.parse import unquote
 
 from . import (
     ci_read,
@@ -3231,6 +3232,7 @@ class _Part(NamedTuple):
     syntax: tuple[str, ...] = ()
     # Named values in executed substitutions can be echoed into the same tail.
     hidden_values: tuple[str, ...] = ()
+    has_substitution: bool = False
 
 
 def _body_facts(body: str) -> tuple[bool, tuple[str, ...]]:
@@ -3319,7 +3321,7 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
             parts.append(
                 _Part(words, rtk, segment.joiner, segment.redirects, hides, background,
                       launches, segment.opens, segment.closes, outer, tuple(segment.words),
-                      segment.syntax, hidden_values)
+                      segment.syntax, hidden_values, bool(bodies))
             )  # fmt: skip
             continue
         last, offset = len(spliced) - 1, len(parts)
@@ -3341,6 +3343,7 @@ def _call_parts(text: str, depth: int = 0) -> list[_Part]:
                 joiner=segment.joiner if index == last else part.joiner,
                 redirects=[*part.redirects, *segment.redirects],
                 hides_change=part.hides_change or hides,
+                has_substitution=part.has_substitution or bool(bodies),
                 background=part.background or background,
                 launches=part.launches + (launches if index == last else 0),
                 opens=part.opens + (index == 0) * (1 + segment.opens),
@@ -4844,6 +4847,114 @@ def _clustered_web_flag(rest: list[str]) -> bool:
     return False
 
 
+_GH_REPO = r"https://github\.com/[\w.-]+/[\w.-]+/"
+_GH_PROJECT = r"https://github\.com/(?:users|orgs)/[\w.-]+/projects/[0-9]+"
+_LINEAR = r"https://linear\.app/[\w-]+/"
+_CREATION_URLS: dict[tuple[str, ...], str] = {
+    ("gh", "issue", "create"): _GH_REPO + r"issues/[0-9]+",
+    ("gh", "pr", "create"): _GH_REPO + r"pull/[0-9]+",
+    ("gh", "release", "create"): _GH_REPO + r"releases/tag/[\w.%+/-]+",
+    ("gh", "project", "create"): _GH_PROJECT,
+    ("gh", "project", "item-add"): _GH_PROJECT + r"(?:/views/[0-9]+)?\?(?:[\w=-]+&)*itemId=[0-9]+",
+    ("linear", "issue", "create"): _LINEAR + r"issue/[A-Z][A-Z0-9]*-[0-9]+(?:/[\w-]+)?",
+    ("linear", "project", "create"): _LINEAR + r"project/[\w-]+",
+}
+
+
+def _creation_url(pattern: str, text: str) -> bool:
+    return bool(pattern and re.search(r"(?<!\S)" + pattern + r"(?!\S)", text))
+
+
+def _creation_target(args: list[str], names: tuple[str, ...]) -> str:
+    """One explicit selector, empty for a default and an impossible target for ambiguity."""
+    values = []
+    for i, word in enumerate(args):
+        key, equals, value = word.partition("=")
+        if key in names:
+            values.append(value if equals else args[i + 1] if i + 1 < len(args) else "")
+        elif "-R" in names and word.startswith("-R"):
+            values.append(word[2:])
+    if not values:
+        return ""
+    return values[0] if len(values) == 1 and values[0] else "?"
+
+
+def _creation_operand(args: list[str]) -> str:
+    """The release tag or project number, skipping the options that take a value."""
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            return next(words, "")
+        if word in {
+            "-R",
+            "--repo",
+            "--owner",
+            "--url",
+            "--format",
+            "-F",
+            "--notes-file",
+            "-n",
+            "--notes",
+            "--notes-start-tag",
+            "--target",
+            "-t",
+            "--title",
+            "--discussion-category",
+        }:
+            next(words, None)
+        elif not word.startswith("-"):
+            return word
+    return ""
+
+
+def _created_artifact(words: list[str], text: str, binding: _CiBinding | None, cwd: str) -> bool:
+    pattern = _CREATION_URLS.get(tuple(words[:3]))
+    if not pattern:
+        return False
+    args = words[3:]
+    # A help example, preview body or user-defined output can supply any URL.
+    if any(
+        word.partition("=")[0] in {"-h", "--help", "--dry-run", "--template", "--jq"}
+        for word in args
+    ):
+        return False
+    # gh prints the link on its own line. Linear can precede it with a status.
+    line = text.rstrip().rpartition("\n")[2].strip()
+    if not _creation_url(pattern, line):
+        return False
+    if words[0] == "linear":
+        workspace = _creation_target(args, ("--workspace", "-w"))
+        return (
+            not workspace
+            or line.partition("https://linear.app/")[2].partition("/")[0].lower()
+            == workspace.lower()
+        )
+    return _github_creation(words, line, binding, cwd)
+
+
+def _github_creation(words: list[str], line: str, binding: _CiBinding | None, cwd: str) -> bool:
+    args = words[3:]
+    if any(c.isspace() for c in line):
+        return False
+    path = line.partition("?")[0].split("/")[3:]
+    if words[1] == "project":
+        owner = _creation_target(args, ("--owner",))
+        if owner not in ("", "@me") and owner.lower() != path[1].lower():
+            return False
+        return words[2] == "create" or (
+            not any(arg.startswith(("-t", "-q")) for arg in args)
+            and _creation_operand(args) == path[3]
+        )
+    if words[1] == "release" and _creation_operand(args) != unquote("/".join(path[4:])):
+        return False
+    repo = _creation_target(args, ("-R", "--repo"))
+    returned = "/".join(path[:2]).lower()
+    if repo:
+        return ci_read._poll_repository(repo.lower()) == returned  # noqa: SLF001
+    host, remote = binding._remote(cwd) if binding and cwd else ("", "")  # noqa: SLF001
+    return not remote or (host.lower() == "github.com" and remote.lower() == returned)
+
+
 def _ci_run_kind(words: list[str]) -> str:
     """The tier-2 CI read a read-only segment is, or "" where it records no result.
 
@@ -5819,8 +5930,8 @@ class _CiBinding:
     A poll counts only when it reads the session's own repository and, where it names one, a pull
     request or branch the session is bound to
     ([DEC-29](docs/design-reading-a-session.md#amended-2026-10-28-owner-a-ci-poll-counts-only-when-it-reads-the-sessions-own-pull-request)).
-    Both reads are lazy, so a session that never polled CI starts no git process and reads no
-    record, and each runs once per binding. With the git probe off or no remote, nothing binds.
+    Both reads are lazy, so only a poll or a creation with a repository to check can request a
+    remote, and only a poll reads the session records. Without a remote no poll binds.
     """
 
     def __init__(
@@ -6684,6 +6795,16 @@ class _ToolReportTally:
                 "worker": worker,
                 "subject": CI_SUBJECT if ci else COMMAND_SUBJECT,
                 "ci_poll": poll,
+                # Output belongs to the whole call. Another segment or substitution can print a URL.
+                "created_artifact": outcome == "passed"
+                and len(call.parts) == 1
+                and not call.parts[index].has_substitution
+                and _created_artifact(
+                    words,
+                    text,
+                    self.ci_binding,
+                    call.directories[index] if call.placed[index] else "",
+                ),
                 # An unplaced directory binds nothing: a `cd` the shell decides could be anywhere.
                 "cwd": call.directories[index]
                 if call.placed[index] and not call.directory_decided_before(index)
@@ -6734,6 +6855,8 @@ class _ToolReportTally:
         # Always published, so a reader can tell a command that can fail from an older fact that
         # never said: only the latter is read by its text.
         entry["cannot_fail"] = bool(latest["cannot_fail"])
+        if latest.get("created_artifact"):
+            entry["created_artifact"] = True
         unrecorded = _earlier_unrecorded_ats(history, index)
         if unrecorded:
             entry["earlier_unrecorded_ats"] = unrecorded
@@ -12391,6 +12514,7 @@ def _semantic_fact_from_event(
         "earlier_failed",
         "earlier_unrecorded_ats",
         "before_last_change",
+        "created_artifact",
         "changed_after",
         "read_incomplete",
         "result_at",

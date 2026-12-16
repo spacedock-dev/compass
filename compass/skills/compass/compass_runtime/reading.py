@@ -1440,6 +1440,7 @@ class LedgerEntry(TypedDict):
     # run that has one: what `_ran_unrecorded_before` reads for a claim made after any of them.
     earlier_unrecorded_ats: NotRequired[list[float]]
     changed_after: NotRequired[bool]
+    created_artifact: NotRequired[bool]
     read_incomplete: NotRequired[bool]
     # When a check's result arrived, where one did (DRC-4702).
     result_at: NotRequired[float]
@@ -2778,6 +2779,14 @@ def _unrecorded_times(value: Any) -> list[float]:
     return sorted(times)[-MAX_UNRECORDED_TIMES:]
 
 
+def recorded_creation(fact: Mapping[str, Any]) -> bool:
+    """A later command cannot undo the record of a creation.
+
+    [DEC-26](docs/design-reading-a-session.md#amended-2026-12-16-owner-1610-a-recorded-creation-can-show-the-outcome)
+    """
+    return fact.get("subject") == COMMAND_SUBJECT and fact.get("created_artifact") is True
+
+
 def _add_report_fields(
     row: LedgerEntry,
     fact: Mapping[str, Any],
@@ -2803,7 +2812,10 @@ def _add_report_fields(
         row["tail"] = _tail_field(tail)
     if cannot_fail(fact):
         row["cannot_fail"] = True
-    row["changed_after"] = (record_id, fact.get("summary")) in changed_after
+    row["changed_after"] = (
+        record_id,
+        fact.get("summary"),
+    ) in changed_after and not recorded_creation(fact)
     row["read_incomplete"] = (
         fact.get("read_incomplete") is True or (record_id, fact.get("summary")) in read_incomplete
     )
@@ -4771,8 +4783,14 @@ def _subjectless_pi_check(entry: Mapping[str, Any]) -> bool:
 
 def _changed_after_pass(entry: Mapping[str, Any], window_start: float) -> bool:
     """A check that would carry a consistent but for a later command."""
-    return entry.get("changed_after") is True and check_supports(
-        {**entry, "changed_after": False, "read_incomplete": False}, RESULT_CONSISTENT, window_start
+    return (
+        entry.get("subject") != COMMAND_SUBJECT
+        and entry.get("changed_after") is True
+        and check_supports(
+            {**entry, "changed_after": False, "read_incomplete": False},
+            RESULT_CONSISTENT,
+            window_start,
+        )
     )
 
 
@@ -5300,9 +5318,11 @@ def _evidence_rules(  # noqa: PLR0913 - one keyword per fact a rule reads
         and not _reported_after(supporting, cited, latest_check_at)
     ):
         why = WHY_TELLS_THE_PERSON
+    if why == WHY_CHANGED_AFTER_CHECK:
+        # Keep the identity of the withdrawn pass. A later rerun replaces its ledger row.
+        return [entry for entry in cited if _changed_after_pass(entry, window_start)], why
     withdrawn = why in {
         WHY_CHECK_DOES_NOT_SHOW_IT,
-        WHY_CHANGED_AFTER_CHECK,
         WHY_CHECK_READ_INCOMPLETE,
         WHY_FAILED_CHECK_ON_RECORD,
         WHY_TELLS_THE_PERSON,

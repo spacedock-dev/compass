@@ -303,6 +303,7 @@ export const STEP_OF_LEVEL: Readonly<Record<string, StepName>> = {
   'failed-check': 'fixCheck',
   departure: 'steerBack',
   'pass-then-write': 'rerunCheck',
+  'pass-then-command': 'rerunCheck',
   'claim-contradicted': 'askToShow',
   'claim-not-shown': 'askToShow',
   'writes-outside-folders': 'checkFolders',

@@ -8737,6 +8737,28 @@ carries for hyphen-joined local names.
 The harness verdict's number match is bounded too: a pull or merge request number is one to ten digits, so a
 reason with a digit run past the interpreter's limit names no request instead of raising.
 
+### Amended 2026-12-16 (owner, #1610) A recorded creation can show the outcome
+
+This amends DEC-26. A consistent outcome line can reach On track when a command passed
+inside the reading window and its own output named the URL of the thing it created.
+As with green CI, the level can cite that record even when the model cited only the
+agent's messages. With no done lines the goal itself is the outcome. The agent's word
+alone still leaves the level at Can't tell.
+
+The list is closed. GitHub's commands are `gh issue create`, `gh pr create`, `gh project create`,
+`gh release create` and `gh project item-add`. Linear's are `linear issue create` and
+`linear project create`. The URL must name the corresponding kind of artifact on that
+service and match the known repository, owner, workspace, project number or release tag.
+`item-add` counts only where the CLI prints the new item's own link, which gh 2.107
+does not. Its status text, node ID and the original issue or pull request URL do not
+identify the new item. Help, previews, custom output templates and output shared with
+a second command or substitution prove nothing. The fact records only whether the output
+qualified. Compass never opens the link.
+
+On December 16 the session created a project and issues, then added items and edited
+the project. Those later commands aged the passes. The creation records still showed
+what the session had made.
+
 ## DEC-27: the first view of a session is the goal, Analyze drift and the result
 
 Decided 2026-10-11 (DRC-4855), on the Actions Front and Center project, in the milestone "Intent
@@ -10497,6 +10519,21 @@ What it does not do:
 
 The ninth run's question on case `a3c76f89` line_3 is re-adjudicated blind under the 2026-10-30 ruling. This
 record states no expected answer for it. The facts are held by `test_check_run_facts.py`.
+
+### Amended 2026-12-16 (owner, #1613) An aged plain command only withholds the level
+
+This amends DEC-29 item 4. A later command can still age any pass. If Compass does
+not know what the earlier command checks, that pass can no longer show the outcome
+on its own. It leaves the level at Can't tell and gives no reason to rerun a check.
+A later edit to a project, for example, says nothing about whether creating it
+departed from the goal.
+
+A known test, lint, build or CI check keeps its earlier rule. Its aged pass can
+still raise the analysis to Medium. When the record shows only a later command,
+the board says a command ran after the check. It names file writes only when
+the record shows them. When Compass withdraws a pass, it keeps the check's
+citation so a rerun cannot erase the finding from the earlier reading. An older
+reading without that citation needs one identifiable aged check in its window.
 
 ## DEC-30: Compass may read a pull request's CI state when the reader presses Analyze
 

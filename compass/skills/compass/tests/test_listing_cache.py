@@ -67,6 +67,10 @@ class _Binding:
     def bound(poll: ci_read.Poll, _cwd: str, _session_dir: str, created: Any) -> bool:
         return any(number == poll.number for _repository, number in created)
 
+    @staticmethod
+    def _remote(_cwd: str) -> tuple[str, str]:
+        return "", ""
+
 
 class FullListing(pc._ToolReportTally):
     """The oracle: every listing built from nothing, as the tally listed before it cached.
