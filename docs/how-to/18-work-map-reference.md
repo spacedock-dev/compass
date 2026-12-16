@@ -1,7 +1,7 @@
 # Work map settings reference
 
 This page lists every setting in `compass-plan.json` and what Work map does with it. For the
-steps, see [Set up Work map](05-plan-board.md). Agents: read this page when you set up plan files
+steps, see [Set up Work map](17-set-up-work-map.md). Agents: read this page when you set up plan files
 or when `--diagnose` refuses something.
 
 Each item on Work map is a lane in your settings, so setting names such as `lane_folders` and
@@ -35,7 +35,7 @@ Each entry in `trackers` is one source. You can list up to 32.
 | `project` | Linear, required | The project's name or ID. |
 | `milestone` | Linear, with `"kind": "milestone"` | The project milestone's name or ID. |
 | `done_when` | Any source | Shows your sentence under Done when on the goal. Use one nonblank line, up to 128 characters, with no control characters. Omit it if you have no completion condition to list. |
-| `ask_labels` | Any source | Selects labeled issues for Waiting on you. When Compass reads a newer revision of one of those issues without checking its labels and assignment, the list says tracker asks are not measured. See [Show tracker asks](05-plan-board.md#show-tracker-asks). |
+| `ask_labels` | Any source | Selects labeled issues for Waiting on you. When Compass reads a newer revision of one of those issues without checking its labels and assignment, the list says tracker asks are not measured. See [Show tracker asks](17-set-up-work-map.md#show-tracker-asks). |
 | `review_labels` | Any source | Marks matching asks as reviews. Each label must also be in `ask_labels` on the same source. |
 | `blocked_labels` | Any source | Marks an item Blocked when a label matches exactly, including case. Same list format as `ask_labels`. |
 | `issue_text` | Any source | On by default. `"issue_text": false` skips reading issue summaries and checklists for this source, and checklist counts are then unavailable. See [published plan fields](../../SECURITY.md#published-plan-fields). |
@@ -242,8 +242,8 @@ Common cases first:
 | Situation | What happens |
 |---|---|
 | A number that starts a part of the branch means something else | In the item's repository, `2024-cleanup` names #2024 and `deps/3-bump` names #3, if those are items. `py-312` or `node-18` reads as a Linear key, and names an item only if your project has that exact issue. |
-| A session on a branch that names no issue, such as `main` | It is not evidence that nobody works on an item, so an item no other checkout settles says Compass can't tell. Name the issue in a prompt, [as the setup guide shows](05-plan-board.md#linking-sessions-to-lanes), or use `lane_folders`. |
-| A Linear key in someone else's repository | Without `branch_repos`, the session joins your item. [List your repositories](05-plan-board.md#limit-linear-branch-keys). |
+| A session on a branch that names no issue, such as `main` | It is not evidence that nobody works on an item, so an item no other checkout settles says Compass can't tell. Name the issue in a prompt, [as the setup guide shows](17-set-up-work-map.md#linking-sessions-to-lanes), or use `lane_folders`. |
+| A Linear key in someone else's repository | Without `branch_repos`, the session joins your item. [List your repositories](17-set-up-work-map.md#limit-linear-branch-keys). |
 | You work in a fork | The fork counts as another repository, so an upstream item can say Compass found no session for this while you work on its issue. |
 | `origin` on a host other than github.com, such as `git@github-work:owner/repo.git`; an `insteadOf` rewrite in the checkout's config that could move it; or a rewrite, include or `origin` Compass cannot parse | Compass does not know the repository. A branch naming a GitHub issue number makes the GitHub items with that number say Compass can't tell, and every other item the branch names too. If the branch could not be read, every GitHub item says it. A branch naming no issue, such as `main`, changes nothing. |
 | An `insteadOf` rewrite in your global or system Git config | Not seen. The checkout counts as the repository its `origin` URL names. |
@@ -339,12 +339,12 @@ reason for a refusal.
 | `invalid issue_text (use true or false)` | Write `true` or `false` without quotes, or omit the setting to keep issue text on. |
 | `branch_repos is only for Linear sources` | Remove it from that GitHub source. The same wording covers `workspace`, `project` and `milestone` on a GitHub source, and `repo`, `owner` and `status_field` on a Linear one ("only for GitHub sources"). |
 | `Compass does not know the key "..."` | Fix the spelling of that key or remove it. Up to three keys are named, then "and N more". If any unknown key is not plain lower-case letters and underscores, up to 24 characters, none is named and the line says `Compass does not know a key in this entry`. |
-| `not a valid source` | Check that entry against the examples in [Set up Work map](05-plan-board.md#set-up-a-github-plan), and `words` against [status words](#status-words). |
+| `not a valid source` | Check that entry against the examples in [Set up Work map](17-set-up-work-map.md#set-up-a-github-plan), and `words` against [status words](#status-words). |
 
 | Other refusal | Fix |
 |---|---|
 | A file entry or label breaks a rule above | Fix the entry in `files`. |
-| A goals file with step headings is malformed | Check each heading against the [step template](05-plan-board.md#add-steps-to-a-file-based-goal). Put it under its goal and use each step name once per goal. |
+| A goals file with step headings is malformed | Check each heading against the [step template](17-set-up-work-map.md#add-steps-to-a-file-based-goal). Put it under its goal and use each step name once per goal. |
 | An item brief with a step is malformed | Match the `Step` value to the heading name in every goal named by `Serves`. Remove the field if the item serves the whole goal. |
 | A tracker table lacks your declared lane, title or status column, or misspells one, such as `Statuz` | Fix the header so the table has all three. |
 | Adjacent tracker tables Compass cannot tell apart | Add a blank line and check both headers. |
