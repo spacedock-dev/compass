@@ -451,7 +451,7 @@ to start another job.
 
 ## What each model call sends
 
-Compass has no model of its own. Each call below runs the Claude Code or Codex CLI already on your machine, signed in as you, and counts against your plan or API usage. The table summarizes. [SECURITY.md](https://github.com/spacedock-dev/compass/blob/main/SECURITY.md#observer-model-calls) is the authority on what each call sends and how much.
+Compass has no model of its own. Each call below runs the Claude Code or Codex CLI already on your machine, signed in as you, and counts against your plan or API usage. The table summarizes. [SECURITY.md](https://github.com/spacedock-dev/compass/blob/main/docs/security/model-calls.md#observer-model-calls) is the authority on what each call sends and how much.
 
 | Call and what starts it | What it sends | Where it goes | Limit | Off switch |
 |---|---|---|---|---|
