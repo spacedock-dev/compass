@@ -10572,10 +10572,16 @@ about whether the agent finished the work.
 
 The closed list gains these commands. A redirect to a file still counts as a change.
 
-- `sed -n` with a visible script. In-place edits (`-i` or `--in-place`), a script
-  file (`-f` or `--file`), a `w` or `W` command, a writing `s///w` flag or a
-  script that runs another command can change files.
-- `jq` without an output redirect. Even a redirect to `/dev/null` takes it off the list.
+- `sed -n` only when Compass can read every script as literal, complete commands
+  that neither write files nor run commands. For example, `sed -n '$p' f` prints
+  the last line, but the shell can expand `"$p"` into a different script.
+  This rule covers positional scripts and every `-e` or `--expression` argument.
+  Compass rules out in-place edits (including `-i` in a cluster and `--in-place`),
+  script files (`-f` or `--file`), `w`, `W` and the `w` flag on a substitution.
+  It also rules out bracket expressions, comments, branch blocks, shell expansions
+  and syntax it cannot prove safe.
+- `jq` without an output redirect. Even `>/dev/null`, `2>&1` and `2>&-` age a
+  pass. An input redirect or a comparison inside a quoted filter leaves it fresh.
 - `gh issue view`, `gh issue list`, `gh label list`, `gh project view`,
   `gh project item-list`, `gh project field-list`, `gh auth status` and `gh pr diff`.
 - `git branch` when listing branches. A name alone creates a branch. Deleting,
@@ -10591,9 +10597,16 @@ into a file read.
 An older record can call a read a passed command. Compass checks the command again
 even when the record says it could fail. The read supplies no work or support for
 a consistent goal or outcome line, even on a saved reading. A passing test or a
-CI result bound to the session can still show the outcome. Command titles omit
-redirects, so Compass keeps whether the call wrote to a file. When an old title
-alone looks like a read, Compass withholds that pass.
+CI result bound to the session can still show the outcome. Compass can resolve
+a citation to a loaded read without counting it as work or asking the reader to
+load more entries.
+
+A file redirect, or any output redirect on `jq`, leaves the command subject to
+the ordinary rules for its exit status and timing. Compass keeps the redirect
+decision alongside the command's status flag and omits the target from the
+title. A redirect flag alone cannot establish work. Compass reads the full
+command title, including parentheses in arguments, before it adds result words
+to the ledger.
 
 No separate score for item 9's ordinary commands is on record. The broader
 [October 30 run](abstention/README.md#tenth-qualification-outcome-2026-10-30)
