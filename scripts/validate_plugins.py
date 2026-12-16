@@ -238,12 +238,12 @@ ROOT_DOCS = (
 # (AGENTS.md). A new guide under docs/how-to/ needs an entry, set at its size.
 # SECURITY.md is not listed; its own budget comes with its restructure.
 DOC_SIZE_CEILINGS_BYTES = {
-    "README.md": 13752,
+    "README.md": 13749,
     "HOW_TO_USE.md": 5753,
     "HOW_TO_USE_TERMINAL.md": 32813,
-    "MANUAL.md": 70865,
+    "MANUAL.md": 57337,
     "COMPATIBILITY.md": 60141,
-    "docs/how-it-works.md": 27752,
+    "docs/how-it-works.md": 27396,
     "docs/how-to/01-find-launcher.md": 207,
     "docs/how-to/02-old-python.md": 2155,
     "docs/how-to/03-ask-from-a-session.md": 9429,
@@ -279,7 +279,7 @@ DOC_SIZE_CEILINGS_BYTES = {
 # The longest table cell, in words, that MANUAL.md and COMPATIBILITY.md may
 # hold. Same ratchet rule. Set at today's longest cell in each file.
 TABLE_CELL_CEILINGS_WORDS = {
-    "MANUAL.md": 909,
+    "MANUAL.md": 118,
     "COMPATIBILITY.md": 133,
 }
 _TABLE_CELL_SPLIT = re.compile(r"(?<!\\)\|")

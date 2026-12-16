@@ -153,11 +153,12 @@ Compass is a small Python server that runs on your machine. It reads the session
 already write, never changes them, and serves one dashboard at `http://127.0.0.1:4553/`.
 
 Six kinds of traffic can leave your machine, and you can switch off each one. Only the quota reading
-and the daily release lookup are on by default. Model calls, CI check reads and counts-only reach nudges
-start from something you do, and a Work map tracker source reads GitHub or Linear through their own
-CLIs until `--no-plan-trackers` stops it. [What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine)
-says what each sends; [SECURITY.md](SECURITY.md#scope) is the authority. The server listens only on
-`127.0.0.1`. `--host` exposes it to your network with no password, so read that section before you use it.
+and the daily release lookup are on by default. [Model calls](compass/skills/compass/reference/intent-and-drift.md#what-each-model-call-sends),
+CI check reads and counts-only reach nudges start from something you do, and a Work map tracker
+source reads GitHub or Linear through their CLIs until `--no-plan-trackers` stops it.
+[What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine) says what each
+sends; [SECURITY.md](SECURITY.md#scope) is the authority. The server listens only on `127.0.0.1`.
+`--host` exposes it to your network with no password; read that section first.
 
 [How Compass works](docs/how-it-works.md) walks through a progress check in the example and explains
 the dashboard's tabs.
