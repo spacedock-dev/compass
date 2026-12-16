@@ -205,7 +205,15 @@ def tool_positions(
         groups.setdefault(index.anchor(first_at), []).append((first_at, key))
     positions: dict[str, tuple[int, int]] = {}
     for anchor, members in groups.items():
-        members.sort()
+        # A return appended on the same clock tick must follow existing
+        # entries. Stable sorting keeps simultaneous returns in source order.
+        members.sort(
+            key=lambda pair: (
+                pair[0],
+                pair[1].startswith("helper:"),
+                "" if pair[1].startswith("helper:") else pair[1],
+            )
+        )
         for place, (_first_at, key) in enumerate(members, start=1):
             positions[key] = (anchor, place)
     return positions

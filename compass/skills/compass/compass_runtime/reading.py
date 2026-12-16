@@ -474,7 +474,7 @@ PR_SUBJECT = "pr"
 SKILL_SUBJECT = "skill"
 # [DEC-26](docs/design-reading-a-session.md#amended-2026-12-16-owner-helper-run-counts)
 HELPER_SUBJECT = "helper"
-DONE_SUBJECTS = (PR_SUBJECT, SKILL_SUBJECT, HELPER_SUBJECT)
+DONE_SUBJECTS = (PR_SUBJECT, SKILL_SUBJECT)
 PR_CREATED = "pull request created"
 # A pull request's CI check, read from GitHub on the press and not recorded in the session, so it is
 # no tool report: its own fact type, which `build_ledger` lists whatever the tool-output grant says.
@@ -2471,10 +2471,7 @@ def _tool_report_summary(
         words = _command_words(fact, read_incomplete=read_incomplete, for_prompt=True)
         suffix = f" ({'; '.join(words)})"
     elif fact.get("subject") == HELPER_SUBJECT:
-        return (
-            "Helper finished (only the assigned activity ran. Cite only for that activity, "
-            "never for a claim or its outcome)"
-        )[:cap_chars]
+        return "Helper finished"[:cap_chars]
     else:
         label = {PR_SUBJECT: PR_CREATED, SKILL_SUBJECT: SKILL_USED}.get(
             str(fact.get("subject")), PATH_WRITTEN
@@ -2714,7 +2711,15 @@ def _listed(
         return False
     kind = fact.get("type")
     if fact.get("subject") == HELPER_SUBJECT:
-        return reports and not failed_only and check_supports(fact, RESULT_CONSISTENT, 0.0)
+        start, end = _number(fact.get("at")), _number(fact.get("result_at"))
+        return (
+            reports
+            and not failed_only
+            and kind == TOOL_REPORT_TYPE
+            and start is not None
+            and end is not None
+            and 0 < start <= end
+        )
     # Launches are observations for Attention, never evidence of an outcome.
     # [DEC-23](docs/design-reading-a-session.md#amended-2026-10-04-owner-delegated-launches)
     if kind == TOOL_REPORT_TYPE and fact.get("subject") == "launch":
@@ -3570,7 +3575,7 @@ def _priority(entry: LedgerEntry) -> int:  # noqa: PLR0911 - one return per kind
     # (owner review, 2026-10-23), as the collector's own cap ranks them.
     if entry.get("subject") == PR_SUBJECT:
         return _CHECK_PRIORITY[RESULT_PASSED]
-    if entry.get("subject") in (SKILL_SUBJECT, HELPER_SUBJECT):
+    if entry.get("subject") == SKILL_SUBJECT:
         return _WRITE_PRIORITY + 1
     # A CI check is ranked as a check is: a failure first, a pass next, anything unsettled last
     # among them, so a long matrix cannot push the failing job out of the prompt.
@@ -4126,6 +4131,9 @@ def build_prompt(  # noqa: PLR0913, PLR0915 - selection and allocation share one
     `Selection.newest_final` says so for the cutoff. Why:
     docs/design-reading-a-session.md#amended-2026-10-05-owner-the-newest-recorded-final-reply-is-read-whole
     """
+    # The local path and check matcher cannot bind an assignment to a delegated
+    # activity. Keep the run for cutoff accounting but never offer a citation.
+    ledger = [entry for entry in ledger if entry.get("subject") != HELPER_SUBJECT]
     budget = max(0, max_bytes)
     # The goal's own bound, a quarter of the budget, so it cannot crowd out
     # the record at any realistic cap. Lines are shorter than this by the
@@ -4702,18 +4710,10 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry
     ):
         # A command that cannot fail carries nothing, whichever verdict is asked for.
         return False
-    if not is_report and entry.get("subject") not in (CHECK_SUBJECT, HELPER_SUBJECT):
-        return not _subjectless_pi_check(entry)
     if entry.get("subject") == HELPER_SUBJECT:
-        start, end = _number(entry.get("at")), _number(entry.get("result_at"))
-        return (
-            is_report
-            and result == RESULT_CONSISTENT
-            and start is not None
-            and end is not None
-            and 0 < start <= end
-            and end >= window_start
-        )
+        return False
+    if not is_report and entry.get("subject") != CHECK_SUBJECT:
+        return not _subjectless_pi_check(entry)
     if entry.get("subject") in DONE_SUBJECTS:
         # What the record shows was done, with no result to be failed: it carries a consistent
         # inside the window and nothing else (owner, 2026-10-23).
@@ -5260,12 +5260,7 @@ def _evidence_rules(  # noqa: PLR0913 - one keyword per fact a rule reads
     supporting = [
         entry
         for entry in cited
-        if (
-            entry.get("subject") != HELPER_SUBJECT
-            or name == CONSTRAINT_GOAL
-            or is_outcome_line(name)
-        )
-        and check_supports(
+        if check_supports(
             entry,
             result,
             window_start,
@@ -8114,14 +8109,23 @@ def _ledger_to_read(
     for entry in ledger:
         if _before_window(entry, opened):
             left_out["untimed" if (evidence_at(entry) or 0.0) <= 0 else "earlier"] += 1
-        elif stopped is not None and entry["at"] > stopped and entry["type"] != CI_CHECK_TYPE:
+        elif (
+            stopped is not None
+            and (entry["result_at"] if entry.get("subject") == HELPER_SUBJECT else entry["at"])
+            > stopped
+            and entry["type"] != CI_CHECK_TYPE
+        ):
             # A CI check is the pull request's state at the press, never an event of the turn, so
             # the stop does not cut it; its commit tie (the head test) is what places it.
             left_out["after_stop"] += 1
         else:
             kept.append(entry)
-    # Entries after the words exist, so an empty list here is a turn not yet
-    # stopped, never an empty record (owner, 2026-09-27).
+    # Both ordinary and multi-prompt readings start here. Account for
+    # arrivals after the stop before withholding unbound helper citations.
+    if any(entry.get("subject") == HELPER_SUBJECT for entry in kept):
+        kept = [entry for entry in kept if entry.get("subject") != HELPER_SUBJECT]
+        if not any(entry["type"] != CI_CHECK_TYPE for entry in kept):
+            return (), stopped, left_out, WITHHELD_LEDGER_EMPTY
     return (
         tuple(kept),
         stopped,

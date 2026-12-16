@@ -271,7 +271,7 @@ export function evidenceRows(
         ? 'Result time not recorded.'
         : `Result recorded at ${recordedTime(entry.resultAt)}`
       : '';
-    const at = nextNumber(entry.at);
+    const at = nextNumber(entry.subject === 'helper' ? entry.resultAt : entry.at);
     const kind = check
       ? `${entry.result || 'Recorded'} check`
       : entry.subject === 'command' || entry.subject === 'ci_command'
@@ -301,7 +301,7 @@ export function evidenceRows(
         entry.type === 'tool_report' && check && (harness === 'claude' || harness === 'codex')
           ? 'Call recorded at'
           : 'Evidence recorded at',
-      at: recordedTime(entry.at),
+      at: recordedTime(at),
       result,
       source: String(entry.source || 'Source not recorded'),
       shown: {
@@ -311,7 +311,7 @@ export function evidenceRows(
           ...(at !== null && at > 0 ? [clock(at)] : []),
         ].join(' · '),
         summary: String(entry.summary || ''),
-        at: localRecordedTime(entry.at),
+        at: localRecordedTime(at),
         result: check
           ? localRecordedTime(entry.resultAt) === 'time not recorded'
             ? 'Result time not recorded.'

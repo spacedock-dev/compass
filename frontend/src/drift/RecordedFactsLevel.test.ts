@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { contextKey } from '../api/identity';
 import { annotationOf } from '../intent/annotation';
-import { workSource } from '../intent/work';
+import { workEntries, workSource } from '../intent/work';
 import type { ContextEntry } from '../store/board';
 import { analysisLevel } from './level';
 import { readingShape } from './shape';
@@ -112,10 +112,13 @@ describe('the analysis level over recorded harness facts', () => {
   it('keeps the helper from verifying a claim', () => {
     derive(['h'], true);
   });
-  it.each([['h'], ['pr1'], ['skill1', 'pr1']])(
-    'draws None or low on a line citing %s',
-    (...cites) => {
-      expect(derive(cites)?.level).toBe('none_or_low');
-    },
-  );
+  it('withholds a level for an unbound helper citation', () => {
+    expect(workEntries(SESSION, { facts: FACTS }).find((entry) => entry.id === 'h')?.work).toBe(
+      false,
+    );
+    expect(derive(['h'])?.level).not.toBe('none_or_low');
+  });
+  it.each([['pr1'], ['skill1', 'pr1']])('draws None or low on a line citing %s', (...cites) => {
+    expect(derive(cites)?.level).toBe('none_or_low');
+  });
 });

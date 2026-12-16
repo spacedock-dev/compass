@@ -961,7 +961,7 @@ function entryPhrase(entry: WorkEntry, plain = false): string {
                   : personAuthored(entry)
                     ? 'your message'
                     : 'an entry';
-  const at = nextNumber(entry.at);
+  const at = nextNumber(entry.subject === 'helper' ? entry.resultAt : entry.at);
   return at !== null && at > 0 ? `${kind} at ${clock(at)}` : kind;
 }
 

@@ -296,6 +296,27 @@ class LargeTranscriptTest(EntryNumbersTestCase):
 
 class ToolPositionTest(EntryNumbersTestCase):
     def test_a_reader_keeps_the_same_file_number_when_a_helper_returns(self) -> None:
+        call = self.session.call("Agent", {"prompt": "Review", "run_in_background": True})
+        self.session.result(
+            call, "body", tool_use_result={"agentId": "a1234567", "status": "async_launched"}
+        )
+        self.session.write(self.file("notes.md"))
+        self.session.rows[-1]["timestamp"] = self.session.rows[-2]["timestamp"]
+        old = self.positions()["notes.md"]
+        self.session._entry(
+            "attachment",
+            [],
+            attachment={
+                "commandMode": "task-notification",
+                "origin": {"kind": "task-notification", "producer": "session-task"},
+                "prompt": f"<task-notification><task-id>a1234567</task-id><tool-use-id>{call}</tool-use-id><status>completed</status></task-notification>",
+            },
+        )
+        self.session.rows[-1]["timestamp"] = self.session.rows[-3]["timestamp"]
+        self.assertEqual(old, self.positions()["notes.md"])
+        self.assertEqual(old, self.positions()["notes.md"])
+
+    def test_a_reader_keeps_a_file_number_after_a_later_return(self) -> None:
         call = self.session.call("Agent", {"prompt": "Review docs"})
         self.session.write(self.file("notes.md"))
         before = self.positions()["notes.md"]

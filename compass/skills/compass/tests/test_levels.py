@@ -464,7 +464,7 @@ class FloorTest(unittest.TestCase):
         facts = evidence([helper, wrote("w", SAVE + 5, "notes.md")], scan(written_paths=1))
         goal = criterion(reading.RESULT_CONSISTENT, "h")
         for row in (a_reading(goal=goal), a_reading(goal=goal, line_1=goal)):
-            self.assertEqual(levels.NONE_OR_LOW, analyze(row, facts).level)
+            self.assertEqual(levels.NOT_ENOUGH, analyze(row, facts).level)
         self.assertEqual(levels.NOT_ENOUGH, levels.live_level(facts, intent("Review docs")).level)
 
     def test_recorded_harness_facts_show_a_goal_and_its_line_with_no_passing_check(self) -> None:

@@ -8395,9 +8395,8 @@ No assignment, report text or new field leaves the machine.
 
 This amends [DEC-23](#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
 and [DEC-26](#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn).
-The reading judges relevance from the evidence it already has. Where it cannot tell
-which activity the run served, the answer is Can't tell. A citation can support that
-goal alone or an explicit outcome line, including beside a write under
+Where Compass cannot tell which activity the run served, the answer is Can't tell.
+A citation can support that goal alone or an explicit outcome line, including beside a write under
 [DEC-29, item 5](#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes).
 The other floor conditions still apply. The live estimate, automatic goal verdict,
 claims, unasked checks, monitor and history gain no evidence from this rule.
@@ -8405,13 +8404,27 @@ See the [board wording](design-calm-compass.md#glossary).
 
 The following are coordinator defaults. The owner may revisit them.
 
+- Before offering a generic citation, Compass must match exactly one run's assignment
+  locally to the sole goal or one explicit outcome line. The line or explanation must
+  name the delegated activity. No match or an ambiguous match means Can't tell.
+  No assignment text, excerpt, digest or label derived from it belongs in a prompt,
+  stored reading or serialized view.
+- The current matcher can compare paths and check results. It cannot distinguish
+  reviewing a file from fixing the same file, or bind a request to file an issue.
+  Until it can establish that link, Work lists verified returns but Compass offers
+  none to the model. A helper alone leaves the answer at Can't tell. The same rule
+  applies before the listing cap, beside a write and when replaying a saved citation.
 - Keep the [Attention launch](#amended-2026-10-04-owner-delegated-launches) separate.
   A successful pair in the bounded read supplies one `helper_finished` tool report.
   Keep launch time as `at`. Use the recorded return (`result_at`) for the window
   and the citation's position so a late return leaves existing numbers alone.
+  List returns before launches, newest return first.
 - On Claude Code, match Agent or Task by session, stream and call. Accept a completed
   result or an asynchronous launch followed by a matching successful harness notification
-  or structured TaskOutput. Neither `async_launched` nor `teammate_spawned` establishes a return.
+  or structured TaskOutput. A poll must follow the acknowledgement and identify the same
+  task. Reject conflicting terminal statuses and explicit non-helper tasks. Count matching
+  copies of a stream once and withhold conflicting copies.
+  Neither `async_launched` nor `teammate_spawned` establishes a return.
 - On Codex, a child's `task_complete` suffices without a parent receipt only when its
   turn start and end belong uniquely to a recorded parent launch. Check session,
   parent and child threads, launch identity and turn. An interrupted turn earns nothing.

@@ -330,8 +330,14 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
         goal.update(result=reading.RESULT_CONSISTENT, detail="The helper ran.")
         (analysis,) = case["context"]["sources"]["work"]["analysis_levels"]
         analysis.update(level="none_or_low", reasons=["floor-met"])
-        self.assertEqual("none_or_low", self.drawn(case)[1])
-        for end in (None, 99):
+        (entry,) = drift_view.work_entries(case["session"], {"facts": [fact]})
+        self.assertFalse(entry.work)
+        self.assertFalse(drift_view.check_supports(entry, reading.RESULT_CONSISTENT, 100))
+        fact["type"] = "agent_message"
+        (message,) = drift_view.work_entries(case["session"], {"facts": [fact]})
+        self.assertFalse(drift_view.check_supports(message, reading.RESULT_CONSISTENT, 100))
+        fact["type"] = "tool_report"
+        for end in (150, None, 99):
             fact["result_at"] = end
             self.assertNotEqual("none_or_low", self.drawn(case)[1])
 

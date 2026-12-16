@@ -7088,7 +7088,13 @@ class _ToolReportTally:
         # Item 4, amended 2026-10-04: failed, then passed, then written paths,
         # then no recorded result, newest first within each. The page shows the
         # kept ones in time order (orchestrator, 2026-09-24).
-        candidates.sort(key=lambda row: (row["rank"], -float(row["at"])))
+        candidates.sort(
+            key=lambda row: (
+                row["rank"],
+                row["subject"] == "launch",
+                -float(row["result_at"] if row["subject"] == "helper" else row["at"]),
+            )
+        )
         return candidates
 
     def _bound(self, entry: dict[str, Any], latest: dict[str, Any]) -> dict[str, Any]:
@@ -7675,6 +7681,7 @@ class _CheckScan(NamedTuple):
     session_dir: str = ""
     declared: project_scripts.Declarations | None = None
     ci_binding: _CiBinding | None = None
+    child_ids: tuple[str, ...] = ()
 
 
 # Programs whose arguments name the files they change, for a listed script's own name.
@@ -8164,6 +8171,7 @@ def _live_check_scan(
     paths = _admitted_subagent_paths(transcript_path, child_paths)
     paths.sort(key=lambda path: (-(_mtime(path) or 0), os.path.relpath(path, session_dir)))
     children: list[list[dict[str, Any]]] = []
+    child_ids: list[str] = []
     source_reads: list[tuple[str, runtime_io.TranscriptRead | None]] = [
         (transcript_path, parent_read)
     ]
@@ -8183,6 +8191,7 @@ def _live_check_scan(
         got = _scan_records(read) if read is not None else []
         if got:
             children.append(got)
+            child_ids.append(_child_id(path))
             read_ids.add(_child_id(path))
             if read is not None and read.complete:
                 complete_ids.add(_child_id(path))
@@ -8219,6 +8228,7 @@ def _live_check_scan(
         began_in,
         _declared_scripts(config, transcript_path, began_in, parent, children),
         _CiBinding(config, transcript_path, goal_texts, remotes),
+        tuple(child_ids),
     )
 
 
@@ -8237,7 +8247,7 @@ def _finished_helper(
         "title": "The helper ran. Its report and the outcome are unverified.",
         "source": source,
         "worker_kind": SUBAGENT_WORKER,
-        "rank": _SKILL_RANK,
+        "rank": 4,
         "_key": key,
         "_first_at": returned,
     }
@@ -8256,11 +8266,15 @@ def _helper_notice(record: dict[str, Any]) -> tuple[str, str, str] | None:
         or origin.get("producer") != "session-task"
         or not isinstance(text, str)
         or text.count("<task-notification>") != 1
+        or text.count("</task-notification>") != 1
         or not text.strip().endswith("</task-notification>")
     ):
         return None
     header = re.split(r"<(?:result|summary)>", text.strip(), maxsplit=1)[0]
-    if not header.startswith("<task-notification>") or any(
+    header = header.removesuffix("</task-notification>")
+    # Only complete, flat header fields are admissible. An attributed or nested
+    # report opener must never leave its contents looking like header fields.
+    if not re.fullmatch(r"<task-notification>(?:\s*<([a-z-]+)>[^<>]*</\1>)*\s*", header) or any(
         header.count(f"<{name}>") != 1 for name in ("task-id", "tool-use-id", "status")
     ):
         return None
@@ -8298,10 +8312,16 @@ class _HelperStream:
     notices: dict[tuple[str, str], tuple[float, str]] = dataclasses.field(default_factory=dict)
     outputs: dict[str, tuple[float, str]] = dataclasses.field(default_factory=dict)
     ambiguous: set[str] = dataclasses.field(default_factory=set)
+    acknowledged: dict[str, str] = dataclasses.field(default_factory=dict)
+    # An older dispatch can return last on the same tick. Preserve the
+    # transcript order of terminal records independently of launch order.
+    arrivals: dict[str, None] = dataclasses.field(default_factory=dict)
 
     def add(self, record: dict[str, Any], at: float) -> None:
         if notice := _helper_notice(record):
             call, task, status = notice
+            if call in self.results and self.results[call][1] == task:
+                self.arrivals[call] = None
             first = self.notices.setdefault((call, task), (at, status))
             if first[1] != status:
                 self.ambiguous.add(call)
@@ -8323,7 +8343,10 @@ class _HelperStream:
         elif block.get("name") in ("Agent", "Task"):
             self.calls[call] = at
         elif block.get("name") == "TaskOutput" and isinstance(args.get("task_id"), str):
-            self.polls[call] = (args["task_id"], at)
+            task = args["task_id"]
+            if task not in self.acknowledged:
+                self.ambiguous.add(call)
+            self.polls[call] = (task, at)
         else:
             self.ambiguous.add(call)
 
@@ -8337,6 +8360,10 @@ class _HelperStream:
                 and started <= at
                 and state in ("completed", "failed", "killed")
             ):
+                if output.get("task_type", "local_agent") != "local_agent":
+                    state = "conflict"
+                if task in self.acknowledged:
+                    self.arrivals[self.acknowledged[task]] = None
                 first = self.outputs.setdefault(call, (at, state))
                 if first[1] != state:
                     self.ambiguous.add(call)
@@ -8352,6 +8379,9 @@ class _HelperStream:
             self.ambiguous.add(call)
             return
         self.results.setdefault(call, (at, agent, status))
+        self.acknowledged[agent] = call
+        if status == "completed":
+            self.arrivals[call] = None
 
     def finished(self, session: str, stream: str) -> Iterator[dict[str, Any]]:
         # A TaskOutput result names the task alone. It cannot disambiguate two
@@ -8359,24 +8389,27 @@ class _HelperStream:
         counts = Counter(agent for _, agent, _ in self.results.values())
         polled: dict[str, tuple[float, str]] = {}
         for poll, answer in self.outputs.items():
-            if poll not in self.ambiguous:
-                task = self.polls[poll][0]
-                first = polled.setdefault(task, answer)
-                if first[1] != answer[1]:
-                    polled[task] = (answer[0], "conflict")
-        for call, (ack, agent, status) in self.results.items():
+            task, started = self.polls[poll]
+            owner = self.acknowledged.get(task)
+            if owner is None or started < self.results[owner][0]:
+                continue
+            first = polled.setdefault(task, answer)
+            if poll in self.ambiguous or first[1] != answer[1]:
+                polled[task] = (answer[0], "conflict")
+        for call in self.arrivals:
+            ack, agent, status = self.results[call]
             if call in self.ambiguous or ack < self.calls[call]:
                 continue
-            returned = ack
-            if status == "async_launched":
-                ends = [
-                    self.notices.get((call, agent)),
-                    polled.get(agent) if counts[agent] == 1 else None,
-                ]
-                valid = [end for end in ends if end and end[0] >= ack]
-                if not valid or any(state != "completed" for _, state in valid):
-                    continue
-                returned = min(valid)[0]
+            ends = [
+                self.notices.get((call, agent)),
+                polled.get(agent) if counts[agent] == 1 else None,
+            ]
+            if status == "completed":
+                ends.append((ack, status))
+            valid = [end for end in ends if end and end[0] >= ack]
+            if not valid or any(state != "completed" for _, state in valid):
+                continue
+            returned = min(valid)[0]
             yield _finished_helper(
                 "Claude helper launch and return",
                 (session, stream, call),
@@ -8385,22 +8418,38 @@ class _HelperStream:
             )
 
 
-def _claude_helpers(
-    rows: list[dict[str, Any]], session: str, *, sidechain: bool
-) -> Iterator[dict[str, Any]]:
-    streams: dict[str, _HelperStream] = {}
+def _helper_stream(rows: list[dict[str, Any]], session: str, child: str = "") -> _HelperStream:
+    pairs = _HelperStream()
     for record in rows:
-        if record.get("sessionId") != session or record.get("isSidechain") is not sidechain:
+        if (
+            record.get("sessionId") != session
+            or record.get("session_id", session) != session
+            or record.get("isSidechain") is not bool(child)
+            or record.get("agentId", "") != child
+        ):
             continue
-        stream = record.get("agentId") if sidechain else "parent"
         at = _record_timestamp(record)
-        if not isinstance(stream, str) or not stream or not at or at <= 0:
-            continue
-        if stream not in streams:
-            streams[stream] = _HelperStream()
-        streams[stream].add(record, at)
-    for stream, pairs in streams.items():
-        yield from pairs.finished(session, stream)
+        if at and at > 0:
+            pairs.add(record, at)
+    return pairs
+
+
+def _claude_helpers(scan: _CheckScan) -> Iterator[dict[str, Any]]:
+    if scan.parent_failed:
+        return
+    session = os.path.basename(scan.source_reads[0][0]).removesuffix(".jsonl")
+    yield from _helper_stream(scan.parent, session).finished(session, "parent")
+    # Workflow and flat layouts can hold copies. Compare the joins before
+    # publishing any of them, including failures that produced no return.
+    streams: dict[str, _HelperStream] = {}
+    conflicts: set[str] = set()
+    for child, rows in zip(scan.child_ids, scan.children, strict=True):
+        pairs = _helper_stream(rows, session, child)
+        if streams.setdefault(child, pairs) != pairs:
+            conflicts.add(child)
+    for child, pairs in streams.items():
+        if child not in conflicts:
+            yield from pairs.finished(session, child)
 
 
 def _tally_of(  # noqa: PLR0913 - the scan's own facts ride beside what it reads
@@ -8416,6 +8465,7 @@ def _tally_of(  # noqa: PLR0913 - the scan's own facts ride beside what it reads
     declared: project_scripts.Declarations | None = None,
     ci_binding: _CiBinding | None = None,
     compass_calls: frozenset[str] = frozenset(),
+    helpers: Iterable[dict[str, Any]] = (),
 ) -> _ToolReportTally:
     """One tally over a parent's calls and its subagents', in call time order.
 
@@ -8440,11 +8490,7 @@ def _tally_of(  # noqa: PLR0913 - the scan's own facts ride beside what it reads
     tally.named_unread = named_unread
     tally.parent_failed = parent_failed
     tally.orphan_unread = orphan_unread
-    session = next((r.get("sessionId") for r in parent if r.get("sessionId")), None)
-    if isinstance(session, str) and not parent_failed:
-        tally.helpers.extend(_claude_helpers(parent, session, sidechain=False))
-        for child in subagents:
-            tally.helpers.extend(_claude_helpers(child, session, sidechain=True))
+    tally.helpers.extend(helpers)
     tally.completed_launch_calls = _stream_completed_background_calls(parent, subagents)
     for call in _merged_check_calls(parent, subagents):
         tally.add(*call)
@@ -8587,6 +8633,7 @@ def _tally_from_scan(scan: _CheckScan) -> _ToolReportTally:
         declared=scan.declared,
         ci_binding=scan.ci_binding,
         compass_calls=_compass_launcher_calls(scan),
+        helpers=_claude_helpers(scan),
     )
 
 
@@ -8683,7 +8730,9 @@ class _CodexRead:
     ends: dict[str, float] = dataclasses.field(default_factory=dict)
     # Child threads the read names by their own ids ("" where an item names none), and how many
     # `spawn_agent` calls it holds; `_codex_children` compares both with the rollouts it found.
-    launches: dict[str, list[tuple[str, float]]] = dataclasses.field(default_factory=dict)
+    launches: dict[str, list[tuple[str, float, str]]] = dataclasses.field(default_factory=dict)
+    invalid_launches: set[str] = dataclasses.field(default_factory=set)
+    launch_threads: dict[str, str] = dataclasses.field(default_factory=dict)
     threads: set[str] = dataclasses.field(default_factory=set)
     spawns: int = 0
     # The `spawn_agent` calls whose output says the spawn failed, by call id: no child follows them.
@@ -9010,18 +9059,10 @@ def codex_calls(rollout: list[dict[str, Any]]) -> _CodexRead:  # noqa: C901 - on
         item_type, item_id = item.get("type"), item.get("id")
         if item_type in _CODEX_SUBAGENT_ITEMS:
             thread = item.get("agent_thread_id")
-            started = _codex_ms(payload.get("started_at_ms"))
-            if (
-                item_type == "SubAgentActivity"
-                and item.get("kind") == "started"
-                and isinstance(thread, str)
-                and thread
-                and isinstance(item_id, str)
-                and item_id
-                and started
-                and payload.get("thread_id") == records.as_dict(rollout[0].get("payload")).get("id")
-            ):
-                found.launches.setdefault(thread, []).append((item_id, started))
+            if item_type == "SubAgentActivity" and item.get("kind") == "started":
+                _record_dispatch(
+                    found, records.as_dict(rollout[0].get("payload")).get("id"), payload, item
+                )
             found.threads.add(thread if isinstance(thread, str) and thread else "")
             continue
         if isinstance(item_id, str) and item_id:
@@ -9167,13 +9208,111 @@ def _codex_child_calls(
     return [own[key] for key in child.unreturned]
 
 
-def _child_turns(
-    rows: list[dict[str, Any]], thread: str
-) -> tuple[dict[str, float], dict[str, float]]:
-    starts: dict[str, float] = {}
+def _agrees(fields: dict[str, Any], **expected: str) -> bool:
+    return all(fields.get(key, value) == value for key, value in expected.items())
+
+
+def _record_dispatch(
+    found: _CodexRead, root: Any, payload: dict[str, Any], item: dict[str, Any]
+) -> None:
+    thread = item.get("agent_thread_id")
+    call = item.get("id")
+    turn = payload.get("turn_id")
+    started = _codex_ms(payload.get("started_at_ms"))
+    if not isinstance(thread, str) or not thread:
+        found.invalid_launches.add("")
+        return
+    if (
+        not isinstance(call, str)
+        or not call
+        or not isinstance(turn, str)
+        or not turn
+        or not started
+        or payload.get("thread_id") != root
+        or not _agrees(payload, session_id=root, call_id=call, root_turn_id=turn)
+        or not _agrees(item, call_id=call, turn_id=turn, session_id=root)
+        or not _agrees(
+            records.as_dict(payload.get("turn_attribution")), turn_id=turn, root_turn_id=turn
+        )
+    ):
+        found.invalid_launches.add(thread)
+        return
+    if call in found.launch_threads:
+        found.invalid_launches.update((thread, found.launch_threads[call]))
+    found.launch_threads[call] = thread
+    found.launches.setdefault(thread, []).append((call, started, turn))
+
+
+def _turn_matches(
+    payload: dict[str, Any], root: str, thread: str, turn: str, dispatch: tuple[str, float, str]
+) -> bool:
+    call, _, parent_turn = dispatch
+    attribution = payload.get("turn_attribution", {})
+    return isinstance(attribution, dict) and all(
+        _agrees(
+            fields,
+            session_id=root,
+            root_thread_id=root,
+            parent_thread_id=root,
+            thread_id=thread,
+            turn_id=turn,
+            parent_turn_id=parent_turn,
+            root_turn_id=parent_turn,
+            call_id=call,
+            parent_call_id=call,
+        )
+        for fields in (payload, attribution)
+    )
+
+
+def _codex_helpers(
+    root: str,
+    parent: str,
+    thread: str,
+    launches: list[tuple[str, float, str]],
+    rows: list[dict[str, Any]],
+) -> Iterator[dict[str, Any]]:
+    # Validate the entire sequence before yielding. Skipping one bad interval
+    # would let its neighbour inherit a completion in the same thread.
+    if not launches or not rows or parent != root or thread == root:
+        return
+    meta = records.as_dict(rows[0].get("payload"))
+    spawn = records.as_dict(
+        records.as_dict(records.as_dict(meta.get("source")).get("subagent")).get("thread_spawn")
+    )
+    call, _, turn = launches[0]
+    if (
+        rows[0].get("type") != "session_meta"
+        or meta.get("id") != thread
+        or not _agrees(meta, session_id=root, thread_id=thread)
+        or not all(
+            _agrees(
+                fields,
+                parent_thread_id=root,
+                root_thread_id=root,
+                parent_call_id=call,
+                call_id=call,
+                parent_turn_id=turn,
+                root_turn_id=turn,
+            )
+            for fields in (meta, spawn)
+        )
+    ):
+        return
+    yield from _paired_turns(root, thread, launches, rows[1:])
+
+
+def _paired_turns(  # noqa: C901, PLR0912 - refuse the sequence at its first ambiguous endpoint
+    root: str, thread: str, launches: list[tuple[str, float, str]], rows: list[dict[str, Any]]
+) -> Iterator[dict[str, Any]]:
+    turns: dict[str, tuple[str, float, str]] = {}
     ends: dict[str, float] = {}
-    aborted: set[str] = set()
+    failed: set[str] = set()
+    current = ""
+    previous = 0.0
     for row in rows:
+        if row.get("type") == "session_meta":
+            return
         payload = records.as_dict(row.get("payload"))
         kind = payload.get("type")
         if row.get("type") != "event_msg" or kind not in (
@@ -9184,62 +9323,34 @@ def _child_turns(
             continue
         turn = payload.get("turn_id")
         at = _record_timestamp(row)
-        if (
-            not isinstance(turn, str)
-            or not turn
-            or not at
-            or payload.get("thread_id", thread) != thread
-        ):
-            return {}, {}
+        if not isinstance(turn, str) or not turn or not at or at < previous:
+            return
         if kind == "task_started":
-            if turn in starts:
-                return {}, {}
-            starts[turn] = at
-        elif (
-            kind == "turn_aborted"
-            or turn not in starts
-            or payload.get("error")
-            or payload.get("status", "completed") != "completed"
-        ):
-            aborted.add(turn)
-        else:
+            if turn in turns or len(turns) >= len(launches) or (current and current not in ends):
+                return
+            dispatch = launches[len(turns)]
+            if not previous < dispatch[1] <= at:
+                return
+            turns[turn] = dispatch
+            current = turn
+        if turn != current or not _turn_matches(payload, root, thread, turn, turns[turn]):
+            return
+        if kind != "task_started":
             ends.setdefault(turn, at)
-    return starts, {turn: end for turn, end in ends.items() if turn not in aborted}
-
-
-def _codex_helpers(
-    root: str,
-    parent: str,
-    thread: str,
-    launches: list[tuple[str, float]],
-    rows: list[dict[str, Any]],
-) -> Iterator[dict[str, Any]]:
-    """A thread may be reused. Match each recorded start to exactly one turn
-    before the next dispatch, including interrupted turns in the accounting."""
-    meta = records.as_dict(rows[0].get("payload"))
-    if (
-        not launches
-        or rows[0].get("type") != "session_meta"
-        or meta.get("id") != thread
-        or meta.get("session_id", root) != root
-        or parent != root
-        or thread == root
-    ):
+            if (
+                kind == "turn_aborted"
+                or payload.get("error")
+                or payload.get("status", "completed") != "completed"
+            ):
+                failed.add(turn)
+        previous = at
+    if len(turns) != len(launches):
         return
-    starts, ends = _child_turns(rows, thread)
-    if len(starts) != len(launches) or len({call for call, _ in launches}) != len(launches):
-        return
-    for index, ((call, at), (turn, start)) in enumerate(zip(launches, starts.items(), strict=True)):
-        end = ends.get(turn)
-        if (
-            end is None
-            or not 0 < at <= start <= end
-            or (index + 1 < len(launches) and launches[index + 1][1] <= end)
-        ):
-            continue
-        yield _finished_helper(
-            "Codex helper launch and return", (root, thread, call, turn), at, end
-        )
+    for turn, (call, started, _) in turns.items():
+        if turn in ends and turn not in failed:
+            yield _finished_helper(
+                "Codex helper launch and return", (root, thread, call, turn), started, ends[turn]
+            )
 
 
 def _codex_children(
@@ -9292,7 +9403,11 @@ def _codex_children(
         if not scan.read.complete:
             found = found._replace(horizon=_later(found.horizon, _oldest_at(scan.rollout) or mtime))
         parents[path] = scan.parent
-        if counts[thread] == 1 and scan.read.complete:
+        if (
+            counts[thread] == 1
+            and scan.read.complete
+            and not root.invalid_launches.intersection(("", thread))
+        ):
             helpers.extend(
                 _codex_helpers(
                     root_thread, scan.parent, thread, root.launches.get(thread, []), scan.rollout
@@ -9410,6 +9525,8 @@ def _codex_tally(
         and head.get("type") == "session_meta"
         and meta.get("id") == root
         and meta.get("session_id", root) == root
+        and meta.get("thread_id", root) == root
+        and not any(row.get("type") == "session_meta" for row in scan.rollout[1:])
     ):
         tally.helpers.extend(children.helpers)
     tally.reads_from = children.horizon
@@ -10050,6 +10167,7 @@ def _frozen_check_scan(config: RuntimeConfig, transcript_path: str, until: float
         key=lambda path: os.path.relpath(path, session_dir),
     )
     children: list[list[dict[str, Any]]] = []
+    child_ids: list[str] = []
     source_reads: list[tuple[str, runtime_io.TranscriptRead | None]] = [
         (transcript_path, parent_read)
     ]
@@ -10068,6 +10186,7 @@ def _frozen_check_scan(config: RuntimeConfig, transcript_path: str, until: float
             got = _scan_records(read)
             if got:
                 children.append(got)
+                child_ids.append(_child_id(path))
                 read_ids.add(_child_id(path))
                 continue
             if read.byte_end and not read.lines:
@@ -10094,6 +10213,7 @@ def _frozen_check_scan(config: RuntimeConfig, transcript_path: str, until: float
         began_in,
         _declared_scripts(config, transcript_path, began_in, parent, children),
         _CiBinding(config, transcript_path),
+        tuple(child_ids),
     )
 
 
@@ -10321,6 +10441,7 @@ def frozen_claude_checks(
         declared=scan.declared,
         ci_binding=scan.ci_binding,
         compass_calls=_compass_launcher_calls(scan),
+        helpers=_claude_helpers(scan),
     )
     facts = [
         _semantic_fact_from_event(row, str(row["kind"]), _SEMANTIC_FACT_TYPES[row["kind"]], "")

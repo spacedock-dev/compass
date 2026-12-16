@@ -630,7 +630,7 @@ export function workList(input: WorkListInput): WorkList {
   const datedEarlier = new Set(earlier);
   const turnOf = lastTurn(session, all);
   const rows = all.map((entry): WorkRow => {
-    const stamp = nextNumber(entry.at);
+    const stamp = nextNumber(entry.subject === 'helper' ? entry.resultAt : entry.at);
     const n =
       numbers.get(entry) ?? (ordinals && datedEarlier.has(entry) ? entryLabel(entry) : null);
     const copied = readingCopied(entry);
@@ -665,7 +665,7 @@ export function workList(input: WorkListInput): WorkList {
           ? ` · ${entry.actorClaim}`
           : ''),
       at: ((): string => {
-        const age = durationSince(input.generated, entry.at);
+        const age = durationSince(input.generated, stamp);
         return age === null ? 'time not published' : `${age} ago`;
       })(),
       turn: Boolean(

@@ -323,7 +323,9 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
                 and session.get(codex_holds.PROMPT_FIELDS, []) is None
             ),
             read_only=(read_only := reading.read_only_report(fact)),
-            work=not read_only and _work_on(session.get("harness"), fact.get("type")),
+            work=not read_only
+            and fact.get("subject") != "helper"
+            and _work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
             before_last_change=fact.get("before_last_change") is True,
@@ -768,18 +770,10 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
         not report or entry.cannot_fail or entry.read_only
     ):
         return False
-    if not report and entry.subject not in ("check", "helper"):
-        return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))
     if entry.subject == "helper":
-        start, end = _number(entry.at), _number(entry.result_at)
-        return (
-            report
-            and result == reading.RESULT_CONSISTENT
-            and start is not None
-            and end is not None
-            and 0 < start <= end
-            and end >= (window_start or 0)
-        )
+        return False
+    if not report and entry.subject != "check":
+        return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))
     if entry.subject in ("pr", "skill"):
         at = _evidence_at(entry)
         return (
@@ -975,8 +969,7 @@ def criterion(  # noqa: C901, PLR0912, PLR0913, PLR0915 - one arm per rule, as t
         supporting = [
             entry
             for entry in cited
-            if (entry.subject != "helper" or key == "goal" or _outcome_line(key))
-            and check_supports(
+            if check_supports(
                 entry,
                 result,
                 window_start,
