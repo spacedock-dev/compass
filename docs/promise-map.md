@@ -11,35 +11,10 @@ It is written for someone who runs several coding agents at once and cannot see 
 Nine or ten terminal tabs, three of them waiting on a question nobody noticed, one burning the
 week's quota on the wrong branch.
 
-## How a new user gets there
-
-Four steps, and only the first two are required.
-
-1. Install the plugin. For Claude Code that is `claude plugin marketplace add spacedock-dev/marketplace`
-   followed by `claude plugin install compass@spacedock`. Codex, Antigravity and Gemini CLI each
-   have a one-line equivalent in the [README](../README.md). There is nothing to install alongside
-   it: the server is Python 3.12 or newer and stdlib only, and it runs standalone with no harness
-   plugin at all.
-2. Say "open compass". A local dashboard opens at `http://127.0.0.1:4553`, and it maps every
-   harness it finds on the machine regardless of which one launched it. No account, no cloud
-   service, no repository token. The server binds IPv4 loopback and nothing else.
-3. Open a session, set a goal and press Check progress to compare its recorded work with your
-   goal. How goals work on the Goal card explains what the check reads and where it stops,
-   including what it can read against when you haven't described what done looks like.
-
-   Sessions separates active work from recent history and gives each session its goal beside
-   what it is doing now, with its agent, project and start time. A session waiting on you is
-   marked as waiting and shows what it is waiting for. A recorded departure brings a session forward without counting it as active.
-   The orientation and how-to stay visible after a session has been checked. Projects, one click
-   away, groups the sessions by the label their harness publishes and lists the projects under
-   Active today or No recent activity.
-4. For optional setup, see the lifecycle hooks for desktop notifications, Antigravity's status
-   line for working state and quota, and Claude Code's status line for quota.
-   [Setup guide](../HOW_TO_USE.md)
-
-The moment worth waiting for is step 3, and it is not the layout. It is the first time the board
-shows you a second agent that has been blocked on you for eleven minutes while you were watching
-the first one. No single harness can tell you that, because no single harness can see the others.
+To get started, follow the [quick start](../README.md#quick-start) in the README. The moment worth
+waiting for is not the layout. It is the first time the board shows you a second agent that has been
+blocked on you for eleven minutes while you were watching the first one. No single harness can tell
+you that, because no single harness can see the others.
 
 ## The five questions of a day
 

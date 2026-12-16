@@ -11,12 +11,6 @@ Run as many coding agents as you like. Compass tells you which ones need you, wh
 and when it is safe to walk away. One local screen, every harness you use, and nothing leaves your
 machine that you cannot switch off.
 
-Open a session, set a goal and press Check progress to compare its recorded work
-with your goal. How goals work on the Goal card explains what the check reads and where it stops,
-including what it can read against when you haven't described what done looks like. The Claude reader's
-accuracy check has not passed, and its latest correction is unmeasured, so read a level as an
-account of the evidence, not a measurement.
-
 It answers five questions, in the order a working day hits them. Which of my agents are running.
 What is each one doing, and when should I come back. Is anything waiting on me. Will I hit the quota
 wall before the work finishes. Did anything die quietly.
@@ -32,17 +26,36 @@ either historical or live sessions depending on the account.
 
 This repo contains one plugin, `compass`, the agent cartography dashboard skill.
 
----
+## Quick start
 
-## Upgrading from before 2.0
+1. **Install.** Pick your row in [the install table](#install). Claude Code is two commands. Nothing
+   else is needed beyond Python 3.12 or newer (the binary carries its own), and there is no
+   account, cloud service or repository token.
+2. **Open the board.** Ask your agent to "open compass" (`$compass` in Codex), or start the dashboard
+   yourself and open `http://127.0.0.1:4553/`. It maps every harness it finds on the machine,
+   whichever one launched it, and listens on `127.0.0.1` only.
+3. **See an example.** Choose See an example above the Sessions list or in Help to read a completed
+   progress check in a view-only session, before you run anything of your own.
+4. **Check progress.** Open a session, set a goal and press Check progress to compare its recorded
+   work with your goal. How goals work on the Goal card explains what the check reads and where it
+   stops, including what it can read against when you haven't described what done looks like. The
+   Claude reader's accuracy check has not passed, and its latest correction is unmeasured, so read a
+   level as an account of the evidence, not a measurement.
 
-Before 2.0, `--unasked-readings` checked only Codex sessions, and it waited for a Codex permission first. Since 2.0 it also checks Claude Code sessions, and those checks need no separate permission. If you started Compass with the flag before 2.0, Claude Code sessions are now included.
+Upgrading: [GitHub Releases](https://github.com/spacedock-dev/compass/releases) lists what changed in
+each version. A pre-2.0 `--unasked-readings` flag now also checks Claude Code sessions, with no
+separate permission and still off by default; [SECURITY.md](SECURITY.md#unasked-checks) says what it sends.
 
-Each Claude Code check sends the goal you typed, your messages in that session, and any check or command that failed, with its exit status and the end of its output. It does not send the agent's replies or the checks that passed. Compass runs the Claude Code CLI on your machine, so the words reach Anthropic under your own Claude Code sign-in and count against your AI allowance. [SECURITY.md](SECURITY.md#unasked-checks) states the exact limits, and [MANUAL.md](MANUAL.md#model-use-and-quota) owns the flag.
+## Where to read next
 
-The flag is still off by default. Pause all AI use in the page, or start Compass with `--no-observer-model`, to stop checks.
-
-Compass also keeps session summaries in `compass-summaries.json`, in its home folder (`COMPASS_HOME`, or `.compass` in your home directory). A file this build cannot read, such as one an unreleased build wrote, reads as unavailable, and saves never overwrite it. To remove it, stop the dashboard and run `--forget`. That also deletes your observation history, recorded session ends and all stored summaries, and it pauses all AI use and turns summaries off, so read its row in [MANUAL.md](MANUAL.md#history-and-annotations) first.
+| You want to | Read |
+|---|---|
+| Get started | The quick start above, then [How Compass works](docs/how-it-works.md) and [What Compass promises](docs/promise-map.md) |
+| Use it every day | [Compass from a terminal](HOW_TO_USE_TERMINAL.md), [the skills](#2-skills), and [what the board's words mean](compass/skills/compass/reference/dashboard.md#words-on-the-board) |
+| Set up a feature | [The how-to guides](docs/how-to/README.md), in the order most people need them, and [HOW_TO_USE.md](HOW_TO_USE.md) for what a person configures by hand |
+| Look something up | [The command manual](MANUAL.md), [COMPATIBILITY.md](COMPATIBILITY.md) for what works on which harness and platform, and the references for [dashboard](compass/skills/compass/reference/dashboard.md), [goals and progress checks](compass/skills/compass/reference/intent-and-drift.md), [notifications](compass/skills/compass/reference/notifications.md) and [options](compass/skills/compass/reference/options.md) |
+| Know what leaves your machine | [What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine), then [SECURITY.md](SECURITY.md) in full |
+| Work on Compass | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 ---
 
@@ -69,7 +82,7 @@ never hears about permission prompts, Codex approvals or questions until you add
 | Codex | From the clone: `codex plugin marketplace add .`, then `codex plugin add compass@compass-marketplace`. Restart Codex. | Ask "open compass", or run `$compass` |
 | Antigravity / AGY | From the clone: `agy plugin install "$PWD/compass"`. Restart AGY. | Ask "open compass" |
 | Gemini CLI | From the clone: `gemini extensions install "$PWD/compass-gemini"`. Restart Gemini CLI. It carries hooks only, so there is no skill to ask. | Start the dashboard from the clone: `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon`, then open `http://127.0.0.1:4553/` |
-| Droid | From the clone: `droid plugin install "$PWD/compass-droid"`. Droid 1.33.0 refused a folder path (`Invalid plugin format`), so its hooks may not install; [Droid hooks](HOW_TO_USE.md#install-or-migrate-droid-hooks) has the procedure. The dashboard needs none of it. | Start the dashboard from the clone as in the Gemini row, then open `http://127.0.0.1:4553/` |
+| Droid | From the clone: `droid plugin install "$PWD/compass-droid"`. Droid 1.33.0 refused a folder path (`Invalid plugin format`), so its hooks may not install; [Droid hooks](HOW_TO_USE.md#install-or-migrate-droid-hooks) has the procedure. The dashboard needs none of it. | `python3 compass/skills/compass/launch.py compass/skills/compass/server.py --daemon` from the clone, then open `http://127.0.0.1:4553/` |
 | Homebrew | `brew install spacedock-dev/tap/compass` (macOS or Linux). Dashboard alone. | `spacedock-compass --daemon`, then open `http://127.0.0.1:4553/` |
 | A release archive | [Download and verify one](#standalone-binary). Dashboard alone. | `./compass/compass --daemon` from the folder you unpacked it in, then open `http://127.0.0.1:4553/` |
 
@@ -139,20 +152,15 @@ You can also read a Codex session's project brief from your own terminal.
 Compass is a small Python server that runs on your machine. It reads the session records your agents
 already write, never changes them, and serves one dashboard at `http://127.0.0.1:4553/`.
 
-Six kinds of traffic can leave your machine, and you can switch off each one. The quota reading
-is on by default: it sends your login token to your vendor, and no session content. Model calls, CI
-check reads and counts-only reach nudges start from something you do. A tracker source for Work map
-enables automatic reads through its installed CLI, such as `gh` for GitHub. Use
-`--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off
-**Look for new versions once a day** in Settings, or use `--no-update-check`. What each
-one sends, and how to stop it, is in
-[What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine);
-[SECURITY.md](SECURITY.md#scope) is the authority on all six. The server listens only on `127.0.0.1`. `--host`
-exposes it to your network with no password, so read that section before you use it.
+Six kinds of traffic can leave your machine, and you can switch off each one. Only the quota reading
+and the daily release lookup are on by default. Model calls, CI check reads and counts-only reach nudges
+start from something you do, and a Work map tracker source reads GitHub or Linear through their own
+CLIs until `--no-plan-trackers` stops it. [What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine)
+says what each sends; [SECURITY.md](SECURITY.md#scope) is the authority. The server listens only on
+`127.0.0.1`. `--host` exposes it to your network with no password, so read that section before you use it.
 
-[How Compass works](docs/how-it-works.md) walks through a progress check in the example, lists
-what can leave your machine and how to stop it, and explains the dashboard's tabs. To see a
-completed check on the board, choose See an example above the Sessions list or in Help.
+[How Compass works](docs/how-it-works.md) walks through a progress check in the example and explains
+the dashboard's tabs.
 
 Work map puts goals and items from your files and configured trackers
 beside the sessions doing the work. Compass reads GitHub and Linear through their own CLIs. Linear can supply
@@ -167,29 +175,14 @@ browser on the Compass computer.
 The Compass plugin for Paseo shows a session's goal and progress check in Paseo's Explorer, from a
 dashboard on the computer running Paseo's daemon. [Use Compass in Paseo](docs/how-to/08-paseo-plugin.md).
 
-The [skill body](compass/skills/compass/SKILL.md) holds terminal actions and start, status and stop.
-Its bundled references cover [data sources and session states](compass/skills/compass/reference/dashboard.md),
-[Goals and progress checks](compass/skills/compass/reference/intent-and-drift.md),
-[notifications](compass/skills/compass/reference/notifications.md), and
-[options and troubleshooting](compass/skills/compass/reference/options.md).
-
-## 4. Validation
-
-The canonical pre-PR suite lives in [AGENTS.md](AGENTS.md#pre-pr-checks): lint, types,
-frontend lint, types and tests, the contract validator, tests under coverage, and the native plugin validators.
-`python3 scripts/pre_pr.py` runs the part of it a change can fail, and `--all` runs all of it.
-Contributors should start from [CONTRIBUTING.md](CONTRIBUTING.md), which walks through setting it up.
-
-See [COMPATIBILITY.md](COMPATIBILITY.md) for the cross-platform contract.
-
-## 5. Contributing
+## 4. Contributing
 
 Contributions are welcome, and new harness support is especially useful. Start with
-[CONTRIBUTING.md](CONTRIBUTING.md) for setup, validation, and PR conventions. This project follows
+[CONTRIBUTING.md](CONTRIBUTING.md) for setup, [validation](CONTRIBUTING.md#before-you-open-a-pr), and PR conventions. This project follows
 the [Contributor Covenant Code of Conduct](CODE_OF_CONDUCT.md). Please report security issues
 privately, as described in [SECURITY.md](SECURITY.md).
 
-## 6. License
+## 5. License
 
 Compass's code and documentation are licensed under the [Apache License 2.0](LICENSE). See
 [NOTICE](NOTICE) for attribution. Compass bundles one variable Inter face in three subsets. Its

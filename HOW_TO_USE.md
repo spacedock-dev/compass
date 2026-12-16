@@ -9,17 +9,7 @@ Antigravity's status line, a relocated store. This page has those procedures.
 Every command and snippet here was run before it was written down. Where something could not be
 run, it says so.
 
-This page owns none of the following, and links to it instead:
-
-| For | Read |
-|---|---|
-| Installing the plugin, per harness | [README.md](README.md#1-how-to-set-up) |
-| Reading the board: session states, display modes, the queue of things waiting on you, starting and stopping | [compass/skills/compass/SKILL.md](compass/skills/compass/SKILL.md) |
-| What works on which harness and which platform, and what was measured | [COMPATIBILITY.md](COMPATIBILITY.md) |
-| What is read, what is sent, and what granting a permission means | [SECURITY.md](SECURITY.md) |
-| Using Compass from a terminal day to day, and how it differs from the board | [HOW_TO_USE_TERMINAL.md](HOW_TO_USE_TERMINAL.md) |
-| Step-by-step guides in order, including Work map | [docs/how-to](docs/how-to/README.md) |
-| Working on Compass itself | [CONTRIBUTING.md](CONTRIBUTING.md) |
+Where to find everything else is in the [README's map](README.md#where-to-read-next).
 
 ## Find the copy your commands will run
 
@@ -427,6 +417,10 @@ Install Droid hooks from `compass-droid/`:
 ```bash
 droid plugin install /path/to/compass-droid
 ```
+
+Droid 1.33.0 refused a folder path here (`Invalid plugin format`, asking for `plugin@marketplace`),
+and no Droid marketplace lists Compass. The dashboard needs none of these hooks, and still maps
+Droid's sessions.
 
 Restart Droid after installation.
 
