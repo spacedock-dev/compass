@@ -1499,7 +1499,7 @@ class ATeammatesUnreadRecordReachesTheCutoff(ReadingTestCase):
 
     def test_the_cutoff_says_the_teammates_record_was_not_read(self) -> None:
         cutoff = self._reading()["cutoff"]
-        self.assertIn("at least 1 other command", cutoff)
+        self.assertIn("at least 1 shell call without a check", cutoff)
         self.assertIn(
             "The record of 1 helper this session started was not read, so its checks, commands "
             "and file writes may be missing from these counts.",

@@ -496,6 +496,8 @@
               "unknown_flags": 0,
               "window_start": 1899996340.0,
               "window_written_paths": 0,
+              "work_commands": 0,
+              "work_results": 0,
               "write_attempts": 0,
               "written_paths": 0
             }
@@ -512,7 +514,7 @@
     },
     "headers": {
       "Cache-Control": "no-store",
-      "Content-Length": "8980",
+      "Content-Length": "9015",
       "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
       "Content-Type": "application/json"
     },
