@@ -12,19 +12,20 @@ It pays off on unattended runs. An attended session usually does not call the to
 ending its turn already reaches you. That was measured both ways, so do not install this
 expecting your next attended session to start asking questions.
 
-## Before either harness
+## Before you start
 
-A dashboard has to be running, or the tool has nowhere to put the question and answers the session
-with a decline saying so. [Start, check and stop the dashboard](../../HOW_TO_USE_TERMINAL.md#start-check-and-stop-the-dashboard) says how to start one.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
+- A running dashboard. Without one the tool has nowhere to put the question and declines. [Start, check and stop the dashboard](../../HOW_TO_USE_TERMINAL.md#start-check-and-stop-the-dashboard) says how.
+- **Security.** The option you click goes back into the session, so its model provider sees it. [The ask lane](../../SECURITY.md#the-ask-lane-ask_operator) has the full account.
 
-Your installed copy has to contain `mcp_server.py`, beside `server.py` in the skill directory. If it
-is missing, your release predates the ask lane and no amount of configuration will help:
+Your copy has to contain `mcp_server.py`, beside `server.py`. If it is missing, your release
+predates the ask lane and no configuration will help:
 
 ```bash
 ls "$SKILL/mcp_server.py"
 ```
 
-The examples below use port 4601, because that is where they were run. The default is 4553.
+The examples below use port 4601, where they were run. The default is 4553.
 
 ## Claude Code: nothing to register, one permission to grant
 
@@ -56,8 +57,7 @@ told:
 Claude requested permissions to use mcp__plugin_compass_compass__ask_operator, but you haven't granted it yet.
 ```
 
-Interactively that arrives as a prompt you can answer. In an unattended run there is nobody to answer
-it, which defeats the point, so grant it in advance. The grant is per project directory, in that
+Interactively that is a prompt; an unattended run has nobody to answer it, so grant it in advance. The grant is per project directory, in that
 project's `.claude/settings.local.json`:
 
 ```json
@@ -81,16 +81,16 @@ a scratch directory. No port needs configuring.
 
 ## Register the MCP server in Codex
 
-The plugin does not register it. Select Codex's installed copy with [Find the copy your commands will run](01-find-launcher.md), then point Codex
-at `launch.py` and the `mcp_server.py` beside it. The CLI writes the table for you:
+The plugin does not register it. Set `SKILL` to Codex's installed copy, then point Codex at
+`launch.py` and the `mcp_server.py` beside it. The CLI writes the table for you:
 
 ```bash
 codex mcp add compass --env COMPASS_HOME="$HOME/.compass" \
   -- python3 "$SKILL/launch.py" "$SKILL/mcp_server.py"
 ```
 
-That is the whole configuration, and writing it by hand into `~/.codex/config.toml` is equivalent.
-Replace both example paths with the directory you selected:
+That is the whole configuration; writing it by hand into `~/.codex/config.toml` is equivalent.
+Replace both paths with your copy's:
 
 ```toml
 [mcp_servers.compass]
@@ -104,10 +104,10 @@ args = [
 COMPASS_HOME = "/Users/you/.compass"
 ```
 
-Three things about that path and that block:
+Three things about that block:
 
-- The version is in the path. Upgrading installs beside the old copy and leaves the table pointing at
-  the version you registered, so re-run `codex mcp add` after an upgrade.
+- The version is in the path. Upgrading installs beside the old copy and leaves the table on the
+  version you registered, so re-run `codex mcp add` after an upgrade.
 - The `env` block is only needed for a relocated `COMPASS_HOME`. Leave it out and the server looks
   in `~/.compass`, where a default dashboard publishes its state file.
 - A port can be given directly instead: `args = [".../launch.py", ".../mcp_server.py", "4601"]` makes the server try
@@ -159,14 +159,14 @@ on a small fix, and neither has a hand configuration you could add today.
 | The harness has the server | `claude mcp list` or `codex mcp list` | connected, or `enabled` |
 | The tool is reachable | ask the session to name its ask tool | the qualified name above, not a guess |
 
-`--diagnose` will not help here. It reports where session stores are searched and says nothing about
-the ask lane, and its `--json` output carries no ask-related key. It is the right tool for a missing
-harness, not a missing question.
+`--diagnose` will not help here: it reports where session stores are searched, says nothing about the
+ask lane, and its `--json` output carries no ask-related key. Use it for a missing harness, not a
+missing question.
 
 Claude Code's own MCP log, on macOS at
 `~/Library/Caches/claude-cli-nodejs/<encoded-cwd>/mcp-logs-plugin-compass-compass/`, records the
 connection lifecycle only. It did not contain the server's own diagnostics on either the working or
-the refused path, so do not go looking there for the reason a question was declined. The reason is in
+the refused path, so do not look there for why a question was declined. The reason is in
 the text the tool returned to the session, which is written to be quotable.
 
 ## The off switch

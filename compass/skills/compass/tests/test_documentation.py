@@ -68,8 +68,8 @@ class PaseoPluginGuideTest(unittest.TestCase):
         how_to = SERVER_PATH.parents[3] / "docs/how-to"
         index = (how_to / "README.md").read_text(encoding="utf-8")
         for guide in sorted(how_to.glob("*.md")):
-            # The Work map guide's old path is a redirect, so the index names the new one.
-            if guide.name in {"README.md", "05-plan-board.md"}:
+            # An old guide path is a redirect, so the index names the new one.
+            if guide.name == "README.md" or f"docs/how-to/{guide.name}" in OLD_GUIDE_REDIRECTS:
                 continue
             with self.subTest(guide=guide.name):
                 self.assertIn(f"]({guide.name})", index)
@@ -985,6 +985,7 @@ DOC_VOCABULARY_FILES = (
     "COMPATIBILITY.md",
     "HOW_TO_USE.md",
     *MOVED_GUIDES,
+    *OTHER_GUIDES,
     "HOW_TO_USE_TERMINAL.md",
     "MANUAL.md",
     "SECURITY.md",
@@ -1214,7 +1215,7 @@ class DocumentVocabularyTest(unittest.TestCase):
             },
             set(DOC_VOCABULARY_FILES),
         )
-        self.assertLessEqual(set(MOVED_GUIDES), set(DOC_VOCABULARY_FILES))
+        self.assertLessEqual({*MOVED_GUIDES, *OTHER_GUIDES}, set(DOC_VOCABULARY_FILES))
 
     def test_a_reader_knows_the_board_warns_when_neither_opencode_table_is_readable(self) -> None:
         dashboard = (SERVER_PATH.parent / "reference" / "dashboard.md").read_text(encoding="utf-8")
@@ -4056,6 +4057,7 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
         "docs/how-it-works.md",
         "HOW_TO_USE.md",
         *MOVED_GUIDES,
+        *OTHER_GUIDES,
         "HOW_TO_USE_TERMINAL.md",
         "MANUAL.md",
         "SECURITY.md",
@@ -4298,11 +4300,77 @@ OLD_HOW_TO_USE_ANCHORS = (
 )
 
 
+# The three guide paths that shipped in a release and were then renamed, each as a redirect file,
+# with every anchor the file had on the base (explicit ids and heading slugs, copied from the base
+# tree) and the section of the new guide it points to. A board already installed, or a released
+# page, can link any of them.
+OLD_GUIDE_REDIRECTS = {
+    "docs/how-to/05-plan-board.md": (
+        "17-work-map.md",
+        {
+            "add-steps-to-a-file-based-goal": "add-steps-to-a-file-based-goal",
+            "fix-a-refused-setting": "fix-a-refused-setting",
+            "let-your-agent-set-it-up": "let-your-agent-set-it-up",
+            "limit-branch-keys-to-your-repositories": "limit-branch-keys-to-your-repositories",
+            "limit-linear-branch-keys": "limit-branch-keys-to-your-repositories",
+            "linking-sessions-to-lanes": "see-which-sessions-work-on-each-item",
+            "optional-give-each-new-session-its-lane-summary": "optional-work-map-summary",
+            "optional-session-summary": "optional-work-map-summary",
+            "optional-work-map-summary": "optional-work-map-summary",
+            "pause-or-turn-off-work-map": "pause-or-turn-off-work-map",
+            "read-a-linear-project": "read-a-linear-project",
+            "read-a-workspace-project": "read-a-linear-project",
+            "see-which-sessions-work-on-each-item": "see-which-sessions-work-on-each-item",
+            "set-it-up-yourself": "set-it-up-yourself",
+            "set-up-a-github-plan": "set-up-a-github-plan",
+            "set-up-the-plan-board": "set-up-work-map",
+            "set-up-work-map": "set-up-work-map",
+            "show-tracker-asks": "show-tracker-asks",
+            "turn-the-plan-board-off": "pause-or-turn-off-work-map",
+        },
+    ),
+    "docs/how-to/05-work-map-reference.md": (
+        "18-work-map-settings.md",
+        {
+            "branch-matching-limits": "branch-matching-limits",
+            "files-to-read": "files-to-read",
+            "issue-text-and-done-when": "issue-text-and-done-when",
+            "item-state-from-a-tracker-table": "item-state-from-a-tracker-table",
+            "linear-branch-keys-across-repositories": "linear-branch-keys-across-repositories",
+            "links-and-privacy-markers": "links-and-privacy-markers",
+            "private-folders": "private-folders",
+            "rare-git-setups": "rare-git-setups",
+            "status-words": "status-words",
+            "tracker-settings": "tracker-settings",
+            "what-an-item-says-about-its-sessions": "what-an-item-says-about-its-sessions",
+            "what-compass-reads-from-git": "what-compass-reads-from-git",
+            "what-sources-can-say": "what-sources-can-say",
+            "when---diagnose-refuses-something": "when---diagnose-refuses-something",
+            "where-the-file-lives": "where-the-file-lives",
+            "work-map-settings-reference": "work-map-settings-reference",
+        },
+    ),
+    "docs/how-to/08-paseo-plugin.md": (
+        "27-paseo-plugin.md",
+        {
+            "before-you-start": "before-you-start",
+            "install-the-plugin": "install-the-plugin",
+            "open-the-panel": "open-the-panel",
+            "read-the-workspace-badge": "read-the-workspace-badge",
+            "start-compass": "start-compass",
+            "steer-the-agent-back": "steer-the-agent-back",
+            "use-compass-in-paseo": "use-compass-in-paseo",
+            "when-the-panel-says-something-is-wrong": "when-the-panel-says-something-is-wrong",
+        },
+    ),
+}
+
+
 class HowToGuidesAreGuardedTest(unittest.TestCase):
     """The how-to folder is one guide per task, numbered in the index's order, and HOW_TO_USE.md only points."""
 
     ROOT = SERVER_PATH.parents[3]
-    OLD_WORK_MAP_GUIDE = "docs/how-to/05-plan-board.md"
+    OLD_GUIDE_PATHS = tuple(OLD_GUIDE_REDIRECTS)
 
     def read(self, relative: str) -> str:
         return (self.ROOT / relative).read_text(encoding="utf-8")
@@ -4312,7 +4380,7 @@ class HowToGuidesAreGuardedTest(unittest.TestCase):
             path.relative_to(self.ROOT).as_posix()
             for path in (self.ROOT / "docs/how-to").glob("[0-9][0-9]-*.md")
         }
-        listed = {*MOVED_GUIDES, *OTHER_GUIDES, self.OLD_WORK_MAP_GUIDE}
+        listed = {*MOVED_GUIDES, *OTHER_GUIDES, *self.OLD_GUIDE_PATHS}
         self.assertEqual(listed, on_disk, "Name a new guide in MOVED_GUIDES or OTHER_GUIDES")
 
     def test_the_guides_are_numbered_in_the_indexs_order_with_no_gap(self) -> None:
@@ -4350,14 +4418,53 @@ class HowToGuidesAreGuardedTest(unittest.TestCase):
         self.assertNotRegex(index, r"(?m)^#{3,} ", "A pointer is a line, not a stub heading")
         self.assertIn("(README.md#where-to-read-next)", index)
 
-    def test_the_old_work_map_guide_path_still_leads_a_board_to_the_new_one(self) -> None:
-        stub = self.read(self.OLD_WORK_MAP_GUIDE)
-        self.assertIn("(17-work-map.md)", stub)
-        self.assertIn(
-            "raw.githubusercontent.com/spacedock-dev/compass/v<version>/docs/how-to/17-", stub
+    def test_each_old_guide_path_is_a_short_redirect_to_its_new_guide(self) -> None:
+        for relative, (target, _anchors) in OLD_GUIDE_REDIRECTS.items():
+            with self.subTest(path=relative):
+                stub = self.read(relative)
+                self.assertIn(f"({target})", stub)
+                self.assertIn(
+                    f"raw.githubusercontent.com/spacedock-dev/compass/v<version>/docs/how-to/{target}",
+                    stub,
+                )
+                self.assertLess(len(stub), 4000, "A redirect, not a second copy of the guide")
+                self.assertNotIn("## ", stub, "A pointer is a line, not a stub heading")
+
+    def test_a_link_to_a_section_of_an_old_guide_path_lands_on_a_line_that_names_its_new_section(
+        self,
+    ) -> None:
+        heading_slugs = importlib.import_module("scripts.validate_plugins").heading_slugs
+        pointer = re.compile(
+            r'^- ((?:<a id="[a-z0-9-]+"></a>)+)\[[^\]]+\]\(([^)#]+\.md)#([^)]+)\)$', re.MULTILINE
         )
-        self.assertLess(len(stub), 1200, "A redirect, not a second copy of the guide")
-        self.assertNotIn("## ", stub)
+        for relative, (target, anchors) in OLD_GUIDE_REDIRECTS.items():
+            with self.subTest(path=relative):
+                stub = self.read(relative)
+                landed = {}
+                for ids, guide, fragment in pointer.findall(stub):
+                    self.assertEqual(target, guide)
+                    for anchor in re.findall(r'<a id="([a-z0-9-]+)"></a>', ids):
+                        landed[anchor] = fragment
+                self.assertEqual(anchors, landed)
+                # Every explicit id in the file is one of those pointers; none sits loose.
+                self.assertEqual(set(anchors), set(re.findall(r'<a (?:id|name)="([^"]+)"', stub)))
+                resolves = heading_slugs(self.ROOT / "docs/how-to" / target)
+                for anchor, fragment in anchors.items():
+                    self.assertIn(fragment, resolves, f"{anchor} points to a section that moved")
+
+    def test_the_index_claims_only_what_was_run_and_guide_24_says_what_was_not(self) -> None:
+        index = " ".join(self.read("docs/how-to/README.md").split())
+        self.assertIn("was run before it was written down, except guide 24's port commands", index)
+        self.assertIn("Where something could not be run, the guide says so.", index)
+        stop = " ".join(self.read("docs/how-to/24-stop-dashboard.md").split())
+        self.assertIn("were copied from the skill and not run for this guide", stop)
+
+    def test_the_ask_lane_guide_opens_with_before_you_start(self) -> None:
+        guide = self.read("docs/how-to/04-ask-lane.md")
+        self.assertIn(
+            "\n## Before you start\n\n- Set `SKILL` to your Compass skill directory", guide
+        )
+        self.assertIn("**Security.**", guide.split("\n## ", 2)[1])
 
     def test_no_human_guide_links_the_skill_body(self) -> None:
         for relative in (
@@ -4466,6 +4573,7 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         "README.md",
         "HOW_TO_USE.md",
         *MOVED_GUIDES,
+        *OTHER_GUIDES,
         "HOW_TO_USE_TERMINAL.md",
         "MANUAL.md",
         "COMPATIBILITY.md",

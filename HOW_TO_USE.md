@@ -12,7 +12,7 @@ Links to a section of the old page land here, and each line below points to the 
 - <a id="when-python3-is-older-than-312"></a>[When `python3` is older than 3.12](docs/how-to/02-old-python.md)
 - <a id="ask-compass-from-inside-a-session"></a>[Ask Compass from inside a session](docs/how-to/03-ask-from-a-session.md)
 - <a id="let-a-session-ask-you-a-question"></a>[Let a session ask you a question](docs/how-to/04-ask-lane.md)
-- <a id="before-either-harness"></a>[Before either harness](docs/how-to/04-ask-lane.md#before-either-harness)
+- <a id="before-either-harness"></a>[Before either harness](docs/how-to/04-ask-lane.md#before-you-start)
 - <a id="claude-code-nothing-to-register-one-permission-to-grant"></a>[Claude Code: nothing to register, one permission to grant](docs/how-to/04-ask-lane.md#claude-code-nothing-to-register-one-permission-to-grant)
 - <a id="register-the-mcp-server-in-codex"></a>[Register the MCP server in Codex](docs/how-to/04-ask-lane.md#register-the-mcp-server-in-codex)
 - <a id="antigravity-and-gemini-cli-cannot-register-it"></a>[Antigravity and Gemini CLI cannot register it](docs/how-to/04-ask-lane.md#antigravity-and-gemini-cli-cannot-register-it)
