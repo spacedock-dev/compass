@@ -12,9 +12,12 @@ import { fakeBackend } from '../test/storage_backends';
 export function HeaderExample({
   fragment,
   plan,
+  version,
 }: {
   readonly fragment: string;
   readonly plan?: unknown;
+  /** The release `/api/health` reports; absent, as in a development checkout, when not given. */
+  readonly version?: string;
 }) {
   const [shell] = useState(() => {
     const backend = fakeBackend();
@@ -30,9 +33,11 @@ export function HeaderExample({
         Promise.resolve(
           url.startsWith('/api/data')
             ? new Response(JSON.stringify(headerBoard()))
-            : url.startsWith('/api/plan') && plan !== undefined
-              ? new Response(JSON.stringify(plan))
-              : new Response('{}'),
+            : url === '/api/health'
+              ? new Response(JSON.stringify(version === undefined ? {} : { version }))
+              : url.startsWith('/api/plan') && plan !== undefined
+                ? new Response(JSON.stringify(plan))
+                : new Response('{}'),
         ),
     });
   });

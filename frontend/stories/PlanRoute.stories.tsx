@@ -336,7 +336,7 @@ export const RefusedSettings: Story = {
     await expect(guide).toBeVisible();
     await expect(guide).toHaveAttribute(
       'href',
-      'https://github.com/spacedock-dev/compass/blob/main/docs/how-to/05-plan-board.md',
+      'https://github.com/spacedock-dev/compass/blob/main/docs/how-to/17-work-map.md',
     );
     await expect(guide).toHaveAttribute('target', '_blank');
     await expect(guide).toHaveAttribute('rel', 'noopener noreferrer');

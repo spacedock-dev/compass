@@ -1,10 +1,12 @@
+import { docUrl } from '../help/docUrl';
+
 /* The prompt a reader pastes into their coding agent to set up Work map. It is the fence under
-   "Let your agent set it up" in docs/how-to/05-plan-board.md, held equal by setupPrompt.test.ts, so
+   "Let your agent set it up" in docs/how-to/17-work-map.md, held equal by setupPrompt.test.ts, so
    the guide stays the prose and the page never drifts from it. */
 export const PLAN_SETUP_PROMPT = `Please set up Work map in Compass for me.
 
 1. Find the Compass launcher I use and run it with --version. Read the guide for that version at
-   https://raw.githubusercontent.com/spacedock-dev/compass/v<version>/docs/how-to/05-plan-board.md
+   https://raw.githubusercontent.com/spacedock-dev/compass/v<version>/docs/how-to/17-work-map.md
    and use main in place of v<version> only if that address fails. Follow its steps for plan
    files (under Set it up yourself), GitHub or Linear. Use only the settings that guide lists.
 2. Ask which sources I use. For GitHub, ask which milestone, parent issue or project to read.
@@ -22,11 +24,10 @@ export const PLAN_SETUP_PROMPT = `Please set up Work map in Compass for me.
    Open Work map and check Sources to see whether each read finished, or ask me what it says.
    Then run --diagnose again and map any status it lists as not in your words map.
 7. Ask me to open Work map on the dashboard and tell you whether it looks right.
-8. If I use plan files, explain the optional session summary, including what it sends. Turn it
+8. If I use plan files, explain the Work map summary, including what it sends. Turn it
    on only if I say yes.
 
 When you're done, tell me what you set up and anything Compass refused.`;
 
 /* The public copy of the same guide, for the reader who would rather set it up by hand. */
-export const PLAN_GUIDE_URL =
-  'https://github.com/spacedock-dev/compass/blob/main/docs/how-to/05-plan-board.md';
+export const PLAN_GUIDE_URL = docUrl('docs/how-to/17-work-map.md');

@@ -382,8 +382,7 @@ JOB_REASONS = {
         "Check the Claude Code settings your organization manages (for example apiKeyHelper, a "
         "login gateway, or telemetry that logs prompts or replies) and the folder "
         "CLAUDE_CONFIG_DIR names. Claude Code also refuses readings while its managed-mcp.json "
-        "file exists. How to use Compass lists every cause under When Claude Code "
-        "settings stop a check."
+        'file exists. The guide "When Claude Code settings stop a check" lists every cause.'
     ),
 }
 

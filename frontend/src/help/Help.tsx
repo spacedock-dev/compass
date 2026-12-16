@@ -9,6 +9,8 @@ import { Card } from '../ui/card';
 import { Icon } from '../ui/icons';
 import { STATUS_LEGEND } from '../ui/statusLegendEntries';
 import { SUPPORTED_AGENTS } from './agents';
+import { HELP_DOCS } from './docUrl';
+import { HelpDocLinks } from './HelpDocLinks';
 
 const HELP_EXAMPLE = {
   view: 'session',
@@ -131,6 +133,7 @@ export function Help() {
             </li>
           ))}
         </ul>
+        <HelpDocLinks label="More on icons" docs={[HELP_DOCS.sessionStates, HELP_DOCS.words]} />
       </HelpCard>
       <HelpCard
         title="Goals and progress checks"
@@ -165,6 +168,7 @@ export function Help() {
         <RouteLink route={{ ...HELP_EXAMPLE, explain: 'goal' }} className="mx-6 text-primary">
           {EXPLANATIONS.goals}
         </RouteLink>
+        <HelpDocLinks label="More on goals" docs={[HELP_DOCS.goals, HELP_DOCS.checkProgress]} />
       </HelpCard>
       <HelpCard title="Common questions">
         <Disclosure
@@ -224,6 +228,10 @@ export function Help() {
             )}
           </p>
         </Disclosure>
+        <HelpDocLinks
+          label="More on common questions"
+          docs={[HELP_DOCS.workMap, HELP_DOCS.troubleshooting]}
+        />
       </HelpCard>
     </div>
   );

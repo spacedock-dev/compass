@@ -218,7 +218,8 @@ export function createApiClient(deps: {
 
     getPlan: (signal?: AbortSignal) => get<PlanPayload>('/api/plan', signal),
 
-    getHealth: (signal?: AbortSignal) => get<{ readonly port?: unknown }>('/api/health', signal),
+    getHealth: (signal?: AbortSignal) =>
+      get<{ readonly port?: unknown; readonly version?: unknown }>('/api/health', signal),
 
     /* The Settings screen's reading limits. A write is all or nothing and answers with what is now in force,
        so the screen redraws from that, not from what it sent. */
