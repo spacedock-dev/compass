@@ -295,6 +295,7 @@
         "failed_check": false
       },
       "next_step": {
+        "kind": "check-progress",
         "sentence": "Check progress to read the record against your goal.",
         "control": null
       },
@@ -1449,7 +1450,8 @@
       },
       "next_step": {
         "sentence": "Resume AI use on the Compass board.",
-        "control": "resume-ai"
+        "control": "resume-ai",
+        "kind": "resume-ai"
       },
       "line_steps": {},
       "citations": [],

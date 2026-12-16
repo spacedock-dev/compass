@@ -581,11 +581,17 @@ def _unchecked_step(board: Row, row: Row, view: Row, has_lines: bool) -> str | N
     return first if route.get("provider") else drift_steps.ABSENCE["no-reader"]
 
 
-def _first_check(board: Row, row: Row, now: float) -> Row:
+def _first_check(board: Row, row: Row, now: float, *, live: bool) -> Row:
     policy = board.get("reading") or {}
     reason = policy.get("reason")
     gate = board.get("reading_check", annotation_store.published_check())
     refusal = terminal_drift.press_refusal(board | {"reading_check": gate}, row, now)
+    if not live or not refusal:
+        # Ordinary cards keep their legacy sentence even when the press is refused.
+        step: Row = dict(drift_steps.panel_step("checkFirst", press=True, paused=False))
+        if not refusal:
+            step["kind"] = "check-progress"
+        return step
     if terminal_drift._withheld(row, now) is not None:  # noqa: SLF001 - same expiry as press_refusal
         return {"kind": "wait", "sentence": refusal, "control": None}
     if reason == "run-disabled":
@@ -605,21 +611,17 @@ def _first_check(board: Row, row: Row, now: float) -> Row:
     if reason == "daily-cap":
         # The panel formats retry_at in the reader's time zone.
         return {"kind": "wait", "sentence": "Daily check limit reached.", "control": None}
-    if refusal:
-        if gate not in ("passed", "accepted") and not terminal_drift.policy_reason(policy, now):
-            refusal = (
-                "Progress checks are unavailable in this build because the required accuracy "
-                "check has not been recorded. It waits on a later release. Nothing in this "
-                "panel lifts it."
-            )
-        return {"kind": "wait", "sentence": refusal, "control": None}
-    return {
-        "kind": "check-progress",
-        **drift_steps.panel_step("checkFirst", press=True, paused=False),
-    }
+    if gate not in ("passed", "accepted") and not terminal_drift.policy_reason(policy, now):
+        refusal = (
+            "Progress checks are unavailable in this build because the required accuracy "
+            "check has not been recorded. It waits on a later release. Nothing in this "
+            "panel lifts it."
+        )
+    return {"kind": "wait", "sentence": refusal, "control": None}
 
 
 _STEP_KINDS = {
+    "resumeAi": "resume-ai",
     "nameResult": "name-result",
     "excerptGoal": "edit-goal",
     "moreWork": "wait",
@@ -927,11 +929,13 @@ def _panel_steps(
     route = board.get("reading_routes", {}).get(row["harness"])
     press = bool(route and route.get("provider"))
     next_step = None
-    if step == "firstLiveCheck":
-        next_step = _first_check(board, row, now)
+    if step in ("checkFirst", "firstLiveCheck"):
+        next_step = _first_check(board, row, now, live=step == "firstLiveCheck")
     elif step:
         step = "nameResult" if view.get("goal_messages_only") else recorded(step)
         next_step = _card_step(step, press=press, paused=paused, levelled=row["harness"] != "codex")
+    if (view.get("stale") or {}).get("kind") == "intent":
+        return next_step, {}
     line_names = {
         line["key"]: recorded(
             _goal_step(

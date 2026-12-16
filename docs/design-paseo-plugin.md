@@ -101,7 +101,7 @@ publish a missing answer. The names below identify today's producers in the
 | Goal history | New in #1424. The annotation store keeps bounded `revisions` with goal, time and source. `annotations.published` exposes the latest and `revision_count`. A count alone cannot fill the earlier-goals list. |
 | Check result and why | Exists. `http_api._with_drift_view` publishes `sources.work.drift_views` from `drift_view.derive`. Use the page's `analysis` and reasons, `pill`, `estimate`, `so_far`, `stale`, `latest_check_withheld` and `failed_check`. Keep a live estimate separate from a stored check. Preserve unavailable and withheld answers. |
 | Departures and evidence | Exists. The view gives `departures`, `priors` and lines with `why`, `detail`, `cites` and `numbers`. `drift_view.work_entries` reads semantic facts by `fact_id` with time, subject and result. The panel joins each available quote to its number, time and transcript identity. A citation alone cannot recover missing text. |
-| One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both keep `{sentence, control}`. The optional `next_step.kind` identifies the action independently of its wording. |
+| One next step | `next_step` gives the card's action or null. `line_steps` maps each visible Can't tell line's key to its own action. Both keep `{sentence, control}`. The optional `next_step.kind` identifies the action. A first-check invitation alone does not mean the press is available. |
 | Goal supported only by messages | When `drift_view.goal_messages_only` is true, the session answer also carries `goal_messages_only: true` and `explanation`, the board's sentence about what the reader could verify. Otherwise both are absent. |
 | Checked at and revision checked | Exists. `reading.Assessment` supplies `read_at` and `revision_read` in `annotation_assessment`. Older readings can lack a usable time. |
 | Entries since the check | The panel counts later numbered work entries in `entries_since`. The optional diagnostic `selection.selected_entries` measures prompt selection. The selected numbers can have gaps. |
@@ -249,9 +249,11 @@ An independent monitor reading offers Check progress.
 - Show "Not checked yet" when only `no-passing-check` blocks a live estimate.
   `intent-names-no-folder` can accompany it. Another blocker or a monitor's
   fallback reasons cannot establish this case.
-- `check-progress` offers the first check. The card already has the button, so
-  the step's control is null. A missing reader or a refusal takes precedence.
-  `resume-ai` points to Resume AI use on the board. `restart-model-calls` explains
+- `check-progress` marks an available first check, including one beside an
+  independent monitor reading. The card already has the button, so the step's
+  control is null. A missing reader or a refusal rules out this kind.
+  `resume-ai` points to Resume AI use on the board. A withheld check during a
+  pause keeps its `resume-ai` control. `restart-model-calls` explains
   how to restart when model calls are off for this run. `wait` can carry the
   refusal, including the daily limit with the separate `retry_at` below. It also
   covers the board's advice to wait for more work.

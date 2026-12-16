@@ -76,6 +76,10 @@ def card_words(words: dict[str, Any], name: str, harness: str = "claude") -> dic
         step["kind"] = "wait"
     if name == "excerptGoal":
         step["kind"] = "edit-goal"
+    if name == "resumeAi":
+        step["kind"] = "resume-ai"
+    if name == "checkFirst":
+        step["kind"] = "check-progress"
     note = words["panelLevelNote"]
     if harness != "codex" and name in note["steps"]:
         step["sentence"] = f"{step['sentence']} {note['sentence']}"
@@ -336,6 +340,7 @@ class PaseoTest(RuntimeTestCase):
         self.data["reading_jobs"] = {}
         words = terminal_fixture.ANextStepUnderEveryReasonTest.words()["panel"]
         for level, reasons, step in (
+            ("not_enough", None, "moreWork"),
             ("not_enough", ["no-passing-check"], "checkFirst"),
             ("not_enough", ["intent-names-no-folder", "no-passing-check"], "checkFirst"),
             ("not_enough", ["scan-incomplete", "no-passing-check"], "moreWork"),
@@ -384,8 +389,46 @@ class PaseoTest(RuntimeTestCase):
                 leases.return_value.state.return_value = {"on": True, "level": monitor}
                 self.app.state.drift_view_cache.clear()
                 body = self.get(PANEL + SHORT)[1]
-                self.assertEqual(words[step], body["next_step"])
+                expected = dict(words[step])
+                if not raised:
+                    expected["kind"] = "check-progress"
+                self.assertEqual(expected, body["next_step"])
                 self.assertNotIn("source_line", body["drift_view"]["estimate"])
+
+    def test_a_refused_first_check_has_no_action_kind(self) -> None:
+        row = self.data["sessions"][0]
+        row["annotation_assessment"] = None
+        self.data.update(reading_jobs={}, reading_check="passed")
+        held = {"ok": False, "reason": "held", "sentence": "Still settling."}
+        for monitor in (None, {"level": "high", "floor_applied": False}):
+            with mock.patch.object(http_api, "_live_leases") as leases:
+                leases.return_value.state.return_value = {"on": bool(monitor), "level": monitor}
+                for provider, policy, eligibility in (
+                    (None, {}, None),
+                    ("claude", {"reason": "daily-cap"}, None),
+                    ("claude", {}, held),
+                ):
+                    with self.subTest(monitor=monitor, provider=provider, policy=policy):
+                        self.data["reading_routes"]["claude"]["provider"] = provider
+                        self.data["reading"] = policy
+                        row["reading_eligibility"] = eligibility
+                        self.app.state.drift_view_cache.clear()
+                        self.assertNotIn("kind", self.get(PANEL + SHORT)[1]["next_step"])
+
+    def test_a_withheld_check_offers_resume_only_while_paused(self) -> None:
+        self.data["reading_jobs"] = {}
+        self.data["sessions"][0].update(
+            annotation_reading_withheld="Check stopped.",
+            annotation_reading_withheld_at=990,
+            annotation_reading_withheld_reason="model-failed",
+        )
+        words = terminal_fixture.ANextStepUnderEveryReasonTest.words()
+        for paused, name in ((False, "tryAgain"), (True, "resumeAi")):
+            with self.subTest(paused=paused):
+                self.data["reading"]["off"] = paused
+                body = self.get(PANEL + SHORT)[1]
+                self.assertTrue(body["drift_view"]["latest_check_withheld"])
+                self.assertEqual(card_words(words, name), body["next_step"])
 
     def test_a_reader_sees_when_the_rolling_limit_lifts(self) -> None:
         self.data["reading"].update(reason="daily-cap", used=100, retry_at=87400.5)
@@ -526,6 +569,17 @@ class PaseoTest(RuntimeTestCase):
                     else:
                         self.assertIn("only an excerpt", step["sentence"])
 
+        goal["result"] = reading.RESULT_CONSISTENT
+        board["reading"] = {"off": True}
+        work["tool_reports"][0]["check_runs"] = 1
+        work["drift_views"] = [drift_fixture.view(case)]
+        body = paseo.panel(self.app, board, row, context, {"entries": []}, None)
+        self.assertEqual(drift_steps.GOAL_MESSAGES_ONLY, body["explanation"])
+        self.assertEqual("name-result", body["next_step"].get("kind"))
+        self.assertEqual("goal-editor", body["next_step"]["control"])
+        self.assertIn("name a recorded result", body["next_step"]["sentence"])
+        board["reading"] = {}
+
         goal.update(result=reading.RESULT_CONSISTENT, cites=["m1", "missing"])
         for scan_count, words in (
             (None, "Check progress again."),
@@ -539,6 +593,86 @@ class PaseoTest(RuntimeTestCase):
                 self.assertNotIn("goal_messages_only", body)
                 self.assertNotIn("explanation", body)
                 self.assertIn(words, body["next_step"]["sentence"])
+
+    def test_a_codex_goal_without_checks_gets_no_level_note(self) -> None:
+        row = self.data["sessions"][1]
+        row["annotation_assessment"]["criteria"]["goal"].update(
+            result=reading.RESULT_UNVERIFIABLE, detail="", cites=[]
+        )
+        context = _context("codex", FULL)
+        scan = dict.fromkeys((*levels.SCAN_KEYS, "ci_passed", "ci_failed", "ci_not_recorded"), 0)
+        context["sources"]["work"]["tool_reports"] = [
+            dict(scan, harness="codex", sid=FULL, check_runs=0)
+        ]
+        self.context.side_effect = None
+        self.context.return_value = context
+        status, body = self.get("/api/paseo/session?harness=codex&sid=" + FULL)
+        self.assertEqual(200, status)
+        self.assertEqual(
+            {
+                "kind": "name-result",
+                "control": "goal-editor",
+                "sentence": drift_steps.STEPS["nameResult"]["sentence"],
+            },
+            body["next_step"],
+        )
+
+    def test_a_withheld_retry_keeps_the_current_excerpt_row_read_only(self) -> None:
+        row = self.prompt_reading("excerpt")
+        row.update(
+            annotation_reading_withheld="Failed",
+            annotation_reading_withheld_at=250,
+            annotation_reading_withheld_reason="claude-timed-out",
+        )
+        body = self.get(PANEL + SHORT)[1]
+        self.assertIsNone(body["drift_view"]["stale"])
+        self.assertEqual("Check progress again to try once more.", body["next_step"]["sentence"])
+        line = body["line_steps"]["goal"]
+        self.assertIn("only an excerpt", line["sentence"])
+        self.assertIsNone(line["control"])
+
+    def prompt_reading(self, source: str) -> dict[str, Any]:
+        self.data = board()
+        self.data["reading_jobs"] = {}
+        row: dict[str, Any] = self.data["sessions"][0]
+        row["annotation_goal_source"] = "first-prompt"
+        raw = row["annotation_assessment"]
+        raw.update(goal_source="first-prompt", goal_source_at=90)
+        raw["coverage"] = {
+            "goal_source": source,
+            "tail_truncated": False,
+            "tail_start": None,
+            "unlisted": 0,
+            "unread_checks": 0,
+        }
+        raw["criteria"]["goal"].update(
+            result=reading.RESULT_UNVERIFIABLE, why=reading.WHY_NO_WORK_SHOWN, detail=""
+        )
+        row["annotation_assessment"] = annotation_store._assessment(raw, 1000)
+        self.assertIsNotNone(row["annotation_assessment"])
+        self.enterContext(mock.patch.object(focused_reading, "stored_work", return_value={}))
+        return row
+
+    def test_a_replaced_goal_has_no_steps_from_the_old_reading(self) -> None:
+        for source in ("excerpt", "unroomed"):
+            with self.subTest(source=source):
+                row = self.prompt_reading(source)
+                current = self.get(PANEL + SHORT)[1]["next_step"]
+                self.assertEqual("edit-goal", current["kind"])
+                self.assertEqual("goal-editor", current["control"])
+                row.update(
+                    annotation_goal="Publish the release notes in NEWS.md",
+                    annotation_goal_source="typed",
+                    annotation_revision=4,
+                    annotation_at=280,
+                    annotation_goal_saved_at=280,
+                )
+                status, body = self.get(PANEL + SHORT)
+                self.assertEqual(200, status)
+                self.assertEqual("intent", body["drift_view"]["stale"]["kind"])
+                self.assertEqual("check-progress", body["next_step"]["control"])
+                self.assertIn("Check progress again", body["next_step"]["sentence"])
+                self.assertEqual({}, body["line_steps"])
 
     def test_a_reader_gets_the_goal_editor_on_the_card_only(self) -> None:
         row, board, context = next(
@@ -602,6 +736,13 @@ class PaseoTest(RuntimeTestCase):
         step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
         self.assertEqual("wait", step.get("kind"))
         self.assertIn("unavailable in this build", step["sentence"])
+        self.data["reading"] = {"reason": "store-unavailable"}
+        step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
+        self.assertEqual("wait", step["kind"])
+        self.assertIn(
+            "Restore access to the Compass store before checking progress.", step["sentence"]
+        )
+        self.data["reading"] = {}
         self.data["reading_check"] = "accepted"
         step = paseo.panel(self.app, self.data, row, context, {"entries": []}, None)["next_step"]
         self.assertEqual("check-progress", step["kind"])
@@ -1008,6 +1149,7 @@ class PaseoTest(RuntimeTestCase):
         self.data["reading_routes"]["claude"] = {**route, "provider": None}
         self.expect_step(view, "no-reader")
         self.data["reading_routes"]["claude"] = {**route, "provider": "claude"}
+        self.data["reading_check"] = "passed"
         self.expect_step(view, "not-checked")
         row.update(annotation_goal="", annotation_line_6="Ships")
         self.expect_step(view, "not-checked")
