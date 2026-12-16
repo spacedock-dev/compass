@@ -466,13 +466,52 @@ class TheProducerListsEachTier(ClaudeChecksTestCase):
         self.assertTrue(reading.check_supports(failed, reading.RESULT_DEPARTURE, 0.0))
 
     def test_the_reader_keeps_a_recorded_file_redirect_when_the_title_omits_it(self) -> None:
-        for command in ("rtk read f > out", "jq . data > result"):
-            self.session.bash(command, "", is_error=False)
-        entries, _ = self.read()
-        rows = reading.build_ledger(facts_of(entries), "claude", SHORT, tool_output={})
-        self.assertEqual(
-            2, len([row for row in rows if row["work"] and row.get("subject") == "command"])
-        )
+        for line in (
+            "cat f > private-target",
+            "rtk read f > private-target",
+            "jq . input > private-target",
+            "jq . input >/dev/null",
+            "jq . input 2>&1",
+            "jq . input 2>&-",
+            "jq . input &>/dev/null",
+        ):
+            with self.subTest(line=line):
+                self.session = Transcript(self.cwd)
+                self.session.bash("pytest", "3 passed", is_error=False)
+                self.session.bash(line, "", is_error=False)
+                facts = facts_of(self.read()[0])
+                (check,) = (f for f in facts if f["subject"] == "check")
+                self.assertTrue(check["changed_after"])
+                (fact,) = (f for f in facts if f["subject"] == "command")
+                self.assertNotIn("private-target", str(fact))
+                (row,) = reading.build_ledger([fact], "claude", SHORT, tool_output={})
+                self.assertTrue(row["work"])
+                self.assertTrue(reading.check_supports(row, reading.RESULT_CONSISTENT, 0.0))
+                fact.update(at=lv.SAVE + 10, result_at=lv.SAVE + 11)
+                for key in ("goal", "line_1"):
+                    claim = lv.criterion(reading.RESULT_CONSISTENT, fact["fact_id"])
+                    got = lv.analyze(lv.a_reading(**{key: claim}), lv.evidence([fact], lv.scan()))
+                    self.assertEqual(
+                        (levels.NONE_OR_LOW, (fact["fact_id"],)), (got.level, got.cites)
+                    )
+
+    def test_failed_commands_keep_arguments_with_parentheses(self) -> None:
+        for line in (
+            "sed -n 's/a/ (b/; w out' f",
+            "git branch --list 'foo (' -D bar",
+            'find . -name "foo (" -delete',
+            'git diff "a (" --output=out',
+        ):
+            self.session.bash(line, "Exit code 1", is_error=True)
+        facts = facts_of(self.commands())
+        self.assertEqual(4, len(facts))
+        for fact in facts:
+            with self.subTest(title=fact["summary"]):
+                self.assertFalse(reading.cannot_fail(fact))
+                self.assertIsNotNone(live_monitor._turn_text(fact))
+                (row,) = reading.build_ledger([fact], "claude", SHORT, tool_output={})
+                self.assertTrue(row["work"])
+                self.assertTrue(reading.check_supports(row, reading.RESULT_DEPARTURE, 0.0))
 
     def test_a_command_that_writes_is_not_withdrawn_as_one_that_cannot_fail(self) -> None:
         self.session.bash("find build -delete", "", is_error=False)
@@ -1242,6 +1281,9 @@ class TheResolverReadsATierThreeResult(base.AClaudeCodeReadingProducer):
             "env rtk read f",
             "timeout 3 env -i rtk read f",
             "uv run rtk read f",
+            "git branch --format='%(refname) %(objectname)'",
+            "gh issue view 'incomplete…",
+            "env command cat input",
             "cat f",
             "git status",
             "sed -n '1,4p' f",

@@ -563,11 +563,29 @@ def _summary_words(line: str) -> list[str]:
     return []
 
 
+_PROMPT_SUCCESS = "exited 0; assess effect, checks unknown"
+
+
+def _command_summary(entry: Mapping[str, Any]) -> str:
+    # Only ledger rows have an appended result. A source argument can itself contain " (".
+    line = str(entry.get("summary") or "").strip()
+    if "id" in entry and line.endswith(")"):
+        command, separator, status = line[:-1].rpartition(" (")
+        if separator and any(
+            status == label or status.startswith(label + "; ")
+            for label in (*COMMAND_RESULT_WORDS.values(), COMMAND_NOT_RECORDED, _PROMPT_SUCCESS)
+        ):
+            return command
+    return line
+
+
 def read_only_report(entry: Mapping[str, Any]) -> bool:
     """Older collectors marked successful reads as ordinary commands that could fail."""
-    if entry.get("subject") != COMMAND_SUBJECT or entry.get("output_redirected") is True:
+    if entry.get("subject") != COMMAND_SUBJECT:
         return False
-    words = _summary_words(str(entry.get("summary") or "").rsplit(" (", 1)[0].strip())
+    if entry.get("output_redirected") is True and entry.get("cannot_fail") is False:
+        return False
+    words = _summary_words(_command_summary(entry))
     return bool(words) and (records.read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
 
 
@@ -580,7 +598,7 @@ def cannot_fail(entry: Mapping[str, Any]) -> bool:
         return True
     if flag is False or entry.get("subject") == CI_SUBJECT:
         return False
-    line = str(entry.get("summary") or "").rsplit(" (", 1)[0].strip()
+    line = _command_summary(entry)
     return bool(_STATUS_FORCED.search(line) or records.always_zero(_summary_words(line)))
 
 
@@ -2382,7 +2400,7 @@ def _command_words(
         words = [CHECK_RESULT_WORDS.get(key, CHECK_NOT_RECORDED)]
     elif for_prompt and key == "passed flag":
         # A command can show what it created even if Compass cannot classify it as a check.
-        words = ["exited 0; assess effect, checks unknown"]
+        words = [_PROMPT_SUCCESS]
     else:
         words = [COMMAND_RESULT_WORDS.get(key, COMMAND_NOT_RECORDED)]
     if fact.get("earlier_failed") is True:
@@ -2803,8 +2821,11 @@ def _add_report_fields(
     tail = tool_output.get(record_id) if isinstance(record_id, str) else None
     if row["subject"] in RESULT_SUBJECTS and tail:
         row["tail"] = _tail_field(tail)
-    if fact.get("output_redirected") is True:
+    # The collector always pairs its redirect decision with a boolean status decision.
+    # Preserve both through resolution. A lone bit on an old title proves nothing.
+    if fact.get("output_redirected") is True and fact.get("cannot_fail") is False:
         row["output_redirected"] = True
+        row["cannot_fail"] = False
     if cannot_fail(fact):
         row["cannot_fail"] = True
     row["changed_after"] = (

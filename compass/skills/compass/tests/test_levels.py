@@ -417,6 +417,24 @@ class FloorTest(unittest.TestCase):
         self.assertEqual(got.level, levels.NOT_ENOUGH)
         self.assertIn(levels.REASON_NO_PASSING_CHECK, got.reasons)
 
+    def test_a_redirect_flag_alone_cannot_make_a_read_support_a_goal_or_line(self) -> None:
+        for line in ("cat f", "git status", "gh issue view 1"):
+            with self.subTest(line=line):
+                fact = dict(
+                    check("read", SAVE + 10, "passed"),
+                    subject="command",
+                    summary=line,
+                    output_redirected=True,
+                )
+                (row,) = reading.build_ledger([fact], "claude", "s", tool_output={})
+                self.assertFalse(row["work"])
+                self.assertFalse(reading.check_supports(row, reading.RESULT_CONSISTENT, 0.0))
+                for key in ("goal", "line_1"):
+                    claim = a_reading(**{key: criterion(reading.RESULT_CONSISTENT, "read")})
+                    self.assertEqual(
+                        levels.NOT_ENOUGH, analyze(claim, evidence([fact], scan())).level
+                    )
+
     def test_the_reader_needs_more_than_a_stored_read_to_show_a_goal_or_line(self) -> None:
         for name in ("goal", "line_1"):
             for stale in (False, True):

@@ -4095,15 +4095,19 @@ def _withheld_reason(
     return call.unattributed_reason(index) if lifted != "not-recorded" else ""
 
 
+def _output_redirected(redirects: list[_Redirect], words: list[str]) -> bool:
+    return _writes_a_file(redirects) or (
+        words[0] == "jq" and any(r.kind in _WRITE_OPERATORS for r in redirects)
+    )
+
+
 def _reads_only(redirects: list[_Redirect], words: list[str]) -> bool:
     """Whether one segment is on the closed read-only list.
 
     A redirect into a file writes something the list does not name (review,
     2026-09-24); a substitution is read on its own, by `_body_facts`.
     """
-    if _writes_a_file(redirects):
-        return False
-    if words[0] == "jq" and any(r.kind in _WRITE_OPERATORS for r in redirects):
+    if _output_redirected(redirects, words):
         return False
     return _for_header(words) or words[0] in _LOOP_WORDS or records.read_only_command(words)
 
@@ -6655,7 +6659,7 @@ class _ToolReportTally:
                 if call.placed[index] and not call.directory_decided_before(index)
                 else "",
                 # Titles omit redirects. Keep the distinction without publishing a target.
-                "output_redirected": _writes_a_file(call.parts[index].redirects),
+                "output_redirected": _output_redirected(call.parts[index].redirects, words),
                 "cannot_fail": masked,
                 "changes_later_in_call": any(
                     i > index
