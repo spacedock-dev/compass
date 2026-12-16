@@ -1073,6 +1073,45 @@ class TheDisclosureIsWrittenWhereTheCodeSaysItIs(unittest.TestCase):
         self.assertRegex(section, r"`abstention-cases\.json`[^`]*stays on this machine")
 
 
+class TheProtocolDigestHashesEveryFileTheSecurityTextLivesIn(unittest.TestCase):
+    """A qualification run is held to the disclosure it ran under, wherever that text now sits.
+
+    The digest hashed SECURITY.md whole before its sections moved to docs/security/
+    and the authorizations ledger, so dropping one of those files would let the
+    disclosure change under a frozen run without changing its digest.
+    """
+
+    def expected(self) -> set[str]:
+        pages = {p.relative_to(ROOT).as_posix() for p in (ROOT / "docs/security").glob("*.md")}
+        self.assertIn("docs/security/readings.md", pages)
+        return {
+            "docs/abstention/README.md",
+            "SECURITY.md",
+            *pages,
+            "docs/abstention/qualification-authorizations.md",
+            "docs/design-reading-a-session.md",
+        }
+
+    def test_every_security_page_and_the_ledger_are_in_the_protocol(self) -> None:
+        names = score_abstention.protocol_documents(ROOT)
+        self.assertEqual(self.expected(), set(names))
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_the_binding_hashes_those_documents(self) -> None:
+        corpus = cast("Any", mock.Mock(cases={"cases": []}, rubric={}))
+        with (
+            mock.patch.object(score_abstention, "_ROOT", str(ROOT)),
+            mock.patch.object(score_abstention, "_inputs_digest", return_value="packet"),
+            mock.patch.object(score_abstention, "marks_digest", return_value="marks"),
+        ):
+            protocol = score_abstention.codex_bindings(corpus)["protocol"]
+        hashed = [
+            (name, hashlib.sha256((ROOT / name).read_bytes()).hexdigest())
+            for name in score_abstention.protocol_documents(ROOT)
+        ]
+        self.assertEqual(abstention_ledger.digest(hashed), protocol)
+
+
 class RubricTokensMirrorTheProducerTest(unittest.TestCase):
     """The rubric's intent tokens mirror the producer, spelt twice on purpose."""
 

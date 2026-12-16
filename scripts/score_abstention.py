@@ -3847,6 +3847,23 @@ def probe_argv(
 # -------------------------------------------------------- prospective Codex only
 
 
+def protocol_documents(root: pathlib.Path) -> tuple[str, ...]:
+    """The documents a qualification run's protocol digest hashes, in hashing order.
+
+    The digest hashed SECURITY.md whole before its sections moved out, so it
+    follows that text: every docs/security/ page, read from the folder so a new
+    page joins, and the authorizations ledger.
+    """
+    pages = sorted(p.relative_to(root).as_posix() for p in (root / "docs/security").glob("*.md"))
+    return (
+        "docs/abstention/README.md",
+        "SECURITY.md",
+        *pages,
+        "docs/abstention/qualification-authorizations.md",
+        "docs/design-reading-a-session.md",
+    )
+
+
 def codex_bindings(corpus: Corpus) -> dict[str, str]:
     """Recompute every authority input; packet labels cannot stand in for source evidence."""
     from analyze_campaign import runtime_source_digest  # noqa: PLC0415
@@ -3866,15 +3883,7 @@ def codex_bindings(corpus: Corpus) -> dict[str, str]:
         "protocol": abstention_ledger.digest(
             [
                 (name, hashlib.sha256((root / name).read_bytes()).hexdigest())
-                # SECURITY.md's abstention and reading text moved to these two files,
-                # so the digest still covers the same words.
-                for name in (
-                    "docs/abstention/README.md",
-                    "SECURITY.md",
-                    "docs/security/readings.md",
-                    "docs/abstention/qualification-authorizations.md",
-                    "docs/design-reading-a-session.md",
-                )
+                for name in protocol_documents(root)
             ]
         ),
         "runtime": runtime_source_digest(root / "compass/skills/compass/compass_runtime"),
