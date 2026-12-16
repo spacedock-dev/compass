@@ -1207,6 +1207,19 @@ class ACiPollingLoopIsReadOnly(CheckLineTestCase):
         self.assertFalse(self.changed_after(*reads, keep_commit=False))
         self.assertTrue(self.changed_after("sed -n '1w out' f", keep_commit=False))
 
+    def test_branch_listing_options_need_values_and_respect_the_option_boundary(self) -> None:
+        for args, changes in (
+            ("-- -a", True),
+            ("--list -- -d", False),
+            ("--format='%(refname)'", False),
+            ("--sort", True),
+            ("--format", True),
+            ("--points-at", True),
+        ):
+            with self.subTest(args=args):
+                call = project_context._ShellCall(0.0, "/w", {"command": "git branch " + args})
+                self.assertIs(changes, call.changes())
+
     def test_only_proven_literal_sed_scripts_leave_a_pass_fresh(self) -> None:
         for line in (
             "sed -n 's/[/]/x/w result' input",
