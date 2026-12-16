@@ -6,7 +6,8 @@ Return to [start, status and stop](../SKILL.md#start).
 
 ## Notifications
 
-Three paths manage Claude's needs-input state, and a question registered through the ask lane is a
+[The harness matrix](https://github.com/spacedock-dev/compass/blob/main/COMPATIBILITY.md#harness-matrix) says which harnesses report a wait at all, and whether a wait raises a
+desktop notification. Three paths manage Claude's needs-input state, and a question registered through the ask lane is a
 fourth alert rather than needs-input state. On macOS the server can deliver native notifications
 through `osascript`, even with no dashboard tab open. Find Desktop notifications in Settings. Gate alerts have a 60-second per-session
 cooldown and a 15-second lane-wide floor; questions have their own 15-second floor. Linux and

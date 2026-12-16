@@ -3,16 +3,15 @@
 # Check progress
 
 Press **Check progress** (Analyze drift) in the session header.
-Before you press it, **What is sent** in the **Is it on track?** card is one click away. It shows what would go to the reader and where,
-and can name the receiver in its label. The first check runs on your press and shows a notice
-about what was sent and where.
+Before you press it, **What is sent** in the **Is it on track?** card shows what would go to the
+reader and where. The first check runs on your press and shows a notice about the same.
 
 ## Before you start
 
 - Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 - A running dashboard, open in your browser, and a session on its board.
 - Claude Code or Codex installed. Either reads the session, and whichever one does draws from your AI allowance.
-- **Security.** A check sends session text to your model provider. **What is sent**, in the **Is it on track?** card, shows what and where before you press anything. [SECURITY.md](../../SECURITY.md#long-analysis) has the long-analysis limits and data handling.
+- **Security.** A check sends session text to your model provider; **What is sent** shows what and where before you press. [SECURITY.md](../../SECURITY.md#long-analysis) has the long-analysis limits and data handling.
 
 With no saved goal, the check adopts the goal drafted from your first
 permitted Claude Code or Codex prompt, or from your latest prompt where no first prompt with a time
@@ -36,8 +35,9 @@ When a session that ran with `/goal` ends on Claude Code's own "goal met" verdic
 When Claude Code gives up on a `/goal` it judged unreachable, the goal is over, and the **Is it on track?** card says so as the harness's claim with the time and the reason it gave. Compass has not checked that claim, and it changes no level. Above the Goal field, the Goal card says what became of an earlier `/goal` (replaced, met or given up, with the time) and, when you cleared it, "Your /goal was cleared" with the time. It never repeats the earlier goal's words, and it stays quiet while Compass is offering your newer `/goal`.
 
 Use **Pause all AI use** in **Settings** or under **Show technical details**, **AI use and privacy** on a session page. Both apply to every session; **Resume AI use** resumes. Settings keeps the **Summaries** switch below it. While paused, Summaries is disabled and resumes with its saved preference; [options.md](../../compass/skills/compass/reference/options.md#options) says what shows beside it. Both work with `--no-annotations`. A Claude Code session is read by Claude
-Code when `claude` is on the dashboard's PATH, and by Codex when it is not; every other session is
-read by Codex, or by Claude Code on a machine without Codex. The check draws from the reader's
+Code when `claude` is on the dashboard's PATH, and by Codex when it is not. Pi and Antigravity
+sessions are read by Codex, or by Claude Code on a machine without Codex; the other six harnesses
+have no reader ([matrix](../../COMPATIBILITY.md#harness-matrix)). The check draws from the reader's
 AI allowance. Once the result is available, look in the footer of **Is it on track?** for **What is
 sent**. If neither CLI is installed, the button's place says why. After the pause lands, Compass sends no session text to Claude Code or Codex and uses none of your tokens. An off saved before an upgrade stays paused. On **What's happened so far**, **Turn off summaries**
 stops session summaries alone. On the same card, **Delete summary** takes two presses,

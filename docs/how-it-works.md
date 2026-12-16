@@ -215,7 +215,7 @@ your machine.
 
 | What happens | Which CLI |
 |---|---|
-| You press Check progress | Claude Code for a Claude Code session (Codex if `claude` is not installed), Codex for a Codex session, and Codex first for other harnesses |
+| You press Check progress | Claude Code for a Claude Code session (Codex if `claude` is missing), Codex first for Codex, Pi and Antigravity; [six have no reader](../COMPATIBILITY.md#harness-matrix) |
 | You open a finished Claude Code session, press Summarize or Update summary, or request a summary from the terminal | Claude Code, to write the session summary; a stored terminal read spends nothing |
 | You press Find goal | A model reads the prompts you typed to find the session's goal |
 | You press Summarize this session under Show technical details on the project page | Codex, to summarize the focused session and up to three active child sessions |

@@ -240,10 +240,10 @@ ROOT_DOCS = (
 DOC_SIZE_CEILINGS_BYTES = {
     "README.md": 13752,
     "HOW_TO_USE.md": 5753,
-    "HOW_TO_USE_TERMINAL.md": 33028,
+    "HOW_TO_USE_TERMINAL.md": 32813,
     "MANUAL.md": 70865,
-    "COMPATIBILITY.md": 60229,
-    "docs/how-it-works.md": 27758,
+    "COMPATIBILITY.md": 60141,
+    "docs/how-it-works.md": 27752,
     "docs/how-to/01-find-launcher.md": 3262,
     "docs/how-to/02-old-python.md": 2155,
     "docs/how-to/03-ask-from-a-session.md": 9429,
@@ -258,7 +258,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/how-to/09-opencode-waits.md": 3044,
     "docs/how-to/10-missing-harness.md": 1279,
     "docs/how-to/11-nest-a-run.md": 4005,
-    "docs/how-to/12-check-progress.md": 12975,
+    "docs/how-to/12-check-progress.md": 12954,
     "docs/how-to/13-managed-settings.md": 5341,
     "docs/how-to/14-project-checks.md": 3235,
     "docs/how-to/15-gitlab-pipeline.md": 3679,
@@ -266,7 +266,7 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/how-to/17-work-map.md": 20713,
     "docs/how-to/18-work-map-settings.md": 28409,
     "docs/how-to/19-usage-quota.md": 2612,
-    "docs/how-to/20-status-line.md": 14605,
+    "docs/how-to/20-status-line.md": 14604,
     "docs/how-to/21-reach-nudges.md": 1922,
     "docs/how-to/22-quiet-hours.md": 1717,
     "docs/how-to/23-ports-and-state.md": 7108,
@@ -280,7 +280,7 @@ DOC_SIZE_CEILINGS_BYTES = {
 # hold. Same ratchet rule. Set at today's longest cell in each file.
 TABLE_CELL_CEILINGS_WORDS = {
     "MANUAL.md": 909,
-    "COMPATIBILITY.md": 463,
+    "COMPATIBILITY.md": 133,
 }
 _TABLE_CELL_SPLIT = re.compile(r"(?<!\\)\|")
 

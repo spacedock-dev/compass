@@ -263,7 +263,8 @@ check is off" with the whole reason. When no reader is available on this machine
 stands in place of the control. An acceptance of each provider's checks enables that control (the
 captain's of Codex's case review on 2026-09-14; the owner's of Claude Code on 2026-10-02, after its
 scored runs failed): a
-Claude Code session is read by Claude Code when `claude` is on PATH and by Codex otherwise, and the
+Claude Code session is read by Claude Code when `claude` is on PATH and by Codex otherwise
+([which reader reads which harness](https://github.com/spacedock-dev/compass/blob/main/COMPATIBILITY.md#harness-matrix)), and the
 evidence stays readable
 whether or not you ask for a reading. A press that waits on the server shows a spinner and a busy
 label ("Saving…", "Starting…") and takes no second press until it is answered, and when the progress controls
