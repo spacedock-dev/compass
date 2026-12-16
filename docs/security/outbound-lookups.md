@@ -126,7 +126,7 @@ The line then states the off state and offers Turn on quota reading. In Settings
 allowance** offers **Turn off** and **Allow** for the same browser choice. `--no-usage` disables
 the feature for a run regardless of the stored setting.
 With the feature off, Compass's network surface is exactly the three loopback-bound kinds of component
-described above, and nothing is fetched.
+described in [Scope](../../SECURITY.md#scope), and nothing is fetched.
 
 **Amended 2026-10-27 (owner): on until turned off.** The page now adds `usage=1` to every request unless
 the stored answer is `declined`, so an unanswered page, an unrecognisable stored value and storage the

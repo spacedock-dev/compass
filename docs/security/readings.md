@@ -20,7 +20,7 @@ are not carried over, so only Pause all AI use, which is saved, still holds. In 
 skill pre-approves both commands, by the [owner's ruling of
 2026-11-06](../design-reading-a-session.md#owner-ruling-2026-11-06-drift-in-the-session-it-reads),
 so no permission prompt asks before a press; a deny rule for either command in your settings stops
-it, as above. By the [owner's later
+it, as [What can reach into a session](../../SECURITY.md#what-can-reach-into-a-session) says. By the [owner's later
 ruling](../design-reading-a-session.md#owner-ruling-2026-11-06-later-a-press-from-inside-a-session-needs-the-persons-typed-command),
 a press from inside the session is sent only when the latest person prompt in the session's
 transcript, read at press time, is your own typed `/compass:compass drift` or `drift again`, and
@@ -342,7 +342,7 @@ by the OS (`score_abstention.py --probe-argv`, below):
 The prompt itself can still name paths. Under the tool-output ruling a check's command line and its
 redacted output tail are sent as the session recorded them, and a reader's own messages and, since
 2026-10-03, the agent's own messages are sent where the prompt has room (Observer model calls).
-Reader-requested Claude Code and Codex readings now use the bounded wider-message lookup above;
+Reader-requested Claude Code and Codex readings now use the bounded wider-message lookup in [Observer model calls](model-calls.md#observer-model-calls);
 other paths keep their existing excerpts. The newest recorded final reply still goes only as a
 whole row up to 16,384 characters. Redaction can leave a home path or user name the session typed
 or printed, so that information can reach Anthropic.
@@ -820,7 +820,7 @@ Check progress keeps its disclosure one click away under "What is sent to
 with the latter renamed "Allow and analyze". In that design the popover named the receiver until
 it was allowed (owner, 2026-10-01, Q1). The check press opened the consent step or ran under an
 Allow already given after the same disclosure. In the consent step it is shown whole, as the server's parts, before "Allow and
-analyze". The permission and rolling budget above are otherwise unchanged, except
+analyze". The [permission and rolling budget](model-calls.md#reader-requested-permission-and-rolling-budget) are otherwise unchanged, except
 that an allow given before the disclosure named tool output does not cover it
 ([Tool output in a Claude Code reading](#tool-output-in-a-claude-code-reading)). Keep never counts
 as the allow (owner, 2026-09-27): where the disclosure has not been allowed, it reads "Keep my

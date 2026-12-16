@@ -46,8 +46,9 @@ The observer model is the first implementation of this pathway, deriving a sessi
 the reading lane is the second, reading a session against the words the reader saved against it.
 The Claude Code reading producer is the third: built behind its own gate, which the owner's
 acceptance opened on 2026-10-02 without a passing check.
-Each has its own entry below naming what it sends, what it asks, and what it caps. Future harness
-callers need their own entry.
+Each has its own entry naming what it sends, what it asks, and what it caps: [Observer model
+calls](#observer-model-calls) below, and the reading lane's and the producer's on [the readings
+page](readings.md#claude-code-reading-calls). Future harness callers need their own entry.
 
 What makes this different from every other boundary in this document: it is the only one that sends
 the operator's own words off this machine. The quota poll carries a token and numbers. A harness
@@ -452,7 +453,7 @@ and it is stored with the reading and published
 on the page, as it was before; the model can now paraphrase or quote a later sentence of a message
 there, which it could not when it saw only the first. The one copy of the field on disk is an
 abstention packet's frozen facts, which stay local under `~/.compass` with the rest of that
-packet's prompt text (below).
+packet's prompt text ([The abstention check](readings.md#the-abstention-check)).
 
 Amended 2026-10-04 by the owner, approving the plan for Check progress: "Not reached at this stop"
 retains a cited unfinished-work explanation at non-final scope. It uses the existing detail field
