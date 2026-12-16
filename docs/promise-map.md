@@ -131,7 +131,7 @@ From any shell, `spacedock-compass --drift --session claude:SESSION_ID` prints a
 session's stored reading as the session page derives it: the goal and where it came from, any
 level the page can show, each outcome line's state and source, each departure with your words,
 entry numbers and reason, and why the reading is stale. It includes earlier departures and, when
-run in your own terminal, the correction to copy. Under the [spend rule](../SECURITY.md#drift-commands-and-typed-consent), a stored reading costs
+run in your own terminal, the correction to copy. Under the [spend rule](security/readings.md#drift-commands-and-typed-consent), a stored reading costs
 nothing. With none, or with `--drift again`, it prints the route's allowance, asks for one reading
 as Check progress does and waits for it, and Ctrl+C cancels a reading it started. It settles no later message you sent; it
 says how many it left and that the session page can answer them. `--session codex:SESSION_ID`
@@ -162,7 +162,7 @@ section linked below.
 
 Where it stops: Compass reads a tool call's name and whether it failed, and reads what it
 contained only at the few places
-[SECURITY.md](../SECURITY.md#irreversible-actions-hook-side-destructive-shape-matching) names, each
+[docs/security/local-state.md](security/local-state.md#irreversible-actions-hook-side-destructive-shape-matching) names, each
 reduced to a short summary as it is read. A plan and a question are the two that reach the board: a
 plan title from Claude, and up to 64 plan steps with their statuses from Codex. DEC-5 lifted that
 boundary in part on 2026-09-02 rather than confirming it, and SECURITY.md is where the current line
@@ -421,7 +421,7 @@ session ends and publishes two numbers, whether the tree is dirty and how many p
 changed. Compass runs no program of its own there, though a repository can carry a committed
 attribute that makes git invoke a filter driver you already have installed, git-lfs being the common
 one, and that driver may then write inside the repository. It is a residual
-[SECURITY.md](../SECURITY.md#the-residual-a-filter-driver-can-still-run-and-can-still-write) states
+[docs/security/repository-reads.md](security/repository-reads.md#the-residual-a-filter-driver-can-still-run-and-can-still-write) states
 in full. It never publishes a pathname, and `--no-git` turns it off entirely.
 Telling a session that died from one that finished is not shipped yet.
 
@@ -436,7 +436,7 @@ Compass to reach you somewhere other than a browser tab you are not looking at. 
 reaches Claude only: the turn's failure total and the turn where nothing succeeded are published,
 and the other nine harnesses record tool failure in no shape this can read. The second half ships as an optional count-only webhook to an endpoint you supply. It needs
 that endpoint to reach you, and a successful POST does not prove you saw a notification.
-[SECURITY.md](../SECURITY.md#off-machine-nudges-reaching-the-operator-away-from-the-desk) owns
+[docs/security/reaching-sessions.md](security/reaching-sessions.md#off-machine-nudges-reaching-the-operator-away-from-the-desk) owns
 the payload and delivery limits.
 
 Gate coverage on the remaining four harnesses is a per-harness measurement job, not a design

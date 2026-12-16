@@ -235,14 +235,16 @@ ROOT_DOCS = (
 # paragraph is one line. A pull request may lower an entry and never raise one,
 # like the coverage thresholds. The validator cannot see the merge base
 # offline, so it checks size against the table and review checks the direction
-# (AGENTS.md). A new guide under docs/how-to/ needs an entry, set at its size.
-# SECURITY.md is not listed; its own budget comes with its restructure.
+# (AGENTS.md). A new guide under docs/how-to/ needs an entry, set at its size,
+# and so does a new page under docs/security/. SECURITY.md and the pages split
+# out of it were set at their sizes on the day of the split.
 DOC_SIZE_CEILINGS_BYTES = {
     "README.md": 13749,
     "HOW_TO_USE.md": 5753,
     "HOW_TO_USE_TERMINAL.md": 32813,
     "MANUAL.md": 57337,
     "COMPATIBILITY.md": 60019,
+    "SECURITY.md": 138004,
     "docs/how-it-works.md": 27396,
     "docs/how-to/01-find-launcher.md": 315,
     "docs/how-to/02-old-python.md": 2155,
@@ -275,6 +277,16 @@ DOC_SIZE_CEILINGS_BYTES = {
     "docs/how-to/26-troubleshooting.md": 10252,
     "docs/how-to/27-paseo-plugin.md": 7054,
     "docs/how-to/README.md": 2582,
+    "docs/security/integrations.md": 28611,
+    "docs/security/local-state.md": 91763,
+    "docs/security/model-calls.md": 63836,
+    "docs/security/outbound-lookups.md": 15950,
+    "docs/security/reaching-sessions.md": 49069,
+    "docs/security/readings.md": 158496,
+    "docs/security/repository-ci.md": 10378,
+    "docs/security/repository-reads.md": 23481,
+    "docs/security/work-map.md": 65688,
+    "docs/abstention/qualification-authorizations.md": 51888,
 }
 # The longest table cell, in words, that MANUAL.md and COMPATIBILITY.md may
 # hold. Same ratchet rule. Set at today's longest cell in each file.
@@ -1972,7 +1984,7 @@ def validate_doc_budgets(validation: Validation) -> None:
     Also holds the longest table cell in the two reference tables, which is
     where a doc grows without its line count moving.
     """
-    guides = sorted((ROOT / "docs/how-to").glob("*.md"))
+    guides = sorted([*(ROOT / "docs/how-to").glob("*.md"), *(ROOT / "docs/security").glob("*.md")])
     for path in guides:
         name = path.relative_to(ROOT).as_posix()
         if name not in DOC_SIZE_CEILINGS_BYTES:

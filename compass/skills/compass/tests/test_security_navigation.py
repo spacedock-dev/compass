@@ -1,4 +1,8 @@
-"""The top of SECURITY.md is navigation: a summary, how to report, and a list of every section."""
+"""The top of SECURITY.md is navigation: a summary, how to report, and a list of every section.
+
+A section that moved to docs/security/ left a stub heading in SECURITY.md, and its
+contents entry goes straight to the page that holds the text.
+"""
 
 from __future__ import annotations
 
@@ -33,6 +37,22 @@ def headings() -> list[str]:
     return [line[3:] for line in read().splitlines() if line.startswith("## ")]
 
 
+def targets() -> list[tuple[str, str]]:
+    """Each section's title and where its text is: here, or the page its stub links."""
+    lines = read().splitlines()
+    found = []
+    for index, line in enumerate(lines):
+        if not line.startswith("## "):
+            continue
+        title = line[3:]
+        following = next((text for text in lines[index + 1 :] if text.strip()), "")
+        moved = re.fullmatch(r"Moved to \[[^\]]+\]\(([^)]+)\)\.", following)
+        found.append(
+            (title, moved.group(1) if moved else f"#{validate_plugins.slugify_heading(title)}")
+        )
+    return found
+
+
 class SecurityTopTest(unittest.TestCase):
     def test_the_summary_links_the_model_call_table_and_the_tour(self) -> None:
         self.assertIn(f"({TABLE})", top())
@@ -43,7 +63,8 @@ class SecurityTopTest(unittest.TestCase):
 
     def test_the_summary_says_what_the_release_lookup_sends(self) -> None:
         # The request carries a User-Agent, not only a version string
-        # (`SECURITY.md#daily-update-checks`), so the summary names every part of it.
+        # (`docs/security/outbound-lookups.md#daily-update-checks`), so the summary names every
+        # part of it.
         clause = re.search(r"release lookup \((.*?)\)\.", before_contents(), re.DOTALL)
         assert clause is not None
         words = " ".join(clause.group(1).split())
@@ -60,10 +81,18 @@ class SecurityTopTest(unittest.TestCase):
         self.assertIn("Please do not open a public issue", before_contents())
 
     def test_the_contents_list_names_every_section_in_order(self) -> None:
-        listed = re.findall(r"^- \[(.+?)\]\(#([^)]+)\)$", top(), re.MULTILINE)
-        expected = [(title, validate_plugins.slugify_heading(title)) for title in headings()]
-        self.assertEqual(expected, listed)
+        listed = re.findall(r"^- \[(.+?)\]\(([^)]+)\)$", top(), re.MULTILINE)
+        self.assertEqual(targets(), listed)
         self.assertGreaterEqual(len(listed), 31)
+
+    def test_a_moved_sections_entry_goes_to_the_page_that_holds_it(self) -> None:
+        moved = [(title, target) for title, target in targets() if not target.startswith("#")]
+        self.assertGreaterEqual(len(moved), 25)
+        for title, target in moved:
+            with self.subTest(section=title):
+                page, _, anchor = target.partition("#")
+                self.assertTrue(page.startswith("docs/security/"), target)
+                self.assertIn(anchor, validate_plugins.heading_slugs(ROOT / page))
 
     def test_the_policy_sections_still_start_where_they_did(self) -> None:
         self.assertEqual("Scope", headings()[0])

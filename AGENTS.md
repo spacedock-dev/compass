@@ -122,7 +122,8 @@ shipped skill body, lives in the `sync-docs` skill at `.claude/skills/sync-docs/
 | `CLAUDE.md` | Claude-Code-only addenda; imports this file. |
 | `CONTRIBUTING.md` | The human contributor journey, and the dashboard implementation constraints. |
 | `COMPATIBILITY.md` | The cross-harness and cross-platform contract, and the Python floor. |
-| `SECURITY.md` | Security invariants, accepted exposures, and private reporting. |
+| `SECURITY.md` | Security invariants, accepted exposures, the summary of what launches and what sends, and private reporting. Each section about one feature moved to a `docs/security/` page and left its heading behind with a link, so old anchors still land. |
+| `docs/security/*.md` | The per-feature security sections, one page per area: `integrations`, `local-state`, `model-calls`, `outbound-lookups`, `reaching-sessions`, `readings`, `repository-ci`, `repository-reads` and `work-map`. Sections moved here whole from `SECURITY.md`, which links each one from its contents list. User-facing: no tracker keys. |
 | `compass/skills/compass/SKILL.md` and `reference/*.md` beside it | The shipped product surface: the body holds terminal actions, disclosures and start/status/stop; bundled references hold the details. Validated artifacts — see the portability rules below. |
 | `docs/promise-map.md` | **Canonical** user-facing promise: one promise per stage of the user's day, the shipped capability behind each, and where each stops. Release notes and the README lede restate it rather than reinvent it. |
 | `docs/development-tracking.md` | **Canonical** development taxonomy: promise IDs, journey labels, board columns, moves and tracker copies. It links to the public promise map without putting tracker provenance into that map. |
@@ -143,7 +144,8 @@ shipped skill body, lives in the `sync-docs` skill at `.claude/skills/sync-docs/
 | `docs/captures/` | Recorded hook payload shapes from real harness sessions: the evidence behind any adapter gate marked measured. Field names and timings, plus closed harness vocabularies such as `notification_type` and `reply`, each earned one at a time on the reasoning the captures README gives; never a value a person or a model wrote. |
 | `.claude/skills/*/SKILL.md` | Canonical repository development skills (`sync-docs`, `sync-project`, `visibility-2x2`, `burndown`, `compass-release`, `visual-review-and-fix`) and their Codex presentation metadata. Not shipped with the plugin, so the portability rules below do not apply to them. |
 | `.agents/skills/*` | Codex discovery aliases for repository development skills. Each entry is a relative symlink to the matching canonical directory under `.claude/skills/`; `scripts/validate_plugins.py` rejects missing, copied, orphaned or misdirected aliases. |
-| `docs/abstention/` | The abstention study procedure, Codex qualification gates, and public scoring records. `SECURITY.md` owns provider exposure, private retention and accounting. |
+| `docs/abstention/` | The abstention study procedure, Codex qualification gates, and public scoring records. [`docs/security/readings.md`](docs/security/readings.md#the-abstention-check) owns provider exposure, private retention and accounting. |
+| `docs/abstention/qualification-authorizations.md` | The dated owner authorizations for abstention qualification runs, moved whole from `SECURITY.md`'s abstention section. Its bytes are part of the Codex protocol binding in `scripts/score_abstention.py`. Development record. |
 | `docs/drift-levels/` | The evidence-only level study and its Claude and Codex replay procedures. The producer qualification procedure lives in `docs/abstention/`. |
 | `docs/evidence/intent-and-drift/` | The optional exploratory teammate prompt and participant notice, archived cold-study protocol, and redacted run template for live Intent and drift feedback. Raw sessions and screenshots stay outside Git; issue attachments require participant review. The owner retired the cold-study acceptance requirement on 2026-10-06; application verification and producer qualification remain required. |
 | `docs/flaky-tests.md` | The flaky-test ledger: one row per test that failed in CI and passed on the same code, with its runs, symptom and fixing pull request, and a second table of flakes seen only under local load, with their known causes. [Flaky tests](#flaky-tests) says when a row is added; `scripts/flaky_tally.py` prints what the ledger is missing. |
@@ -161,12 +163,13 @@ owns `COMPASS_RUNTIME_FILES`, the inventory of every file the shipped dashboard 
 
 It also holds each user-facing doc under a size ceiling in bytes (`DOC_SIZE_CEILINGS_BYTES`: the
 README, `HOW_TO_USE.md`, `HOW_TO_USE_TERMINAL.md`, `MANUAL.md`, `COMPATIBILITY.md`,
-`docs/how-it-works.md` and each `docs/how-to/` guide) and caps the longest table cell in `MANUAL.md`
+`docs/how-it-works.md`, each `docs/how-to/` guide, `SECURITY.md`, each `docs/security/` page and
+`docs/abstention/qualification-authorizations.md`) and caps the longest table cell in `MANUAL.md`
 and `COMPATIBILITY.md` (`TABLE_CELL_CEILINGS_WORDS`). The ceilings were set at the size on the day
 they landed and only move down, like the coverage thresholds: a pull request may lower an entry and
 never raise one. The validator cannot see the merge base offline, so it does not enforce the
-direction; a reviewer reads the diff of those two tables. A new guide needs an entry at its size.
-`SECURITY.md` has no ceiling yet.
+direction; a reviewer reads the diff of those two tables. A new guide or `docs/security/` page needs
+an entry at its size, and the validator fails one that has none.
 
 There is no blanket orphan-document gate. The documentation graph has no agreed scope or entry
 roots, and an inbound-link count alone would not establish reachability from a reader's entry point.
@@ -502,7 +505,7 @@ is required.
   removal, or a missing `MERGE_QUEUE_TOKEN` secret leaves it out for you to queue again. It runs on
   `pull_request_target`, which GitHub refuses to start in a public repository without an Actions
   policy allowing it: a `startup_failure` on every run means that policy is gone
-  ([SECURITY.md](SECURITY.md#merge-queue-re-queue-the-queue-token)). The queue
+  ([docs/security/repository-ci.md](docs/security/repository-ci.md#merge-queue-re-queue-the-queue-token)). The queue
   runs no macOS leg ([Quality Gate](#quality-gate) says why), so a macOS runner shortage cannot hold
   it. If you queue it again yourself first, the workflow leaves it alone. If putting it back fails, that comment
   changes to say it is not in the queue and why. When GitHub refused the token, as it did once, the
@@ -1005,7 +1008,7 @@ The Release workflow is nine jobs, split by what each may hold:
 Each distribution job binds `GITHUB_TOKEN` in the publish step's environment for the SSH host-key
 lookup. `scripts/fetch-github-host-keys.sh` uses `ssh-keygen` from the runner's existing OpenSSH
 client to check the keys before either clone. See the
-[release credential boundary](SECURITY.md#release-workflow-the-deploy-key).
+[release credential boundary](docs/security/repository-ci.md#release-workflow-the-deploy-key).
 
 The archives are what Spacedock's installer reads. Each unpacks to one `compass/` directory holding the `compass` program and the interpreter and modules it carries, so a user needs no Python, and Spacedock's install table row for it is kind `tree` with program `compass/compass`. The `CLI package` workflow (`.github/workflows/cli-package.yml`) runs the same build and smoke run on all four targets for any pull request that touches the runtime, the packaging scripts or `requirements-cli.txt`, so a break is found in review instead of in a release; it is not a required check, because a path filter would leave a required context pending. COMPATIBILITY.md owns what the binary does and does not cover.
 
@@ -1028,7 +1031,7 @@ or failed GitHub reads fail the job.
 
 An older, internally consistent asset set can still satisfy this completion check on the first
 attempt. The check reads release metadata and digests, and attestation lookup is a separate part of
-[reader verification](SECURITY.md#release-workflow-the-deploy-key). Use **Re-run all jobs** on the
+[reader verification](docs/security/repository-ci.md#release-workflow-the-deploy-key). Use **Re-run all jobs** on the
 same run to bypass the check, rebuild and attest the resolved target's archives, replace the assets
 and retry distribution. If attestation fails during a resume, the existing release keeps its assets
 until a successful upload. A rerun can attest the same digests again, and the upload replaces the

@@ -100,7 +100,7 @@ class PaseoPluginGuideTest(unittest.TestCase):
 
     def test_a_reader_finds_every_board_route_the_paseo_plugin_calls(self) -> None:
         root = SERVER_PATH.parents[3]
-        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("docs/security/integrations.md")
         section = security.split("\n## The Compass plugin for Paseo\n", 1)[1].split("\n## ", 1)[0]
         served = (root / "compass/skills/compass/compass_runtime/http_api.py").read_text(
             encoding="utf-8"
@@ -118,7 +118,7 @@ class PaseoPluginGuideTest(unittest.TestCase):
 class TrackerPlanGuideTest(unittest.TestCase):
     def test_a_reader_can_find_the_issue_text_publication_boundary(self) -> None:
         root = SERVER_PATH.parents[3]
-        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("docs/security/work-map.md")
         section = security.split("### Published plan fields", 1)[1].split("\n### ", 1)[0]
         lanes = next(row for row in section.splitlines() if row.startswith("| `lanes` |"))
         for field in ("`summary`", "`checklist`"):
@@ -135,7 +135,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
         self.assertIn('"issue_text": false', guide)
 
     def test_workspace_tracker_refusal_sentences_are_documented(self) -> None:
-        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("docs/security/work-map.md")
         reasons = " ".join(
             security.split("### Published plan fields", 1)[1].split("### ", 1)[0].split()
         )
@@ -147,7 +147,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
                 self.assertIn(f"`{reason}` shows “{explanation}”", reasons)
 
     def test_published_plan_fields_name_links_absences_and_checkout_reads(self) -> None:
-        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("docs/security/work-map.md")
         section = security.split("### Published plan fields", 1)[1].split("\n### ", 1)[0]
         fields = " ".join(section.split())
         rows = section.splitlines()
@@ -186,7 +186,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
                 self.assertIn(detail, join)
         outbound = next(
             line
-            for line in security.splitlines()
+            for line in security_text("SECURITY.md").splitlines()
             if line.startswith("| Plan session checkout reads |")
         )
         for detail in ("`HEAD`", "`config`", "Nothing leaves the machine", "`--no-git`"):
@@ -241,7 +241,7 @@ class TrackerPlanGuideTest(unittest.TestCase):
         assert milestone.provider == "github"
         self.assertEqual(("needs-me", "needs-review"), milestone.ask_labels)
         self.assertEqual(("needs-review",), milestone.review_labels)
-        security = (root / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         disclosure = next(
             line for line in security.splitlines() if line.startswith("| Plan tracker reads |")
         )
@@ -702,7 +702,7 @@ class TerminalActionsMatchTheClientTest(unittest.TestCase):
         self.assertLessEqual(set(self.NOT_ACTIONS), {o.flag for o in terminal_client.OPERATIONS})
 
     def test_each_action_is_named_where_security_lists_what_reaches_a_session(self) -> None:
-        security = (SERVER_PATH.parents[3] / "SECURITY.md").read_text(encoding="utf-8")
+        security = security_text("SECURITY.md")
         section = security.split("### What can reach into a session\n", 1)[1]
         section = re.split(r"^#{2,3} ", section, maxsplit=1, flags=re.MULTILINE)[0]
         for action, _ in self.rows():
@@ -890,6 +890,37 @@ class RuntimeDecisionCitationsTest(unittest.TestCase):
                 source.unlink()
 
 
+def security_text(*names: str) -> str:
+    """The named security documents, read from the repository and joined.
+
+    SECURITY.md keeps the invariants, the accepted exposures and the outbound
+    summary; per-feature sections live under docs/security/. Name the file that
+    owns the text under test rather than reading every one, so an assertion
+    still fails when its text leaves the file it belongs in.
+    """
+    root = SERVER_PATH.parents[3]
+    return "\n".join((root / name).read_text(encoding="utf-8") for name in names)
+
+
+# The dated qualification authorizations that left SECURITY.md's abstention section.
+SECURITY_LEDGER = "docs/abstention/qualification-authorizations.md"
+
+
+def every_security_file() -> tuple[str, ...]:
+    """SECURITY.md, every docs/security/ page in the folder, and the ledger.
+
+    Everywhere the single SECURITY.md's text now lives. A retracted sentence is a
+    defect wherever it comes back, so the must-not-appear checks read all of it,
+    and a page added later joins them without an edit here.
+    """
+    root = SERVER_PATH.parents[3]
+    pages = sorted(p.relative_to(root).as_posix() for p in (root / "docs/security").glob("*.md"))
+    return ("SECURITY.md", *pages, SECURITY_LEDGER)
+
+
+EVERY_SECURITY_FLAT = re.sub(r"\s+", " ", security_text(*every_security_file()))
+
+
 def _flat_section(security: str, heading: str) -> str:
     """The whitespace-collapsed text of ONE `## ` section of SECURITY.md.
 
@@ -978,6 +1009,20 @@ GUIDE_STATUS_LINE = "docs/how-to/20-status-line.md"
 GUIDE_PORTS = "docs/how-to/23-ports-and-state.md"
 GUIDE_WORK_MAP = "docs/how-to/17-work-map.md"
 
+# The per-feature security pages split out of SECURITY.md. Every check that read
+# SECURITY.md as one page reads these too, so text that moved keeps its checks.
+SECURITY_PAGES = (
+    "docs/security/integrations.md",
+    "docs/security/local-state.md",
+    "docs/security/model-calls.md",
+    "docs/security/outbound-lookups.md",
+    "docs/security/reaching-sessions.md",
+    "docs/security/readings.md",
+    "docs/security/repository-ci.md",
+    "docs/security/repository-reads.md",
+    "docs/security/work-map.md",
+)
+
 DOC_VOCABULARY_FILES = (
     "README.md",
     "docs/how-it-works.md",
@@ -989,6 +1034,7 @@ DOC_VOCABULARY_FILES = (
     "HOW_TO_USE_TERMINAL.md",
     "MANUAL.md",
     "SECURITY.md",
+    *SECURITY_PAGES,
     "compass/skills/compass/SKILL.md",
     "compass/skills/compass/reference/dashboard.md",
     "compass/skills/compass/reference/intent-and-drift.md",
@@ -1216,6 +1262,12 @@ class DocumentVocabularyTest(unittest.TestCase):
             set(DOC_VOCABULARY_FILES),
         )
         self.assertLessEqual({*MOVED_GUIDES, *OTHER_GUIDES}, set(DOC_VOCABULARY_FILES))
+        root = SERVER_PATH.parents[3]
+        self.assertEqual(
+            {p.relative_to(root).as_posix() for p in (root / "docs/security").glob("*.md")},
+            set(SECURITY_PAGES),
+        )
+        self.assertLessEqual(set(SECURITY_PAGES), set(DOC_VOCABULARY_FILES))
 
     def test_a_reader_knows_the_board_warns_when_neither_opencode_table_is_readable(self) -> None:
         dashboard = (SERVER_PATH.parent / "reference" / "dashboard.md").read_text(encoding="utf-8")
@@ -2251,7 +2303,7 @@ class EventEnvelopeEnumerationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("SECURITY.md")
     FLAT: ClassVar[str] = re.sub(r"\s+", " ", SECURITY)
     NUMBER_WORDS: ClassVar[dict[int, str]] = {
         6: "six",
@@ -2318,7 +2370,7 @@ class PublishedTextCarrierEnumerationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/local-state.md")
     # The canonical copy, sliced, so the history section's copy cannot satisfy an
     # assertion made about this one.
     SECTION = _flat_section(SECURITY, "## Published text (credential redaction)")
@@ -2376,10 +2428,13 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/repository-reads.md")
     # Whitespace-collapsed, so a reflow that changes no words does not fail these.
     # The command assertion below deliberately reads the raw text instead.
     FLAT = re.sub(r"\s+", " ", SECURITY)
+    # Text this section's contract points at that stayed in, or moved to, another file.
+    KEPT_FLAT = re.sub(r"\s+", " ", security_text("SECURITY.md"))
+    FOCUS_FLAT = re.sub(r"\s+", " ", security_text("docs/security/reaching-sessions.md"))
     RUNTIME = SERVER_PATH.parent / "compass_runtime"
 
     def test_the_documented_command_is_the_argv_the_probe_builds(self) -> None:
@@ -2399,7 +2454,7 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
             "running any program inside a user's repository other than the probe described in "
             "Repository git reads (the end-of-session probe) and the two identity commands described in Pull request CI reads "
             "(at a progress check, and where a recorded CI poll needs binding),",
-            self.FLAT,
+            self.KEPT_FLAT,
         )
         # Amended 2026-09-07 (DEC-11). The old wording said the probe "neither
         # writes there nor executes anything the repository supplies", and a
@@ -2412,22 +2467,19 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
             "The git probe runs inside a repository the user chose rather than a harness store. "
             "Git writes nothing there on the probe's behalf, and Compass runs no program of its "
             "own;",
-            self.FLAT,
+            self.KEPT_FLAT,
         )
-        self.assertNotIn("It writes nothing there", self.FLAT)
-        # Not a bare assertNotIn: the focus section QUOTES the retracted wording
-        # on purpose, to record what DEC-11 retracted and why. So this asserts
-        # over everything BEFORE that section. Splitting at "## Project reads"
-        # instead left "## Repository git reads" unguarded, which is the one
-        # section where the claim would actually be restored.
-        asserted = self.FLAT.split("### What the command can still cause")[0]
+        self.assertNotIn("It writes nothing there", EVERY_SECURITY_FLAT)
+        # The focus section QUOTES the retracted wording on purpose, to record
+        # what DEC-11 retracted and why, so that one quote is exempt and nothing else.
+        quote = (
+            "The git probe's contract used to carry the stronger claim, that it \"neither writes "
+            'there nor executes anything the repository supplies", and DEC-11 retracted it'
+        )
+        asserted = EVERY_SECURITY_FLAT.replace(quote, "")
         self.assertNotIn("neither writes there nor executes anything", asserted)
         # And where it does survive, it is marked as history rather than standing.
-        self.assertIn(
-            "The git probe's contract used to carry the stronger claim, that it \"neither writes "
-            'there nor executes anything the repository supplies", and DEC-11 retracted it',
-            self.FLAT,
-        )
+        self.assertIn(quote, self.FOCUS_FLAT)
 
     def test_the_contract_states_how_the_probe_is_spawned(self) -> None:
         # Two properties that are not visible in the argv the section prints, so
@@ -2452,7 +2504,7 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
             "answer as well.",
             self.FLAT,
         )
-        self.assertNotIn("Empty and relative elements are now dropped", self.FLAT)
+        self.assertNotIn("Empty and relative elements are now dropped", EVERY_SECURITY_FLAT)
         # And the violation clause has to name them, or they are documented
         # behaviour rather than boundaries.
         self.assertIn("an executable taken from anywhere but the resolved absolute path", self.FLAT)
@@ -2463,7 +2515,9 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
             "directory it names, subject to the metadata and working-tree selection described above",
             self.FLAT,
         )
-        self.assertNotIn("a reading published about any directory but the one it names", self.FLAT)
+        self.assertNotIn(
+            "a reading published about any directory but the one it names", EVERY_SECURITY_FLAT
+        )
 
     def test_the_contract_states_the_bound_on_probes_in_flight(self) -> None:
         # DRC-4443. Derived from the runtime rather than written twice: the
@@ -2515,7 +2569,7 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
         # half IS clone-portable; only an attacker-chosen driver command needs
         # the inspected repository's own config.
         self.assertIn("So this is clone-portable", self.FLAT)
-        self.assertNotIn("so a clone does not carry it", self.FLAT)
+        self.assertNotIn("so a clone does not carry it", EVERY_SECURITY_FLAT)
         # And the trigger is not a modified file: a racy-clean tree reaches it.
         self.assertIn("it does not require a modified file", self.FLAT)
         # And the violation clause has to be true of shipped behaviour, or it is
@@ -2609,7 +2663,7 @@ class EndStoreContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/local-state.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     SOURCE = (SERVER_PATH.parent / "compass_runtime" / "ends.py").read_text(encoding="utf-8")
 
@@ -2668,7 +2722,7 @@ class HistoryStoreContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/local-state.md")
     # Whitespace-collapsed, so a reflow that changes no words does not fail these.
     FLAT = re.sub(r"\s+", " ", SECURITY)
 
@@ -2847,7 +2901,7 @@ class SemanticHistoryContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/integrations.md", "docs/security/local-state.md")
 
     def test_the_document_names_the_store_the_code_actually_writes(self) -> None:
         self.assertIn(semantic_history.STORE_NAME, self.SECURITY)
@@ -2937,8 +2991,9 @@ class ClaudeAllowanceSourceDocumentationTest(unittest.TestCase):
                     ),
                 ),
             ),
+            ("SECURITY.md", ("`POST /api/usage/claude`",)),
             (
-                "SECURITY.md",
+                "docs/security/outbound-lookups.md",
                 (
                     "`POST /api/usage/claude`",
                     "posts the two windows' `used_percentage` and `resets_at` and nothing else",
@@ -2976,8 +3031,10 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/model-calls.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
+    # Text this section's contract points at that stayed in, or moved to, another file.
+    KEPT_FLAT = re.sub(r"\s+", " ", security_text("SECURITY.md"))
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
     SECTION = _flat_section(
@@ -3002,10 +3059,11 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
         # poll carries none, so the amendment names them apart rather than
         # widening the one exception to cover both. A reader who only skims the
         # invariants has to see that distinction there.
-        self.assertNotIn("The quota poll is the single outbound exception", self.FLAT)
-        self.assertIn("no session content whatever", self.FLAT)
+        self.assertNotIn("The quota poll is the single outbound exception", EVERY_SECURITY_FLAT)
+        self.assertIn("no session content whatever", self.KEPT_FLAT)
         self.assertIn(
-            "the one pathway by which the operator's own words may leave this machine", self.FLAT
+            "the one pathway by which the operator's own words may leave this machine",
+            self.KEPT_FLAT,
         )
 
     def test_the_consent_is_announced_where_the_quota_fetch_is_not(self) -> None:
@@ -3016,7 +3074,7 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
         self.assertIn("Opt-out, with a notice, for a call a reader's action starts", self.FLAT)
         self.assertIn('replaces the former "Opt-in, and off until answered" bound', self.FLAT)
         self.assertNotIn("Until then", self.SECTION)
-        self.assertNotIn("consent change ships", self.FLAT)
+        self.assertNotIn("consent change ships", EVERY_SECURITY_FLAT)
         self.assertIn("spends their capacity rather than reading a number", self.FLAT)
         self.assertIn("unasked checks", self.SECTION)
 
@@ -3048,8 +3106,7 @@ class PerProviderAllowDocumentationTest(unittest.TestCase):
     SECURITY = re.sub(
         r"\s+",
         " ",
-        (ROOT / "SECURITY.md")
-        .read_text(encoding="utf-8")
+        security_text("docs/security/model-calls.md")
         .split("### Reader-requested permission and rolling budget", 1)[1]
         .split("\n### ", 1)[0],
     )
@@ -3113,7 +3170,7 @@ class OffMachineNudgeContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/reaching-sessions.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
@@ -3151,7 +3208,7 @@ class OffMachineNudgeContractDocumentationTest(unittest.TestCase):
         self.assertEqual({"overlay_idle_dwell_sec"}, fields)
         self.assertIn("what is missing is not the elapsed reading but the threshold", self.SECTION)
         # And the retracted premise must not come back.
-        self.assertNotIn("with nothing elapsed behind it", self.FLAT)
+        self.assertNotIn("with nothing elapsed behind it", EVERY_SECURITY_FLAT)
         # `last_activity` really is published, which is what makes the above true
         # rather than a second guess. Derived from the template, not a literal.
         template = (SERVER_PATH.parent / "compass_runtime" / "sessions.py").read_text(
@@ -3177,8 +3234,10 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/local-state.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
+    # Text this section's contract points at that stayed in, or moved to, another file.
+    READINGS_FLAT = re.sub(r"\s+", " ", security_text("docs/security/readings.md"))
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
     SECTION = _flat_section(
@@ -3344,7 +3403,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             "the last 180 characters of its output",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, self.FLAT)
+                self.assertIn(phrase, self.READINGS_FLAT)
 
     def test_a_call_output_is_read_only_where_it_is_named(self) -> None:
         # A Codex function call's `output` is read in one place (`project_context._codex_output`),
@@ -3390,7 +3449,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
         # `ci_read.py` reads a `pr-link` row's fields, `toolUseResult` and `gitOperation.push` for a
         # pushed branch name, and SECURITY.md's Pull request CI reads section says so.
         self.assertEqual({"ci_read.py": 3, "observer.py": 1, "project_context.py": 6}, found)
-        self.assertIn("`toolUseResult.gitOperation.push` (`branch`)", self.FLAT)
+        self.assertIn("`toolUseResult.gitOperation.push` (`branch`)", self.READINGS_FLAT)
         for phrase in (
             "the `skill` name of a `Skill` call",
             "`toolUseResult.gitOperation.pr` (`number`, `url`, `action`)",
@@ -3407,7 +3466,7 @@ class IrreversibleActionsContractDocumentationTest(unittest.TestCase):
             f"At most {project_context.TOOL_REPORT_MAX_ENTRIES} entries are listed",
         ):
             with self.subTest(phrase=phrase):
-                self.assertIn(phrase, self.FLAT)
+                self.assertIn(phrase, self.READINGS_FLAT)
 
     def test_the_named_read_is_bounded_to_the_cap_the_section_states(self) -> None:
         config = make_config()
@@ -3522,7 +3581,7 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/reaching-sessions.md")
     FLAT = re.sub(r"\s+", " ", SECURITY)
     # This section alone, so a clause a sibling section also carries
     # cannot satisfy an assertion made here.
@@ -3620,7 +3679,9 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
         # The two sentences this section falsifies if they stand unamended. Both
         # were absolute and are now scoped to what ships, which is the amendment
         # #289 spent a whole PR establishing as the right direction.
-        self.assertNotIn("The direction is the invariant. Compass never reaches into", self.FLAT)
+        self.assertNotIn(
+            "The direction is the invariant. Compass never reaches into", EVERY_SECURITY_FLAT
+        )
         self.assertIn("The direction is the invariant for everything shipped", self.FLAT)
         self.assertIn("Compass reaches into no session today", self.FLAT)
         self.assertIn("One other direction is written down and unbuilt", self.FLAT)
@@ -3628,7 +3689,8 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
         self.assertIn("the tool cannot answer a native permission prompt", self.FLAT)
 
     def test_the_scope_invariant_counts_the_outbound_kinds_it_now_enumerates(self) -> None:
-        scope = self.FLAT.split("## Scope ", 1)[1].split("## ", 1)[0]
+        kept = re.sub(r"\s+", " ", security_text("SECURITY.md"))
+        scope = kept.split("## Scope ", 1)[1].split("## ", 1)[0]
         readme = (self.ROOT / "README.md").read_text(encoding="utf-8")
         overview = readme.split("## 3. How it works", 1)[1].split("\n## ", 1)[0]
         for text, count in (
@@ -3642,9 +3704,12 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
 
     def test_tracker_outbound_disclosure_describes_capture_and_freshness(self) -> None:
         row = next(
-            line for line in self.SECURITY.splitlines() if line.startswith("| Plan tracker reads |")
+            line
+            for line in security_text("SECURITY.md").splitlines()
+            if line.startswith("| Plan tracker reads |")
         )
-        details = self.FLAT.split("### Plan reads from GitHub ", 1)[1].split("### ", 1)[0]
+        work_map = re.sub(r"\s+", " ", security_text("docs/security/work-map.md"))
+        details = work_map.split("### Plan reads from GitHub ", 1)[1].split("### ", 1)[0]
         for disclosure in (row, details):
             with self.subTest(disclosure=disclosure[:35]):
                 self.assertIn("temporary stdout and stderr files", disclosure)
@@ -3669,9 +3734,12 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
     """
 
     ROOT = SERVER_PATH.parents[3]
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    SECURITY = security_text("docs/security/reaching-sessions.md")
     # Whitespace-collapsed, so a reflow that changes no words does not fail these.
     FLAT = re.sub(r"\s+", " ", SECURITY)
+    # Text this section's contract points at that stayed in, or moved to, another file.
+    KEPT_FLAT = re.sub(r"\s+", " ", security_text("SECURITY.md"))
+    READINGS_FLAT = re.sub(r"\s+", " ", security_text("docs/security/readings.md"))
 
     def test_the_contract_section_survived_the_promotion(self) -> None:
         self.assertIn("## Reaching a session's terminal (the focus command)", self.SECURITY)
@@ -3683,12 +3751,12 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
         self.assertIn(
             "running a program to reach a session's terminal other than the focus command "
             "described in Reaching a session's terminal (the focus command),",
-            self.FLAT,
+            self.KEPT_FLAT,
         )
         self.assertIn(
             "The focus command writes nothing anywhere, reads nothing back, and touches no "
             "harness store;",
-            self.FLAT,
+            self.KEPT_FLAT,
         )
 
     def test_the_widening_stayed_scoped_to_its_own_clause(self) -> None:
@@ -3697,7 +3765,7 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
         # whitelist of scoped clauses.
         self.assertIn(
             "a whitelist of three scoped clauses and not a general permission to execute",
-            self.FLAT,
+            self.KEPT_FLAT,
         )
         for shipped in (
             "compass_runtime/notifications.py",
@@ -3872,7 +3940,9 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             self.FLAT,
         )
         self.assertIn("a raise on a lookup that reported more than one attached client", self.FLAT)
-        self.assertNotIn("a raise on a multiplexer session with more than one attached", self.FLAT)
+        self.assertNotIn(
+            "a raise on a multiplexer session with more than one attached", EVERY_SECURITY_FLAT
+        )
 
     def test_the_scope_paragraph_counts_the_capability_gates_the_code_has(self) -> None:
         # Nothing else in the suite pins this, and the paragraph is the one an
@@ -3891,9 +3961,11 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
         gated = len(re.findall(r"\bcoordinator\.(?:focus_)?authorized\(", source))
         self.assertEqual(25, routes)
         self.assertEqual(2, gated)
-        self.assertIn("Writing is the twenty-five POST routes", self.FLAT)
-        self.assertIn("There is nothing to authenticate with on twenty-three of them", self.FLAT)
-        self.assertIn("Two carry a capability and they are not worth the same.", self.FLAT)
+        self.assertIn("Writing is the twenty-five POST routes", self.KEPT_FLAT)
+        self.assertIn(
+            "There is nothing to authenticate with on twenty-three of them", self.KEPT_FLAT
+        )
+        self.assertIn("Two carry a capability and they are not worth the same.", self.KEPT_FLAT)
 
     def test_the_copied_correction_route_is_named_counted_and_its_residual_stated(self) -> None:
         # DRC-4678: the thirteenth mutating endpoint and the sixth disk writer, the
@@ -3904,16 +3976,16 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
         self.assertIn(
             "`POST /api/reading-long-discard` retires a verified-dead terminal job's "
             "superseded recovery marker without stopping a model or refunding calls.",
-            self.FLAT,
+            self.KEPT_FLAT,
         )
-        self.assertIn("`POST /api/correction/copied`", self.FLAT)
-        self.assertIn("`compass-copied-corrections.json`", self.FLAT)
+        self.assertIn("`POST /api/correction/copied`", self.KEPT_FLAT)
+        self.assertIn("`compass-copied-corrections.json`", self.READINGS_FLAT)
         self.assertIn(
-            "any process that can reach the loopback route can record a digest", self.FLAT
+            "any process that can reach the loopback route can record a digest", self.READINGS_FLAT
         )
         self.assertIn(
             "Reader edits inside a copied correction are exempt from the later-direction floor",
-            self.FLAT,
+            self.READINGS_FLAT,
         )
 
     def test_the_documented_framing_header_is_the_one_the_server_sends(self) -> None:
@@ -3931,7 +4003,7 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             "`Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; "
             "base-uri 'none'`, with the three "
             "exceptions named below",
-            self.FLAT,
+            self.KEPT_FLAT,
         )
         source = (SERVER_PATH.parent / "compass_runtime" / "http_api.py").read_text(
             encoding="utf-8"
@@ -3960,14 +4032,14 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             {"_send", "_interaction_stream"},
             {name for name, body in methods.items() if csp in body},
         )
-        self.assertIn("Three responses are outside it, deliberately", self.FLAT)
+        self.assertIn("Three responses are outside it, deliberately", self.KEPT_FLAT)
         for carve_out in (
             "`/api/stream` writes its own headers and an event stream has nothing to click",
             "a `send_error` body is the standard library's error template",
             "the `204` a poll of `/api/ask/<id>` returns while no answer has arrived",
         ):
             with self.subTest(carve_out=carve_out):
-                self.assertIn(carve_out, self.FLAT)
+                self.assertIn(carve_out, self.KEPT_FLAT)
         # If the stream ever routes through `_send`, the prose is what goes
         # stale, not the code.
         self.assertNotIn("self._send(", methods["_stream_forever"])
@@ -4061,6 +4133,7 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
         "HOW_TO_USE_TERMINAL.md",
         "MANUAL.md",
         "SECURITY.md",
+        *SECURITY_PAGES,
         "docs/promise-map.md",
         "compass/skills/compass/SKILL.md",
         "compass/skills/compass/reference/dashboard.md",
@@ -4105,8 +4178,8 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
                 self.assertRegex(text, r"(?i)about once a minute")
 
     def test_security_lists_the_monitor_with_what_it_sends_and_every_stop(self) -> None:
-        text = self._text("SECURITY.md")
-        raw = (self.ROOT / "SECURITY.md").read_text(encoding="utf-8")
+        text = self._text("docs/security/readings.md")
+        raw = security_text("SECURITY.md")
         row = next(line for line in raw.splitlines() if line.startswith("| A Live monitor check"))
         for stop in (
             "the switch",
@@ -4162,6 +4235,7 @@ class OneNamePerThingTest(unittest.TestCase):
         "MANUAL.md",
         "COMPATIBILITY.md",
         "SECURITY.md",
+        *SECURITY_PAGES,
         "docs/how-it-works.md",
         GUIDE_WORK_MAP,
         "docs/promise-map.md",
@@ -4179,6 +4253,12 @@ class OneNamePerThingTest(unittest.TestCase):
                 "### Check progress, Cancel and copied corrections",
             ),
             ("SECURITY.md", "unasked-readings", "## Unasked checks"),
+            (
+                "docs/security/readings.md",
+                "analyze-drift-cancel-and-copied-corrections",
+                "### Check progress, Cancel and copied corrections",
+            ),
+            ("docs/security/readings.md", "unasked-readings", "## Unasked checks"),
             (
                 "HOW_TO_USE_TERMINAL.md",
                 "preview-the-plan-summary",
@@ -4773,8 +4853,7 @@ class LauncherDeclarationContractTest(unittest.TestCase):
         codex_hooks = (root / GUIDE_CODEX_HOOKS).read_text(encoding="utf-8")
         self.assertIn("# Approve Codex lifecycle hooks", codex_hooks)
         security = (
-            (root / "SECURITY.md")
-            .read_text(encoding="utf-8")
+            security_text("docs/security/integrations.md")
             .split("## Launcher parent declarations and group labels", 1)[1]
             .split("\n## ", 1)[0]
         )
@@ -4802,7 +4881,9 @@ class ClaudeFailureCopyDocumentationTest(unittest.TestCase):
     """SECURITY.md names the closed copy of a failed Claude Code call field for field."""
 
     ROOT = SERVER_PATH.parents[3]
-    FLAT = re.sub(r"\s+", " ", (ROOT / "SECURITY.md").read_text(encoding="utf-8"))
+    FLAT = re.sub(r"\s+", " ", security_text("docs/security/model-calls.md"))
+    # The promise that no CLI output is kept sits with the Claude Code reading calls.
+    READINGS = re.sub(r"\s+", " ", security_text("docs/security/readings.md"))
 
     def test_every_closed_field_the_validator_admits_is_named_and_no_other(self) -> None:
         from compass_runtime import analyze_diagnostics  # noqa: PLC0415 - one module's contract
@@ -4826,10 +4907,10 @@ class ClaudeFailureCopyDocumentationTest(unittest.TestCase):
         self.assertIn("the learned context windows never go to a model", self.FLAT)
 
     def test_the_no_words_promise_stands_beside_the_new_fields(self) -> None:
-        self.assertIn("no word of the CLI's output is stored, served or logged", self.FLAT)
-        self.assertIn("is never read into any field", self.FLAT)
-        self.assertIn("leading `API Error: <three digits>`", self.FLAT)
-        self.assertIn("(`~N tokens (limit M)` after `Prompt is too long`)", self.FLAT)
+        self.assertIn("no word of the CLI's output is stored, served or logged", self.READINGS)
+        self.assertIn("is never read into any field", self.READINGS)
+        self.assertIn("leading `API Error: <three digits>`", self.READINGS)
+        self.assertIn("(`~N tokens (limit M)` after `Prompt is too long`)", self.READINGS)
 
 
 class UserDocsCorrectionsTest(unittest.TestCase):
@@ -4845,6 +4926,7 @@ class UserDocsCorrectionsTest(unittest.TestCase):
         "MANUAL.md",
         "COMPATIBILITY.md",
         "SECURITY.md",
+        *SECURITY_PAGES,
         "docs/how-it-works.md",
     )
 
@@ -5071,6 +5153,7 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
     def test_no_page_says_a_pause_recalls_a_call_already_sent(self) -> None:
         for relative in (
             "SECURITY.md",
+            *SECURITY_PAGES,
             "MANUAL.md",
             "HOW_TO_USE.md",
             *MOVED_GUIDES,
@@ -5080,7 +5163,7 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
             with self.subTest(page=relative):
                 self.assertNotIn("so no session text is sent until you resume", text)
                 self.assertNotIn("Paused, Compass sends no session text", text)
-        security = re.sub(r"\s+", " ", (self.ROOT / "SECURITY.md").read_text(encoding="utf-8"))
+        security = re.sub(r"\s+", " ", security_text("SECURITY.md"))
         self.assertIn("no session text is sent after the pause lands", security)
 
     def test_find_goal_is_refused_while_paused_and_named_in_the_list(self) -> None:
@@ -5095,6 +5178,7 @@ class PauseAllAiUseHasOneListTest(unittest.TestCase):
         for relative in (
             "MANUAL.md",
             "SECURITY.md",
+            *SECURITY_PAGES,
             "HOW_TO_USE.md",
             *MOVED_GUIDES,
             "HOW_TO_USE_TERMINAL.md",
@@ -5351,3 +5435,483 @@ class UserDocsFrontDoorTest(unittest.TestCase):
                     after = re.sub(r"`[^`]*`", "", after).strip()
                     with self.subTest(page=name, link=match.group(1)):
                         self.assertRegex(after, r"^[^.!?]*[.!?)\s|]*$")
+
+
+class AnOldSecurityLinkStillLandsTest(unittest.TestCase):
+    """A link written against SECURITY.md before the split still lands on its text.
+
+    SECURITY.md kept the invariants, the accepted exposures and the outbound summary,
+    and its per-feature sections moved whole to docs/security/ and docs/abstention/.
+    GitHub cannot redirect an anchor across files, so each moved heading left a stub
+    of the same level and text, followed by one line linking its new home. This
+    table is every heading slug and explicit id SECURITY.md had before the split,
+    with where its text lives now.
+
+    `known-and-accepted` used to resolve to the focus section's subsection of that
+    name, while every link to it meant the accepted-exposures section; that
+    subsection left no stub, so the slug now lands where the links meant, and the
+    old numbered slug is kept by an explicit id.
+    """
+
+    ROOT = SERVER_PATH.parents[3]
+    validate = importlib.import_module("scripts.validate_plugins")
+    BASE_ANCHORS: ClassVar[tuple[tuple[str, str, str], ...]] = (
+        ("security-policy", "SECURITY.md", "security-policy"),
+        ("scope", "SECURITY.md", "scope"),
+        (
+            "launcher-parent-declarations-and-group-labels",
+            "docs/security/integrations.md",
+            "launcher-parent-declarations-and-group-labels",
+        ),
+        ("find-goal", "docs/security/model-calls.md", "find-goal"),
+        ("daily-update-checks", "docs/security/outbound-lookups.md", "daily-update-checks"),
+        ("what-launches-and-what-sends", "SECURITY.md", "what-launches-and-what-sends"),
+        (
+            "outbound-requests-and-program-launches",
+            "SECURITY.md",
+            "outbound-requests-and-program-launches",
+        ),
+        ("the-launch-grant-for-tool-output", "SECURITY.md", "the-launch-grant-for-tool-output"),
+        ("what-can-reach-into-a-session", "SECURITY.md", "what-can-reach-into-a-session"),
+        (
+            "drift-commands-and-typed-consent",
+            "docs/security/readings.md",
+            "drift-commands-and-typed-consent",
+        ),
+        (
+            "correction-access-and-local-process-trust",
+            "docs/security/readings.md",
+            "correction-access-and-local-process-trust",
+        ),
+        ("the-sample-session", "docs/security/readings.md", "the-sample-session"),
+        (
+            "what-the-tests-do-not-see-and-what-a-live-capture-would-add",
+            "SECURITY.md",
+            "what-the-tests-do-not-see-and-what-a-live-capture-would-add",
+        ),
+        (
+            "project-reads-spacedock-stage-strips",
+            "docs/security/integrations.md",
+            "project-reads-spacedock-stage-strips",
+        ),
+        (
+            "saved-workflow-stage-conditions",
+            "docs/security/integrations.md",
+            "saved-workflow-stage-conditions",
+        ),
+        (
+            "repository-git-reads-the-end-of-session-probe",
+            "docs/security/repository-reads.md",
+            "repository-git-reads-the-end-of-session-probe",
+        ),
+        (
+            "the-residual-a-filter-driver-can-still-run-and-can-still-write",
+            "docs/security/repository-reads.md",
+            "the-residual-a-filter-driver-can-still-run-and-can-still-write",
+        ),
+        (
+            "the-residual-the-reading-is-about-the-repository-not-about-the-directory",
+            "docs/security/repository-reads.md",
+            "the-residual-the-reading-is-about-the-repository-not-about-the-directory",
+        ),
+        (
+            "the-committed-file-read-project-check-scripts",
+            "docs/security/repository-reads.md",
+            "the-committed-file-read-project-check-scripts",
+        ),
+        (
+            "the-readers-list-of-check-commands",
+            "docs/security/repository-reads.md",
+            "the-readers-list-of-check-commands",
+        ),
+        (
+            "plan-settings-and-source-admission",
+            "docs/security/work-map.md",
+            "plan-settings-and-source-admission",
+        ),
+        (
+            "plan-reads-of-committed-files",
+            "docs/security/work-map.md",
+            "plan-reads-of-committed-files",
+        ),
+        ("plan-reads-from-github", "docs/security/work-map.md", "plan-reads-from-github"),
+        ("plan-reads-from-linear", "docs/security/work-map.md", "plan-reads-from-linear"),
+        ("published-plan-fields", "docs/security/work-map.md", "published-plan-fields"),
+        (
+            "saved-lane-states-for-the-session-summary",
+            "docs/security/work-map.md",
+            "saved-lane-states-for-the-session-summary",
+        ),
+        (
+            "reaching-a-sessions-terminal-the-focus-command",
+            "docs/security/reaching-sessions.md",
+            "reaching-a-sessions-terminal-the-focus-command",
+        ),
+        ("what-runs-exactly", "docs/security/reaching-sessions.md", "what-runs-exactly"),
+        (
+            "the-named-cases-and-why-the-list-is-this-short",
+            "docs/security/reaching-sessions.md",
+            "the-named-cases-and-why-the-list-is-this-short",
+        ),
+        (
+            "the-target-and-what-makes-it-safe-to-pass",
+            "docs/security/reaching-sessions.md",
+            "the-target-and-what-makes-it-safe-to-pass",
+        ),
+        (
+            "the-lookup-is-done-at-raise-time-and-an-ambiguous-answer-is-not-a-raise",
+            "docs/security/reaching-sessions.md",
+            "the-lookup-is-done-at-raise-time-and-an-ambiguous-answer-is-not-a-raise",
+        ),
+        ("what-is-never-done", "docs/security/reaching-sessions.md", "what-is-never-done"),
+        (
+            "what-the-named-case-runs",
+            "docs/security/reaching-sessions.md",
+            "what-the-named-case-runs",
+        ),
+        (
+            "what-the-command-can-still-cause",
+            "docs/security/reaching-sessions.md",
+            "what-the-command-can-still-cause",
+        ),
+        ("who-may-trigger-it", "docs/security/reaching-sessions.md", "who-may-trigger-it"),
+        (
+            "what-is-published-and-what-is-written-to-disk",
+            "docs/security/reaching-sessions.md",
+            "what-is-published-and-what-is-written-to-disk",
+        ),
+        ("the-off-switch", "docs/security/reaching-sessions.md", "the-off-switch"),
+        ("known-and-accepted", "SECURITY.md", "known-and-accepted"),
+        ("violation", "docs/security/reaching-sessions.md", "violation"),
+        (
+            "usage-quota-reads-the-quota-fetcher",
+            "docs/security/outbound-lookups.md",
+            "usage-quota-reads-the-quota-fetcher",
+        ),
+        (
+            "light-harness-usage-asking-a-harness-a-bounded-question",
+            "docs/security/model-calls.md",
+            "light-harness-usage-asking-a-harness-a-bounded-question",
+        ),
+        (
+            "reader-requested-permission-and-rolling-budget",
+            "docs/security/model-calls.md",
+            "reader-requested-permission-and-rolling-budget",
+        ),
+        ("long-analysis", "docs/security/model-calls.md", "long-analysis"),
+        ("observer-model-calls", "docs/security/model-calls.md", "observer-model-calls"),
+        (
+            "accepted-source-recovery-and-model-accuracy-limits-2026-10-05",
+            "docs/security/model-calls.md",
+            "accepted-source-recovery-and-model-accuracy-limits-2026-10-05",
+        ),
+        ("claude-code-reading-calls", "docs/security/readings.md", "claude-code-reading-calls"),
+        (
+            "amended-2026-10-05-claude-reading-model-baseline",
+            "docs/security/readings.md",
+            "amended-2026-10-05-claude-reading-model-baseline",
+        ),
+        (
+            "tool-output-in-a-claude-code-reading",
+            "docs/security/readings.md",
+            "tool-output-in-a-claude-code-reading",
+        ),
+        (
+            "tool-output-in-a-codex-reading",
+            "docs/security/readings.md",
+            "tool-output-in-a-codex-reading",
+        ),
+        (
+            "check-progress-cancel-and-copied-corrections",
+            "docs/security/readings.md",
+            "check-progress-cancel-and-copied-corrections",
+        ),
+        ("pull-request-ci-reads", "docs/security/readings.md", "pull-request-ci-reads"),
+        ("session-summary-calls", "docs/security/readings.md", "session-summary-calls"),
+        ("the-live-monitor", "docs/security/readings.md", "the-live-monitor"),
+        ("the-abstention-check", "docs/security/readings.md", "the-abstention-check"),
+        (
+            "shared-closure-allowance-2026-10-05",
+            "docs/abstention/qualification-authorizations.md",
+            "shared-closure-allowance-2026-10-05",
+        ),
+        (
+            "qualification-first-priority-2026-10-06",
+            "docs/abstention/qualification-authorizations.md",
+            "qualification-first-priority-2026-10-06",
+        ),
+        (
+            "charge-preserving-qualification-successor-2026-10-06",
+            "docs/abstention/qualification-authorizations.md",
+            "charge-preserving-qualification-successor-2026-10-06",
+        ),
+        (
+            "login-repaired-qualification-continuation-2026-10-07",
+            "docs/abstention/qualification-authorizations.md",
+            "login-repaired-qualification-continuation-2026-10-07",
+        ),
+        (
+            "per-clause-qualification-continuation-2026-10-07",
+            "docs/abstention/qualification-authorizations.md",
+            "per-clause-qualification-continuation-2026-10-07",
+        ),
+        (
+            "clause-isolation-qualification-continuation-2026-10-07",
+            "docs/abstention/qualification-authorizations.md",
+            "clause-isolation-qualification-continuation-2026-10-07",
+        ),
+        (
+            "conditional-priority-qualification-measurement-2026-10-07",
+            "docs/abstention/qualification-authorizations.md",
+            "conditional-priority-qualification-measurement-2026-10-07",
+        ),
+        (
+            "one-qualified-claude-only-browser-reading-2026-10-07",
+            "docs/abstention/qualification-authorizations.md",
+            "one-qualified-claude-only-browser-reading-2026-10-07",
+        ),
+        (
+            "tenth-qualification-continuation-2026-10-30",
+            "docs/abstention/qualification-authorizations.md",
+            "tenth-qualification-continuation-2026-10-30",
+        ),
+        (
+            "corrected-retry-qualification-2026-10-31",
+            "docs/abstention/qualification-authorizations.md",
+            "corrected-retry-qualification-2026-10-31",
+        ),
+        (
+            "prospective-codex-analysis-qualification-2026-11-09",
+            "docs/abstention/qualification-authorizations.md",
+            "prospective-codex-analysis-qualification-2026-11-09",
+        ),
+        (
+            "prospective-qualification-source-cuts-2026-10-05",
+            "docs/abstention/qualification-authorizations.md",
+            "prospective-qualification-source-cuts-2026-10-05",
+        ),
+        (
+            "reviewed-native-export-intake-2026-10-06",
+            "docs/abstention/qualification-authorizations.md",
+            "reviewed-native-export-intake-2026-10-06",
+        ),
+        (
+            "cockpit-dispatch-and-terminal-reads",
+            "docs/security/integrations.md",
+            "cockpit-dispatch-and-terminal-reads",
+        ),
+        (
+            "antigravity-directions-a-directions-only-transcript-read",
+            "docs/security/integrations.md",
+            "antigravity-directions-a-directions-only-transcript-read",
+        ),
+        (
+            "off-machine-nudges-reaching-the-operator-away-from-the-desk",
+            "docs/security/reaching-sessions.md",
+            "off-machine-nudges-reaching-the-operator-away-from-the-desk",
+        ),
+        (
+            "process-lifecycle-written-paths-and-apishutdown",
+            "docs/security/local-state.md",
+            "process-lifecycle-written-paths-and-apishutdown",
+        ),
+        ("the-status-line-files", "docs/security/local-state.md", "the-status-line-files"),
+        ("unasked-checks", "docs/security/readings.md", "unasked-checks"),
+        ("session-ends", "docs/security/local-state.md", "session-ends"),
+        ("delivery-records", "docs/security/local-state.md", "delivery-records"),
+        ("dismissals", "docs/security/local-state.md", "dismissals"),
+        (
+            "local-history-the-session-history-store",
+            "docs/security/local-state.md",
+            "local-history-the-session-history-store",
+        ),
+        (
+            "irreversible-actions-hook-side-destructive-shape-matching",
+            "docs/security/local-state.md",
+            "irreversible-actions-hook-side-destructive-shape-matching",
+        ),
+        (
+            "what-compass-reads-of-a-tool-call-today-exactly",
+            "docs/security/local-state.md",
+            "what-compass-reads-of-a-tool-call-today-exactly",
+        ),
+        (
+            "the-bounds-a-shape-match-has-to-hold-to",
+            "docs/security/local-state.md",
+            "the-bounds-a-shape-match-has-to-hold-to",
+        ),
+        (
+            "the-envelope-has-to-widen-and-one-dropped-thing-has-to-come-back",
+            "docs/security/local-state.md",
+            "the-envelope-has-to-widen-and-one-dropped-thing-has-to-come-back",
+        ),
+        (
+            "whether-a-shape-identifier-may-enter-the-history-store",
+            "docs/security/local-state.md",
+            "whether-a-shape-identifier-may-enter-the-history-store",
+        ),
+        (
+            "the-ask-lane-ask_operator",
+            "docs/security/reaching-sessions.md",
+            "the-ask-lane-ask_operator",
+        ),
+        (
+            "hand-off-requests-one-verb-into-a-session",
+            "docs/security/reaching-sessions.md",
+            "hand-off-requests-one-verb-into-a-session",
+        ),
+        (
+            "one-verb-and-what-makes-it-one",
+            "docs/security/reaching-sessions.md",
+            "one-verb-and-what-makes-it-one",
+        ),
+        (
+            "the-sessions-own-consent-and-what-is-documented-rather-than-measured",
+            "docs/security/reaching-sessions.md",
+            "the-sessions-own-consent-and-what-is-documented-rather-than-measured",
+        ),
+        (
+            "the-token-and-the-path-that-contains-it",
+            "docs/security/reaching-sessions.md",
+            "the-token-and-the-path-that-contains-it",
+        ),
+        (
+            "the-read-this-adds-and-why-configpy-has-to-name-it",
+            "docs/security/reaching-sessions.md",
+            "the-read-this-adds-and-why-configpy-has-to-name-it",
+        ),
+        (
+            "how-this-relates-to-light-harness-usage-and-to-the-outbound-count",
+            "docs/security/reaching-sessions.md",
+            "how-this-relates-to-light-harness-usage-and-to-the-outbound-count",
+        ),
+        (
+            "failure-is-a-decline-never-a-hang",
+            "docs/security/reaching-sessions.md",
+            "failure-is-a-decline-never-a-hang",
+        ),
+        ("the-off-switch-1", "docs/security/reaching-sessions.md", "the-off-switch-1"),
+        (
+            "violation-and-what-is-accepted-rather-than-solved",
+            "docs/security/reaching-sessions.md",
+            "violation-and-what-is-accepted-rather-than-solved",
+        ),
+        (
+            "operator-cockpit-prototype",
+            "docs/security/integrations.md",
+            "operator-cockpit-prototype",
+        ),
+        (
+            "the-compass-plugin-for-paseo",
+            "docs/security/integrations.md",
+            "the-compass-plugin-for-paseo",
+        ),
+        (
+            "published-text-credential-redaction",
+            "docs/security/local-state.md",
+            "published-text-credential-redaction",
+        ),
+        ("known-and-accepted-1", "SECURITY.md", "known-and-accepted-1"),
+        ("dependency-checks", "docs/security/repository-ci.md", "dependency-checks"),
+        (
+            "release-workflow-the-deploy-key",
+            "docs/security/repository-ci.md",
+            "release-workflow-the-deploy-key",
+        ),
+        (
+            "merge-queue-re-queue-the-queue-token",
+            "docs/security/repository-ci.md",
+            "merge-queue-re-queue-the-queue-token",
+        ),
+        ("reporting-a-vulnerability", "SECURITY.md", "reporting-a-vulnerability"),
+        ("supported-versions", "SECURITY.md", "supported-versions"),
+        (
+            "analyze-drift-cancel-and-copied-corrections",
+            "docs/security/readings.md",
+            "analyze-drift-cancel-and-copied-corrections",
+        ),
+        (
+            "plan-reads-from-a-workspace-tracker",
+            "docs/security/work-map.md",
+            "plan-reads-from-a-workspace-tracker",
+        ),
+        ("plan-session-join", "docs/security/work-map.md", "plan-session-join"),
+        ("tracker-links", "docs/security/work-map.md", "tracker-links"),
+        ("unasked-readings", "docs/security/readings.md", "unasked-readings"),
+    )
+
+    def _positions(self) -> dict[str, int]:
+        """Each anchor SECURITY.md exposes, mapped to the line it sits on."""
+        lines = self.validate.markdown_prose(security_text("SECURITY.md")).splitlines()
+        found: dict[str, int] = {}
+        seen: dict[str, int] = {}
+        for index, line in enumerate(lines):
+            for anchor in re.findall(r'<a (?:id|name)="([^"]+)"></a>', line):
+                found[anchor] = index
+            heading = re.match(r"\s{0,3}#{1,6}\s+(.*?)\s*#*$", line)
+            if heading:
+                base = self.validate.slugify_heading(heading.group(1))
+                count = seen.get(base, 0)
+                seen[base] = count + 1
+                found[base if count == 0 else f"{base}-{count}"] = index
+        return found
+
+    def _after(self, lines: list[str], index: int) -> str:
+        """The first words a reader sees after landing on an anchor."""
+        line = lines[index]
+        tail = re.sub(r'^<a (?:id|name)="[^"]+"></a>', "", line).strip()
+        if tail and not line.startswith("#"):
+            return tail  # an id with its own sentence
+        rest = (text for text in lines[index + 1 :] if text.strip())
+        following = next(rest, "")
+        if not line.startswith("#") and following.startswith("#"):
+            following = next(rest, "")  # an id sitting above its heading
+        return following
+
+    def test_every_old_anchor_lands_on_its_text_or_on_a_stub_that_links_it(self) -> None:
+        self.assertEqual(106, len(self.BASE_ANCHORS))
+        lines = security_text("SECURITY.md").splitlines()
+        positions = self._positions()
+        for old, home, new in self.BASE_ANCHORS:
+            with self.subTest(anchor=old):
+                self.assertIn(old, positions, "SECURITY.md lost an anchor a link may use")
+                after = self._after(lines, positions[old])
+                if home == "SECURITY.md":
+                    self.assertEqual(old, new)
+                    self.assertFalse(after.startswith("Moved to ["), f"{old} is a stub")
+                    continue
+                stub = re.fullmatch(r"Moved to \[([^\]]+)\]\(([^)#]+)#([^)]+)\)\.", after)
+                assert stub is not None, f"{old} lands on {after!r}, not on a stub"
+                self.assertEqual((home, home), stub.group(1, 2))
+                slugs = self.validate.heading_slugs(self.ROOT / home)
+                self.assertIn(new, slugs)
+                # An id above a heading shares that heading's stub, so the stub may
+                # name the heading rather than the id; both land on the same line.
+                self.assertIn(stub.group(3), slugs)
+                if stub.group(3) != new:
+                    self.assertFalse(lines[positions[old]].startswith("#"))
+
+    def test_the_plain_known_and_accepted_slug_names_one_heading(self) -> None:
+        # Before the split a same-named subsection came first and took this slug, so
+        # every link meant for the accepted exposures landed on it. A second heading
+        # of that name anywhere in the file would do it again.
+        lines = self.validate.markdown_prose(security_text("SECURITY.md")).splitlines()
+        named = [
+            line
+            for line in lines
+            if (heading := re.match(r"\s{0,3}#{1,6}\s+(.*?)\s*#*$", line))
+            and self.validate.slugify_heading(heading.group(1)) == "known-and-accepted"
+        ]
+        self.assertEqual(["## Known and accepted"], named)
+
+    def test_the_moved_text_is_not_also_left_behind(self) -> None:
+        # A stub holds its heading and one line. A section copied rather than moved
+        # would leave two homes for one rule, which is how they drift apart.
+        lines = security_text("SECURITY.md").splitlines()
+        for index, line in enumerate(lines):
+            if line.startswith("Moved to ["):
+                with self.subTest(line=index + 1):
+                    following = next((text for text in lines[index + 1 :] if text.strip()), "# end")
+                    self.assertTrue(
+                        following.startswith(("#", "<a ")), f"text follows the stub: {following}"
+                    )

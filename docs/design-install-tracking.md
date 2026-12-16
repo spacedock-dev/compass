@@ -9,7 +9,7 @@ Status: v2 ruling by CL on 2026-11-11 in Slack #agentchat, with answers from Jar
 A separate count event is telemetry and needs consent, so there is none. Clients only look up
 releases; the edge function counts the lookup itself, deriving the counting fields from headers.
 The Compass check remains on by default with `config.UPDATE_CHECK_DEFAULT_ENABLED = True`.
-[`SECURITY.md`](../SECURITY.md#daily-update-checks) owns what the implemented check sends; this
+[`SECURITY.md`](security/outbound-lookups.md#daily-update-checks) owns what the implemented check sends; this
 file records why.
 
 The work is spread over three repositories. Tracker issues name each piece:
@@ -299,7 +299,7 @@ command a person types, so a flag on its own may never reach it. No environment 
 check off, and there is no shared variable across the three products for it or for installer
 counting.
 
-The check is on by default. [`SECURITY.md`](../SECURITY.md#daily-update-checks) discloses
+The check is on by default. [`SECURITY.md`](security/outbound-lookups.md#daily-update-checks) discloses
 what is sent and how to turn it off.
 
 ### What SECURITY.md says

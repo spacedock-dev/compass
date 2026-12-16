@@ -2,7 +2,7 @@
 
 This directory holds what the owner expected each drift-level case to read and what the two level
 functions returned. It never holds the session text either one came from. The split follows the
-abstention check's, and [SECURITY.md](../../SECURITY.md#the-abstention-check) holds the ruling for
+abstention check's, and [docs/security/readings.md](../security/readings.md#the-abstention-check) holds the ruling for
 both. The levels themselves, and why each source has its own floor, are in
 [DEC-26](../design-reading-a-session.md#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn).
 
@@ -335,7 +335,7 @@ replay, both its pre-producer timestamp and charge must fall in a later whole se
 marks commit. The scorer checks chronology and bindings again, including for readings attached
 by an earlier version. Those calls keep their charges. If the scorer cannot verify the replay
 ledger, it names the ledger and writes no score.
-The [security contract](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
+The [security contract](../abstention/qualification-authorizations.md#prospective-codex-analysis-qualification-2026-11-09)
 owns the accounting and refusal rules.
 
 ### Reuse a Codex qualification reading

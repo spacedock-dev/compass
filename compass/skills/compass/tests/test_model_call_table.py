@@ -132,7 +132,8 @@ class ModelCallTableTest(unittest.TestCase):
 
     def test_the_live_monitor_row_says_when_its_checks_run(self) -> None:
         # Checks run only while the session is on screen with the switch on, or while a terminal
-        # holder keeps the lease (`SECURITY.md#the-live-monitor`); consent alone spends nothing.
+        # holder keeps the lease (`docs/security/readings.md#the-live-monitor`); consent alone
+        # spends nothing.
         trigger = table_rows()[6][0]
         self.assertIn("on screen", trigger)
         self.assertIn("terminal holder", trigger)

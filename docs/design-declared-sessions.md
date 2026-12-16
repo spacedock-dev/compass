@@ -1,7 +1,7 @@
 # Launcher declarations and local groups
 
 The [runtime architecture](design-runtime-architecture.md) owns the module map.
-[Security](../SECURITY.md#launcher-parent-declarations-and-group-labels) owns the trust boundary.
+[Security](security/integrations.md#launcher-parent-declarations-and-group-labels) owns the trust boundary.
 
 ## Declaration ingress and lifetime
 
@@ -49,7 +49,7 @@ and declined by the owner on 2026-11-16. What it would have cost:
 
 Two facts decide it. The token file would be readable by the same user who can already read the
 capability file, so any process able to forge an event today could read the token too: the change
-adds no boundary within the threat model in [Security](../SECURITY.md#launcher-parent-declarations-and-group-labels).
+adds no boundary within the threat model in [Security](security/integrations.md#launcher-parent-declarations-and-group-labels).
 And a session already running when the dashboard starts sends no SessionStart to it, so the server
 would have to either refuse that session's events, losing state the board shows today, or accept
 them unbound, which is the current boundary again. The capability stays per harness, and Security

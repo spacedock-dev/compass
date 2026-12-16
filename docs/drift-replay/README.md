@@ -4,7 +4,7 @@ The owner retired the Intent and drift study on 2026-11-01, and the tooling that
 
 This directory holds what blind agents marked at each cut of the pushback sessions, and what Compass's
 drift detectors did there. It never holds the session text either one came from.
-[SECURITY.md](../../SECURITY.md#the-abstention-check) holds the ruling for this check and its two
+[docs/security/readings.md](../security/readings.md#the-abstention-check) holds the ruling for this check and its two
 siblings, the abstention check and the [drift levels check](../drift-levels/README.md).
 
 The question it answers is whether Compass catches drift a person actually pushed back on. The
@@ -131,7 +131,7 @@ measurement rather than success. All wrong answers remain scored. Native charges
 [outcome record](../abstention/README.md#ninth-qualification-outcome-2026-10-07) owns the
 counts and interpretation. Earlier stopped runs and the operational acceptance are unchanged.
 
-The [tenth continuation amendment](../../SECURITY.md#tenth-qualification-continuation-2026-10-30)
+The [tenth continuation amendment](../abstention/qualification-authorizations.md#tenth-qualification-continuation-2026-10-30)
 admits one more epoch, six, under the same measurement rule. It carries the held retry and
 renews thirty attempts, for ceilings of 99 native and 279 shared. If it fails, one retry epoch,
 seven, may follow with at most 31 more calls (at most 130 native and 310 shared). Replay and
@@ -154,13 +154,13 @@ Technical guards and the finite cap remain. An independently reviewed batch is m
 not qualified. Only a full passing result and
 qualification acceptance may arm the separately guarded Claude-only browser reading. Its
 one attempt comes from the existing live allowance, leaving 17 live and 190 replay held.
-The [dated security amendment](../../SECURITY.md#conditional-priority-qualification-measurement-2026-10-07)
-owns this exception and the [browser contract](../../SECURITY.md#one-qualified-claude-only-browser-reading-2026-10-07)
+The [dated security amendment](../abstention/qualification-authorizations.md#conditional-priority-qualification-measurement-2026-10-07)
+owns this exception and the [browser contract](../abstention/qualification-authorizations.md#one-qualified-claude-only-browser-reading-2026-10-07)
 owns the one-call route. Neither construction nor source preparation is a measured pass.
 
 The follow-up allowance is 239 additional Analyze attempts in total: 190 replay, 31 qualification
 and 18 live. The original failed campaign, its charges, marks and results stay unchanged.
-The [security contract](../../SECURITY.md#shared-closure-allowance-2026-10-05) owns the fixed
+The [security contract](../abstention/qualification-authorizations.md#shared-closure-allowance-2026-10-05) owns the fixed
 account ledger, immutable receipts and activation rule.
 
 `scripts/analyze_campaign.py` requires a reviewed manifest at
@@ -169,7 +169,7 @@ requests, source code, blind marks, batch boundaries and lane order. Source-only
 and fake transports do not qualify the model. Each batch needs native semantic measurements
 and independent review before acceptance. A passing transport cannot supply that acceptance.
 Earlier campaigns stop at their first failed semantic, coverage or protection guard. The
-[ninth-generation amendment](../../SECURITY.md#conditional-priority-qualification-measurement-2026-10-07)
+[ninth-generation amendment](../abstention/qualification-authorizations.md#conditional-priority-qualification-measurement-2026-10-07)
 permits completing its registered semantic measurement while retaining failures; technical
 guards and final qualification acceptance remain required.
 
@@ -181,7 +181,7 @@ maps are empty and their protocol, binding and evidence fields are explicitly `n
 slot identities and batch partitions are retained without invented requests or evidence.
 Partially held later lanes, held qualification slots and any other order refuse.
 
-The [dated security ruling](../../SECURITY.md#qualification-first-priority-2026-10-06)
+The [dated security ruling](../abstention/qualification-authorizations.md#qualification-first-priority-2026-10-06)
 lets this qualification lane launch without replay acceptance. Native source admission,
 sealed grant and actual model/packet/request bindings, independent batch review, the original
 631/28 charges and whole-campaign stop conditions remain required. Held lanes cannot reserve
@@ -190,7 +190,7 @@ or reset API; a later release needs a separate reviewed design that preserves ch
 Source preparation and blind marking can proceed before any lane spends.
 
 The owner renewed qualification with 31 fresh attempts after its semantic stop. The
-[successor contract](../../SECURITY.md#charge-preserving-qualification-successor-2026-10-06)
+[successor contract](../abstention/qualification-authorizations.md#charge-preserving-qualification-successor-2026-10-06)
 preserves the original stopped campaign and appends one separately bound epoch. Its fixed
 manifest and independent handoff bind the original two shared charges, thirty native charges
 and actual failure receipt before a new zero-charge activation can be reviewed. The new
@@ -285,7 +285,7 @@ retains its two charges beside the successor's separate two. No opening acceptan
 verdict was earned. Replay and live stay held; the replay ledger remains at 631 of 870.
 
 After the owner reported repairing Claude Code sign-in, the
-[login recovery contract](../../SECURITY.md#login-repaired-qualification-continuation-2026-10-07)
+[login recovery contract](../abstention/qualification-authorizations.md#login-repaired-qualification-continuation-2026-10-07)
 authorizes carrying forward the 29 unused qualification attempts plus two additional attempts.
 The new allowance is 31, including its opening diagnostic reading and one retry. Earlier four
 shared charges and 32 native charges remain spent; no replay or live allowance is transferred.
@@ -310,7 +310,7 @@ Investigating non-final conditions and earlier stalls is the next producer task;
 must fit the 9,216-byte instruction limit and earn its own measured result.
 
 The owner has authorized a corrected per-clause producer and one fresh qualification under the
-[seventh continuation contract](../../SECURITY.md#per-clause-qualification-continuation-2026-10-07).
+[seventh continuation contract](../abstention/qualification-authorizations.md#per-clause-qualification-continuation-2026-10-07).
 It preserves 34 native and six shared charges, carrying 29 held attempts and adding two for
 31 available. The new native ceiling is 65 and the cumulative shared allocation is 245;
 replay and live remain held. Source-derived inputs, pre-output expectations, exact model and
@@ -627,7 +627,7 @@ and the dry-run plan rule are unchanged, and the ledger's floor counts every rea
 cut and arm the plan did not choose reads `not-run`.
 
 As of the owner's 2026-10-05 amendment, `--read --claude-reading-model <id>` chooses an admitted
-Claude model under the [Sonnet baseline policy](../../SECURITY.md#amended-2026-10-05-claude-reading-model-baseline).
+Claude model under the [Sonnet baseline policy](../security/readings.md#amended-2026-10-05-claude-reading-model-baseline).
 The default is `claude-sonnet-5-5`. Give the same selection to the dry run and the spending run:
 the plan and each charged record bind the selected model, admission policy and restricted argv
 digest. Every charged attempt, including an unusable reply, also binds its tag to that producer
@@ -747,7 +747,7 @@ remain pending.
 
 The owner approved one further qualification continuation after the seventh result: 29 carried
 attempts plus two renewed attempts, with no refund of the eight shared or 36 native charges.
-The [clause-isolation contract](../../SECURITY.md#clause-isolation-qualification-continuation-2026-10-07),
+The [clause-isolation contract](../abstention/qualification-authorizations.md#clause-isolation-qualification-continuation-2026-10-07),
 [fixed manifest](closure-campaign-clause-isolation.json) and
 [independent handoff](closure-clause-isolation-handoff.json) keep replay's 190 and live's 18
 attempts held. Thirty fresh readings and one availability retry fit the new 31-attempt

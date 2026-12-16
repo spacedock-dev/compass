@@ -48,7 +48,8 @@ diff-and-reconcile pass, not a rewrite.
 | `CLAUDE.md` | Claude-Code-only addenda. | Line 1 must stay the bare `@AGENTS.md` import. Nothing that would also be true in Codex — that belongs in `AGENTS.md`. |
 | `CONTRIBUTING.md` | The human contributor journey: clone → dev setup → run locally → the quality gate → tests → what the validator enforces → `server.py` design constraints → commits → PRs → adding a harness → releases. | Task-oriented. Reference the pre-PR suite in `AGENTS.md` rather than re-listing it; duplicated command lists are how they drift. |
 | `COMPATIBILITY.md` | **Canonical** cross-harness and cross-platform contract: the per-runtime surface matrix, the per-OS capability matrix, the platform caveats, the native per-runtime validators, and **the Python floor** (with the list of every other place it is restated). Carries the sync marker. | Matrices and their footnotes. *Why* a row reads the way it does belongs in `docs/design-*.md`. |
-| `SECURITY.md` | Security posture: the invariants, the known-and-accepted exposures, and private reporting. Covers the whole shipped surface — `server.py` **and** `notify_hook.py`. | Anything that weakens an invariant is a security bug and belongs here. Keep the contact address equal to the one in `CODE_OF_CONDUCT.md`; nothing checks it. |
+| `SECURITY.md` | Security posture: the invariants, the known-and-accepted exposures, the summary of what launches and what sends, and private reporting. Covers the whole shipped surface — `server.py` **and** `notify_hook.py`. | Anything that weakens an invariant is a security bug and belongs here. A section about one feature belongs on its `docs/security/` page; a moved section leaves its heading here with one `Moved to` link, so old anchors still land (`AnOldSecurityLinkStillLandsTest`). Keep the contact address equal to the one in `CODE_OF_CONDUCT.md`; nothing checks it. |
+| `docs/security/*.md` | The per-feature security sections, one page per area (`integrations`, `local-state`, `model-calls`, `outbound-lookups`, `reaching-sessions`, `readings`, `repository-ci`, `repository-reads`, `work-map`). | Reconcile with the feature's code as you would `SECURITY.md`. User-facing: no tracker keys. Each page needs a `DOC_SIZE_CEILINGS_BYTES` entry, and `test_documentation` reads them all by path. Every page, `SECURITY.md` and `docs/abstention/qualification-authorizations.md` are hashed into the Codex protocol binding, so editing any of them changes that digest. |
 | `compass/skills/compass/SKILL.md` and its bundled `reference/*.md` | **Canonical** product surface: the loaded body holds terminal actions, disclosures and start/status/stop; the references hold data sources, session states, Intent and drift, notifications, options, interpretation notes and common mistakes. | *Shipped, validated artifacts* — see the constraints below. They are installed without the repository, so links must resolve inside the installed plugin and must never describe repo process. Keep the complete action body within 24,000 bytes. |
 | `compass/skills/compass/reference/dashboard.md` | Besides what the dashboard shows, its "Words on the board" table (with the Earlier wording column) is the reader-facing glossary. | Human pages link that table, never a third glossary. `docs/design-calm-compass.md` keeps the design glossary. |
 | `docs/promise-map.md` | **Canonical** user-facing promise: the five questions of a user's day, one promise each, the shipped capability that backs it, and the limit that keeps it honest. | A promise may not enter it before the capability ships, and the wording of each promise is duplicated verbatim in `docs/visibility-2x2/items.json` (`columns[].promise`) and in the Linear project description. Change one, change all three. [Development tracking](../../../docs/development-tracking.md#how-work-links-to-a-promise) owns promise IDs and the move taxonomy; keep them out of user-facing tracker prose. |
@@ -145,7 +146,7 @@ the rule survives the tool going missing.
 In scope, and the exact set check (e) greps:
 
 ```
-README.md  MANUAL.md  HOW_TO_USE.md  HOW_TO_USE_TERMINAL.md  docs/how-to/*.md  CONTRIBUTING.md  COMPATIBILITY.md  SECURITY.md  docs/how-it-works.md  docs/promise-map.md  docs/design-*.md  docs/plans/*.md
+README.md  MANUAL.md  HOW_TO_USE.md  HOW_TO_USE_TERMINAL.md  docs/how-to/*.md  CONTRIBUTING.md  COMPATIBILITY.md  SECURITY.md  docs/security/*.md  docs/how-it-works.md  docs/promise-map.md  docs/design-*.md  docs/plans/*.md
 ```
 
 Out of scope, deliberately: `AGENTS.md` and `CLAUDE.md` (agent contracts loaded verbatim as
@@ -488,7 +489,7 @@ minutes, a Python version. Stale counts are this repository's most common drift.
    #    The per-file loop keeps the filename in the output; piping every doc through one sed
    #    would report a line number with nothing to open.
    if for f in $(git ls-files -- README.md MANUAL.md HOW_TO_USE.md HOW_TO_USE_TERMINAL.md CONTRIBUTING.md COMPATIBILITY.md \
-        SECURITY.md docs/how-it-works.md docs/promise-map.md 'docs/how-to/*.md' 'docs/design-*.md' 'docs/plans/*.md'); do
+        SECURITY.md 'docs/security/*.md' docs/how-it-works.md docs/promise-map.md 'docs/how-to/*.md' 'docs/design-*.md' 'docs/plans/*.md'); do
         sed 's/`[^`]*`//g' "$f" | grep -n '—\|–\|[“”‘’]' | sed "s|^|$f:|"
       done | grep .; then
      echo "TONE DRIFT: reapply Voice and tone to the files listed above"

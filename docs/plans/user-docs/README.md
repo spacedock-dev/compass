@@ -36,7 +36,7 @@ informed by the inventory on #1577.
    how-to popup, not at a particular place, so it still passes, and the lede can say what Compass is.
 2. **'Upgrading from before 2.0' block: "One line + link".** One line in the README's upgrade note
    says a pre-2.0 unasked-readings flag now also covers Claude Code, with a link to
-   `SECURITY.md#unasked-readings`. The consent fact stays on the front door, in short form.
+   `docs/security/readings.md#unasked-readings`. The consent fact stays on the front door, in short form.
 3. **Telemetry paragraph: "One line + link".** Keep the "Six kinds of traffic can leave your machine"
    sentence under `## 3. How it works` (a test pins it there) with a link to
    `how-it-works#what-can-leave-your-machine`; drop the vendor details from the README.
@@ -113,7 +113,7 @@ they run to about 60K and are not copied here.
   `frontend/src/plan/setupPrompt.ts`, `ROOT_DOCS`, the README install strings, the promise-map parity
   check, the banned `localhost` spelling, the 24,000-byte `SKILL.md` limit and about 60 anchored
   `HOW_TO_USE.md` links.
-- `frontend/src/drift/sentences.ts` links `SECURITY.md#claude-code-reading-calls` and nothing checks
+- `frontend/src/drift/sentences.ts` links `docs/security/readings.md#claude-code-reading-calls` and nothing checks
   it; `docCitations.test.ts` only matches `docs/…` links.
 
 "Moves that need a re-ruling first" in the comment is grouped by issue. Two of its groups bear on

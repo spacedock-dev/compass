@@ -199,6 +199,7 @@ class DocumentsTestsReadAreNotProseTest(unittest.TestCase):
             "docs/promise-map.md",
             "README.md",
             "SECURITY.md",
+            "docs/security/readings.md",
             "CONTRIBUTING.md",
         ):
             with self.subTest(path=path):

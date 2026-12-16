@@ -770,7 +770,7 @@ way; the hash input is unchanged. The words are held in memory for the reading a
 context only: not stored, not in the session history store, and not published on any page route,
 where only each message's title appears (its first line cut at sentence punctuation and 112
 characters, which for text with no such break can span more than one sentence).
-[SECURITY.md](../SECURITY.md#claude-code-reading-calls) says the same. The route's "What is sent"
+[docs/security/readings.md](security/readings.md#claude-code-reading-calls) says the same. The route's "What is sent"
 list names the agent's messages and the outcome lines, and the tool-output item says the agent's
 messages may quote tool output.
 
@@ -921,7 +921,7 @@ is the message's published title, its first sentence, which the activity list al
 never the words a reading read; that is the one place the correction reads a summary.
 
 What is sent to the model does not change: the agent's messages already go on a press that carries
-them ([SECURITY.md](../SECURITY.md#claude-code-reading-calls)). What `POST /api/correction` returns
+them ([docs/security/readings.md](security/readings.md#claude-code-reading-calls)). What `POST /api/correction` returns
 does, by the claim's first sentence, a title the page already publishes, and SECURITY.md says so.
 
 The downgrade. A stored reading may now carry the key `claims`, the result `not shown by the
@@ -1213,7 +1213,7 @@ the captain's `judge` or `abstain` per constraint into `~/.compass/abstention-ma
 with the two constant yardstick sentences as a synthetic revision (or, in format 5, the case's own
 goal and outcome lines), through the named producer's reading model, and writes two halves: a local results file beside the cases, and a committable summary under
 `docs/abstention/`. Where the cases live and what each file may hold is the security ruling, in
-[SECURITY.md](../SECURITY.md#the-abstention-check).
+[docs/security/readings.md](security/readings.md#the-abstention-check).
 
 Historical cases can instead use a frozen row, semantic facts and evaluation clock. This avoids
 scoring today's changed or absent session against yesterday's mark. The packet is prepared before
@@ -1234,7 +1234,7 @@ a fresh packet after the final producer changes.
 The scorer prepares its local files before charging, and executes a verified private CLI copy so an
 installation update cannot select different bytes for a later call. The native copy measurements and
 the remaining same-owner limits are owned by
-[the security ruling](../SECURITY.md#the-abstention-check). These preparation changes do not supply
+[the security ruling](security/readings.md#the-abstention-check). These preparation changes do not supply
 a passing score, alter existing marks or open the Claude Code reading gate.
 
 Each (case, constraint) lands in exactly one of `withheld:<reason>`, `unparsed`, `abstained`,
@@ -1285,7 +1285,7 @@ The owner ruled three things on 2026-09-27, while qualifying the Claude Code pro
    `supported-departure`.
 3. The Claude Code producer passes `--system-prompt` with a fixed sentence, so Claude Code's
    default system prompt is not sent. What the CLI still sends, measured against a local stub, is
-   listed under [Claude Code reading calls](../SECURITY.md#claude-code-reading-calls).
+   listed under [Claude Code reading calls](security/readings.md#claude-code-reading-calls).
 
 `score_abstention.py` records each harness's part in the committed summary: `role` is `scored`,
 `control`, or `required` for a run that names no producer. `missing` lists the kinds that hold
@@ -1365,7 +1365,7 @@ Later appends may be ignored only beyond a verified capture prefix with unchange
 Any changed binding needs prospective revalidation and owner approval, not transfer of an old
 PASS. Failure and interruption retain charges and earlier results; no packet relocation,
 fallback or fresh ledger can reset allowance. The
-[privacy and accounting contract](../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
+[privacy and accounting contract](abstention/qualification-authorizations.md#prospective-codex-analysis-qualification-2026-11-09)
 owns the proposed paths and failure handling.
 
 #### Owner ruling 2026-11-09: pause the study
@@ -1471,7 +1471,7 @@ departure the reader had named in their own words could not rest on them, which 
 of the amendment above allows.
 
 The owner ruled to send the whole message, bounded, knowing it sends more of the reader's own words
-to the provider and moves a [SECURITY.md](../SECURITY.md#observer-model-calls) boundary.
+to the provider and moves a [docs/security/model-calls.md](security/model-calls.md#observer-model-calls) boundary.
 
 1. Every user-role message in the observed record carries its words beside its title: the whole
    message on one line, through the same redaction as the title, at most 1,000 characters. That
@@ -1566,7 +1566,7 @@ only user turns, so neither reached a later direction, an outline phase or the r
    that with `Use this as my goal`, as for any later direction. The two shapes arrive through
    `observer.parse_reader_record`, which adds them to that parser's output.
 5. What is sent to a model changes in amount and not in kind. These are the reader's own words,
-   inside the cap, redaction and 16 KiB bound above, so [SECURITY.md](../SECURITY.md#observer-model-calls)
+   inside the cap, redaction and 16 KiB bound above, so [docs/security/model-calls.md](security/model-calls.md#observer-model-calls)
    says so and the short disclosure before the press keeps "your messages", which already means
    what the reader sent into the session. Rewording it would move the recorded client contract
    fixtures and the sample session's stored disclosure for no change in what is sent.
@@ -2669,7 +2669,7 @@ estimate ships.
 ## DEC-21: a reading works the first time you ask
 
 Decided 2026-09-23 (DRC-4634). Items 1 and 2 are built by DRC-4640; item 3 by DRC-4649.
-Item 4 is built and gated by DRC-4650; the amendment below records what that means. [The light harness usage bounds](../SECURITY.md#light-harness-usage-asking-a-harness-a-bounded-question)
+Item 4 is built and gated by DRC-4650; the amendment below records what that means. [The light harness usage bounds](security/model-calls.md#light-harness-usage-asking-a-harness-a-bounded-question)
 record the current permission and producer boundaries.
 
 On a default run the reading control tells the reader to restart the server with a flag. The press
@@ -2734,14 +2734,14 @@ Pausing model calls and `--forget` revoke every provider, and the rolling cap (t
 then, 100 since 2026-10-16) is shared, so a second provider cannot double it. If the CLI is missing at launch, or a call fails,
 nothing else is tried: a fresh press is the only retry. The flags the Claude Code call runs with,
 and the fact that they are CLI restrictions rather than an OS sandbox, are in
-[the light harness usage bounds](../SECURITY.md#claude-code-reading-calls).
+[the light harness usage bounds](security/readings.md#claude-code-reading-calls).
 
 ### Amended 2026-10-05: selected Claude model keeps the Sonnet baseline
 
 The owner replaced the single Sonnet 5 pin with a baseline policy. The selected explicit model
 must meet the Sonnet 5 floor; the default request is Sonnet 5.5. Configuration, the published
 route, the command and the reading stamp name that same selection. An unavailable selection
-fails without retrying another model. [SECURITY.md](../SECURITY.md#amended-2026-10-05-claude-reading-model-baseline)
+fails without retrying another model. [docs/security/readings.md](security/readings.md#amended-2026-10-05-claude-reading-model-baseline)
 owns admission, provenance and the limit of the text-only model receipt. This opens no measured
 qualification claim: each comparison remains bound to its own selected model and envelope.
 
@@ -3320,7 +3320,7 @@ The consent boundary: No consent tier is added. No shell or MCP output is added 
 prompt. The unasked lane never reaches the lookup. Because a reply sent whole is different content
 from an excerpt, `reading_policy.CONTENT_VERSION` moves from 2 to 3 (`WORDS_CONTENT_VERSION` stays
 1), and the route's "What is sent" list names the newest final reply and the 4,096-byte bound.
-SECURITY.md's [Claude Code reading calls](../SECURITY.md#claude-code-reading-calls) says the same.
+SECURITY.md's [Claude Code reading calls](security/readings.md#claude-code-reading-calls) says the same.
 
 ### Amended 2026-10-06: a whole final reply binds the native parent identity
 
@@ -3435,7 +3435,7 @@ work. The agent's account is not work. Since
 [DEC-17's amendment of 2026-10-03](#amended-2026-10-03-owner-the-agents-own-words-are-evidence) one
 of its messages may still carry a line's verdict, as what the agent said; a final answer may not.
 Per-line outcome lines are DRC-4685's. SECURITY.md's
-[Tool output in a Claude Code reading](../SECURITY.md#tool-output-in-a-claude-code-reading) says
+[Tool output in a Claude Code reading](security/readings.md#tool-output-in-a-claude-code-reading) says
 what is sent and where.
 
 A Claude Code reader who asks whether the session did what they asked gets "not verifiable" every
@@ -5094,7 +5094,7 @@ The next check still reads the session. A Codex `$compass` action is excluded at
 message admission, before text is flattened. Rollout replacement and partial lines cannot
 move the window. The store keeps session IDs, times and the completion identifiers needed to
 order a Copy against earlier checks. The
-[security contract](../SECURITY.md#check-progress-cancel-and-copied-corrections) covers errors and
+[security contract](security/readings.md#check-progress-cancel-and-copied-corrections) covers errors and
 retention.
 
 When the board cannot classify a Codex message, the reader still sees it in Activity. Progress
@@ -7000,7 +7000,7 @@ a later intent save. The earlier correction put a later direction into 57 of 83 
 The owner also amended item 10: marking a reading Not accurate removes that reading from the
 analysis level and from correction composition. Independent recorded facts may still offer a
 correction, and the live estimate still reads them. The reading and mark remain stored; clearing
-the mark restores the reading. [SECURITY.md](../SECURITY.md#check-progress-cancel-and-copied-corrections)
+the mark restores the reading. [docs/security/readings.md](security/readings.md#check-progress-cancel-and-copied-corrections)
 owns the token and its exposure.
 
 ### Amended 2026-10-14 (owner): the correction names the entry
@@ -7457,7 +7457,7 @@ working; and evidence that pasting by hand is not enough.
 
 On 2026-11-08, the owner accepted the recommendation to keep the documented local-process trust
 model for `POST /api/correction` and state its limits plainly, with no new enforcement.
-[SECURITY.md](../SECURITY.md#correction-access-and-local-process-trust) owns that contract: the
+[docs/security/readings.md](security/readings.md#correction-access-and-local-process-trust) owns that contract: the
 terminal presentation guard is `isatty` plus an explicit session. The route has loopback,
 Host/Origin, fetch-site and document-navigation checks, but no caller authentication. An
 agent-controlled local process can call it directly, and a PTY wrapper with an explicit session
@@ -7571,7 +7571,7 @@ id Claude Code gives it, and the skill never passes `--session`. The rulings:
 - **Both are pre-approved.** Each gains its exact `allowed-tools` rule with its row, under the
   ruling above. The reader's typed command is their consent, as it is for `sessions`. A first
   `drift` with no stored reading, and every `drift again`, follows the
-  [spend rule in SECURITY.md](../SECURITY.md#drift-commands-and-typed-consent), which owns the caps,
+  [spend rule in SECURITY.md](security/readings.md#drift-commands-and-typed-consent), which owns the caps,
   off switches, typed admission and local-process limits. The validator admits one flag and one bare word, so the spending
   form is spelled `--drift again`. On Claude Code 2.1.318 on macOS, headless (`claude -p`) with
   `--setting-sources local` and the plugin loaded by `--plugin-dir`, both `drift` and `drift again`
@@ -7664,7 +7664,7 @@ sidecar exits on a restart and requires a new command rather than replaying star
 exact approval for `--monitor --off` is the only two-flag exception to the validator's rule above.
 The [daemon record](design-daemon.md#terminal-monitor-holders) owns process lifetime and locks.
 
-This guards the pre-approved skill path under the [security spend rule](../SECURITY.md#drift-commands-and-typed-consent). It is not a hard boundary: a process
+This guards the pre-approved skill path under the [security spend rule](security/readings.md#drift-commands-and-typed-consent). It is not a hard boundary: a process
 that can write the transcript could forge a typed record, and an agent that names the session with
 `--session` sends no `typed_action`, though that spelling is not pre-approved and asks for
 permission.
@@ -7673,7 +7673,7 @@ permission.
 
 On 2026-11-08, the owner accepted the recommendation: an agent-scheduled command can never
 authorize a spend. The closed action names are accepted in any letter case; paraphrases are not.
-[SECURITY.md](../SECURITY.md#drift-commands-and-typed-consent) owns the spend rule and its limits.
+[docs/security/readings.md](security/readings.md#drift-commands-and-typed-consent) owns the spend rule and its limits.
 
 The shared admission guard covers `drift`, `drift again`, `monitor on`, `summary`, `summary update`
 and `summary again`. Flagged compaction summaries and complete non-meta `<task-notification>`
@@ -10122,7 +10122,7 @@ a closed-list runner". This layer builds that, and what the build had to decide 
   and scrubbed environment, with `GIT_NO_REPLACE_OBJECTS=1` set so a replace ref cannot present an edited
   file as the committed one. Measured: `--before=<digits>` is not a timestamp, since git matched a commit newer
   than the bound, so the date is written out. None of the four reads the index, runs a filter or an fsmonitor.
-  [SECURITY.md](../SECURITY.md#the-committed-file-read-project-check-scripts) states the contract.
+  [docs/security/repository-reads.md](security/repository-reads.md#the-committed-file-read-project-check-scripts) states the contract.
 
 ### Amended 2026-10-27 (owner): a reader may list a project's checks
 
@@ -10230,7 +10230,7 @@ This amendment replaces that comparison and hardens the read around it. Where th
   make a declaration the session wrote look committed. It takes a deliberate act on the machine, and an agent
   that wants a false pass can already type a closed-list runner. An author-against-committer skew check was
   weighed and left out: a rebase or a cherry-pick makes the skew honestly, and an attacker who backdates one
-  date backdates both. [SECURITY.md](../SECURITY.md#the-committed-file-read-project-check-scripts) lists it.
+  date backdates both. [docs/security/repository-reads.md](security/repository-reads.md#the-committed-file-read-project-check-scripts) lists it.
 - **More spellings refuse.** A steering variable (`MAKEFLAGS`, `GNUMAKEFLAGS`, `MFLAGS`, `MAKEFILES`,
   `MAKEOVERRIDES`, `MAKE`, `npm_config_*`, `JUST_*`, `YARN_*`) set by an earlier segment of the same call
   (`export MAKEFLAGS=-n; make lint`) leaves every later script a command, as one set on the segment itself
@@ -10786,7 +10786,7 @@ adoption or taking a running monitor's slot. Carry that route into the job. The 
 read needs both the admitted setting and the live setting to say `on`. A later switch
 can stop a pending read but cannot add one. The terminal prints the route's disclosure
 before the request and any returned notice after it. A refusal waits for a new press.
-[Security and limits](../SECURITY.md#reader-requested-permission-and-rolling-budget)
+[Security and limits](security/model-calls.md#reader-requested-permission-and-rolling-budget)
 covers the replies and what the comparison cannot prove.
 
 ## DEC-31: the text of a command that is not a check may leave the machine, by vendor
@@ -10920,7 +10920,7 @@ Applicable environment, managed settings and per-model restrictions contribute t
 valid limit. Malformed or ambiguous controls, unreadable policy, unsupported policy sources,
 known dynamic policy and compaction or model-switching conflicts refuse. Requested Analyze uses
 the child environment and inline settings described in
-[Claude Code reading calls](../SECURITY.md#claude-code-reading-calls). It rechecks controls before
+[Claude Code reading calls](security/readings.md#claude-code-reading-calls). It rechecks controls before
 admission and before launch. The final practical read applies every observed deployment, window
 and refusal control to the same unchanged prompt and actual explicit system prompt through the
 shared capacity policy. It refuses before runner entry if the new allowance is exceeded, keeping
@@ -11087,7 +11087,7 @@ when the estimated input and system prompt alone exceed it and the check succeed
 remains approximate. Forget everything also clears the observation. Show technical details
 gives the limit and UTC date in Check settings and identifies when shared learning sized the
 last check in Evidence. The terminal allowance gives the reported limit and UTC date.
-The [security contract](../SECURITY.md#observer-model-calls) owns what is stored.
+The [security contract](security/model-calls.md#observer-model-calls) owns what is stored.
 
 ### Owner ruling 2026-11-06: a remote settings cache is dynamic only when it can change the model
 

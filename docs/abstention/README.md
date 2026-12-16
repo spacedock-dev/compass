@@ -4,7 +4,7 @@ The owner retired the paused Intent and drift study on 2026-11-01 and removed it
 
 What DEC-17's abstention check expected and what the producer did, and never the session text
 either was drawn from. The ruling that fixes this split is restated in
-[SECURITY.md](../../SECURITY.md#the-abstention-check); the reasoning behind the check is
+[docs/security/readings.md](../security/readings.md#the-abstention-check); the reasoning behind the check is
 [DEC-17](../design-reading-a-session.md#the-condition-on-enabling-not-on-building).
 
 The captain accepted the twelve marked recorded cases as sufficient to enable reader-requested
@@ -79,7 +79,7 @@ every earlier failure in place. So the second is `claude-continuation-2.json`, w
   sha256 of the argv its exec builds, read without starting a process. A later change to a flag,
   the model or the effort moves the digest, so a result cannot be carried over to a producer that
   no longer runs that way.
-  The owner's 2026-10-05 [Sonnet baseline policy](../../SECURITY.md#amended-2026-10-05-claude-reading-model-baseline)
+  The owner's 2026-10-05 [Sonnet baseline policy](../security/readings.md#amended-2026-10-05-claude-reading-model-baseline)
   defaults new Claude runs to `claude-sonnet-5-5`; `--claude-reading-model <id>` selects another
   admitted model. `model` records that selection, while the served snapshot remains unknown.
   Changing the selection requires its own qualification; no earlier result is promoted by name.
@@ -93,7 +93,7 @@ every earlier failure in place. So the second is `claude-continuation-2.json`, w
   `Developer ID Q6L2SF6YDW com.anthropic.claude-code`, written only after `codesign` confirmed the
   pinned requirement, and an unsigned or foreign binary refuses the run before it is executed. On
   Linux and Windows no signature is checked, and it reads `unchecked sha256:<hex>`, the hash of the
-  file that ran. [SECURITY.md](../../SECURITY.md#the-abstention-check) states that limit.
+  file that ran. [docs/security/readings.md](../security/readings.md#the-abstention-check) states that limit.
 - `spend`, the calls charged to the spend ledger when the run finished and the cap it ran under.
 - `marks_digest`, the sha256 of `~/.compass/abstention-marks.json` as it was when scored. A later
   `--report` hashes the marks again and refuses PASS if they moved, because a mark written after
@@ -168,7 +168,7 @@ Each destination case's shell-value scrub and the shared prose redactor run befo
 reading is stored, including when reusing a sibling's reading. Grouped Claude Code replay
 scrubs each case's explanation before clipping it. A Codex reuse must still
 match the settled reading digest. Earlier saved results can retain values exposed under
-the rules in effect when they were written. [Security policy](../../SECURITY.md#the-abstention-check)
+the rules in effect when they were written. [Security policy](../security/readings.md#the-abstention-check)
 
 The earlier drift replay used the same scrub. [Drift replay record](../drift-replay/README.md#masked-values-2026-10-28)
 
@@ -331,7 +331,7 @@ Codex qualification described below, under that study's own grant.
 
 The explicit `--production-reading` option on `--freeze` prepares a new typed-Claude packet
 with parent-agent excerpts and exact production person and newest-final source bindings.
-It leaves existing packets alone. The [source-cut exception](../../SECURITY.md#prospective-qualification-source-cuts-2026-10-05)
+It leaves existing packets alone. The [source-cut exception](qualification-authorizations.md#prospective-qualification-source-cuts-2026-10-05)
 permits a temporary raw historical input copy; recovered whole reply fields remain in memory.
 Packets and marker output retain metadata and bounded excerpts, rather than restored complete
 replies. Source, selection or prompt changes refuse. Adopted goals and sourced outcome lines
@@ -411,7 +411,7 @@ authorized, reviewed continuation authority. No failed attempt or frozen answer 
 
 The owner reported that Claude Code had been logged out and that sign-in was repaired. They
 approved another bounded qualification using the 29 unused attempts plus two additional
-attempts. The [login recovery contract](../../SECURITY.md#login-repaired-qualification-continuation-2026-10-07)
+attempts. The [login recovery contract](qualification-authorizations.md#login-repaired-qualification-continuation-2026-10-07)
 preserves all earlier failures and charges. Its 31 available attempts cover thirty registered
 readings and one retry; the opening diagnostic is the first registered reading, not an extra
 call. The native ceiling is 63. Replay and live stay held.
@@ -459,7 +459,7 @@ measured improvement from a future fix.
 ### Seventh qualification preparation, 2026-10-07
 
 The owner authorized measuring the corrected per-clause instruction after the sixth result
-failed. The [finite continuation contract](../../SECURITY.md#per-clause-qualification-continuation-2026-10-07)
+failed. The [finite continuation contract](qualification-authorizations.md#per-clause-qualification-continuation-2026-10-07)
 keeps all 34 native charges and six shared charges, carries 29 held attempts and adds two.
 Thirty registered readings and one availability retry fit its 31-attempt allowance. Earlier
 stops remain intact, and a semantic failure cannot use the retry.
@@ -509,7 +509,7 @@ pre-output adjudication and finite continuation; the failed run cannot be resume
 ### Eighth qualification preparation, 2026-10-07
 
 The owner approved 29 carried attempts plus two renewed attempts for thirty fresh readings
-and one availability retry. The [finite contract](../../SECURITY.md#clause-isolation-qualification-continuation-2026-10-07)
+and one availability retry. The [finite contract](qualification-authorizations.md#clause-isolation-qualification-continuation-2026-10-07)
 preserves all 36 native charges and eight shared charges. The
 [eighth grant](claude-continuation-8.json), [mark transfer](claude-marks-transfer-8.json),
 [manifest](../drift-replay/closure-campaign-clause-isolation.json) and
@@ -666,7 +666,7 @@ Planned order for the 2026-10-30 run:
    was not re-measured.
 3. Blind marks, kind review and the handoff review run before any output, on AGY Gemini
    (`gemini-3.8-flash-medium` or `-high`) under the
-   [dated security amendment](../../SECURITY.md#tenth-qualification-continuation-2026-10-30).
+   [dated security amendment](qualification-authorizations.md#tenth-qualification-continuation-2026-10-30).
    Unchanged expectations may transfer. Changed ones and the new case's questions are marked
    fresh.
 4. Grant 10 is committed in `marking`, then `sealed` with its allowance. The allowance's
@@ -919,7 +919,7 @@ another complete three-pass, ten-case run.
 An owner-reviewed Claude Code export can be frozen outside the canonical projects directory
 with `--freeze SPEC --production-reading --reviewed-exports MANIFEST
 --reviewed-exports-sha256 SHA256`. Scoring and reporting need that same explicit pair. A case's
-receipt cannot supply its own source path or approval. The [reviewed export contract](../../SECURITY.md#reviewed-native-export-intake-2026-10-06)
+receipt cannot supply its own source path or approval. The [reviewed export contract](qualification-authorizations.md#reviewed-native-export-intake-2026-10-06)
 owns the trust boundary and accepted local-owner exposure.
 
 The private manifest is a JSON object with exactly `v`, `review` and `exports`. `v` is `1`;
@@ -967,7 +967,7 @@ the final prompt. Historical failures and packets remain unchanged.
 Every model call is charged, before it runs, to one ledger at a fixed path,
 `~/.cargento/drc-4666-spend.json`. That is the study's own home, where every ledger and packet of
 this check was written, and it stays there after the rename
-([study home ruling](../../SECURITY.md#tenth-qualification-continuation-2026-10-30)). It is shared by every producer and every packet directory, and
+([study home ruling](qualification-authorizations.md#tenth-qualification-continuation-2026-10-30)). It is shared by every producer and every packet directory, and
 it never follows `COMPASS_HOME`, so a fresh packet directory does not start the count again. Its
 `~`, like every other path this check trusts (the installed CLI, `~/.claude/projects`, the
 dashboard's stores), is the account's home from the password database, never `HOME`, and
@@ -1020,7 +1020,7 @@ A grant does not authorize sending real session evidence to a provider or
 raising that cap. Those require separate owner authorization.
 
 The authorized closure follow-up has a separate, conditional allowance of 31 new qualification
-attempts, included in the [shared 239-attempt allowance](../../SECURITY.md#shared-closure-allowance-2026-10-05).
+attempts, included in the [shared 239-attempt allowance](qualification-authorizations.md#shared-closure-allowance-2026-10-05).
 Only a reviewed fourth continuation grant with a sealed fresh packet, actual model binding and
 shared campaign binding can admit the resulting 59-call ceiling. Older packet keys retain the
 28-call ceiling. The new packet requires ten distinct cases: five independently vouched
@@ -1032,7 +1032,7 @@ conditional implementation, and the earlier failed results remain unchanged.
 
 The owner authorized a fresh 31-attempt continuation after the fourth grant's run failed at
 30 cumulative native charges. The
-[successor security contract](../../SECURITY.md#charge-preserving-qualification-successor-2026-10-06)
+[successor security contract](qualification-authorizations.md#charge-preserving-qualification-successor-2026-10-06)
 admits a separately bound fifth grant with a 61-call ceiling for its new key, preserving earlier
 28/59 ceilings, every failure and every charge. A fresh shared epoch needs its own source,
 prompt, asked-question, marks, model and acceptance bindings; the stopped run supplies no
@@ -1058,7 +1058,7 @@ calls; only `--resume` rewrites one, re-calling the calls that failed.
 on `127.0.0.1` and runs the verified CLI twice with a fixed sentence: once signed in with a
 placeholder API key, and once with a placeholder OAuth token and a placeholder account (a random
 `@example.invalid` email and UUID) it writes into a config directory of its own. Every endpoint,
-provider, credential, config-directory and proxy variable [SECURITY.md](../../SECURITY.md#the-abstention-check)
+provider, credential, config-directory and proxy variable [docs/security/readings.md](../security/readings.md#the-abstention-check)
 lists is removed, and the base URL points at the stub. It refuses to run when
 `reading_route.destination` would name anything else, and refuses the answer unless it carries a
 nonce only the stub knew, so a forwarding proxy or an operator's `ANTHROPIC_BASE_URL` cannot turn
@@ -1253,7 +1253,7 @@ before the next begins. Review and passing the repetition are separate decisions
 
 The proposed claim is limited to Codex analysis levels. Live estimate and Live monitor stay
 Claude-only. The [owner ruling](../design-reading-a-session.md#owner-ruling-2026-11-09-prospective-codex-analysis-qualification)
-pins the producer and its acceptance conditions. [SECURITY.md](../../SECURITY.md#prospective-codex-analysis-qualification-2026-11-09)
+pins the producer and its acceptance conditions. [docs/abstention/qualification-authorizations.md](qualification-authorizations.md#prospective-codex-analysis-qualification-2026-11-09)
 owns local reads, provider payloads, retention and accounting paths.
 
 ### Cases and blind review

@@ -1045,15 +1045,16 @@ class TheReportNamesThePacketItReadTest(unittest.TestCase):
 
 
 class TheDisclosureIsWrittenWhereTheCodeSaysItIs(unittest.TestCase):
-    """AC4: the answer lives in SECURITY.md, and the scorer points at it."""
+    """AC4: the answer lives in the security policy's readings page, and the scorer points at it."""
 
-    SECURITY = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    PAGE = "docs/security/readings.md"
+    SECURITY = (ROOT / PAGE).read_text(encoding="utf-8")
 
     def test_the_docstring_links_a_security_heading_that_resolves(self) -> None:
         doc = score_abstention.__doc__ or ""
-        match = re.search(r"\]\(SECURITY\.md#([a-z0-9-]+)\)", doc)
-        assert match is not None, "the scorer's docstring does not link SECURITY.md"
-        self.assertIn(match.group(1), heading_slugs(ROOT / "SECURITY.md"))
+        match = re.search(r"\]\(docs/security/readings\.md#([a-z0-9-]+)\)", doc)
+        assert match is not None, "the scorer's docstring does not link the readings page"
+        self.assertIn(match.group(1), heading_slugs(ROOT / self.PAGE))
 
     def test_the_section_names_what_stays_local_and_what_may_be_committed(self) -> None:
         start = self.SECURITY.index("### The abstention check")
@@ -1070,6 +1071,45 @@ class TheDisclosureIsWrittenWhereTheCodeSaysItIs(unittest.TestCase):
         # The mutation that binds these: swap which file is called local and
         # the sentence below stops matching.
         self.assertRegex(section, r"`abstention-cases\.json`[^`]*stays on this machine")
+
+
+class TheProtocolDigestHashesEveryFileTheSecurityTextLivesIn(unittest.TestCase):
+    """A qualification run is held to the disclosure it ran under, wherever that text now sits.
+
+    The digest hashed SECURITY.md whole before its sections moved to docs/security/
+    and the authorizations ledger, so dropping one of those files would let the
+    disclosure change under a frozen run without changing its digest.
+    """
+
+    def expected(self) -> set[str]:
+        pages = {p.relative_to(ROOT).as_posix() for p in (ROOT / "docs/security").glob("*.md")}
+        self.assertIn("docs/security/readings.md", pages)
+        return {
+            "docs/abstention/README.md",
+            "SECURITY.md",
+            *pages,
+            "docs/abstention/qualification-authorizations.md",
+            "docs/design-reading-a-session.md",
+        }
+
+    def test_every_security_page_and_the_ledger_are_in_the_protocol(self) -> None:
+        names = score_abstention.protocol_documents(ROOT)
+        self.assertEqual(self.expected(), set(names))
+        self.assertEqual(len(names), len(set(names)))
+
+    def test_the_binding_hashes_those_documents(self) -> None:
+        corpus = cast("Any", mock.Mock(cases={"cases": []}, rubric={}))
+        with (
+            mock.patch.object(score_abstention, "_ROOT", str(ROOT)),
+            mock.patch.object(score_abstention, "_inputs_digest", return_value="packet"),
+            mock.patch.object(score_abstention, "marks_digest", return_value="marks"),
+        ):
+            protocol = score_abstention.codex_bindings(corpus)["protocol"]
+        hashed = [
+            (name, hashlib.sha256((ROOT / name).read_bytes()).hexdigest())
+            for name in score_abstention.protocol_documents(ROOT)
+        ]
+        self.assertEqual(abstention_ledger.digest(hashed), protocol)
 
 
 class RubricTokensMirrorTheProducerTest(unittest.TestCase):

@@ -256,7 +256,7 @@ way. A model's own words keep every `#` they were written with.
 | [DEC-15b](design-reading-a-session.md#dec-15b-an-assessment-may-be-stored): "No new store, and no field admitted by implication." | A new summary store is admitted, by name, for summaries only. | Every summary field is still named and admitted; nothing is admitted by implication. The annotation store still holds readings. |
 | [DEC-18](design-reading-a-session.md#dec-18-an-unasked-reading-is-permitted-and-gated-on-delivery-first) | Not engaged. A summary made on open is reader-requested. | The unasked lane, its preconditions and its default off. |
 | [DEC-27](design-reading-a-session.md#dec-27-the-first-view-of-a-session-is-the-goal-analyze-drift-and-the-result), the owner's 2026-10-12 layout amendment | Reversed for this milestone: one column, More retired. | The signed table's principle that a promise or limit moves and is never deleted. |
-| [SECURITY.md, Light harness usage](../SECURITY.md#light-harness-usage-asking-a-harness-a-bounded-question), "Opt-in, and off until answered" | Becomes opt-out with a notice for calls a reader's action starts. | The operator's own harness, redaction before it leaves, one bounded question, visible spend, the off switches, and "Future harness callers need their own entry", which [Session summary calls](../SECURITY.md#session-summary-calls) answers. |
+| [SECURITY.md, Light harness usage](security/model-calls.md#light-harness-usage-asking-a-harness-a-bounded-question), "Opt-in, and off until answered" | Becomes opt-out with a notice for calls a reader's action starts. | The operator's own harness, redaction before it leaves, one bounded question, visible spend, the off switches, and "Future harness callers need their own entry", which [Session summary calls](security/readings.md#session-summary-calls) answers. |
 | [Amended 2026-10-01: the first press is a consent step](design-reading-a-session.md#amended-2026-10-01-the-first-press-is-a-consent-step) | Superseded: the first press runs and shows the notice. | "Turn off readings" (renamed Pause model calls on 2026-10-19) and its effect. |
 | [Amended 2026-10-02 (owner): the Allow is bound to where the words go](design-reading-a-session.md#amended-2026-10-02-owner-the-allow-is-bound-to-where-the-words-go) | Superseded as a blocking step: a changed destination shows the notice again. | Detecting a change, and what cannot be detected while a destination is unnamed. A refusal still holds whatever the destination. |
 
@@ -533,7 +533,7 @@ The producer reads no transcript and owns no store, cache, thread or subprocess.
 the frozen result. The production seam is **not** the reading policy's `GuardedModel`: its
 `__call__` always calls `reading_policy.reserve()`, which charges Analyze's one rolling ledger and
 refuses on Analyze's off switch and daily cap, both of which
-[Session summary calls](../SECURITY.md#session-summary-calls) forbids a summary to touch. The
+[Session summary calls](security/readings.md#session-summary-calls) forbids a summary to touch. The
 summary's own guard, `summary_jobs.GuardedSummaryModel`, stands in front of the model instead: its
 own grant and off check, its own ledger for `session_summary_rolling_cap`, and the consent,
 destination and tool-output checks again before every part. The existing Claude reading invocation fixes its own system prompt, so

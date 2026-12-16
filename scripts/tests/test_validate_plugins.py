@@ -985,6 +985,13 @@ class DocBudgetTests(unittest.TestCase):
         self.assertIn("docs/how-to/09-new.md", errors[0])
         self.assertIn("no size ceiling", errors[0])
 
+    def test_a_security_page_without_a_ceiling_fails(self) -> None:
+        errors = self.check({"docs/security/new-feature.md": "short\n"}, {}, {})
+
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("docs/security/new-feature.md", errors[0])
+        self.assertIn("no size ceiling", errors[0])
+
     def test_an_over_long_table_cell_fails_and_a_long_paragraph_does_not(self) -> None:
         long_cell = "| `--x` | " + "word " * 12 + "|\n"
         errors = self.check({"MANUAL.md": long_cell}, {}, {"MANUAL.md": 10})

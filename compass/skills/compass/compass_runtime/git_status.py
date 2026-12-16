@@ -6,8 +6,8 @@ also reads first-parent line attribution and committer timestamps from local his
 This is the only place in the runtime that runs a program inside a directory the
 user chose, and `SECURITY.md`'s "Repository git reads (the end-of-session probe)"
 section is the contract it implements. The bounds are
-[DEC-3](SECURITY.md#repository-git-reads-the-end-of-session-probe)'s ruling (Linear
-DRC-4122) as amended, not this module's preferences.
+[DEC-3](docs/security/repository-reads.md#repository-git-reads-the-end-of-session-probe)'s
+ruling (Linear DRC-4122) as amended, not this module's preferences.
 
 Why the argv is a constant and not built per call: all three safety flags are
 independently load-bearing, and each disarms exactly one hazard that was measured.
@@ -68,8 +68,9 @@ from . import rooted_path, supervise
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
 
-# Bound 1 of [DEC-3](SECURITY.md#repository-git-reads-the-end-of-session-probe), as amended. A
-# tuple rather than a list so a caller cannot
+# Bound 1 of
+# [DEC-3](docs/security/repository-reads.md#repository-git-reads-the-end-of-session-probe),
+# as amended. A tuple rather than a list so a caller cannot
 # append to the argv it was handed.
 #
 # `GIT_STATUS_ARGV[0]` stays the bare name because it is what the contract prints

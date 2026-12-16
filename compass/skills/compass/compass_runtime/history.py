@@ -4,7 +4,7 @@ The board is rebuilt from the harness stores on every start, so a restart used
 to leave it with no memory of sessions that already ran. This module owns the
 one file that answers that, and `SECURITY.md`'s "Local history (the session
 history store)" section is the contract it implements:
-[local history](SECURITY.md#local-history-the-session-history-store).
+[local history](docs/security/local-state.md#local-history-the-session-history-store).
 The bounds are the ruling in Linear DRC-4234 as written into that contract,
 not this module's preferences.
 
@@ -20,8 +20,8 @@ reading of that is field provenance — every field written is one the board
 already publishes. A retained row would satisfy it on its face and violate it in
 its nested carriers, because a row's `tasks` and `subagents` hold operator text
 that no `PROMPT_TEXT_ALLOWLIST` entry could reach:
-[DEC-13](SECURITY.md#local-history-the-session-history-store)'s allowlist admits one
-named, published, capped field per line, never text buried inside one. So what
+[DEC-13](docs/security/local-state.md#local-history-the-session-history-store)'s allowlist
+admits one named, published, capped field per line, never text buried inside one. So what
 is written is five named fields and never a row, which makes the rule satisfiable
 by construction instead of by review.
 """
@@ -47,7 +47,8 @@ if TYPE_CHECKING:
     from compass_runtime.config import RuntimeConfig
 
 # The file format version, and unlike `dismissals.SCHEMA_VERSION` this one is
-# enforced. The [history contract](SECURITY.md#local-history-the-session-history-store)
+# enforced. The
+# [history contract](docs/security/local-state.md#local-history-the-session-history-store)
 # also resets a version the running build does not understand, and the reason the repository
 # should not
 # grow a second inert version field is that it already has one: a fourteen-day
@@ -104,7 +105,7 @@ _UNSAFE_CHARS = re.compile(
 RESET_UNREADABLE: Final = "unreadable"
 RESET_VERSION: Final = "version"
 
-# The [history contract](SECURITY.md#local-history-the-session-history-store)
+# The [history contract](docs/security/local-state.md#local-history-the-session-history-store)
 # authorizes the derived two-segment label the board groups by and nothing
 # wider, and the never-list bans a working directory outright.
 PROJECT_SEGMENT_CAP: Final = 2
@@ -115,8 +116,8 @@ class Observation(TypedDict):
 
     Five fields, every one of them already published on the row this was derived
     from. `project` is the derived two-segment label the board groups by, kept by
-    the [history contract](SECURITY.md#local-history-the-session-history-store), never a raw
-    working directory.
+    the [history contract](docs/security/local-state.md#local-history-the-session-history-store),
+    never a raw working directory.
     """
 
     harness: str
@@ -211,8 +212,8 @@ PROMPT_DERIVED_CARRIERS: Final[tuple[str, ...]] = (
     "annotation_prior_departures",
 )
 
-# [DEC-13](SECURITY.md#local-history-the-session-history-store)'s allowlist, in code, and empty
-# on purpose.
+# [DEC-13](docs/security/local-state.md#local-history-the-session-history-store)'s allowlist,
+# in code, and empty on purpose.
 #
 # SECURITY.md's "Local history" section used to ban prompt-derived text from this
 # store outright. The captain's ruling of 2026-09-04 replaced that with a
@@ -280,7 +281,8 @@ def observation(row: Mapping[str, Any]) -> Observation | None:
     observed = {
         "harness": str(harness),
         "sid": str(sid),
-        # Kept by the [history contract](SECURITY.md#local-history-the-session-history-store):
+        # Kept by the
+        # [history contract](docs/security/local-state.md#local-history-the-session-history-store):
         # both panels group by this label and cannot be seeded without a grouping key. It is
         # already published on
         # every row, and it is bounded here to the two segments that ruling

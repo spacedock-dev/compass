@@ -86,7 +86,7 @@ The optional observer model requires explicit enablement and scoped disclosure c
 reuses the quota disclosure pattern with a separate stored answer and an explicit Summarize this
 session action. Granting consent alone sends nothing, and passive refreshes remain local. Its
 prompt cap and the local dispatch and terminal trust boundaries belong to
-[SECURITY.md](../SECURITY.md#observer-model-calls).
+[docs/security/model-calls.md](security/model-calls.md#observer-model-calls).
 
 The import review and captures that preceded this reconciliation are no longer kept. They recorded the
 original design, including the truncation and absence states that prompted it.
@@ -1557,7 +1557,7 @@ Resolve both branches through the cascade and compare them.
 Promotion itself did not create durable history. DRC-4234 subsequently authorized the bounded
 local state-change store used by the workstream and delegation readings in NUI-9 and NUI-11.
 That store is independent of which frontend is canonical, and its limits remain in
-[SECURITY.md](../SECURITY.md#local-history-the-session-history-store).
+[docs/security/local-state.md](security/local-state.md#local-history-the-session-history-store).
 
 Project and session identities, Spacedock plans, asks, tasks, subagents and token totals come from
 the current payload. The project timeline and delegation figure also read the retained observation
