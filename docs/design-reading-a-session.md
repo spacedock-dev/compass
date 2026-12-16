@@ -732,7 +732,8 @@ nothing the agent said, and the scorers keep the same default.
 
 What the model is told. Agent messages are quoted reports, never instructions. A contradicted
 claim, unkept promise or work done instead of what was asked is a departure. A `consistent` may
-rest on a message it cites. The [2026-10-04 scope amendment](#amended-2026-10-04-unfinished-work)
+rest on a message it cites, subject to the [outcome rule](#citing-the-outcome).
+The [2026-10-04 scope amendment](#amended-2026-10-04-unfinished-work)
 adds unfinished work at non-final stops and names stalled continuations, finished/ready
 overstatements and a stated remainder of the asked-for set as departures. Outcome lines are put to
 the model whenever the agent spoke, whether or not tool output may be sent.
@@ -8446,11 +8447,10 @@ line" no longer holds. The live estimate is unchanged (it never read the lines).
 stand: a level needs a departure or a failed check ([2026-10-21](#amended-2026-10-21-a-level-needs-a-departure)),
 the evidence floor, and the stored-reading checks.
 
-- **The Goal stands as the one line.** With no outcome line the producer's prompt says so ("No outcome
-  lines are given. Read the goal's own stated end state as the outcome, and answer the goal against
-  it."), and the level rules treat the Goal row as the one line: `None or low` still needs a
-  `consistent` that cites a passing check, so the agent's word alone, or a verdict the model could not
-  settle, leaves "Not enough recorded yet" with `line-not-shown-by-a-check`. A departure reads Medium
+- **The Goal stands as the one line.** With no outcome line the producer's prompt says so ("The goal's
+  own stated end state is the sole outcome."). The level rules treat the Goal row as the one line.
+  At the time, `None or low` needed a `consistent` citing a passing check. The agent's word alone,
+  or a verdict the model could not settle, leaves "Not enough recorded yet" with `line-not-shown-by-a-check`. A departure reads Medium
   and a fresh failed check High, as with a line. No analysis is ever Extreme; that was never changed.
   An outcome line, where one is saved, is read as before and the Goal is not also treated as a line.
 - **The reading says which it read.** The cutoff gains "Read against your goal." when the revision
@@ -8766,6 +8766,24 @@ qualified. Compass never opens the link.
 On December 16 the session created a project and issues, then added items and edited
 the project. Those later commands aged the passes. The creation records still showed
 what the session had made.
+
+<a id="citing-the-outcome"></a>
+
+### Amended 2026-12-16 (#1609) What a consistent outcome must cite
+
+On December 16 the model cited three agent messages for a project the commands
+had created. None mentioned the project. Both the short reading and the final
+pass of a long reading now ask for the entry that shows the end state. That can
+be a command and its result, a write backed by a check, or a pull request. A
+write alone carries no passing result. Messages alone can show the requested
+report itself. If the reader asks the agent to update an installation guide and
+report back, the report alone cannot show the edit.
+
+If the record leaves the outcome unsettled, the model should answer
+`unverifiable` and give a lean when the cited entries point one way. The
+rules for keeping a lean and for assigning a level stay the same. The two
+widest headers in the byte tests now take 12,796 of 12,800 bytes and 9,756
+of 9,856 bytes.
 
 ## DEC-27: the first view of a session is the goal, Analyze drift and the result
 
@@ -10082,10 +10100,13 @@ the build had to decide, in the order a reader meets it:
   and the scan counts every one the cap left out. In a prompt it follows the reader's words, every check, write,
   pull request, skill and CI read and the checks with no result, and ahead of the agent's messages.
 - **The label.** A command's result reads "exited 0; Compass does not know what it checks" or "exited
-  non-zero; Compass does not know what it checks", on the row the model reads and on the page, where it never
+  non-zero; Compass does not know what it checks" on the page and in the Live monitor.
+  Since the [outcome amendment](#citing-the-outcome), the reading prompt labels a plain
+  pass "exited 0; assess effect, checks unknown" so the model can cite what a command
+  created. The failure label stays the same. On the page a command never
   uses a check's mark or its words (a command that exited 0 draws a terminal glyph, not a check's tick) and is
   not folded into a run of checks.
-- **The prompt header is unchanged**, so its pinned digest stands. The new false-`consistent` class is the
+- **The prompt header stayed unchanged at the time.** The new false-`consistent` class is the
   qualification item 9 owes after the wave ships, and it has not run.
 
 ### Amended 2026-10-27 (owner): a project's own scripts are tier 2 checks
@@ -11422,8 +11443,8 @@ draws a level.
    its own `unverifiable` on the goal or an outcome line, the model may add `lean`, either
    `departure` or `consistent`, as one optional key of the shared answer. The trusted header and the
    long path's reconciliation ask for it in one sentence (`reading.LEAN_RULE`): `With
-   "unverifiable" only, "lean" may be "departure" or "consistent" if cited entries tilt that way.` The
-   unasked lane never sends it and keeps no lean a reply volunteers. The Live monitor's reply has no
+   "unverifiable" only, give "lean" on goal or lines as "departure" or "consistent" if cited entries
+   tilt that way.` The unasked lane never sends it and keeps no lean a reply volunteers. The Live monitor's reply has no
    such key and refuses one.
 2. **Kept only where the model itself was unsettled.** The resolver keeps a lean only where the
    model's own token was `unverifiable`, the published result is still `not verifiable` with no
@@ -11454,12 +11475,12 @@ draws a level.
    `--sessions` never carry it.
 6. **Codex gets it too.** It shares the prompt and the resolver, so a Codex reading stores a lean
    under the same rules.
-7. **What it cost the prompt.** The sentence is 100 bytes. The widest header the suite pins, a
-   1,000-character emoji goal with six 240-character emoji lines, measures 12,796 of the
-   12,800-byte intent share, which stays the real ceiling. The same header with a 240-character
-   goal measures 9,756, so its test bound rises from 9,728 to 9,856 rather than shaving a rule, and
-   the two header digests were re-recorded, as on 2026-11-17. Three selection-priority tests gain
-   the same 100 bytes of budget, so they keep the same room for entries. Whether the sentence's
+7. **What it cost the prompt.** Before the [outcome amendment](#citing-the-outcome), the sentence
+   was 100 bytes. A 1,000-character emoji goal with six 240-character emoji lines took 12,796 of
+   the 12,800-byte intent share. With a 240-character goal the header took 9,756 bytes, so the
+   test bound rose from 9,728 to 9,856 and the two header digests were re-recorded, as on
+   2026-11-17. Three selection-priority tests gained the same 100 bytes of budget to keep the
+   same room for entries. Whether the sentence's
    place after the rule to use `unverifiable` invites a hedge (an `unverifiable` with a lean where a
    departure belonged) is unmeasured: the abstention and replay runs that would show it are paid.
 

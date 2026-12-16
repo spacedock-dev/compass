@@ -961,6 +961,14 @@ class RecordedCreationTest(unittest.TestCase):
         row["window_start"] = start
         return analyze(row, evidence([*facts, PASSING.facts[-1]], scan()))
 
+    def test_the_reader_distinguishes_a_cited_creation_from_the_agents_word_alone(self) -> None:
+        facts = self.commands(("gh project create", "https://github.com/orgs/acme/projects/1"))
+        fid = facts[0]["fact_id"]
+        row = a_reading(goal=criterion(reading.RESULT_CONSISTENT, fid))
+        got = analyze(row, evidence(facts, scan()))
+        self.assertEqual((levels.NONE_OR_LOW, (fid,)), (got.level, got.cites))
+        self.assertEqual(levels.NOT_ENOUGH, self.goal([]).level)
+
     def test_the_reader_sees_on_track_for_created_work_after_project_edits(self) -> None:
         facts = self.commands(
             ("gh project create --title Board", "https://github.com/orgs/acme/projects/1"),

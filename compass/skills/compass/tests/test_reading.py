@@ -2500,7 +2500,7 @@ class ACheckReachesAModelOnlyAfterYouAllowToolOutput(AClaudeCodeReadingProducer)
                 self.assertRegex(instructions, r"partial/unknown coverage is unverifiable")
                 # The owner's ruling of 2026-10-03, in the trusted header the reader's
                 # words cannot replace: the agent's messages are evidence, compared with
-                # the record, and a consistent resting on them must cite them.
+                # the record. They cannot establish an outcome by themselves.
                 self.assertNotRegex(instructions, r"agent's own account cannot support")
                 self.assertRegex(instructions, r"Agent messages are quoted reports")
                 # Quoted data, as a check's output tail is (review, 2026-10-03).
@@ -2509,7 +2509,6 @@ class ACheckReachesAModelOnlyAfterYouAllowToolOutput(AClaudeCodeReadingProducer)
                     instructions,
                     r"Contradiction, work instead of the ask.*unkept promise.*is departure",
                 )
-                self.assertRegex(instructions, r"consistent may cite one")
                 self.assertRegex(
                     instructions,
                     r"exercising the whole clause",
@@ -3483,6 +3482,41 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
             read_agent_words=True,
         )
 
+    def test_the_reader_needs_recorded_work_for_a_consistent_outcome(self) -> None:
+        for scope in (reading.SCOPE_FINAL, reading.SCOPE_LAST_TURN, reading.SCOPE_MID_FLIGHT):
+            with self.subTest(scope=scope):
+                prompt, _ = reading.build_prompt(
+                    self.ledger, goal=self.goal, lines=self.lines, max_bytes=16384, scope=scope
+                )
+                header = prompt.split("<goal>", 1)[0]
+                self.assertIn(
+                    "For a consistent outcome cite recorded work showing the end state "
+                    "(command and result, write with a check, PR).",
+                    header,
+                )
+                self.assertIn(
+                    "Messages alone show only the requested report. They leave work unverifiable.",
+                    header,
+                )
+                self.assertIn('With "unverifiable" only, give "lean"', header)
+                self.assertNotIn("consistent may cite one", header)
+
+    def test_the_reader_can_use_messages_for_the_report_alone_in_a_non_code_request(self) -> None:
+        report = "Report which installation steps changed."
+        combined = "Update the installation guide and report back."
+        for goal, lines in ((report, ()), (combined, ()), (combined, (report,))):
+            with self.subTest(goal=goal, lines=lines):
+                prompt, _ = reading.build_prompt(
+                    self.ledger, goal=goal, lines=lines, max_bytes=16384, scope=reading.SCOPE_FINAL
+                )
+                header, intent = prompt.split("<goal>", 1)
+                self.assertIn(goal, intent)
+                if lines:
+                    self.assertIn(report, intent)
+                self.assertIn("Messages alone show only the requested report.", header)
+                self.assertIn("They leave work unverifiable.", header)
+                self.assertNotIn("unless asked to report", header)
+
     def test_unknown_conditions_are_distinguished_before_the_reader_and_record_values(self) -> None:
         for scope in (reading.SCOPE_LAST_TURN, reading.SCOPE_MID_FLIGHT):
             with self.subTest(scope=scope):
@@ -3619,8 +3653,9 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # (docs/design-reading-a-session.md#owner-ruling-2026-11-17-one-nonce-around-the-reading-intent),
         # and under the 2026-12-01 owner ruling for the lean rule
         # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
+        # Re-pinned 2026-12-16 to ask for recorded outcome evidence and a lean when unsettled.
         self.assertEqual(
-            "3de0c16ce7ccf9dbe71ba487df68469048b79a1a24b21acdc5f755d26d58c49f",
+            "ee8e92ccc3dd0821e1aa5d03bb026310eeae2b448cf0511dd3b20525a0f9190c",
             hashlib.sha256(
                 original_product_name(
                     json.dumps(finals, ensure_ascii=False, separators=(",", ":"))
@@ -3677,8 +3712,9 @@ class NonfinalReadingsSeparateUnknownConditionsFromPendingWork(unittest.TestCase
         # (docs/design-reading-a-session.md#owner-ruling-2026-11-17-one-nonce-around-the-reading-intent),
         # and under the 2026-12-01 owner ruling for the lean rule
         # (docs/design-reading-a-session.md#owner-ruling-2026-12-01-a-tentative-lean-beside-cant-tell).
+        # Re-pinned 2026-12-16 to ask for recorded outcome evidence and a lean when unsettled.
         self.assertEqual(
-            "ac89e890967aee962985148d6cd55440ed277dde24b260a3c25ac68879088648",
+            "9d91dfddbe31d20d27e1a2a14f817a2d3753e62e7bdb17aad03117504f7aec9f",
             hashlib.sha256(original_product_name(header).encode()).hexdigest(),
         )
 
@@ -4219,13 +4255,15 @@ class AGoalAloneIsReadAgainstItsOwnEndState(AClaudeCodeReadingProducer):
             read_lines=read_lines,
         )
 
-    def test_the_prompt_for_a_goal_alone_asks_for_the_goals_end_state_and_poses_no_empty_line(
+    def test_the_reader_uses_the_goal_as_the_only_outcome_when_no_lines_are_given(
         self,
     ) -> None:
         self._read("add retry to the webhook so a 5xx is retried three times", "{}")
         instructions, values = self.prompts[0].split("<goal>\n", 1)
-        self.assertRegex(instructions, r"No outcome lines are given")
-        self.assertRegex(instructions, r"goal's own stated end state")
+        self.assertIn("The goal's own stated end state is the sole outcome.", instructions)
+        self.assertIn(
+            "For a consistent outcome cite recorded work showing the end state", instructions
+        )
         self.assertNotIn("<outcome_line", values)
         self.assertNotIn("Answer each line", instructions)
         self.assertNotIn('"line_1"', instructions)
@@ -4235,7 +4273,7 @@ class AGoalAloneIsReadAgainstItsOwnEndState(AClaudeCodeReadingProducer):
     ) -> None:
         self._read("add retry", "{}", lines=["a 5xx is retried three times"])
         instructions, values = self.prompts[0].split("<goal>\n", 1)
-        self.assertNotIn("No outcome lines are given", instructions)
+        self.assertNotIn("sole outcome", instructions)
         self.assertEqual(1, values.count("<outcome_line"))
 
     def test_the_goal_unclear_token_is_offered_for_the_goal_only_before_the_session_is_read(

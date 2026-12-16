@@ -240,6 +240,8 @@ to the Paseo composer. It sends nothing.
 Two optional fields sit beside `reading_reason` and `annotate` in the session answer.
 For `daily-cap`, `retry_at` gives Unix seconds when the oldest check leaves the rolling
 24-hour window. Show "You can check progress again at HH:MM" in local time when present.
+When that time falls on a later local day, the panel adds " tomorrow" after it, as the
+board does.
 For `goals_off: true`, show "Goals are off for this Compass run. Restart Compass without
 `--no-annotations` to turn them back on." When the store cannot be read, show
 `annotate_unreadable` as supplied.
