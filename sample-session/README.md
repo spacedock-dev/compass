@@ -207,10 +207,11 @@ refuses a mapping file kept in this directory.
 
 ## How big it may be
 
-The fixture ships inside the built page, so both are bounded before anything is built;
-[the design record](../docs/design-sample-session.md#how-big-it-may-be) owns the bounds and why. This
-session's record is 81 entries in two pages, and the fixture with its summary and reading is 139,981
-bytes of compact JSON.
+The fixture ships inside the built page, so both the page and the fixture are bounded before
+anything is built. The page may be at most 2,294,347 bytes, and the fixture at most 250,000 bytes of
+compact JSON. This session's record is 81 entries in two
+pages, and the fixture with its summary and reading is 139,981 bytes of compact JSON.
+[The design record](../docs/design-sample-session.md#how-big-it-may-be) owns the other bounds and why.
 
 ## Regenerating it
 

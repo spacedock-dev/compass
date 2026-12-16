@@ -11,35 +11,10 @@ It is written for someone who runs several coding agents at once and cannot see 
 Nine or ten terminal tabs, three of them waiting on a question nobody noticed, one burning the
 week's quota on the wrong branch.
 
-## How a new user gets there
-
-Four steps, and only the first two are required.
-
-1. Install the plugin. For Claude Code that is `claude plugin marketplace add spacedock-dev/marketplace`
-   followed by `claude plugin install compass@spacedock`. Codex, Antigravity and Gemini CLI each
-   have a one-line equivalent in the [README](../README.md). There is nothing to install alongside
-   it: the server is Python 3.12 or newer and stdlib only, and it runs standalone with no harness
-   plugin at all.
-2. Say "open compass". A local dashboard opens at `http://127.0.0.1:4553`, and it maps every
-   harness it finds on the machine regardless of which one launched it. No account, no cloud
-   service, no repository token. The server binds IPv4 loopback and nothing else.
-3. Open a session, set a goal and press Check progress to compare its recorded work with your
-   goal. How goals work on the Goal card explains what the check reads and where it stops,
-   including what it can read against when you haven't described what done looks like.
-
-   Sessions separates active work from recent history and gives each session its goal beside
-   what it is doing now, with its agent, project and start time. A session waiting on you is
-   marked as waiting and shows what it is waiting for. A recorded departure brings a session forward without counting it as active.
-   The orientation and how-to stay visible after a session has been checked. Projects, one click
-   away, groups the sessions by the label their harness publishes and lists the projects under
-   Active today or No recent activity.
-4. For optional setup, see the lifecycle hooks for desktop notifications, Antigravity's status
-   line for working state and quota, and Claude Code's status line for quota.
-   [Setup guide](../HOW_TO_USE.md)
-
-The moment worth waiting for is step 3, and it is not the layout. It is the first time the board
-shows you a second agent that has been blocked on you for eleven minutes while you were watching
-the first one. No single harness can tell you that, because no single harness can see the others.
+To get started, follow the [quick start](../README.md#quick-start) in the README. The moment worth
+waiting for is not the layout. It is the first time the board shows you a second agent that has been
+blocked on you for eleven minutes while you were watching the first one. No single harness can tell
+you that, because no single harness can see the others.
 
 ## The five questions of a day
 
@@ -138,7 +113,7 @@ details on the project page also lets you save one stage-entry condition per obs
 workflow, with rule management in Projects after
 the source disappears. The first qualifying entity trips it once until Rearm; first sight and gaps
 establish a baseline, skipped stages imply nothing, and notification service acceptance does not
-prove a banner appeared. See [workflow stage conditions](design-tripwires.md).
+prove a banner appeared.
 
 The Claude Code Live monitor is off by default. A browser reload leaves its switch off; a terminal holder runs until stopped or its session or connection ends, without a browser question. `--monitor --off` stops that terminal holder; Pause all AI use stops all holders. You can pause from any shell with `--pause-model-calls` or the skill's `pause` action; Resume AI use stays on the board. A browser calls Haiku while you view the session with its tab visible and asks whether you still want it after 20 minutes. Neither raises a notification. A terminal start saves no goal over existing intent or a discard, and makes no check with neither saved intent nor a draft. Saved outcome lines still allow checks. Its checks have limits of their own, 30 per session in a window
 and a rolling 24-hour limit across the board, apart from the 100 attempts for Check progress. An analysis result
@@ -203,19 +178,16 @@ the evidence remains readable beside your words without asking for one.
 Demonstrated work results are read on Pi, which the work evidence states under itself rather
 than leaving an empty list to read as no work done.
 On Claude Code, the observed record lists the checks a session ran and the files it wrote, with what
-the harness recorded as each check's result
-([DEC-23](design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)).
+the harness recorded as each check's result.
 That includes subagent checks and writes, labelled by their source.
 On Codex, from codex-cli 0.149, the record lists the same from the session's own rollout, each
-result its exit code
-([the Codex amendment](design-reading-a-session.md#amended-2026-10-30-owner-dec-23-applied-to-codex)).
+result its exit code.
 A Codex subagent's checks and files are read from its own rollout and labelled as its. A pass
 cannot reassure while a subagent's rollout could not be read, and a session recorded by an older
 codex-cli says its commands are not read. A pass older than the part of
 the work record read cannot reassure, and incompleteness alone establishes no departure. The live
 estimate reads checks and file paths, not the meaning of your intent; too little evidence reads
-"Too early to tell"
-([DEC-26](design-reading-a-session.md#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn)).
+"Too early to tell".
 A reading includes them by default and names them, with their destination, in the notice its
 first press shows; Pause all AI use or `--no-observer-model` stops them. Where Compass cannot name
 that destination it sends none and says so. A recorded pass is what the
@@ -226,14 +198,11 @@ it checks". An exit of 0 may settle a line and a failure may support a departure
 whether the command bears on the line, and a command that cannot fail, such as `echo` or one whose
 status a trailing `|| true` forces, never counts. A pull request's CI commands count by their exit
 status, and a pending one is not a pass. A reading by another vendor than the session's receives such a
-command's line and exit status and no output
-([DEC-29](design-reading-a-session.md#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes),
-[DEC-31](design-reading-a-session.md#dec-31-the-text-of-a-command-that-is-not-a-check-may-leave-the-machine-by-vendor)).
+command's line and exit status and no output.
 Pressing Check progress also reads one pull request's CI checks from GitHub with your own `gh` login
 when your goal names the pull request by its URL, or when a Claude Code session records one for the
 repository its folder points at, and only in a session whose folder is known, since the pull request's head
-has to match its commit
-([DEC-30](design-reading-a-session.md#dec-30-compass-may-read-a-pull-requests-ci-state-when-the-reader-presses-analyze)).
+has to match its commit.
 GitHub is sent the repository and the number, or, where a pushed branch is what bound it, the repository and that branch's name, and nothing else of the session. Checks still running,
 no completed check, a pull request head past the session's commit, and a cancelled check each settle
 nothing, and skipped checks count as neither a pass nor a failure. Where GitHub names required checks, only those
@@ -247,6 +216,14 @@ monitor, unasked checks and every refresh never read it.
 Session summaries are Claude Code only, and the outline beside them covers Claude Code and Codex.
 A summary has its own cap of 200 model calls in a rolling twenty-four hours, so it never spends
 the 100 attempts for Check progress, and each one stops at 37 calls, 768 KiB sent and ten minutes.
+
+Why it works this way: [workflow stage conditions](design-tripwires.md),
+[DEC-23](design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work)
+and [its Codex amendment](design-reading-a-session.md#amended-2026-10-30-owner-dec-23-applied-to-codex),
+[DEC-26](design-reading-a-session.md#dec-26-four-drift-levels-and-a-live-estimate-after-every-turn),
+[DEC-29](design-reading-a-session.md#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes),
+[DEC-31](design-reading-a-session.md#dec-31-the-text-of-a-command-that-is-not-a-check-may-leave-the-machine-by-vendor)
+and [DEC-30](design-reading-a-session.md#dec-30-compass-may-read-a-pull-requests-ci-state-when-the-reader-presses-analyze).
 
 ### P3. Is anything waiting on me?
 
@@ -281,7 +258,7 @@ meant. A raise moves what that terminal displays and does not bring its window t
 desk. Where no raise is offered the queue says how far the feature reached rather than repeating
 the absence on every row, and the copy control is what remains. Compass does not answer a prompt
 for you. The one shape it is allowed is the session asking and Compass
-answering, as the [ask lane design](design-ask-lane.md) describes.
+answering.
 
 Work map shows your open asks and waiting sessions, followed by your goals and the items
 serving them. Open a goal to see its items. When the goal has steps, choose a step to see its work. It reads the sources you declare, from local files or through the GitHub and
@@ -360,6 +337,8 @@ switched off, so the record says the notification service accepted the request a
 banner was drawn or that you saw it. On Linux and Windows there is no server-side backend at all,
 and the page may report that it has a notification lane of its own. That is a statement about a tab
 being open, not about a raise reaching you.
+
+Why it works this way: the [ask lane design](design-ask-lane.md).
 
 ### P4. Will I hit the wall before the work finishes?
 
@@ -466,8 +445,8 @@ covering it.
 
 Telling a session that died from one that finished is scoped and unstarted.
 
-The [design records](design-next-ui.md) explain the alternatives behind the current interface.
-They do not turn a proposed capability into a shipped promise.
+A design record does not turn a proposed capability into a shipped promise. The
+[design records](design-next-ui.md) explain the alternatives behind the current interface.
 
 ## Keeping this file honest
 
@@ -483,6 +462,6 @@ come-back-later time whose measured lead over simply looking was one minute sixt
 The limits are part of the promise, not a disclaimer under it. The reason a reader believes the
 first four paragraphs of a section is that the fifth one tells them where it ends.
 
-The [Calm Compass design record](design-calm-compass.md) explains the redesign. To see the board
-in use, open the [Sample session](../sample-session/README.md) or use the
-[Storybook examples with synthetic data](../CONTRIBUTING.md#component-stories).
+To see the board in use, open the [Sample session](../sample-session/README.md) or use the
+[Storybook examples with synthetic data](../CONTRIBUTING.md#component-stories). The
+[Calm Compass design record](design-calm-compass.md) explains the redesign.

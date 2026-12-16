@@ -4627,3 +4627,171 @@ class StateNotKnownAndStateNotPublishedHaveOneMeaningTest(unittest.TestCase):
             with self.subTest(page=relative):
                 text = (self.ROOT / relative).read_text(encoding="utf-8")
                 self.assertIn("reference/dashboard.md#words-on-the-board", text)
+
+
+class UserDocsFrontDoorTest(unittest.TestCase):
+    """What a new reader finds on the front door: one install table, one quick start, one map."""
+
+    ROOT = SERVER_PATH.parents[3]
+    DESIGN_LINK = re.compile(r"\[[^\]]*\]\(([^)\s]*design-[a-z-]+\.md[^)\s]*)\)")
+    DESIGN_FREE_PAGES = ("docs/how-it-works.md", "sample-session/README.md")
+
+    def text(self, name: str) -> str:
+        return (self.ROOT / name).read_text(encoding="utf-8")
+
+    def install_rows(self) -> list[list[str]]:
+        section = self.text("README.md").split("### Install", 1)[1].split("\n### ", 1)[0]
+        rows = [line for line in section.splitlines() if line.startswith("| ")]
+        return [[cell.strip() for cell in row.strip("|").split("|")] for row in rows[1:]]
+
+    def test_every_install_row_ends_with_the_step_that_opens_the_board(self) -> None:
+        rows = self.install_rows()
+        self.assertEqual(
+            ["Claude Code", "Codex", "Antigravity / AGY", "Gemini CLI", "Droid", "Homebrew"],
+            [row[0] for row in rows[:6]],
+        )
+        self.assertEqual("A release archive", rows[6][0])
+        for row in rows:
+            with self.subTest(row=row[0]):
+                self.assertEqual(3, len(row))
+                self.assertRegex(row[2], r"open compass|http://127\.0\.0\.1:4553/")
+
+    def test_a_reader_with_no_skill_is_given_a_launch_command_to_run(self) -> None:
+        by_name = {row[0]: row for row in self.install_rows()}
+        for name in ("Gemini CLI", "Droid", "Homebrew", "A release archive"):
+            with self.subTest(row=name):
+                self.assertIn("--daemon", by_name[name][2])
+        self.assertIn("hooks only", by_name["Gemini CLI"][1])
+
+    def test_the_rows_that_need_a_checkout_say_how_to_get_one(self) -> None:
+        section = self.text("README.md").split("### Install", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("git clone https://github.com/spacedock-dev/compass && cd compass", section)
+        for name in ("Codex", "Antigravity / AGY", "Gemini CLI", "Droid"):
+            with self.subTest(row=name):
+                row = next(r for r in self.install_rows() if r[0] == name)
+                self.assertIn("From the clone", row[1])
+
+    def test_homebrew_and_archive_are_said_to_be_the_dashboard_alone(self) -> None:
+        by_name = {row[0]: row for row in self.install_rows()}
+        self.assertIn("brew install spacedock-dev/tap/compass", by_name["Homebrew"][1])
+        for name in ("Homebrew", "A release archive"):
+            with self.subTest(row=name):
+                self.assertIn("Dashboard alone", by_name[name][1])
+
+    def test_the_prerequisites_link_the_fix_for_an_old_python(self) -> None:
+        readme = self.text("README.md")
+        prerequisites = readme.split("### Prerequisites", 1)[1].split("\n### ", 1)[0]
+        self.assertIn("(HOW_TO_USE.md#when-python3-is-older-than-312)", prerequisites)
+        self.assertIn("## When `python3` is older than 3.12", self.text("HOW_TO_USE.md"))
+
+    def test_the_quick_start_is_four_steps_that_end_in_a_progress_check(self) -> None:
+        quick = self.text("README.md").split("## Quick start", 1)[1].split("\n## ", 1)[0]
+        steps = re.findall(r"^(\d)\. \*\*([^*]+)\.\*\*", quick, re.MULTILINE)
+        self.assertEqual(
+            [
+                ("1", "Install"),
+                ("2", "Open the board"),
+                ("3", "See an example"),
+                ("4", "Check progress"),
+            ],
+            steps,
+        )
+        self.assertIn("(#install)", quick)
+
+    def test_the_promise_map_leaves_getting_started_to_the_readme(self) -> None:
+        promises = self.text("docs/promise-map.md")
+        self.assertNotIn("## How a new user gets there", promises)
+        self.assertIn("(../README.md#quick-start)", promises)
+
+    def test_the_readme_map_covers_what_a_reader_wants(self) -> None:
+        readme = self.text("README.md")
+        reading_map = readme.split("## Where to read next", 1)[1].split("\n---", 1)[0]
+        for want in (
+            "Get started",
+            "Use it every day",
+            "Set up a feature",
+            "Look something up",
+            "Know what leaves your machine",
+        ):
+            with self.subTest(want=want):
+                self.assertIn(f"| {want} |", reading_map)
+        self.assertIn("(docs/how-to/README.md)", reading_map)
+        self.assertIn("(README.md#where-to-read-next)", self.text("HOW_TO_USE.md"))
+        self.assertIn("(../../README.md#where-to-read-next)", self.text("docs/how-to/README.md"))
+        self.assertNotIn("This page owns none of the following", self.text("HOW_TO_USE.md"))
+
+    def test_the_readme_sends_upgraders_and_contributors_one_link_each(self) -> None:
+        readme = self.text("README.md")
+        self.assertIn(
+            "https://github.com/spacedock-dev/compass/releases) lists what changed", readme
+        )
+        self.assertIn("(SECURITY.md#unasked-checks)", readme)
+        self.assertNotIn("Upgrading from before 2.0", readme)
+        self.assertNotIn("## 4. Validation", readme)
+        self.assertIn("(CONTRIBUTING.md#before-you-open-a-pr)", readme)
+        self.assertIn("## Before you open a PR", self.text("CONTRIBUTING.md"))
+        self.assertIn("## 1. How to set up", readme)
+        self.assertIn("### Standalone binary", readme)
+
+    def test_the_tour_leaves_harness_state_internals_to_the_dashboard_reference(self) -> None:
+        tour = self.text("docs/how-it-works.md")
+        for internal in ("SIGKILL", "900-second", "write_stdin", ".jsonl", "exec_command"):
+            with self.subTest(internal=internal):
+                self.assertNotIn(internal, tour)
+        self.assertIn("reference/dashboard.md#session-states)", tour)
+        self.assertNotIn("compass/SKILL.md", tour)
+        reference = self.text("compass/skills/compass/reference/dashboard.md")
+        for kept in ("SIGKILL", "900", "write_stdin", "session-end-2.1.261-macos.jsonl"):
+            with self.subTest(kept=kept):
+                self.assertIn(kept, reference)
+        self.assertIn(
+            "A session killed mid-tool without an observed end (SIGKILL) can read Working until "
+            "the 900-second cap",
+            reference,
+        )
+        self.assertIn("this is an accepted limit", reference)
+
+    def test_droid_hooks_are_not_offered_as_an_install_that_fails(self) -> None:
+        row = next(r for r in self.install_rows() if r[0] == "Droid")
+        self.assertNotIn("droid plugin install", row[1])
+        for said in ("1.33.0", "plugin@marketplace", "compass-droid/"):
+            with self.subTest(said=said, page="README.md"):
+                self.assertIn(said, row[1])
+        section = self.text("HOW_TO_USE.md").split("## Install or migrate Droid hooks", 1)[1]
+        section = section.split("\n## ", 1)[0]
+        self.assertNotIn("droid plugin install", section)
+        self.assertNotIn("no Droid marketplace lists Compass", section)
+        for said in ("1.33.0", "plugin@marketplace", "compass-droid/", "Claude Code plugin"):
+            with self.subTest(said=said, page="HOW_TO_USE.md"):
+                self.assertIn(said, section)
+        compat = self.text("COMPATIBILITY.md")
+        self.assertIn("Droid 1.33.0", compat)
+        self.assertIn("plugin@marketplace", compat)
+
+    def test_the_promise_map_keeps_the_moment_worth_waiting_for(self) -> None:
+        promises = " ".join(self.text("docs/promise-map.md").split())
+        self.assertIn("The moment worth waiting for is not the layout", promises)
+        self.assertIn("blocked on you for eleven minutes", promises)
+        self.assertIn("no single harness can see the others", promises)
+
+    def test_the_sample_session_page_names_both_bounds_it_says_it_has(self) -> None:
+        readme = self.text("sample-session/README.md")
+        bounds = readme.split("## How big it may be", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("250,000 bytes", bounds)
+        self.assertIn("2,294,347 bytes", bounds)
+        self.assertIn("2,294,347", self.text("docs/design-sample-session.md"))
+
+    def test_the_readme_upgrade_line_names_the_switch_that_stops_the_checks(self) -> None:
+        readme = " ".join(self.text("README.md").split())
+        self.assertIn("Pause all AI use stops them", readme)
+
+    def test_a_design_record_is_only_ever_a_closing_background_link(self) -> None:
+        pages = (*self.DESIGN_FREE_PAGES, "docs/promise-map.md", "COMPATIBILITY.md")
+        for name in pages:
+            blocks = re.split(r"\n\s*\n|\n(?=[-|] )", self.text(name))
+            for block in blocks:
+                for match in self.DESIGN_LINK.finditer(block):
+                    after = re.sub(r"\]\([^)]*\)", "]", block[match.end() :])
+                    after = re.sub(r"`[^`]*`", "", after).strip()
+                    with self.subTest(page=name, link=match.group(1)):
+                        self.assertRegex(after, r"^[^.!?]*[.!?)\s|]*$")

@@ -275,7 +275,6 @@ reloads without filters and reads the wider collection. How filter counts work s
 More filters for power users. The earlier group names the published window, and How session
 history works explains what those rows can tell you. If every discovered source fails, search
 results and session counts are unavailable.
-The [Find sessions design record](design-sessions-search.md) owns the counting rules.
 
 At the top of Sessions, Your AI allowance shows the selected quota window, its published reset
 and the amount used. The bar marks how far the window has elapsed when the clock is available.
@@ -318,42 +317,15 @@ observed turn end contributes to `in no counted state`. Needs you also requires 
 end to count a session as Quiet. Needs you and Sessions spell out elapsed times from the
 displayed board update, so a wait ages when the next board arrives.
 
-A quiet Codex rollout can still be working while a shell-capable call has no matching output.
-Within an open turn, an unanswered `exec`, `exec_command`, `shell_command` or `write_stdin` reads
-`running <tool>` for up to 15 minutes from that call. Each parallel call retires on its own output.
-A new turn, a user message, a recorded finish or an interruption clears the pending evidence.
-The detail names the tool, not a shell command inferred from the JavaScript an `exec` call runs.
-The bounded rollout tail must still contain the call. A process killed mid-call without a recorded
-end can read Working until the cap; a process still running after the cap falls back to the usual
-activity rules. This is a reading of recorded calls, not a process-liveness check.
-
-A quiet transcript can still be working. For Claude Code, an unanswered tool call in the current
-step reads `running <tool>` for up to 15 minutes from that call. Only calls in the newest assistant
-message qualify; a later assistant message, a human prompt, compaction, a validated Stop or an
-interruption ends that foreground wait. Parallel calls in one assistant message may remain pending
-independently.
-Injected task notifications, system reminders and hook feedback do not end it.
-In headless sessions only, background Agent or Task subagents acknowledged by a tool result in the
-current turn with no recorded completion read `waiting on 1 background task` or
-`waiting on N background tasks`.
-Only these background subagents
-can keep Working after the parent's Stop, for up to 15 minutes from the newest qualifying outstanding
-launch; a later interruption or new user prompt retires that wait. Background Bash and shell jobs
-do not qualify. Interactive sessions and sessions whose entrypoint is unknown keep the usual
-activity and Stop rules for background subagents. The two caps are independent. An observed
-session end ends both waits, and an input request still takes precedence. After either cap, Compass
-falls back to its usual activity and stop rules. This covers long foreground calls and headless
-sessions waiting on a background subagent, measured with Claude Code 2.1.322 on macOS. A session
-killed mid-tool without an observed end can read Working until the 900-second cap, instead of the
-usual 90-second activity window. This is an accepted limit: SIGKILL sent no SessionEnd in
-[the ending capture](captures/claude/session-end-2.1.261-macos.jsonl), while every other measured
-ending did. The [state reference](../compass/skills/compass/reference/dashboard.md#session-states)
-explains the other harnesses.
+A quiet session can still be working. While an agent's tool call has no answer yet, Compass reads
+the row as `running <tool>` for a limited time, and a headless Claude Code session waiting on a
+background helper can stay Working the same way. This is a reading of recorded calls, not a check that
+a process is alive. The [session states reference](../compass/skills/compass/reference/dashboard.md#session-states)
+has the time limits and what ends each wait.
 
 A project's Usage and alerts view collects delegated work, requests waiting on you and quota
 windows. Show technical details on the project page opens the steering controls, workflow stage
-conditions, evidence and the read-only terminal. The
-[project page design contract](design-next-ui.md#cockpit-reconciliation) records their limits.
+conditions, evidence and the read-only terminal.
 
 ## Where to go next
 
@@ -361,6 +333,11 @@ conditions, evidence and the read-only terminal. The
   stops.
 - [The manual](../MANUAL.md): every command-line option.
 - [SECURITY.md](../SECURITY.md): everything that can leave your machine, in full.
-- [The skill reference](../compass/skills/compass/SKILL.md): data sources, session states and
-  troubleshooting for each harness.
-- [The sample session design record](design-sample-session.md): how the view-only sample is built.
+- [The dashboard reference](../compass/skills/compass/reference/dashboard.md): data sources, session
+  states and the words on the board.
+- [Options and troubleshooting](../compass/skills/compass/reference/options.md).
+
+Why it works this way: the [Find sessions design record](design-sessions-search.md) owns the counting
+rules, the [project page design contract](design-next-ui.md#cockpit-reconciliation) records the limits
+of the steering controls, and the [sample session design record](design-sample-session.md) says how
+the view-only sample is built.

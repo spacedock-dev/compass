@@ -9,17 +9,7 @@ Antigravity's status line, a relocated store. This page has those procedures.
 Every command and snippet here was run before it was written down. Where something could not be
 run, it says so.
 
-This page owns none of the following, and links to it instead:
-
-| For | Read |
-|---|---|
-| Installing the plugin, per harness | [README.md](README.md#1-how-to-set-up) |
-| Reading the board: session states, display modes, the queue of things waiting on you, starting and stopping | [compass/skills/compass/SKILL.md](compass/skills/compass/SKILL.md) |
-| What works on which harness and which platform, and what was measured | [COMPATIBILITY.md](COMPATIBILITY.md) |
-| What is read, what is sent, and what granting a permission means | [SECURITY.md](SECURITY.md) |
-| Using Compass from a terminal day to day, and how it differs from the board | [HOW_TO_USE_TERMINAL.md](HOW_TO_USE_TERMINAL.md) |
-| Step-by-step guides in order, including Work map | [docs/how-to](docs/how-to/README.md) |
-| Working on Compass itself | [CONTRIBUTING.md](CONTRIBUTING.md) |
+Where to find everything else is in the [README's map](README.md#where-to-read-next).
 
 ## Find the copy your commands will run
 
@@ -422,22 +412,21 @@ after its session ends only when its hooks reach this board.
 ## Install or migrate Droid hooks
 
 Droid loads plugin hooks from `<root>/hooks/hooks.json` and supports Factory plugins via `.factory-plugin/plugin.json`.
-Install Droid hooks from `compass-droid/`:
+The Droid hooks live in `compass-droid/`, but Droid 1.33.0 cannot install them from this repository.
+It refused a folder path (`Invalid plugin format`) and accepts only `plugin@marketplace`, and no
+marketplace offers `compass-droid/`. The shared marketplace lists only the Claude Code plugin, which
+must not be installed into Droid: its hooks would send Droid's events to `/api/events/claude`.
 
-```bash
-droid plugin install /path/to/compass-droid
-```
+The dashboard needs none of these hooks and still maps Droid's sessions. Start it from a clone with
+the launch step in the [install table](README.md#install).
 
-Restart Droid after installation.
-
-If you previously installed the Claude root (`compass/`) into Droid, migrate by uninstalling that copy first:
+If you previously installed the Claude root (`compass/`) into Droid, remove that copy:
 
 ```bash
 droid plugin uninstall compass
-droid plugin install /path/to/compass-droid
 ```
 
-This ensures Droid's `SessionStart` and `SessionEnd` hooks run with the `droid` harness argument and route to `/api/events/droid` rather than `/api/events/claude`, so Droid session events join the Droid collector row. Droid Notification and permission events are not mapped.
+Droid Notification and permission events are not mapped.
 
 ## Report Pi extension prompts
 

@@ -1,7 +1,7 @@
 # How-to guides
 
-Step-by-step guides for setting up Compass, in the order most people need them. Each one is a
-single task. Point your coding agent at a guide and it can follow it.
+Step-by-step guides for setting up Compass, in the order most people need them. Each is one task,
+written so your coding agent can follow it.
 
 The guides are moving here one at a time. Until a guide moves, its link opens its section of
 [HOW_TO_USE.md](../../HOW_TO_USE.md).
@@ -57,4 +57,4 @@ The guides are moving here one at a time. Until a guide moves, its link opens it
 
 - [Use Compass in Paseo](08-paseo-plugin.md)
 
-Using Compass from a terminal day to day is in [HOW_TO_USE_TERMINAL.md](../../HOW_TO_USE_TERMINAL.md).
+The README's [map](../../README.md#where-to-read-next) says where everything else is.
