@@ -15,7 +15,15 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from compass_runtime import http_api, observer, project_context, reading
+from compass_runtime import (
+    aggregate,
+    drift_view,
+    http_api,
+    levels,
+    observer,
+    project_context,
+    reading,
+)
 from compass_runtime.state import build_runtime_state
 
 from . import test_claude_checks as checks
@@ -86,6 +94,113 @@ class PressReachTestCase(checks.ClaudeChecksTestCase):
 
     def said(self, context: dict[str, Any]) -> list[str]:
         return [fact["summary"] for fact in self.facts(context, "agent_message")]
+
+
+class EndedSessionTest(PressReachTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.config = replace(self.config, git_probe_enabled=False)
+        self.row: dict[str, Any] = {
+            "harness": "claude",
+            "sid": "abcd1234",
+            "project_key": "git:x",
+            "state": "idle",
+            "last_activity": 600.0,
+            "active": True,
+            "ended_at": 650.0,
+            "acquisition": None,
+        }
+        aggregate._settle_stopped_session(self.row)
+        self.assertFalse(self.row["active"])
+
+    def test_the_reader_keeps_only_the_ended_session_they_opened(self) -> None:
+        other = dict(self.row, sid="other")
+        rows = [other, self.row]
+        self.assertEqual([], project_context._analysis_context_sessions(rows, "git:x", None)[0])
+        self.assertEqual(
+            ([self.row], [], "focused session", 0),
+            project_context._analysis_context_sessions(rows, "git:x", ("claude", "abcd1234")),
+        )
+
+    def press(self) -> dict[str, Any]:
+        self.session = checks.Transcript(self.cwd)
+        self.session.prompt("Create a project.")
+        self.session.bash("gh project create", "https://github.com/orgs/acme/projects/1")
+        self.say("I created the project.")
+        self.row.update(
+            sid=checks.SHORT,
+            project="billing",
+            last_activity=self.window + 15,
+            ended_at=self.window + 20,
+        )
+        return project_context.collect(
+            self.config,
+            build_runtime_state(self.config, started=NOW),
+            [self.row],
+            "git:x",
+            now=NOW,
+            focus=("claude", checks.SHORT),
+            message_reach=self.window_at(),
+        )
+
+    def test_the_reader_sees_the_agents_reply_and_passed_command_after_the_session_ends(
+        self,
+    ) -> None:
+        context = self.press()
+        self.assertIn("message_reach", context["sources"])
+        self.assertEqual(["I created the project."], self.said(context))
+        self.assertEqual(["passed"], [f["result"] for f in self.facts(context, "tool_report")])
+
+    def test_the_reader_gets_a_current_final_reading_after_the_session_ends(self) -> None:
+        semantic = self.press()["semantic"]
+        raw, why, _ = reading.produce(
+            self.config,
+            self.row,
+            [{"n": 1, "goal": "Create a project.", "at": self.window}],
+            semantic["facts"],
+            now=NOW,
+            stamp_text="now",
+            model=mock.Mock(return_value=("{}", "ok")),
+            read_agent_words=True,
+            tool_output=reading.ToolOutput(destination="OpenAI", label="Codex"),
+        )
+        self.assertEqual("", why)
+        assert raw is not None
+        self.assertEqual(reading.SCOPE_FINAL, raw["scope"])
+        self.assertEqual(self.window + 15, raw["evidence_through"])
+        entries = drift_view.work_entries(self.row, semantic)
+        shape = drift_view.reading_shape(
+            raw, None, entries, limit=False, unsettled=False, line_requests={}
+        )
+        self.assertIsNone(drift_view.result_stale(shape, raw, None, entries))
+        later = replace(entries[-1], at=self.window + 16)
+        self.assertIsNotNone(drift_view.result_stale(shape, raw, None, [*entries, later]))
+
+    def test_the_reader_can_count_a_project_created_before_the_session_ended(self) -> None:
+        context = self.press()
+        facts = context["semantic"]["facts"]
+        ledger = reading.build_ledger(facts, "claude", checks.SHORT, tool_output={})
+        created = [
+            entry["id"]
+            for entry in ledger
+            if entry.get("subject") == "command" and entry.get("result") == "passed"
+        ]
+        self.assertEqual(1, len(created))
+        message = self.facts(context, "agent_message")[0]
+        result = levels.analysis_level(
+            {
+                "window_start": self.window,
+                "read_at": NOW,
+                "criteria": {
+                    "line_1": {"result": reading.RESULT_CONSISTENT, "cites": [message["fact_id"]]}
+                },
+            },
+            levels.Evidence(
+                tuple(facts), project_context.scan_of(context, "claude", checks.SHORT), 0
+            ),
+            outcome_lines=1,
+        )
+        self.assertEqual((levels.NONE_OR_LOW, tuple(created)), (result.level, result.cites))
 
 
 class ThePressReadsBackToTheWindow(PressReachTestCase):

@@ -12088,6 +12088,9 @@ def _in_context(session: Mapping[str, Any]) -> bool:
 def _context_sessions(
     sessions: Sequence[Mapping[str, Any]], project: str, focus: tuple[str, str] | None
 ) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], str, int]:
+    def is_focus(session: Mapping[str, Any]) -> bool:
+        return (str(session.get("harness") or ""), str(session.get("sid") or "")) == focus
+
     selected = [
         session
         for session in sessions
@@ -12095,7 +12098,8 @@ def _context_sessions(
             str(session.get("project_key") or session.get("project") or "") == project
             or str(session.get("project") or "") == project
         )
-        and _in_context(session)
+        # Settling an ended session clears active, but its own press still needs its transcript.
+        and (_in_context(session) or is_focus(session))
     ]
     selected.sort(key=lambda item: float(item.get("last_activity") or 0), reverse=True)
     if focus is None:
@@ -12105,11 +12109,7 @@ def _context_sessions(
             "selected project",
             0,
         )
-    analysis = [
-        session
-        for session in selected
-        if (str(session.get("harness") or ""), str(session.get("sid") or "")) == focus
-    ]
+    analysis = [session for session in selected if is_focus(session)]
     return analysis, [], "focused session", len(selected) - len(analysis)
 
 
