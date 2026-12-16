@@ -902,6 +902,25 @@ def security_text(*names: str) -> str:
     return "\n".join((root / name).read_text(encoding="utf-8") for name in names)
 
 
+# The dated qualification authorizations that left SECURITY.md's abstention section.
+SECURITY_LEDGER = "docs/abstention/qualification-authorizations.md"
+
+
+def every_security_file() -> tuple[str, ...]:
+    """SECURITY.md, every docs/security/ page in the folder, and the ledger.
+
+    Everywhere the single SECURITY.md's text now lives. A retracted sentence is a
+    defect wherever it comes back, so the must-not-appear checks read all of it,
+    and a page added later joins them without an edit here.
+    """
+    root = SERVER_PATH.parents[3]
+    pages = sorted(p.relative_to(root).as_posix() for p in (root / "docs/security").glob("*.md"))
+    return ("SECURITY.md", *pages, SECURITY_LEDGER)
+
+
+EVERY_SECURITY_FLAT = re.sub(r"\s+", " ", security_text(*every_security_file()))
+
+
 def _flat_section(security: str, heading: str) -> str:
     """The whitespace-collapsed text of ONE `## ` section of SECURITY.md.
 
@@ -2450,20 +2469,17 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
             "own;",
             self.KEPT_FLAT,
         )
-        self.assertNotIn("It writes nothing there", self.KEPT_FLAT + self.FLAT)
-        # Not a bare assertNotIn: the focus section QUOTES the retracted wording
-        # on purpose, to record what DEC-11 retracted and why. So this asserts
-        # over Scope and the git-reads section, where the claim would actually be
-        # restored, and not over docs/security/reaching-sessions.md, which holds
-        # that quote.
-        asserted = self.KEPT_FLAT + self.FLAT
+        self.assertNotIn("It writes nothing there", EVERY_SECURITY_FLAT)
+        # The focus section QUOTES the retracted wording on purpose, to record
+        # what DEC-11 retracted and why, so that one quote is exempt and nothing else.
+        quote = (
+            "The git probe's contract used to carry the stronger claim, that it \"neither writes "
+            'there nor executes anything the repository supplies", and DEC-11 retracted it'
+        )
+        asserted = EVERY_SECURITY_FLAT.replace(quote, "")
         self.assertNotIn("neither writes there nor executes anything", asserted)
         # And where it does survive, it is marked as history rather than standing.
-        self.assertIn(
-            "The git probe's contract used to carry the stronger claim, that it \"neither writes "
-            'there nor executes anything the repository supplies", and DEC-11 retracted it',
-            self.FOCUS_FLAT,
-        )
+        self.assertIn(quote, self.FOCUS_FLAT)
 
     def test_the_contract_states_how_the_probe_is_spawned(self) -> None:
         # Two properties that are not visible in the argv the section prints, so
@@ -2488,7 +2504,7 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
             "answer as well.",
             self.FLAT,
         )
-        self.assertNotIn("Empty and relative elements are now dropped", self.FLAT)
+        self.assertNotIn("Empty and relative elements are now dropped", EVERY_SECURITY_FLAT)
         # And the violation clause has to name them, or they are documented
         # behaviour rather than boundaries.
         self.assertIn("an executable taken from anywhere but the resolved absolute path", self.FLAT)
@@ -2499,7 +2515,9 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
             "directory it names, subject to the metadata and working-tree selection described above",
             self.FLAT,
         )
-        self.assertNotIn("a reading published about any directory but the one it names", self.FLAT)
+        self.assertNotIn(
+            "a reading published about any directory but the one it names", EVERY_SECURITY_FLAT
+        )
 
     def test_the_contract_states_the_bound_on_probes_in_flight(self) -> None:
         # DRC-4443. Derived from the runtime rather than written twice: the
@@ -2551,7 +2569,7 @@ class GitProbeContractDocumentationTest(unittest.TestCase):
         # half IS clone-portable; only an attacker-chosen driver command needs
         # the inspected repository's own config.
         self.assertIn("So this is clone-portable", self.FLAT)
-        self.assertNotIn("so a clone does not carry it", self.FLAT)
+        self.assertNotIn("so a clone does not carry it", EVERY_SECURITY_FLAT)
         # And the trigger is not a modified file: a racy-clean tree reaches it.
         self.assertIn("it does not require a modified file", self.FLAT)
         # And the violation clause has to be true of shipped behaviour, or it is
@@ -3041,7 +3059,7 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
         # poll carries none, so the amendment names them apart rather than
         # widening the one exception to cover both. A reader who only skims the
         # invariants has to see that distinction there.
-        self.assertNotIn("The quota poll is the single outbound exception", self.FLAT)
+        self.assertNotIn("The quota poll is the single outbound exception", EVERY_SECURITY_FLAT)
         self.assertIn("no session content whatever", self.KEPT_FLAT)
         self.assertIn(
             "the one pathway by which the operator's own words may leave this machine",
@@ -3056,7 +3074,7 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
         self.assertIn("Opt-out, with a notice, for a call a reader's action starts", self.FLAT)
         self.assertIn('replaces the former "Opt-in, and off until answered" bound', self.FLAT)
         self.assertNotIn("Until then", self.SECTION)
-        self.assertNotIn("consent change ships", self.FLAT)
+        self.assertNotIn("consent change ships", EVERY_SECURITY_FLAT)
         self.assertIn("spends their capacity rather than reading a number", self.FLAT)
         self.assertIn("unasked checks", self.SECTION)
 
@@ -3190,7 +3208,7 @@ class OffMachineNudgeContractDocumentationTest(unittest.TestCase):
         self.assertEqual({"overlay_idle_dwell_sec"}, fields)
         self.assertIn("what is missing is not the elapsed reading but the threshold", self.SECTION)
         # And the retracted premise must not come back.
-        self.assertNotIn("with nothing elapsed behind it", self.FLAT)
+        self.assertNotIn("with nothing elapsed behind it", EVERY_SECURITY_FLAT)
         # `last_activity` really is published, which is what makes the above true
         # rather than a second guess. Derived from the template, not a literal.
         template = (SERVER_PATH.parent / "compass_runtime" / "sessions.py").read_text(
@@ -3661,7 +3679,9 @@ class HandOffRequestContractDocumentationTest(unittest.TestCase):
         # The two sentences this section falsifies if they stand unamended. Both
         # were absolute and are now scoped to what ships, which is the amendment
         # #289 spent a whole PR establishing as the right direction.
-        self.assertNotIn("The direction is the invariant. Compass never reaches into", self.FLAT)
+        self.assertNotIn(
+            "The direction is the invariant. Compass never reaches into", EVERY_SECURITY_FLAT
+        )
         self.assertIn("The direction is the invariant for everything shipped", self.FLAT)
         self.assertIn("Compass reaches into no session today", self.FLAT)
         self.assertIn("One other direction is written down and unbuilt", self.FLAT)
@@ -3920,7 +3940,9 @@ class FocusCommandContractDocumentationTest(unittest.TestCase):
             self.FLAT,
         )
         self.assertIn("a raise on a lookup that reported more than one attached client", self.FLAT)
-        self.assertNotIn("a raise on a multiplexer session with more than one attached", self.FLAT)
+        self.assertNotIn(
+            "a raise on a multiplexer session with more than one attached", EVERY_SECURITY_FLAT
+        )
 
     def test_the_scope_paragraph_counts_the_capability_gates_the_code_has(self) -> None:
         # Nothing else in the suite pins this, and the paragraph is the one an
