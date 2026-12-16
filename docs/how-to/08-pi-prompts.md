@@ -8,13 +8,13 @@
 - **Security.** The extension sends only to 127.0.0.1 and never answers a prompt.
 
 This procedure was exercised with `@earendil-works/pi-coding-agent@0.85.1` on macOS.
-Use the dashboard copy you selected with [Find the copy your commands will run](01-find-launcher.md) and start Pi with its bundled extension:
+1. Use the dashboard copy you selected with [Find the copy your commands will run](01-find-launcher.md) and start Pi with its bundled extension:
 
-```bash
-pi -e "$SKILL/pi_extension.js"
-```
+   ```bash
+   pi -e "$SKILL/pi_extension.js"
+   ```
 
-For automatic loading, copy that file to `extensions/compass.js` under the Pi agent
+2. For automatic loading, copy that file to `extensions/compass.js` under the Pi agent
 configuration directory, then restart Pi or run `/reload`. Repeat the copy when updating
 Compass. The default configuration directory is `~/.pi/agent`; a relocated
 `PI_CODING_AGENT_DIR` changes it.
@@ -32,3 +32,16 @@ wait; it is not restored until another prompt event arrives. `--no-events` disab
 
 Measured shapes and the contained replay procedure are in
 [the Pi capture](../captures/pi/README.md).
+
+## Check it worked
+
+1. Check that Pi accepts the file: `pi -e "$SKILL/pi_extension.js" --list-models`. A bad path prints `Failed to load extension`
+   before anything else; a good one prints nothing about the extension.
+2. In a Pi session that has had a model turn, open a prompt an extension draws: select, confirm, input, editor or custom.
+3. The board lists the session as `Waiting on you`, with `Waiting for input` and how long it has waited. Answer or cancel the prompt,
+   and the row clears.
+
+If it never appears, check that Pi and the dashboard share `COMPASS_HOME` and `COMPASS_PORT`, that the dashboard was not started with
+`--no-events`, and that the session has had a model turn. Without a reading the row says block state is unavailable. The
+extension was driven with the two events Pi sends, and Pi 1.5.0 loaded it, but a real prompt was not run for this guide: that needs a
+model. The measured version is 0.85.1.

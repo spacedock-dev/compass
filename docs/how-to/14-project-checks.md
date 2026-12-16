@@ -34,10 +34,20 @@ and a file over the size cap is not read at all. An entry past the other limits 
 names it, or counts the projects it did not read.
 A `.compass` folder inside a repository is never read. A session that writes this file, with a write tool or by
 a shell command that names it and does more than read it (`cat` and `grep` only read), has the listing
-withdrawn for that session, and the page says so. Check it with:
+withdrawn for that session, and the page says so.
 
-```bash
-python3 "$SKILL/launch.py" "$SKILL/server.py" --diagnose
-```
+## Check it worked
 
-The `Reader-listed checks` section names the file, any read failure and each ignored entry with its reason.
+1. Run the diagnostic:
+
+   ```bash
+   python3 "$SKILL/launch.py" "$SKILL/server.py" --diagnose
+   ```
+
+2. Read `Reader-listed checks`. It names the file, then a count such as `1 command(s) for 1 project(s) count as checks`. Each entry
+   Compass ignores follows with its reason, for example `echo` with `ignored: cannot fail, so it is never a check`, or `make` with
+   `ignored: is not one plain command`.
+3. Press Check progress on a session that ran a listed command. Its check is marked "counted because you listed it".
+
+If the section says `none listed`, the file is missing or in the wrong Compass home. If a count is lower than your list, an entry was
+ignored or past a limit, and the section says which. Step 3 was not run for this guide: it is a model call.

@@ -38,4 +38,14 @@ Use `--no-ci-read` or switch off **Read pull request status** in **Settings** to
 [SECURITY.md](../../SECURITY.md#pull-request-ci-reads) lists
 every bound the read keeps, the 60 second deadline over the whole GitLab read among them.
 
+## Check it worked
+
+1. Run `glab auth status --hostname gitlab.example.com`, with your host. It reports you as logged in.
+2. Press Check progress on a session whose goal holds the merge request's URL. The **Is it on track?** card lists the merge request's
+   pipeline and its jobs.
+
+If the read did not happen, the card says why in one sentence: `glab is not signed in, so run glab auth login to let Compass read them`,
+`glab’s own configuration does not name that GitLab host`, or `glab’s config file could not be used`. Each matches one step above.
+Both were not run for this guide: `glab` was not installed, and step 2 is a model call.
+
 <a name="set-up-the-plan-board"></a>

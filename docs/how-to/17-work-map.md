@@ -302,6 +302,17 @@ Add this `step` entry under `briefs.labels`:
 - If Sources refuses the goals file, check the heading format and look for a step name used twice
   in one goal. If it refuses a brief, check its step name against each goal in `Serves`.
 
+## Check it worked
+
+1. Run the launcher with `--diagnose` and read **Plan settings**. Each source reads `read`, as in `1. goals: read`, and none says
+   `refused`. A draft source with no draft branch reads `branch missing`, which is not a fault.
+2. Open Work map. Your goals are listed, each with its steps and items, and Sources shows whether each read finished.
+3. With the [Work map summary](#optional-work-map-summary) on, run `--plan-slice` from an item's folder. It prints that item's
+   `Goal:`, `Progress:` and `Lane state:` lines. A line that reads `not measured` is explained under that section.
+
+If Plan settings refuses something, see [Fix a refused setting](#fix-a-refused-setting). A goal with no items means no brief names it
+in `Serves`. Steps were run for plan files only; reading GitHub or Linear was not run for this guide.
+
 <a name="linking-sessions-to-lanes"></a>
 
 ## See which sessions work on each item

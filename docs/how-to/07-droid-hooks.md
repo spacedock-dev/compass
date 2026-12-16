@@ -9,6 +9,7 @@ must not be installed into Droid: its hooks would send Droid's events to `/api/e
 ## Before you start
 
 - Droid. The dashboard needs none of these hooks, so this guide matters only for the Claude root copy or for hooks you intend to install later.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 
 The dashboard needs none of these hooks and still maps Droid's sessions. Start it from a clone with
 the launch step in the [install table](../../README.md#install).
@@ -20,3 +21,13 @@ droid plugin uninstall compass
 ```
 
 Droid Notification and permission events are not mapped.
+
+## Check it worked
+
+1. Run `droid plugin list`. It prints `No plugins installed.`, or a list with no `compass` entry.
+2. Run the launcher with `--sessions`. Your Droid sessions are rows named `Droid`. Without hooks an idle one
+   reads `State not published`, and one that reported its end reads `Ended`.
+
+If `compass` is listed, it is the Claude root: remove it with the command above, because its hooks send Droid's events to Claude's route.
+A Droid session missing from the board is a store problem, not a hook one: see [See why a harness is missing](10-missing-harness.md).
+Checked on Droid 1.33.0.

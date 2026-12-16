@@ -227,7 +227,9 @@ printf '{"rate_limits":{"five_hour":{"used_percentage":40,"resets_at":%d}}}' $((
   | curl -s --data-binary @- -H 'Content-Type: application/json' http://127.0.0.1:4553/api/usage/claude
 ```
 
-## Checking it worked on your own status line
+<a id="checking-it-worked-on-your-own-status-line"></a>
+
+## Check it worked
 
 Without waiting for Claude Code to redraw, feed the command a payload by hand, with a session id from your
 board:
@@ -236,9 +238,10 @@ board:
 printf '{"session_id":"YOUR-SESSION-ID"}' | python3 /path/to/skills/compass/launch.py /path/to/skills/compass/server.py --footer
 ```
 
-It prints nothing when that session has no file yet, which takes one dashboard collection after the
-session first appears. A second session left waiting on a permission prompt makes the first one's line
-read `1 waiting`. On Windows the standard input is read in a thread that is given a quarter of a second and
+A second session left waiting on a permission prompt makes the first one's line read `1 waiting`, such as
+`1 waiting · waits not reported for Droid`. To check the allowance, send the payload in the section above and read `{"ok":true,"usage":1}`.
+
+If it prints nothing, that session has no file yet, which takes one dashboard collection after the session first appears. On Windows the standard input is read in a thread that is given a quarter of a second and
 then abandoned, because a pipe cannot be polled there. That path has not been measured.
 
 Background: [the recorded idle refresh check](../design-runtime-architecture.md#r-1-one-responsibility-per-file-and-the-launcher-owns-none), which used scratch settings.

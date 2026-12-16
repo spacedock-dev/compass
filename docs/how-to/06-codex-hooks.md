@@ -3,6 +3,7 @@
 ## Before you start
 
 - Codex with the Compass plugin installed. [The install table](../../README.md#install) lists every way.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 
 Codex runs Compass's hooks only after you trust them, and skips untrusted ones silently,
 so Codex sessions stay scan-only until then. On Codex 0.177.4:
@@ -15,3 +16,21 @@ so Codex sessions stay scan-only until then. On Codex 0.177.4:
 The wording comes from the release's binary, not a live run. `--dangerously-bypass-hook-trust`
 skips the review for one invocation and saves no trust; the offline parent-variable measurement
 used it. Steps: [notifications.md](../../compass/skills/compass/reference/notifications.md#codex).
+
+## Check it worked
+
+1. Run the launcher with `--sessions` and note a Codex row's id from its `Resume: codex resume ID` line.
+2. Send it the event Codex's hook sends:
+
+   ```bash
+   printf '{"hook_event_name":"PermissionRequest","session_id":"ID"}' \
+     | python3 "$SKILL/launch.py" "$SKILL/event_hook.py" codex
+   ```
+
+3. Two seconds later, `--sessions` lists the row as `Waiting on you`, with `Waiting for: Block reported`. Send
+   `UserPromptSubmit` the same way to clear it.
+
+If the row does not move, the dashboard is not taking Codex events: see [Make the board live](05-live-board.md#check-it-worked). That check
+cannot show whether Codex trusts the hooks. For that, ask a Codex session to run a command that needs approval. Its row should turn
+`Waiting on you` before you answer, and stay a scanned row if you chose **Continue without trusting**. The trust review and
+that live prompt were not run for this guide: Codex 0.177.4 was installed but not signed in.

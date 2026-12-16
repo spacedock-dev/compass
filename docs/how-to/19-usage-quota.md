@@ -20,3 +20,18 @@ or **Allow** under **Show my AI allowance** in Settings resumes fetching without
 `--no-usage` disables credential-backed reads and drops forwarded quota for a whole run.
 [SECURITY.md](../../SECURITY.md#usage-quota-reads-the-quota-fetcher) owns the contract, including what is
 sent, what comes back, and what is never touched.
+
+## Check it worked
+
+1. Open Sessions. **Your AI allowance** at the top lists each harness with a figure, with the share used and when it resets. From a
+   terminal, read the same figures:
+
+   ```bash
+   curl -s http://127.0.0.1:4553/api/data | python3 -c 'import json,sys; print(json.load(sys.stdin)["usage"])'
+   ```
+
+   An entry such as `{'harness': 'claude', 'state': 'ok', 'fiveH': {'pct': 40, ...}}` is one harness's figure. `[]` means none.
+
+If the list is empty, nothing has reported yet or `--no-usage` is set. A Mac login in a Keychain item Compass does not read leaves Claude
+out: [show it from your status line](20-status-line.md#show-claudes-allowance-on-the-board-from-your-status-line). The fetch from
+the vendor was not run for this guide: the test home held no login. The figure in the run came from a status line.

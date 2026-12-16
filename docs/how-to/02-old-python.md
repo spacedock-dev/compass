@@ -3,6 +3,7 @@
 ## Before you start
 
 - Compass is installed. [The install table](../../README.md#install) lists every way.
+- Set `SKILL` to your Compass skill directory, as [Find the copy your commands will run](01-find-launcher.md) shows.
 
 Every hook, the MCP server and the start command run through `launch.py`, so an older `python3`
 gets one sentence instead of a traceback. Claude Code shows it once, when a session starts, as a
@@ -25,3 +26,19 @@ uv python find '>=3.12' --no-python-downloads --no-project --no-config --system
 
 If it prints nothing useful, `uv python install 3.12` installs one for good. That one is not run
 by Compass and was not run for this guide.
+
+## Check it worked
+
+1. Run `python3 --version`. It prints `Python 3.12` or newer.
+2. Run the launcher's diagnostic with that interpreter:
+
+   ```bash
+   python3 "$SKILL/launch.py" "$SKILL/server.py" --diagnose | head -3
+   ```
+
+   Its second line names the version, such as `platform   darwin (python 3.12.13)`, and its third
+   the interpreter it ran under.
+
+If it prints the `Compass needs Python 3.12 or newer` sentence instead, that `python3` is still the
+old one: put the newer Python first on your PATH, then run both again. A hook runs the `python3`
+your harness finds, which can differ from your shell's.
