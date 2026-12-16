@@ -61,8 +61,8 @@ spacedock-compass --status   # exits 0 only when one is running
 spacedock-compass --stop     # stop it, and wait until the port is free
 ```
 
-No browser opens. Go to http://127.0.0.1:4553/ yourself, and write it with 127.0.0.1, because the
-dashboard listens on IPv4 only. For another port, pass the same `--port PORT` to all three. Options
+No browser opens, [unlike the skill](docs/how-it-works.md). Go to http://127.0.0.1:4553/ (not `localhost`: IPv4 only).
+For another port, pass the same `--port PORT` to all three. Options
 such as `--no-usage` are fixed when the dashboard starts, so stop and start it to change them
 ([off switches](HOW_TO_USE.md#turn-a-feature-off)).
 
@@ -70,7 +70,7 @@ A command that spends or saves (`--drift`, `--summary`, `--monitor`, a goal save
 dashboard when none answers and the selected port can be safely reused. A dead target record can
 be recovered; an unknown target record refuses with its filename. An unrelated record does not
 block startup. That dashboard gets your `--port` but none of your other options. To keep an off
-switch on, start the dashboard yourself first. Off switches saved on the board, such as Pause all AI use, still apply.
+switch on, start the dashboard yourself first. Off switches saved on the board still apply.
 
 ## See what your sessions are doing
 
@@ -105,14 +105,14 @@ Quiet  Claude Code  beta-api
   Resume: claude --resume d4e5f6a7-11111111-2222-4333-8444-555500000004
 ```
 
-- Ignore the first line. It is there for an agent reading the output.
+- Ignore the first line; it is for an agent reading the output.
 - Right now lists sessions waiting on you first, then sessions with a recorded departure, then
-  working sessions. Quiet means a turn stop was observed. State not published means Compass
-  lacks evidence for a state.
+  working sessions. Quiet means a turn stop was observed. State not published means an agent that is not
+  working and has no recorded turn stop, or no state ([words table](compass/skills/compass/reference/dashboard.md#words-on-the-board)).
 - A `Goal ·` label that starts with `from` or reads `your words` is a saved goal. Other labels
   can identify a draft, which the first check saves.
 - `Not checked yet` matches the label at the right of a board row. Compass needs a reading route,
-  a saved goal, expected outcome or draft it can check, and no recorded check or attempt. Codex
+  a saved goal, expected outcome or draft to check, and no recorded check or attempt. Codex
   rows omit the label. An unsaved prompt you chose in the dashboard stays in that browser, so
   the terminal cannot use it as a draft. If the saved goal is unreadable, the terminal prints
   `Goal: Saved goal unavailable` and offers no prompt. If there are no words to show, it omits
@@ -121,8 +121,7 @@ Quiet  Claude Code  beta-api
   while its evidence still matches. `Out of date` and `Goal too vague to check` also follow
   the row. When Compass has no answer it can show, it leaves out the progress line. Run
   [`--drift`](#check-a-session-for-drift) to see the stored reading in detail.
-- `Resume:` is the command to reopen a stopped session, and it holds the session's id. For a session
-  that is still running, go to the terminal it runs in.
+- `Resume:` reopens a stopped session by its id. For a running session, go to its terminal.
 - The earlier group names the dashboard's published window. A session you marked handled on the
   board stays hidden until it shows new activity.
 
@@ -194,7 +193,7 @@ Inside a Claude Code session, a command without `--session` uses that session. `
 | `--monitor` | A quick check after new work, until it stops |
 
 Compass has no account of its own. A model call runs the `claude` or `codex` CLI signed in as you,
-and it counts against your plan or API usage ([which reads what](HOW_TO_USE.md#analyze-a-session)).
+and it counts against your plan or API usage ([which reads what](HOW_TO_USE.md#check-progress)).
 Each limit runs over a rolling 24 hours. Progress checks share the board's limit of 100 attempts,
 summaries have a separate limit of 200 calls, and all Live monitors together get 240 checks
 ([what is sent](SECURITY.md#drift-commands-and-typed-consent)).
@@ -301,9 +300,9 @@ count.
 
 ## Pause all AI use
 
-`spacedock-compass --pause-model-calls` stops the running dashboard's readings, its summaries and
-every Live monitor. `spacedock-compass --summaries off` keeps summaries off for every session, even
-after you resume. Run it before you pause AI use. Choose Resume AI use on the board to resume.
+`spacedock-compass --pause-model-calls` [stops every model call](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)
+the dashboard makes. To keep summaries off after you resume, run `spacedock-compass --summaries off`
+first. Resume on the board.
 
 ## Keep the Live monitor on without a browser (Claude Code)
 
@@ -387,20 +386,22 @@ Run the command in your own terminal to keep the output there. If an agent runs 
 call inside a session, other sessions' words can reach that session's model provider.
 [What can reach into a session](SECURITY.md#what-can-reach-into-a-session).
 
-## Preview the plan summary
+<a id="preview-the-plan-summary"></a>
 
-Use `spacedock-compass --plan-slice` from the session's working folder to see the file-based
-summary the hook would provide. The preview and hook open no socket and start no tracker CLI. To inspect a specific lane, pass its brief slug
+## Preview the Work map summary
+
+Run `spacedock-compass --plan-slice` in the session's working folder to see the summary the
+hook would add. The preview and hook open no socket and start no tracker CLI. To inspect a specific lane, pass its brief slug
 with `--lane hull`. With no flag, `COMPASS_LANE` takes precedence over the folder match.
 
 The preview works with the dashboard down. Lane state and progress come from the
-[saved lane states](SECURITY.md#saved-lane-states-for-the-session-summary) and read "not measured"
-if those states are unavailable. Empty output means the
+[saved lane states](SECURITY.md#saved-lane-states-for-the-session-summary), and read "not measured"
+without them. Empty output means the
 [summary is off](docs/how-to/05-plan-board.md#optional-give-each-new-session-its-lane-summary), the plan
 could not be read, or Compass could not select a single lane. `--plan-slice` runs on its own:
 with any option but `--lane`, `--no-plan` or `--no-update-check`, such as `--stop` or `--port`,
-it stops with a usage error. Codex can act on hook context without quoting it.
-Use the preview to read the text directly.
+it stops with a usage error. Codex can act on hook context without quoting it,
+so use the preview to read the text.
 
 ## Ask from inside a Claude Code or Codex session
 

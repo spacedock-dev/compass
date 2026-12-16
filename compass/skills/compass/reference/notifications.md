@@ -67,7 +67,7 @@ raise: a tab that opens reports and a tab that closes does not, so its absence n
 missed you.
 
 1. **Transcript detection** — an open `AskUserQuestion` or `ExitPlanMode` flips the session to Waiting on you on the next collection, *when the record has reached disk*. Claude Code buffers it and may not write it until the gate is answered, so treat this as an opportunistic early signal rather than a source to rely on (an open dashboard tab is what drives collections, so keep one open). When the record is there, the row shows the question itself, or a plan's first line, rather than the tool's name; when it is not, the row still says a question is open but cannot say which. Both readings are normal for the same session. There is also a window of up to 90 seconds after a turn starts where a live event overlay reports Working and the question does not show at all, even though it was parsed.
-2. **Lifecycle hooks** — `Notification` and `SessionEnd` hooks in user settings (`~/.claude/settings.json`) POSTing their payloads to `http://127.0.0.1:4553/api/notify`. Notifications cover permission prompts and idle waits, even with no browser tab open. The structured `notification_type` decides whether a notification is actionable. Quiet-session nudges (`idle_prompt`, message "Claude is waiting for your input") pop once but never mark the session blocked; authentication, completion and computer-use status notifications do neither; permission prompts, MCP elicitation dialogs and a worker's permission or network request create the Waiting on you state. A type not on either list is treated as actionable, so a notification kind added upstream surfaces rather than disappearing. `SessionEnd` clears a standing hook when Claude exits cleanly. These hooks are NOT installed by the plugin — if the user wants path 2, offer to add them to their `~/.claude/settings.json`:
+2. **Lifecycle hooks** — `Notification` and `SessionEnd` hooks in user settings (`~/.claude/settings.json`) POSTing their payloads to `http://127.0.0.1:4553/api/notify`. Notifications cover permission prompts and idle waits, even with no browser tab open. The structured `notification_type` decides whether a notification is actionable. Quiet-session nudges (`idle_prompt`, message "Claude is waiting for your input") pop once but never mark the session blocked; authentication, completion and computer-use status notifications do neither; permission prompts, MCP elicitation dialogs and a worker's permission or network request create the Waiting on you state. A type not on either list is treated as actionable, so a notification kind added upstream surfaces rather than disappearing. `SessionEnd` clears a standing hook when Claude exits cleanly; it posts through `notify_hook.py`, so add it only with the `Notification` hook. These hooks are NOT installed by the plugin — if the user wants path 2, offer to add them to their `~/.claude/settings.json`:
 
 Use the bundled `notify_hook.py` (next to `server.py`) rather than a `curl` one-liner. The one-liner is POSIX-only end to end — single-quoting, `/dev/null`, `|| true`, and `--data-binary @-` all fail in `cmd.exe`, and Windows PowerShell 5.1 aliases `curl` to `Invoke-WebRequest` and has no `||`. One interpreter invocation behaves the same in every shell, exits 0 even when the dashboard is not running, and refuses to POST anywhere but loopback.
 
@@ -128,7 +128,17 @@ This path needs no configured secret. Each run of the dashboard generates its ow
 
 ### Codex
 
-Codex sessions report through the **plugin's own bundled hooks** at `hooks/codex-hooks.json`, so there is nothing to add to a settings file. Codex asks the user to trust each hook once, and silently skips any hook it has not been asked about, so after installing the plugin tell the user to approve Compass's hooks when Codex prompts. Until they do, Codex rows keep the same scan-only behaviour they have today.
+Codex sessions report through the **plugin's own bundled hooks** at `hooks/codex-hooks.json`, so there is nothing to add to a settings file. Codex runs a hook only after the user trusts it, and silently skips any it has not been asked about, so approve Compass's hooks once after installing the plugin. Until then, Codex rows keep the same scan-only behaviour they have today.
+
+**Approve the hooks (Codex 0.177.4).** The wording below is read from that release's installed binary. A live render needs a Codex login, and none was used, so no screenshot backs it.
+
+1. Start `codex` interactively. A noninteractive `codex exec` cannot answer the review, and skips untrusted hooks with no warning.
+2. When a hook is new or changed, Codex opens **Hooks need review**: "N hooks need review before they can run. Hooks can run outside the sandbox after you trust them."
+3. Choose **Review hooks** to read each command. Compass's are `python3` running `launch.py` with `event_hook.py` or `plan_summary_hook.py`.
+4. Choose **Trust all and continue**. It trusts every hook in that review, so use Review hooks first when another plugin's hooks are listed. **Continue without trusting (hooks won't run)** leaves Compass's skipped.
+5. Approve again after a plugin update changes a hook. The review returns for it.
+
+This is separate from approving model tool calls. For automation that already vets its hook sources, `--dangerously-bypass-hook-trust` skips the review for that invocation and saves no trust.
 
 Eight events are registered: `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `PostToolUse`, `Stop`, `PostCompact`, `SubagentStart` and `SubagentStop`. Seven have been seen firing in a real session; `PostCompact` is the exception and is mapped on Codex accepting Claude's schema rather than on a capture, which is worth knowing before trusting a compaction row. `PreToolUse` fires too and is deliberately not used, because `PostToolUse` reports the same turn once the store has actually changed.
 
@@ -176,7 +186,7 @@ The second is subagents. A Cursor child keeps its own store and appears as a pil
 
 ### OpenCode
 
-Copy `{baseDir}/opencode_plugin.js` into each project's `.opencode/plugin/compass.js`, then
+Copy `<skill-dir>/opencode_plugin.js` into each project's `.opencode/plugin/compass.js`, then
 start a fresh OpenCode session. Remove that copy and start a fresh session to uninstall.
 The passive plugin reports parent `permission.asked` and matching `permission.replied` events;
 Compass never answers them. Use `COMPASS_PORT` for a local port other than 4553 and the same

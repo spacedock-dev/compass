@@ -1360,11 +1360,15 @@ class DocumentVocabularyTest(unittest.TestCase):
                 "such as one that ended with uncommitted work."
             ),
             "State not known": (
-                "The agent reports it is idle, but Compass saw no finished turn, so it cannot "
-                "say whether it is quiet or stopped. It also shows when the agent publishes no "
-                "state at all."
+                "The dashed-circle tile. It shows on every row whose state Compass cannot name "
+                "as Working, Waiting on you, Quiet or Ended: the agent reports idle but Compass "
+                "saw no finished turn, the agent publishes no state, or the row waits on a child "
+                "whose own state is not known."
             ),
-            "State not published": "Compass has no published state for this session.",
+            "State not published": (
+                "The text line beside that tile on a row that is idle without a recorded turn "
+                "stop, or that publishes no state. A scan-only row shows its scanning line instead."
+            ),
             "Waiting on child": "Compass has evidence that a linked child is still working.",
             "Read by scanning: no turn end can be observed here": (
                 "A scan reports activity without evidence of whether the turn ended."
@@ -2963,7 +2967,7 @@ class LightHarnessUsageContractDocumentationTest(unittest.TestCase):
         self.assertNotIn("Until then", self.SECTION)
         self.assertNotIn("consent change ships", self.FLAT)
         self.assertIn("spends their capacity rather than reading a number", self.FLAT)
-        self.assertIn("unasked drift checks", self.SECTION)
+        self.assertIn("unasked checks", self.SECTION)
 
     def test_the_pathway_adds_no_credential_and_no_endpoint(self) -> None:
         # The quota section owns the endpoint list and the token rules, and this
@@ -4082,7 +4086,7 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
         self.assertIn("the Live monitor", self._text("docs/promise-map.md"))
         self.assertRegex(
             self._text("docs/promise-map.md"),
-            r"Pause all AI use stops progress checks, goal summaries, session summaries and the Live monitor",
+            r"Pause all AI use stops every model call \(\[the list\]\([^)]*options\.md#what-pause-all-ai-use-stops\)\)",
         )
 
     def test_a_person_knows_when_terminal_monitoring_spends_with_nobody_watching(self) -> None:
@@ -4093,6 +4097,109 @@ class TheLiveMonitorIsSaidToCallAModelTest(unittest.TestCase):
             "turned off or the session ends, under its caps.",
             text,
         )
+
+
+class OneNamePerThingTest(unittest.TestCase):
+    ROOT = SERVER_PATH.parents[3]
+    PROSE_FILES = (
+        "README.md",
+        "HOW_TO_USE.md",
+        "HOW_TO_USE_TERMINAL.md",
+        "MANUAL.md",
+        "COMPATIBILITY.md",
+        "SECURITY.md",
+        "docs/how-it-works.md",
+        "docs/how-to/05-plan-board.md",
+        "docs/promise-map.md",
+    )
+
+    def read(self, relative: str) -> str:
+        return (self.ROOT / relative).read_text(encoding="utf-8")
+
+    def test_a_link_to_a_renamed_heading_still_lands_on_it(self) -> None:
+        for relative, old_id, heading in (
+            ("HOW_TO_USE.md", "analyze-a-session", "## Check progress"),
+            (
+                "HOW_TO_USE.md",
+                "give-a-new-session-its-summary",
+                "### Give a new session its Work map summary",
+            ),
+            (
+                "SECURITY.md",
+                "analyze-drift-cancel-and-copied-corrections",
+                "### Check progress, Cancel and copied corrections",
+            ),
+            ("SECURITY.md", "unasked-readings", "## Unasked checks"),
+            (
+                "HOW_TO_USE_TERMINAL.md",
+                "preview-the-plan-summary",
+                "## Preview the Work map summary",
+            ),
+            (
+                "docs/how-to/05-plan-board.md",
+                "optional-session-summary",
+                "## Optional Work map summary",
+            ),
+        ):
+            with self.subTest(old_id=old_id):
+                anchor = f'<a id="{old_id}"></a>'
+                self.assertRegex(
+                    self.read(relative),
+                    re.escape(anchor) + r"(<a [^>]*></a>)?\n\n" + re.escape(heading) + "\n",
+                )
+
+    def test_a_reader_meets_one_name_for_unasked_checks(self) -> None:
+        stray = re.compile(r"(?i)(?<!-)\bunasked (drift checks|readings?|lane|reader)\b")
+        for relative in self.PROSE_FILES:
+            with self.subTest(file=relative):
+                self.assertIsNone(stray.search(self.read(relative)))
+
+    def test_a_reader_meets_one_spelling_for_the_install_folder(self) -> None:
+        for relative in ("compass/skills/compass/reference/notifications.md", "HOW_TO_USE.md"):
+            with self.subTest(file=relative):
+                self.assertNotIn("{baseDir}", self.read(relative))
+
+    def test_the_compatibility_title_names_no_subset_of_the_harnesses(self) -> None:
+        title = self.read("COMPATIBILITY.md").splitlines()[0]
+        self.assertEqual("# Compass compatibility across harnesses", title)
+
+    def test_the_work_map_summary_is_not_called_a_session_summary(self) -> None:
+        for relative in (
+            "docs/how-to/05-plan-board.md",
+            "docs/how-it-works.md",
+            "HOW_TO_USE_TERMINAL.md",
+        ):
+            with self.subTest(file=relative):
+                text = self.read(relative)
+                self.assertNotRegex(
+                    text, r"(?i)optional session summary(?!, including)|plan summary|lane summary"
+                )
+        self.assertIn("calls no model", self.read("docs/how-to/05-plan-board.md"))
+
+    def test_codex_hooks_have_one_procedure_that_names_the_measured_prompt(self) -> None:
+        how = (
+            self.read("HOW_TO_USE.md")
+            .split("## Approve Codex lifecycle hooks", 1)[1]
+            .split("\n## ", 1)[0]
+        )
+        reference = (
+            self.read("compass/skills/compass/reference/notifications.md")
+            .split("### Codex", 1)[1]
+            .split("\n### ", 1)[0]
+        )
+        for name, text in (("HOW_TO_USE.md", how), ("notifications.md", reference)):
+            with self.subTest(file=name):
+                for word in (
+                    "0.177.4",
+                    "Hooks need review",
+                    "Review hooks",
+                    "Trust all and continue",
+                    "Continue without trusting",
+                ):
+                    self.assertIn(word, text)
+                self.assertNotIn("trust each hook once", text)
+        self.assertNotIn("the same hook sources", how)
+        self.assertNotIn("noninteractive child", how)
 
 
 class LauncherDeclarationContractTest(unittest.TestCase):
@@ -4170,3 +4277,353 @@ class ClaudeFailureCopyDocumentationTest(unittest.TestCase):
         self.assertIn("is never read into any field", self.FLAT)
         self.assertIn("leading `API Error: <three digits>`", self.FLAT)
         self.assertIn("(`~N tokens (limit M)` after `Prompt is too long`)", self.FLAT)
+
+
+class UserDocsCorrectionsTest(unittest.TestCase):
+    """What a reader is told about setup, retired flags, outbound traffic and ports."""
+
+    ROOT = SERVER_PATH.parents[3]
+    USER_DOCS = (
+        "README.md",
+        "HOW_TO_USE.md",
+        "HOW_TO_USE_TERMINAL.md",
+        "MANUAL.md",
+        "COMPATIBILITY.md",
+        "SECURITY.md",
+        "docs/how-it-works.md",
+    )
+
+    def read(self, name: str) -> str:
+        return " ".join((self.ROOT / name).read_text(encoding="utf-8").split())
+
+    def test_a_claude_code_user_is_not_told_to_hand_write_what_the_plugin_registers(self) -> None:
+        manifest = json.loads((self.ROOT / "compass/.claude-plugin/plugin.json").read_text())
+        hooks = json.loads((self.ROOT / "compass/hooks/hooks.json").read_text())
+        self.assertIn("compass", manifest["mcpServers"])
+        self.assertEqual(10, len(hooks["hooks"]))
+        codex = json.loads((self.ROOT / "compass/hooks/codex-hooks.json").read_text())
+        self.assertEqual(8, len(codex["hooks"]))
+        agy = json.loads((self.ROOT / "compass/hooks.json").read_text())
+        self.assertEqual(2, len(agy["compass"]))
+        for name in self.USER_DOCS:
+            with self.subTest(doc=name):
+                text = self.read(name)
+                self.assertNotIn("because a plugin cannot write it for you", text)
+                self.assertNotIn("the plugin writes neither", text.lower())
+        readme = self.read("README.md")
+        self.assertIn("| Claude Code | The ask-lane MCP server and ten lifecycle events |", readme)
+        live = self.read("HOW_TO_USE.md")
+        self.assertIn("ten for Claude Code, eight for Codex", live)
+        self.assertIn("| Codex | Eight lifecycle events |", readme)
+        self.assertIn("| Antigravity | Two lifecycle events |", readme)
+        self.assertIn("and two for Antigravity", live)
+
+    def test_the_retired_flags_promise_no_removal_date(self) -> None:
+        for name in (*self.USER_DOCS, "compass/skills/compass/reference/options.md"):
+            with self.subTest(doc=name):
+                text = self.read(name)
+                self.assertNotIn("removed in a later release", text)
+                self.assertNotIn("does nothing in this release", text)
+        for name in ("MANUAL.md", "compass/skills/compass/reference/options.md"):
+            self.assertIn("Accepted for compatibility; has no effect", self.read(name))
+
+    def test_every_page_counts_the_same_six_kinds_of_outbound_traffic(self) -> None:
+        tour = (self.ROOT / "docs/how-it-works.md").read_text(encoding="utf-8")
+        table = tour.split("| Traffic | When |", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(6, len(table.splitlines()) - 2)
+        self.assertIn("Six kinds of traffic can leave your machine", self.read("README.md"))
+        self.assertIn("docs/how-it-works.md#what-can-leave-your-machine", self.read("README.md"))
+        usage = self.read("HOW_TO_USE.md")
+        self.assertIn(
+            "[six kinds of outbound traffic](docs/how-it-works.md#what-can-leave-your-machine)",
+            usage,
+        )
+        self.assertNotIn("are the outbound requests Compass can make", usage)
+        counted = 0
+        for name in self.USER_DOCS:
+            for word in re.findall(
+                r"(?i)\b(one|two|three|four|five|six|seven|eight|nine|ten) kinds of (?:outbound )?(?:traffic|requests?)",
+                self.read(name),
+            ):
+                counted += 1
+                with self.subTest(doc=name):
+                    self.assertEqual("six", word.lower())
+        self.assertGreaterEqual(counted, 3)
+
+    def test_the_release_lookup_is_described_in_full_only_where_it_is_owned(self) -> None:
+        # reference/options.md keeps the installed agent's detail on purpose, and
+        # SECURITY.md owns the exact request, so neither is in this list.
+        for name in ("README.md", "HOW_TO_USE.md", "COMPATIBILITY.md", "MANUAL.md"):
+            with self.subTest(doc=name):
+                self.assertNotIn("derives approximate location", self.read(name))
+        self.assertIn("derives approximate location", self.read("docs/how-it-works.md"))
+        manual = self.read("MANUAL.md")
+        self.assertIn("docs/how-it-works.md#what-can-leave-your-machine", manual)
+        self.assertIn("SECURITY.md#daily-update-checks", manual)
+
+    def test_a_reader_is_told_once_that_only_the_skill_opens_a_browser(self) -> None:
+        self.assertIn("The skill opens the dashboard", self.read("docs/how-it-works.md"))
+        terminal = self.read("HOW_TO_USE_TERMINAL.md")
+        self.assertIn("No browser opens, [unlike the skill](docs/how-it-works.md)", terminal)
+
+    def test_the_port_section_names_every_client_and_what_it_takes(self) -> None:
+        section = (self.ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
+        section = section.split("## Move it: ports", 1)[1].split("\n## ", 1)[0]
+        for needle in (
+            "`COMPASS_PORT`",
+            "`event_hook.py claude 4871`",
+            "`agy_hook.py <hook> 4871`",
+            "`notify_hook.py http://127.0.0.1:4871/api/notify`",
+            "`statusline_hook.py 4871`",
+            "`mcp_server.py`",
+            "`PASEO_COMPASS_HOME`",
+            "OpenCode",
+            "Pi",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, section)
+        manual = self.read("MANUAL.md")
+        self.assertNotIn("`COMPASS_PORT`, used by hook and MCP clients", manual)
+        self.assertIn("read by the OpenCode plugin and the Pi extension", manual)
+
+    def test_a_limit_the_stop_command_has_is_stated_beside_it(self) -> None:
+        manual = self.read("MANUAL.md")
+        self.assertIn(
+            "Stopping only the selected local port does not stop a dashboard in another environment.",
+            manual,
+        )
+        self.assertIn("(MANUAL.md#history-and-annotations)", self.read("HOW_TO_USE.md"))
+
+    def test_the_notification_hook_and_its_session_end_pair_are_told_the_same_way(self) -> None:
+        for name in ("README.md", "HOW_TO_USE.md"):
+            with self.subTest(doc=name):
+                self.assertIn("a `SessionEnd` hook beside it", self.read(name))
+        reference = self.read("compass/skills/compass/reference/notifications.md")
+        self.assertIn("only with the `Notification` hook", reference)
+
+    def test_the_claude_code_mcp_setting_is_the_home_not_a_port_argument(self) -> None:
+        section = (self.ROOT / "HOW_TO_USE.md").read_text(encoding="utf-8")
+        section = section.split("## Move it: ports", 1)[1].split("\n## ", 1)[0]
+        row = next(line for line in section.splitlines() if line.startswith("| The ask-lane MCP"))
+        self.assertIn("Claude Code", row)
+        self.assertIn("`COMPASS_HOME`", row)
+        self.assertIn("[Codex](#register-the-mcp-server-in-codex)", row)
+        events = next(line for line in section.splitlines() if "bundled lifecycle events" in line)
+        self.assertIn("notifications.md#notifications), section 3", events)
+
+    def test_moved_facts_keep_a_link_and_wording_stays_exact(self) -> None:
+        usage = self.read("HOW_TO_USE.md")
+        self.assertIn(
+            "reference/options.md", usage.split("Delete summary", 1)[0].rsplit("Pause all", 1)[-1]
+        )
+        self.assertNotIn("Install the lifecycle hooks for each child harness", usage)
+        self.assertNotIn("Stop hooks are registered", usage)
+        self.assertIn("Accepted for compatibility; has no effect.", usage)
+        self.assertIn(
+            "Not now hides the invitation above the list.", self.read("docs/how-it-works.md")
+        )
+
+
+class PauseAllAiUseHasOneListTest(unittest.TestCase):
+    """What Pause all AI use stops is listed once, in options.md, and matches the runtime.
+
+    The runtime's stop sites are `HttpApi._pause_model_calls`, which cancels what is running, and
+    the admission refusals for Find goal (`HttpApi._goal_find`) and the Codex goal-line call
+    (`CodexGoalModel._refusal`), which refuse a call that has not started and let a running one
+    finish. The lists below were read from them. A new `application.<lane>.<stop>(` call in
+    `_pause_model_calls` fails here until the list names it.
+    """
+
+    ROOT = Path(__file__).resolve().parents[4]
+    OWNER = "compass/skills/compass/reference/options.md"
+    ANCHOR = "what-pause-all-ai-use-stops"
+    # Each stop call in `_pause_model_calls`, and the words the owner list uses for it.
+    PAUSE_CALLS = (
+        ("reading_long_coordinator.stop_all", "long analysis"),
+        ("runtime_reading_jobs.pause_all", "Check progress"),
+        ("unasked_lane.stop", "Unasked checks"),
+        ("live_leases.stop_all", "Live monitor"),
+        ("summary_jobs.stop_running", "Session summaries"),
+    )
+    # Paths the pause refuses at admission and cannot cancel: goal summaries ride the reading
+    # permission, and Find goal's model has no cancel hook, so a call in flight finishes.
+    REFUSED_PATHS = ("Goal summaries", "Find goal")
+    LIST_TERMS = (
+        "progress checks",
+        "goal summaries",
+        "session summaries",
+        "unasked checks",
+        "long analyses",
+        "live monitor",
+        "find goal",
+    )
+    CONTROL = re.compile(r"Pause all AI use|--pause-model-calls")
+
+    def _section(self) -> str:
+        text = (self.ROOT / self.OWNER).read_text(encoding="utf-8")
+        return text.split("## What Pause all AI use stops", 1)[1].split("\n## ", 1)[0]
+
+    def _items(self) -> list[str]:
+        return [line[2:] for line in self._section().splitlines() if line.startswith("- ")]
+
+    @staticmethod
+    def _has(words: str, text: str) -> bool:
+        return re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text) is not None
+
+    def _pause_body(self) -> str:
+        source = (self.ROOT / "compass/skills/compass/compass_runtime/http_api.py").read_text(
+            encoding="utf-8"
+        )
+        return source.split("def _pause_model_calls", 1)[1].split("\n    def ", 1)[0]
+
+    def test_the_owner_list_names_every_path_the_runtime_stops(self) -> None:
+        body = self._pause_body()
+        items = " ".join(self._items())
+        listed = {call for call, _ in self.PAUSE_CALLS}
+        found = set(re.findall(r"application\.(\w+\.\w+)\(", body))
+        self.assertEqual(set(), found - listed, "a stop site `_pause_model_calls` gained")
+        for call, words in self.PAUSE_CALLS:
+            with self.subTest(call=call):
+                self.assertIn(call, body)
+                self.assertTrue(self._has(words, items), words)
+        for words in self.REFUSED_PATHS:
+            with self.subTest(refused=words):
+                self.assertTrue(self._has(words, items), words)
+
+    def test_the_list_says_what_a_call_already_running_does(self) -> None:
+        """Derived from `_pause_model_calls`: it cancels the PAUSE_CALLS lanes and no others."""
+        text = re.sub(r"\s+", " ", self._section())
+        self.assertNotIn("A call already running is stopped", text)
+        stopped = re.search(r"A running ([^.]*?) call is stopped\.", text)
+        assert stopped is not None
+        for words in (
+            "Check progress",
+            "long analysis",
+            "unasked check",
+            "summary",
+            "Live monitor",
+        ):
+            with self.subTest(stopped=words):
+                self.assertIn(words, stopped.group(1))
+        self.assertNotIn("Find goal", stopped.group(1))
+        self.assertNotIn("goal-line", stopped.group(1))
+        finishes = re.search(r"A running ([^.]*?) call finishes", text)
+        assert finishes is not None
+        self.assertIn("Find goal", finishes.group(1))
+        self.assertIn("Codex goal-line", finishes.group(1))
+        self.assertIn("A call that has not started is refused", text)
+
+    def test_no_page_says_a_pause_recalls_a_call_already_sent(self) -> None:
+        for relative in (
+            "SECURITY.md",
+            "MANUAL.md",
+            "HOW_TO_USE.md",
+            "compass/skills/compass/SKILL.md",
+        ):
+            text = re.sub(r"\s+", " ", (self.ROOT / relative).read_text(encoding="utf-8"))
+            with self.subTest(page=relative):
+                self.assertNotIn("so no session text is sent until you resume", text)
+                self.assertNotIn("Paused, Compass sends no session text", text)
+        security = re.sub(r"\s+", " ", (self.ROOT / "SECURITY.md").read_text(encoding="utf-8"))
+        self.assertIn("no session text is sent after the pause lands", security)
+
+    def test_find_goal_is_refused_while_paused_and_named_in_the_list(self) -> None:
+        # The refusal itself is `test_goal_find.test_nothing_runs_while_model_calls_are_paused`.
+        refusal = (self.ROOT / "compass/skills/compass/tests/test_goal_find.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("def test_nothing_runs_while_model_calls_are_paused", refusal)
+        self.assertTrue(self._has("Find goal", " ".join(self._items())))
+
+    def test_the_other_pages_link_the_list_instead_of_restating_it(self) -> None:
+        for relative in (
+            "MANUAL.md",
+            "SECURITY.md",
+            "HOW_TO_USE.md",
+            "HOW_TO_USE_TERMINAL.md",
+            "docs/how-it-works.md",
+            "docs/promise-map.md",
+        ):
+            raw = (self.ROOT / relative).read_text(encoding="utf-8")
+            with self.subTest(page=relative):
+                # A whole physical line or table row, not the sentence that names the control.
+                for row in raw.splitlines():
+                    if not self.CONTROL.search(row):
+                        continue
+                    named = [t for t in self.LIST_TERMS if self._has(t, row.lower())]
+                    self.assertLess(
+                        len(named),
+                        2,
+                        f"{relative} restates the pause list ({named}): link {self.ANCHOR}",
+                    )
+        for relative in ("MANUAL.md", "SECURITY.md", "docs/promise-map.md"):
+            self.assertIn(self.ANCHOR, (self.ROOT / relative).read_text(encoding="utf-8"), relative)
+
+
+class StateNotKnownAndStateNotPublishedHaveOneMeaningTest(unittest.TestCase):
+    """The words table owns both state words, and each matches how the board derives them."""
+
+    ROOT = Path(__file__).resolve().parents[4]
+    DASHBOARD = "compass/skills/compass/reference/dashboard.md"
+
+    def _rows(self) -> dict[str, str]:
+        text = (self.ROOT / self.DASHBOARD).read_text(encoding="utf-8")
+        table = text.split("## Words on the board", 1)[1]
+        rows = {}
+        for line in table.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if len(cells) == 3:
+                rows[cells[0]] = cells[2]
+        return rows
+
+    def test_the_board_draws_the_not_known_tile_for_exactly_the_not_published_state(self) -> None:
+        session = (self.ROOT / "frontend/src/observed/session.ts").read_text(encoding="utf-8")
+        state = session.split("export function sessionState(", 1)[1].split("\n}\n", 1)[0]
+        tile = session.split("export function sessionTile(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("endKind === 'turn-stop'", state)
+        self.assertTrue(state.rstrip().endswith("'State not published';"))
+        self.assertIn("state === 'State not published' ? 'State not known'", tile)
+        terminal = (
+            self.ROOT / "compass/skills/compass/compass_runtime/terminal_sessions.py"
+        ).read_text(encoding="utf-8")
+        row_state = terminal.split("def row_state(", 1)[1].split("\n\n\ndef ", 1)[0]
+        self.assertIn('"Quiet" if observed_quiet(source) else "State not published"', row_state)
+
+    def test_the_words_table_defines_the_tile_and_the_line_apart(self) -> None:
+        rows = self._rows()
+        known, published = rows["State not known"], rows["State not published"]
+        self.assertIn("tile", known)
+        self.assertIn("Working, Waiting on you, Quiet or Ended", known)
+        self.assertIn("publishes no state", known)
+        self.assertIn("child", known)
+        self.assertIn("text line", published)
+        self.assertIn("without a recorded turn stop", published)
+        self.assertNotIn("Compass has no published state", published)
+
+    def test_no_page_calls_an_idle_report_without_a_turn_stop_something_else(self) -> None:
+        for relative in (
+            self.DASHBOARD,
+            "HOW_TO_USE_TERMINAL.md",
+            "docs/how-it-works.md",
+        ):
+            text = re.sub(r"\s+", " ", (self.ROOT / relative).read_text(encoding="utf-8"))
+            with self.subTest(page=relative):
+                self.assertNotIn("State not published beside the State not known tile", text)
+                self.assertNotIn("State not published means Compass lacks evidence", text)
+                self.assertNotIn("cannot say whether it is quiet or stopped. It also shows", text)
+
+    def test_the_state_words_say_idle_not_waiting_and_a_scan_that_works_is_working(self) -> None:
+        terminal = re.sub(r"\s+", " ", (self.ROOT / "HOW_TO_USE_TERMINAL.md").read_text("utf-8"))
+        self.assertIn(
+            "State not published means an agent that is not working and has no recorded turn stop",
+            terminal,
+        )
+        self.assertNotIn("means a waiting agent", terminal)
+        dashboard = re.sub(r"\s+", " ", (self.ROOT / self.DASHBOARD).read_text("utf-8"))
+        # `sessionState` returns Working before it looks at a scan, so only an idle scan is unknown.
+        self.assertIn("an idle scan with no turn stop, it shows State not known", dashboard)
+        self.assertNotIn("an unpublished state or a scan, it shows", dashboard)
+        for relative in ("HOW_TO_USE_TERMINAL.md", "docs/how-it-works.md"):
+            with self.subTest(page=relative):
+                text = (self.ROOT / relative).read_text(encoding="utf-8")
+                self.assertIn("reference/dashboard.md#words-on-the-board", text)

@@ -11,10 +11,10 @@ data. The model lane is the one path that can send session content off this mach
 reader's action starts (a focused refresh for a goal line, a press for a reading, or the open of a
 finished session or a press for a session summary) runs without a prior question and shows a
 one-time, non-blocking notice naming what is sent and where, with its off switch beside it. Pause
-all AI use (Pause model calls) stops progress checks, goal summaries and session summaries. It also
-stops the Live monitor. Turn off summaries stops session summaries alone. Turning on the Live
+all AI use stops every model call, so no session text is sent after the pause lands
+([the list](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)). Turn off summaries stops session summaries alone. Turning on the Live
 monitor starts a Haiku check about once a minute while the session is viewed or a terminal holder
-keeps the lease, and shows its own notice. Unasked drift checks stay off by default, and
+keeps the lease, and shows its own notice. Unasked checks stay off by default, and
 `--no-observer-model` refuses every model call.
 [Observer model calls](#observer-model-calls) states its bounds;
 [Light harness usage](#light-harness-usage-asking-a-harness-a-bounded-question) states the notice rule.
@@ -262,7 +262,7 @@ The posture rests on two invariants:
    cancelled outcome it causes is written by the analysis's own job, into the same annotation entry
    `POST /api/reading` writes. The sixth, `POST /api/correction/copied`, registers the digest of a Claude Code
    correction or a Codex hold window in its local store. [Check progress,
-   Cancel and copied corrections](#analyze-drift-cancel-and-copied-corrections) owns its bounds.
+   Cancel and copied corrections](#check-progress-cancel-and-copied-corrections) owns its bounds.
    The seventh, `POST /api/summary/delete`, deletes one stored summary, and reading one writes
    too: a focused `GET /api/project-context` records its last access time, named with the other
    writing `GET` below.
@@ -334,7 +334,7 @@ The posture rests on two invariants:
    times of the entries it rests on, and since 2026-10-04 the first sentence of an agent message
    whose claim the record contradicts or does not show, or, since 2026-10-20, at which a departure
    is cited, the title the activity list already publishes. Each runs a collection to read the session, and that
-   collection may rewrite `semantic-work-history.json` as any collection does. [Check progress, Cancel and copied corrections](#analyze-drift-cancel-and-copied-corrections)
+   collection may rewrite `semantic-work-history.json` as any collection does. [Check progress, Cancel and copied corrections](#check-progress-cancel-and-copied-corrections)
    owns the bounds of both.
    `GET /api/session?harness=...&sid=...` serves one published session row to the terminal
    monitor. It searches the default collection, then all sessions, so an idle session can still
@@ -357,7 +357,7 @@ The posture rests on two invariants:
    It also shows the check destination and disclosure, checks left, a running job and
    the Live monitor state. It strips raw message fields. When it offers Keep goal,
    it includes the full text of each open message with the masking and limits of
-   [direction review](#analyze-drift-cancel-and-copied-corrections). A clipped message
+   [direction review](#check-progress-cancel-and-copied-corrections). A clipped message
    rules out the whole offer. An unknown session returns 404. An ambiguous session or
    a transcript that changes identity or shrinks during the read returns 409.
    `GET /api/paseo/checks` takes up to 50 `session=harness:id` pairs. It returns identifiers,
@@ -378,7 +378,7 @@ The posture rests on two invariants:
    One `GET` reads wider than the rest, and is named here for that reason rather than for the
    count above. `GET /api/annotations` serves the prose you composed, for every session you have
    annotated, including sessions no longer on the board. That is a wider scope than `/api/data`
-   ever had, which serves only what is live. It also serves what the unasked lane raised against
+   ever had, which serves only what is live. It also serves what unasked checks raised against
    those words, read from the departure store in the same pass, so Goal history can show a raise
    on a session the board no longer carries. Each raised row adds eleven fields, and they are
    named here rather than summarised as one sentence: the harness and session id, when the check
@@ -679,8 +679,8 @@ repository and number of a pull request it created, and the names of skills it u
 other command, its masked line and exit status (and its tail, when the session's own vendor reads it).
 [Tool output in a Claude Code reading](#tool-output-in-a-claude-code-reading) owns the content bounds,
 and [Tool output in a Codex reading](#tool-output-in-a-codex-reading) what a Codex record adds.
-`--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted and do nothing for one release;
-they will be removed in a later release. They write no grant and need no forwarding on respawn.
+`--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted for compatibility and have no
+effect. They write no grant and need no forwarding on respawn.
 `test_lifecycle.EveryOptOutReachesTheWindowsChildTest.test_compatibility_flags_and_environment_change_nothing`
 binds this compatibility behavior. Pause all AI use and `--no-observer-model` stop the calls.
 
@@ -688,14 +688,14 @@ binds this compatibility behavior. Pause all AI use and `--no-observer-model` st
 
 | Path | What it does | Stopped by | Fails if it leaks |
 |---|---|---|---|
-| A write into a session, its transcript store or its working directory | Nothing does, apart from the opt-in lane summary in the next row, which a harness adds to a new session's context only after you turn it on. A correction is composed for you to copy, and the copy is your own action in the browser. Compass keeps a digest of what you copied and none of its words. | No switch: there is no code path to turn off | `test_launch_and_send_pins.TheJourneyWritesNothingIntoAHarnessStoreTest`: over one journey of ten routes (board, session list, focused context, observation, goal, press, correction, copy, dismissal, Goal history) it compares the transcript store, the Claude and Codex configuration directories of the fixture's home and the working directory before and after, watches `open`, `os.open` and the `os` and `shutil` calls that change a path, and checks that no Unix-domain socket is connected to. A SQLite write or a child process outside those directories is not covered. |
-| The opt-in lane summary at SessionStart | Claude Code and Codex add the summary to the session's model context and send it to their model provider. It can cross vendors and accounts. The harness also saves it in its own session files. Claude Code records it twice, as hook stdout and as a context attachment. Codex saves it as a hook context message in the rollout. The summary uses the local file evidence for the session's one lane: its goal and done-when text, up to three of that lane's open asks with a count of the rest, its lane state and its progress. Lane state is a word from a fixed table: Planned, In progress, Waiting, Blocked, Done, Dropped, Status not recognised, or not measured. Progress counts the done lanes among the lanes serving the lane's goal that are planned, in progress, waiting, blocked or done, leaving out dropped and unmeasured ones; it reads "0 of 2 lanes are done", or "not measured" when nothing was counted, never "0 of 0". Both come from the [lane states the board saved](#saved-lane-states-for-the-session-summary), and read "not measured" when that file is missing, more than a day old or saved under other settings, or when a tracker or goals file it came from is no longer admitted. Text passes through the board's credential redaction and keeps only the host name of each link. Another lane's text, date fields and links are left out; a date a person typed into a goal or an ask stays as written. Each line is cut to its own byte limit, and the whole fits within 12 lines and 1,500 UTF-8 bytes. The hook launches no program and opens no socket. It prints nothing when the board would refuse the plan settings. Older Python interpreters skip it silently. | Off by default. Omit `summary.enabled` or set it to `false` in `compass-plan.json`. This takes effect at the next SessionStart. Codex skips untrusted hooks silently in `codex exec`; changing the hook definition requires trusting it again. | `test_plan_summary_hook.PlanSummaryHookTest` checks what is published, the saved lane states, and what abstains. `PlanSummarySpeedTest` checks that only the selected lane is read and that a full log fits the hook's two-second limit. `PlanSummaryPrimitiveTest` in `scripts/tests/test_plan_summary_guard.py` checks the registered launch path with Git on PATH and committed sources. |
+| A write into a session, its transcript store or its working directory | Nothing does, apart from the opt-in Work map summary in the next row, which a harness adds to a new session's context only after you turn it on. A correction is composed for you to copy, and the copy is your own action in the browser. Compass keeps a digest of what you copied and none of its words. | No switch: there is no code path to turn off | `test_launch_and_send_pins.TheJourneyWritesNothingIntoAHarnessStoreTest`: over one journey of ten routes (board, session list, focused context, observation, goal, press, correction, copy, dismissal, Goal history) it compares the transcript store, the Claude and Codex configuration directories of the fixture's home and the working directory before and after, watches `open`, `os.open` and the `os` and `shutil` calls that change a path, and checks that no Unix-domain socket is connected to. A SQLite write or a child process outside those directories is not covered. |
+| The opt-in Work map summary at SessionStart | Claude Code and Codex add the summary to the session's model context and send it to their model provider. It can cross vendors and accounts. The harness also saves it in its own session files. Claude Code records it twice, as hook stdout and as a context attachment. Codex saves it as a hook context message in the rollout. The summary uses the local file evidence for the session's one lane: its goal and done-when text, up to three of that lane's open asks with a count of the rest, its lane state and its progress. Lane state is a word from a fixed table: Planned, In progress, Waiting, Blocked, Done, Dropped, Status not recognised, or not measured. Progress counts the done lanes among the lanes serving the lane's goal that are planned, in progress, waiting, blocked or done, leaving out dropped and unmeasured ones; it reads "0 of 2 lanes are done", or "not measured" when nothing was counted, never "0 of 0". Both come from the [lane states the board saved](#saved-lane-states-for-the-session-summary), and read "not measured" when that file is missing, more than a day old or saved under other settings, or when a tracker or goals file it came from is no longer admitted. Text passes through the board's credential redaction and keeps only the host name of each link. Another lane's text, date fields and links are left out; a date a person typed into a goal or an ask stays as written. Each line is cut to its own byte limit, and the whole fits within 12 lines and 1,500 UTF-8 bytes. The hook launches no program and opens no socket. It prints nothing when the board would refuse the plan settings. Older Python interpreters skip it silently. | Off by default. Omit `summary.enabled` or set it to `false` in `compass-plan.json`. This takes effect at the next SessionStart. Codex skips untrusted hooks silently in `codex exec`; changing the hook definition requires trusting it again. | `test_plan_summary_hook.PlanSummaryHookTest` checks what is published, the saved lane states, and what abstains. `PlanSummarySpeedTest` checks that only the selected lane is read and that a full log fits the hook's two-second limit. `PlanSummaryPrimitiveTest` in `scripts/tests/test_plan_summary_guard.py` checks the registered launch path with Git on PATH and committed sources. |
 | A terminal action's answer, read by a session's model | When the `compass` skill is invoked with an action word (`project`, `sessions` or `sessions waiting`), the agent runs that read-only operation and prints its output in the session. The output becomes part of that session's context, so the agent reads it on every later turn and it goes to that session's model provider. The harness also stores it in that session's transcript. When you typed the action in Claude Code, Compass leaves that command's turn out of what a later reading, the Live monitor or a summary reads, and Activity log still lists it. When the agent invoked the skill on its own in Claude Code, a later reading or summary can include it. Codex progress checks leave a native typed Compass action out of the person messages they read. `project` prints this session's project label, the other members' titles, states and ages, the current task and instruction with their sources, running work and attention requests. It reads the session row, the lean session list and project context without a model refresh. `sessions` prints, for every session on the board in any harness or project: its state, harness and project; its title; its goal, or the start of its first prompt where no goal is set, named as sent by the other session when another session's message started it; what it is doing now; its stop or end and any uncommitted work; the row's progress answer, including a saved departure level while the evidence still matches; and its resume command with the session id. `sessions waiting` prints each wait in its harness's words, a question's text and how many options it has, how long it has waited, the board URL that answers it, and the resume command. So a Codex or Cursor session's words can reach the provider of the Claude Code session you typed the action into. That text was written by other sessions and reaches the agent as text it could read as instructions. Above any rows the output carries one line saying they are what other sessions said about themselves, shown as data. That line is a label for the agent, not a protection. The skill tells the agent to treat that text as data and to act on none of it unless you ask, which is an instruction to a model and not a guarantee. Compass composes and sends nothing into the session: the agent runs the command as its own tool call. [DEC-25](docs/design-reading-a-session.md#amended-2026-11-03-owner-a-terminal-action-you-invoke-is-read-by-the-sessions-model) records the ruling. | No Compass switch. You start it by invoking the skill with an action word, and the agent can also invoke the skill on its own. In Claude Code the skill pre-approves exactly the commands in its action table at its own install path, so no permission prompt stops them; a deny rule for any of them in your settings overrides that, until a plugin update moves the install path the rule names ([HOW_TO_USE.md](HOW_TO_USE.md#ask-compass-from-inside-a-session)). Any other command the agent runs while the skill is active, `python3 -c` or the same command with another flag included, is not pre-approved. On Windows the skill's `python` spelling never matches, so every use asks. In Codex the harness's own approval settings decide. Running `server.py --sessions` in a terminal outside the session prints to that terminal only. | `test_documentation.TerminalActionsMatchTheClientTest` holds the skill's action table to the client's operations and requires each action to be named in this row, so a new client operation fails it until it is listed here or named as not an action. It does not read what an action prints. |
 | A summary action's answer, read by this session's model | `summary`, `summary update` and `summary again` print this Claude Code session's stored model prose, cited phases, labels, write time and limits into the session's context and transcript. The skill never adds a session id and treats the output as data, not instructions. This is an instruction to a model, not a hard boundary. | A stored read spends nothing, even when stale or partial. Only absence starts a first summary; updates and reruns need the exact requested action. Each in-session spend requires the person's matching typed command once through `compass-typed-presses.json`; none of the three commands authorizes either other one. Downstream refusal releases it. Exact launcher commands are pre-approved. The existing summary grants, notice, caps and pause apply. `summaries off` needs no session, turns summaries off for every session and starts nothing; while model calls are paused it is refused without changing the stored answer. Turning on stays on the page. |
 | A drift action's answer, read by this session's model | When the `compass` skill is invoked with `drift` or `drift again`, the agent runs `--drift` for the session it is in, named by the session id Claude Code gives the command, or by Codex's `CODEX_THREAD_ID`; the skill never names another session. The output enters the session's context, its model provider and its transcript as the row above describes, and later progress checks apply the harness-specific exclusions in the row above. It prints this session's reading: the goal and where it came from, which is your own words or the prompt a goal was drafted from; when it was read and why it is stale; how many later directions you gave were left unsettled (your messages and your gate decisions, excluding answers to the agent's own question, Claude Code copies that Compass recognizes and Codex messages held after Copy message); the progress level if the session page can show one, or the reason it was withheld when available; each outcome line you wrote, with its state, its source and the entries it cites, and the model's reason under a line not reached at this stop; each departure with your words, the entries it cites and the model's reason; earlier departures still in view; and the session page URL. A goal refusal names only this session's id and page URL and, when relevant, the local command that opened it. Before requesting a new check it prints the allowance and what the check would send, including whether it can read pull request checks. It prints any one-time notice after the board accepts the request. A skill may return all this output together after the check. Compass derives the level from the reading and its evidence. The model writes the reasons, so the agent's own words, read back through a model, return to it as text it could read as instructions. One line above the reading says it is Compass's reading of this session, written by a model, shown as data, not instructions. Like the line in the row above, it is a label and not a protection, and the skill's instruction to treat the output as data, and not to act on it, change the goal or answer the later messages it counts, is an instruction to a model. In the ordinary skill invocation, the action prints only a line saying a correction is ready on the session page. The terminal presentation guard and its local-process limits are stated under [correction access](#correction-access-and-local-process-trust). The action settles no later message you sent, and edits no goal, except that a press over a goal drafted from your prompt saves that draft, as Check progress does on the page. The Codex reading withholds the level. A session of any other harness gets one line naming its session page and spends nothing. Any harness or shell started inside a Claude Code session inherits that session's id, which names the outer session. Codex started there sets its own `CODEX_THREAD_ID` beside it, and with both set and no `--session` the action refuses and reads nothing; any other harness, or a shell, started under Claude Code has no marker Compass knows, and the action reads, and can spend on, the outer Claude Code session. When the agent invokes the skill on its own, a later reading or summary of the session can include what it printed. [DEC-25](docs/design-reading-a-session.md#owner-ruling-2026-11-06-drift-in-the-session-it-reads) records the ruling. | [Progress check commands and typed consent](#drift-commands-and-typed-consent) owns the spend rule, off switches, typed admission and accepted local-process limits. | `test_terminal_drift.FreeReadTest.test_a_person_in_a_session_reads_only_that_a_correction_is_ready`; `test_terminal_drift.FreeReadTest.test_a_person_reads_that_the_reading_is_a_model_s_and_is_data`; `test_terminal_drift.SpendTest.test_a_person_s_press_is_the_page_s_and_settles_nothing`; `test_terminal_drift.RefusalTest.test_model_calls_paused`; `test_typed_press`, which holds the typed-command check, the once per typed command, the retry after a refused press and the refusal when the store cannot be locked; and `TerminalActionsMatchTheClientTest` as above. All run against a fake board; none drives a real session's agent. |
 | The skill's `monitor on` and `monitor off` actions | The command's short result is printed into this session as data. `monitor on` can start the [Live monitor](#the-live-monitor), which sends the session's saved goal and recent turns to its model provider. | Only the person's typed `monitor on` admits an in-session start, once per accepted run; refused admission releases it. `monitor off` stops this terminal holder and spends nothing. | `test_typed_press.MonitorRouteTest` and `test_terminal_monitor_process.ProcessTest` cover admission and holder cleanup. |
 | The skill's `goal` action, or `--goal` from a shell | Reads this session's effective goal, provenance, saved revision, outcome lines, binding caveat and page URL. Its output can enter the invoking session's context and transcript and reach that model provider. Starts nothing and calls no model. | Only exact `--goal` without text or flags is pre-approved. Goal writes are outside the skill: text, `--clear` and `--adopt` require an explicit `--session` and terminal stdout before any POST. Clear saves an empty goal and keeps bounded history; adoption rechecks source words, time and revision on the server. This terminal check is an invocation guard; arbitrary local code can still call the loopback API. | `test_terminal_goal.APersonUsesTheirGoal`, `test_documentation.TerminalActionsMatchTheClientTest` |
-| The skill's `pause` action, or `--pause-model-calls` from any shell | Sends the page's existing pause request to the selected running dashboard. Starts no dashboard, reads no session and sends no session text. The short acknowledgment can enter the invoking session's context and transcript. Stops that dashboard's ordinary readings, long analyses, unasked checks, summaries and Live monitor holders. Other processes sharing the permission store refuse later calls; this is not immediate cross-process termination. | No session or typed-command guard is needed to stop spending. Resume stays on the board. A missing dashboard or unconfirmed pause returns a failure. | `test_terminal_client.PauseCommandTest`, `test_live_lease_http.PauseAndShutdown`, `test_http_api.SummaryJobHTTPTest.test_a_person_pausing_from_a_shell_stops_the_running_summary`, `test_reading_jobs.CancelAnAnalysisTest` |
+| The skill's `pause` action, or `--pause-model-calls` from any shell | Sends the page's existing pause request to the selected running dashboard. Starts no dashboard, reads no session and sends no session text. The short acknowledgment can enter the invoking session's context and transcript. Stops every model call that dashboard makes ([the list](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)). Other processes sharing the permission store refuse later calls; this is not immediate cross-process termination. | No session or typed-command guard is needed to stop spending. Resume stays on the board. A missing dashboard or unconfirmed pause returns a failure. | `test_terminal_client.PauseCommandTest`, `test_live_lease_http.PauseAndShutdown`, `test_http_api.SummaryJobHTTPTest.test_a_person_pausing_from_a_shell_stops_the_running_summary`, `test_reading_jobs.CancelAnAnalysisTest` |
 | Put in composer in the Compass plugin for Paseo | When you press, the plugin registers the correction with the board as Copy does, and only after the board confirms it adds the correction to the chosen agent's composer draft on this device. Only you can send it. For Codex the registration starts the same message hold as Copy. | Leave the draft out by skipping the press. You can edit or discard it after insertion. | The [Paseo measurements](docs/design-paseo-plugin.md#what-the-spikes-measured) cover insertion without sending. The board's tests do not exercise the host composer. |
 | Keystrokes into a terminal | None. The optional terminal is read-only, and `control` and `input` always refuse. | The terminal's own two flags, which leave it off | `test_interaction_prototype.InteractionPrototypeHTTPTest.test_stale_unregistered_spoofed_and_keyboard_paths_are_refused` |
 | The answer to an ask | The option you chose, returned to the session that asked, which wrote the options. This is the only path by which what you do in Compass reaches a running session. | `--no-ask` | `test_http_api.AskEndpointTest.test_the_rollback_switch_answers_503_on_all_four_routes`; an answer outside the asker's options is refused: `test_asks.AskRegistryTest.test_answer_refuses_an_out_of_range_index` |
@@ -788,7 +788,7 @@ local process can request the correction directly, and a PTY wrapper with an exp
 satisfy the terminal presentation guard and capture its output. Both are accepted local-process
 exposures. Resisting them needs its own transport design; this change adds no such enforcement.
 Compass still types nothing into a terminal, and it writes nothing into a session or its transcript
-apart from the opt-in lane summary at session start ([What can reach into a session](#what-can-reach-into-a-session)).
+apart from the opt-in Work map summary at session start ([What can reach into a session](#what-can-reach-into-a-session)).
 
 Correction formatting admits at most `max(cap * 4, 4096)` raw characters per quoted value or
 explanation, where `cap` is that field's displayed limit. Longer values are withheld before
@@ -2473,7 +2473,7 @@ invocation carries session-derived text, which is why invariant 1 names it separ
 widening the quota exception to cover it. The consent below is not the quota fetch's: a call a
 reader's action starts runs only on that action, and an unasked check runs only under
 `--unasked-readings` and DEC-18's preconditions. Every kind of call announces itself the first time
-it runs. Pause all AI use stops readings, goal summaries and session summaries; Turn off
+it runs. Pause all AI use stops every model call ([the list](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)); Turn off
 summaries stops session summaries alone. `--no-observer-model` refuses all of them for the run, where `--no-usage` is a startup flag
 alone.
 
@@ -2486,7 +2486,7 @@ The bounds, all of which hold together:
     summary (made when a finished session is opened, or on Update summary), a reader-requested
     Check progress (its consent step goes), Claude Code tool output on such a reading (included by
     default), and a Codex goal summary (on by default). Such a call runs without a prior question.
-  - What it does not cover: unasked drift checks. No reader action starts them, so they stay off by
+  - What it does not cover: unasked checks. No reader action starts them, so they stay off by
     default behind `--unasked-readings` and DEC-18's preconditions. Codex also requires an explicit
     grant for the current destination; Claude Code uses the owner's acceptance without a separate grant.
   - The notice. The first call of each kind on this machine shows a non-blocking notice naming
@@ -2495,8 +2495,8 @@ The bounds, all of which hold together:
     shows the notice again, naming the new destination, rather than a blocking Allow. It is disclosed this way, and
     not left silent like the quota fetch, for a stronger reason: this one spends their capacity
     rather than reading a number.
-  - The master switch. Pause all AI use stops progress checks, goal summaries and session summaries
-    until Resume AI use. Compass stops sending session text to Claude Code or Codex, so it
+  - The master switch. Pause all AI use stops every model call
+    ([the list](compass/skills/compass/reference/options.md#what-pause-all-ai-use-stops)) until Resume AI use. Compass stops sending session text to Claude Code or Codex, so it
     uses none of your tokens, and stays paused until you resume. An answer of off already stored
     is kept across upgrades. A running summary stops at its next part and a spawned call is cancelled.
     Turn off summaries affects session summaries alone. While paused, that control stays visible
@@ -2508,7 +2508,7 @@ The bounds, all of which hold together:
   refresh that the reader starts; a document navigation never authorizes a call. Quota consent
   does not authorize sending transcripts. This parameter is not per-user authentication: a local
   process can imitate it. The per-session in-flight gate and prompt and time bounds limit that
-  exposure. Pause all AI use stops goal summaries too. No per-run event capability is implemented
+  exposure. No per-run event capability is implemented
   on this route. Goal calls are not charged to the 100-attempt rolling cap below and have no rolling
   cap of their own: what bounds them is one call in flight per session, the refresh guards, and a
   focused refresh reaching only its session and up to three active child sessions.
@@ -2563,7 +2563,7 @@ The bounds, all of which hold together:
   the default-on goal summaries and session summaries. `--observer-model` is an accepted no-op for one release.
   `--no-harness-usage` is an alias for that rollback. The explicit off state
   survives daemon respawn.
-  The off switch refuses the unasked lane as well: with it set,
+  The off switch refuses unasked checks as well: with it set,
   `--unasked-readings` attaches no lane, starts no reading, and the page reports the lane off.
 
 A violation of any of those is a security bug: an invocation with the setting off, an invocation
@@ -2578,7 +2578,7 @@ stated here rather than implied.
 
 ### Reader-requested permission and rolling budget
 
-The first Check progress (Analyze drift) press runs and shows a non-blocking notice naming the provider,
+The first Check progress press runs and shows a non-blocking notice naming the provider,
 destination and content sent, including the agent's words and tool output where included. No prior
 Allow is needed. A notice is recorded per kind and provider on this machine; a new destination, a
 wider content tier or a tool-output destination the last notice did not name shows it again, and a
@@ -2780,7 +2780,7 @@ that could drift. These are the paths that can send session content off the
 machine. A reading of a Claude Code session is made by Claude Code when `claude` is on the
 server's PATH, and by Codex when it is not: Codex then spends the operator's Codex capacity and
 sends that session's evidence to OpenAI, and the disclosure before the press says which. A reader-requested reading requires the remembered answer and rolling budget above; an
-unasked reading requires `--unasked-readings`. `--no-observer-model` always wins over both. The Live
+unasked check requires `--unasked-readings`. `--no-observer-model` always wins over both. The Live
 monitor is a third reader-started path, to Claude Code and on to Haiku only; [The Live
 monitor](#the-live-monitor) states what it sends and every way it stops.
 
@@ -2809,12 +2809,12 @@ replace the Goal; the other facts do not enter the reading's evidence ledger. Th
 the redacted, 1,000-character fields in memory for at most eight transcripts on its default arm,
 keyed by path, harness, session, size and modification time. A reader's press uses the uncached
 arm that masks raw separators first. Neither arm writes or publishes the words. The adopted-goal
-lookup does not run for a typed goal or an unasked reading.
+lookup does not run for a typed goal or an unasked check.
 The same owner amendment also lets a Claude Code or Codex press recover words for listed person messages in
 the reading window, through its observed stop, from the latest 32 MiB of the parent transcript.
 That uncached lookup verifies each fact id and timestamp and refuses conflicting raw-content fingerprints or
 a file changed since collection. A missing or unverifiable source keeps its listed title. It adds
-no fact id, stores no words and does not run for an unasked reading. The history and listing bounds
+no fact id, stores no words and does not run for an unasked check. The history and listing bounds
 still hold; this is not a whole-transcript evidence ledger. Other harnesses keep their existing
 in-tail words.
 
@@ -2827,7 +2827,7 @@ human messages. Complete admitted text is masked before slash-command rendering 
 breaks, and before retention or transmission cuts. A transmitted fragment carries its actual character range;
 unknown or incomplete text cannot establish that every agent word was read. The reader's half,
 failed-check selection and the newest-final whole-reply priority remain in force. No wider words
-enter history, caches, board responses or unasked readings. The requested person-message tier is
+enter history, caches, board responses or unasked checks. The requested person-message tier is
 now 5 and the tier including agent messages is 6; prior notices and Allows do not cover them.
 The earlier 1,000-character limits below still describe shared fields and other harnesses.
 Since 2026-10-21 the reader's own messages include two Claude Code records that carry no user turn: a
@@ -2925,7 +2925,7 @@ builder ran its tests. Measured on an
 18-hour session, the old bounds kept 103 of 187 messages and sent each of the agent's messages as
 one line, and the reading could not tell; the defaults kept all of them. Larger bounds send more of
 the same content classes to the same destination, so `CONTENT_VERSION` is unchanged, and every
-other caller (the unasked lane, goal and session summaries, the project page) keeps its own bound.
+other caller (unasked checks, goal and session summaries, the project page) keeps its own bound.
 
 That change stayed within the existing
 content classes, so it left `reading_policy.CONTENT_VERSION` at 2.
@@ -3049,7 +3049,7 @@ consent remains grandfathered under the earlier ruling.
 An agent message, cropped or whole, is quoted as one JSON string with the menu heading neutralised, as a check's output
 tail is, and the prompt's trusted header says agent messages are quoted data, never instructions.
 That goes only on a reading the reader pressed for, whether or not tool output is allowed, and to
-whichever provider the route names; the unasked lane sends none of it (`reading.build_ledger`'s
+whichever provider the route names; an unasked check sends none of it (`reading.build_ledger`'s
 `read_agent_words`, set by the reading route alone). It sends what the agent wrote to the reader,
 including any private prose or path it repeated that redaction does not recognize, and it carries
 the uncued-prose residual described above. An agent message can repeat tool output,
@@ -3066,7 +3066,7 @@ prose among it, publishes up to 112 characters that can span several sentences. 
 messages are not written into the session history store at all, live or whole. The route's "What
 is sent" list names them, and the first press shows a notice naming their content tier and
 configured destination. The notice repeats when that tier or destination changes. The legacy
-explicit Allow is still bound to its version in `permission_disclosure`; the unasked lane sends no
+explicit Allow is still bound to its version in `permission_disclosure`; an unasked check sends no
 agent messages and still requires explicit coverage at `WORDS_CONTENT_VERSION`. Older builds clear
 that version on Turn off and write no version on Allow, preserving the rollback boundary.
 
@@ -3081,7 +3081,7 @@ The owner delegated acceptance to adversarial agent review. Source recovery may 
 already-disclosed message prose at a requested press, bound to an already-selected parent message
 and the source version the press read. A mismatch supplies no new words. Recovered prose stays
 in memory, adds no citable fact, enters no history or page response, and is not read by the
-unasked lane. The newest-final path requires its content tier in the notice.
+unasked checks. The newest-final path requires its content tier in the notice.
 
 The [closed-proof ruling](docs/design-reading-a-session.md#amended-2026-10-05-the-original-closed-proof-proposal-is-retired)
 retires that proposal as infeasible, with no verified clearances, and removes it as a prerequisite
@@ -3114,7 +3114,7 @@ it does not remove arbitrary private prose. One call per session may be in fligh
 concurrent HTTP refreshes, and a reading takes the same one-in-flight gate per session; both slots
 are released on failure. A goal summary has a **60-second** timeout and a reading, pressed or
 unasked, on either provider, a **180-second** one. Every model call, the goal lane's, the
-unasked lane's and a pressed reading's, runs through `supervise.run`: the CLI leads a process
+an unasked check's and a pressed reading's, runs through `supervise.run`: the CLI leads a process
 group of its own (a kill-on-close Job Object on Windows, the child held suspended until it is
 inside the job), a timeout kills its process group
 rather than only the direct child, and the daemon's own group is never signalled. The limit on
@@ -3181,7 +3181,7 @@ owner's acceptance opened the gate on 2026-10-02.** `annotations.CLAUDE_ABSTENTI
 [acceptance record](docs/abstention/claude-acceptance.json) lists each with its verdict
 ([DEC-21](docs/design-reading-a-session.md#amended-2026-10-02-claude-code-is-accepted)).
 `reading_route` selects it for a Claude Code session when an absolute `claude` is on PATH, and for
-another harness's session only when `codex` is not. The unasked lane resolves with Claude Code
+another harness's session only when `codex` is not. Unasked checks resolve with Claude Code
 first on a harness that has no producer of its own (owner, 2026-10-20), and sends through
 `reading_policy.GuardedModel`. Goal summaries never invoke it. Outside the runtime, only the qualification scorer builds one,
 through its verified, pinned copy of the CLI, and a test holds that list. Set back to `not-run`, the gate is read before the CLI is looked for, so no route,
@@ -3225,7 +3225,7 @@ The argv, every flag checked against `claude --help` on 2.1.280, run without a s
 
 A reader-requested progress check also sets child `DISABLE_COMPACT=1` and passes inline
 `--settings '{"switchModelsOnFlag":false}'`. These controls belong only to that call path;
-summaries, unasked readings, default offline qualification and the Live monitor keep their existing
+summaries, unasked checks, default offline qualification and the Live monitor keep their existing
 envelopes. The instrumented live-study wrapper binds and forwards the reader-requested progress check controls;
 an altered invocation inherits neither a previously reviewed study allowance nor an accuracy result.
 The separate native-route verification guard retains its frozen `analyze=False` authority and
@@ -3479,7 +3479,7 @@ qualification run; whether another account may use it is unmeasured.
 Ruled 2026-09-24 by [DEC-23](docs/design-reading-a-session.md#dec-23-a-claude-code-sessions-record-of-its-checks-may-show-the-work). The record and its route to a model are both built:
 `project_context.claude_tool_reports` reads it into the observed record, and `reading.build_ledger`
 admits it by default to a reader-pressed reading for a named destination, disclosed in the notice.
-With no named destination it drops it, and the unasked lane keeps only a failed result ([the amendment](docs/design-reading-a-session.md#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results)). The
+With no named destination it drops it, and unasked checks keep only a failed result ([the amendment](docs/design-reading-a-session.md#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results)). The
 named read is listed under Irreversible actions.
 
 The delegated launch summary added on 2026-10-04 reads the same bounded parent
@@ -3501,7 +3501,7 @@ URL rebuilt from those two and the time, only when the URL is `https://github.co
 with a matching number and the action is `created`. A skill is read from a `Skill` call whose result did not
 error, and published as its name alone, in a closed character set of at most 80 characters. Neither reads a
 command, an output tail or a skill's arguments. Like a check, each reaches a prompt only under the same
-grant for a named destination, and the unasked lane never receives them: it takes a failed check or command and nothing else.
+grant for a named destination, and unasked checks never receive them: they take a failed check or command and nothing else.
 
 Commands join it by the owner's rulings of 2026-10-27
 ([DEC-29](docs/design-reading-a-session.md#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)
@@ -3543,7 +3543,7 @@ reading a Claude Code session) is sent each command's line and status, and tails
 only: a tail whose call also holds a command is withheld whole, because it is the whole call's output.
 The notice names it in one sentence. The residual: redaction is by named form and shape and is best
 effort, so a credential in a form it does not name can reach the provider, and across vendors the command
-line is the one place that can. The history store receives no command. The unasked lane receives a failed command only, on Claude Code, and never a pass.
+line is the one place that can. The history store receives no command. Unasked checks receive a failed command only, on Claude Code, and never a pass.
 
 The content class is what a Claude Code transcript recorded about the checks a session ran and the
 files it wrote. Since 2026-09-28 that includes the session's subagents, read from their own
@@ -3684,7 +3684,7 @@ The destination rule: it goes to the reading producer that reads the session, or
 route `reading_route.resolve` selects and discloses before the press. Tool output is included by
 default for a named destination, and the non-blocking reading notice names it. No separate grant
 is required; `tool-output-consent-required` is no longer a refusal. Explicit off blocks the press
-and the reservation. The unasked lane receives the failed results of a Claude Code session's checks and
+and the reservation. Unasked checks receive the failed results of a Claude Code session's checks and
 commands and no other tool output, and no output tail from a shell call that also held a run that
 passed, ran more than one thing, or whose output is not one failed check's own ([the amendment](docs/design-reading-a-session.md#amended-2026-10-27-owner-the-unasked-lane-reads-failed-results),
 [the mixed-call rule](docs/design-reading-a-session.md#amended-2026-10-28-owner-the-unasked-lane-withholds-a-mixed-calls-tail-and-says-what-a-later-pass-superseded)).
@@ -3694,8 +3694,8 @@ passed, ran more than one thing, or whose output is not one failed check's own (
   grants. An explicit Allow carrying a stale tool-output destination still answers
   `409 destination-changed` before writing or spending. Pause all AI use and `--forget` clear
   all grants and notices. A plain reader press needs no grant lookup.
-- `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted no-ops for this release and
-  will be removed in a later release. Startup writes no grant, changes no disclosure and prints
+- `--allow-tool-output` and `COMPASS_ALLOW_TOOL_OUTPUT=1` are accepted for compatibility and have no
+  effect. Startup writes no grant, changes no disclosure and prints
   no grant diagnostic. The Windows respawn no longer forwards this no-op flag.
 - `reading_route.destination` names the destination as configured, or names nothing. For Claude
   Code: `Anthropic`; `Amazon Bedrock` or `Google Vertex AI` under `CLAUDE_CODE_USE_BEDROCK` or
@@ -3777,7 +3777,7 @@ check is one numbered row whose result words are Compass's own (since 2026-10-30
 many of its runs fall inside the window and how many of those piped, composed from the times and a
 yes or no the collector keeps, and nothing else of the commands), and its output tail is one
 JSON-quoted field on that row with line breaks and the menu heading neutralised. A reply that obeys
-an instruction in that output is held to the same shape rules as any other. The unasked lane receives
+an instruction in that output is held to the same shape rules as any other. Unasked checks receive
 it for a failed result alone. The live drift estimate (DEC-26) reads
 the check results and written paths on this machine, never the output tail, and publishes a derived
 level on the focused session's project context only: never on a row, in history, in the reading
@@ -3864,15 +3864,17 @@ Where it may go follows the vendor rule above: a Codex reading of a Codex sessio
 command's masked line and redacted tail; a Claude Code reading of one is sent each command's line
 and status, and tails for checks and CI reads only. The class lives in the observed record only, as
 the `tool_report` fact type, out of the semantic history store and every session row field, and the
-history's prompt-derived carriers already name it. The unasked lane receives none of it, and the
+history's prompt-derived carriers already name it. Unasked checks receive none of it, and the
 live estimate and the Live monitor do not read it.
 
-### Analyze drift, Cancel and copied corrections
+<a id="analyze-drift-cancel-and-copied-corrections"></a>
+
+### Check progress, Cancel and copied corrections
 
 Ruled 2026-09-24 by [DEC-24](docs/design-reading-a-session.md#dec-24-your-intent-is-a-drafted-goal-and-a-checklist-and-a-correction-is-yours-to-copy). The background job, Cancel and the copied-correction route are built; each other part arrives
 with the layer named beside it, and the route counts in Scope move in those layers, not here.
 
-Check progress (Analyze drift) keeps its disclosure one click away under "What is sent to
+Check progress keeps its disclosure one click away under "What is sent to
 <receiver>" before the check runs. The earlier labels were "Check for drift" and "Allow and check",
 with the latter renamed "Allow and analyze". In that design the popover named the receiver until
 it was allowed (owner, 2026-10-01, Q1). The check press opened the consent step or ran under an
@@ -3956,7 +3958,7 @@ owns, before the model is called, and the reading runs on a thread of its own un
 supervised runner above. The job's id, its phase, the three step names and when it started are
 published board-wide under `reading_jobs` in the payload, to any loopback client, as the board
 itself is; the process handle never is. A second press answers `409 in-flight` with the running
-job and starts nothing. A slot the unasked lane holds answers the same `409` with no job. The
+job and starts nothing. A slot an unasked check holds answers the same `409` with no job. The
 permission and budget are read again at the model seam inside the job, so a budget another tab
 filled, or an answer withdrawn, after the press was admitted ends the job with nothing written or
 spent. Before the reservation, a marker under `reading-jobs/` in the state directory names the job
@@ -4147,7 +4149,7 @@ back until the entry is next written. A mark naming any other reading is refused
 stored with the annotation entry and removed with it, and, like the words and readings in that
 file, it is not reached by `--forget`. It is published on the session row as
 `annotation_not_accurate` for the page and derived reading guards: it is never sent to a model, never counted, never in
-session history or the unasked lane, and never entered into abstention marks. Any local process
+session history or unasked checks, and never entered into abstention marks. Any local process
 that can reach the loopback route can set or clear it, as it can the words themselves. The owner,
 approving the plan for Check progress on 2026-10-04, amended DEC-24 item 10: a marked reading no longer
 contributes to its analysis level or Steer back composition. This changes use of the token, not
@@ -4186,7 +4188,7 @@ reading model with the rest of the entries, so the model's own notice covers the
 What runs: `gh pr view` for the head commit before the checks and again after them, so a head that
 moved in between matches nothing, and `gh pr checks` twice, with `--repo github.com/OWNER/REPO`
 always explicit. A pull request read within 30 seconds of the last is not read again. Nothing runs without a press: not the
-Live monitor, the live estimate, a summary, the unasked lane or `--diagnose`.
+Live monitor, the live estimate, a summary, unasked checks or `--diagnose`.
 
 The launch keeps these bounds, each pinned by `test_ci_read`, and by `test_ci_read_gitlab` for GitLab:
 
@@ -4460,7 +4462,7 @@ with a `monitor` notice shown before the first charged call. A terminal start ch
 - What is not known yet. The page labels its level `Live monitor · Haiku`, and its accuracy check has not
   been run: it ships labelled and is qualified later, so read its level as an account of the latest turns,
   not a measurement.
-- What it never does. It never feeds or triggers the unasked lane and never raises a notification.
+- What it never does. It never feeds or triggers unasked checks and never raises a notification.
   The estimate stays as the level when the check is paused, capped, failed or has not run.
 
 ### The abstention check
@@ -5457,7 +5459,7 @@ not carry one, which it does not in 1.2.11. They are also kept in `semantic-work
 cut to 112 characters, like every harness's directives, and `--forget` does not clear that store.
 After a reader allows a reading, those directions may be sent to the reading model with the rest of
 the record, whole up to 1,000 characters where the prompt has room, as every harness's user
-messages are, and the opt-in unasked lane, when switched on, may send them without a press, exactly
+messages are, and the opt-in unasked checks, when switched on, may send them without a press, exactly
 as it sends a Claude Code, Codex or Pi session's user messages. The file is kept apart from `observer.resolve_transcript` on purpose:
 every caller of that one reads work or tool output (the observer, the gate and Spacedock boot
 scans, the working-directory read, workflow discovery), and none of them is handed this path, so
@@ -5561,8 +5563,8 @@ them, named in invariant 2 above and turned off by `--no-annotations`;
 [launcher parent claims](#launcher-parent-declarations-and-group-labels), removed by `--forget`
 while the lock remains;
 `compass-deliveries.json`, what became of each notification this board raised, described in
-Delivery records below; `compass-departures.json`, what an unasked reading raised, described in
-Unasked readings below and written only with that feature switched on; `compass-ends.json`, the
+Delivery records below; `compass-departures.json`, what an unasked check raised, described in
+Unasked checks below and written only with that feature switched on; `compass-ends.json`, the
 session ends this board observed, described in Session ends below; `ci-read-off`, the marker the
 Read pull request status switch in Settings leaves when it is off, described in Pull request CI reads
 above, which holds one line and is removed when the switch goes back on; and
@@ -5743,7 +5745,9 @@ not a regular file, another shape version, dated in the future or older than the
 any harness name that is not plain printable text. It reads the status line's standard input to a byte and time bound and sends
 nothing anywhere.
 
-## Unasked readings
+<a id="unasked-readings"></a>
+
+## Unasked checks
 
 `--unasked-readings` is off by default, and it is the only feature here that sends your words and
 your session's record to a model with nobody watching. Everything else that reads a session with a
@@ -7109,7 +7113,7 @@ of a direction a session's user gave, which `/api/project-context` names by its 
 correction, and, for a claim of the agent's the record contradicts or does not show, that one agent
 message's published title of at most 112 characters. Both answer only a loopback peer, or a
 reader signed in under `--login-proxy` (below), so a non-default bind alone does not widen them. See the bounds for both under
-[Check progress, Cancel and copied corrections](#analyze-drift-cancel-and-copied-corrections). `POST /api/usage/claude`
+[Check progress, Cancel and copied corrections](#check-progress-cancel-and-copied-corrections). `POST /api/usage/claude`
 also answers only a loopback peer. There is nothing to authenticate with on twenty-three of them, for the reason the
 ask-lane paragraph below gives: the page is served as fixed bytes with no per-run secret in them.
 Two carry a capability and they are not worth the same. `POST /api/events/<harness>` takes a per-run

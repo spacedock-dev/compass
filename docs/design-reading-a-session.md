@@ -5094,7 +5094,7 @@ The next check still reads the session. A Codex `$compass` action is excluded at
 message admission, before text is flattened. Rollout replacement and partial lines cannot
 move the window. The store keeps session IDs, times and the completion identifiers needed to
 order a Copy against earlier checks. The
-[security contract](../SECURITY.md#analyze-drift-cancel-and-copied-corrections) covers errors and
+[security contract](../SECURITY.md#check-progress-cancel-and-copied-corrections) covers errors and
 retention.
 
 When the board cannot classify a Codex message, the reader still sees it in Activity. Progress
@@ -7000,7 +7000,7 @@ a later intent save. The earlier correction put a later direction into 57 of 83 
 The owner also amended item 10: marking a reading Not accurate removes that reading from the
 analysis level and from correction composition. Independent recorded facts may still offer a
 correction, and the live estimate still reads them. The reading and mark remain stored; clearing
-the mark restores the reading. [SECURITY.md](../SECURITY.md#analyze-drift-cancel-and-copied-corrections)
+the mark restores the reading. [SECURITY.md](../SECURITY.md#check-progress-cancel-and-copied-corrections)
 owns the token and its exposure.
 
 ### Amended 2026-10-14 (owner): the correction names the entry

@@ -28,7 +28,7 @@ The guides are moving here one at a time. Until a guide moves, its link opens it
 
 ## 4. Check on your work
 
-- [Analyze a session](../../HOW_TO_USE.md#analyze-a-session)
+- [Check progress](../../HOW_TO_USE.md#check-progress)
 - [When Claude Code settings stop a check](../../HOW_TO_USE.md#when-claude-code-settings-stop-a-check)
 - [List a project's checks](../../HOW_TO_USE.md#list-a-projects-checks)
 - [Read a GitLab merge request's pipeline](../../HOW_TO_USE.md#read-a-gitlab-merge-requests-pipeline)

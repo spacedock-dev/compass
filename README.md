@@ -11,7 +11,7 @@ Run as many coding agents as you like. Compass tells you which ones need you, wh
 and when it is safe to walk away. One local screen, every harness you use, and nothing leaves your
 machine that you cannot switch off.
 
-Open a session, set a goal and press Check progress (Analyze drift) to compare its recorded work
+Open a session, set a goal and press Check progress to compare its recorded work
 with your goal. How goals work on the Goal card explains what the check reads and where it stops,
 including what it can read against when you haven't described what done looks like. The Claude reader's
 accuracy check has not passed, and its latest correction is unmeasured, so read a level as an
@@ -38,7 +38,7 @@ This repo contains one plugin, `compass`, the agent cartography dashboard skill.
 
 Before 2.0, `--unasked-readings` checked only Codex sessions, and it waited for a Codex permission first. Since 2.0 it also checks Claude Code sessions, and those checks need no separate permission. If you started Compass with the flag before 2.0, Claude Code sessions are now included.
 
-Each Claude Code check sends the goal you typed, your messages in that session, and any check or command that failed, with its exit status and the end of its output. It does not send the agent's replies or the checks that passed. Compass runs the Claude Code CLI on your machine, so the words reach Anthropic under your own Claude Code sign-in and count against your AI allowance. [SECURITY.md](SECURITY.md#unasked-readings) states the exact limits, and [MANUAL.md](MANUAL.md#model-use-and-quota) owns the flag.
+Each Claude Code check sends the goal you typed, your messages in that session, and any check or command that failed, with its exit status and the end of its output. It does not send the agent's replies or the checks that passed. Compass runs the Claude Code CLI on your machine, so the words reach Anthropic under your own Claude Code sign-in and count against your AI allowance. [SECURITY.md](SECURITY.md#unasked-checks) states the exact limits, and [MANUAL.md](MANUAL.md#model-use-and-quota) owns the flag.
 
 The flag is still off by default. Pause all AI use in the page, or start Compass with `--no-observer-model`, to stop checks.
 
@@ -156,9 +156,15 @@ codex plugin add compass@compass-marketplace
 
 Restart Codex after installation.
 
-Installing the plugin is most of the setup. What is left is configured by hand, because a plugin
-cannot write it for you: the ask-lane MCP server, Claude's lifecycle hooks, Antigravity's status
-line. See [HOW_TO_USE.md](HOW_TO_USE.md) for one procedure per task.
+Installing the plugin is most of the setup. What it registers and what is left to you, per harness:
+
+| Harness | The plugin registers | Left to you |
+|---|---|---|
+| Claude Code | The ask-lane MCP server and ten lifecycle events | Optional: the `Notification` hook, for permission prompts with no tab open, and a `SessionEnd` hook beside it |
+| Codex | Eight lifecycle events | Approve the hooks when asked; register the ask-lane MCP server |
+| Antigravity | Two lifecycle events | Optional: the status line |
+
+See [HOW_TO_USE.md](HOW_TO_USE.md) for one procedure per task.
 
 ---
 
@@ -187,16 +193,13 @@ already write, never changes them, and serves one dashboard at `http://127.0.0.1
 
 Six kinds of traffic can leave your machine, and you can switch off each one. The quota reading
 is on by default: it sends your login token to your vendor, and no session content. Model calls, CI
-check reads and counts-only reach nudges start from something you do. Declaring a tracker source for Work map
-enables automatic reads through its installed CLI, such as `gh` for GitHub. Run with
-`--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off **Look for new versions once a day** in Settings or run with
-`--no-update-check` to stop it. It requests the plain release URL with no query string and sends only a
-`compass/<version> (<os>; <arch>[; ci][; internal])` User-Agent beyond urllib's standard headers,
-with no identifier or session content. The route counts the lookup itself from its headers.
-spacedock.md counts checks in PostHog without an IP and in Plausible
-with the caller's IP and user agent; CI-marked checks are not counted. Plausible stores neither and
-derives approximate location from the address. See
-[SECURITY.md](SECURITY.md#scope) for all six. The server listens only on `127.0.0.1`. `--host`
+check reads and counts-only reach nudges start from something you do. A tracker source for Work map
+enables automatic reads through its installed CLI, such as `gh` for GitHub. Use
+`--no-plan-trackers` to stop those reads. The daily release lookup is also on by default. Turn off
+**Look for new versions once a day** in Settings, or use `--no-update-check`. What each
+one sends, and how to stop it, is in
+[What can leave your machine](docs/how-it-works.md#what-can-leave-your-machine);
+[SECURITY.md](SECURITY.md#scope) is the authority on all six. The server listens only on `127.0.0.1`. `--host`
 exposes it to your network with no password, so read that section before you use it.
 
 [How Compass works](docs/how-it-works.md) walks through a progress check in the example, lists
