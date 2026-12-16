@@ -205,6 +205,7 @@ class Entry:
     ordinal_sub: int | None
     source: str
     summary: str = ""
+    read_only: bool = False
     ci_counts: bool = False
     compass_turn: bool = False
     codex_held: bool = False
@@ -321,7 +322,8 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
                 fact.get("type") == "user_message"
                 and session.get(codex_holds.PROMPT_FIELDS, []) is None
             ),
-            work=_work_on(session.get("harness"), fact.get("type")),
+            read_only=(read_only := reading.read_only_report(fact)),
+            work=not read_only and _work_on(session.get("harness"), fact.get("type")),
             result=_text(fact.get("result")),
             earlier_failed=fact.get("earlier_failed") is True,
             before_last_change=fact.get("before_last_change") is True,
@@ -335,7 +337,6 @@ def work_entries(session: dict[str, Json], semantic: Json) -> list[Entry]:
             answer=reading.answers_agent_question(fact),
         )
         for fact in mine
-        if not reading.read_only_report(fact)
     ]
 
 
@@ -602,6 +603,7 @@ def entry_numbering(
     if payload.get("annotate") is True:
         start = _number(session.get("annotation_window_start"))
         opened = start if start is not None and start > 0 else None
+    entries = [entry for entry in entries if not entry.read_only]
     ordinals = any(entry.ordinal is not None for entry in entries)
     numbered: list[tuple[Entry, str]] = []
     earlier: list[Entry] = []
@@ -762,7 +764,9 @@ def check_supports(  # noqa: PLR0911 - one return per kind of entry, as the page
             )
         )
     report = entry.type == "tool_report"
-    if entry.subject in ("command", "ci_command") and (not report or entry.cannot_fail):
+    if entry.subject in ("command", "ci_command") and (
+        not report or entry.cannot_fail or entry.read_only
+    ):
         return False
     if not report and entry.subject != "check":
         return not (entry.type == "result" and entry.source.startswith(_PI_CHECK_SOURCE))

@@ -47,7 +47,6 @@ import math
 import os
 import re
 import secrets
-import shlex
 import threading
 import time
 import unicodedata
@@ -545,22 +544,7 @@ def admits(consumer: str, subject: object) -> bool:
     return subject in CONSUMER_SUBJECTS.get(consumer, frozenset())
 
 
-# Loop controls with no ordinary command result. In particular, `false` can report a failure.
-_NEVER_FAILS_WORDS = frozenset({"sleep", "seq", "test", "[", "[["})
 _STATUS_FORCED = re.compile(r"(?:\|\||;)\s*(?:true|:|exit\s+0)\s*$")
-
-
-def _summary_words(line: str) -> list[str]:
-    try:
-        words = shlex.split(line)
-    except ValueError:
-        words = line.split()
-    while words:
-        stripped, _ = records.strip_wrappers(records.launched_words(words))
-        if len(stripped) == len(words):
-            return stripped
-        words = stripped
-    return []
 
 
 _PROMPT_SUCCESS = "exited 0; assess effect, checks unknown"
@@ -580,13 +564,7 @@ def _command_summary(entry: Mapping[str, Any]) -> str:
 
 
 def read_only_report(entry: Mapping[str, Any]) -> bool:
-    """Older collectors marked successful reads as ordinary commands that could fail."""
-    if entry.get("subject") != COMMAND_SUBJECT:
-        return False
-    if entry.get("output_redirected") is True and entry.get("cannot_fail") is False:
-        return False
-    words = _summary_words(_command_summary(entry))
-    return bool(words) and (records.read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
+    return records.read_only_report(entry, _command_summary(entry))
 
 
 def cannot_fail(entry: Mapping[str, Any]) -> bool:
@@ -599,7 +577,7 @@ def cannot_fail(entry: Mapping[str, Any]) -> bool:
     if flag is False or entry.get("subject") == CI_SUBJECT:
         return False
     line = _command_summary(entry)
-    return bool(_STATUS_FORCED.search(line) or records.always_zero(_summary_words(line)))
+    return bool(_STATUS_FORCED.search(line) or records.always_zero(records.summary_words(line)))
 
 
 @dataclass(frozen=True)

@@ -2967,6 +2967,33 @@ def read_only_command(words: list[str]) -> bool:
     )
 
 
+# Loop controls with no ordinary command result. In particular, `false` can report a failure.
+_NEVER_FAILS_WORDS = frozenset({"sleep", "seq", "test", "[", "[["})
+
+
+def summary_words(line: str) -> list[str]:
+    try:
+        words = shlex.split(line)
+    except ValueError:
+        words = line.split()
+    while words:
+        stripped, _ = strip_wrappers(launched_words(words))
+        if len(stripped) == len(words):
+            return stripped
+        words = stripped
+    return []
+
+
+def read_only_report(entry: Mapping[str, Any], line: str | None = None) -> bool:
+    """Older collectors marked successful reads as ordinary commands that could fail."""
+    if entry.get("subject") != "command":
+        return False
+    if entry.get("output_redirected") is True and entry.get("cannot_fail") is False:
+        return False
+    words = summary_words(str(entry.get("summary") or "") if line is None else line)
+    return bool(words) and (read_only_command(words) or words[0] in _NEVER_FAILS_WORDS)
+
+
 def launched_words(words: list[str]) -> list[str]:
     """The words of the program a segment launches: past `command`, `nohup`, `time` and their
     `-p`, with a path (`/bin/true`) reduced to its program name."""

@@ -16,7 +16,15 @@ import unittest
 from typing import Any
 
 from compass_runtime import annotations as annotation_store
-from compass_runtime import correction, drift_view, levels, reading, record_pages, terminal_drift
+from compass_runtime import (
+    correction,
+    drift_view,
+    levels,
+    project_context,
+    reading,
+    record_pages,
+    terminal_drift,
+)
 
 from .support import SERVER_PATH
 
@@ -263,7 +271,31 @@ class TheServedViewWithholdsWhatThePageWithholdsTest(unittest.TestCase):
             "summary": "gh issue view 1",
             "cannot_fail": False,
         }
-        self.assertEqual([], drift_view.work_entries(session, {"facts": [fact]}))
+        fact.update(fact_id="read", evidence={"source": "Claude tool call"})
+        check = dict(fact, fact_id="test", subject="check", summary="pytest")
+        entries = drift_view.work_entries(session, {"facts": [fact, check]})
+        for key, cites, why, kept, unloaded in (
+            ("goal", ["read"], reading.WHY_CHECK_DOES_NOT_SHOW_IT, (), 0),
+            ("line_1", ["read", "test"], "", ("test",), 0),
+            ("goal", ["missing"], reading.WHY_UNCITED, (), 1),
+        ):
+            with self.subTest(cites=cites):
+                row = drift_view.criterion(
+                    key,
+                    "Tests pass",
+                    {"result": reading.RESULT_CONSISTENT, "cites": cites},
+                    entries,
+                    limit=False,
+                    unsettled=False,
+                    window_start=100,
+                )
+                self.assertEqual((why, kept, unloaded), (row.why, row.cited_ids, row.unloaded))
+        self.assertEqual(["test"], [entry.id for entry in entries if entry.work])
+        self.assertEqual({"test": "1"}, drift_view.entry_numbering(session, entries, {}).labels)
+        page = project_context.for_page({"semantic": {"facts": [fact]}, "entries": [fact, check]})
+        self.assertTrue(page["semantic"]["facts"][0].get("read_only"))
+        self.assertTrue(page["entries"][0].get("read_only"))
+        self.assertNotIn("read_only", page["entries"][1])
 
     def test_the_reader_keeps_a_verified_creation_after_a_later_command(self) -> None:
         session = {"harness": "claude", "sid": "s"}

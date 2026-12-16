@@ -1109,9 +1109,13 @@ def for_page(value: Any) -> Any:
     cannot publish them by being missed.
     """
     if isinstance(value, dict):
-        return {
+        page = {
             key: for_page(item) for key, item in value.items() if key not in _SERVER_ONLY_FIELDS
         }
+        # Keep a loaded citation resolvable without describing a read as a forced exit.
+        if value.get("type") == "tool_report" and records.read_only_report(value):
+            page["read_only"] = True
+        return page
     if isinstance(value, list):
         return [for_page(item) for item in value]
     return value

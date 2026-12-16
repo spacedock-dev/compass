@@ -48,6 +48,7 @@ export interface WorkEntry {
   readonly codexHeld?: boolean;
   readonly codexHoldUnavailable?: boolean;
   readonly work: boolean;
+  readonly readOnly?: boolean;
   readonly result: string;
   readonly resultSource: string;
   /** Why a rule withheld the result, as the collector's closed token; empty where no rule did. */
@@ -136,7 +137,8 @@ export function workEntries(session: Row, semantic: unknown): WorkEntry[] {
         copied: fact['copied'] === true,
         ...(fact['codex_held'] === true || holdUnavailable ? { codexHeld: true } : {}),
         ...(holdUnavailable ? { codexHoldUnavailable: true } : {}),
-        work: workOn(session['harness'], fact['type']),
+        ...(fact['read_only'] === true ? { readOnly: true } : {}),
+        work: fact['read_only'] !== true && workOn(session['harness'], fact['type']),
         result: String(fact['result'] || ''),
         resultSource: String(fact['result_source'] || ''),
         resultReason: String(fact['result_reason'] || ''),
@@ -227,7 +229,7 @@ export function workSource(
     });
   }
   const all = workEntries(session, record ? { facts: [...merged.values()] } : { facts });
-  const entries = all;
+  const entries = all.filter((row) => !row.readOnly);
   const others = all.filter((row) => row.type !== 'tool_report');
   const otherTotal = all.filter((row) => row.type !== 'tool_report').length;
   const sources = isRecord(data['sources']) ? data['sources'] : null;
@@ -248,7 +250,7 @@ export function workSource(
   /* Fixed numbers are published with the session's own context and the record pages. The project context carries
      none for a session that is not the focus, so until that context has loaded a list is numbered by what it
      holds, as every harness without fixed numbers still is. */
-  const ordinals = Boolean(focused?.data) && all.some((row) => row.ordinal !== null);
+  const ordinals = Boolean(focused?.data) && entries.some((row) => row.ordinal !== null);
   if (entries.length) {
     return {
       entries,
@@ -405,7 +407,7 @@ export function entryNumbering(
   source: Pick<WorkSource, 'all' | 'entries' | 'ordinals'> | null,
   payload: Row,
 ): EntryNumbering {
-  const all = (source && (source.all || source.entries)) || [];
+  const all = (source?.all ?? source?.entries ?? []).filter((entry) => !entry.readOnly);
   const opened = entryWindow(session, payload);
   const ordinals = source?.ordinals === true;
   const numbers = new Map<WorkEntry, string>();

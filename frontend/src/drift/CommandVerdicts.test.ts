@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { type WorkEntry, workEntries } from '../intent/work';
+import { type WorkEntry, entryNumbering, workEntries } from '../intent/work';
 import { driftReasons } from './level';
 import { departureTitle, departureWhat, titledEntry } from './result';
-import { CONSISTENT, DEPARTURE } from './sentences';
-import { checkSupports } from './shape';
+import { CHECK_DOES_NOT_SHOW_IT, CONSISTENT, DEPARTURE, UNCITED } from './sentences';
+import { checkSupports, criterion } from './shape';
 import { toolReportParts } from './workList';
 
 /* A tier 3 command and a tier 2 CI read carry a verdict the way a check does, and the page words them as what
@@ -23,6 +23,50 @@ const entry = (subject: string, result: string, extra: Partial<WorkEntry> = {}):
   }) as unknown as WorkEntry;
 
 describe('a command or CI read in the shape contract', () => {
+  it('resolves a loaded read without counting it as work or a forced exit', () => {
+    const session = { harness: 'claude', sid: 's' };
+    const fact = {
+      source_session: session,
+      type: 'tool_report',
+      at: 150,
+      result: 'passed',
+      evidence: { source: 'Claude tool call' },
+    };
+    const entries = workEntries(session, {
+      facts: [
+        {
+          ...fact,
+          fact_id: 'read',
+          subject: 'command',
+          summary: 'gh issue view 1',
+          read_only: true,
+        },
+        { ...fact, fact_id: 'test', subject: 'check', summary: 'pytest' },
+      ],
+    });
+    const resolve = (cites: string[]) =>
+      criterion(
+        'goal',
+        'Goal',
+        'Tests pass',
+        { result: CONSISTENT, cites },
+        entries,
+        '',
+        false,
+        100,
+      );
+    expect(resolve(['read'])).toMatchObject({
+      why: CHECK_DOES_NOT_SHOW_IT,
+      citedIds: [],
+      unloaded: 0,
+    });
+    expect(resolve(['read', 'test'])).toMatchObject({ citedIds: ['test'], unloaded: 0 });
+    expect(resolve(['missing'])).toMatchObject({ why: UNCITED, unloaded: 1 });
+    expect(entries[0]?.work).toBe(false);
+    expect(entries[0]?.cannotFail).toBeUndefined();
+    expect(entryNumbering(session, { entries }, {}).all.map((row) => row.id)).toEqual(['test']);
+  });
+
   it('lets the reader keep a verified creation after a later command', () => {
     const session = { harness: 'claude', sid: 's' };
     const fact = {
