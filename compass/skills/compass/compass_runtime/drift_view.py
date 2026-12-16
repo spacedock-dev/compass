@@ -1143,28 +1143,22 @@ def _is_number(value: Json) -> bool:
     return _number(value) is not None
 
 
-_COVERAGE_COMMAND_KEYS = ("other_commands", "read_only_commands")
-
-
 def reading_coverage(raw: Json) -> dict[str, Json] | None:  # noqa: PLR0911
     """`readingCoverage`: what the press read, or null for a record this build cannot read."""
     if not _is_record(raw) or any(key not in raw for key in reading.COVERAGE_KEYS):
         return None
-    size = len(raw)
-    with_counts = len(reading.COVERAGE_KEYS) + len(_COVERAGE_COMMAND_KEYS)
-    floored = size == with_counts + 1 and raw.get(reading.COMMANDS_FLOOR_KEY) is True
-    counted = size == with_counts or floored
-    if size != len(reading.COVERAGE_KEYS) and not counted:
-        return None
-    if counted:
-        other, read_only = (raw.get(key) for key in _COVERAGE_COMMAND_KEYS)
-        if (
-            not _safe_integer(other)
-            or not _safe_integer(read_only)
-            or read_only < 0
-            or other < read_only
-        ):
+    expected = len(reading.COVERAGE_KEYS)
+    for pair in reading.COVERAGE_PAIRS:
+        if not any(key in raw for key in pair):
+            continue
+        total, subset = (raw.get(key) for key in pair)
+        if not _safe_integer(total) or not _safe_integer(subset) or not 0 <= subset <= total:
             return None
+        expected += len(pair)
+    if expected > len(reading.COVERAGE_KEYS) and raw.get(reading.COMMANDS_FLOOR_KEY) is True:
+        expected += 1
+    if len(raw) != expected:
+        return None
     truncated = raw["tail_truncated"]
     if truncated is not None and not isinstance(truncated, bool):
         return None

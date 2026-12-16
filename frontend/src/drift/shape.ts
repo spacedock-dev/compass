@@ -627,9 +627,11 @@ export function criterion(
 const COVERAGE_KEYS = ['tail_truncated', 'tail_start', 'unlisted', 'unread_checks', 'goal_source'];
 /* The two counts of the commands that ran beside the entries read: both or neither. A reading stored before
    they were measured has the first five keys alone, and says the count was not recorded. */
-const COVERAGE_COMMAND_KEYS = ['other_commands', 'read_only_commands'];
-/* Optional beside the counts, and only true: the scan began late, so both counts are lower bounds. The cutoff
-   sentence says "at least"; the page keeps the key so a stored reading validates. */
+const COVERAGE_PAIRS = [
+  ['other_commands', 'read_only_commands'],
+  ['work_commands', 'work_results'],
+] as const;
+/* A partial scan qualifies both pairs. The server writes the qualification in the cutoff. */
 const COMMANDS_FLOOR_KEY = 'commands_floor';
 const COVERAGE_GOALS = ['typed', 'whole', 'excerpt', 'unroomed', 'unknown'];
 
@@ -641,27 +643,30 @@ export interface Coverage {
   readonly goal_source: string;
   readonly other_commands?: number;
   readonly read_only_commands?: number;
+  readonly work_commands?: number;
+  readonly work_results?: number;
   readonly commands_floor?: true;
 }
 
 export function readingCoverage(raw: unknown): Coverage | null {
   if (!isRecord(raw) || COVERAGE_KEYS.some((key) => !Object.hasOwn(raw, key))) return null;
-  const size = Object.keys(raw).length;
-  const withCounts = COVERAGE_KEYS.length + COVERAGE_COMMAND_KEYS.length;
-  const floored = size === withCounts + 1 && raw[COMMANDS_FLOOR_KEY] === true;
-  const counted = size === withCounts || floored;
-  if (size !== COVERAGE_KEYS.length && !counted) return null;
-  if (counted) {
-    const [other, readOnly] = COVERAGE_COMMAND_KEYS.map((key) => raw[key]);
+  let expected = COVERAGE_KEYS.length;
+  for (const [totalKey, subsetKey] of COVERAGE_PAIRS) {
+    if (!Object.hasOwn(raw, totalKey) && !Object.hasOwn(raw, subsetKey)) continue;
+    const total = raw[totalKey];
+    const subset = raw[subsetKey];
     if (
-      !Number.isSafeInteger(other) ||
-      !Number.isSafeInteger(readOnly) ||
-      (readOnly as number) < 0 ||
-      (other as number) < (readOnly as number)
+      !Number.isSafeInteger(total) ||
+      !Number.isSafeInteger(subset) ||
+      (subset as number) < 0 ||
+      (total as number) < (subset as number)
     ) {
       return null;
     }
+    expected += 2;
   }
+  if (expected > COVERAGE_KEYS.length && raw[COMMANDS_FLOOR_KEY] === true) expected += 1;
+  if (Object.keys(raw).length !== expected) return null;
   const truncated = raw['tail_truncated'];
   if (truncated !== null && typeof truncated !== 'boolean') return null;
   const start = raw['tail_start'];

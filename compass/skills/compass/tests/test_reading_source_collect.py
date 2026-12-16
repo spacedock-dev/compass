@@ -436,3 +436,37 @@ class BoundedReadingCollectionTest(BoundedReadingCollectionFixture):
         )
         with self.assertRaises(ValueError):
             replace(limits, retained_units=limits.retained_units + 1)
+
+
+class WorkCommandCoverage(BoundedReadingCollectionFixture):
+    def test_the_reader_counts_latest_results_before_listing_even_for_an_old_failure(self) -> None:
+        parent = Transcript(self.root)
+        parent.bash("publish old", is_error=True)
+        parent.bash("publish retry")
+        parent.bash("publish retry | tail")
+        parent.bash("publish new")
+        parent.bash("gh pr checks 45 --repo other/elsewhere", "all pass")
+        url = "https://github.com/acme/widgets/pull/44"
+        call = parent.call("Bash", {"command": "gh pr create --fill"})
+        parent.result(
+            call,
+            url,
+            is_error=False,
+            tool_use_result={
+                "gitOperation": {"pr": {"number": 44, "url": url, "action": "created"}}
+            },
+        )
+        parent.save(self.path)
+        scan = context._live_check_scan(self.config, str(self.path))
+        full = self.collect().evidence
+        assert full is not None
+        self.assertEqual(0, full.scan["command_failed"])
+        self.assertTrue(any(f.get("result_reason") == "ci_poll_unbound" for f in full.facts))
+        self.assertTrue(any(f.get("subject") == "pr" for f in full.facts))
+        clipped = reading_source.from_complete_scan(
+            self.config, scan, "claude", SHORT, listed_cap=1
+        )
+        self.assertLess(len(clipped.facts), len(full.facts))
+        for evidence in (full, clipped):
+            self.assertEqual(3, evidence.scan["work_commands"])
+            self.assertEqual(2, evidence.scan["work_results"])

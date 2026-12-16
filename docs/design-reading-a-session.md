@@ -11599,3 +11599,30 @@ Chosen during the lean's review, each narrowing the paragraph above:
 3. **Card summary only when all agree.** The card shows a lean only when every line is Can't tell
    and leans the same way. Otherwise the card says nothing about leans, and each line speaks for
    itself. The earlier "Lines lean different ways" sentence is gone.
+
+## Amendment 2026-12-17: how many work commands showed a result
+
+The coordinator chose these defaults for #1611. The owner has not ruled on them.
+
+On 2026-12-16 the coordinator measured 5,917 work command segments in 30 recent Claude Code
+sessions. The record left 5,034 (85%) without a result. All 1,007 segments piped to a reader
+lacked a result, accounting for 20% of the missing results. Other pipes lacked results for
+927 of 1,264 segments, compound calls for 1,978 of 2,382 and loops for 1,122 of 1,164.
+All 100 simple single commands showed a result. Hook rewrites overlap those groups.
+Of 1,302 segments in rewritten calls, 1,096 lacked a result.
+
+A producer can print the same artifact name and then succeed or fail. A reader can exit
+successfully either way. A loop can skip its body or hide an earlier failure. Cleanup can
+supply the status of a whole call. A hook rewrite supplies no extra evidence of completion.
+[DEC-29](#dec-29-a-commands-result-is-evidence-by-tier-and-a-command-that-cannot-fail-never-passes)
+still governs which statuses count, including direct flags and successful chains. Structured
+pull request records and validated check summaries keep their own rules. The rule for attributing
+check output (V8) grants no new result to a work command.
+
+The cutoff counts each distinct work command once, using the latest result in the session scan
+before Compass limits the listing. It excludes CI polls, including polls unrelated to the session.
+Both a pass and a failure count, even when a later pass has lifted an earlier failure as a blocker.
+The measurement above counted every occurrence. The cutoff instead says, for example, "Of 147
+commands read, 40 showed a result and 107 did not." A partial scan adds "in the portion scanned"
+after "read". A scan with no work commands and an older reading without the counts omit the
+sentence. The share says how often the record showed a result. It cannot establish the goal.
